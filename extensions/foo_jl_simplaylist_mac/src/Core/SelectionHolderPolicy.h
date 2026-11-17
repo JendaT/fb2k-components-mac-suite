@@ -10,7 +10,9 @@
 //  (set_selection) when its view becomes first responder, and again on a change of its selection or a new track while it
 //  is. While a bound panel exists a panel on the active playlist takes tracking back when its view becomes first
 //  responder, lets go of it when a bound panel sets its tracks, and while a bound panel's view is first responder the
-//  others leave Properties to it. With no bound panel every answer is today's.
+//  others leave Properties to it. With no bound panel every answer is today's, but for a panel that let go of tracking
+//  while one existed: it takes tracking back at its next first responder or selection change (BC-F, D248), as the last
+//  bound panel can go (its controller detached) while it stays, and nothing else would.
 //
 //  The take-back goes to a holder acquired then (TrackAnew), not the panel's own (W6f, docs/DEVLOG.md 2026-11-17). The SDK
 //  says a set on any holder ends tracking and set_playlist_selection_tracking stores the playlist's selection at once
@@ -47,6 +49,8 @@ struct SelectionScene {
     bool firstResponder = false;       // this panel's view is its window's first responder
     bool boundPanels = false;          // a bound panel exists, this one included
     bool boundFirstResponder = false;  // a bound panel's view is its window's first responder, this one included
+    bool letGo = false;                // this panel let go of tracking at a bound panel's set and hasn't taken it back;
+                                       // read with or without a bound panel (BC-F)
 };
 
 // What the holder hears: nothing, set_playlist_selection_tracking, set_playlist_selection_tracking on a holder acquired
@@ -76,15 +80,18 @@ constexpr SelectionHolderCall selectionHolderCall(SelectionMoment moment, const 
         case SelectionMoment::NewTrack:
             return scene.boundFirstResponder ? SelectionHolderCall::None : SelectionHolderCall::Track;
         case SelectionMoment::BecameFirstResponder:
-            // On a holder of its own: the core ignores the call on one that already tracks (see the top).
-            return scene.boundPanels ? SelectionHolderCall::TrackAnew : SelectionHolderCall::None;
+            // On a holder of its own: the core ignores the call on one that already tracks (see the top). Also once the
+            // last bound panel has gone, for a panel that let go (BC-F).
+            return scene.boundPanels || scene.letGo ? SelectionHolderCall::TrackAnew : SelectionHolderCall::None;
         case SelectionMoment::SelectionChanged:
-            // Tracking follows it by itself.
-            return SelectionHolderCall::None;
+            // Tracking follows it by itself. A panel that let go takes it back here (BC-F), anew as at first responder,
+            // unless a bound panel's view is first responder, which keeps Properties.
+            return scene.letGo && !scene.boundFirstResponder ? SelectionHolderCall::TrackAnew : SelectionHolderCall::None;
         case SelectionMoment::BoundPanelSet:
             // Whatever the first responder reads: inside a bound view's -becomeFirstResponder the window hasn't moved it
             // yet. Tracking comes back at this panel's first responder (TrackAnew) or, with no bound view first
-            // responder, at a load, a switch or a new track (Track on the holder it let go to).
+            // responder, at a selection change in its playlist (TrackAnew) or a load, a switch or a new track (Track on
+            // the holder it let go to, whose first call stores the selection), with or without a bound panel then.
             return scene.boundPanels ? SelectionHolderCall::LetGo : SelectionHolderCall::None;
     }
     return SelectionHolderCall::None;

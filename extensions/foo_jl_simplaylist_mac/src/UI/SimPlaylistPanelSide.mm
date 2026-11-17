@@ -472,6 +472,7 @@ void SimPlaylistPanelSide::trackPlaylistSelection() {
     if (selectionHolder.is_valid()) {
         selectionHolder->set_playlist_selection_tracking();
         m_tracks = true;
+        m_letGo = false;
     }
 }
 
@@ -488,13 +489,16 @@ void SimPlaylistPanelSide::trackPlaylistSelectionAnew() {
     fresh->set_playlist_selection_tracking();
     *m_selectionHolder = fresh;
     m_tracks = true;
+    m_letGo = false;
 }
 
 // The let-go when a bound panel sets its tracks (D209, W6f): while any holder tracks, the core stores the active
 // playlist's selection again after every change in the active playlist and every switch, over the bound panel's set, and
 // only a holder's last release clears its flag. So a holder acquired now, which doesn't track, takes this panel's place,
 // and the old one goes after, so a holder is held throughout and the core never clears the selection. Tracking comes back
-// at a take-back (trackPlaylistSelectionAnew) or a Track on the new holder, whose first call stores the selection.
+// at a take-back (trackPlaylistSelectionAnew) or a Track on the new holder, whose first call stores the selection: at this
+// panel's next first responder or selection change also once no bound panel is left (m_letGo, BC-F), so detach(), which
+// can run at quit, calls nothing.
 void SimPlaylistPanelSide::letGoOfTracking() {
     if (!m_tracks) return;
     auto mgr = ui_selection_manager::tryGet();
@@ -503,6 +507,7 @@ void SimPlaylistPanelSide::letGoOfTracking() {
     if (!quiet.is_valid()) return;
     *m_selectionHolder = quiet;
     m_tracks = false;
+    m_letGo = true;
 }
 
 // A bound panel's own tracks (D209): those selected in the playlist on screen while it's the panel's target, none
@@ -528,9 +533,11 @@ bool SimPlaylistPanelSide::viewIsFirstResponder() const {
     return window != nil && window.firstResponder == m_view;
 }
 
-// With no bound panel this reads no view: every answer is then today's whatever the first responder is.
+// With no bound panel this reads no view: every answer is then today's whatever the first responder is, but for a panel
+// that let go of tracking while one existed (letGo, which a classic panel never has), which takes it back (BC-F).
 simplaylist::SelectionScene SimPlaylistPanelSide::selectionScene() const {
     simplaylist::SelectionScene scene;
+    scene.letGo = m_letGo;
     const std::vector<const SimPlaylistPanelSide *> &sides = boundPanelSides();
     if (sides.empty()) return scene;
     scene.bound = m_bound;

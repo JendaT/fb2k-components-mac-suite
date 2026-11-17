@@ -116,8 +116,9 @@ public:
     void watchKnobRelease() override;
 
     // SelectionHolderPort: the panel's selection holder, acquired at its first call, and acquired again for a take-back
-    // at first responder while a bound panel exists (trackPlaylistSelectionAnew) and for a let-go when a bound panel sets
-    // its tracks (letGoOfTracking).
+    // (trackPlaylistSelectionAnew: at first responder while a bound panel exists, and at first responder or a selection
+    // change after a let-go, whether or not one is left) and for a let-go when a bound panel sets its tracks
+    // (letGoOfTracking).
     void trackPlaylistSelection() override;
     void trackPlaylistSelectionAnew() override;
     void setOwnSelection() override;
@@ -157,4 +158,8 @@ private:
     // The holder in *m_selectionHolder was told to track: set by trackPlaylistSelection() and trackPlaylistSelectionAnew(),
     // cleared by letGoOfTracking(), which does nothing without it.
     bool m_tracks = false;
+    // letGoOfTracking() gave up a tracking holder and nothing has told the new one to track yet: set there, cleared by
+    // trackPlaylistSelection() and trackPlaylistSelectionAnew(). selectionScene() passes it on with or without a bound
+    // panel (BC-F). Never set in a panel that has never seen a bound panel's set, so classic never reads it as set.
+    bool m_letGo = false;
 };

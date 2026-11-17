@@ -4838,3 +4838,22 @@ nothing new is read, drawn or written: the echo stays -1 and every draw path is 
   failed; `run_benchmark.sh` checksum 4419639474 (no model change; run anyway); `capture_refshots.sh --identity`
   1fb6b587a552 and `--set styles` 47bf50e3c049, unchanged, `--set roles` 851bfd36b0aa. Not run (the orchestrator's): any
   launch, so the roles shot set, its stability and the classic sets at this tip are untested in the host.
+
+## 2026-11-17: the batch BC lows (BC-F)
+
+The low findings of the BC batch's reviews, taken as D248, after the BC tip `4315d1f5` passed every sandbox gate (D246). One
+commit an area, each with a test or a probe check that fails without it; classic draws and behaves as before. Untested in
+the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
+
+- **An Active panel that let go takes Properties back after the bound panel goes** (W6, finding on `679b68dc`; left open in
+  `96aba1fe`'s entry). A panel on the active playlist lets go of tracking at a bound panel's set, by swapping its tracking
+  holder for one that doesn't track. With the bound panel's controller gone and the Active panel kept (a host that removes
+  one panel without rebuilding the layout, not known to exist), nothing told it to track again until a switch, a new track
+  or a load, so Selection Properties kept the bound panel's tracks. Now the panel side keeps the let-go (`m_letGo`, set by
+  `letGoOfTracking`, cleared by either tracking call) and passes it in the scene with or without a bound panel
+  (`SelectionScene::letGo`); `selectionHolderCall` answers TrackAnew to it at the panel's first responder and at a selection
+  change in its playlist while no bound view is first responder. `detach()`, which can run at quit, still calls nothing.
+  Classic never has the flag: only a bound panel's set lets go. The bound-mixed gates' steps are unchanged: at
+  `select_active` the bound view is first responder, so the Active panel's let-go holds (None), and at `focus_active` it was
+  TrackAnew already. `SelectionHolderPolicyTests`: nine let-go rows and `testBoundPanelGone` (by a selection change and by
+  first responder), 14 checks of which fail on the old policy (a scratch copy with only the field added).

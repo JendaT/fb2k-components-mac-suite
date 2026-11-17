@@ -8,7 +8,9 @@
 //  changes, new tracks and changes in the active playlist against a fake core that keeps Properties as the core 2.26 does
 //  (W6f): a tracking flag on each holder, a second tracking call on a flagged holder doing nothing, a set clearing no flag,
 //  only a holder's last release clearing its flag, and the active playlist's selection stored again after a change there
-//  while any holder tracks. Pure C++, compiled standalone; run by Scripts/build.sh.
+//  while any holder tracks; and the bound panel going while the panel on the active playlist stays (BC-F, D248): the panel
+//  that let go takes tracking back anew at its next selection change or first responder. Pure C++, compiled standalone;
+//  run by Scripts/build.sh.
 //
 
 #include "../src/Core/SelectionHolderPolicy.h"
@@ -56,7 +58,7 @@ std::string callsAt(SelectionMoment moment, const SelectionScene &scene) {
     return holder.log;
 }
 
-// bound, firstResponder, boundPanels, boundFirstResponder.
+// bound, firstResponder, boundPanels, boundFirstResponder[, letGo].
 constexpr SelectionScene kClassic{false, false, false, false};
 constexpr SelectionScene kClassicFocused{false, true, false, false};
 constexpr SelectionScene kActiveBesideBound{false, false, true, false};
@@ -65,6 +67,12 @@ constexpr SelectionScene kActiveBesideFocusedBound{false, false, true, true};
 constexpr SelectionScene kBound{true, false, true, false};
 constexpr SelectionScene kBoundBesideFocusedBound{true, false, true, true};
 constexpr SelectionScene kBoundFocused{true, true, true, true};
+// A panel on the active playlist that let go of tracking at a bound panel's set (BC-F): the bound panel gone since (its
+// controller detached, this one kept), or still there.
+constexpr SelectionScene kLetGoAlone{false, false, false, false, true};
+constexpr SelectionScene kLetGoAloneFocused{false, true, false, false, true};
+constexpr SelectionScene kLetGoBesideBound{false, false, true, false, true};
+constexpr SelectionScene kLetGoBesideFocusedBound{false, false, true, true, true};
 
 struct Row {
     const char *what;
@@ -104,6 +112,27 @@ const Row kRows[] = {
     {"active beside bound: the same with the window still holding this panel's view as its first responder",
      SelectionMoment::BoundPanelSet, kActiveFocusedBesideBound, "let go"},
 
+    // A panel that let go of tracking (BC-F, D248): it takes tracking back anew, as at first responder beside a bound
+    // panel, at its next first responder or selection change, also once no bound panel is left; never while a bound
+    // view is first responder. A new track's is Track, on the holder it let go to, as before.
+    {"let go, no bound panel left: tracking taken back anew at first responder", SelectionMoment::BecameFirstResponder,
+     kLetGoAlone, "track anew"},
+    {"let go, no bound panel left: taken back anew at a selection change in its playlist, first responder",
+     SelectionMoment::SelectionChanged, kLetGoAloneFocused, "track anew"},
+    {"let go, no bound panel left: and at one through the host, its view not first responder",
+     SelectionMoment::SelectionChanged, kLetGoAlone, "track anew"},
+    {"let go, no bound panel left: a new track tracks on the holder it let go to", SelectionMoment::NewTrack, kLetGoAlone,
+     "track"},
+    {"let go, no bound panel left: a switch the same", SelectionMoment::ActiveOpened, kLetGoAlone, "track"},
+    {"let go beside bound: a selection change with no bound view first responder takes it back anew",
+     SelectionMoment::SelectionChanged, kLetGoBesideBound, "track anew"},
+    {"let go beside bound: none at a selection change while a bound view is first responder (select_active)",
+     SelectionMoment::SelectionChanged, kLetGoBesideFocusedBound, ""},
+    {"let go beside bound: first responder takes it back anew, as before", SelectionMoment::BecameFirstResponder,
+     kLetGoBesideFocusedBound, "track anew"},
+    {"let go beside bound: another bound panel's set, a let-go again (nothing to give up)", SelectionMoment::BoundPanelSet,
+     kLetGoBesideFocusedBound, "let go"},
+
     // A bound panel (K10): never tracking, its own tracks only while its view is first responder.
     {"bound: no tracking at load", SelectionMoment::Loaded, kBound, ""},
     {"bound: its tracks at first responder", SelectionMoment::BecameFirstResponder, kBound, "set"},
@@ -127,8 +156,8 @@ void testTable() {
     }
 }
 
-// Every scene with no bound panel, first responder or not, gets today's calls: tracking at load, switch and new track,
-// nothing else (a let-go included).
+// Every scene with no bound panel and no let-go, first responder or not, gets today's calls: tracking at load, switch and
+// new track, nothing else (a let-go included). A classic panel is always here: only a bound panel's set lets go.
 void testNoBoundPanelIsToday() {
     for (bool firstResponder : {false, true}) {
         for (SelectionMoment moment : kMoments) {
@@ -151,6 +180,8 @@ void testBoundNeverTracks() {
                 g_context = std::string("bound, ") + momentName(moment) + (firstResponder ? ", first responder" : "") +
                             (boundFirstResponder ? ", a bound view first responder" : "");
                 const std::string calls = callsAt(moment, SelectionScene{true, firstResponder, true, boundFirstResponder});
+                CHECK(calls == callsAt(moment, SelectionScene{true, firstResponder, true, boundFirstResponder, true}),
+                      "a let-go flag changes nothing for a bound panel");
                 CHECK(calls.find("track") == std::string::npos, "never tracking");
                 if (!firstResponder && moment != SelectionMoment::BecameFirstResponder) {
                     CHECK(calls.empty(), "nothing while not first responder");
@@ -184,12 +215,14 @@ public:
     PanelHolder(FakeCore &core, std::string own) : m_core(core), m_own(std::move(own)) {}
     void trackPlaylistSelection() override {
         tracks++;
+        letGo = false;
         acquireOnce();
         track();
     }
     void trackPlaylistSelectionAnew() override {
         tracks++;
         anew++;
+        letGo = false;
         // The new holder, flag clear, takes the old one's place after its call; the old one's flag goes with it.
         const bool oldTracked = m_tracking;
         m_core.acquired++;
@@ -211,12 +244,14 @@ public:
         m_core.acquired++;
         m_tracking = false;
         m_core.tracking--;
+        letGo = true;
     }
     bool tracking() const { return m_tracking; }
     int tracks = 0;
     int anew = 0;
     int sets = 0;
     int lets = 0;
+    bool letGo = false;  // SimPlaylistPanelSide's m_letGo: a let-go gave up a tracking holder, and nothing has tracked since
     std::function<void()> afterSet;
 
 private:
@@ -246,7 +281,7 @@ void testTwoPanels() {
     PanelHolder active(properties, "-"), bound(properties, "bound's");
     bool activeFocused = false, boundFocused = false;
     auto scene = [&](bool isBound) {
-        return SelectionScene{isBound, isBound ? boundFocused : activeFocused, true, boundFocused};
+        return SelectionScene{isBound, isBound ? boundFocused : activeFocused, true, boundFocused, !isBound && active.letGo};
     };
     // SimPlaylistPanelSide::setOwnSelection: after B's set, the panels on the active playlist hear it.
     bound.afterSet = [&] { followSelection(SelectionMoment::BoundPanelSet, scene(false), active); };
@@ -342,6 +377,59 @@ void testTwoPanels() {
     CHECK_EQ(bound.sets, 5, "B set only at becoming first responder");
 }
 
+// The last bound panel goes while the panel on the active playlist stays (BC-F, D248; the host destroys one panel's
+// controller and keeps the other's, whose detach() calls nothing). P let go of tracking at B's set, so no holder tracks
+// and the core refreshes nothing. With no bound panel left, selectionScene() reads no view and passes only P's let-go on:
+// P takes tracking back anew at its next selection change, or at its first responder, and Properties is the active
+// playlist's again instead of keeping B's tracks until a switch, a new track or a load.
+void testBoundPanelGone() {
+    for (const bool byFirstResponder : {false, true}) {
+        g_context = byFirstResponder ? "the bound panel gone, then P first responder" : "the bound panel gone, then a selection";
+        FakeCore properties;
+        PanelHolder active(properties, "-"), bound(properties, "bound's");
+        bool boundExists = true, activeFocused = false, boundFocused = false;
+        auto scene = [&](bool isBound) {
+            if (!boundExists) return SelectionScene{false, false, false, false, active.letGo};
+            return SelectionScene{isBound, isBound ? boundFocused : activeFocused, true, boundFocused,
+                                  !isBound && active.letGo};
+        };
+        bound.afterSet = [&] { followSelection(SelectionMoment::BoundPanelSet, scene(false), active); };
+
+        followSelection(SelectionMoment::Loaded, scene(false), active);
+        followSelection(SelectionMoment::Loaded, scene(true), bound);
+        followSelection(SelectionMoment::BecameFirstResponder, scene(true), bound);
+        boundFocused = true;
+        CHECK(properties.shown == "bound's" && !active.tracking() && active.letGo, "B's set, and P let go");
+
+        // B's controller goes; P stays. Nothing is called at the detach.
+        const int callsBefore = active.tracks + active.sets + active.lets;
+        boundExists = false;
+        boundFocused = false;
+        CHECK_EQ(active.tracks + active.sets + active.lets, callsBefore, "the detach tells P's holder nothing");
+        properties.activeSelection = "active's, after B went";
+        properties.activeChanged();
+        CHECK(properties.shown == "bound's", "no holder tracks, so the core's refresh leaves B's tracks there");
+
+        if (byFirstResponder) {
+            followSelection(SelectionMoment::BecameFirstResponder, scene(false), active);
+            activeFocused = true;
+        } else {
+            followSelection(SelectionMoment::SelectionChanged, scene(false), active);
+        }
+        CHECK(active.tracking() && properties.shown == "active's, after B went",
+              "P takes tracking back: the active playlist's selection again");
+        CHECK_EQ(active.anew, 1, "on a holder acquired then, as the one it let go to may be any");
+        CHECK(!active.letGo, "and the let-go is over");
+
+        properties.activeSelection = "active's, selected later";
+        properties.activeChanged();
+        CHECK(properties.shown == "active's, selected later", "the core follows the active playlist again");
+        followSelection(SelectionMoment::SelectionChanged, scene(false), active);
+        followSelection(SelectionMoment::BecameFirstResponder, scene(false), active);
+        CHECK_EQ(active.anew, 1, "then today's answers: nothing more at a selection change or first responder");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -349,5 +437,6 @@ int main() {
     testNoBoundPanelIsToday();
     testBoundNeverTracks();
     testTwoPanels();
+    testBoundPanelGone();
     TEST_MAIN_END();
 }

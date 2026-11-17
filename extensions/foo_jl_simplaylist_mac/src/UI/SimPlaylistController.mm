@@ -682,7 +682,8 @@
     // no-ops because pm already holds exactly what the view shows.
     _panel.syncSelectionFromPlaylist();
     [_playlistView setNeedsDisplay:YES];
-    // A bound panel whose view is first responder sets its tracks again (D209); tracking follows the active playlist.
+    // A bound panel whose view is first responder sets its tracks again (D209); tracking follows the active playlist, and
+    // a panel on it that let go of tracking at a bound panel's set takes it back (BC-F).
     _panel.followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
 
@@ -891,8 +892,8 @@
 }
 
 // Selection Properties follows the first responder (D209): a bound panel sets its own tracks, a panel on the active
-// playlist takes tracking back while a bound panel exists; with none, nothing. Inside AppKit's -makeFirstResponder:, so
-// guarded.
+// playlist takes tracking back while a bound panel exists; with none, nothing, but for a panel that let go of tracking
+// while one did (BC-F). Inside AppKit's -makeFirstResponder:, so guarded.
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
     simplaylist::runGuarded("Selection holder", ^{
         self->_panel.followSelection(simplaylist::SelectionMoment::BecameFirstResponder);
