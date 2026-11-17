@@ -100,6 +100,14 @@
   }
   .banner.show { display: block; }
 
+  /* Shown instead of the controls while the phone has no valid pairing code */
+  .pairing {
+    border: 1px solid var(--line); border-radius: 18px; background: var(--panel);
+    padding: 18px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .pairing p { margin: 0; }
+  .pairing strong { color: var(--accent); font-weight: 500; }
+
   .progress { display: flex; flex-direction: column; gap: 6px; }
   .bar { height: 28px; display: flex; align-items: center; }
   .bar-track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: var(--line); }
@@ -209,6 +217,11 @@
 <main>
   <div class="banner" id="banner">Not connected to foobar2000. Retrying&hellip;</div>
 
+  <section class="pairing" id="pairing" hidden aria-live="polite">
+    <p><strong>Not paired.</strong> Scan the QR code in foobar2000: Preferences &gt; Tools &gt; LAN Remote.</p>
+    <p id="pairingStandalone" hidden>Then delete this home-screen icon and add it again from the browser.</p>
+  </section>
+
   <div class="view" id="viewNow">
   <header>
     <div class="track">
@@ -274,7 +287,7 @@
   </section>
 </main>
 
-<nav class="tabs">
+<nav class="tabs" id="tabs">
   <button id="tabNow" class="on">
     <svg viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg>Now Playing
   </button>
@@ -352,18 +365,72 @@ function fmtTime(sec) {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+// ---------- Pairing ----------
+// The pairing code comes from the QR link (#k=<code>). A code in the link
+// always wins and is remembered for later visits without it. The link keeps
+// its fragment, so "Add to Home Screen" saves the code with the icon: a
+// home-screen app has its own storage.
+const TOKEN_KEY = "fb2kRemote.token";
+const TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
+
+function tokenFromHash() {
+  const k = new URLSearchParams(location.hash.slice(1)).get("k");
+  return k && TOKEN_RE.test(k) ? k : "";
+}
+function loadToken() {
+  const fromHash = tokenFromHash();
+  if (fromHash) {
+    try { localStorage.setItem(TOKEN_KEY, fromHash); } catch (e) {}
+    return fromHash;
+  }
+  let stored = null;
+  try { stored = localStorage.getItem(TOKEN_KEY); } catch (e) {}
+  return stored && TOKEN_RE.test(stored) ? stored : "";
+}
+const token = loadToken();
+// A new QR link opened in this tab changes only the fragment: start over with it.
+window.addEventListener("hashchange", () => {
+  const k = tokenFromHash();
+  if (k && k !== token) location.reload();
+});
+
+function isStandalone() {
+  return navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+}
+
+// No code, or the Mac refused it (401): stop asking and say how to pair.
+let unpaired = false;
+function showUnpaired() {
+  if (unpaired) return;
+  unpaired = true;
+  stopPolling();
+  $("banner").classList.remove("show");
+  $("viewNow").hidden = true;
+  $("viewLists").hidden = true;
+  $("tabs").hidden = true;
+  $("pairingStandalone").hidden = !isStandalone();
+  $("pairing").hidden = false;
+}
+
 // ---------- Server ----------
 let state = null;           // Last state from the server
 let stateAt = 0;            // performance.now() when it arrived
 let localVolumeUntil = 0;   // Ignore server volume until then (user is adjusting)
 
 async function api(path, method) {
+  if (!token || unpaired) {
+    showUnpaired();
+    const err = new Error("401 Not paired");
+    err.status = 401;
+    throw err;
+  }
   const res = await fetch(path, {
     method: method || "GET",
-    headers: method === "POST" ? { "X-Fb2k-Remote": "1" } : {},
+    headers: { "X-Fb2k-Remote": token },
     cache: "no-store",
   });
   if (!res.ok) {
+    if (res.status === 401) showUnpaired();
     const err = new Error(res.status + " " + (await res.text()));
     err.status = res.status;
     throw err;
@@ -371,7 +438,7 @@ async function api(path, method) {
   return res.json();
 }
 
-function setConnected(ok) { $("banner").classList.toggle("show", !ok); }
+function setConnected(ok) { if (!unpaired) $("banner").classList.toggle("show", !ok); }
 
 // An HTTP error status means the server answered: only a failed fetch is a
 // lost connection.
@@ -566,8 +633,8 @@ $("settingsDone").onclick = () => {
 let view = "now";
 function showView(v) {
   view = v;
-  $("viewNow").hidden = v !== "now";
-  $("viewLists").hidden = v !== "lists";
+  $("viewNow").hidden = unpaired || v !== "now";
+  $("viewLists").hidden = unpaired || v !== "lists";
   $("tabNow").classList.toggle("on", v === "now");
   $("tabLists").classList.toggle("on", v === "lists");
   if (v === "lists" && !browser.playlist) loadPlaylists();
@@ -821,7 +888,7 @@ $("upNextAll").onclick = () => {
 // ---------- Polling ----------
 let pollTimer = null;
 function startPolling() {
-  if (pollTimer) return;
+  if (pollTimer || unpaired) return;
   refresh();
   pollTimer = setInterval(refresh, 1000);
 }
@@ -830,7 +897,8 @@ document.addEventListener("visibilitychange", () => document.hidden ? stopPollin
 setInterval(() => { if (state && state.state === "playing") renderProgress(); }, 250);
 
 applyTheme();
-startPolling();
+if (token) startPolling();
+else showUnpaired();
 </script>
 </body>
 </html>
