@@ -2126,6 +2126,27 @@ def mount_flags(launches):
             for l in launches if l.done.get("mounts", "").startswith("new:")]
 
 
+def left_out_mount_flags(out, label, launches):
+    """The same for the attempts the report leaves out (BC-F): one that failed, one check_trials rejected (no measure.done),
+    or one a later attempt replaced, from the mounts.status wait wrote in its folder whatever happened to it."""
+    pattern = re.compile(r"%s\.([^.]+)\.r(\d+)\.([a-z]+)\.a(\d+)" % re.escape(label))
+    used = {os.path.basename(l.folder) for l in launches}
+    flags = []
+    for name in sorted(os.listdir(out)) if out and os.path.isdir(out) else []:
+        match = pattern.fullmatch(name)
+        if not match or name in used:
+            continue
+        try:
+            with open(os.path.join(out, name, "mounts.status"), encoding="utf-8") as f:
+                status = f.read().strip()
+        except OSError:
+            continue
+        if status.startswith("new:"):
+            flags.append("%s r%s %s, attempt %s (left out): mounts=%s, a mount of the music share that wasn't there before "
+                         "the launch" % (match.group(1), match.group(2), match.group(3), match.group(4), status))
+    return flags
+
+
 def quit_wait_lines(launches):
     """on_quit's wait for workers, which ends when the last one is out. Who was left is a flag."""
     waits = [ms for ms in (span_ms(l.events, "quit_wait") for l in launches) if ms is not None]
@@ -6516,7 +6537,7 @@ def census_flags(launches, host_deltas_path):
             for l, v in ((l, census_verdict_of(l, host_deltas)) for l in launches) if v["word"] != "untouched"]
 
 
-def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAULT_HOST_DELTAS):
+def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAULT_HOST_DELTAS, left_out_mounts=()):
     launches = [l for l in all_launches if not l.sampled]
     sampled = [l for l in all_launches if l.sampled]
     all_cut = launches and all(l.done.get("volume_bookmarks") == "0" for l in launches)
@@ -6629,6 +6650,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     flags.extend(build_flags(launches))
     flags.extend(census_flags(all_launches, host_deltas))
     flags.extend(mount_flags(all_launches))
+    flags.extend(left_out_mounts)
     for launch in all_launches:
         where = launch.describe()
         if launch.sampled:
@@ -6675,7 +6697,8 @@ def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS):
     for launch in launches:
         analyse_launch(launch)
     compared = listops_comparison(launches, out, compare) if compare else None
-    return build_report(label, launches, left_out, compared, host_deltas), len(launches), compared
+    return (build_report(label, launches, left_out, compared, host_deltas, left_out_mount_flags(out, label, launches)),
+            len(launches), compared)
 
 
 def main():

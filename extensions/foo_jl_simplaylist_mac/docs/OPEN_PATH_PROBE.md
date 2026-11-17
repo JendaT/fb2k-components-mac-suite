@@ -93,13 +93,17 @@ timeout, or at a containment stop), into `mounts-after.txt`. A line is the mount
 between: the host and the user never reach a file or a printed line. The share is the one mounted at `music_mount`, by its
 path whatever the host was called: one share can be mounted twice under two names for its host, which is how D241 found a
 second mount of it, its point the first one's with `-1` after it. With no smbfs mount at `music_mount` (it's away, or not configured), every smbfs
-mount counts. `mount(8)` reads the kernel's table and doesn't wait on a volume. `mounts.status` says what came of it: `same`;
+mount counts. The launch picks that filter once, before it, and keeps it in `mounts-filter.txt` (the share's path in lower
+case, or `*`); `wait`'s census goes by the same one (BC-F), so a music mount gone during the launch can't make another
+share, mounted all along, read as a new mount of the music share. `mount(8)` reads the kernel's table and doesn't wait on a volume. `mounts.status` says what came of it: `same`;
 `new:<point>[,<point>]` for a mount after that wasn't there before, which `wait` prints as `mounts=new:<point>`; or `unknown`
 with no census before (`mount` failed then: the launch goes on) or none after. `launch.log` has `mounts_before <points>` and
 `mounts_after <status>`. Nothing is ever unmounted: who made a new mount, and what still reads through it, isn't known here.
 A new mount fails no launch. `measure_open_path.sh` puts the status into `measure.done` as `mounts=` and onto the launch's
-line when it isn't `same` (`mounts=new:<point>`, on a failed launch's line too), and the report counts it and flags each new
-one ("Report"). `capture_refshots.sh` puts `mounts=new:<point>` on its launch's line. In the self-test, `mount` is a stub
+line when it isn't `same` (`mounts=new:<point>`, on a failed launch's line too, and from BC-F on the line of one
+`check_trials` rejects, "doesn't count", or on the FAILED message of one it stops at), and the report counts it and flags
+each new one ("Report"), from BC-F the attempts it leaves out too (no `measure.done`, or replaced by a later attempt), from
+their `mounts.status`. `capture_refshots.sh` puts `mounts=new:<point>` on its launch's line. In the self-test, `mount` is a stub
 that swaps the machine's smbfs lines for the fake ones, so no self-test run sees a real share.
 
 Excluded from `base`: plorg, tidal, scrobble, cloud_streamer, biography, bpm, shell. A

@@ -1207,6 +1207,11 @@ esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 # A mount the launch makes, for the mount census (K19).
 [ ! -f "$SPL_FAKE/app_add_mount" ] || cat "$SPL_FAKE/app_add_mount" >> "$SPL_FAKE/mount_smb"
+# A mount that goes during the launch (BC-F): the table's lines with that text dropped.
+if [ -f "$SPL_FAKE/app_drop_mount" ]; then
+    grep -vF -f "$SPL_FAKE/app_drop_mount" "$SPL_FAKE/mount_smb" > "$SPL_FAKE/mount_smb.next"
+    mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
+fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
 if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
@@ -1320,7 +1325,7 @@ clear_flags() {
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
         "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime" \
-        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail" "$FAKE/app_guard"
+        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail" "$FAKE/app_guard" "$FAKE/app_drop_mount"
 }
 
 kill_fakes() {
@@ -1993,6 +1998,7 @@ no_host_in mc1
 expect "wait" 0 -- wait mc1 --timeout 30
 same "the census before: points and share paths" "$(cat "$ROOT/out/mc1/mounts-before.txt")" \
     "$(printf '/Volumes/fakemusic\t/music\n/Volumes/fakemusic-1\t/Music\n/Volumes/fakephotos\t/photos')"
+same "with no music_mount, the filter is every smbfs mount (BC-F)" "$(cat "$ROOT/out/mc1/mounts-filter.txt")" "*"
 same "nothing new: same" "$(cat "$ROOT/out/mc1/mounts.status")" "same"
 same "the launch log has both" "$(grep -E '^mounts_(before|after) ' "$ROOT/out/mc1/launch.log")" \
     "$(printf 'mounts_before /Volumes/fakemusic,/Volumes/fakemusic-1,/Volumes/fakephotos\nmounts_after same')"
@@ -2007,6 +2013,7 @@ printf '%s\n' '//probeuser@PROBEHOST.local/music on /Volumes/fakemusic-2 (smbfs,
     '//probeuser@nas-other/scans on /Volumes/fakescans (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/app_add_mount"
 expect "launch" 0 -- launch mc2 --trials smoke
 output_has "only the music share" "music share mounts: /Volumes/fakemusic,/Volumes/fakemusic-1"
+same "the filter kept for wait: the share's path (BC-F)" "$(cat "$ROOT/out/mc2/mounts-filter.txt")" "/music"
 expect "a new mount fails nothing" 0 -- wait mc2 --timeout 30
 output_has "wait flags the new one" "mounts=new:/Volumes/fakemusic-2"
 if grep -q "fakescans" <<< "$OUTPUT"; then bad "another share's new mount was flagged"; else ok; fi
@@ -2050,6 +2057,21 @@ rm -f "$FAKE/mount_fail"
 expect "wait" 0 -- wait mc5 --timeout 30
 same "unknown" "$(cat "$ROOT/out/mc5/mounts.status")" "unknown"
 output_has "printed" "mounts=unknown"
+clear_flags
+
+# The music share's mount at music_mount goes during the launch, another share there all along (BC-F): the census after
+# goes by the filter the census before picked, the music share's, so the other share isn't a new mount of it.
+printf '%s\n' '//probeuser@probehost.local/music on /Volumes/fakemusic (smbfs, nodev, nosuid, mounted by probeuser)' \
+    '//probeuser@nas-other/photos on /Volumes/fakephotos (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/mount_smb"
+printf '%s\n' '/Volumes/fakemusic (smbfs' > "$FAKE/app_drop_mount"
+prepare mc6
+expect "launch" 0 -- launch mc6 --trials smoke
+output_has "the music share's mount" "music share mounts: /Volumes/fakemusic"
+expect "wait" 0 -- wait mc6 --timeout 30
+same "one filter for the launch: nothing new" "$(cat "$ROOT/out/mc6/mounts.status")" "same"
+if grep -q "mounts=new" <<< "$OUTPUT"; then bad "the other share read as a new mount of the music share"; else ok; fi
+same "the census after, by the music share's filter" "$(cat "$ROOT/out/mc6/mounts-after.txt")" ""
+no_host_in mc6
 clear_flags
 rm -f "$ROOT/local.conf" "$FAKE/mount_smb"
 
@@ -3580,6 +3602,23 @@ else
 fi
 grep -q '/Volumes/fakemusic-1' "$FAKE/mount_smb" && ok || bad "something unmounted the new mount"
 /bin/rm -f "${FAKE:?}/app_add_mount" "${FAKE:?}/mount_smb"
+/bin/rm -rf "${ROOT:?}/run"
+
+# A launch check_trials rejects (the host's switch first) and runs again still says it left a new mount: on its line and in
+# the report, which leaves the attempt out (BC-F).
+printf '%s\n' '//probeuser@probehost.local/music on /Volumes/fakemusic (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/mount_smb"
+printf '%s\n' '//probeuser@10.9.8.7/music on /Volumes/fakemusic-1 (smbfs, nodev, nosuid, quarantine, mounted by probeuser)' > "$FAKE/app_add_mount"
+echo host_first_once > "$FAKE/app_mode"
+expect_measure "a rejected launch's new mount" 0 -- --matrix full --label mo2 --rows p4-saved
+output_has "the rejected launch's line" "mo2.p4-saved.r1.os.a1: doesn't count, after"
+if grep "mo2.p4-saved.r1.os.a1: doesn't count" <<< "$OUTPUT" | grep -qF ", mounts=new:/Volumes/fakemusic-1. See"; then ok; else bad "the rejected launch's line lacks its new mount"; fi
+absent "it isn't done" "$ROOT/out/mo2.p4-saved.r1.os.a1/measure.done"
+if report_of mo2 | grep -qF -- '- p4-saved r1 os, attempt 1 (left out): mounts=new:/Volumes/fakemusic-1, a mount of the music share that wasn'"'"'t there before the launch'; then
+    ok
+else
+    bad "the report doesn't flag the rejected attempt's new mount"
+fi
+/bin/rm -f "${FAKE:?}/app_add_mount" "${FAKE:?}/mount_smb" "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: the panels"

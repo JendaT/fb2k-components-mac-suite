@@ -93,7 +93,9 @@ COMPARE="$SCRIPT_DIR/compare_shots.sh"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'REFUSED: %s\n' "$*" >&2; exit "$EXIT_REFUSED"; }
-fail_exit() { printf 'FAILED: %s\n' "$*" >&2; exit "$EXIT_FAILED"; }
+# LAUNCH_NOTE, set for a launch's checks, goes on the message: a new mount of the music share (K19, BC-F).
+LAUNCH_NOTE=""
+fail_exit() { printf 'FAILED: %s%s\n' "$*" "${LAUNCH_NOTE:+ (${LAUNCH_NOTE#, })}" >&2; exit "$EXIT_FAILED"; }
 
 [ -n "${HOME:-}" ] || die "HOME is not set"
 ROOT="$HOME/Projects/Foobar2000-probe"
@@ -546,6 +548,7 @@ guard_gate() {
 capture_attempt() {
     local label="$1" name folder="$SETS/$1" status=0 check component events pid bad commit
     local -a reset_args=()
+    LAUNCH_NOTE=""
     name="$(next_name "shots.$label")"
     component="$SCRIPT_DIR/../build/probe/Release/foo_jl_simplaylist.component"
     commit="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null) (build/probe, sources as they were)"
@@ -589,6 +592,8 @@ capture_attempt() {
 
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
+    # What stops the capture from here on carries the launch's new mount on its message (K19, BC-F).
+    LAUNCH_NOTE="$(mounts_flag "$name")"
     warn_plan_end "$events" "$name"
     guard_gate "$name"
     if grep -q '^# trial_error' "$events"; then
@@ -608,6 +613,7 @@ capture_attempt() {
     [ ! -e "$folder" ] || die "a set exists: $folder"
     mv "$OUTS/$name/shots" "$folder" || fail_exit "can't move the shots to $folder"
     BAD_SHOTS="$bad"
+    LAUNCH_NOTE=""
     say "$name: $(($(wc -l < "$folder/manifest.tsv") - 1)) shots in $folder, load $(load_now), $bad not ok$(mounts_flag "$name")"
     if [ "$bad" != 0 ]; then
         awk -F'\t' 'NR > 1 && $2 != "ok" { printf "    %s: %s\n", $1, $2 }' "$folder/manifest.tsv"

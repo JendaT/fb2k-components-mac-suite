@@ -4923,3 +4923,17 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
     the first run, without it, failed the capture case on "no new foobar2000 process appeared", an attempt that never
     started); `probe_report_check` 1772 checks, the new router checks each seen to fail with their piece of the report
     taken out (scratch).
+- **The mount census keeps one filter per launch** (G1, K19). Each census picked its own filter, the music share's mounts
+  when something was mounted at `music_mount` and every smbfs mount otherwise, so a music mount gone during a launch made
+  the census after count any other share, there all along, as a new mount of the music share. `probe_sandbox.sh launch` now
+  picks the filter once (`mount_filter`: the share path at `music_mount`, lower case, or `*`), keeps it in
+  `mounts-filter.txt` and takes the census before by it; `wait`'s census goes by the same file (no file: `unknown`). And a
+  launch `check_trials` rejected (the host's switch first, which `with_retry` runs again) printed no line, so its new mount
+  reached neither a line nor the report: `run_launch` now prints "doesn't count" with the mount flag for it, a
+  `check_trials` stop carries the flag on its FAILED message (`LAUNCH_NOTE`, in `capture_refshots.sh` too for its checks
+  after a launch), and the report flags a new mount in every attempt it leaves out, from the `mounts.status` in its folder
+  (`left_out_mount_flags`). Self-test: the filter file (`*` with no `music_mount`, `/music` with it); the music mount gone
+  during a launch beside another share reads `same` (the fake app's `app_drop_mount`); a host-first launch that left a mount
+  has it on its "doesn't count" line and in the report, and isn't done. `probe_report_check`: a left-out attempt's new mount
+  is flagged, a `same` one isn't, in the flags too. Self-test 2602 passed, 0 failed; `probe_report_check` 1776. The old
+  census would read the gone-mount case as `new:/Volumes/fakephotos` (reasoned from its code, not run).

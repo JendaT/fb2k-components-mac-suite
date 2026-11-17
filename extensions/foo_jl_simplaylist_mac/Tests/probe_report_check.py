@@ -2808,6 +2808,23 @@ check_true("a new mount is flagged", "- 10k-deep r2 app: mounts=new:/Volumes/fak
            "there before the launch" in slots_text.split("## Flags")[1])
 check("and only that one", [f for f in report.mount_flags(slots_launches)],
       ["10k-deep r2 app: mounts=new:/Volumes/fakemusic-1, a mount of the music share that wasn't there before the launch"])
+# BC-F: an attempt the report leaves out (no measure.done: failed, or rejected by check_trials) still has its new mount
+# flagged, from the mounts.status wait wrote in its folder.
+with tempfile.TemporaryDirectory() as folder:
+    shutil.copytree(os.path.join(FIXTURES, "fixture.10k-deep.r1.app.a1"), os.path.join(folder, "lo.10k-deep.r1.app.a2"))
+    for name, status in (("lo.10k-deep.r1.app.a1", "new:/Volumes/fakemusic-2"), ("lo.10k-deep.r2.app.a1", "same")):
+        os.makedirs(os.path.join(folder, name))
+        with open(os.path.join(folder, name, "mounts.status"), "w", encoding="utf-8") as f:
+            f.write(status + "\n")
+    lo_launches, lo_left_out = report.load_launches(folder, "lo")
+    check("left out: the counted launch alone", ([l.attempt for l in lo_launches], lo_left_out), ([2], 2))
+    check("left out: its new mount flagged, the other's not", report.left_out_mount_flags(folder, "lo", lo_launches),
+          ["10k-deep r1 app, attempt 1 (left out): mounts=new:/Volumes/fakemusic-2, a mount of the music share that wasn't "
+           "there before the launch"])
+    lo_text, _ = report.make_report(folder, "lo")
+    check_true("left out: and in the report's flags", "- 10k-deep r1 app, attempt 1 (left out): mounts=new:/Volumes/fakemusic-2"
+               in lo_text.split("## Flags")[1])
+check("left out: none with no folder", report.left_out_mount_flags(None, "lo", []), [])
 check_true("no slots line and no mount census in a report from before them",
            "Art load slots" not in text and "Mount census" not in text)
 

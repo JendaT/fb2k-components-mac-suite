@@ -62,11 +62,13 @@
 #                           smoke test has passed. --decorator registers the probe's own row
 #                           decorator provider in that process, for the estimated trial.
 #                           First it takes the mount census (K19): the music share's smbfs
-#                           mounts, into mounts-before.txt.
+#                           mounts, into mounts-before.txt, by a filter it picks then and
+#                           keeps for wait (mounts-filter.txt).
 #   wait <name> [--timeout seconds]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
 #                           pid, on a timeout or a containment hit. Once the process has gone,
-#                           the mount census again, into mounts-after.txt, and mounts.status:
+#                           the mount census again, by the launch's filter, into
+#                           mounts-after.txt, and mounts.status:
 #                           same, new:<point>[,<point>] for a mount that wasn't there before
 #                           the launch (printed as mounts=new:<point>; never unmounted here),
 #                           or unknown.
@@ -1710,12 +1712,12 @@ mount_look() {
 
 # --- The mount census (K19) ---
 
-# The music share's smbfs mounts, one "<point>\t<share path>" line each, sorted. The share is the one mounted at local.conf's
-# music_mount, by its share path and whatever the host was called: one share can be mounted twice under two names for the
-# host, as D241's second mount is. With no smbfs mount there, or no music_mount, every smbfs mount counts. mount(8) reads the
-# kernel's table and doesn't wait on a volume, so a share that has stopped answering still lists. The host and the user stay
-# inside awk: no line here, in a file or printed, has either.
-mount_census() {
+# Which smbfs mounts the census lists, picked once a launch, before it (BC-F): the share mounted at local.conf's music_mount,
+# by its share path in lower case, whatever the host was called (one share can be mounted twice under two names for the host,
+# as D241's second mount is); "*", every smbfs mount, with no smbfs mount there or no music_mount. The launch keeps it in
+# mounts-filter.txt and the census after goes by it too, so a music mount gone during the launch can't make another share,
+# there all along, read as a new mount of the music share. A share path only: no host and no user.
+mount_filter() {
     local music_mount=""
     [ -f "$LOCAL_CONF" ] && music_mount="$(sed -n 's/^music_mount=//p' "$LOCAL_CONF" | head -1)"
     mount | awk -v music="${music_mount%/}" '
@@ -1726,21 +1728,33 @@ mount_census() {
             if (substr(line, 1, 2) != "//" || at == 0) next
             source = substr(line, 3, at - 3)
             slash = index(source, "/")
-            n++
-            points[n] = substr(line, at + 4)
-            shares[n] = slash ? substr(source, slash) : "/"
+            if (music != "" && substr(line, at + 4) == music) share = tolower(slash ? substr(source, slash) : "/")
         }
-        END {
-            share = ""
-            for (i = 1; i <= n; i++) if (music != "" && points[i] == music) share = tolower(shares[i])
-            for (i = 1; i <= n; i++) if (share == "" || tolower(shares[i]) == share) printf "%s\t%s\n", points[i], shares[i]
+        END { print (share == "" ? "*" : share) }'
+}
+
+# The smbfs mounts mount_filter's filter takes, one "<point>\t<share path>" line each, sorted. mount(8) reads the kernel's
+# table and doesn't wait on a volume, so a share that has stopped answering still lists. The host and the user stay inside
+# awk: no line here, in a file or printed, has either.
+mount_census() {
+    mount | awk -v filter="$1" '
+        / \(smbfs[,)]/ {
+            line = $0
+            sub(/ \(smbfs[,)].*$/, "", line)
+            at = index(line, " on ")
+            if (substr(line, 1, 2) != "//" || at == 0) next
+            source = substr(line, 3, at - 3)
+            slash = index(source, "/")
+            share = slash ? substr(source, slash) : "/"
+            if (filter == "*" || tolower(share) == filter) printf "%s\t%s\n", substr(line, at + 4), share
         }' | sort
 }
 
-# The census into a file of the launch's folder, written only once it's taken. 1 if it couldn't be.
+# The census by a filter into a file of the launch's folder, written only once it's taken. 1 if it couldn't be.
 take_mount_census() {
-    local file="$1" lines
-    lines="$(mount_census)" || return 1
+    local file="$1" filter="$2" lines
+    [ -n "$filter" ] || return 1
+    lines="$(mount_census "$filter")" || return 1
     printf '%s' "$lines${lines:+$'\n'}" > "$file" || return 1
 }
 
@@ -1753,9 +1767,10 @@ mount_points() {
 # Once the launch's process has gone: the census again, and what's new since the one before the launch. Once per launch.
 # A new mount is flagged, never unmounted: who made it, and whether anything still reads through it, isn't known here.
 mounts_after_quit() {
-    local status new
+    local status new filter
     [ ! -f "$OUT/mounts.status" ] || return 0
-    if [ ! -f "$OUT/mounts-before.txt" ] || ! take_mount_census "$OUT/mounts-after.txt"; then
+    filter="$(cat "$OUT/mounts-filter.txt" 2>/dev/null)"
+    if [ ! -f "$OUT/mounts-before.txt" ] || ! take_mount_census "$OUT/mounts-after.txt" "$filter"; then
         status=unknown
     else
         new="$(awk -F'\t' 'FILENAME == ARGV[1] { seen[$0] = 1; next } !($0 in seen) { printf "%s%s", sep, $1; sep = "," }' \
@@ -1816,8 +1831,12 @@ cmd_launch() {
         write_plan "$trials"
     fi
     music_mount="$(mount_state)"
-    # It fails no launch: without it the census after says unknown.
-    take_mount_census "$OUT/mounts-before.txt" || say "no mount census before the launch: mount(8) failed"
+    # The filter, then the census by it (BC-F). Neither fails a launch: without them the census after says unknown.
+    local filter=""
+    if ! filter="$(mount_filter)" || ! printf '%s\n' "$filter" > "$OUT/mounts-filter.txt" ||
+        ! take_mount_census "$OUT/mounts-before.txt" "$filter"; then
+        say "no mount census before the launch: mount(8) failed"
+    fi
     {
         say "started $(date '+%Y-%m-%d %H:%M:%S')"
         say "free_gib $(($(free_kb) / 1024 / 1024))"

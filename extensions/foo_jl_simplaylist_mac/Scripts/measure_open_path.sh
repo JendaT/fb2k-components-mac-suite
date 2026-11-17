@@ -247,9 +247,10 @@
 # launch, and the report's "Profile census" holds the details ("Census" in docs/OPEN_PATH_PROBE.md).
 #
 # Every launch also has probe_sandbox.sh's mount census (K19): the music share's smbfs mounts before the launch and after
-# its process has gone. Its mounts.status goes into measure.done as mounts=same|new:<point>|unknown, and onto the launch's
-# line when it isn't same: mounts=new:<point> for a mount that wasn't there before (on a failed launch's line too). It fails
-# no launch, and nothing is unmounted.
+# its process has gone, by one filter the launch picks before it. Its mounts.status goes into measure.done as
+# mounts=same|new:<point>|unknown, and onto the launch's line when it isn't same: mounts=new:<point> for a mount that wasn't
+# there before, on a failed launch's line too, and on the line or the FAILED message of one check_trials rejects (BC-F). It
+# fails no launch, and nothing is unmounted.
 #
 # Every launch, of every mode, fails on the playback guard (K2, D233): a "# guard" line in its events, a stop at arming or
 # of a later start, prints that line and exits 2 before any verdict, and the launch doesn't count. That holds for a launch
@@ -332,7 +333,9 @@ REPORT="$SCRIPT_DIR/probe_report.py"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'REFUSED: %s\n' "$*" >&2; exit "$EXIT_REFUSED"; }
-fail_exit() { printf 'FAILED: %s\n' "$*" >&2; exit "$EXIT_FAILED"; }
+# LAUNCH_NOTE, set around a launch's checks, goes on the message: a new mount of the music share (K19, BC-F).
+LAUNCH_NOTE=""
+fail_exit() { printf 'FAILED: %s%s\n' "$*" "${LAUNCH_NOTE:+ (${LAUNCH_NOTE#, })}" >&2; exit "$EXIT_FAILED"; }
 
 [ -n "${HOME:-}" ] || die "HOME is not set"
 ROOT="$HOME/Projects/Foobar2000-probe"
@@ -1020,16 +1023,26 @@ run_launch() {
     # The mount census (K19), from wait: whatever happened to the launch.
     mounts="$(cat "$OUTS/$name/mounts.status" 2>/dev/null)"
     mounts="${mounts:-unknown}"
+    # A launch refused before it started has no census, so only a new mount goes on a line that isn't ok's.
+    [ "${mounts#new:}" = "$mounts" ] || failed_mounts=", mounts=$mounts"
     if [ "$status" != 0 ]; then
-        # A launch refused before it started has no census, so only a new mount goes on this line.
-        [ "${mounts#new:}" = "$mounts" ] || failed_mounts=", mounts=$mounts"
         say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: FAILED with exit $status, after $elapsed s$failed_mounts. See $LOG"
         # A guard line in a failed launch ends the run here, before with_retry gives it a second go (K2, BC-F).
         guard_gate "$name"
         return "$status"
     fi
-    check_trials "$name" || return $?
+    # One check_trials rejects carries the new mount too (K19, BC-F): on fail_exit's message, or on the line of a launch
+    # that doesn't count (the host's switch first), which with_retry runs again.
+    LAUNCH_NOTE="$failed_mounts"
+    check_trials "$name"
+    check=$?
+    if [ "$check" != 0 ]; then
+        LAUNCH_NOTE=""
+        say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: doesn't count, after $elapsed s$failed_mounts. See $LOG"
+        return "$check"
+    fi
     check_volume_cut "$name"
+    LAUNCH_NOTE=""
     bookmarks="$(launch_bookmarks "$name")"
     prefs="$(cat "$OUTS/$name/prefs-diff.status")"
     manifest="$(cat "$OUTS/$name/manifest-diff.status")"
