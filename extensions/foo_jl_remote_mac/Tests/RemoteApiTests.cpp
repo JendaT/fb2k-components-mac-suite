@@ -214,6 +214,14 @@ static void testSeek() {
     CHECK(parseSeekPosition({{"position", "0"}}, s) && s == 0, "start");
     CHECK(!parseSeekPosition({{"position", "-1"}}, s), "negative");
     CHECK(!parseSeekPosition({}, s), "missing");
+
+    g_context = "clampSeekPosition";
+    CHECK_FLOAT_EQ(clampSeekPosition(93.5, 240), 93.5, "inside the track");
+    CHECK_FLOAT_EQ(clampSeekPosition(500, 240), 240, "past the end");
+    CHECK_FLOAT_EQ(clampSeekPosition(240, 240), 240, "at the end");
+    CHECK_FLOAT_EQ(clampSeekPosition(-3, 240), 0, "before the start");
+    CHECK_FLOAT_EQ(clampSeekPosition(500, 0), 500, "unknown length");
+    CHECK_FLOAT_EQ(clampSeekPosition(std::nan(""), 240), 0, "NaN");
 }
 
 static void testParseIndex() {
