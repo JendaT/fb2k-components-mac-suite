@@ -1,7 +1,8 @@
 #!/bin/bash
 #
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
-# header bar, the band (W7), the column fitter, the Display Style menu and the controller's four headers.
+# header bar, the band (W7), the column fitter, the Display Style menu and the controller's four headers; and the shared
+# play router core, shared/JLPlayRouterCore.h (W11), compiles as plain C++: no SDK, no Foundation, no Objective-C.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -10,6 +11,10 @@
 # Negative control first, in both variants: a scratch file in build/tests that includes src/fb2k_sdk.h has to fail
 # with the same flags. If it compiles, the SDK is reachable without -I (through CPATH, say), the files' passes
 # would prove nothing, and the check fails.
+#
+# The router core is compiled through a one-line file, CXX_FILES below, as C++ (-x c++) rather than Objective-C++, so an
+# include of Foundation fails it too; a second control, a C++ file that includes Foundation, has to fail with those
+# flags, in both variants.
 #
 # Plain clang++ builds against the Command Line Tools SDK (27.2 when this was written), while the product builds
 # against Xcode's (27.0). A difference between Apple SDKs is the product build's to catch: this check is only
@@ -44,6 +49,7 @@ CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
 CONTROLLER_BINDING_HEADER=build/tests/check_sdk_free_controller_binding_header.mm
+ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
@@ -64,6 +70,12 @@ FILES=(
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
 
+# Plain C++, project-relative, the same way.
+CXX_FILES=(
+    "$ROUTER_CORE"
+)
+CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall)
+
 # Two lists side by side: bash 3.2 (macOS) has no associative arrays.
 VARIANT_NAMES=(plain SIMPLAYLIST_PROBE=1)
 VARIANT_DEFINES=("" -DSIMPLAYLIST_PROBE=1)
@@ -75,15 +87,45 @@ printf '#import "../../src/UI/SimPlaylistController.h"\n' > "$PROJECT_DIR/$CONTR
 printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DIR/$CONTROLLER_PRIVATE_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
+printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
+FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
+printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"
 
 failures=0
 compiles=0
 
-# The flags for variant $1, one per line.
+# The flags for variant $1, one per line: Objective-C++ by default, C++ with a second argument "cxx".
 variant_flags() {
-    printf '%s\n' "${FLAGS[@]}"
+    if [ "${2:-}" = "cxx" ]; then
+        printf '%s\n' "${CXX_FLAGS[@]}"
+    else
+        printf '%s\n' "${FLAGS[@]}"
+    fi
     if [ -n "${VARIANT_DEFINES[$1]}" ]; then
         printf '%s\n' "${VARIANT_DEFINES[$1]}"
+    fi
+}
+
+# Compiles $1, project-relative, with the flags that follow, and counts it.
+compile_file() {
+    local file="$1" name="$2"
+    shift 2
+    compiles=$((compiles + 1))
+    if [ ! -f "$PROJECT_DIR/$file" ]; then
+        echo "    FAIL $file ($name): no such file"
+        failures=$((failures + 1))
+        return
+    fi
+    # From the project directory, so diagnostics name the file as listed. Warnings show; only errors fail.
+    local output
+    if output="$(cd "$PROJECT_DIR" && clang++ "$@" "$file" 2>&1)"; then
+        echo "    ok   $file ($name)"
+    else
+        echo "    FAIL $file ($name)"
+        failures=$((failures + 1))
+    fi
+    if [ -n "$output" ]; then
+        printf '%s\n' "$output"
     fi
 }
 
@@ -101,22 +143,25 @@ for v in 0 1; do
     fi
 
     for file in "${FILES[@]}"; do
-        compiles=$((compiles + 1))
-        if [ ! -f "$PROJECT_DIR/$file" ]; then
-            echo "    FAIL $file ($name): no such file"
-            failures=$((failures + 1))
-            continue
-        fi
-        # From the project directory, so diagnostics name the file as listed. Warnings show; only errors fail.
-        if output="$(cd "$PROJECT_DIR" && clang++ "${flags[@]}" "$file" 2>&1)"; then
-            echo "    ok   $file ($name)"
-        else
-            echo "    FAIL $file ($name)"
-            failures=$((failures + 1))
-        fi
-        if [ -n "$output" ]; then
-            printf '%s\n' "$output"
-        fi
+        compile_file "$file" "$name" "${flags[@]}"
+    done
+
+    cxx_flags=()
+    while IFS= read -r flag; do cxx_flags+=("$flag"); done < <(variant_flags "$v" cxx)
+    if output="$(cd "$PROJECT_DIR" && clang++ "${cxx_flags[@]}" "$CONTROL" 2>&1)"; then
+        echo "    FAIL negative control ($name, C++): a file including src/fb2k_sdk.h compiled, so the SDK is reachable"
+        failures=$((failures + 1))
+    else
+        echo "    ok   negative control ($name, C++): the SDK refused"
+    fi
+    if output="$(cd "$PROJECT_DIR" && clang++ "${cxx_flags[@]}" "$FOUNDATION_CONTROL" 2>&1)"; then
+        echo "    FAIL negative control ($name, C++): a file including Foundation compiled as C++"
+        failures=$((failures + 1))
+    else
+        echo "    ok   negative control ($name, C++): Foundation refused"
+    fi
+    for file in "${CXX_FILES[@]}"; do
+        compile_file "$file" "$name, C++" "${cxx_flags[@]}"
     done
 done
 
@@ -124,4 +169,4 @@ if [ "$failures" -gt 0 ]; then
     echo "==> check_sdk_free: $failures failed"
     exit 1
 fi
-echo "==> check_sdk_free: control refused in both variants, $compiles compiles with no SDK"
+echo "==> check_sdk_free: controls refused in both variants, $compiles compiles with no SDK"

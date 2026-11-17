@@ -4271,3 +4271,78 @@ the orchestrator's.
   so the benchmark wasn't run. Each new check seen to fail with its piece taken out, in a scratch copy: `showsBand`
   ignoring `jl_chrome`, `bindLayoutLine` without braces, the stack ignoring the band, the band with no autoresizing mask,
   a hidden button keeping its action, `bandLine` keeping control characters, and the report's `scroll_top` comparison.
+
+## 2026-11-17: the play router's core, shared/JLPlayRouterCore.h (W11)
+
+p7-design W11 (3.5, D212-D215, D218; K3, K14, K15, K16, K18). A header-only router core in `shared/`, pure C++20 (no SDK,
+no Foundation, no Objective-C), written against a host it is given: what Browsing does with Browser and Now Playing. No
+consumer yet: nothing in the component includes it, so the normal and probe binaries are as they were apart from build
+noise. W12 binds it to the SDK (`shared/JLPlayRouter.h`) and starts it in SimPlaylist.
+
+- **Hygiene (D218)**: the body is in `#pragma GCC visibility push(hidden)` and `jl_router::v1` (inline); no mutable inline
+  variable, no static member; a Router's state is its own. `nm -gU -C` on the normal binary shows no `jl_router` symbol (0,
+  trivially: no consumer).
+- **Switch**: `browsingOn()` is `jl.browsing.mode == 1`; absent, 0 and any other value are off. In mode 0 every verb returns
+  Refused (or none) after one read of the mode: no other read, no property read (3.12), no write.
+- **Roles (D211, K3, K15)**: `ensure` creates at the end, named "Browser" or "Now Playing", tags in the same call and writes
+  the owner key; never adopts by name; a panel that opens creates only while no owner was ever recorded. `resolveRole`
+  follows K3: the live tagged owner; else, with an owner recorded, the one tagged playlist the Router saw created after it
+  saw the owner removed, in this session and in mode 1 (`noteRemoved` with the removed GUIDs, `noteCreated` with a new
+  one, from W12's playlist callback, and not a known copy); else none. No owner recorded means no adoption. Every other
+  tagged playlist is a copy (recorded, up to 16, never written). Any read of a mode other than 1 ends the watch
+  (`forgetRemovals` too). `roleOf` is the resolved owner, so a tagged copy is an ordinary playlist.
+- **Fork (D214)**: `forkFromBrowser` is exactly `undoBackup, clear, add, setProperty(origin), setFocus, start` on Now Playing,
+  or `setFocus, start` when Now Playing's origin came through the Browser with the same non-zero generation and it holds
+  the same tracks in the same order. `play` (a source's list) always copies, clears the caller's `via`, and puts one track
+  in for `Single`; it never falls back to a user or the active playlist (NoRole). A lock on Now Playing against adds or
+  removes gives Locked.
+- **Show (K18)**: one undo point first: `undoBackup, clear, add, setProperty(origin)` on the Browser, with a fresh random
+  non-zero generation. Every origin the router writes records its list: count and an order hash (FNV-1a 64 over each
+  track's `trackKey`, itself FNV-1a over path, a 0 byte and subsong, so it survives a restart). `holdsList` tells when the
+  playlist no longer holds that list (after the Browser's undo, an edit): the band then reads plain "Browser" (W14/W17).
+- **Echo (D225)**: `echoIndex` as 3.9 has it, plus: a Browser origin that records a count must equal the Browser's count.
+- **Queue and the rest (K14)**: `addToQueue` by handle; `playNext` reads the queue, flushes it, adds the new tracks by handle,
+  then puts each old entry back by position only while that position still holds its track, else by handle
+  (`playNextPlan`); `addToCurrent` appends after an undo point, refused for the Browser; `save` creates at the end, never
+  tags, never activates. They stay in the core with their tests; SimPlaylist exposes none of them in phase 7.
+  `lockVersion` is dropped; `lockName()` gives "JL Browser: plays in Now Playing (router 1)" for W12.
+- **Origin codec**: a flat JSON object, `"v":1` and string values only (numbers as canonical decimals), label cut to 256
+  bytes on a UTF-8 boundary, nullopt over 4 KiB or for a field that isn't UTF-8 (the router then writes the origin without
+  its text fields, so a playlist never keeps the previous list's generation). The reader is strict: escapes checked,
+  surrogate pairs whole, no `\u0000`, no raw control character, well-formed UTF-8, no duplicate key, `gen` required,
+  `count` and `order` together; unknown string keys ignored.
+- **Differences from 3.5's sketch** (the code is the record): `resolveRole` takes the restored list and drops
+  `ownerLiveAndTagged` (it reads that from the scan), and `Resolution` carries the index; `playNextPlan` takes what each
+  position holds now and returns steps that index into the old queue and the new tracks, because the host re-adds real
+  handles, not identities; `addToQueue` and `playNext` return a Result (mode 0 refuses them); `Result` sits at namespace
+  scope with an alias in the Router; the host concept is what the Router calls (it adds `single`, `trackKey`,
+  `itemIdentity`, `queueContents(Items &)`, and leaves out `hasProperty`, `indexOf`, `name`, `itemCount`,
+  `handleIdentity`, `lockPresent`, `lockName`, `log`).
+- **Known edge (K3 as written)**: after the owner's removal in mode 1, a duplicate of a tagged copy made before the
+  restore is also "created after the removal" and would be re-linked; the core can't tell it from a recycler restore.
+- **Tests**: `JLPlayRouterCoreTests` (204 checks): keys, the lock name, ids, role tags, track keys and order hashes,
+  origin round trips and exact text, the label's cut at each UTF-8 width, the 4096-byte edge, 59 malformed inputs and
+  what the reader takes, the copies codec (cap, dedupe, junk), every resolveRole row of the design adapted to K3 plus K3's
+  own (a duplicate made in mode 0 before the owner's removal), `mayCreate`, `forkPlan`, `echoIndex`, `holdsList`,
+  `playNextPlan` with mixed entries. `JLPlayRouterTests` (246 checks) against `Tests/FakeRouterHost.h`: mode 0 (absent, 0,
+  2, -1) refusing every verb with one mode read each and nothing else; `ensure`; the fork's exact log and StartOnly; play;
+  show's log, two Shows, the Browser's undo restoring the first list's order hash while the origin stops holding; the
+  origin fallback; the queue verbs; Add to Current; save; roleOf; K3 through the Router (a duplicate never written, remove
+  and restore re-linked, the K3 row ending in a fresh Browser with the duplicate's tracks and properties unchanged, two
+  restores, startup, a restore in mode 0, mode 0 or `forgetRemovals` between removal and restore, a removal of another
+  playlist). Each was seen to fail with its piece taken out, in scratch copies of the header (21 mutations, from "adopt
+  the first tagged with no owner" and "show without its undo point" to "the reader takes any v").
+- **K16, suite `shared_versions`** (`Scripts/check_shared_versions.sh`, `Tests/SharedVersionsLib.cpp`,
+  `Tests/SharedVersionsMain.cpp`): two dylibs from the header, versions 1 and 2 with the same inline namespace (the worst
+  case), loaded into one process with `RTLD_NOW | RTLD_GLOBAL` in both orders, each report their own version through
+  `lockName()` (built at -O0 so it stays a call), and export no `jl_router` symbol. Control: the same with the two
+  visibility pragmas taken out: the second reports the first's version (measured on this system: dyld coalesces exported
+  weak definitions across `RTLD_GLOBAL` images; with `RTLD_LOCAL` it didn't in a scratch try). If a later system stops
+  mixing, the control fails the suite rather than letting the pass prove nothing. W9 adds `jl_pasteboard.h` to it.
+- **`check_sdk_free`**: compiles a one-line file including the header as C++ (`-x c++`), in both variants, after the SDK
+  control and a new control that a C++ file including Foundation fails: 32 compiles.
+- **Checked**: `build.sh`: 72 suites PASS (`JLPlayRouterCoreTests`, `JLPlayRouterTests`, `shared_versions` new;
+  `check_sdk_free` 32 compiles), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` on the normal binary 0
+  `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`. The header compiles clean with the product's warnings plus `-Wextra
+  -Wconversion -Wsign-conversion -Wcomma -pedantic`. No model, plan or drawing code changed: the benchmark and the shot
+  sets weren't run.

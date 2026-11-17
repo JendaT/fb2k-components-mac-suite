@@ -297,9 +297,10 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `PlaylistCommands.mm` and four one-line files importing `SimPlaylistController.h`, (since BX2)
   `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since Y13) `SimPlaylistController+Styles.h` and
   (since W7) `SimPlaylistController+Binding.h`, `-fsyntax-only` with no `-I` and no prefix header, plain and with
-  `-DSIMPLAYLIST_PROBE=1`: 30 compiles. First, in both variants, a negative
-  control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh`
-  prints `PASS check_sdk_free`.
+  `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, compiled as C++
+  (`-x c++`) so Foundation fails it too: 32 compiles. First, in both variants, a negative
+  control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
+  compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
   `src/Integration`. Since Y6 it also asks the class for each Rows entry point and each method `SimPlaylistView+ListParts.h`
   declares, and since Y9 each Grid entry point: a style category left out of a target compiles and links, then fails at run

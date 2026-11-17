@@ -31,7 +31,13 @@
 #
 # Scripts/check_sdk_free.sh is a suite too, check_sdk_free: the view and what it draws
 # and drops with compile with no SDK, plain and as the probe build, after a negative
-# control that shows the SDK can't be reached.
+# control that shows the SDK can't be reached; and shared/JLPlayRouterCore.h compiles as
+# plain C++.
+#
+# Scripts/check_shared_versions.sh is the suite shared_versions (p7-design K16): two dylibs
+# built from shared/JLPlayRouterCore.h with different version constants, loaded into one
+# process, each report their own version, and a control without the header's visibility
+# pragmas shows the loader would mix them. W9 adds shared/jl_pasteboard.h to it.
 #
 # Scripts/check_list_paths.sh, phase 6's List guard, was a suite here from Y2 to Y15. Phase 6's
 # exit (Y16, p6-design correction C1) took it out, so phases 7-8 and bug fixes can edit List's
@@ -195,6 +201,14 @@ if "$SCRIPT_DIR/check_sdk_free.sh"; then
     echo "PASS check_sdk_free"
 else
     fail_suite check_sdk_free
+fi
+
+echo "==> Checking two versions of a shared header keep their own in one process..."
+SUITE_COUNT=$((SUITE_COUNT + 1))
+if "$SCRIPT_DIR/check_shared_versions.sh"; then
+    echo "PASS shared_versions"
+else
+    fail_suite shared_versions
 fi
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
