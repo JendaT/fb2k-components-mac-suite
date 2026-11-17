@@ -110,7 +110,7 @@ inline constexpr uint32_t kFilterDefaultAction = 1u << 6;
 inline constexpr size_t kMaxOriginBytes = 4096;  // an encoded origin; a larger one isn't written or read
 inline constexpr size_t kMaxLabelBytes = 256;    // an origin's label is cut to this, on a UTF-8 boundary
 inline constexpr size_t kMaxRoleTagBytes = 16;   // a role property longer than this is no role
-inline constexpr size_t kMaxCopies = 16;         // known copies remembered, the oldest dropped
+inline constexpr size_t kMaxCopies = 16;         // known copies remembered; more aren't stored (BC-F)
 
 inline constexpr std::string_view kViaBrowser = "browser";  // Origin::via of a Now Playing filled from the Browser
 
@@ -343,6 +343,12 @@ inline void appendJsonField(std::string &out, std::string_view key, std::string_
     appendJsonString(out, value);
 }
 
+// What an origin's text field may hold: valid UTF-8 with no NUL. appendJsonString would write a NUL as \u0000, which
+// decodeOrigin refuses, so an origin with one isn't encoded at all (BC-F): every origin that encodes reads back.
+inline bool originText(std::string_view text) {
+    return validUtf8(text) && text.find('\0') == std::string_view::npos;
+}
+
 // The origin with only via, the generation and the list: no text field that could name another list.
 inline Origin withoutText(const Origin &origin) {
     Origin bare;
@@ -358,10 +364,11 @@ inline Origin withoutText(const Origin &origin) {
 // {"v":1,"source":"…","kind":"…","label":"…","query":"…","entity":"…","via":"…","gen":"<decimal>"} with "count" and
 // "order" after gen when the origin has a list. Empty text fields are left out; gen is always written; numbers are
 // decimal strings, so every value but v is a string. The label is cut to kMaxLabelBytes on a UTF-8 boundary. nullopt
-// when a field isn't valid UTF-8 or the whole is over kMaxOriginBytes.
+// when a field isn't valid UTF-8 or holds a NUL (which decodeOrigin refuses as \u0000), or the whole is over
+// kMaxOriginBytes; whatever it returns, decodeOrigin reads back.
 inline std::optional<std::string> encodeOrigin(const Origin &origin) {
     for (const std::string *field : {&origin.source, &origin.kind, &origin.label, &origin.query, &origin.entity, &origin.via}) {
-        if (!validUtf8(*field)) return std::nullopt;
+        if (!detail::originText(*field)) return std::nullopt;
     }
     std::string out = "{\"v\":1";
     const std::string_view label = std::string_view(origin.label).substr(0, utf8Cut(origin.label, kMaxLabelBytes));
@@ -768,7 +775,8 @@ public:
 
     // The role's playlist now (resolveRole). Reads every playlist's role property, and while a removal of the owner is
     // watched the names of the tagged playlists created since; in mode 1 it writes the owner record on a re-link and
-    // newly met copies. In mode 0 it reads nothing more and returns none.
+    // newly met copies while fewer than kMaxCopies are known (nothing when none is added). In mode 0 it reads nothing
+    // more and returns none.
     std::optional<size_t> find(Role role) {
         if (role == Role::None || !on()) return std::nullopt;
         const char *key = ownerKey(role);
@@ -780,10 +788,17 @@ public:
             if (resolution.ownerChanged) m_host.writeGuid(key, *resolution.playlist);
             watch(role) = Watch{};
         }
-        if (!resolution.newCopies.empty()) {
-            copies.insert(copies.end(), resolution.newCopies.begin(), resolution.newCopies.end());
-            m_host.writeString(kOwnerCopiesKey, encodeCopies(copies));
+        // Newly met copies join the known ones while there's room; past kMaxCopies they aren't stored, and the key is
+        // written only when what's stored changes (BC-F). Dropping the oldest to make room would make it new again at
+        // the next find, so with more live copies than that every find, and every roleOf, would write. A copy that isn't
+        // stored is no risk: K3 re-links only a restore it watched, never an unknown playlist.
+        bool added = false;
+        for (const Id &copy : resolution.newCopies) {
+            if (copies.size() >= kMaxCopies) break;
+            copies.push_back(copy);
+            added = true;
         }
+        if (added) m_host.writeString(kOwnerCopiesKey, encodeCopies(copies));
         return resolution.index;
     }
 

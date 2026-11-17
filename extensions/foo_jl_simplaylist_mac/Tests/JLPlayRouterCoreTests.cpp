@@ -176,6 +176,34 @@ void testOriginRoundTrips() {
         CHECK(!raw, "no raw control character in the text");
         CHECK(decode(*escapedText) == escaped, "escapes and UTF-8 read back");
     }
+
+    // BC-F: every byte below 0x20 the encoder takes reads back, in every text field; NUL it doesn't take, as decodeOrigin
+    // refuses \u0000, so no origin it writes fails to read.
+    for (int byte = 0; byte < 0x20; byte++) {
+        Origin control;
+        control.source = std::string("s") + (char)byte;
+        control.kind = std::string(1, (char)byte) + "k";
+        control.label = std::string("l") + (char)byte + "l";
+        control.query = std::string(1, (char)byte);
+        control.entity = std::string("e") + (char)byte;
+        control.via = std::string("v") + (char)byte;
+        control.gen = 1;
+        const std::optional<std::string> text = encodeOrigin(control);
+        g_context = "origin round trips: byte " + std::to_string(byte);
+        if (byte == 0) {
+            CHECK(!text, "a NUL: not encoded (BC-F)");
+        } else {
+            CHECK(text && decode(*text) == control, "encodes and reads back");
+        }
+    }
+    g_context = "origin round trips";
+    Origin nul;
+    nul.label = std::string("before\0after", 12);
+    CHECK(!encodeOrigin(nul), "a NUL in the label: nullopt");
+    nul.label = "fine";
+    CHECK(encodeOrigin(nul).has_value(), "the same origin without it encodes");
+    nul.entity = std::string("\0", 1);
+    CHECK(!encodeOrigin(nul), "a NUL in another field: nullopt");
 }
 
 void testOriginCaps() {

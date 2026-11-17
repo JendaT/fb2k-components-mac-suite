@@ -491,6 +491,48 @@ void testWriteOriginFallback() {
     CHECK(rig.host.lists[rig.browser].origin.has_value(), "an origin is still written");
     CHECK(written.gen == 31 && written.hasList && written.count == 2, "its generation and list");
     CHECK(written.label.empty() && written.kind.empty(), "without the text fields");
+
+    g_context = "an origin with a NUL (BC-F)";
+    Rig nulRig;
+    nulRig.host.randoms = {32};
+    Router<FakeRouterHost> nulRouter(nulRig.host);
+    Origin withNul;
+    withNul.label = std::string("a\0b", 3);
+    withNul.kind = "playlist";
+    nulRouter.show({3, 4, 5}, withNul);
+    const std::optional<std::string> &bytes = nulRig.host.lists[nulRig.browser].origin;
+    const std::optional<Origin> read =
+        bytes ? decodeOrigin(reinterpret_cast<const uint8_t *>(bytes->data()), bytes->size()) : std::nullopt;
+    CHECK(read.has_value(), "what's written reads back");
+    CHECK(read && read->gen == 32 && read->hasList && read->count == 3, "its generation and list");
+    CHECK(read && read->label.empty() && read->kind.empty(), "without the text fields");
+}
+
+// BC-F: with more tagged copies than kMaxCopies, find and roleOf write jl.browsing.owner.copies once, at the first find
+// that meets them, and never again: the copies past the 16th aren't stored, so none reads as new at the next find.
+void testCopiesOverflow() {
+    for (const size_t count : {size_t(17), size_t(40)}) {
+        g_context = "copies past 16 (BC-F): " + std::to_string(count);
+        Rig rig;
+        // 17 copies of the Browser; 40 of both roles, which share one list.
+        for (size_t i = 0; i < count; i++) rig.host.duplicate(count == 17 || i % 2 == 0 ? rig.browser : rig.nowPlaying);
+        Router<FakeRouterHost> router(rig.host);
+        CHECK(router.find(Role::Browser) == std::optional<size_t>(rig.browser), "the owner found");
+        checkCalls(rig.host.configWrites, {"writeString(" + std::string(kOwnerCopiesKey) + ")"}, "one write, at the first find");
+        CHECK(decodeCopies(rig.host.strings[kOwnerCopiesKey]).size() == kMaxCopies, "16 stored");
+        const std::string stored = rig.host.strings[kOwnerCopiesKey];
+        rig.host.forgetLogs();
+        for (int round = 0; round < 5; round++) {
+            CHECK(router.find(Role::Browser) == std::optional<size_t>(rig.browser), "the owner still");
+            CHECK(router.find(Role::NowPlaying) == std::optional<size_t>(rig.nowPlaying), "Now Playing's owner");
+            CHECK(router.roleOf(rig.browser) == Role::Browser, "roleOf the owner");
+            CHECK(router.roleOf(rig.host.lists.size() - 1) == Role::None, "roleOf a copy past the 16th");
+            CHECK(router.roleOf(rig.user) == Role::None, "roleOf a user playlist");
+        }
+        checkCalls(rig.host.configWrites, {}, "no config write after the first find");
+        CHECK(rig.host.strings[kOwnerCopiesKey] == stored, "the stored copies as they were");
+        checkCalls(rig.host.calls, {}, "and no playlist write");
+    }
 }
 
 void testQueue() {
@@ -844,6 +886,7 @@ int main() {
     testAddToCurrent();
     testSave();
     testRoleOf();
+    testCopiesOverflow();
     testK3();
     TEST_MAIN_END();
 }

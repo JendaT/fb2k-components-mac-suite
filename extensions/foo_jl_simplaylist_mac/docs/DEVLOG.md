@@ -4871,3 +4871,18 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   restore renamed before the refresh doesn't. 9 checks fail with the name check taken out (scratch). `kRouterVersion`
   stays 1: nothing with the router has shipped and SimPlaylist is its only consumer, as with `a2d31365`. The `--roles`
   trial's `restore` step is what shows the host's restore keeps the name; it re-gates with this.
+- **No copies write per lookup** (W11; the W13 review found it under the Finder policy and the playing guard, whose
+  `roleOfIndex` runs `find` twice). With more than 16 live tagged copies (both roles share the list), each `find` met the
+  copy `decodeCopies` had dropped as new, stored it and dropped another, so every `find` and every `roleOf` wrote
+  `jl.browsing.owner.copies`. Now newly met copies are stored only while fewer than `kMaxCopies` are known, the rest not at
+  all, and the key is written only when something is added. A copy that isn't stored is no risk: K3 re-links only a
+  restore it watched. The list can fill with copies since removed; it's bookkeeping (K3), and nothing prunes it.
+  `JLPlayRouterTests::testCopiesOverflow`: with 17 copies and with 40 of both roles, one write at the first `find` and
+  none in five rounds of `find` and `roleOf` after (fails on the previous core: a write each call).
+- **Origins with a NUL read back** (W11). `validUtf8` accepted a NUL and `appendJsonString` wrote it as `\u0000`, which
+  `decodeOrigin` refuses, so such an origin was written and then read as none. Now `encodeOrigin` refuses a text field
+  with a NUL (`detail::originText`), as it refuses one that isn't UTF-8, and `writeOrigin` falls back to the origin
+  without its text fields, which reads back. The reader stays strict. Tests: every byte below 0x20 in every field encodes
+  and reads back, NUL in any field doesn't encode; a Show with a NUL in its label writes an origin with its generation and
+  list and no text, which reads back (fails on the previous core: nothing read back). A playlist name can't hold a NUL
+  through the SDK, so this changes nothing a user can reach today.
