@@ -11,11 +11,14 @@
 
 #import "RemoteServer.h"
 
-JL_COMPONENT_ABOUT(
+JL_COMPONENT_ABOUT_BY(
     "LAN Remote",
     REMOTE_VERSION,
+    "Scannou",
     "Control foobar2000 from a phone on your local network\n\n"
+    "Preferences: Tools > LAN Remote\n\n"
     "Features:\n"
+    "- Off until enabled; phones pair by scanning the QR code\n"
     "- Web remote: open the address from Preferences > Tools > LAN Remote\n"
     "  in the phone's browser, or scan the QR code\n"
     "- Play, pause, stop, previous, next and seek\n"
