@@ -44,6 +44,10 @@ Place screenshots in this directory with the following filenames:
 - `levelmeter-analog.png` - Two analog VU faces
 - `levelmeter-settings.png` - Preferences page
 
+## LAN Remote
+- `remote-now-playing-dark.png`, `remote-now-playing-light.png` - Now Playing with controls, volume and the playing playlist
+- `remote-playlists-dark.png`, `remote-playlists-light.png` - Playlist browser
+
 ## Queue Manager
 - `queuemanager-overview.png` - Queue with queued tracks
 

@@ -23,7 +23,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.5.0 | [📖](docs/scrobbler.md) |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
-| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | – |
+| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | [📖](docs/remote.md) |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
 
 ---
@@ -284,12 +284,13 @@ Control foobar2000 from your phone's browser. The component runs a small web ser
 - Volume ceiling: + never goes above the slider's top, so a quiet setting can't jump loud by accident
 - The playing playlist under the controls: tap a track to play it
 - Playlist browser: all playlists, their tracks, tap to play; the playing one is highlighted
+- Playlist Organizer folders, from its path-encoded playlist names
 - Themes: System, Dark, Light, High contrast, plus Dim and Red for use at night
-- Local network only: outside addresses and foreign websites are refused
+- Local network only, off until you turn it on; phones pair with a code in the QR link
 
 **Setup:**
-1. Open Preferences > Tools > LAN Remote and check that it says "Listening on port 8890"
-2. Scan the QR code with your phone, or type the address shown
+1. Open Preferences > Tools > LAN Remote, turn on **Enable remote control** and check that it says "Listening on port 8890"
+2. Scan the QR code with your phone, or type the link shown. The link carries the pairing code
 3. Add the page to your home screen so the remote is one tap away, like an app:
    - **Android (Chrome):** ⋮ menu > **Add to Home screen**
    - **iPhone / iPad (Safari):** Share button > **Add to Home Screen**
@@ -398,6 +399,7 @@ cd extensions/foo_jl_<name>_mac  # e.g., foo_jl_simplaylist_mac
 - [Spectrogram](docs/spectrogram.md) - Features, configuration, and usage
 - [Level Meter](docs/levelmeter.md) - Features, configuration, and usage
 - [BPM Analyzer](docs/bpm.md) - Commands, sources, and how the analysis works
+- [LAN Remote](docs/remote.md) - Setup, features, security and API
 
 ### Development
 - [Knowledge Base](knowledge_base/) - SDK patterns and best practices
