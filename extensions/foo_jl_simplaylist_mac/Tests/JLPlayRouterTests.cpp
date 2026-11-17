@@ -12,6 +12,8 @@
 //  - play copies always and never falls back to a user or the active playlist; Single plays one track;
 //  - show makes one undo point (K18): [undoBackup, clear, add, setProperty(origin)] with a fresh generation and its
 //    list recorded, and after the Browser's undo the origin no longer holds;
+//  - a fork from a Browser that no longer holds its origin's list (after its undo, an edit, or with no list recorded)
+//    gives Now Playing via and the generation but no label (K18, D238);
 //  - the queue verbs go by handle; Play Next puts the new tracks first and the old back;
 //  - Add to Current appends after an undo point, refused for the Browser; save never tags;
 //  - roleOf is the resolved owner (K15): a tagged copy is an ordinary playlist;
@@ -77,11 +79,17 @@ struct Rig {
     }
 };
 
-Origin browserOriginWithGen(uint64_t gen) {
+// A Browser origin: a label and a generation, and, as show writes it, the list it was written with when one is given.
+Origin browserOriginWithGen(uint64_t gen, const Items &list = {}) {
     Origin origin;
     origin.source = "test";
     origin.label = "Shown";
     origin.gen = gen;
+    if (!list.empty()) {
+        origin.hasList = true;
+        origin.count = list.size();
+        origin.order = orderOf(list);
+    }
     return origin;
 }
 
@@ -191,7 +199,7 @@ void testEnsure() {
 void testFork() {
     g_context = "fork: the exact calls";
     Rig rig;
-    rig.host.lists[rig.browser].origin = *encodeOrigin(browserOriginWithGen(55));
+    rig.host.lists[rig.browser].origin = *encodeOrigin(browserOriginWithGen(55, rig.host.lists[rig.browser].items));
     Router<FakeRouterHost> router(rig.host);
     const Items snapshot = rig.host.lists[rig.browser].items;
     const Origin browserOrigin = originOf(rig.host, rig.browser);
@@ -229,7 +237,7 @@ void testFork() {
 
     g_context = "fork: another Show copies";
     rig.host.forgetLogs();
-    router.forkFromBrowser(snapshot, 0, browserOriginWithGen(56));
+    router.forkFromBrowser(snapshot, 0, browserOriginWithGen(56, snapshot));
     CHECK(rig.host.calls.size() == 6, "the full fork");
     CHECK(originOf(rig.host, rig.nowPlaying).gen == 56, "the new generation");
 
@@ -402,6 +410,70 @@ void testShow() {
     checkCalls(rig.host.calls, {}, "nothing written");
     rig.host.lists[rig.browser].lockMask = kFilterDefaultAction;
     CHECK(router.show(first, shown) == Result::Done, "the router's own lock (the default action only) is no bar");
+}
+
+void testForkFromStaleBrowser() {
+    g_context = "fork after the Browser's undo: no stale label (K18, D238)";
+    Rig rig;
+    rig.host.randoms = {4242, 7777};
+    Router<FakeRouterHost> router(rig.host);
+    const std::string np = n(rig.nowPlaying);
+    const Items first = {1, 2, 3, 4}, second = {7, 8};
+    Origin shown;
+    shown.source = "test";
+    shown.kind = "playlist";
+    shown.label = "First";
+    router.show(first, shown);
+    shown.label = "Second";
+    router.show(second, shown);
+    rig.host.undoRestore(rig.browser);
+    const Items snapshot = rig.host.lists[rig.browser].items;
+    const Origin browserOrigin = originOf(rig.host, rig.browser);
+    CHECK(snapshot == first && browserOrigin.label == "Second" && browserOrigin.gen == 7777,
+          "the Browser holds the first list under the second Show's origin");
+    rig.host.forgetLogs();
+
+    CHECK(router.forkFromBrowser(snapshot, 1, browserOrigin) == Result::Done, "done");
+    checkCalls(rig.host.calls,
+               {"undoBackup(" + np + ")", "clear(" + np + ")", "add(" + np + ",4)", "setProperty(" + np + ",origin)",
+                "setFocus(" + np + ",1)", "start(" + np + ",1)"},
+               "the full fork");
+    CHECK(rig.host.lists[rig.nowPlaying].items == first, "Now Playing holds the first list");
+    Origin written = originOf(rig.host, rig.nowPlaying);
+    CHECK(written.label.empty(), "not the second Show's label");
+    CHECK(written.source.empty() && written.kind.empty() && written.query.empty() && written.entity.empty(),
+          "no text field at all");
+    CHECK(written.via == "browser" && written.gen == 7777, "via browser and the Browser's generation (D214)");
+    CHECK(holdsList(written, first.size(), orderOf(first)), "the list it holds recorded");
+
+    g_context = "fork after the Browser's undo: a repeat Play starts only";
+    rig.host.forgetLogs();
+    router.forkFromBrowser(snapshot, 2, browserOrigin);
+    checkCalls(rig.host.calls, {"setFocus(" + np + ",2)", "start(" + np + ",2)"}, "[setFocus, start]");
+    CHECK(originOf(rig.host, rig.nowPlaying).label.empty(), "still no label");
+
+    g_context = "fork from a Browser that holds its origin's list again";
+    rig.host.forgetLogs();
+    router.forkFromBrowser(second, 0, browserOrigin);
+    CHECK(rig.host.calls.size() == 6, "the full fork");
+    written = originOf(rig.host, rig.nowPlaying);
+    CHECK(written.label == "Second" && written.source == "test" && written.kind == "playlist" && written.gen == 7777,
+          "the second Show's origin, which holds");
+
+    g_context = "fork from an edited Browser: the same count in another order";
+    rig.host.forgetLogs();
+    router.forkFromBrowser({8, 7}, 0, browserOrigin);
+    CHECK(rig.host.calls.size() == 6, "the full fork");
+    written = originOf(rig.host, rig.nowPlaying);
+    CHECK(written.label.empty() && written.source.empty() && written.gen == 7777, "no label");
+
+    g_context = "fork from a Browser whose origin records no list";
+    rig.host.forgetLogs();
+    router.forkFromBrowser(second, 0, browserOriginWithGen(31));
+    CHECK(rig.host.calls.size() == 6, "the full fork");
+    written = originOf(rig.host, rig.nowPlaying);
+    CHECK(written.label.empty() && written.source.empty() && written.via == "browser" && written.gen == 31,
+          "no label, as the Browser's own band shows none");
 }
 
 void testWriteOriginFallback() {
@@ -692,6 +764,7 @@ int main() {
     testFork();
     testPlay();
     testShow();
+    testForkFromStaleBrowser();
     testWriteOriginFallback();
     testQueue();
     testAddToCurrent();

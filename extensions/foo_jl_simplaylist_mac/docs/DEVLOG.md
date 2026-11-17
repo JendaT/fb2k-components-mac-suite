@@ -4346,3 +4346,22 @@ noise. W12 binds it to the SDK (`shared/JLPlayRouter.h`) and starts it in SimPla
   `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`. The header compiles clean with the product's warnings plus `-Wextra
   -Wconversion -Wsign-conversion -Wcomma -pedantic`. No model, plan or drawing code changed: the benchmark and the shot
   sets weren't run.
+
+## 2026-11-17: a fork from a Browser that no longer holds its origin's list carries no label (W11 review)
+
+Review finding on W11 (K18, D238). `forkFromBrowser` copied the Browser's origin whole into Now Playing and the fork then
+recorded the snapshot's count and order over it. After two Shows and the Browser's Cmd+Z (which restores items, not
+properties), a Play wrote `{via: browser, gen: second, label: "Second", list: first}` into Now Playing: `holdsList` passed
+there, so W17's band would read "Playing from" the second list while the first played.
+
+- **Fix**: on a copy, when the snapshot isn't the list the Browser's origin records (`holdsList` false: after its undo, an
+  edit, or an origin with no list), Now Playing's origin keeps `via` and the generation and gets its own list, with no
+  text field (`detail::withoutText`, which `writeOrigin`'s fallback now uses too). The generation stays (D214): the echo
+  keeps its count and same-handle checks, and a repeat Play from the same undone Browser still starts only. `play` is
+  unchanged. `kRouterVersion` stays 1: the router has never shipped.
+- **Tests**: `JLPlayRouterTests` `testForkFromStaleBrowser` (16 checks; all 5 label checks fail on W11's header): two
+  Shows, the Browser's undo, a fork (full log, no text field, gen kept, its list recorded), a repeat Play (start only,
+  still no label), a fork of the list the origin holds (label back), an edited Browser (same count, another order), an
+  origin with no list. `testFork`'s Browser origin now records its list, as `show` writes it.
+- **Checked**: `build.sh` 72 suites PASS (`JLPlayRouterTests` 262 checks), BUILD SUCCEEDED; `build_probe.sh` BUILD
+  SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`. No model or drawing code changed.

@@ -34,7 +34,8 @@
 //  Origins (D214, D215, K18): a role playlist's other property (Prop::Origin) says where its list came from, as a flat
 //  JSON object of strings (encodeOrigin): source, kind, label, query, entity, via ("browser" on a Now Playing filled
 //  from the Browser), a generation (a random non-zero 64-bit id per Show, 0 for none) and the list it was written
-//  with (its count and order hash), so a reader can tell when the playlist no longer holds that list (holdsList).
+//  with (its count and order hash), so a reader can tell when the playlist no longer holds that list (holdsList). A
+//  Play from a Browser that no longer holds its origin's list gives Now Playing an origin with no text field.
 //
 //  Threads: none of its own. A Router is used on the host's main thread; a host's notifications come to it there.
 //
@@ -338,6 +339,17 @@ inline void appendJsonField(std::string &out, std::string_view key, std::string_
     appendJsonString(out, key);
     out += ':';
     appendJsonString(out, value);
+}
+
+// The origin with only via, the generation and the list: no text field that could name another list.
+inline Origin withoutText(const Origin &origin) {
+    Origin bare;
+    bare.via = origin.via;
+    bare.gen = origin.gen;
+    bare.hasList = origin.hasList;
+    bare.count = origin.count;
+    bare.order = origin.order;
+    return bare;
 }
 }  // namespace detail
 
@@ -806,16 +818,19 @@ public:
         Origin written = source;
         written.via.clear();
         if (context == Context::Single) {
-            fork(*nowPlaying, m_host.single(items, start), 0, written, false);
+            fork(*nowPlaying, m_host.single(items, start), 0, written, nullptr);
         } else {
-            fork(*nowPlaying, items, start, written, false);
+            fork(*nowPlaying, items, start, written, nullptr);
         }
         return Result::Done;
     }
 
     // A Play from the Browser (D214): the Browser's tracks and origin as read when the Play came, into Now Playing,
-    // played from item. As play, but the origin gets via "browser", and forkPlan may start without a copy. The lock's
-    // execute_default_action calls it one hop later; SimPlaylist's own Play calls it directly.
+    // played from item. As play, but the origin gets via "browser", and forkPlan may start without a copy. When the
+    // snapshot isn't the list the Browser's origin was written with (holdsList: after the Browser's undo or an edit),
+    // the copy's origin keeps via and the generation but no text field, so Now Playing never carries a label naming
+    // another list (K18, D238). The lock's execute_default_action calls it one hop later; SimPlaylist's own Play calls
+    // it directly.
     Result forkFromBrowser(const Items &snapshot, size_t item, const Origin &browserOrigin) {
         if (!on()) return Result::Refused;
         if (item >= m_host.size(snapshot)) return Result::Refused;
@@ -824,7 +839,7 @@ public:
         if (m_host.lockMask(*nowPlaying) & (kFilterAdd | kFilterRemove)) return Result::Locked;
         Origin written = browserOrigin;
         written.via = std::string(kViaBrowser);
-        fork(*nowPlaying, snapshot, item, written, true);
+        fork(*nowPlaying, snapshot, item, written, &browserOrigin);
         return Result::Done;
     }
 
@@ -957,21 +972,17 @@ private:
     // playlist never keeps the previous list's generation and count.
     void writeOrigin(size_t playlist, const Origin &origin) {
         std::optional<std::string> bytes = encodeOrigin(origin);
-        if (!bytes) {
-            Origin bare;
-            bare.via = origin.via;
-            bare.gen = origin.gen;
-            bare.hasList = origin.hasList;
-            bare.count = origin.count;
-            bare.order = origin.order;
-            bytes = encodeOrigin(bare);
-        }
+        if (!bytes) bytes = encodeOrigin(detail::withoutText(origin));
         if (bytes) m_host.setProperty(playlist, Prop::Origin, *bytes);
     }
 
-    void fork(size_t nowPlaying, const Items &items, size_t item, Origin written, bool mayStartOnly) {
+    // browser is the Browser's origin on a Play from the Browser, null for play. Only then may the fork start without a
+    // copy, and a copy keeps the Browser's text fields only while items is the list that origin was written with (K18,
+    // D238): after the Browser's undo or an edit its label names another list, so Now Playing gets via, the generation
+    // and its own list without them.
+    void fork(size_t nowPlaying, const Items &items, size_t item, Origin written, const Origin *browser) {
         bool copy = true;
-        if (mayStartOnly) {
+        if (browser != nullptr) {
             const std::optional<Origin> held = origin(nowPlaying);
             // sameItems reads the whole list, so only when the origin could match.
             const bool sameInOrder = held && held->via == kViaBrowser && written.gen != 0 &&
@@ -980,6 +991,9 @@ private:
         }
         if (copy) {
             recordList(written, items);
+            if (browser != nullptr && !holdsList(*browser, written.count, written.order)) {
+                written = detail::withoutText(written);
+            }
             m_host.undoBackup(nowPlaying);
             m_host.clear(nowPlaying);
             m_host.add(nowPlaying, items);
