@@ -249,6 +249,10 @@
     return YES;
 }
 
+- (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap {
+    return [_columnsController probeQueueMap];
+}
+
 @end
 
 #endif  // SIMPLAYLIST_PROBE

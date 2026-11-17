@@ -6670,6 +6670,30 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 queue flushed: the playlist count as at the start
 // Then "# trial_end kind=router" with how many steps passed and the guard's stops. The router_fork span (OpenPathTimers.h)
 // times each fork on main; router_lock and router_prop mark the lock and every property write (K11).
+//
+// W15 adds a second launch, on its own fresh copy with Scripts/layouts/role-pair.txt (a role:browser panel beside a
+// role:nowplaying one) and the plan's "panels": 1 (trial_begin's panels=1). Its keys go to the panels as AppKit sends them:
+// Return, Space and Q through the view's keyDown:, which is where the view takes them (its performKeyEquivalent: takes
+// only Cmd+Z and Cmd+F), Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:, the view first responder. SimPlaylist's own
+// Play is the router's fork made directly (D213), so it is read as the key returns; the recorder is the start (K2):
+//   start         as above
+//   panels        the role panels made Browser and Now Playing at their open (D211's PanelOpen, one hop after the
+//                 router's start event, K17), each shown by its panel: the two last playlists, the only tagged ones, our
+//                 lock on the Browser (mask 0x40, router 1), none on Now Playing. The playlist count before them is
+//                 the cleanup's base
+//   show1         as above
+//   key_return    the queue flushed, the Browser panel's row 3 clicked, Return: the recorder at (nowplaying, 3) as the key
+//                 returns, through SimPlaylist's own Play (direct=1) and not the lock (lock_reached=0); Now Playing holds
+//                 the Browser's list via the Browser at show1's generation, with an undo point; the Browser as it was
+//   key_space     playback stopped, the view's focus still on row 3, Space: the same Play again, which only starts (Now
+//                 Playing as it was). A toggle would be a play_pause line, which the verdict holds to none
+//   key_return2   show(the 50k fixture's tracks), a new generation, then row 7 and Return: Now Playing holds the 50k list
+//   np_undo       Cmd+Z through the Now Playing panel: the first Show's list back; Cmd+Shift+Z: the second's
+//   browser_undo  as above, through the role:browser panel, the Browser never made active
+//   key_queue     the queue flushed; rows 0-4 of the Browser panel clicked and Q: 5 entries, each by handle and holding
+//                 the Browser's tracks 0-4 in order, and the queue column's map there names rows 0-4 as 1-5 (a queue_map
+//                 mark); then rows 0-1 of the Now Playing panel and Q: 2 more, by handle. Then flushed
+//   cleanup       as above (no Finder target)
 
 constexpr int64_t kRouterPollMs = 50;
 constexpr uint64_t kRouterHopWaitNs = 3 * NSEC_PER_SEC;
@@ -6678,6 +6702,10 @@ constexpr int64_t kRouterFinderWaitMs = 500;  // the Finder-open policy's overri
 constexpr size_t kRouterForkItem = 37;
 constexpr size_t kRouterForkItem2 = 7;
 constexpr size_t kRouterQueued = 3;
+constexpr NSInteger kRouterKeyItem = 3;    // W15: the Browser panel's row Return and Space play, near the top
+constexpr NSInteger kRouterKeyItem2 = 7;   // and the second Return's
+constexpr NSInteger kRouterQueueLast = 4;  // Q in the Browser panel takes its rows 0-4
+constexpr NSInteger kRouterNpQueueLast = 1;  // and in the Now Playing panel its rows 0-1
 const char *const kRouterFinderTarget = "spl router finder";
 const char *const kRouterLabel1 = "probe show 1";
 const char *const kRouterLabel2 = "probe show 2";
@@ -6702,6 +6730,8 @@ struct RouterRun {
     bool overlaySet = false;
     NSResponder *responderBefore = nil;
     NSWindow *responderWindow = nil;
+    bool panels = false;          // W15: the second launch, with role-pair.txt's panels
+    NSInteger eventNumber = 0;    // its clicks'
 };
 using RouterRunPtr = std::shared_ptr<RouterRun>;
 
@@ -7056,8 +7086,28 @@ SimPlaylistController *routerPanelShowing(const GUID &guid) {
     return nil;
 }
 
-// Cmd+Z, or Cmd+Shift+Z, through the view's performKeyEquivalent:, the view made first responder, as listopsUndo does.
-bool routerUndoKey(RouterRun &run, SimPlaylistView *view, bool redo) {
+// The first visible panel whose layout line binds it to this role (role-pair.txt's, W15), or nil.
+SimPlaylistController *routerRolePanel(jl_router::Role role) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (panelHidden(controller)) continue;
+        NSString *bind = [controller probePanelSummary][@"bind_text"];
+        if ([bind isKindOfClass:[NSString class]] && bindRole(bind.UTF8String ?: "") == role) return controller;
+    }
+    return nil;
+}
+
+// Whether the panel shows the playlist at this number now.
+bool routerPanelShows(SimPlaylistController *panel, size_t playlist) {
+    if (!panel || playlist == SIZE_MAX) return false;
+    playlist_manager_v5::ptr manager5;
+    if (!playlist_manager_v5::tryGet(manager5) || playlist >= manager5->get_playlist_count()) return false;
+    NSString *current = [panel probePanelSummary][@"current"];
+    const std::string want = simplaylist::PlaylistRef::fromGuid(manager5->playlist_get_guid(playlist)).toString();
+    return [current isKindOfClass:[NSString class]] && sameGuidText(current.UTF8String ?: "", want);
+}
+
+// The view first responder, what held that first kept for the cleanup.
+bool routerFirstResponder(RouterRun &run, SimPlaylistView *view) {
     NSWindow *window = view.window;
     if (!window) return false;
     if (!run.responderWindow) {
@@ -7065,7 +7115,12 @@ bool routerUndoKey(RouterRun &run, SimPlaylistView *view, bool redo) {
         run.responderBefore = window.firstResponder;
     }
     if (window.firstResponder != view) [window makeFirstResponder:view];
-    if (window.firstResponder != view) return false;
+    return window.firstResponder == view;
+}
+
+// Cmd+Z, or Cmd+Shift+Z, through the view's performKeyEquivalent:, the view made first responder, as listopsUndo does.
+bool routerUndoKey(RouterRun &run, SimPlaylistView *view, bool redo) {
+    if (!routerFirstResponder(run, view)) return false;
     NSEvent *event = listopsKeyEvent(view, redo ? @"Z" : @"z", 6, NSEventModifierFlagCommand | (redo ? NSEventModifierFlagShift : 0));
     return [view performKeyEquivalent:event];
 }
@@ -7076,18 +7131,25 @@ void routerRestoreResponder(RouterRun &run) {
     run.responderBefore = nil;
 }
 
+// The panel browser_undo's keys go through: in the first launch the first visible panel showing the Browser, which the step
+// made active; with role-pair.txt (W15) the role:browser panel, while it shows the Browser, which stays inactive.
+SimPlaylistController *routerBrowserUndoPanel(const RouterRun &run) {
+    if (!run.panels) return routerPanelShowing(run.browser);
+    SimPlaylistController *panel = routerRolePanel(jl_router::Role::Browser);
+    return routerPanelShows(panel, routerBrowser(run)) ? panel : nil;
+}
+
 void routerStepBrowserUndo(RouterRunPtr run) {
     const size_t browser = routerBrowser(*run);
     if (browser == SIZE_MAX) {
         routerDone(run, "browser_undo", false, "no_browser", "panel=0");
         return;
     }
-    playlist_manager::get()->set_active_playlist(browser);
-    const GUID guid = run->browser;
+    if (!run->panels) playlist_manager::get()->set_active_playlist(browser);
     routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
-        return routerPanelShowing(guid) != nil;
+        return routerBrowserUndoPanel(*run) != nil;
     }, ^(bool shown) {
-        SimPlaylistController *panel = shown ? routerPanelShowing(guid) : nil;
+        SimPlaylistController *panel = shown ? routerBrowserUndoPanel(*run) : nil;
         if (!panel) {
             routerDone(run, "browser_undo", false, "no_panel", "panel=0");
             return;
@@ -7111,6 +7173,315 @@ void routerStepBrowserUndo(RouterRunPtr run) {
                              "redo_second=%d holds_after_redo=%d",
                              keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0,
                              holdsUndo ? "label" : "plain", keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0));
+    });
+}
+
+// --- W15: the second launch's steps, with role-pair.txt's role panels (measure_open_path.sh --router, launch 2). ---
+
+// A click on a track's row through the view's own mouseDown: and mouseUp:, as listopsClick makes it.
+NSEvent *routerMouseEvent(RouterRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:++run.eventNumber
+                            clickCount:1
+                              pressure:1.0];
+}
+
+std::string routerClick(RouterRun &run, SimPlaylistView *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(view, playlistIndex, false, &inWindow);
+    if (!why.empty()) return why;
+    [view mouseDown:routerMouseEvent(run, view, NSEventTypeLeftMouseDown, inWindow, flags)];
+    [view mouseUp:routerMouseEvent(run, view, NSEventTypeLeftMouseUp, inWindow, flags)];
+    return "";
+}
+
+// The role panel once it shows its role playlist with that playlist's whole list, laid out from its top: then(the panel,
+// or nil after kRouterPanelWaitNs).
+void routerRolePanelReady(RouterRunPtr run, jl_router::Role role, void (^then)(SimPlaylistController *panel)) {
+    SimPlaylistController *(^ready)(void) = ^SimPlaylistController * {
+        const size_t playlist = role == jl_router::Role::Browser ? routerBrowser(*run) : routerNowPlaying(*run);
+        SimPlaylistController *panel = routerRolePanel(role);
+        if (!routerPanelShows(panel, playlist)) return nil;
+        SimPlaylistView *view = panel.playlistView;
+        const size_t count = playlist_manager::get()->playlist_get_item_count(playlist);
+        if (count == 0 || (size_t)view.itemCount != count || [view rowForPlaylistIndex:0] < 0) return nil;
+        return panel;
+    };
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return ready() != nil;
+    }, ^(bool came) {
+        then(came ? ready() : nil);
+    });
+}
+
+// The view first responder, scrolled to its top, and a click on the track at index: the view's focus, and its selection.
+std::string routerFocusRow(RouterRun &run, SimPlaylistController *panel, NSInteger index) {
+    SimPlaylistView *view = panel.playlistView;
+    if (!routerFirstResponder(run, view)) return "not_first_responder";
+    [panel probeScrollToTop];
+    const std::string why = routerClick(run, view, index, 0);
+    if (!why.empty()) return why;
+    return view.focusIndex == index ? "" : "focus_not_set";
+}
+
+void routerStepPanels(RouterRunPtr run) {
+    // The role panels make their playlists one hop after the router's start event (D211's PanelOpen, K17), so the trial
+    // may begin before or after: it waits for both, each shown by its panel.
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        auto &router = simplaylist::routerProbeInstance().router();
+        const std::optional<size_t> browser = router.find(jl_router::Role::Browser);
+        const std::optional<size_t> nowPlaying = router.find(jl_router::Role::NowPlaying);
+        return browser && nowPlaying && routerPanelShows(routerRolePanel(jl_router::Role::Browser), *browser) &&
+               routerPanelShows(routerRolePanel(jl_router::Role::NowPlaying), *nowPlaying);
+    }, ^(bool shown) {
+        auto manager = playlist_manager::get();
+        auto &router = simplaylist::routerProbeInstance().router();
+        const std::optional<size_t> browser = router.find(jl_router::Role::Browser);
+        const std::optional<size_t> nowPlaying = router.find(jl_router::Role::NowPlaying);
+        playlist_manager_v5::ptr manager5 = playlist_manager_v5::get();
+        if (browser) {
+            run->browser = manager5->playlist_get_guid(*browser);
+            run->haveBrowser = true;
+        }
+        if (nowPlaying) {
+            run->nowPlaying = manager5->playlist_get_guid(*nowPlaying);
+            run->haveNowPlaying = true;
+        }
+        const size_t count = manager->get_playlist_count();
+        size_t tagged = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (routerProperty(i, jl_router::kRoleProperty)) tagged++;
+        }
+        // Made at the end, by the panels' open, on a fresh copy: the two last playlists, and the only tagged ones.
+        const bool atEnd = browser && nowPlaying && count >= 2 && std::max(*browser, *nowPlaying) == count - 1 &&
+                           std::min(*browser, *nowPlaying) == count - 2;
+        if (atEnd && tagged == 2) run->playlistsAtStart = count - 2;
+        uint32_t mask = 0, npMask = 0;
+        bool named = false, npNamed = false;
+        const bool lock = routerLockOn(routerBrowser(*run), &mask, &named);
+        const bool npLock = routerLockOn(routerNowPlaying(*run), &npMask, &npNamed);
+        const bool ok = shown && atEnd && tagged == 2 && lock && mask == 0x40 && named && !npLock;
+        routerDone(run, "panels", ok, !shown ? "not_shown" : !lock ? "no_lock" : "",
+                   formatted("shown=%d at_end=%d tagged=%zu lock=%d mask=0x%x lock_name=%d np_lock=%d base=%zu", shown ? 1 : 0,
+                             atEnd ? 1 : 0, tagged, lock ? 1 : 0, mask, named ? 1 : 0, npLock ? 1 : 0, run->playlistsAtStart));
+    });
+}
+
+// What a key in the Browser panel did, read at once: SimPlaylist's own Play is the router's fork made directly (D213), so
+// the recorder has it before the key returns, and the lock wasn't reached.
+struct RouterKeyPlay {
+    std::string start;
+    unsigned starts = 0;
+    unsigned direct = 0;
+    unsigned lockReached = 0;
+    int result = -1;
+    uint64_t forkUs = 0;
+};
+
+RouterKeyPlay routerKeyPlay(const RouterRun &run, const simplaylist::RouterProbeCounts &at) {
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    RouterKeyPlay play;
+    play.start = routerStartText(run, counts);
+    play.starts = counts.starts - at.starts;
+    play.direct = counts.directPlays - at.directPlays;
+    play.lockReached = counts.lockReached - at.lockReached;
+    play.result = counts.lastForkResult;
+    play.forkUs = counts.lastForkNs / NSEC_PER_USEC;
+    return play;
+}
+
+bool routerKeyPlayed(const RouterKeyPlay &play, NSInteger item) {
+    return play.starts == 1 && play.direct == 1 && play.lockReached == 0 && play.result == (int)jl_router::Result::Done &&
+           play.start == formatted("nowplaying:%ld", (long)item);
+}
+
+std::string routerKeyFields(const RouterKeyPlay &play) {
+    return formatted("start=%s starts_delta=%u direct=%u lock_reached=%u result=%d fork_us=%llu", play.start.c_str(), play.starts,
+                     play.direct, play.lockReached, play.result, (unsigned long long)play.forkUs);
+}
+
+// Return through the Browser panel's keyDown: on the row clicked at item, with the queue empty: the router's fork into Now
+// Playing at that item, recorded (K2). gen is the Show the Browser holds, whose list Now Playing must then hold.
+void routerReturnKey(RouterRunPtr run, const char *step, NSInteger item, uint64_t gen) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+        if (!panel) {
+            routerDone(run, step, false, "no_panel", "panel=0");
+            return;
+        }
+        auto manager = playlist_manager::get();
+        manager->queue_flush();
+        const std::string why = routerFocusRow(*run, panel, item);
+        if (!why.empty()) {
+            routerDone(run, step, false, why.c_str(), "panel=1");
+            return;
+        }
+        const RouterList browserBefore = routerList(routerBrowser(*run));
+        const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+        SimPlaylistView *view = panel.playlistView;
+        [view keyDown:listopsKeyEvent(view, @"\r", 36, 0)];
+        const RouterKeyPlay play = routerKeyPlay(*run, at);
+        const size_t nowPlaying = routerNowPlaying(*run);
+        const RouterList np = routerList(nowPlaying);
+        const RouterList browser = routerList(routerBrowser(*run));
+        const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+        const bool genOk = origin && gen != 0 && origin->gen == gen;
+        const bool via = origin && origin->via == jl_router::kViaBrowser;
+        const bool undo = nowPlaying != SIZE_MAX && manager->playlist_is_undo_available(nowPlaying);
+        const bool ok = routerKeyPlayed(play, item) && sameList(np, browser) && sameList(browser, browserBefore) && genOk && via &&
+                        routerHolds(origin, np) && undo && !routerPlaying() && g_guardStops == 0;
+        routerDone(run, step, ok, "",
+                   formatted("panel=1 focus=%ld %s np_count=%zu np_same=%d browser_same=%d np_gen=%d np_via=%d np_holds=%d np_undo=%d "
+                             "queue=%zu",
+                             (long)item, routerKeyFields(play).c_str(), np.count, sameList(np, browser) ? 1 : 0,
+                             sameList(browser, browserBefore) ? 1 : 0, genOk ? 1 : 0, via ? 1 : 0, routerHolds(origin, np) ? 1 : 0,
+                             undo ? 1 : 0, manager->queue_get_count()));
+    });
+}
+
+void routerStepKeyReturn(RouterRunPtr run) {
+    routerReturnKey(run, "key_return", kRouterKeyItem, run->g1);
+}
+
+// Space through the Browser panel's keyDown:, playback stopped, the view's focus still on key_return's row: the same Play,
+// which now only starts, as Now Playing holds this Show's list (D214): Now Playing as it was. A toggle would be recorded as
+// play_pause instead, which the verdict holds to none.
+void routerStepKeySpace(RouterRunPtr run) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+        if (!panel) {
+            routerDone(run, "key_space", false, "no_panel", "panel=0");
+            return;
+        }
+        SimPlaylistView *view = panel.playlistView;
+        if (!routerFirstResponder(*run, view)) {
+            routerDone(run, "key_space", false, "not_first_responder", "panel=1");
+            return;
+        }
+        const bool stopped = !routerPlaying() && !playback_control::get()->is_paused();
+        const NSInteger focus = view.focusIndex;
+        const RouterList npBefore = routerList(routerNowPlaying(*run));
+        const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+        [view keyDown:listopsKeyEvent(view, @" ", 49, 0)];
+        const RouterKeyPlay play = routerKeyPlay(*run, at);
+        const RouterList np = routerList(routerNowPlaying(*run));
+        const bool ok = stopped && focus == kRouterKeyItem && routerKeyPlayed(play, kRouterKeyItem) && sameList(np, npBefore) &&
+                        !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "key_space", ok, stopped ? "" : "not_stopped",
+                   formatted("panel=1 stopped=%d focus=%ld %s np_same=%d", stopped ? 1 : 0, (long)focus, routerKeyFields(play).c_str(),
+                             sameList(np, npBefore) ? 1 : 0));
+    });
+}
+
+// A second Show, the 50k fixture, with a new generation, then Return on another row: Now Playing holds the 50k list.
+void routerStepKeyReturn2(RouterRunPtr run) {
+    const metadb_handle_list items = routerFixtureItems(run->f50k);
+    const jl_router::Result result = simplaylist::routerProbeInstance().router().show(items, routerShowOrigin(kRouterLabel2));
+    const std::optional<jl_router::Origin> shown = routerOrigin(routerBrowser(*run));
+    run->g2 = shown ? shown->gen : 0;
+    if (result != jl_router::Result::Done || run->g2 == 0 || run->g2 == run->g1) {
+        routerDone(run, "key_return2", false, "show_failed", formatted("show=%d gen_new=0", (int)result));
+        return;
+    }
+    routerReturnKey(run, "key_return2", kRouterKeyItem2, run->g2);
+}
+
+// Cmd+Z through the Now Playing panel's performKeyEquivalent: gives back what the second Play replaced, the first Show's
+// list; Cmd+Shift+Z the second's (master phase A's undo, through the panel).
+void routerStepNpUndo(RouterRunPtr run) {
+    routerRolePanelReady(run, jl_router::Role::NowPlaying, ^(SimPlaylistController *panel) {
+        if (!panel) {
+            routerDone(run, "np_undo", false, "no_panel", "panel=0");
+            return;
+        }
+        const size_t nowPlaying = routerNowPlaying(*run);
+        const bool keyUndo = routerUndoKey(*run, panel.playlistView, false);
+        const RouterList afterUndo = routerList(nowPlaying);
+        const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
+        const RouterList afterRedo = routerList(nowPlaying);
+        const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
+        const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
+        const bool ok = keyUndo && undoFirst && keyRedo && redoSecond && !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "np_undo", ok, !keyUndo || !keyRedo ? "key_not_taken" : "",
+                   formatted("panel=1 key_undo=%d undo_first=%d undo_count=%zu key_redo=%d redo_second=%d redo_count=%zu",
+                             keyUndo ? 1 : 0, undoFirst ? 1 : 0, afterUndo.count, keyRedo ? 1 : 0, redoSecond ? 1 : 0,
+                             afterRedo.count));
+    });
+}
+
+// The queue's entries from first on, each by handle (no playlist), holding items's tracks from 0 on, in order.
+bool routerQueuedByHandle(const pfc::list_t<t_playback_queue_item> &queue, size_t first, const metadb_handle_list &items,
+                          size_t count) {
+    if (queue.get_count() < first + count || items.get_count() < count) return false;
+    for (size_t i = 0; i < count; i++) {
+        const t_playback_queue_item &entry = queue[first + i];
+        if (entry.m_playlist != pfc_infinite || entry.m_handle != items[i]) return false;
+    }
+    return true;
+}
+
+// Q through a role panel's keyDown: with its rows 0-last clicked (a click and a shift-click). why: empty when Q was sent.
+std::string routerQueueKey(RouterRun &run, SimPlaylistController *panel, NSInteger last) {
+    std::string why = routerFocusRow(run, panel, 0);
+    if (why.empty()) why = routerClick(run, panel.playlistView, last, NSEventModifierFlagShift);
+    if (!why.empty()) return why;
+    SimPlaylistView *view = panel.playlistView;
+    if ((NSInteger)view.selectedIndices.count != last + 1) return "not_selected";
+    [view keyDown:listopsKeyEvent(view, @"q", 12, 0)];
+    return "";
+}
+
+// D223: Q in the Browser panel queues its rows 0-4 by handle, and the queue column's map there names those rows 1-5
+// (queue_map, read through the panel's map); then Q in the Now Playing panel adds its rows 0-1, by handle too. The queue
+// flushed before and after.
+void routerStepKeyQueue(RouterRunPtr run) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *browserPanel) {
+        if (!browserPanel) {
+            routerDone(run, "key_queue", false, "no_panel", "panel=0");
+            return;
+        }
+        auto manager = playlist_manager::get();
+        manager->queue_flush();
+        const std::string why = routerQueueKey(*run, browserPanel, kRouterQueueLast);
+        if (!why.empty()) {
+            manager->queue_flush();
+            routerDone(run, "key_queue", false, why.c_str(), "panel=1");
+            return;
+        }
+        pfc::list_t<t_playback_queue_item> queue;
+        manager->queue_get_contents(queue);
+        metadb_handle_list browserItems;
+        const size_t browser = routerBrowser(*run);
+        if (browser != SIZE_MAX) manager->playlist_get_all_items(browser, browserItems);
+        const size_t queued = queue.get_count();
+        const bool byHandle = queued == (size_t)kRouterQueueLast + 1 &&
+                              routerQueuedByHandle(queue, 0, browserItems, (size_t)kRouterQueueLast + 1);
+        NSDictionary<NSNumber *, NSNumber *> *map = [browserPanel probeQueueMap];
+        bool mapRows = true;
+        for (NSInteger row = 0; row <= kRouterQueueLast; row++) {
+            mapRows = mapRows && [map[@(row)] integerValue] == row + 1;
+        }
+        routerRolePanelReady(run, jl_router::Role::NowPlaying, ^(SimPlaylistController *npPanel) {
+            auto pm = playlist_manager::get();
+            const std::string npWhy = npPanel ? routerQueueKey(*run, npPanel, kRouterNpQueueLast) : "no_np_panel";
+            pfc::list_t<t_playback_queue_item> after;
+            pm->queue_get_contents(after);
+            metadb_handle_list npItems;
+            const size_t nowPlaying = routerNowPlaying(*run);
+            if (nowPlaying != SIZE_MAX) pm->playlist_get_all_items(nowPlaying, npItems);
+            const bool npByHandle = npWhy.empty() && after.get_count() == queued + (size_t)kRouterNpQueueLast + 1 &&
+                                    routerQueuedByHandle(after, queued, npItems, (size_t)kRouterNpQueueLast + 1);
+            pm->queue_flush();
+            const bool ok = byHandle && mapRows && npByHandle && !routerPlaying() && g_guardStops == 0;
+            routerDone(run, "key_queue", ok, !npWhy.empty() ? npWhy.c_str() : "",
+                       formatted("panel=1 queued=%zu by_handle=%d map_rows=%lu map_first=%d np_queued=%zu np_by_handle=%d "
+                                 "queue_after=%zu",
+                                 queued, byHandle ? 1 : 0, (unsigned long)map.count, mapRows ? 1 : 0, after.get_count() - queued,
+                                 npByHandle ? 1 : 0, pm->queue_get_count()));
+        });
     });
 }
 
@@ -7291,6 +7662,15 @@ const std::pair<const char *, void (*)(RouterRunPtr)> kRouterSteps[] = {
 };
 constexpr size_t kRouterStepCount = sizeof(kRouterSteps) / sizeof(kRouterSteps[0]);
 
+// W15's launch, with role-pair.txt: the role panels' own playlists, then Return, Space, Cmd+Z and Q through them.
+const std::pair<const char *, void (*)(RouterRunPtr)> kRouterPanelSteps[] = {
+    {"start", routerStepStart},           {"panels", routerStepPanels},         {"show1", routerStepShow1},
+    {"key_return", routerStepKeyReturn},  {"key_space", routerStepKeySpace},    {"key_return2", routerStepKeyReturn2},
+    {"np_undo", routerStepNpUndo},        {"browser_undo", routerStepBrowserUndo}, {"key_queue", routerStepKeyQueue},
+    {"cleanup", routerStepCleanup},
+};
+constexpr size_t kRouterPanelStepCount = sizeof(kRouterPanelSteps) / sizeof(kRouterPanelSteps[0]);
+
 void routerFinish(const RouterRunPtr &run, const char *status) {
     note("trial_end", "index=%lu kind=router status=%s elapsed_ms=%llu steps=%zu passed=%u guard_stops=%u",
          (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step, run->passed, g_guardStops);
@@ -7300,11 +7680,11 @@ void routerFinish(const RouterRunPtr &run, const char *status) {
 }
 
 void routerRunStep(RouterRunPtr run) {
-    if (run->step >= kRouterStepCount) {
+    if (run->step >= (run->panels ? kRouterPanelStepCount : kRouterStepCount)) {
         routerFinish(run, "done");
         return;
     }
-    const auto &step = kRouterSteps[run->step];
+    const auto &step = run->panels ? kRouterPanelSteps[run->step] : kRouterSteps[run->step];
     try {
         step.second(run);
     } catch (const std::exception &) {
@@ -7319,6 +7699,8 @@ void startRouter(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->index = index;
     run->next = next;
     run->startNs = nowNs();
+    const id panelsSpec = spec[@"panels"];
+    run->panels = [panelsSpec isKindOfClass:[NSNumber class]] && [panelsSpec boolValue];
     auto manager = playlist_manager::get();
     std::string resolvedBy;
     const id f10kSpec = spec[@"f10k"];
@@ -7333,9 +7715,9 @@ void startRouter(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     const size_t active = manager->get_active_playlist();
     run->hadActive = guids && active != SIZE_MAX;
     if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
-    note("trial_begin", "index=%lu kind=router f10k=%d f50k=%d playlists=%zu mode=%lld", (unsigned long)index,
+    note("trial_begin", "index=%lu kind=router f10k=%d f50k=%d playlists=%zu mode=%lld panels=%d", (unsigned long)index,
          f10k != SIZE_MAX ? 1 : 0, f50k != SIZE_MAX ? 1 : 0, run->playlistsAtStart,
-         (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0));
+         (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0), run->panels ? 1 : 0);
     if (!guids || f10k == SIZE_MAX || f50k == SIZE_MAX) {
         note("trial_error", "index=%lu reason=%s", (unsigned long)index, guids ? "no_fixtures" : "no_playlist_guids");
         routerFinish(run, "error");

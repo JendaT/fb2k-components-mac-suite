@@ -4,9 +4,9 @@
 //
 //  SimPlaylist's play router (p7-design 3.7, D210, D230): the component's one jl_router::Instance
 //  (shared/JLPlayRouter.h), started a main-queue hop after on_init and stopped first in on_quit. Its config goes through
-//  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. W12 starts it and nothing
-//  more: no user path writes jl.browsing.mode yet, so outside the probe Browsing stays off, and in mode 0 the router
-//  registers one configStore notify and reads the mode, and does nothing else (3.12).
+//  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. In mode 0 the router
+//  registers one configStore notify and reads the mode, and does nothing else (3.12); W14's Preferences switch writes the
+//  mode, and W15's Play and Q in the role playlists go through the verbs below.
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
 //  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and
@@ -16,12 +16,14 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
+#include "../Core/PlaylistEditHost.h"
 #include "../Core/RolePanelPlan.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #if SIMPLAYLIST_PROBE
 #include "../../../../shared/JLPlayRouter.h"
@@ -51,6 +53,23 @@ jl_router::Role roleOfIndex(size_t playlist);
 
 // p's origin when it has one that reads back; none in mode 0, with nothing read. Main.
 std::optional<jl_router::Origin> originOfIndex(size_t playlist);
+
+// roleOfIndex as the Core's PlaylistRole (Core/PlaylistEditHost.h), for SdkPlaylistHost and the queue column. Main.
+PlaylistRole playlistRoleOfIndex(size_t playlist);
+
+// W15's verbs, for SdkPlaylistHost (p7-design 3.8). Each does nothing in mode 0, and nothing after on_quit (K8: the mode
+// reads off from stopPlayRouter on).
+
+// SimPlaylist's own Play from the Browser (D213, D214): the router's fork, made directly and synchronously, not through the
+// Browser's lock, so its start in Now Playing comes before the double click's queue replay, as the default action's did.
+// The Browser's tracks and origin as they are now, played from item. False in mode 0, when the playlist isn't the Browser
+// (K15: the resolved owner), for a place past its end, or when the router refuses (no Now Playing, or one locked against
+// adds or removes). The router_fork span times it on main, as it does the lock's hop (OpenPathTimers.h). Main.
+bool playFromBrowserAt(size_t browser, size_t item);
+
+// The tracks at these places in the playlist queued by handle, in the order given (D223, the router's addToQueue). Places
+// past the end are left out. False in mode 0 or with none left. Main.
+bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
 
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
 // router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
@@ -82,9 +101,10 @@ struct RouterProbeCounts {
     size_t lastStartItem = SIZE_MAX;
     unsigned lockReached = 0;           // the lock's execute_default_action
     unsigned lockForked = 0;            // of those, how many fork
-    unsigned forks = 0;                 // the fork's hops that ran
+    unsigned forks = 0;                 // the forks that ran: the lock's hops and SimPlaylist's own Plays (W15)
+    unsigned directPlays = 0;           // of those, SimPlaylist's own Plays from the Browser (playFromBrowserAt)
     int lastForkResult = -1;            // jl_router::Result
-    uint64_t lastForkNs = 0;            // that hop's forkFromBrowser, on main
+    uint64_t lastForkNs = 0;            // that fork's forkFromBrowser, on main
     unsigned events = 0;                // Hooks::changed: the start hop and every browsingChanged (K4)
     bool lastEventOn = false;
     unsigned lockInstalls = 0;          // router_lock with a = 1 (installed), whether or not the manager took it

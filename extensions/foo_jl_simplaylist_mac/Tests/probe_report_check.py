@@ -3800,6 +3800,73 @@ for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
+# The router trial's second launch (W15, role-pair.txt's panels, trial_begin's panels=1): routerok's r2 passes every check,
+# with its own steps. Each failing case is a copy of it with one thing broken.
+ROUTER_PANELS_OK = "routerok.router.r2.app.a1"
+ROUTER_ALL_PLAYS = ("fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or "
+                    "play/pause of SimPlaylist's own reached the host")
+
+
+def router_panels_case(change=None):
+    """The router verdict of a copy of routerok's panels launch after change(folder)."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, ROUTER_PANELS_OK)
+        shutil.copytree(os.path.join(FIXTURES, ROUTER_PANELS_OK), copied)
+        if change:
+            change(copied)
+        return report.router_verdict(copied)
+
+
+panels_launch = report.verdict_launch(os.path.join(FIXTURES, ROUTER_PANELS_OK))
+panels_checks = report.router_checks(panels_launch)
+check("router panels: the verdict", router_panels_case(), "pass")
+check("router panels: read as the panels' launch, launch 1 not",
+      (report.router_panels_of(report.router_trial_of(panels_launch)), report.router_panels_of(report.router_trial_of(router_launch))),
+      (True, False))
+check("router panels: every step's record read", [r.get("step") for r in panels_launch.router_steps], list(report.ROUTER_PANEL_STEPS))
+check("router panels: a check for each of its steps, none of launch 1's",
+      [what for what, _, _ in panels_checks][2:2 + len(report.ROUTER_PANEL_STEPS)],
+      [report.ROUTER_PANEL_STEP_CHECKS[step] for step in report.ROUTER_PANEL_STEPS])
+check("router panels: every check passes", [what for what, passed, _ in panels_checks if not passed], [])
+check("router panels: the recorders' lines, each key's Play at Now Playing",
+      [(tag, fields.get("playlist"), fields.get("item")) for tag, fields in panels_launch.recorded],
+      [("router_start", "nowplaying", "3"), ("router_start", "nowplaying", "3"), ("router_start", "nowplaying", "7")])
+check("router panels: the Q step's queue_map mark", report.queue_map_marks_of(panels_launch), 1)
+check("router panels: the forks on main, from router_fork", report.router_forks(panels_launch),
+      [(11.0, 0, 3), (2.0, 0, 3), (38.0, 0, 7)])
+check("router panels: Return reaching the Browser's default action", router_panels_case(router_events(
+    lambda lines: [l.replace("# router_start\t3010000000\tplaylist=nowplaying item=3",
+                             "# default_action\t3010000000\tplaylist=browser item=3") for l in lines])),
+      ROUTER_ALL_PLAYS)
+check("router panels: Space toggling instead", router_panels_case(router_events(
+    lambda lines: lines + ["# play_pause\t8000000000\tplaying=0 paused=0"])),
+      "fail: No default action or play/pause of SimPlaylist's own reached the host")
+check("router panels: a key step that failed", router_panels_case(router_step_field("key_space", "ok", "0")),
+      "fail: " + report.ROUTER_PANEL_STEP_CHECKS["key_space"])
+check("router panels: Q's record passing with no queue_map mark under it", router_panels_case(router_events(
+    lambda lines: [l for l in lines if l.split("\t")[1:2] != ["queue_map"]])),
+      "fail: " + report.ROUTER_PANEL_STEP_CHECKS["key_queue"])
+check("router panels: a queue_map mark that found fewer rows than tracks", router_panels_case(router_events(
+    lambda lines: [l.replace("queue_map\t259\t5\t5\t6", "queue_map\t259\t5\t3\t6") for l in lines])),
+      "fail: " + report.ROUTER_PANEL_STEP_CHECKS["key_queue"])
+check("router panels: one of its steps with no record", router_panels_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=np_undo " in l)])),
+      "fail: The trial ran each of its steps; " + report.ROUTER_PANEL_STEP_CHECKS["np_undo"])
+check("router panels: something playing at a key step", router_panels_case(router_step_field("key_return", "playing", "1")),
+      "fail: Nothing played: no guard stop, nothing playing at any step (K2)")
+check_true("router panels: launch 1's records don't pass as the panels' launch", router_case(router_events(
+    lambda lines: [l.replace(" mode=1", " mode=1 panels=1") if l.startswith("# trial_begin") else l for l in lines]))
+    .startswith("fail: The trial ran each of its steps; " + report.ROUTER_PANEL_STEP_CHECKS["panels"]))
+check("router panels: launch 2's records don't pass as launch 1", router_panels_case(router_events(
+    lambda lines: [l.replace(" panels=1", "") if l.startswith("# trial_begin") else l for l in lines])).split(";")[0],
+      "fail: The trial ran each of its steps")
+check_true("router panels: both launches in the label's report, the second named",
+           router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-pair.txt's panels)") == 1)
+check_true("router panels: the Q step with its mark", "| %s | pass | " % report.ROUTER_PANEL_STEP_CHECKS["key_queue"] in router_text
+           and "; marks: 1 queue_map with the 5 tracks |" in router_text)
+check_true("router panels: its forks' times", "Forks on main (router_fork): 11.0 ms (result 0, item 3), 2.0 ms (result 0, item 3), "
+           "38.0 ms (result 0, item 7)" in router_text)
+
 # The roles trial (W13, measure_open_path.sh --roles): rolesok is a passing pair, part 1 then part 2, with the census
 # between them, and from W14 launch 3 (a fresh copy with role-pair.txt and Browsing off, the panels trial). Each failing
 # case is a copy of the three with one thing broken in one of them.

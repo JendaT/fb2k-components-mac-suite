@@ -123,6 +123,9 @@
 //   finder_role_skip   a clear of the active playlist didn't reach the Finder-open detector because Browsing is on and the
 //                      playlist is a role playlist, the router's resolved owner (W13, D217, K15): a = jl_router::Role,
 //                      1 Browser, 2 Now Playing; b = the playlist. Never in mode 0, which reads no role
+//   queue_map          the queue column's map took the queue's entries by handle in a role playlist (W15, D223), with
+//                      Browsing on: a = the tracks queued by handle, b = the rows of the playlist that hold one of them,
+//                      c = the playlist. Never in mode 0, nor with no entry by handle in the queue
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
@@ -142,7 +145,7 @@
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
     X(rl) X(win_note) X(style_preview) X(style_menu)                               \
-    X(router_lock) X(router_prop) X(finder_role_skip)
+    X(router_lock) X(router_prop) X(finder_role_skip) X(queue_map)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:
@@ -217,6 +220,7 @@
 //                      a = tracks read, b = how often it waited, c = that thread's CPU time in us
 //   bld_hop            the build's answer on main: what's checked and the store's write queued. a = BuildOutcome
 //   router_fork        the play router's fork from the Browser into Now Playing on main (W12, D214): the lock's hop,
+//                      and from W15 SimPlaylist's own Play from the Browser (Return, a double click, Space when stopped),
 //                      around forkFromBrowser, the start hook's recorder included. a = jl_router::Result (0 done, 1 refused,
 //                      2 no role, 3 locked), b = the item
 #define SPL_PROBE_SPANS(X)                                                         \

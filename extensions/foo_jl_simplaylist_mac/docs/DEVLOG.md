@@ -4573,3 +4573,79 @@ is made, written or read but the router's cached mode. Untested in the app.
   --dry-run` print their launches (three for `--roles`) and write nothing. No model or drawing code changed, so the
   benchmark wasn't run. Not run (the orchestrator's): any launch, so the role panels in mode 0 and through the role steps,
   the roles trial's part 2 panels and launch 3 are untested in the host.
+
+## 2026-11-17: Play from the Browser plays in Now Playing; Q queues tracks (W15)
+
+p7-design W15 (3.8, D213, D214, D216, D222, D223; K2, K15, K18). With Browsing on, a Play in the router's Browser (double
+click, Return, Grid's group double-click, and Space while stopped) copies the Browser into Now Playing through the router's
+fork and plays there, so the Browser itself never plays and no user playlist is written; Q in Browser and Now Playing queues
+the tracks themselves. With Browsing off, every install's state in phase 7, each makes today's host calls. Untested with real
+playback.
+
+- **`PlaylistEditHost`** gains the part of 3.8's list this step uses: `browsingOn()`, `roleOf(ref)` (SimPlaylist's own
+  `PlaylistRole`, so no `jl_router` type reaches the Core or a mangled name, D218), `playFromBrowser(ref, item)`,
+  `queueTracks(ref, positions)`, and `isPlaying()` for Space. Show, Play Next, Add to Current and Save wait for W16 (K14).
+  `SdkPlaylistHost` answers `roleOf` with none before it looks the playlist up when Browsing is off; `FakePlaylistHost` takes
+  the mode and the roles from the test and records the two verbs as writes.
+- **`PlaylistCommands`**: `-activateIndex:preserveQueue:` reads the gated playlist's role (D216: the playlist decides,
+  whichever panel shows it, an Active panel on the Browser too; K15: the resolved owner) and calls `playFromBrowser` for the
+  Browser, `executeDefaultAction` otherwise; the queue save before and the replay one hop later wrap either, unchanged.
+  `-queueIndices:` calls `queueTracks` once, ascending, for a role playlist, and `queueItem` per index elsewhere. New
+  `-playPauseWithFocus:selection:preserveQueue:` (D222): with Browsing on, the panel's playlist the Browser and
+  `!is_playing()` (paused counts as playing), the view's focus, else the first selected, else 0, through the same play;
+  otherwise `togglePlayPause()`, with no gate, as Space always was. The controller's Space now goes through it.
+- **`PlayRouterService`**: `playFromBrowserAt` is SimPlaylist's own Play (D213): the Browser's tracks and origin read as the
+  lock's `execute_default_action` reads them, then `forkFromBrowser` at once, so the start in Now Playing comes before the
+  double click's queue replay; `router_fork` times it as it times the lock's hop. `queueTracksAt` is the router's
+  `addToQueue` on the handles at those places. `playlistRoleOfIndex` maps the router's role to `PlaylistRole`. The hooks'
+  mark function is now a named one (`routerMark`) both paths share.
+- **The queue column** (`SimPlaylistColumnsController -buildQueuePositionMap`): with an entry by handle in the queue and the
+  panel's playlist a role playlist (none in mode 0, with nothing read), each handle entry's first position goes on every row
+  that holds that track, one walk of the playlist's handles (`playlist_enum_items`, no reference taken), a position entry's
+  smaller number kept where both name a row. The probe mark `queue_map` (a tracks by handle, b rows found, c the playlist).
+  Position entries are matched as before.
+- **K2**: all three play paths stay recorders in armed probe builds: the fork's start is the router's start hook (the
+  recorder in every probe build), and `executeDefaultAction` and `togglePlayPause` record. Nothing here starts playback in the
+  sandbox.
+- **K18** needed no product change: Cmd+Z in a Browser panel is `undoPanelPlaylist` on the Browser, whose Show made the undo
+  point (W11). The trial's second launch checks it through the role panel.
+- **Tests**: `PlaylistCommandsTests`: a Play in the Browser calls `playFromBrowser`, never the default action, with the save
+  before it and the replay after the host's flush; the role decides whichever panel shows the Browser (an Active panel, a
+  panel bound to it while another is active), Now Playing and user playlists play in place, a stale gate plays nothing; Q by
+  handle in Browser and Now Playing (one call, ascending, past the end left out), by position in a user playlist; Space
+  when stopped (focus, first selected, first track, each past-the-end case), the queue kept, and the toggle when playing,
+  playing elsewhere, in Now Playing, in a user playlist or with the gate failing; and Browsing off: every call as today
+  whatever roles the host would give.
+- **Probe**: `--router` runs a second launch (`<label>.router.r2.app`, its own fresh copy, `role-pair.txt`, plan `"panels":
+  1`, `trial_begin ... panels=1`) with its own steps: `panels` (the role panels made Browser and Now Playing at their open),
+  `show1`, `key_return` (row 3 clicked, Return: the recorder at `nowplaying:3` as the key returns, `direct=1`,
+  `lock_reached=0`, Now Playing the Browser's list via the Browser at show1's generation), `key_space` (stopped: the same Play
+  again, only started), `key_return2` (a second Show, row 7), `np_undo` (Cmd+Z and Cmd+Shift+Z through the Now Playing
+  panel), `browser_undo` (launch 1's step through the role:browser panel, the Browser never made active), `key_queue` (rows
+  0-4 and Q: 5 entries by handle, the map naming rows 0-4 as 1-5 through the new `probeQueueMap`; then rows 0-1 of Now
+  Playing and Q: 2 more by handle), `cleanup`. `RouterProbeCounts.directPlays` counts SimPlaylist's own Plays.
+- **Scripts**: `measure_open_path.sh --router` runs the two launches and prints `Router:` and `Router with role-pair.txt:`,
+  failing if either fails; `probe_report.py` picks the steps by `panels=1`, gates `key_queue` on a `queue_map` mark with the
+  5 tracks each on a row, and names the second launch in the "Router" section.
+- **Tests (tooling)**: `probe_report_check.py`: fixture `routerok.router.r2.app.a1` passing, with failing copies (Return
+  recorded as the Browser's default action, a Space toggle, a key step's record, Q with no `queue_map` mark or one that found
+  fewer rows, a missing step, something playing; launch 1's records read as the panels' and the reverse); the label's report
+  with both launches. The self-test: the fake app's second launch, the dry run's two launches and role-pair layout, both
+  plans, both verdicts, and `router_panels_bad` (Return reaching the default action) failing with exit 2.
+- **Deviations from the design**: Return and Space go through the view's `keyDown:`, not `performKeyEquivalent:`: the view
+  takes them there (its `performKeyEquivalent:` takes only Cmd+Z and Cmd+F), so the probe sends them as AppKit does. The
+  role-pair steps run as a second launch of `--router` on its own fresh copy, not inside launch 1: with role-pair.txt the role
+  panels make Browser and Now Playing at their open (D211's PanelOpen), which launch 1's `census` and `ensure` steps must not
+  see. Q in the Now Playing panel is checked too (the design names Q in both role playlists). Space's track falls back to the
+  first selected, then the first, also when the focus is past the end.
+- **Not verified in the host**: what the core does with `playlist_execute_default_action` on a Now Playing that isn't active
+  (p7-design section 11 item 4); Space and Return with real playback; the queue column's numbers in a role panel drawn
+  (the trial reads the map, not pixels); whether the core flushes the queue after the fork's start as after a default action
+  (the replay assumes it, as the double click always has).
+- **Checked**: `build.sh` 74 suites PASS (no suite added; `PlaylistCommandsTests` 556 checks, `probe_report_check` 1753),
+  BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal
+  binary; `probe_sandbox.sh --self-test` 2546 passed, 0 failed; `capture_refshots.sh --identity` 1fb6b587a552 and `--set
+  styles` 47bf50e3c049, unchanged; `measure_open_path.sh --router --dry-run` prints the two launches, the second with
+  role-pair.txt, and writes nothing. No model or drawing code changed, so the benchmark wasn't run. Not run (the
+  orchestrator's): any launch, so the second router launch, its keys through the panels and the classic gates at this tip
+  are untested in the host.

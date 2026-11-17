@@ -1,0 +1,47 @@
+t_ns	event	thread	a	b	c
+1000000000	instantiate	259	0	0	0
+1500000000	router_prop	259	0	6	0
+1500000001	router_prop	259	0	7	0
+1600000000	router_lock	259	1	1	6
+2400000000	router_prop	259	1	6	0
+3000000000	router_fork_b	259	0	0	0
+3001000000	router_prop	259	1	7	0
+3011000000	router_fork_e	259	0	3	0
+3200000000	router_fork_b	259	0	0	0
+3202000000	router_fork_e	259	0	3	0
+3400000000	router_prop	259	1	6	0
+3500000000	router_fork_b	259	0	0	0
+3510000000	router_prop	259	1	7	0
+3538000000	router_fork_e	259	0	7	0
+4600000000	queue_map	259	5	5	6
+5200000000	router_lock	259	2	1	6
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=1
+# trial	index=0 kind=router	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=router f10k=1 f50k=1 playlists=8 mode=1 panels=1
+# router_step	2000000001	index=0 step=start ok=1 why=- playing=0 guard_stops=0 browsing_on=1 events=1 last_on=1 fixtures=1 playlists=8
+# router_step	2100000000	index=0 step=panels ok=1 why=- playing=0 guard_stops=0 shown=1 at_end=1 tagged=2 lock=1 mask=0x40 lock_name=1 np_lock=0 base=6
+# router_step	2500000000	index=0 step=show1 ok=1 why=- playing=0 guard_stops=0 result=0 count=10000 same_as_fixture=1 gen=1 holds=1 undo=1 label=1
+# router_start	3010000000	playlist=nowplaying item=3
+# router_step	3100000000	index=0 step=key_return ok=1 why=- playing=0 guard_stops=0 panel=1 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=11000 np_count=10000 np_same=1 browser_same=1 np_gen=1 np_via=1 np_holds=1 np_undo=1 queue=0
+# router_start	3201000000	playlist=nowplaying item=3
+# router_step	3300000000	index=0 step=key_space ok=1 why=- playing=0 guard_stops=0 panel=1 stopped=1 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=2000 np_same=1
+# router_start	3537000000	playlist=nowplaying item=7
+# router_step	3600000000	index=0 step=key_return2 ok=1 why=- playing=0 guard_stops=0 panel=1 focus=7 start=nowplaying:7 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=38000 np_count=50000 np_same=1 browser_same=1 np_gen=1 np_via=1 np_holds=1 np_undo=1 queue=0
+# router_step	3800000000	index=0 step=np_undo ok=1 why=- playing=0 guard_stops=0 panel=1 key_undo=1 undo_first=1 undo_count=10000 key_redo=1 redo_second=1 redo_count=50000
+# router_step	4000000000	index=0 step=browser_undo ok=1 why=- playing=0 guard_stops=0 panel=1 key_undo=1 undo_first=1 label_second=1 holds_after_undo=0 band=plain key_redo=1 redo_second=1 holds_after_redo=1
+# router_step	4700000000	index=0 step=key_queue ok=1 why=- playing=0 guard_stops=0 panel=1 queued=5 by_handle=1 map_rows=5 map_first=1 np_queued=2 np_by_handle=1 queue_after=0
+# router_step	5300000000	index=0 step=cleanup ok=1 why=- playing=0 guard_stops=0 removed=2 count_back=1 active_back=1 queue=0
+# trial_end	5400000000	index=0 kind=router status=done elapsed_ms=3400 steps=10 passed=10 guard_stops=0
+# census_pl	9000000000	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000001	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000002	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000003	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000004	i=4 gh=3333333333333333 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000005	i=5 gh=4444444444444444 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	9000000010	jl_browsing=2 playlists=6 us=180
+# plan_done	9000000011	trials=1 then=quit

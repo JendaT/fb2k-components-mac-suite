@@ -9,12 +9,12 @@
 
 #import "PlaylistCallbacks.h"
 #import "PlaylistImport.h"
+#include "PlayRouterService.h"
 #import "../Core/ImportURLString.h"
 #include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistDelta.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
-#include "PlayRouterService.h"
 #endif
 
 #include <algorithm>
@@ -600,6 +600,33 @@ void SdkPlaylistHost::togglePlayPause() {
     } else {
         pc->play_or_unpause();
     }
+}
+
+bool SdkPlaylistHost::isPlaying() {
+    return playback_control::get()->is_playing();
+}
+
+bool SdkPlaylistHost::browsingOn() {
+    return simplaylist::browsingOn();
+}
+
+PlaylistRole SdkPlaylistHost::roleOf(const PlaylistRef &ref) {
+    if (!simplaylist::browsingOn()) return PlaylistRole::None;
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return PlaylistRole::None;
+    return playlistRoleOfIndex(index);
+}
+
+void SdkPlaylistHost::playFromBrowser(const PlaylistRef &ref, size_t item) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return;
+    playFromBrowserAt(index, item);
+}
+
+void SdkPlaylistHost::queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return;
+    queueTracksAt(index, positions);
 }
 
 t_size SdkPlaylistHost::indexOf(const PlaylistRef &ref) {

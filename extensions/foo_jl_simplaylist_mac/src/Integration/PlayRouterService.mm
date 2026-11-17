@@ -45,6 +45,50 @@ jl_router::Role routerRole(simplaylist::PanelRole role) {
     return role == simplaylist::PanelRole::Browser ? jl_router::Role::Browser : jl_router::Role::NowPlaying;
 }
 
+// The router's marks as the probe's (OpenPathTimers.h), and in a probe build the trial's counts: from the router's hooks
+// and from SimPlaylist's own Play (playFromBrowserAt), which times its fork with the same span.
+void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
+    switch (mark) {
+        case jl_router::Mark::LockInstalled:
+            SPL_MARK(router_lock, 1, (int32_t)a, (int32_t)b);
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.lockInstalls++;
+#endif
+            break;
+        case jl_router::Mark::LockUninstalled:
+            SPL_MARK(router_lock, 2, (int32_t)a, (int32_t)b);
+            break;
+        case jl_router::Mark::PropertySet:
+            SPL_MARK(router_prop, (int32_t)a, (int32_t)b);
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.propertyWrites++;
+#endif
+            break;
+        case jl_router::Mark::LockReached:
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.lockReached++;
+            if (b == 1) g_probeCounts.lockForked++;
+#endif
+            break;
+        case jl_router::Mark::ForkBegin:
+            SPL_BEGIN(router_fork);
+#if SIMPLAYLIST_PROBE
+            g_forkBeganNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
+            break;
+        case jl_router::Mark::ForkEnd:
+            SPL_END(router_fork, (int32_t)a, (int32_t)b);
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.forks++;
+            g_probeCounts.lastForkResult = (int)a;
+            g_probeCounts.lastForkNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_forkBeganNs;
+#endif
+            break;
+    }
+    (void)a;
+    (void)b;
+}
+
 // The router's config through SimPlaylist's shared keys (overlay and pin aware in a probe build), its console lines under
 // SimPlaylist's name, its marks as the probe's, and its changes as an event panels can hear (K4).
 jl_router::Hooks makeHooks() {
@@ -73,47 +117,7 @@ jl_router::Hooks makeHooks() {
     };
 #endif
     hooks.log = [](const std::string &line) { FB2K_console_formatter() << "[SimPlaylist] " << line.c_str(); };
-    hooks.mark = [](jl_router::Mark mark, int64_t a, int64_t b) {
-        switch (mark) {
-            case jl_router::Mark::LockInstalled:
-                SPL_MARK(router_lock, 1, (int32_t)a, (int32_t)b);
-#if SIMPLAYLIST_PROBE
-                g_probeCounts.lockInstalls++;
-#endif
-                break;
-            case jl_router::Mark::LockUninstalled:
-                SPL_MARK(router_lock, 2, (int32_t)a, (int32_t)b);
-                break;
-            case jl_router::Mark::PropertySet:
-                SPL_MARK(router_prop, (int32_t)a, (int32_t)b);
-#if SIMPLAYLIST_PROBE
-                g_probeCounts.propertyWrites++;
-#endif
-                break;
-            case jl_router::Mark::LockReached:
-#if SIMPLAYLIST_PROBE
-                g_probeCounts.lockReached++;
-                if (b == 1) g_probeCounts.lockForked++;
-#endif
-                break;
-            case jl_router::Mark::ForkBegin:
-                SPL_BEGIN(router_fork);
-#if SIMPLAYLIST_PROBE
-                g_forkBeganNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-#endif
-                break;
-            case jl_router::Mark::ForkEnd:
-                SPL_END(router_fork, (int32_t)a, (int32_t)b);
-#if SIMPLAYLIST_PROBE
-                g_probeCounts.forks++;
-                g_probeCounts.lastForkResult = (int)a;
-                g_probeCounts.lastForkNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_forkBeganNs;
-#endif
-                break;
-        }
-        (void)a;
-        (void)b;
-    };
+    hooks.mark = routerMark;
     // On main, from the start hop and every browsingChanged: the cached mode, then the event role panels hear (W14).
     hooks.changed = [](bool on) {
         g_browsingOn.store(on, std::memory_order_relaxed);
@@ -167,6 +171,48 @@ jl_router::Role roleOfIndex(size_t playlist) {
 std::optional<jl_router::Origin> originOfIndex(size_t playlist) {
     if (!browsingOn()) return std::nullopt;
     return instance().router().origin(playlist);
+}
+
+PlaylistRole playlistRoleOfIndex(size_t playlist) {
+    switch (roleOfIndex(playlist)) {
+        case jl_router::Role::Browser: return PlaylistRole::Browser;
+        case jl_router::Role::NowPlaying: return PlaylistRole::NowPlaying;
+        case jl_router::Role::None: break;
+    }
+    return PlaylistRole::None;
+}
+
+bool playFromBrowserAt(size_t browser, size_t item) {
+    if (!browsingOn()) return false;
+    auto &router = instance().router();
+    if (router.roleOf(browser) != jl_router::Role::Browser) return false;
+    auto manager = playlist_manager::get();
+    if (item >= manager->playlist_get_item_count(browser)) return false;
+    // What the lock's execute_default_action reads (JLPlayRouter.h, Instance::defaultAction): the tracks and the origin as
+    // they are now. Then the fork at once, where the lock's waits a hop.
+    metadb_handle_list snapshot;
+    manager->playlist_get_all_items(browser, snapshot);
+    const jl_router::Origin origin = router.origin(browser).value_or(jl_router::Origin());
+    routerMark(jl_router::Mark::ForkBegin, (int64_t)item, 0);
+    const jl_router::Result result = router.forkFromBrowser(snapshot, item, origin);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.directPlays++;
+#endif
+    routerMark(jl_router::Mark::ForkEnd, (int64_t)result, (int64_t)item);
+    return result == jl_router::Result::Done;
+}
+
+bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions) {
+    if (!browsingOn()) return false;
+    auto manager = playlist_manager::get();
+    if (playlist >= manager->get_playlist_count()) return false;
+    const size_t count = manager->playlist_get_item_count(playlist);
+    metadb_handle_list tracks;
+    for (size_t position : positions) {
+        metadb_handle_ptr handle;
+        if (position < count && manager->playlist_get_item_handle(handle, playlist, position)) tracks.add_item(handle);
+    }
+    return instance().router().addToQueue(tracks) == jl_router::Result::Done;
 }
 
 std::optional<size_t> findRole(PanelRole role) {

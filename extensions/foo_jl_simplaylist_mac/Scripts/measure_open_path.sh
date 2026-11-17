@@ -195,10 +195,13 @@
 #                  through the router's own lock (K2: the lock's execute_default_action, never the core's default action, and
 #                  the start a recorder), checks Show's and the fork's undo points, Cmd+Z in a panel showing the Browser
 #                  (K18), the Finder-open policy against both (gated from W13: it keeps off the role playlists; on W12's
-#                  archive it acts, the negative control), the queue verbs and mode 0, then removes what it made. The run copy keeps the
+#                  archive it acts, the negative control), the queue verbs and mode 0, then removes what it made. From W15 a
+#                  second launch on its own fresh copy with Scripts/layouts/role-pair.txt: its role panels make Browser and
+#                  Now Playing, then Return and Space in the Browser panel play through SimPlaylist's own fork (recorded),
+#                  Cmd+Z and Cmd+Shift+Z go back and forth in each panel, and Q queues by handle. The run copy keeps the
 #                  owner keys, so the copy is this label's and no --reuse-run runs on it; its census reads changed. The
-#                  verdict is probe_report.py --router-verdict, and the driver exits 2 if it fails. A label, --component,
-#                  --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
+#                  verdict is probe_report.py --router-verdict on each launch, and the driver exits 2 if either fails. A
+#                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
 #   --roles        The router's role playlists across a restart (W13), with no playback: two launches on one run copy, the
 #                  first on a fresh one, each with the 10k fixture active and jl.browsing.mode pinned to 1, then a third on a
 #                  fresh copy with Browsing off (W14). Part 1 makes
@@ -1965,31 +1968,67 @@ router_attempt() {
     run_launch "$LABEL.router.r1.app" router 1 app
 }
 
+# W15: the second launch, on its own fresh copy with role-pair.txt and the 10k fixture active, Browsing pinned on. Its role
+# panels make Browser and Now Playing at their open, and the trial's steps go through them (the plan's "panels": 1): Return
+# and Space in the Browser panel, Cmd+Z in both, Q by handle. Nothing starts playback.
+router_panels_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-pair.txt" --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.router"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    TRIALS_JSON="{\"kind\": \"router\", \"panels\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+    TRIALS_TEXT="router with role-pair.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, cleanup"
+    run_launch "$LABEL.router.r2.app" router 2 app
+}
+
+# The newest finished attempt's verdict of one router launch into ROUTER_VERDICT, empty for none. Not in a command
+# substitution, so a report that can't read a folder stops the driver.
+router_launch_verdict() {
+    local dir
+    ROUTER_VERDICT=""
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        ROUTER_VERDICT="$("$REPORT" --router-verdict "${dir%/}")" || fail_exit "the report couldn't read $dir"
+    done
+}
+
 run_router() {
-    local dir verdict=""
+    local verdict panels
     preflight
-    LAUNCHES_LEFT=1
+    LAUNCHES_LEFT=2
     if [ "$DRY_RUN" = 0 ]; then
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
     if launch_done "$LABEL.router.r1.app"; then
-        say "Nothing to run."
+        say "Launch 1: nothing to run."
     else
-        say "One launch on a fresh run copy with the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
+        say "Launch 1 on a fresh run copy with the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
         with_retry router_attempt
+    fi
+    if launch_done "$LABEL.router.r2.app"; then
+        say "Launch 2: nothing to run."
+    else
+        say "Launch 2 on a fresh run copy with role-pair.txt, the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
+        with_retry router_panels_attempt
     fi
     run_report
     if [ "$DRY_RUN" = 1 ]; then
         say "  probe_report.py --router-verdict $OUTS/$LABEL.router.r1.app.a<n>"
+        say "  probe_report.py --router-verdict $OUTS/$LABEL.router.r2.app.a<n>"
         return 0
     fi
-    for dir in "$OUTS/$LABEL".router.r1.app.a*/; do
-        [ -f "${dir}measure.done" ] || continue
-        verdict="$("$REPORT" --router-verdict "${dir%/}")" || fail_exit "the report couldn't read $dir"
-    done
+    router_launch_verdict "$LABEL.router.r1.app"
+    verdict="$ROUTER_VERDICT"
+    router_launch_verdict "$LABEL.router.r2.app"
+    panels="$ROUTER_VERDICT"
     say "Router: $verdict"
-    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the router trial failed. See the report's \"Router\"."
+    say "Router with role-pair.txt: $panels"
+    [ "${verdict%%:*}" = pass ] && [ "${panels%%:*}" = pass ] ||
+        fail_exit "a check of the router trial failed. See the report's \"Router\"."
 }
 
 # ---------------------------------------------------------------------------------- the roles

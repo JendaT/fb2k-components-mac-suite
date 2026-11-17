@@ -744,7 +744,8 @@
 }
 
 // Played through the commands, in the playlist on screen while it's the active one, the queue saved and replayed one
-// hop later when the setting asks (PlaylistCommands).
+// hop later when the setting asks (PlaylistCommands). With Browsing on, in the router's Browser, through its fork into
+// Now Playing (D216).
 - (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
     bool preserveQueue = simplaylist_config::getConfigBool(
         simplaylist_config::kDoubleClickPreservesQueue,
@@ -822,10 +823,17 @@
     });
 }
 
-// Space: pause or resume while playing or paused, otherwise play (SdkPlaylistHost::togglePlayPause).
+// Space: pause or resume while playing or paused, otherwise play (SdkPlaylistHost::togglePlayPause). With Browsing on, in
+// the router's Browser while stopped, the view's focus played through the router's fork as a double click plays it, the
+// queue kept as the setting says (PlaylistCommands, D222).
 - (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
+    const NSInteger focus = view.focusIndex;
+    NSIndexSet *selection = view.selectedIndices;
     simplaylist::runGuarded("Play/pause", ^{
-        self->_host->togglePlayPause();
+        const bool browsing = self->_host->browsingOn();
+        const bool preserveQueue = browsing && simplaylist_config::getConfigBool(
+            simplaylist_config::kDoubleClickPreservesQueue, simplaylist_config::kDefaultDoubleClickPreservesQueue);
+        [self->_commands playPauseWithFocus:focus selection:selection preserveQueue:preserveQueue];
     });
 }
 
@@ -905,7 +913,7 @@
 }
 
 // Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left
-// out (PlaylistCommands).
+// out (PlaylistCommands). With Browsing on, in Browser and Now Playing by handle (D223).
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)playlistIndices {
     [_commands queueIndices:playlistIndices];
 }

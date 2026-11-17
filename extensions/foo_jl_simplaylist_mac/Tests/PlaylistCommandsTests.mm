@@ -18,7 +18,11 @@
 //  commands (p7-design 3.3, D206): the gate, the push, the host's selection and focus, undo and redo by the target
 //  while another playlist is active, the focus echo one push a playlist (D208), and a nil target doing what the
 //  commands with none do. And W5's: whether a drag's payload carries its indices (D220), the drops into a bound panel
-//  whose playlist isn't active, and a Move between two bound panels (M5's rows).
+//  whose playlist isn't active, and a Move between two bound panels (M5's rows). And W15's, with Browsing on: a Play in
+//  the router's Browser is its fork, never the default action, with the queue's replay still after it, whichever panel
+//  shows the Browser (D216); Space there when stopped plays the focus, the first selected or the first track, and
+//  toggles otherwise (D222); Q in Browser and Now Playing queues by handle, elsewhere by position (D223); and with
+//  Browsing off every call as today, whatever roles the host would give.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
@@ -1152,6 +1156,188 @@ int main(void) {
         CHECK(!rig.host->hasPendingEvents(), "no hop");
         CHECK_EQ(rig.host->queueCount(), 4, "the queue unchanged");
         CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    // --- W15: Play, Space and Q with Browsing on (p7-design 3.8, D216, D222, D223) ---
+
+    {
+        g_context = "browsing: a Play in the Browser is the router's fork, and the queue's replay still runs";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        rig.host->logLockReads = true;
+        rig.host->queueItem(rig.b, 0);
+        rig.host->queueItem(rig.a, 2);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:4 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 4",
+                  "saved, then the fork, never the Browser's default action; no lock read");
+        CHECK(rig.host->defaultActions.empty(), "no default action");
+        CHECK(rig.host->browserPlays.size() == 1 && rig.host->browserPlays[0].first == rig.a &&
+                  rig.host->browserPlays[0].second == 4,
+              "the fork from the Browser's track at that index");
+        CHECK_EQ(rig.host->queueCount(), 2, "the start's flush comes after the call");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 4; queueItem B 0; queueItem A 2",
+                  "replayed one hop later, after the flush, each entry at its saved place, as after a default action");
+        CHECK_EQ(rig.host->queueCount(), 2, "the queue as it was");
+
+        rig.host->calls.clear();
+        [rig.commands activateIndex:1 preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "playFromBrowser A 1", "the setting off: the fork alone");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "playFromBrowser A 1", "nothing replayed");
+
+        rig.host->calls.clear();
+        [rig.commands activateIndex:-1 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "", "a negative index: nothing");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "browsing: the playlist's role decides, whichever panel shows it (D216)";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.b, PlaylistRole::Browser}, {rig.a, PlaylistRole::NowPlaying}};
+        [rig.commands activateIndex:3 preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "executeDefaultAction A 3", "Now Playing plays in place");
+
+        const auto onB = std::make_shared<PanelState>();
+        onB->showing = rig.b;
+        onB->target = rig.b;
+        PlaylistCommands *bound = makeTargetCommands(rig.host, onB);
+        rig.host->calls.clear();
+        [bound activateIndex:2 preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "playFromBrowser B 2", "a panel bound to the Browser, with A active: the fork");
+        CHECK(rig.host->activePlaylist() == std::optional<PlaylistRef>(rig.a), "A still active");
+
+        const PlaylistRef c = rig.host->createPlaylist("C", fakeAlbumTracks(4, 4, "c"));
+        showActive(rig, c);
+        [rig.commands activateIndex:1 preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "executeDefaultAction C 1", "a user playlist with Browsing on: in place");
+
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:1 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "", "the Active panel trails the Browser: the gate, nothing played");
+        CHECK(rig.host->browserPlays.size() == 1, "only the bound panel's fork");
+    }
+
+    {
+        g_context = "browsing: Q by handle in a role playlist, by position in a user playlist (D223)";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        rig.host->logLockReads = true;
+        NSMutableIndexSet *picked = [indicesOf({2, 5, 12}) mutableCopy];
+        [picked addIndexesInRange:NSMakeRange(8, 4)];
+        [rig.commands queueIndices:picked];
+        CHECK_STR(rig.host->callLog(), "queueTracks A 2,5,8,9",
+                  "the Browser: one call, ascending, past the end left out; no lock read");
+        const std::vector<FakeQueueEntry> &entries = rig.host->queueEntries();
+        CHECK(entries.size() == 4, "four queued");
+        bool byHandle = entries.size() == 4;
+        const char *const expected[] = {"file://a2", "file://a5", "file://a8", "file://a9"};
+        for (size_t i = 0; byHandle && i < entries.size(); i++) {
+            byHandle = entries[i].playlist == SIZE_MAX && entries[i].item == SIZE_MAX && entries[i].track.path == expected[i];
+        }
+        CHECK(byHandle, "each the track itself, no playlist or place, in order");
+
+        showActive(rig, rig.b);
+        [rig.commands queueIndices:indicesOf({0, 5, 6})];
+        CHECK_STR(rig.host->callLog(), "queueTracks B 0,5", "Now Playing: by handle too");
+        CHECK(rig.host->queueEntries().size() == 6 && rig.host->queueEntries()[4].playlist == SIZE_MAX &&
+                  rig.host->queueEntries()[5].track.path == "file://b5",
+              "appended by handle");
+
+        rig.host->calls.clear();
+        [rig.commands queueIndices:indicesOf({7})];
+        CHECK_STR(rig.host->callLog(), "", "nothing left inside: no call");
+
+        const PlaylistRef c = rig.host->createPlaylist("C", fakeAlbumTracks(4, 4, "c"));
+        showActive(rig, c);
+        [rig.commands queueIndices:indicesOf({1, 3})];
+        CHECK_STR(rig.host->callLog(), "queueItem C 1; queueItem C 3", "a user playlist with Browsing on: by position");
+        CHECK(rig.host->queueEntries().size() == 8 && rig.host->queueEntries()[6].playlist == 2 &&
+                  rig.host->queueEntries()[6].item == 1,
+              "at their places");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "browsing: Space in the Browser when stopped plays through the fork (D222)";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        [rig.commands playPauseWithFocus:3 selection:indicesOf({6, 7}) preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "playFromBrowser A 3", "the focus");
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:-1 selection:indicesOf({6, 7}) preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "playFromBrowser A 6", "no focus: the first selected");
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:40 selection:indicesOf({12}) preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "playFromBrowser A 0", "a focus and a selection past the end: the first track");
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:-1 selection:nil preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "playFromBrowser A 0", "neither: the first track");
+        CHECK_EQ(rig.host->playPauseToggles, 0, "no toggle");
+
+        // Those starts' flushes first: queued before they run, the entry would go with them.
+        pumped(*rig.host);
+        rig.host->queueItem(rig.b, 1);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:5 selection:nil preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "saveQueue n=1; playFromBrowser A 5", "the queue saved as a double click saves it");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=1; playFromBrowser A 5; queueItem B 1", "and replayed");
+
+        rig.host->calls.clear();
+        rig.host->playbackActive = true;
+        [rig.commands playPauseWithFocus:3 selection:nil preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "playing or paused: the toggle, as today");
+        rig.host->playbackActive = false;
+        rig.host->setPlaying(rig.b, 2);
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:3 selection:nil preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "a track playing elsewhere: the toggle");
+        rig.host->stopPlaying();
+
+        showActive(rig, rig.b);
+        [rig.commands playPauseWithFocus:3 selection:nil preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "Now Playing, stopped: the toggle");
+
+        rig.host->activate(rig.a);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:3 selection:nil preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "the panel trails the Browser: the toggle, with no gate, as today");
+        CHECK(rig.host->browserPlays.size() == 5, "the five plays above, no more");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "browsing off: every call as today, whatever roles the host would give (mode 0)";
+        Rig rig;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        rig.host->logLockReads = true;
+        rig.host->queueItem(rig.b, 0);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:5 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "saveQueue n=1; executeDefaultAction A 5", "the default action, as today");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=1; executeDefaultAction A 5; queueItem B 0", "and the replay");
+        rig.host->calls.clear();
+        [rig.commands queueIndices:indicesOf({2, 3})];
+        CHECK_STR(rig.host->callLog(), "queueItem A 2; queueItem A 3", "Q by position");
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:3 selection:indicesOf({4}) preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "Space toggles, stopped or not");
+        CHECK(rig.host->browserPlays.empty(), "no fork");
+        CHECK_EQ(rig.host->playPauseToggles, 1, "one toggle");
     }
 
     {

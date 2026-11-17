@@ -23,7 +23,9 @@
 //
 //  It is a PlaylistEditHost too, for the list operations' commands. Each playlist keeps a selection,
 //  a focus, a lock mask and undo and redo stacks; there is a queue, and a record of default actions,
-//  play/pause and imports waiting to be completed. A lock refuses the writes its mask names. Every
+//  play/pause and imports waiting to be completed, and the play router's side as a test sets it
+//  (Browsing on or off, each role's playlist) with a record of its Plays from the Browser and queue
+//  adds by handle (W15). A lock refuses the writes its mask names. Every
 //  PlaylistEditHost write goes into calls, in order, with its playlist, arguments and outcome, and so
 //  do saveQueue, the queue adds a replay makes and where a completed import's writes start, so a test
 //  can hold a command to the order of its host calls. The other reads aren't logged (a lock read is, when
@@ -584,8 +586,56 @@ public:
         playPauseToggles++;
         logCall("togglePlayPause", std::nullopt, "");
     }
+    // A read, not logged: playbackActive, or a playing track set with setPlaying.
+    bool isPlaying() override { return playbackActive || m_playing.has_value(); }
+
+    // --- Browsing (p7-design W15): reads not logged; the router's two verbs logged as writes ---
+
+    bool browsingOn() override { return browsing; }
+    // What roles gives in mode 1, as the router's resolved owner would; None in mode 0, whatever roles says.
+    simplaylist::PlaylistRole roleOf(const simplaylist::PlaylistRef &ref) override {
+        if (!browsing || !find(ref)) return simplaylist::PlaylistRole::None;
+        for (const auto &role : roles) {
+            if (role.first == ref) return role.second;
+        }
+        return simplaylist::PlaylistRole::None;
+    }
+    // Recorded in browserPlays, when the router would fork: mode 1, the Browser, a place inside it. As the fork's start in
+    // Now Playing is the default action there, the queue is flushed one hop later, posted, as executeDefaultAction's is.
+    void playFromBrowser(const simplaylist::PlaylistRef &ref, size_t item) override {
+        if (roleOf(ref) == simplaylist::PlaylistRole::Browser && item < itemCount(ref)) {
+            browserPlays.emplace_back(ref, item);
+            post([this] {
+                if (m_queue.empty()) return;
+                m_queue.clear();
+                queue(FakeEvent::QueueChanged);
+            });
+        }
+        logCall("playFromBrowser", ref, std::to_string(item));
+    }
+    // queue_add_item for each track at those places, by handle (no playlist or item), in the order given; places past the
+    // end left out. Nothing in mode 0, as the router's addToQueue refuses there.
+    void queueTracks(const simplaylist::PlaylistRef &ref, const std::vector<size_t> &positions) override {
+        const Playlist *playlist = find(ref);
+        std::string args;
+        for (size_t position : positions) {
+            if (!args.empty()) args += ",";
+            args += std::to_string(position);
+            if (browsing && playlist && position < playlist->tracks.size()) {
+                m_queue.push_back({SIZE_MAX, SIZE_MAX, playlist->tracks[position]});
+                queue(FakeEvent::QueueChanged);
+            }
+        }
+        logCall("queueTracks", ref, args);
+    }
 
     // --- The edit host's record, and what a test sets ---
+
+    bool browsing = false;                // browsingOn(): jl.browsing.mode 1, as the router applied it
+    bool playbackActive = false;          // isPlaying(), with nothing set by setPlaying
+    // The router's resolved roles, which roleOf answers in mode 1.
+    std::vector<std::pair<simplaylist::PlaylistRef, simplaylist::PlaylistRole>> roles;
+    std::vector<std::pair<simplaylist::PlaylistRef, size_t>> browserPlays;
 
     std::vector<FakeCall> calls;
     bool logLockReads = false;  // lockMask goes into calls too

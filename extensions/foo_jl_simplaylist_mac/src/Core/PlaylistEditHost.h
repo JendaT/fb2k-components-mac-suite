@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  What the panel's list operations ask of the host and do to it, by identity: selection, focus,
-//  locks, undo, edits, imports, playback and the queue. A sibling of PlaylistHost.h, not more of
+//  locks, undo, edits, imports, playback and the queue, and with Browsing on the play router's two
+//  verbs a panel's Play and Q use in its role playlists (p7-design W15). A sibling of PlaylistHost.h, not more of
 //  it, so what only reads a playlist (the viewport session and its test rig) needn't carry the
 //  rest. activePlaylist, itemCount and focusItem are the same on both, so a host that is both has
 //  one of each. No SDK here, so the commands can be tested against Tests/FakePlaylistHost.h.
@@ -38,6 +39,11 @@ public:
     virtual void replay() const = 0;
 };
 using QueueSnapshotPtr = std::shared_ptr<const QueueSnapshot>;
+
+// Which of the play router's two playlists a playlist is (p7-design D216, K15): the role's resolved owner, never a playlist
+// that only carries the tag, so a user's duplicate of the Browser is an ordinary playlist. SimPlaylist's own type, so no
+// jl_router name reaches the Core or an exported symbol (D218).
+enum class PlaylistRole : uint8_t { None, Browser, NowPlaying };
 
 class PlaylistEditHost {
 public:
@@ -109,6 +115,24 @@ public:
     virtual QueueSnapshotPtr saveQueue() = 0;
     virtual void queueItem(const PlaylistRef &ref, size_t item) = 0;
     virtual void togglePlayPause() = 0;
+    // Whether playback is active, paused included (playback_control::is_playing): Space's "stopped" is its false.
+    virtual bool isPlaying() = 0;
+
+    // --- Browsing (p7-design 3.8, D210, D216, D223) ---
+
+    // Browsing on: jl.browsing.mode 1, as the play router last applied it. False until its start hop, and in mode 0, which
+    // is every install's in phase 7 until the user turns it on.
+    virtual bool browsingOn() = 0;
+    // The router's role the playlist is: None in mode 0, with nothing read, and for a gone playlist.
+    virtual PlaylistRole roleOf(const PlaylistRef &ref) = 0;
+    // A Play from the Browser (D213, D214): the Browser's tracks copied into Now Playing, after an undo point there, and
+    // played there from item; when Now Playing already holds this Browser's generation in the same order, only started.
+    // Directly, not through the Browser's lock, so the start comes before what the caller does next (the double click's
+    // queue replay). Nothing in mode 0, for a playlist that isn't the Browser, or for a place past its end.
+    virtual void playFromBrowser(const PlaylistRef &ref, size_t item) = 0;
+    // The tracks at these places queued by handle (queue_add_item, D223), in the order given: the role playlists are
+    // replaced under position entries. Places past the end are left out. Nothing in mode 0.
+    virtual void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) = 0;
 };
 
 }  // namespace simplaylist

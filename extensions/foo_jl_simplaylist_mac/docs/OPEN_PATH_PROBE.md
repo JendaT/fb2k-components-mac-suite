@@ -2866,7 +2866,7 @@ outside the probe writes `jl.browsing.mode` in W12, so in every other run it is 
 ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run]
 ```
 
-One launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
+From W15 two launches, the second with role-pair's panels (below). The first: one launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
 "f50k": {...}}` with `pin_settings` `{"jl.browsing.mode": 1}`. The config overlay stays off but for the Finder step. Only
 playlists the trial makes are written: Browser and Now Playing, which `ensure` makes, and the Finder step's target, `spl
 router finder`, which the Finder-open policy makes; the cleanup removes all three. The run copy keeps the owner keys
@@ -2912,6 +2912,42 @@ measures it);
 whether `playlist_undo_restore` on the Browser leaves its properties (the origin) as they were, which `browser_undo`'s
 `label_second` answers; whether a configStore notify fires for a write in process (`browsingChanged` is called directly
 anyway).
+
+### The second launch: role-pair's panels (W15)
+
+From W15 (p7-design W15, D216, D222, D223, with K2, K15 and K18) `--router` runs a second launch, `<label>.router.r2.app`, on
+its own fresh run copy: `prepare-run --layout Scripts/layouts/role-pair.txt --active` the 10k fixture, the same pin, and
+the plan's trial `{"kind": "router", "panels": 1, ...}` (`# trial_begin ... panels=1`; launch 1's says `panels=0`). Its role
+panels make Browser and Now Playing at their open (D211's PanelOpen, one hop after the router's start event, K17), and its
+keys go through them as AppKit sends them: Return, Space and Q through the view's `keyDown:`, which is where the view takes
+them (its `performKeyEquivalent:` takes only Cmd+Z and Cmd+F, so the design's "Return through `performKeyEquivalent:`"
+reads `keyDown:` here), Cmd+Z and Cmd+Shift+Z through `performKeyEquivalent:`, the view first responder. Rows are clicked
+through the view's own `mouseDown:` and `mouseUp:`, as listops clicks them. SimPlaylist's own Play from the Browser is the
+router's fork made directly (D213), so the recorder has it as the key returns, with `direct=1` and `lock_reached=0`
+(`RouterProbeCounts.directPlays`, `lockReached`). Nothing starts playback: the router's start hook is the recorder, and a
+Space that toggled would be a `# play_pause` line, which the verdict holds to none.
+
+| Step | What it does | ok when |
+|---|---|---|
+| `start` | as launch 1's | as launch 1's |
+| `panels` | waits for both role panels to show the router's two playlists | each panel shows its role's playlist, the two are the last playlists and the only tagged ones, our lock on the Browser (0x40, `router 1`), none on Now Playing. The count before them (`base`) is the cleanup's |
+| `show1` | as launch 1's | as launch 1's |
+| `key_return` | the queue flushed; the Browser panel first responder, scrolled to its top, row 3 clicked; Return | the recorder at `nowplaying:3` (`starts_delta=1 direct=1 lock_reached=0`, result 0); Now Playing holds the Browser's list via the Browser at show1's generation, holding it, with an undo point; the Browser as it was |
+| `key_space` | playback stopped, the view's focus still row 3; Space | `stopped=1`, the recorder at `nowplaying:3` again, Now Playing as it was (only started: the same generation in the same order, D214) |
+| `key_return2` | `show` the 50k fixture (a new generation), row 7, Return | as `key_return`, at `nowplaying:7`, Now Playing the 50k list at the new generation |
+| `np_undo` | Cmd+Z, then Cmd+Shift+Z, through the Now Playing panel | Cmd+Z gives the first Show's 10k list back, Cmd+Shift+Z the 50k one |
+| `browser_undo` | as launch 1's, through the `role:browser` panel; the Browser never made active | as launch 1's (K18) |
+| `key_queue` | the queue flushed; the Browser panel's rows 0-4 clicked (a click, a shift-click), Q; the queue column's map read through the panel (`probeQueueMap`, whether or not a queue column shows); then the Now Playing panel's rows 0-1 and Q; the queue flushed | 5 entries, each by handle (`m_playlist` infinite) holding the Browser's tracks 0-4 in order; the map names rows 0-4 as 1-5; then 2 more by handle, Now Playing's tracks 0-1 |
+| `cleanup` | as launch 1's | the playlist count back at `base`, the active playlist back |
+
+The column's map of entries by handle marks `queue_map` (a = the tracks queued by handle, b = the rows that hold one, c = the
+playlist), only with Browsing on in a role playlist. The verdict is the same `--router-verdict` on the second launch's folder,
+with these steps in place of launch 1's and `key_queue` gated on its record and on a `queue_map` mark with at least the 5
+tracks, each on a row. The driver prints `Router:` and `Router with role-pair.txt:` and exits 2 if either fails; the report's
+"Router" section names the second launch `(with role-pair.txt's panels)`.
+
+**Not verified in the host** (W15): what the core does with `playlist_execute_default_action` on a Now Playing that isn't
+active (the design's section 11 item 4: a hands-on check); Space and Return with real playback.
 
 ## Roles
 

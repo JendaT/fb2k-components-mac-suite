@@ -108,6 +108,19 @@ public:
     void queueItem(const PlaylistRef &ref, size_t item) override;
     // toggle_pause while playing or paused, play_or_unpause otherwise: the Space key's.
     void togglePlayPause() override;
+    // playback_control::is_playing. Never from a callback (playback_control.h).
+    bool isPlaying() override;
+
+    // --- Browsing: SimPlaylist's play router (Integration/PlayRouterService.h). Main thread. ---
+
+    // The router's cached mode.
+    bool browsingOn() override;
+    // roleOfIndex, by ref: None in mode 0 before anything is looked up.
+    PlaylistRole roleOf(const PlaylistRef &ref) override;
+    // playFromBrowserAt, by ref.
+    void playFromBrowser(const PlaylistRef &ref, size_t item) override;
+    // queueTracksAt, by ref.
+    void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
 
     // The same by a number just looked up. Never null: a number past the end is an empty list.
     TrackListPtr snapshotAt(t_size index);

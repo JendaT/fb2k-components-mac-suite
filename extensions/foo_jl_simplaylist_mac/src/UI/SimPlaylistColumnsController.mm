@@ -13,13 +13,16 @@
 #import "../Core/ColumnMigration.h"
 #import "../Core/ConfigHelper.h"
 #include "../Core/GroupColumnShown.h"
+#include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/TitleFormatHelper.h"
+#include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Ctrl+scroll has no end event, and a mouse wheel has no phases: the gesture has ended
@@ -260,6 +263,7 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 
     NSMutableDictionary<NSNumber *, NSNumber *> *map = [NSMutableDictionary dictionaryWithCapacity:queueCount];
     t_size currentPlaylist = (t_size)current;
+    bool byHandle = false;
     for (t_size i = 0; i < queueItems.get_count(); i++) {
         const auto& item = queueItems[i];
         if (item.m_playlist == currentPlaylist) {
@@ -268,9 +272,40 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
             if (!map[key]) {
                 map[key] = @(i + 1);
             }
+        } else if (item.m_playlist == pfc_infinite) {
+            byHandle = true;
         }
     }
+    // D223: in Browser and Now Playing, Q queues the tracks themselves, so a handle entry names every row with that
+    // track. Only with Browsing on (the role is none in mode 0, with nothing read) and an entry by handle in the queue.
+    if (byHandle && simplaylist::playlistRoleOfIndex(currentPlaylist) != simplaylist::PlaylistRole::None) {
+        [self addHandleEntries:queueItems toQueueMap:map inPlaylist:currentPlaylist];
+    }
     return map;
+}
+
+// The queue's entries by handle, each track's first one, on every row of the playlist that holds it, where no entry
+// before it named the row already. One walk of the playlist's handles, with no reference taken. Marks queue_map.
+- (void)addHandleEntries:(const pfc::list_t<t_playback_queue_item> &)queueItems
+              toQueueMap:(NSMutableDictionary<NSNumber *, NSNumber *> *)map
+              inPlaylist:(t_size)playlist {
+    std::unordered_map<const metadb_handle *, size_t> firstPosition;
+    for (t_size i = 0; i < queueItems.get_count(); i++) {
+        const auto &item = queueItems[i];
+        if (item.m_playlist == pfc_infinite && item.m_handle.is_valid()) firstPosition.emplace(item.m_handle.get_ptr(), i + 1);
+    }
+    if (firstPosition.empty()) return;
+    size_t matched = 0;
+    playlist_manager::get()->playlist_enum_items(playlist, [&](size_t index, const metadb_handle_ptr &handle, bool) {
+        const auto found = firstPosition.find(handle.get_ptr());
+        if (found == firstPosition.end()) return true;
+        NSNumber *key = @(index);
+        NSNumber *had = map[key];
+        if (!had || had.unsignedLongValue > found->second) map[key] = @(found->second);
+        matched++;
+        return true;
+    }, pfc::bit_array_true());
+    SPL_MARK(queue_map, (int32_t)firstPosition.size(), (int32_t)matched, (int32_t)playlist);
 }
 
 - (void)recompileColumnScripts {
@@ -682,6 +717,10 @@ static const GUID guid_simplaylist_custom_columns =
 
 #if SIMPLAYLIST_PROBE
 @implementation SimPlaylistColumnsController (OpenPathProbe)
+
+- (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap {
+    return [self buildQueuePositionMap];
+}
 
 - (void)probeDetachFromHost {
     [[NSNotificationCenter defaultCenter] removeObserver:self

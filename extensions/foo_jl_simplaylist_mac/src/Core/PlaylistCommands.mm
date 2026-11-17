@@ -306,12 +306,20 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     if (!gated) return;
     if (playlistIndex < 0) return;  // Header row or invalid
     const PlaylistRef ref = *gated;
+    // D216: the playlist's role decides, whichever panel shows it. None in mode 0, with nothing read.
+    const bool fromBrowser = _host->roleOf(ref) == simplaylist::PlaylistRole::Browser;
+    [self play:(size_t)playlistIndex in:ref fromBrowser:fromBrowser preserveQueue:preserveQueue];
+}
 
+// The play past the gate: in the router's Browser its fork into Now Playing, elsewhere the host's default action. The
+// queue save and replay wrap either, unchanged: the fork's start in Now Playing flushes the queue as the default action
+// does, and comes first, as the fork is made directly (D213).
+- (void)play:(size_t)index in:(const PlaylistRef &)ref fromBrowser:(bool)fromBrowser preserveQueue:(BOOL)preserveQueue {
     if (preserveQueue && _host->queueCount() > 0) {
         // Save queue, play track (flushes queue), restore queue next run loop
         const QueueSnapshotPtr savedQueue = _host->saveQueue();
 
-        _host->executeDefaultAction(ref, (size_t)playlistIndex);
+        [self startPlay:index in:ref fromBrowser:fromBrowser];
 
         // Restore after default action's async flush completes. Playlists can
         // change in between: the snapshot checks each saved place again. It
@@ -320,8 +328,35 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
             savedQueue->replay();
         });
     } else {
-        _host->executeDefaultAction(ref, (size_t)playlistIndex);
+        [self startPlay:index in:ref fromBrowser:fromBrowser];
     }
+}
+
+- (void)startPlay:(size_t)index in:(const PlaylistRef &)ref fromBrowser:(bool)fromBrowser {
+    if (fromBrowser) {
+        _host->playFromBrowser(ref, index);
+    } else {
+        _host->executeDefaultAction(ref, index);
+    }
+}
+
+- (void)playPauseWithFocus:(NSInteger)focus selection:(NSIndexSet *)selection preserveQueue:(BOOL)preserveQueue {
+    if (_host->browsingOn()) {
+        const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+        // Read in this order, each only when the one before holds: the role reads every playlist's tag.
+        if (gated && _host->roleOf(*gated) == simplaylist::PlaylistRole::Browser && !_host->isPlaying()) {
+            const size_t count = _host->itemCount(*gated);
+            size_t index = 0;
+            if (focus >= 0 && (size_t)focus < count) {
+                index = (size_t)focus;
+            } else if (selection.count > 0 && selection.firstIndex < count) {
+                index = selection.firstIndex;
+            }
+            [self play:index in:*gated fromBrowser:true preserveQueue:preserveQueue];
+            return;
+        }
+    }
+    _host->togglePlayPause();
 }
 
 - (void)queueIndices:(NSIndexSet *)indices {
@@ -332,6 +367,20 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     // The view selection can be stale relative to the playlist - skip
     // out-of-range indices, matching the other selection consumers.
     const size_t itemCount = _host->itemCount(ref);
+    if (_host->roleOf(ref) != simplaylist::PlaylistRole::None) {
+        // D223: Browser and Now Playing are replaced under position entries, so their tracks go in by handle, in one
+        // call, in ascending order. None in mode 0, with nothing read.
+        __block std::vector<size_t> positions;
+        [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+            if (idx >= itemCount) {
+                *stop = YES;
+                return;
+            }
+            positions.push_back((size_t)idx);
+        }];
+        if (!positions.empty()) _host->queueTracks(ref, positions);
+        return;
+    }
     [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
         if (idx < itemCount) {
             self->_host->queueItem(ref, (size_t)idx);

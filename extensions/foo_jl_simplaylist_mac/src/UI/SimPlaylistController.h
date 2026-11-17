@@ -154,6 +154,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)probePopTrackMenuAt:(NSInteger)index;
 - (NSInteger)probeStyleMenuHighlight:(NSInteger)choice;
 - (BOOL)probeStyleMenuCancelTracking;
+// The router trial's Q step (W15): the queue column's map for the playlist on screen, row to 1-based queue position, as
+// the columns controller builds it now (SimPlaylistColumnsController's probeQueueMap).
+- (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap;
 @end
 #endif
 

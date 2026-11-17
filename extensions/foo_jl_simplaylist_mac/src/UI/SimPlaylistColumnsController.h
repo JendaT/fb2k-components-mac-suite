@@ -116,6 +116,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSInteger)probeFillIndex;
 // The width the stored layout has for a shown column, -1 if it has no entry for it or can't be read whole.
 - (double)probeStoredWidthAt:(NSInteger)index;
+// The queue column's map for the panel's playlist as the column builds it now, whether or not a queue column is shown:
+// row (playlist index) to its 1-based queue position. With Browsing on, in a role playlist, entries by handle too (W15,
+// D223), which marks queue_map.
+- (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap;
 @end
 #endif
 

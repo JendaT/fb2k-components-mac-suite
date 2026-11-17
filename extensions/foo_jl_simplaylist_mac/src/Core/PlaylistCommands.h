@@ -16,6 +16,10 @@
 //  active, and acts on it by identity. With no target, which is every panel but a bound one, it's the active
 //  playlist, and every command reads and does exactly what it did before the seam.
 //
+//  With Browsing on (p7-design W15, D216, D222, D223), Play and Space in the router's Browser play through its fork into
+//  Now Playing, and Q in either role playlist queues the tracks themselves. In mode 0 the host's role reads none, and
+//  each makes today's host calls.
+//
 //  Main thread only. One a panel, owned by its controller.
 //
 
@@ -137,10 +141,22 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // the queue is saved first and replayed one hop later, as the default action flushes it after the call. The replay
 // needs no panel, so it runs even if these commands have gone by then; an entry goes back at its saved place only
 // while that still holds the same track, and otherwise as the track alone (QueueSnapshot).
+// With Browsing on and the playlist the router's Browser (D216: the playlist's role, whichever panel shows it; K15: the
+// resolved owner), the play is the router's fork into Now Playing (playFromBrowser), never the Browser's default action,
+// with the same queue save and replay around it. In mode 0 the role reads none and this is today's call.
 - (void)activateIndex:(NSInteger)playlistIndex preserveQueue:(BOOL)preserveQueue;
 
+// Space (D222). With Browsing on, the playlist on screen the router's Browser (passing the gate) and playback stopped
+// (not playing and not paused): the Browser's track played as a double click plays it (-activateIndex:preserveQueue:),
+// the view's focus if it names a track, else the first selected one, else the first. Otherwise the host's play/pause
+// toggle, with no gate, as Space always did; in mode 0 that's all, with nothing more read.
+- (void)playPauseWithFocus:(NSInteger)focus
+                 selection:(nullable NSIndexSet *)selection
+             preserveQueue:(BOOL)preserveQueue;
+
 // The tracks at these indices added to the queue, in ascending order. Nothing when the gate fails. Indices past the
-// end are left out: the view's selection can be stale against the playlist.
+// end are left out: the view's selection can be stale against the playlist. In a role playlist with Browsing on, by
+// handle (queueTracks, D223), as Browser and Now Playing are replaced under position entries; elsewhere by position.
 - (void)queueIndices:(NSIndexSet *)indices;
 
 // The Delete key and the context menu's Remove: the tracks at these indices, the view's selection at the time,

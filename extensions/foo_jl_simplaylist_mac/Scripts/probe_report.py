@@ -65,7 +65,10 @@ whatever the files say; each playlist's census line says whether it carries the 
 
 The router trial (W12, measure_open_path.sh --router) checks the play router's steps with no playback: --router-verdict prints
 one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. From W13 its Finder step
-is gated (the Finder-open policy keeps off the role playlists); on W12's archive it fails, the negative control.
+is gated (the Finder-open policy keeps off the role playlists); on W12's archive it fails, the negative control. From W15 a
+second launch runs with role-pair.txt (trial_begin's panels=1) and its own steps: Return and Space in the Browser panel play
+through SimPlaylist's own fork into Now Playing, Cmd+Z goes back in each panel, and Q queues by handle, with the queue
+column's map naming the rows (queue_map).
 
 The roles trial (W13, measure_open_path.sh --roles) checks the role playlists across a restart, two launches on one run copy:
 --roles-verdict prints the pair's, pass or fail and which, for the driver, with the census between them; the report's "Roles"
@@ -5487,11 +5490,43 @@ ROUTER_STEP_CHECKS = {
 ROUTER_UNGATED = ()
 # A step record's fields that aren't what it rests on.
 ROUTER_RECORD_KEYS = ("index", "step", "ok", "why")
+# W15: the second launch, with role-pair.txt's role panels (trial_begin's panels=1), and its own steps. Its keys go through the
+# panels: Return, Space and Q through the view's keyDown:, Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:.
+ROUTER_PANEL_STEPS = ("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
+                      "key_queue", "cleanup")
+ROUTER_PANEL_STEP_CHECKS = {
+    "start": ROUTER_STEP_CHECKS["start"],
+    "panels": "role-pair's panels made Browser and Now Playing at their open, each shown by its panel: the two last playlists, "
+              "the only tagged ones; the lock on the Browser only (mask 0x40, router 1)",
+    "show1": ROUTER_STEP_CHECKS["show1"],
+    "key_return": "Return in the Browser panel: SimPlaylist's own Play, recorded at (nowplaying, 3) as the key returned and not "
+                  "through the lock; Now Playing the Browser's list via the Browser, with an undo point (W15, D216)",
+    "key_space": "Space in the Browser panel, stopped: the same Play again, which only started; Now Playing as it was (D222)",
+    "key_return2": "A second Show, then Return on row 7: Now Playing holds the 50k list at the new generation",
+    "np_undo": "Cmd+Z in the Now Playing panel gave the first Show's list back, Cmd+Shift+Z the second's",
+    "browser_undo": "Cmd+Z in the Browser panel gave the first Show's list, whose origin no longer holds (plain band); "
+                    "Cmd+Shift+Z the second (K18)",
+    "key_queue": "Q in the Browser panel queued rows 0-4 by handle, the queue column's map naming them 1-5 (queue_map); Q in "
+                 "the Now Playing panel 2 more by handle (D223)",
+    "cleanup": ROUTER_STEP_CHECKS["cleanup"],
+}
+# key_queue's queue_map mark: the Browser's 5 tracks queued by handle, each found on a row.
+ROUTER_QUEUE_MAP_TRACKS = 5
 
 
 def router_trial_of(launch):
     """The router trial (W12), or None."""
     return next((t for t in launch.trials if t.fields.get("kind") == "router"), None)
+
+
+def router_panels_of(trial):
+    """Whether a router trial is W15's second launch, with role-pair.txt's role panels (trial_begin's panels=1)."""
+    return trial is not None and trial.fields.get("panels") == "1"
+
+
+def queue_map_marks_of(launch):
+    """The launch's queue_map marks that took the Browser panel's queued tracks: a >= 5 tracks by handle, each on a row."""
+    return sum(1 for e in launch.events if e.name == "queue_map" and e.a >= ROUTER_QUEUE_MAP_TRACKS and e.b >= e.a)
 
 
 def router_records(launch):
@@ -5518,13 +5553,15 @@ def router_checks(launch):
     checks.append(("The plan pinned Browsing on (jl.browsing.mode 1)", mode == "1",
                    "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode: a probe build from before W12")))
     records = router_records(launch)
-    missing = [step for step in ROUTER_STEPS if step not in records]
+    panels = router_panels_of(trial)
+    steps, texts = (ROUTER_PANEL_STEPS, ROUTER_PANEL_STEP_CHECKS) if panels else (ROUTER_STEPS, ROUTER_STEP_CHECKS)
+    missing = [step for step in steps if step not in records]
     status = trial.end_fields.get("status")
     checks.append(("The trial ran each of its steps", status == "done" and not missing,
-                   "ended %s, %d of %d steps%s" % (status or "unfinished", len(ROUTER_STEPS) - len(missing), len(ROUTER_STEPS),
+                   "ended %s, %d of %d steps%s" % (status or "unfinished", len(steps) - len(missing), len(steps),
                                                    "; no %s" % ", ".join(missing) if missing else "")))
     skips, acted = finder_marks_of(launch)
-    for step in ROUTER_STEPS:
+    for step in steps:
         record = records.get(step)
         passed = record is not None and record.get("ok") == "1"
         evidence = router_evidence(record)
@@ -5532,7 +5569,12 @@ def router_checks(launch):
             # W13: the step's own record, and the marks under it: a role skip in each of its 4 parts, and no act.
             passed = passed and skips >= ROUTER_FINDER_PARTS and acted == 0
             evidence += "; marks: %d %s, %d finder_exit acted or cleared" % (skips, FINDER_ROLE_SKIP, acted)
-        checks.append((ROUTER_STEP_CHECKS[step], passed, evidence))
+        elif step == "key_queue":
+            # W15: the step's record, and the queue column's map under it, which took the tracks by handle (D223).
+            mapped = queue_map_marks_of(launch)
+            passed = passed and mapped > 0
+            evidence += "; marks: %d queue_map with the %d tracks" % (mapped, ROUTER_QUEUE_MAP_TRACKS)
+        checks.append((texts[step], passed, evidence))
     playing = [r.get("step", "-") for r in launch.router_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
     checks.append(("Nothing played: no guard stop, nothing playing at any step (K2)",
                    launch.guard_stops == 0 and not playing and trial.end_fields.get("guard_stops") == "0",
@@ -5590,11 +5632,14 @@ def router_lines(launches):
     lines = ["## Router", "",
              "The play router in mode 1 with no playback (W12, \"Router\" in docs/OPEN_PATH_PROBE.md): the lock's default action "
              "called through the router's own pointer (K2), the recorder in place of a start, Show's undo point (K18), and "
-             "from W13 the Finder-open policy kept off the role playlists (D217).", ""]
+             "from W13 the Finder-open policy kept off the role playlists (D217). From W15 a second launch with role-pair.txt: "
+             "Return and Space in the Browser panel play through SimPlaylist's own fork, Cmd+Z in each panel, Q by handle "
+             "(D216, D222, D223).", ""]
     for launch in routed:
         checks = router_checks(launch)
         failed = gated_failures_of(checks, ROUTER_UNGATED)
-        lines.extend(["### %s" % launch.describe(), "", "The router verdict: %s." % ("FAIL" if failed else "pass"), "",
+        kind = " (with role-pair.txt's panels)" if router_panels_of(router_trial_of(launch)) else ""
+        lines.extend(["### %s%s" % (launch.describe(), kind), "", "The router verdict: %s." % ("FAIL" if failed else "pass"), "",
                       "| Check | Result | What it rests on |", "|---|---|---|"])
         for what, passed, evidence in checks:
             result = "pass" if passed else "fail, not gated yet" if what in ROUTER_UNGATED else "FAIL"
@@ -6618,8 +6663,8 @@ def main():
     parser.add_argument("--bound-edits-verdict", metavar="FOLDER", help="prints what one --edits --bound launch came to (W2): pass, or fail and which")
     parser.add_argument("--census-verdict", metavar="FOLDER", help="prints one launch's profile census: untouched, changed or "
                         "incomplete, and what")
-    parser.add_argument("--router-verdict", metavar="FOLDER", help="prints what one --router launch came to (W12): pass, or fail "
-                        "and which")
+    parser.add_argument("--router-verdict", metavar="FOLDER", help="prints what one --router launch came to (W12; from W15 either "
+                        "of its two, the second with role-pair.txt's panels): pass, or fail and which")
     parser.add_argument("--roles-verdict", metavar="FOLDER", nargs="+", help="prints what a --roles set of launches came to "
                         "(W13, W14), part 1's folder, part 2's, then launch 3's: pass, or fail and which")
     parser.add_argument("--role-panels-verdict", metavar="FOLDER", help="prints what one role layout's panels launch came to "
