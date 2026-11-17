@@ -54,6 +54,16 @@ std::string remoteAddress(nw_connection_t connection) {
     return buf;
 }
 
+// VM bridges, VPN tunnels and Apple peer-to-peer links: a phone on the Wi-Fi
+// cannot reach this Mac through them.
+bool isUnreachableInterface(const char* name) {
+    static const char* const kPrefixes[] = { "bridge", "utun", "vmnet", "awdl", "llw", "anpi" };
+    for (const char* prefix : kPrefixes) {
+        if (strncmp(name, prefix, strlen(prefix)) == 0) return true;
+    }
+    return false;
+}
+
 remote_http::Response errorResponse(int status) {
     remote_http::Response r;
     r.status = status;
@@ -301,6 +311,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
 
 - (NSArray<NSString *> *)localURLs {
     NSMutableArray<NSString *>* urls = [NSMutableArray array];
+    NSMutableArray<NSString *>* otherURLs = [NSMutableArray array];   // Listed after en*
     struct ifaddrs* list = nullptr;
     if (getifaddrs(&list) != 0) return urls;
     const std::string token = remote_config::pairingToken();
@@ -309,6 +320,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
         if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
         if ((ifa->ifa_flags & (IFF_UP | IFF_RUNNING)) != (IFF_UP | IFF_RUNNING)) continue;
         if (ifa->ifa_flags & IFF_LOOPBACK) continue;
+        if (!ifa->ifa_name || isUnreachableInterface(ifa->ifa_name)) continue;
 
         char buf[INET_ADDRSTRLEN] = {0};
         inet_ntop(AF_INET, &((const struct sockaddr_in*)ifa->ifa_addr)->sin_addr, buf, sizeof(buf));
@@ -318,9 +330,12 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
 
         NSString* url = [NSString stringWithFormat:@"http://%s:%d/#k=%s", buf, remote_config::port(),
                                                    token.c_str()];
-        if (![urls containsObject:url]) [urls addObject:url];
+        // Wi-Fi and Ethernet first: the QR code shows the first link.
+        NSMutableArray<NSString *>* target = strncmp(ifa->ifa_name, "en", 2) == 0 ? urls : otherURLs;
+        if (![urls containsObject:url] && ![otherURLs containsObject:url]) [target addObject:url];
     }
     freeifaddrs(list);
+    [urls addObjectsFromArray:otherURLs];
     return urls;
 }
 
