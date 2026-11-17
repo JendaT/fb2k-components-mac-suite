@@ -4494,8 +4494,9 @@ one cached flag and does what it did. Untested in the app.
 - **Not verified in the host**: that `on_playlist_created` fires for a recycler restore before the router's refresh (the
   `restore` step needs it); whether `create_playlist_ex` leaves an undo point (`copy_undo`, reported); the guard skip in real
   playback (table tests only, K2).
-- **Checked**: `build.sh` 72 suites PASS (`PlayingGuardDecisionTests` 27 checks, each new row seen to fail with the flag's
-  check taken out in a scratch copy; `probe_report_check` 1677 checks, the new checks each seen to fail with their piece of
+- **Checked**: `build.sh` 72 suites PASS (`PlayingGuardDecisionTests` 27 checks; of the 7 new rows 2 fail with the flag's
+  check taken out in a scratch copy, the two Now Playing rows from another playlist, and the other 5 are controls that pass
+  either way: corrected in BC-F, this said each new row failed; `probe_report_check` 1677 checks, the new checks each seen to fail with their piece of
   `probe_report.py` taken out, eight mutations in a scratch copy), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm`
   0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary; `probe_sandbox.sh --self-test` 2504 passed, 0
   failed; `measure_open_path.sh --roles --dry-run` prints the two launches and writes nothing. No model or drawing code
@@ -4951,3 +4952,17 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   withdraws one). `static_assert(kArtLoadSlots.background < kArtLoadSlots.total)`, and `ArtRequestQueueTests`' "the shipped
   slots" reads `kArtLoadSlots` itself: `{8, 4}`, five in view and then three overscan, all eight background once the view is
   left. G2's A/B placeholders and changelog line are left for the orchestrator's A/B.
+- **Docs** (W13, W6f, W7). W13's entry said each of the 7 new `PlayingGuardDecisionTests` rows failed with the flag check
+  taken out; 2 do (the Now Playing rows from another playlist), the other 5 are controls (checked again here against
+  `playingGuardTarget` without the line). The knowledge base's `ui_selection_holder` section now says how it was
+  established (read from the core 2.26, then measured at the BC gates: `focus_active` 3, `select_active` 1, against A2's 5
+  and 3 before the fix) and that the core keeps refreshing a tracking holder's stored selection. W7's changelog line, in
+  both changelogs, gains "untested in the app". No changelog line for the fixes above: each corrects a feature that hasn't
+  shipped and whose [Unreleased] line stands.
+- **Checked** (each commit): `build.sh` 76 suites PASS and BUILD SUCCEEDED, `nm` 0 `spl_probe`, `nm -gU -C` 0
+  `jl_router`/`jl_pb` on the normal binary, `build_probe.sh` BUILD SUCCEEDED, then `--archive` after the commit.
+  `probe_sandbox.sh --self-test`: 2572 at the echo commit, 2584 at the probe checks, 2602 at the mount census and at the
+  tip (the art-slots line's new wording among them), 0 failed each. `measure_open_path.sh --dry-run` of `--router`,
+  `--roles`, bound-mixed and role-pair `--role-steps`: exit 0. No model or drawing code changed: the benchmark wasn't run,
+  nor the shot identities (`capture_refshots.sh --identity` is the orchestrator's; no plan changed). Not run (the
+  orchestrator's): any launch.

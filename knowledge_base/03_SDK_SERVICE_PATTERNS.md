@@ -765,6 +765,19 @@ W6f) doesn't do everything `ui.h` says:
   whatever a `set_selection()` put there. Changes in other playlists don't trigger it. Only a holder's last release
   clears its flag, so to keep a set in place, every tracking holder has to go. Swap each one for a newly acquired holder
   that doesn't track, so some holder is still held. A refresh already posted re-checks when it runs and then does nothing.
+- The core keeps refreshing a tracking holder's stored selection: as long as a holder's flag is set, every change in the
+  active playlist and every switch stores the active playlist's selection again. Tracking isn't a one-time copy.
+
+**How this was established.** Read from the core 2.26's code first (otool, SimPlaylist W6f), then measured in the sandbox
+at the BC gates (SimPlaylist D246, its bound-mixed run, an Active panel beside one bound by `jl_bind`, with the let-go
+above in place): at `focus_active` the Active panel took tracking back on a new holder and Properties showed the active
+playlist's 3 selected tracks; at `select_active` 3 rows were selected in the active playlist through the host while the
+bound panel's view was first responder and no holder tracked, and Properties kept the bound panel's 1, so the core's
+posted refresh did not override its `set_selection`. Before the fix (SimPlaylist's A2 run, D245) the same steps read the
+other way: at `focus_active` Properties stayed at the bound panel's 5, as a second tracking call on a holder that tracks
+stores nothing, and at `select_active` it read 3, the active playlist's selection stored over the bound panel's set by the
+refresh while the Active panel's holder tracked. Not measured: other core versions, and Windows, where `ui.h`'s
+description may hold.
 
 SimPlaylist's `Core/SelectionHolderPolicy.h` and `docs/DEVLOG.md` (2026-11-17) have the details.
 

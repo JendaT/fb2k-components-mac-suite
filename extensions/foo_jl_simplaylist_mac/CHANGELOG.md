@@ -9,7 +9,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **JL Shell**: Hosted by JL Shell, or with `jl_host=shell`, the columns fill the panel's width; the widest left-aligned column takes the spare room for display only, so saved widths stay as they are; untested in the shell.
 - **Layout parameter `jl_chrome`**: `none` hides the column header; `minimal` keeps it without the accent tint; untested in the app.
 - **Layout parameter `jl_bind=guid:{…}`**: a panel shows that playlist whichever is active; selection, edits, drags and ⌘Z act on it; untested in the app.
-- **Bound panels**: a band names the playlist; Preferences copies a playlist's layout line.
+- **Bound panels**: a band names the playlist; Preferences copies a playlist's layout line; untested in the app.
 - **Browsing (opt-in)**: a Preferences switch, off by default; with it on, `jl_bind=role:browser` and `role:nowplaying` panels show two playlists SimPlaylist creates; untested in the app.
 - **Play from the Browser**: double-click, Return or Space there plays the list in Now Playing, leaving your playlists untouched; Q queues the tracks themselves; untested with real playback.
 - **Show in Browser (Option+Return)**: the selected tracks go to the Browser, from the key or the track menu, with Browsing on; untested in the app.
