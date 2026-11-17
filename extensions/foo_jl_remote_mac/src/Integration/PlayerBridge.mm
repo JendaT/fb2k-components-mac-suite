@@ -86,6 +86,10 @@ struct ItemLocation {
     size_t item = pfc_infinite;
 };
 
+uint64_t keyOf(const metadb_handle_ptr& handle) {
+    return remote_api::itemKey(handle->get_path(), handle->get_subsong_index());
+}
+
 ItemLocation playingLocation(const playlist_manager::ptr& pm) {
     ItemLocation loc;
     if (!pm->get_playing_item_location(&loc.playlist, &loc.item)) loc = ItemLocation{};
@@ -163,12 +167,15 @@ Response playlistItemsResponse(const Request& request) {
     NSMutableArray* items = [NSMutableArray arrayWithCapacity:range.end - range.begin];
     for (size_t i = range.begin; i < range.end; ++i) {
         metadb_handle_ptr handle;
-        const double length = pm->playlist_get_item_handle(handle, q.playlist, i) ? handle->get_length() : 0;
+        const bool hasHandle = pm->playlist_get_item_handle(handle, q.playlist, i);
+        const double length = hasHandle ? handle->get_length() : 0;
+        const std::string key = hasHandle ? remote_api::formatItemKey(keyOf(handle)) : std::string();
         [items addObject:@{
             @"title": formatItem(pm, q.playlist, i, s.title),
             @"artist": formatItem(pm, q.playlist, i, s.artist),
             @"album": formatItem(pm, q.playlist, i, s.album),
             @"length": rounded(length > 0 ? length : 0),
+            @"key": [NSString stringWithUTF8String:key.c_str()],
         }];
     }
 
@@ -186,16 +193,21 @@ Response playlistItemsResponse(const Request& request) {
     });
 }
 
-// Plays the item the way a double-click in the playlist would. A playlist
-// that changed since the client loaded it answers 409, never a different track.
+// Plays the item the way a double-click in the playlist would. When the
+// track at that position is not the one the client saw (its key differs), the
+// answer is 409, never a different track.
 Response playItem(const Request& request) {
     const auto ref = remote_api::parseItemRef(remote_http::parseQuery(request.query));
-    if (!ref.valid) return badRequest("play_item needs ?playlist=<index>&item=<index>");
+    if (!ref.valid) return badRequest("play_item needs ?playlist=<index>&item=<index>&key=<key>");
 
     auto pm = playlist_manager::get();
     if (ref.playlist >= pm->get_playlist_count()) return textError(409, "playlists changed");
-    const size_t total = pm->playlist_get_item_count(ref.playlist);
-    if (ref.item >= total || (ref.hasCount && ref.count != total)) return textError(409, "playlist changed");
+    metadb_handle_ptr handle;
+    if (ref.item >= pm->playlist_get_item_count(ref.playlist)
+        || !pm->playlist_get_item_handle(handle, ref.playlist, ref.item)
+        || keyOf(handle) != ref.key) {
+        return textError(409, "playlist changed");
+    }
 
     pm->playlist_execute_default_action(ref.playlist, ref.item);
     return stateResponse();

@@ -19,12 +19,15 @@
 //  Playlists (indices are zero-based positions, as foobar2000 orders them):
 //    GET  /api/playlists                         Names, item counts, active / playing
 //    GET  /api/playlist_items?playlist=2&offset=0&limit=200
-//                                                One page of a playlist's tracks
-//    POST /api/play_item?playlist=2&item=17&count=340
-//                                                Play a track. count is the item count
-//                                                the client saw; a mismatch answers 409
-//                                                so a changed playlist is reloaded
-//                                                instead of playing the wrong track.
+//                                                One page of a playlist's tracks, each
+//                                                with its "key" (see itemKey)
+//    POST /api/play_item?playlist=2&item=17&key=8e1b1f24f9e47224
+//                                                Play a track. key is the item's key
+//                                                from playlist_items; when the track at
+//                                                that position has another key the
+//                                                answer is 409, so a changed playlist
+//                                                is reloaded instead of playing the
+//                                                wrong track.
 //
 //  Every /api/ request, GET or POST, must carry the pairing token in the
 //  X-Fb2k-Remote header, or it is answered 401 before routing. The phone gets
@@ -39,6 +42,7 @@
 #include "HttpRequest.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <string>
 
@@ -138,12 +142,28 @@ struct ItemRef {
     bool valid = false;
     size_t playlist = 0;
     size_t item = 0;
-    bool hasCount = false;
-    size_t count = 0;                   // Item count the client saw, when hasCount
+    uint64_t key = 0;                   // itemKey() of the track the client saw there
 };
 
-// Reads ?playlist= and ?item= (required) and ?count= (optional).
+// Reads ?playlist=, ?item= and ?key= (all required).
 ItemRef parseItemRef(const std::map<std::string, std::string>& query);
+
+// --- Item keys ---
+constexpr uint64_t kFnv1a64OffsetBasis = 0xcbf29ce484222325ULL;
+constexpr uint64_t kFnv1a64Prime = 0x100000001b3ULL;
+
+// 64-bit FNV-1a over size bytes, continuing from hash.
+uint64_t fnv1a64(const void* data, size_t size, uint64_t hash = kFnv1a64OffsetBasis);
+
+// Names the track at a playlist position: FNV-1a over the path bytes, one 0
+// separator byte, then the subsong index as 4 bytes, little-endian.
+uint64_t itemKey(const std::string& path, uint32_t subsong);
+
+// 16 lowercase hex digits, the form playlist_items sends and play_item takes.
+std::string formatItemKey(uint64_t key);
+
+// Exactly 16 lowercase hex digits.
+bool parseItemKey(const std::string& text, uint64_t& out);
 
 struct PageRange {
     size_t begin = 0;

@@ -203,14 +203,53 @@ ItemRef parseItemRef(const std::map<std::string, std::string>& query) {
     if (playlist == query.end() || item == query.end()) return ref;
     if (!parseIndex(playlist->second, ref.playlist) || !parseIndex(item->second, ref.item)) return ref;
 
-    const auto count = query.find("count");
-    if (count != query.end()) {
-        if (!parseIndex(count->second, ref.count)) return ref;
-        ref.hasCount = true;
-    }
+    const auto key = query.find("key");
+    if (key == query.end() || !parseItemKey(key->second, ref.key)) return ref;
 
     ref.valid = true;
     return ref;
+}
+
+uint64_t fnv1a64(const void* data, size_t size, uint64_t hash) {
+    const unsigned char* bytes = (const unsigned char*)data;
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= bytes[i];
+        hash *= kFnv1a64Prime;
+    }
+    return hash;
+}
+
+uint64_t itemKey(const std::string& path, uint32_t subsong) {
+    const unsigned char tail[5] = {
+        0,
+        (unsigned char)(subsong & 0xff), (unsigned char)((subsong >> 8) & 0xff),
+        (unsigned char)((subsong >> 16) & 0xff), (unsigned char)((subsong >> 24) & 0xff),
+    };
+    return fnv1a64(tail, sizeof(tail), fnv1a64(path.data(), path.size()));
+}
+
+std::string formatItemKey(uint64_t key) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string out(16, '0');
+    for (int i = 15; i >= 0; --i) {
+        out[(size_t)i] = kHex[key & 0xf];
+        key >>= 4;
+    }
+    return out;
+}
+
+bool parseItemKey(const std::string& text, uint64_t& out) {
+    if (text.size() != 16) return false;
+    uint64_t v = 0;
+    for (char c : text) {
+        int digit;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else return false;
+        v = (v << 4) | (uint64_t)digit;
+    }
+    out = v;
+    return true;
 }
 
 PageRange pageRange(size_t total, size_t offset, size_t limit) {
