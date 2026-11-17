@@ -7939,7 +7939,8 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //                recycler has one entry more
 //   restore      that entry restored (by its id): a new GUID at the end, the role tag kept (p7-design 11 item 7, measured
 //                again); a hop later the router re-linked it (K3: created after the owner's removal, in this session and
-//                mode): find names it, the owner key names it, our lock is on it (0x40); the copy still a copy
+//                mode, with the name the Browser had at its removal, BC-F): find names it, the owner key names it, our
+//                lock is on it (0x40); the copy still a copy
 //   roles        "# roles" with the Browser's, Now Playing's and the copy's hashes, the live copies recorded, the playlist
 //                count, the Browser's count and the copy's side info hash, which part 2 and the census between the two
 //                launches are held against. Then the plan quits

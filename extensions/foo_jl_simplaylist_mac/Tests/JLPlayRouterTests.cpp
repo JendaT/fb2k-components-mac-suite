@@ -18,7 +18,9 @@
 //  - Add to Current appends after an undo point, refused for the Browser; save never tags;
 //  - roleOf is the resolved owner (K15): a tagged copy is an ordinary playlist;
 //  - K3: a duplicate is a copy and never written; the owner removed and restored in mode 1 is re-linked; a duplicate
-//    made in mode 0 before the owner's removal never is, and the next Show creates a fresh Browser.
+//    made in mode 0 before the owner's removal never is, and the next Show creates a fresh Browser; a playlist created
+//    after the removal is re-linked only with the name the owner had at its removal (BC-F), so a user's duplicate of a
+//    tagged copy made then never is.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -125,7 +127,7 @@ void testModeZero() {
         CHECK(router.addToCurrent({1}) == Result::Refused, "addToCurrent refused");
         CHECK(!router.save(rig.browser, "Saved"), "save refused");
         verbs += 7;
-        router.noteRemoved({rig.host.lists[rig.browser].id});
+        router.noteRemoved({{rig.host.lists[rig.browser].id, "Browser"}});
         router.noteCreated(rig.host.lists[rig.user].id);
         verbs += 2;
 
@@ -616,7 +618,7 @@ void testK3() {
         router.find(Role::Browser);  // records the duplicate as a copy
         const Id oldOwner = rig.host.lists[rig.browser].id;
         jl_router_test::FakeList removed = rig.host.remove(rig.browser);
-        router.noteRemoved({oldOwner});
+        router.noteRemoved({{oldOwner, "Browser"}});
         rig.host.forgetLogs();
         CHECK(!router.find(Role::Browser), "gone: none, the duplicate not adopted");
         CHECK(rig.host.guids[kOwnerBrowserKey] == oldOwner, "the owner record kept");
@@ -638,7 +640,7 @@ void testK3() {
         router.noteCreated(rig.host.lists[dup].id);
         const Id oldOwner = rig.host.lists[rig.browser].id;
         rig.host.remove(rig.browser);
-        router.noteRemoved({oldOwner});
+        router.noteRemoved({{oldOwner, "Browser"}});
         const size_t dupNow = dup - 1;
         const auto dupBefore = rig.host.lists[dupNow];
         rig.host.setMode(1);  // and the binding's browsingChanged reads it
@@ -659,13 +661,85 @@ void testK3() {
         for (const std::string &call : rig.host.calls) touched = touched || call.find("(" + n(dupNow)) != std::string::npos;
         CHECK(!touched, "no call names it");
     }
+    g_context = "K3 (BC-F): a restore keeps the name the owner had at its removal, a renamed one included: re-linked";
+    {
+        Rig rig;
+        Router<FakeRouterHost> router(rig.host);
+        rig.host.rename(rig.browser, "My Browser");  // the user's own name for it, before the removal
+        const Id oldOwner = rig.host.lists[rig.browser].id;
+        jl_router_test::FakeList removed = rig.host.remove(rig.browser);
+        router.noteRemoved({{oldOwner, removed.name}});
+        const size_t restored = rig.host.restore(removed);
+        router.noteCreated(rig.host.lists[restored].id);
+        rig.host.forgetLogs();
+        CHECK(router.find(Role::Browser) == std::optional<size_t>(restored), "re-linked");
+        CHECK(rig.host.guids[kOwnerBrowserKey] == rig.host.lists[restored].id, "the owner record names it");
+        CHECK_EQ(rig.host.nameReads, 1, "one name read: the restore's");
+        rig.host.forgetLogs();
+        router.find(Role::Browser);
+        CHECK_EQ(rig.host.nameReads, 0, "none once re-linked: the watch is over");
+    }
+    g_context = "K3 (BC-F): a duplicate of a tagged copy made after the removal: another name, never re-linked";
+    {
+        Rig rig;
+        Router<FakeRouterHost> router(rig.host);
+        const size_t copy = rig.host.duplicate(rig.browser);  // "Browser (copy)", a known copy from here
+        CHECK(router.find(Role::Browser) == std::optional<size_t>(rig.browser), "the owner, the copy recorded");
+        const Id oldOwner = rig.host.lists[rig.browser].id;
+        rig.host.remove(rig.browser);
+        router.noteRemoved({{oldOwner, "Browser"}});
+        const size_t copyNow = copy - 1;
+        const size_t dup = rig.host.duplicate(copyNow);  // the user's duplicate of the copy: tagged, created after
+        router.noteCreated(rig.host.lists[dup].id);
+        const auto dupBefore = rig.host.lists[dup];
+        rig.host.forgetLogs();
+        CHECK(!router.find(Role::Browser), "not re-linked: \"Browser (copy) (copy)\" isn't the removed owner's name");
+        CHECK(rig.host.guids[kOwnerBrowserKey] == oldOwner, "the owner record unchanged");
+        CHECK(router.roleOf(dup) == Role::None, "an ordinary playlist (K15)");
+        CHECK(router.show({60, 61}, Origin{}) == Result::Done, "the next Show");
+        const size_t fresh = rig.host.lists.size() - 1;
+        CHECK(fresh != dup && rig.host.lists[fresh].name == "Browser", "goes into a new Browser at the end");
+        CHECK(rig.host.lists[dup].items == dupBefore.items && rig.host.lists[dup].origin == dupBefore.origin &&
+                  rig.host.lists[dup].role == dupBefore.role,
+              "the duplicate's tracks and properties unchanged");
+        bool touched = false;
+        for (const std::string &call : rig.host.calls) touched = touched || call.find("(" + n(dup)) != std::string::npos;
+        CHECK(!touched, "no call names it");
+    }
+    g_context = "K3 (BC-F): a duplicate and a restore after the removal: the restore, by its name";
+    {
+        Rig rig;
+        Router<FakeRouterHost> router(rig.host);
+        const Id oldOwner = rig.host.lists[rig.browser].id;
+        const size_t copy = rig.host.duplicate(rig.browser);
+        jl_router_test::FakeList removed = rig.host.remove(rig.browser);
+        router.noteRemoved({{oldOwner, "Browser"}});
+        const size_t dup = rig.host.duplicate(copy - 1);
+        router.noteCreated(rig.host.lists[dup].id);
+        const size_t restored = rig.host.restore(removed);
+        router.noteCreated(rig.host.lists[restored].id);
+        CHECK(router.find(Role::Browser) == std::optional<size_t>(restored), "the restore re-linked, the duplicate not");
+        CHECK(router.roleOf(dup) == Role::None, "the duplicate an ordinary playlist");
+    }
+    g_context = "K3 (BC-F): a restore renamed before the router's refresh: not re-linked";
+    {
+        Rig rig;
+        Router<FakeRouterHost> router(rig.host);
+        const Id oldOwner = rig.host.lists[rig.browser].id;
+        jl_router_test::FakeList removed = rig.host.remove(rig.browser);
+        router.noteRemoved({{oldOwner, "Browser"}});
+        const size_t restored = rig.host.restore(removed);
+        router.noteCreated(rig.host.lists[restored].id);
+        rig.host.rename(restored, "Mine now");
+        CHECK(!router.find(Role::Browser), "the name is read at find, and it's another");
+    }
     g_context = "K3: two restores after the removal: none";
     {
         Rig rig;
         Router<FakeRouterHost> router(rig.host);
         const Id oldOwner = rig.host.lists[rig.browser].id;
         jl_router_test::FakeList removed = rig.host.remove(rig.browser);
-        router.noteRemoved({oldOwner});
+        router.noteRemoved({{oldOwner, "Browser"}});
         const size_t first = rig.host.restore(removed);
         router.noteCreated(rig.host.lists[first].id);
         const size_t second = rig.host.restore(removed);
@@ -705,7 +779,7 @@ void testK3() {
         Router<FakeRouterHost> router(rig.host);
         const Id oldOwner = rig.host.lists[rig.browser].id;
         jl_router_test::FakeList removed = rig.host.remove(rig.browser);
-        router.noteRemoved({oldOwner});
+        router.noteRemoved({{oldOwner, "Browser"}});
         rig.host.setMode(0);
         CHECK(!router.find(Role::Browser), "mode 0: none");
         rig.host.setMode(1);
@@ -720,7 +794,7 @@ void testK3() {
         Router<FakeRouterHost> router(rig.host);
         const Id oldOwner = rig.host.lists[rig.browser].id;
         jl_router_test::FakeList removed = rig.host.remove(rig.browser);
-        router.noteRemoved({oldOwner});
+        router.noteRemoved({{oldOwner, "Browser"}});
         const size_t restored = rig.host.restore(removed);
         router.noteCreated(rig.host.lists[restored].id);
         rig.host.setMode(1);
@@ -733,7 +807,7 @@ void testK3() {
         Router<FakeRouterHost> router(rig.host);
         const Id oldOwner = rig.host.lists[rig.browser].id;
         jl_router_test::FakeList removed = rig.host.remove(rig.browser);
-        router.noteRemoved({oldOwner});
+        router.noteRemoved({{oldOwner, "Browser"}});
         router.forgetRemovals();
         const size_t restored = rig.host.restore(removed);
         router.noteCreated(rig.host.lists[restored].id);
@@ -746,7 +820,7 @@ void testK3() {
         const size_t dup = rig.host.duplicate(rig.browser);
         const Id userId = rig.host.lists[rig.user].id;
         rig.host.remove(rig.user);
-        router.noteRemoved({userId});
+        router.noteRemoved({{userId, "User"}});
         const Id ownerId = rig.host.lists[rig.browser - 1].id;
         rig.host.remove(rig.browser - 1);  // the owner, removed with no note: a callback this Router didn't hear
         const size_t again = rig.host.duplicate(dup - 2);

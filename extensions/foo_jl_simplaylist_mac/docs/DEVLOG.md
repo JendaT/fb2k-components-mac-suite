@@ -4857,3 +4857,17 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   `select_active` the bound view is first responder, so the Active panel's let-go holds (None), and at `focus_active` it was
   TrackAnew already. `SelectionHolderPolicyTests`: nine let-go rows and `testBoundPanelGone` (by a selection change and by
   first responder), 14 checks of which fail on the old policy (a scratch copy with only the field added).
+- **The Browser re-links only to a restore of itself** (K3 tightened, W11). K3 re-linked any tagged playlist created after
+  the owner's removal, so a user's duplicate of a tagged copy made then became the Browser and the next Show wrote over it.
+  Now the binding reads each removed playlist's name in `on_playlists_removing` (before the removal; a read, as the
+  callback allows) and passes it to `noteRemoved` (`RemovedPlaylist`), the watch keeps the owner's name, and `find` hands
+  `resolveRole` only the candidates that have that name now (`restoresOf`, a new host read `nameAt`, made only while a
+  watch runs). A recycler restore keeps the name (the recycler stores it, `recycler_get_name`); a duplicate is named
+  "<name> (copy)" by the host, and `FakeRouterHost::duplicate` does the same. The name is read at `find`, in the refresh
+  hop, rather than taken from `on_playlist_created`, so a restore that the core names after creating it still matches.
+  `resolveRole` and its rows are unchanged. `JLPlayRouterTests` (not `JLPlayRouterCoreTests`: the watch is the Router's):
+  a renamed owner's restore re-links; a duplicate of a copy made after the removal doesn't, and the next Show makes a new
+  Browser and leaves it as it was; a duplicate and a restore together re-link the restore (two candidates before); a
+  restore renamed before the refresh doesn't. 9 checks fail with the name check taken out (scratch). `kRouterVersion`
+  stays 1: nothing with the router has shipped and SimPlaylist is its only consumer, as with `a2d31365`. The `--roles`
+  trial's `restore` step is what shows the host's restore keeps the name; it re-gates with this.

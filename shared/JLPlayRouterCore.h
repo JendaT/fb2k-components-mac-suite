@@ -28,8 +28,9 @@
 //  JLPlayRouter.h's); the owner record (one GUID key per role) says which tagged playlist is the role's. A duplicate
 //  made with side info copies the tag, so every tagged playlist that isn't the live owner is a copy, and a copy is
 //  never written, its tag included. The one exception is a recycler restore of the owner: a tagged playlist this
-//  Router saw created after it saw the owner removed, in the same session and in mode 1, is re-linked as the owner
-//  (noteRemoved, noteCreated). A role is what the resolution names (roleOf), never the bare tag.
+//  Router saw created after it saw the owner removed, in the same session and in mode 1, that has the name the owner had
+//  at its removal (a restore keeps the name; a user's duplicate, of a copy or of anything, gets another), is re-linked as
+//  the owner (noteRemoved, noteCreated; BC-F). A role is what the resolution names (roleOf), never the bare tag.
 //
 //  Origins (D214, D215, K18): a role playlist's other property (Prop::Origin) says where its list came from, as a flat
 //  JSON object of strings (encodeOrigin): source, kind, label, query, entity, via ("browser" on a Now Playing filled
@@ -44,6 +45,7 @@
 //    using Items                                            a list of tracks (handles), default-constructible
 //    size_t playlistCount()
 //    Id guidAt(size_t playlist)                             bytes in text order
+//    std::string nameAt(size_t playlist)                    its name now (read only for K3's restore candidates)
 //    std::optional<std::string> getProperty(size_t, Prop)   nullopt when the playlist has none
 //    void setProperty(size_t, Prop, std::string_view)
 //    std::optional<size_t> createAtEnd(std::string_view)    a new playlist at the end of the list, never activated
@@ -581,9 +583,17 @@ struct Resolution {
     std::vector<Id> newCopies;     // tagged with the role, not the resolved playlist, not yet known copies
 };
 
+// A playlist being removed, as the binding's callback reads it for K3's watch (Router::noteRemoved): its GUID and its
+// name then.
+struct RemovedPlaylist {
+    Id id;
+    std::string name;
+};
+
 // Which tagged playlist is the role's (D212 as K3 replaces its rules 2 and 3). scan is every playlist that carries a
 // role tag, in tab order; owner is the role's owner record; restored lists the playlists the Router saw created after
-// it saw the owner removed, in this session and in mode 1 (noteCreated).
+// it saw the owner removed, in this session and in mode 1 (noteCreated), that have the removed owner's name (the Router's
+// restoresOf, BC-F).
 // 1. The owner is among the playlists tagged with the role: that playlist.
 // 2. Otherwise, with an owner recorded: re-link to the one tagged playlist in restored that isn't a known copy (a
 //    recycler restore). With none, or two or more, no playlist.
@@ -730,15 +740,19 @@ public:
     bool browsingOn() { return m_host.readInt(kModeKey, 0) == 1; }
 
     // K3's watch, from the binding's playlist callback, on main, in the order the host fired them. noteRemoved with the
-    // GUIDs of the playlists being removed: a role whose owner is among them starts a watch. noteCreated with a new
-    // playlist's GUID, before the next find: a role being watched notes it as a restore candidate. Both do nothing in
-    // mode 0, and any read of a mode other than 1 ends every watch, as forgetRemovals does.
-    void noteRemoved(const std::vector<Id> &removed) {
+    // GUIDs and names of the playlists being removed: a role whose owner is among them starts a watch, which keeps the
+    // owner's name then. noteCreated with a new playlist's GUID, before the next find: a role being watched notes it as
+    // a restore candidate, which find re-links only while it has that name (restoresOf, BC-F). Both do nothing in mode
+    // 0, and any read of a mode other than 1 ends every watch, as forgetRemovals does.
+    void noteRemoved(const std::vector<RemovedPlaylist> &removed) {
         if (!on()) return;
         for (Role role : {Role::Browser, Role::NowPlaying}) {
             const std::optional<Id> owner = m_host.readGuid(ownerKey(role));
-            if (!owner || std::find(removed.begin(), removed.end(), *owner) == removed.end()) continue;
-            watch(role) = Watch{true, {}};
+            if (!owner) continue;
+            const auto gone = std::find_if(removed.begin(), removed.end(),
+                                           [&](const RemovedPlaylist &playlist) { return playlist.id == *owner; });
+            if (gone == removed.end()) continue;
+            watch(role) = Watch{true, gone->name, {}};
         }
     }
     void noteCreated(const Id &created) {
@@ -752,14 +766,16 @@ public:
     }
     void forgetRemovals() { m_watches = {}; }
 
-    // The role's playlist now (resolveRole). Reads every playlist's role property; in mode 1 it writes the owner record
-    // on a re-link and newly met copies. In mode 0 it reads nothing more and returns none.
+    // The role's playlist now (resolveRole). Reads every playlist's role property, and while a removal of the owner is
+    // watched the names of the tagged playlists created since; in mode 1 it writes the owner record on a re-link and
+    // newly met copies. In mode 0 it reads nothing more and returns none.
     std::optional<size_t> find(Role role) {
         if (role == Role::None || !on()) return std::nullopt;
         const char *key = ownerKey(role);
         const std::optional<Id> owner = m_host.readGuid(key);
         std::vector<Id> copies = decodeCopies(m_host.readString(kOwnerCopiesKey));
-        const Resolution resolution = resolveRole(role, owner, copies, watch(role).restored, scanTagged());
+        const std::vector<Tagged> scan = scanTagged();
+        const Resolution resolution = resolveRole(role, owner, copies, restoresOf(role, scan), scan);
         if (resolution.playlist) {
             if (resolution.ownerChanged) m_host.writeGuid(key, *resolution.playlist);
             watch(role) = Watch{};
@@ -923,9 +939,10 @@ public:
     }
 
 private:
-    // K3: the owner seen removed, and the playlists seen created since.
+    // K3: the owner seen removed, with its name then, and the playlists seen created since.
     struct Watch {
         bool ownerGone = false;
+        std::string ownerName;
         std::vector<Id> restored;
     };
 
@@ -950,6 +967,21 @@ private:
             if (role != Role::None) scan.push_back(Tagged{m_host.guidAt(playlist), role, playlist});
         }
         return scan;
+    }
+
+    // K3 (BC-F): the playlists created since the owner's removal, tagged with the role, that have the name the owner had
+    // then. A recycler restore keeps it; a user's duplicate of a tagged copy gets another, so it's never re-linked and
+    // then overwritten by the next Show. Names are read only for those, so only while a watch runs.
+    std::vector<Id> restoresOf(Role role, const std::vector<Tagged> &scan) {
+        std::vector<Id> restores;
+        const Watch &watching = watch(role);
+        if (!watching.ownerGone || watching.restored.empty()) return restores;
+        for (const Tagged &tagged : scan) {
+            if (tagged.role != role) continue;
+            if (std::find(watching.restored.begin(), watching.restored.end(), tagged.id) == watching.restored.end()) continue;
+            if (m_host.nameAt(tagged.index) == watching.ownerName) restores.push_back(tagged.id);
+        }
+        return restores;
     }
 
     uint64_t freshGeneration() {

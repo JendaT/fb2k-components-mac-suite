@@ -13,8 +13,9 @@
 //  read of the mode, nothing else". A lock refuses the writes its mask names, as the host's does, and logs the refusal.
 //
 //  The helpers below the host's methods are the test's own edits (another component's, or the user's): not logged.
-//  duplicate copies both properties, as a duplicate made with side info copies the tag (measured); restore puts a
-//  removed playlist back at the end with a new GUID and its properties, as a recycler restore does.
+//  duplicate copies both properties, as a duplicate made with side info copies the tag (measured), and names the copy
+//  "<name> (copy)"; restore puts a removed playlist back at the end with a new GUID, its name and its properties, as a
+//  recycler restore does; rename renames.
 //
 //  No "Tests" suffix in the name, so run_tests.sh doesn't make a binary of it.
 //
@@ -69,6 +70,7 @@ public:
     size_t reads = 0;
     size_t modeReads = 0;
     size_t propertyReads = 0;
+    size_t nameReads = 0;
 
     // ---- The host, as JLPlayRouterCore.h's header lists it
 
@@ -79,6 +81,11 @@ public:
     Id guidAt(size_t playlist) {
         reads++;
         return lists.at(playlist).id;
+    }
+    std::string nameAt(size_t playlist) {
+        reads++;
+        nameReads++;
+        return lists.at(playlist).name;
     }
     std::optional<std::string> getProperty(size_t playlist, Prop which) {
         reads++;
@@ -257,6 +264,7 @@ public:
         lists.push_back(std::move(list));
         return lists.size() - 1;
     }
+    void rename(size_t playlist, std::string name) { lists.at(playlist).name = std::move(name); }
     // Cmd+Z on the playlist: back to its last undo point.
     void undoRestore(size_t playlist) {
         FakeList &list = lists.at(playlist);
@@ -269,7 +277,7 @@ public:
     void forgetLogs() {
         calls.clear();
         configWrites.clear();
-        reads = modeReads = propertyReads = 0;
+        reads = modeReads = propertyReads = nameReads = 0;
     }
 
 private:

@@ -35,10 +35,11 @@
 //                :56, on_playlist_remove :58, get_lock_name :60, show_ui :62, get_filter_mask :64, which must not change
 //                while registered); t_playback_queue_item :69-75; get_playlist_count :95, get_active_playlist :99,
 //                create_playlist :113 (infinite on failure; SIZE_MAX index puts it at the end), playlist_get_item_count
-//                :120, playlist_set_focus_item :141, playlist_undo_backup :154, playlist_lock_install :197 (false when
-//                the playlist is invalid or already locked), _uninstall :198, _is_present :199, _query_name :200,
-//                _get_filter_mask :202, queue_add_item_playlist :220, queue_add_item :221, queue_get_contents :223,
-//                playlist_execute_default_action :245 (starts playing unless a lock overrides it), queue_flush :249,
+//                :120, playlist_get_name :127, playlist_set_focus_item :141, playlist_undo_backup :154,
+//                playlist_lock_install :197 (false when the playlist is invalid or already locked), _uninstall :198,
+//                _is_present :199, _query_name :200, _get_filter_mask :202, queue_add_item_playlist :220, queue_add_item
+//                :221, queue_get_contents :223, playlist_execute_default_action :245 (starts playing unless a lock
+//                overrides it), queue_flush :249,
 //                playlist_get_item_handle :268, playlist_get_all_items :280, playlist_clear :284, playlist_add_items :285;
 //                playlist_manager_v2 playlist_set_property :413 and its template :458, playlist_get_property :420 and
 //                its template :468; playlist_manager_v5 playlist_get_guid :549, find_playlist_by_guid :550; playlist_callback
@@ -184,6 +185,12 @@ public:
 
     size_t playlistCount() { return playlist_manager::get()->get_playlist_count(); }
     Id guidAt(size_t playlist) { return idOfGuid(playlist_manager_v5::get()->playlist_get_guid(playlist)); }
+    // Empty when the host has none for it.
+    std::string nameAt(size_t playlist) {
+        pfc::string8 name;
+        if (!playlist_manager::get()->playlist_get_name(playlist, name)) return std::string();
+        return std::string(name.c_str());
+    }
 
     std::optional<std::string> getProperty(size_t playlist, Prop which) {
         pfc::array_t<uint8_t> bytes;
@@ -453,7 +460,7 @@ private:
 
 // The playlists coming, going and moving, in mode 1 only (D211, K3): a removal and a creation are noted for K3's re-link
 // as they come, and each kind schedules one refresh. Reads only inside, as the SDK asks (playlist.h, playlist_callback):
-// a GUID, the mode and the owner keys. Made with new and deleted, never a static object.
+// a GUID, a removed playlist's name (BC-F), the mode and the owner keys. Made with new and deleted, never a static object.
 class SetCallback final : public playlist_callback_impl_base {
 public:
     SetCallback(Instance *owner, std::shared_ptr<Alive> alive)
@@ -683,11 +690,13 @@ inline void Instance::noteCreated(size_t playlist) {
     scheduleRefresh();
 }
 
+// Before the removal, so each playlist's GUID and name still read: the name the owner had then is what a restore must
+// have to be re-linked (K3, BC-F).
 inline void Instance::noteRemoving(const bit_array &mask, size_t oldCount) {
     if (!running()) return;
-    std::vector<Id> removed;
+    std::vector<RemovedPlaylist> removed;
     for (size_t i = 0; i < oldCount; i++) {
-        if (mask.get(i)) removed.push_back(m_host.guidAt(i));
+        if (mask.get(i)) removed.push_back(RemovedPlaylist{m_host.guidAt(i), m_host.nameAt(i)});
     }
     m_router.noteRemoved(removed);
     scheduleRefresh();
