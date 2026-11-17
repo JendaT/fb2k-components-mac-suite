@@ -166,6 +166,12 @@ bool parseSeekPosition(const std::map<std::string, std::string>& query, double& 
     return true;
 }
 
+double clampSeekPosition(double seconds, double length) {
+    if (!(seconds > 0.0)) return 0.0;               // Also NaN
+    if (length > 0.0 && seconds > length) return length;
+    return seconds;
+}
+
 bool parseIndex(const std::string& text, size_t& out) {
     if (text.empty() || text.size() > 9) return false;
     size_t v = 0;

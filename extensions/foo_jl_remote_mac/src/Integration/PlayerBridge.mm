@@ -104,6 +104,18 @@ NSString* formatItem(const playlist_manager::ptr& pm, size_t playlist, size_t it
     return toNSString(out);
 }
 
+// is_muted() compares get_volume() with -100 dB, which means nothing with
+// device-controlled volume: ask the device's volume control (2.25+) then.
+bool isMuted(const playback_control_v3::ptr& pc) {
+    if (!pc->custom_volume_is_active()) return pc->is_muted();
+    playback_control_v4::ptr pc4;
+    if (playback_control_v4::tryGet(pc4)) {
+        volume_control::ptr vc = pc4->get_volume_interface();
+        if (vc.is_valid() && vc->getStyle() == volume_control::styleArbitrary) return vc->arbitraryGetMute();
+    }
+    return pc->is_muted();
+}
+
 Response stateResponse() {
     auto pc = playback_control_v3::get();   // v3: custom (device) volume
     const bool playing = pc->is_playing();
@@ -111,7 +123,7 @@ Response stateResponse() {
     NSMutableDictionary* state = [NSMutableDictionary dictionary];
     state[@"state"] = !playing ? @"stopped" : (pc->is_paused() ? @"paused" : @"playing");
     state[@"volumeDb"] = rounded(pc->get_volume());
-    state[@"muted"] = @(pc->is_muted());
+    state[@"muted"] = @(isMuted(pc));
     state[@"customVolume"] = @(pc->custom_volume_is_active());
 
     if (playing) {
@@ -253,7 +265,9 @@ Response execute(Route route, const Request& request) {
             if (!remote_api::parseSeekPosition(remote_http::parseQuery(request.query), seconds)) {
                 return badRequest("seek needs ?position=<seconds>");
             }
-            if (pc->is_playing() && pc->playback_can_seek()) pc->playback_seek(seconds);
+            if (pc->is_playing() && pc->playback_can_seek()) {
+                pc->playback_seek(remote_api::clampSeekPosition(seconds, pc->playback_get_length()));
+            }
             break;
         }
     }

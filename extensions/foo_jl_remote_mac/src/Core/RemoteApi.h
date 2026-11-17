@@ -121,6 +121,9 @@ double resolveVolume(double currentDb, const VolumeCommand& command);
 // Reads ?position= (seconds, >= 0).
 bool parseSeekPosition(const std::map<std::string, std::string>& query, double& seconds);
 
+// Seek target clamped to [0, length]. A length <= 0 (unknown) only clamps at 0.
+double clampSeekPosition(double seconds, double length);
+
 // --- Playlists ---
 constexpr size_t kDefaultPageSize = 200;
 constexpr size_t kMaxPageSize = 500;
