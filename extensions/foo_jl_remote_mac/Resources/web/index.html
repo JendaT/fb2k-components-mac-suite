@@ -184,6 +184,10 @@
   .row-side { flex: none; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .row.playing::before { content: ""; flex: none; align-self: stretch; width: 4px; border-radius: 2px; background: var(--accent); }
   .row.playing .row-main { color: var(--accent); }
+  /* Playlist Organizer folder: folder icon in front, chevron at the end */
+  .row .row-icon { flex: none; width: 24px; height: 24px; color: var(--muted); }
+  .row .row-chevron { flex: none; width: 22px; height: 22px; color: var(--muted); }
+  .row.playing .row-icon { color: var(--accent); }
   .list-status { padding: 18px 4px; text-align: center; font-size: 14px; color: var(--muted); min-height: 1px; }
 
   dialog {
@@ -274,7 +278,7 @@
 
   <section class="view" id="viewLists" hidden aria-label="Playlists">
     <div class="list-head">
-      <button class="icon-btn" id="backBtn" aria-label="Back to playlists" hidden>
+      <button class="icon-btn" id="backBtn" aria-label="Back" hidden>
         <svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z"/></svg>
       </button>
       <div class="list-title" id="listTitle">Playlists</div>
@@ -638,19 +642,130 @@ function showView(v) {
   $("tabNow").classList.toggle("on", v === "now");
   $("tabLists").classList.toggle("on", v === "lists");
   if (v === "lists" && !browser.playlist) loadPlaylists();
+  if (v === "lists" && browser.playlist && statusVisible()) loadMore();
 }
 $("tabNow").onclick = () => showView("now");
 $("tabLists").onclick = () => showView("lists");
+
+// ---------- Playlist Organizer folders ----------
+// Playlist Organizer keeps a playlist's folders in its name: "Folder » Sub »
+// Name", with a "»" inside a folder or playlist name doubled. Same rules as
+// its PlorgPathCodec: split on " » " first, then undouble "»" in each piece.
+// A name with an empty piece is no path and stays at the root as it is.
+// Names match exactly (case-sensitive, no normalization). No DOM below.
+const PLORG_SEP = " \u00bb ";
+
+// Folder names then leaf name, or null when the name is no path.
+function splitPlaylistName(name) {
+  const pieces = String(name).split(PLORG_SEP);
+  if (pieces.length < 2 || pieces.includes("")) return null;
+  return pieces.map((p) => p.split("\u00bb\u00bb").join("\u00bb"));
+}
+
+// The folders a playlist is in ([] at the root).
+function folderPathOf(name) {
+  const parts = splitPlaylistName(name);
+  return parts ? parts.slice(0, -1) : [];
+}
+
+// The name a playlist row shows: the leaf name, or the whole name at the root.
+function leafNameOf(name) {
+  const parts = splitPlaylistName(name);
+  return parts ? parts[parts.length - 1] : name;
+}
+
+// The folder tree of the playlist names, in foobar2000's order: a folder sits
+// where its first playlist is. A folder is { kind: "folder", name, path,
+// entries, folders, count }, count being the playlists in it and its
+// subfolders; a playlist is { kind: "playlist", name (leaf), index }.
+function buildFolderTree(names) {
+  const root = newFolder("", []);
+  names.forEach((name, index) => {
+    const parts = splitPlaylistName(name);
+    let node = root;
+    if (parts) {
+      for (const folderName of parts.slice(0, -1)) {
+        let sub = node.folders.get(folderName);
+        if (!sub) {
+          sub = newFolder(folderName, node.path.concat(folderName));
+          node.folders.set(folderName, sub);
+          node.entries.push(sub);
+        }
+        sub.count++;
+        node = sub;
+      }
+    }
+    node.entries.push({ kind: "playlist", name: parts ? parts[parts.length - 1] : name, index });
+  });
+  root.count = names.length;
+  return root;
+}
+function newFolder(name, path) {
+  return { kind: "folder", name, path, entries: [], folders: new Map(), count: 0 };
+}
+
+// The folder at a path, or null when it is gone (renamed or emptied).
+function findFolder(root, path) {
+  let node = root;
+  for (const name of path) {
+    node = node.folders.get(name);
+    if (!node) return null;
+  }
+  return node;
+}
+
+function isPrefix(prefix, path) {
+  return prefix.length <= path.length && prefix.every((n, i) => n === path[i]);
+}
+function samePath(a, b) { return a.length === b.length && isPrefix(a, b); }
+
+// A browser location as history.state keeps it: { folder: [names], playlist:
+// index or null }. Anything else reads as the root.
+function readNav(st) {
+  const folder = st && Array.isArray(st.folder) && st.folder.every((n) => typeof n === "string") ? st.folder : [];
+  const playlist = st && Number.isInteger(st.playlist) && st.playlist >= 0 ? st.playlist : null;
+  return { folder, playlist };
+}
+
+// History entries stack up as root, each folder level, the open playlist, so
+// Back goes up one level. These are the entries down to a location.
+function navChain(nav) {
+  const chain = [];
+  for (let i = 0; i <= nav.folder.length; i++) chain.push({ folder: nav.folder.slice(0, i), playlist: null });
+  if (nav.playlist !== null) chain.push({ folder: nav.folder, playlist: nav.playlist });
+  return chain;
+}
+
+// How to jump from one location to another without waiting for history.go:
+// keep the current entry when the target is below it; else replace it with
+// the target's level at the same depth when only that level differs, or with
+// the root; then push the levels below. Returns { replace (entry or null), push }.
+function planNav(from, to) {
+  const cur = navChain(from), target = navChain(to);
+  const depth = cur.length - 1;
+  let same = 0;
+  while (same < cur.length && same < target.length
+         && cur[same].playlist === target[same].playlist
+         && samePath(cur[same].folder, target[same].folder)) same++;
+  if (same > depth) return { replace: null, push: target.slice(depth + 1) };
+  const at = same === depth ? depth : 0;
+  return { replace: target[at], push: target.slice(at + 1) };
+}
 
 // ---------- Playlist browser ----------
 const PAGE_SIZE = 200;
 const JUMP_LIMIT = 5000;    // Load at most this far to reach the playing track
 const browser = {
   playlists: null,          // Last /api/playlists answer
+  tree: null,               // Its folder tree
+  folder: [],               // Shown folder; with a playlist open, the folder it is in
   playlist: null,           // Open playlist: { index, name, total, items, loading, done }
-  listScroll: 0,            // Scroll position of the playlist list, restored on Back
+  scroll: new Map(),        // Scroll position per folder, restored on Back
 };
 let playingRow = null;
+let levelRows = null;       // Rows of the shown folder: { folders: name -> row, playlists: index -> row }
+
+function scrollKey(path) { return JSON.stringify(path); }
 
 function setListStatus(text) { $("listStatus").textContent = text; }
 
@@ -676,62 +791,125 @@ function makeRow(main, sub, side) {
   return row;
 }
 
+const FOLDER_ICON = '<svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg>';
+const CHEVRON_ICON = '<svg class="row-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 7.4 10 6l6 6-6 6-1.4-1.4 4.6-4.6z"/></svg>';
+
+function makeFolderRow(folder) {
+  const sub = folder.count === 1 ? "1 playlist" : folder.count + " playlists";
+  const row = makeRow(folder.name, sub, "");
+  row.classList.add("folder");
+  row.setAttribute("aria-label", "Folder " + folder.name + ", " + sub);
+  row.insertAdjacentHTML("afterbegin", FOLDER_ICON);
+  row.insertAdjacentHTML("beforeend", CHEVRON_ICON);
+  return row;
+}
+
+// Back button, labelled with the folder it returns to; null hides it.
+function showBack(to) {
+  $("backBtn").hidden = !to;
+  if (to) $("backBtn").setAttribute("aria-label", "Back to " + (to.length ? to[to.length - 1] : "playlists"));
+}
+
 async function loadPlaylists() {
   if (!browser.playlists) setListStatus("Loading\u2026");
   try {
-    browser.playlists = await api("/api/playlists");
-    if (!browser.playlist) renderPlaylists();
+    const r = await api("/api/playlists");
+    browser.playlists = r;
+    browser.tree = buildFolderTree(r.playlists.map((p) => p.name || ""));
+    if (!browser.playlist) renderFolder();
   } catch (e) {
     onError(e);
     if (!browser.playlists) setListStatus("Could not load playlists");
   }
 }
 
-function renderPlaylists() {
-  $("backBtn").hidden = true;
+// The shown folder's subfolders and playlists.
+function renderFolder() {
+  const path = browser.folder;
+  const node = browser.tree ? findFolder(browser.tree, path) : null;
+  showBack(path.length ? path.slice(0, -1) : null);
   $("jumpBtn").hidden = true;
-  $("listTitle").textContent = "Playlists";
+  $("listTitle").textContent = path.length ? path[path.length - 1] : "Playlists";
   const list = $("list");
   list.replaceChildren();
   playingRow = null;
+  levelRows = { folders: new Map(), playlists: new Map() };
   const lists = browser.playlists ? browser.playlists.playlists : [];
-  lists.forEach((p, i) => {
-    const row = makeRow(p.name || "Untitled", p.count === 1 ? "1 track" : p.count + " tracks", "");
-    row.onclick = () => openPlaylist(i);
+  const entries = node ? node.entries : [];
+  entries.forEach((e) => {
+    let row;
+    if (e.kind === "folder") {
+      row = makeFolderRow(e);
+      row.onclick = () => openFolder(e.path);
+      levelRows.folders.set(e.name, row);
+    } else {
+      const count = lists[e.index] ? lists[e.index].count : 0;
+      row = makeRow(e.name || "Untitled", count === 1 ? "1 track" : count + " tracks", "");
+      row.onclick = () => openPlaylist(e.index);
+      levelRows.playlists.set(e.index, row);
+    }
     list.append(row);
   });
-  setListStatus(browser.playlists && lists.length === 0 ? "No playlists" : "");
+  setListStatus(browser.playlists && entries.length === 0 ? "No playlists" : "");
   updatePlayingRow();
-  window.scrollTo(0, browser.listScroll);
+  if (view === "lists") window.scrollTo(0, browser.scroll.get(scrollKey(path)) || 0);
+}
+
+// Only a folder list's own scroll position is worth restoring on Back.
+function saveScroll() {
+  if (view === "lists" && !browser.playlist) browser.scroll.set(scrollKey(browser.folder), window.scrollY);
+}
+
+function openFolder(path) {
+  saveScroll();
+  browser.scroll.delete(scrollKey(path));
+  history.pushState({ folder: path, playlist: null }, "");
+  browser.folder = path;
+  renderFolder();
 }
 
 function openPlaylist(index) {
-  // Only the playlist list's own scroll position is worth restoring on Back.
-  browser.listScroll = view === "lists" && !browser.playlist ? window.scrollY : 0;
-  history.pushState({ playlist: index }, "");
+  saveScroll();
+  history.pushState({ folder: browser.folder, playlist: index }, "");
   showPlaylist(index);
+}
+
+// Opens a playlist from outside the browser ("All tracks") inside its
+// folders, so Back goes up through them.
+function openPlaylistInFolder(index, folder) {
+  const plan = planNav(readNav(history.state), { folder, playlist: index });
+  const fresh = plan.replace ? [plan.replace].concat(plan.push) : plan.push;
+  fresh.forEach((st) => { if (st.playlist === null) browser.scroll.delete(scrollKey(st.folder)); });
+  if (plan.replace) history.replaceState(plan.replace, "");
+  plan.push.forEach((st) => history.pushState(st, ""));
+  browser.folder = folder;
+  showPlaylist(index);
+}
+
+// Shows a location from history (Back, Forward, a reload) without adding entries.
+function showNav(nav) {
+  browser.folder = nav.folder;
+  if (nav.playlist !== null) { showPlaylist(nav.playlist); return; }
+  browser.playlist = null;
+  renderFolder();
+  loadPlaylists();          // Counts may have changed while a playlist was open
 }
 
 async function showPlaylist(index) {
   const known = browser.playlists && browser.playlists.playlists[index];
   const pl = { index, name: known ? known.name : "", total: known ? known.count : 0, items: [], loading: false, done: false };
   browser.playlist = pl;
-  $("backBtn").hidden = false;
+  showBack(browser.folder);
   $("jumpBtn").hidden = true;
-  $("listTitle").textContent = pl.name || "Playlist";
+  $("listTitle").textContent = leafNameOf(pl.name) || "Playlist";
   $("list").replaceChildren();
   playingRow = null;
+  levelRows = null;
   window.scrollTo(0, 0);
 
   await loadMore();
   const p = state && state.playing;
   if (p && p.playlist === index && p.item >= 0) jumpTo(p.item, "center");
-}
-
-function closePlaylist() {
-  browser.playlist = null;
-  renderPlaylists();
-  loadPlaylists();          // Counts may have changed while the playlist was open
 }
 
 async function loadMore() {
@@ -744,7 +922,7 @@ async function loadMore() {
     if (pl !== browser.playlist) return;    // Navigated away meanwhile
     pl.name = r.name;
     pl.total = r.total;
-    $("listTitle").textContent = pl.name || "Playlist";
+    $("listTitle").textContent = leafNameOf(pl.name) || "Playlist";
 
     const list = $("list");
     const start = pl.items.length;
@@ -773,6 +951,7 @@ async function loadMore() {
 }
 
 function statusVisible() {
+  if (view !== "lists") return false;     // Hidden: its rects are all zero
   const r = $("listStatus").getBoundingClientRect();
   return r.top < window.innerHeight + 400;
 }
@@ -810,7 +989,8 @@ async function playItem(item) {
   if (!(await playAt(pl.index, item, it.key)) && pl === browser.playlist) showPlaylist(pl.index);
 }
 
-// Highlights the playing playlist (list view) or track (playlist view).
+// Highlights the playing track (playlist view), or in a folder the playing
+// playlist or the subfolder it is in.
 function updatePlayingRow() {
   const p = state && state.playing;
   const pl = browser.playlist;
@@ -819,8 +999,15 @@ function updatePlayingRow() {
     const here = !!p && p.playlist === pl.index && p.item >= 0;
     $("jumpBtn").hidden = !here || p.item >= JUMP_LIMIT;
     if (here) target = $("list").children[p.item] || null;
-  } else if (browser.playlists && p) {
-    target = $("list").children[p.playlist] || null;
+  } else if (levelRows && browser.playlists && p) {
+    const known = browser.playlists.playlists[p.playlist];
+    const path = known ? folderPathOf(known.name || "") : null;
+    const depth = browser.folder.length;
+    if (path && isPrefix(browser.folder, path)) {
+      target = (path.length === depth
+        ? levelRows.playlists.get(p.playlist)
+        : levelRows.folders.get(path[depth])) || null;
+    }
   }
   if (target === playingRow) return;
   if (playingRow) playingRow.classList.remove("playing");
@@ -833,18 +1020,16 @@ $("jumpBtn").onclick = () => {
   const p = state && state.playing;
   if (p && browser.playlist && p.playlist === browser.playlist.index) jumpTo(p.item, "center");
 };
-// Android's Back button closes an open playlist instead of leaving the page.
-window.addEventListener("popstate", () => { if (browser.playlist) closePlaylist(); });
+// Android's Back button goes up a level instead of leaving the page.
+window.addEventListener("popstate", () => showNav(readNav(history.state)));
 window.addEventListener("scroll", () => {
   if (view === "lists" && browser.playlist && statusVisible()) loadMore();
 }, { passive: true });
-// A reload starts at the playlist list, so drop a stale "open playlist" entry.
-if (history.state && history.state.playlist !== undefined) history.replaceState(null, "");
 
 // ---------- Playing playlist (Now Playing tab) ----------
 // Shows a few tracks before the playing one and more after it.
 const UPNEXT_BEFORE = 2, UPNEXT_COUNT = 22;
-const upNext = { key: "", playlist: -1, offset: 0, gen: 0 };
+const upNext = { key: "", playlist: -1, name: "", offset: 0, gen: 0 };
 
 function upNextKey(p) { return p && p.item >= 0 ? p.playlist + ":" + p.item : ""; }
 
@@ -860,7 +1045,7 @@ async function loadUpNext(force) {
   try {
     const r = await api(`/api/playlist_items?playlist=${p.playlist}&offset=${offset}&limit=${UPNEXT_COUNT}`);
     if (gen !== upNext.gen) return;     // A newer track started meanwhile
-    Object.assign(upNext, { playlist: p.playlist, offset: r.offset });
+    Object.assign(upNext, { playlist: p.playlist, name: r.name || "", offset: r.offset });
     $("upNextTitle").textContent = r.name || "Playlist";
     const list = $("upNextList");
     list.replaceChildren();
@@ -883,7 +1068,7 @@ async function loadUpNext(force) {
 
 $("upNextAll").onclick = () => {
   if (upNext.playlist < 0) return;
-  openPlaylist(upNext.playlist);
+  openPlaylistInFolder(upNext.playlist, folderPathOf(upNext.name));
   showView("lists");
 };
 
@@ -899,8 +1084,13 @@ document.addEventListener("visibilitychange", () => document.hidden ? stopPollin
 setInterval(() => { if (state && state.state === "playing") renderProgress(); }, 250);
 
 applyTheme();
-if (token) startPolling();
-else showUnpaired();
+if (token) {
+  // A reload keeps its history entry: show the same place in the browser.
+  if (history.state) showNav(readNav(history.state));
+  startPolling();
+} else {
+  showUnpaired();
+}
 </script>
 </body>
 </html>
