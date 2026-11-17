@@ -28,6 +28,8 @@ namespace {
 // A connection that has not delivered a full request by then is dropped.
 constexpr int64_t kConnectionTimeoutSec = 15;
 constexpr uint32_t kMaxReceiveChunk = 64 * 1024;
+// Open connections at once; more are refused on accept.
+constexpr NSUInteger kMaxConnections = 32;
 
 // Set at shutdown so queued main-thread work stops touching playback services.
 std::atomic<bool> g_shuttingDown{false};
@@ -36,6 +38,8 @@ std::atomic<bool> g_shuttingDown{false};
 // the server queue.
 struct QueueState {
     std::string token;          // Pairing token every /api/ request must carry
+    // Accepted and not yet cancelled, for the cap and for closing them on stop.
+    NSMutableSet<nw_connection_t>* connections = [NSMutableSet set];
 };
 using QueueStatePtr = std::shared_ptr<QueueState>;
 
@@ -159,14 +163,25 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
         nw_connection_cancel(connection);
         return;
     }
+    // Each open connection can buffer a request for up to 15 s.
+    if (state->connections.count >= kMaxConnections) {
+        nw_connection_cancel(connection);
+        return;
+    }
 
+    // Every way a connection ends (response sent, error, timeout, stop) goes
+    // through nw_connection_cancel and so ends in the cancelled state, the one
+    // place the entry is removed.
+    [state->connections addObject:connection];
     nw_connection_set_queue(connection, queue);
-    nw_connection_set_state_changed_handler(connection, ^(nw_connection_state_t state, nw_error_t) {
-        if (state == nw_connection_state_failed) nw_connection_cancel(connection);
+    nw_connection_set_state_changed_handler(connection, ^(nw_connection_state_t connectionState, nw_error_t) {
+        if (connectionState == nw_connection_state_failed) nw_connection_cancel(connection);
+        else if (connectionState == nw_connection_state_cancelled) [state->connections removeObject:connection];
     });
     nw_connection_start(connection);
 
-    // Cancelling an already-closed connection is a no-op.
+    // Cancelling an already-closed connection is a no-op. This block keeps the
+    // connection object alive until it runs, but not its place in the set.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kConnectionTimeoutSec * NSEC_PER_SEC), queue, ^{
         nw_connection_cancel(connection);
     });
@@ -232,7 +247,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
     }
 
     dispatch_queue_t queue = _queue;
-    QueueStatePtr state = _state;
+    QueueStatePtr queueState = _state;
     __weak RemoteServer* weakSelf = self;
     nw_listener_set_queue(listener, queue);
     nw_listener_set_state_changed_handler(listener, ^(nw_listener_state_t state, nw_error_t error) {
@@ -242,7 +257,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
         });
     });
     nw_listener_set_new_connection_handler(listener, ^(nw_connection_t connection) {
-        acceptConnection(connection, queue, state);
+        acceptConnection(connection, queue, queueState);
     });
 
     _listener = listener;
@@ -300,6 +315,11 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueS
         nw_listener_cancel(_listener);
         _listener = nil;
     }
+    // Close open connections too; their state handlers drop them from the set.
+    QueueStatePtr state = _state;
+    dispatch_async(_queue, ^{
+        for (nw_connection_t connection in state->connections.allObjects) nw_connection_cancel(connection);
+    });
     self.isListening = NO;
     [self setStatus:@"Off"];
 }
