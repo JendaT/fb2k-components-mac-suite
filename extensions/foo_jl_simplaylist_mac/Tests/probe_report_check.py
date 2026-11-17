@@ -3214,6 +3214,7 @@ M_PROPERTIES = "Properties follow first responder (W6)"
 M_CLICK = "Properties follow a click in the bound panel, its view first responder (W6)"
 M_UNDO_PROPERTIES = "Properties follow the selection Cmd+Z puts back in the bound panel (W6)"
 M_EDIT = "Properties follow an edit of the bound panel's own playlist, its view first responder (W6)"
+M_KEEP = "Properties keep the bound panel's tracks through a selection in the active playlist, its view first responder (W6)"
 
 
 def bound_failing(folder, kind, change):
@@ -3336,7 +3337,7 @@ check_true("bound: the negative control fails on what the panels show", B_SHOWN 
 check_true("bound: on the switch, and the edit's", B_EDIT in negative and B_UNDO in negative)
 check("mixed: the verdict", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "mixed"), "pass")
 check("mixed: every check is there", [w for w, _, _ in report.mixed_checks(report.verdict_launch(os.path.join(FIXTURES, MIXED_OK)))],
-      [M_LAYOUT, B_RAN, M_SHOWN, M_REOPEN, M_PROPERTIES, M_CLICK, M_UNDO_PROPERTIES, M_EDIT])
+      [M_LAYOUT, B_RAN, M_SHOWN, M_REOPEN, M_PROPERTIES, M_CLICK, M_UNDO_PROPERTIES, M_EDIT, M_KEEP])
 check("mixed: both panels bound", bound_failing(MIXED_OK, "mixed", panel_set("bound_start", 0, bind_ref="f10k"))[:1], [M_LAYOUT])
 check("mixed: the Active panel not following the switch", bound_failing(MIXED_OK, "mixed", panel_set("switch", 0, ref="other")),
       [M_SHOWN])
@@ -3376,7 +3377,7 @@ check("mixed: Properties before the focus change unread", bound_failing(MIXED_OK
     "focus_bound", pre_selection="-")), [M_PROPERTIES])
 check("mixed: a probe from before the poll, with neither recorded (nor at select_bound or edit_bound)", bound_failing(
     MIXED_OK, "mixed", lambda launch: [r.pop(k, None) for r in launch.bound_steps for k in ("pre_sel", "pre_selection")]),
-      [M_PROPERTIES, M_CLICK, M_EDIT])
+      [M_PROPERTIES, M_CLICK, M_EDIT, M_KEEP])
 # D209's other half (the W6 review): the bound panel's own selection changing while its view is first responder. The
 # click: select_bound makes the panel first responder before it, as the app's -[NSWindow sendEvent:] does, so the clicked
 # 5 reach Properties only through the selection change (SimPlaylistController's -handleSelectionChangedInPlaylist:bound:).
@@ -3421,11 +3422,31 @@ check("mixed: Properties already showing the count after the edit before it tell
     MIXED_OK, "mixed", bound_set("edit_bound", pre_selection="1")), [M_EDIT])
 check("mixed: Properties before the edit unread", bound_failing(MIXED_OK, "mixed", bound_set(
     "edit_bound", pre_selection="-")), [M_EDIT])
-check("mixed: a probe from before W6f, with neither recorded at edit_bound", bound_failing(
+check("mixed: a probe from before W6f, with neither recorded at edit_bound (so nothing made the bound panel first "
+      "responder before select_active)", bound_failing(
     MIXED_OK, "mixed", lambda launch: [report.bound_step_record(launch, "edit_bound").pop(k, None)
-                                       for k in ("pre_sel", "pre_selection")]), [M_EDIT])
+                                       for k in ("pre_sel", "pre_selection")]), [M_EDIT, M_KEEP])
 check("mixed: the edit not driven", bound_failing(MIXED_OK, "mixed", bound_set(
-    "edit_bound", driven="0", why="not_first_responder")), [B_RAN, M_REOPEN, M_EDIT])
+    "edit_bound", driven="0", why="not_first_responder")), [B_RAN, M_REOPEN, M_EDIT, M_KEEP])
+# The W6f review: the bound panel first responder from edit_bound on, select_active selects S's rows 0-2 through the host.
+# The core stores the active playlist's selection again after a change there while any holder tracks, so the Active
+# panel lets go of tracking at the bound panel's set (SimPlaylistPanelSide::letGoOfTracking) and Properties keeps the
+# bound panel's count.
+check("mixed: Properties showing S's 3 after the selection in the active playlist (the core's refresh over the set)",
+      bound_failing(MIXED_OK, "mixed", bound_set("select_active", selection="3")), [M_KEEP])
+check("mixed: which is every check that fails then", mixed_failing_all(bound_set("select_active", selection="3")), [M_KEEP])
+check("mixed: Properties showing another count", bound_failing(MIXED_OK, "mixed", bound_set(
+    "select_active", selection="0")), [M_KEEP])
+check("mixed: Properties not read at select_active", bound_failing(MIXED_OK, "mixed", bound_set(
+    "select_active", selection="-")), [M_KEEP])
+check("mixed: S's rows not selected in the Active panel tells nothing", bound_failing(MIXED_OK, "mixed", panel_set(
+    "select_active", 0, sel="0")), [M_KEEP])
+check("mixed: the bound panel holding as many as S's tells nothing", bound_failing(MIXED_OK, "mixed", both(
+    panel_set("select_active", 1, sel="3"), bound_set("select_active", selection="3"))), [M_KEEP])
+check("mixed: the bound panel's selection unread", bound_failing(MIXED_OK, "mixed", panel_set(
+    "select_active", 1, sel="-")), [M_KEEP])
+check("mixed: the selection not driven", bound_failing(MIXED_OK, "mixed", bound_set(
+    "select_active", driven="0", why="too_short")), [B_RAN, M_KEEP])
 check("mixed: a drag step not driven fails the steps' check", bound_failing(MIXED_OK, "mixed", bound_set(
     "drag_bound_active", driven="0", why="no_window")), [B_RAN])
 check("mixed: the negative control fails on what the panels show",

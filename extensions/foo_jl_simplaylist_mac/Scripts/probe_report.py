@@ -3414,6 +3414,8 @@ BOUND_STEPS = ("bound_start", "switch", "edit_active", "edit_bound", "select_act
 # focus_bound selects them again through the host, as undo_bound took them back).
 BOUND_SELECTED = 5
 BOUND_QUEUED = 5
+# select_active's rows 0-2 of S, through the host: what the Active panel holds then.
+BOUND_SELECT_ACTIVE = 3
 # What drag_bound and drag_bound_active drag: a panel's rows 0-4 (W5, K6).
 BOUND_DRAGGED = 5
 # A bound step's record, as the steps table's columns.
@@ -3638,7 +3640,9 @@ def mixed_checks(launch):
     selection's arrival. D209's other half, the bound panel's own selection changing while its view is first responder:
     select_bound's click, made after the panel became first responder as in the app (Properties then in pre_selection),
     undo_bound's Cmd+Z, which puts back the undo point's selection, and (W6f) edit_bound's track added selected with the
-    panel first responder, an edit the session builds on (editFinished)."""
+    panel first responder, an edit the session builds on (editFinished). And (the W6f review) the other side of it:
+    select_active's selection in the active playlist, with the bound panel still first responder from edit_bound, leaves
+    Properties the bound panel's, as the Active panel let go of tracking at its set."""
     if not launch.bound_steps:
         return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
                                                "the plan")]
@@ -3760,6 +3764,34 @@ def mixed_checks(launch):
                    "with the bound panel first responder, before the edit its selection %s and Properties %s; after it, its "
                    "selection %s and Properties %s%s" % (before_edit, shown_before_edit, edit_sel, edit.get("selection", "-"),
                                                         caveat)))
+    # The W6f review: the bound panel is first responder from edit_bound on, and select_active selects S's rows 0-2 through
+    # the host. While any holder tracks, the core stores the active playlist's selection again after a change there, which
+    # the bound panel never hears, so the Active panel lets go of tracking at the bound panel's set
+    # (SimPlaylistPanelSide::letGoOfTracking), and Properties keeps the bound panel's count, not S's 3. It rests on
+    # edit_bound having made the bound panel first responder (driven, with its pre_sel): a probe from before W6f didn't.
+    picked = bound_step_record(launch, "select_active")
+    kept_sel = field("select_active", a, "sel") or "-"
+    active_picked = field("select_active", active, "sel") or "-"
+    focused = edit.get("driven") == "1" and before_edit.isdigit()
+    selected = active_picked == str(BOUND_SELECT_ACTIVE)
+    differs = kept_sel.isdigit() and kept_sel != active_picked
+    keeps = focused and picked.get("driven") == "1" and selected and differs and picked.get("selection") == kept_sel
+    if not focused:
+        caveat = ("; edit_bound didn't make the bound panel first responder (not driven, or a probe from before W6f), so "
+                  "this tells nothing")
+    elif not selected:
+        caveat = "; the Active panel's selection isn't the %d rows select_active selects, so this tells nothing" % (
+            BOUND_SELECT_ACTIVE)
+    elif not differs:
+        caveat = ("; the bound panel's selection is the same size, so this tells nothing" if kept_sel.isdigit() else
+                  "; the bound panel's selection wasn't read")
+    else:
+        caveat = ""
+    checks.append(("Properties keep the bound panel's tracks through a selection in the active playlist, its view first "
+                   "responder (W6)", keeps,
+                   "with the bound panel first responder, after the selection in the active playlist the Active panel's "
+                   "selection %s, the bound panel's %s and Properties %s%s" % (active_picked, kept_sel,
+                                                                               picked.get("selection", "-"), caveat)))
     return checks
 
 

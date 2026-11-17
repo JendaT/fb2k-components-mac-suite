@@ -1876,7 +1876,14 @@ failure):
   selected), Properties' `selection` equals it, and `pre_selection` was another count, so the panel's set after the edit
   (`SimPlaylistPanelSide::editFinished`) moved Properties. Whether the host also sends a selection change for a track added
   selected isn't measured; either way Properties shows the panel's set after the edit. A probe from before W6f records no
-  `pre_sel` there and fails that check. K6: W5 gated the checks before the Properties ones, W6 those.
+  `pre_sel` there and fails that check. And (the W6f review) "Properties keep the bound panel's tracks through a selection
+  in the active playlist, its view first responder (W6)": with the bound panel first responder from `edit_bound` on
+  (driven, with its `pre_sel`), at `select_active` the Active panel's `sel` is 3 (S's rows 0-2), the bound panel's is
+  another count, and Properties' `selection` equals the bound panel's. While any holder tracks, the core stores the active
+  playlist's selection again after every change there and every switch. The bound panel never hears those, so the
+  Active panel lets go of tracking at the bound panel's set (`SimPlaylistPanelSide::letGoOfTracking`). Without that,
+  `selection` reads 3 there. A probe from before W6f (no `pre_sel` at `edit_bound`) fails this check too. K6: W5 gated the
+  checks before the Properties ones, W6 those.
   From W5 to W6 the report showed the first Properties check's row as `fail, not gated yet` when it failed
   (`UNGATED_CHECKS` in `probe_report.py`), and the verdict, the driver's exit and the Flags left it out; from W6 every check
   gates, and `UNGATED_CHECKS` is empty, kept for a later step's check that waits for its step.

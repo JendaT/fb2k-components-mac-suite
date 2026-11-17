@@ -4033,7 +4033,8 @@ scripts only.
 - **Free evidence for the open question** (the previous entries): with A first responder from `edit_bound` on,
   `select_active`'s `selection` in both layouts says whether the core's posted refresh puts the active playlist's
   selection over a bound panel's set: A's count there (1 with the fixture's usual empty selection) means no, S's 3 means
-  yes. No check reads it.
+  yes. No check reads it. (From the W6f review on, a check does, and A2's data had already answered: yes. See the two
+  entries below.)
 - **Legend** (W6f item 4): the Bound panels legend now says `pre_sel` and `pre_selection` appear at `edit_bound` and
   `select_bound` in both layouts, and at bound-mixed's `focus_bound`.
 - **Tests**: `probe_report_check.py` (1536 checks): boundok and mixedok carry the step's new fields (A's 1 through
@@ -4084,3 +4085,28 @@ changes, so it can't set its tracks again. Nothing gated it.
   launched. The mixed verdict's new check (next commit) is the gate, on the bound-mixed run at the run's tip.
 - **Not covered**: another component's tracking holder, outside SimPlaylist, would keep the core refreshing. No component
   in this repo tracks. The sandbox shows none (bound-pair's 0).
+
+## 2026-11-17: the mixed verdict checks Properties through a selection in the active playlist (W6f review)
+
+The previous entry's fix needs a gate. `select_active` already does the case: the bound panel is first responder from
+`edit_bound` on, and S's rows 0-2 are selected through the host. No step, field or fixture changes. Probe and scripts only.
+
+- **The check** (mixed verdict): "Properties keep the bound panel's tracks through a selection in the active playlist, its
+  view first responder (W6)". At `select_active` the Active panel's `sel` is 3, A's is another count, and `selection`
+  equals A's. It rests on `edit_bound` having made A first responder (driven, with its `pre_sel`). A probe from before
+  W6f didn't do that, so it reads "tells nothing" and fails, as the edit check does. The other caveats are S's rows not
+  in the Active panel, A holding as many, and A's count unread. On A2's bound-mixed data, a pre-W6f probe, it reads
+  that caveat with Properties at 3. On a W6f probe without the let-go it would read 3 where A's 1 is due.
+- **Tests**: `probe_report_check.py` (1544 checks). mixedok passes as it was, since its `select_active` line already has
+  A's 1, as does the self-test's fake. The new failing cases: Properties at S's 3 (the only failing check then), at 0, or
+  unread; S's rows not in the Active panel; A at 3 too; A's count unread; the step not driven. The cases with no
+  `pre_sel` at `edit_bound` and with `edit_bound` not driven now fail this check too.
+- **Docs**: OPEN_PATH_PROBE.md, the mixed verdict.
+- **For the orchestrator**: this check needs a probe from 5ce91b1a on (A first responder at `edit_bound`) and the fix.
+  Bound-mixed at the run's tip gates both.
+- **Left open by the fix** (not measured, no step covers it): if the last bound panel goes while a panel on the active
+  playlist stays (it had let go), that panel takes tracking back only at the next switch, new track or load. With no
+  bound panel, its first responder answers nothing, as in classic. Until then Properties keeps the bound panel's last
+  tracks. Before the fix, the next change in the active playlist refreshed it. Whether the host ever closes one panel
+  and keeps another (rather than rebuilding the layout) isn't known here. Telling the panels from `detach()` would add a
+  host call on the way out, so it waits for a decision.
