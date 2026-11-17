@@ -143,7 +143,9 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // while that still holds the same track, and otherwise as the track alone (QueueSnapshot).
 // With Browsing on and the playlist the router's Browser (D216: the playlist's role, whichever panel shows it; K15: the
 // resolved owner), the play is the router's fork into Now Playing (playFromBrowser), never the Browser's default action,
-// with the same queue save and replay around it. In mode 0 the role reads none and this is today's call.
+// with the same queue save and replay around it; a fork the router doesn't run (a place past the Browser's end, no Now
+// Playing, one locked) starts nothing and flushes nothing, so the saved queue isn't replayed over itself. In mode 0 the
+// role reads none and this is today's call.
 - (void)activateIndex:(NSInteger)playlistIndex preserveQueue:(BOOL)preserveQueue;
 
 // Space (D222). With Browsing on, the playlist on screen the router's Browser (passing the gate) and playback stopped

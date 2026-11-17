@@ -1196,6 +1196,54 @@ int main(void) {
     }
 
     {
+        g_context = "browsing: a fork the router doesn't run starts nothing, and the saved queue isn't replayed over itself";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        rig.host->queueItem(rig.b, 0);
+        rig.host->queueItem(rig.a, 2);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        // The replay only appends: run after a fork that flushed nothing, it would leave every entry queued twice.
+        [rig.commands activateIndex:10 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 10 -> refused",
+                  "a place past the Browser's end: saved, the fork refused");
+        CHECK(!rig.host->hasPendingEvents(), "no replay hop");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 10 -> refused", "nothing replayed");
+        CHECK_EQ(rig.host->queueCount(), 2, "the queue as it was, not doubled");
+
+        rig.host->refuseBrowserPlays = true;
+        for (int press = 0; press < 3; press++) {
+            rig.host->calls.clear();
+            [rig.commands activateIndex:4 preserveQueue:YES];
+            pumped(*rig.host);
+            CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 4 -> refused",
+                      "no Now Playing, or one locked: the fork refused, nothing replayed");
+        }
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:3 selection:nil preserveQueue:YES];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 3 -> refused",
+                  "Space in the Browser, stopped: the same, with no toggle");
+        CHECK(rig.host->browserPlays.empty() && rig.host->defaultActions.empty(), "nothing played");
+        CHECK_EQ(rig.host->playPauseToggles, 0, "no toggle");
+        const std::vector<FakeQueueEntry> &entries = rig.host->queueEntries();
+        CHECK(entries.size() == 2 && entries[0].playlist == 1 && entries[0].item == 0 && entries[1].playlist == 0 &&
+                  entries[1].item == 2,
+              "the two entries, once each, at their places");
+
+        rig.host->refuseBrowserPlays = false;
+        rig.host->calls.clear();
+        [rig.commands activateIndex:4 preserveQueue:YES];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; playFromBrowser A 4; queueItem B 0; queueItem A 2",
+                  "a fork that runs: replayed after its flush, as before");
+        CHECK_EQ(rig.host->queueCount(), 2, "the queue as it was");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
         g_context = "browsing: the playlist's role decides, whichever panel shows it (D216)";
         Rig rig;
         rig.host->browsing = true;

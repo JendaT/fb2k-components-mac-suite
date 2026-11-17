@@ -117,8 +117,8 @@ public:
     bool browsingOn() override;
     // roleOfIndex, by ref: None in mode 0 before anything is looked up.
     PlaylistRole roleOf(const PlaylistRef &ref) override;
-    // playFromBrowserAt, by ref.
-    void playFromBrowser(const PlaylistRef &ref, size_t item) override;
+    // playFromBrowserAt, by ref: false for a gone playlist.
+    bool playFromBrowser(const PlaylistRef &ref, size_t item) override;
     // queueTracksAt, by ref.
     void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
 

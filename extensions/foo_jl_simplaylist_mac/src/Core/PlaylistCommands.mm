@@ -313,13 +313,15 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
 
 // The play past the gate: in the router's Browser its fork into Now Playing, elsewhere the host's default action. The
 // queue save and replay wrap either, unchanged: the fork's start in Now Playing flushes the queue as the default action
-// does, and comes first, as the fork is made directly (D213).
+// does, and comes first, as the fork is made directly (D213). A fork the router didn't run (a place past the Browser's
+// end, no Now Playing, one locked) started nothing, so nothing flushed the queue and the replay, which only appends,
+// would queue every entry a second time: it's skipped then.
 - (void)play:(size_t)index in:(const PlaylistRef &)ref fromBrowser:(bool)fromBrowser preserveQueue:(BOOL)preserveQueue {
     if (preserveQueue && _host->queueCount() > 0) {
         // Save queue, play track (flushes queue), restore queue next run loop
         const QueueSnapshotPtr savedQueue = _host->saveQueue();
 
-        [self startPlay:index in:ref fromBrowser:fromBrowser];
+        if (![self startPlay:index in:ref fromBrowser:fromBrowser]) return;
 
         // Restore after default action's async flush completes. Playlists can
         // change in between: the snapshot checks each saved place again. It
@@ -332,12 +334,11 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     }
 }
 
-- (void)startPlay:(size_t)index in:(const PlaylistRef &)ref fromBrowser:(bool)fromBrowser {
-    if (fromBrowser) {
-        _host->playFromBrowser(ref, index);
-    } else {
-        _host->executeDefaultAction(ref, index);
-    }
+// NO only for a fork the router didn't run. The default action reports nothing and counts as made, as it always has.
+- (BOOL)startPlay:(size_t)index in:(const PlaylistRef &)ref fromBrowser:(bool)fromBrowser {
+    if (fromBrowser) return _host->playFromBrowser(ref, index);
+    _host->executeDefaultAction(ref, index);
+    return YES;
 }
 
 - (void)playPauseWithFocus:(NSInteger)focus selection:(NSIndexSet *)selection preserveQueue:(BOOL)preserveQueue {

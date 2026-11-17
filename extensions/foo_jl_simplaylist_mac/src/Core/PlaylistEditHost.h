@@ -128,8 +128,10 @@ public:
     // A Play from the Browser (D213, D214): the Browser's tracks copied into Now Playing, after an undo point there, and
     // played there from item; when Now Playing already holds this Browser's generation in the same order, only started.
     // Directly, not through the Browser's lock, so the start comes before what the caller does next (the double click's
-    // queue replay). Nothing in mode 0, for a playlist that isn't the Browser, or for a place past its end.
-    virtual void playFromBrowser(const PlaylistRef &ref, size_t item) = 0;
+    // queue replay). Nothing in mode 0, for a playlist that isn't the Browser, for a place past its end, or when the router
+    // refuses the fork (no Now Playing, or one locked against adds or removes). True only when the fork ran, so its start
+    // in Now Playing was made: a false Play started nothing and flushed no queue.
+    virtual bool playFromBrowser(const PlaylistRef &ref, size_t item) = 0;
     // The tracks at these places queued by handle (queue_add_item, D223), in the order given: the role playlists are
     // replaced under position entries. Places past the end are left out. Nothing in mode 0.
     virtual void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) = 0;

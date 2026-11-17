@@ -617,10 +617,10 @@ PlaylistRole SdkPlaylistHost::roleOf(const PlaylistRef &ref) {
     return playlistRoleOfIndex(index);
 }
 
-void SdkPlaylistHost::playFromBrowser(const PlaylistRef &ref, size_t item) {
+bool SdkPlaylistHost::playFromBrowser(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
-    if (index == SIZE_MAX) return;
-    playFromBrowserAt(index, item);
+    if (index == SIZE_MAX) return false;
+    return playFromBrowserAt(index, item);
 }
 
 void SdkPlaylistHost::queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) {

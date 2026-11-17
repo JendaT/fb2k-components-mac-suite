@@ -4649,3 +4649,21 @@ playback.
   role-pair.txt, and writes nothing. No model or drawing code changed, so the benchmark wasn't run. Not run (the
   orchestrator's): any launch, so the second router launch, its keys through the panels and the classic gates at this tip
   are untested in the host.
+
+## 2026-11-17: a Play from the Browser that starts nothing leaves the queue alone (W15 review)
+
+Review finding on W15. `-play:in:fromBrowser:preserveQueue:` saved the queue and always scheduled the replay one hop later,
+counting on the start in Now Playing to flush the queue first. `playFromBrowser` was void, so a fork the router didn't run
+(a place past the Browser's end, which Space in an empty Browser reaches; `forkFromBrowser`'s `NoRole`, or `Locked` when
+another component's lock on Now Playing filters adds or removes) started nothing and flushed nothing, and the replay, which
+only appends (`SdkQueueSnapshot::replay`), queued every saved entry a second time: N entries became 2N, then 4N on the next
+press. Mode 1 only; Browsing is off for every install in phase 7.
+
+- **Fix**: `PlaylistEditHost::playFromBrowser` returns whether the fork ran (`playFromBrowserAt`'s result, false for a gone
+  playlist), and `-startPlay:` hands it back; the replay is skipped when it's false. The saved queue is a read, so the queue
+  stays exactly as it was. The default action still reports nothing and counts as made, so classic is unchanged (its own
+  stale-index skip in `executeDefaultAction`, D140, stays as it is).
+- **Tests**: `PlaylistCommandsTests`: a place past the Browser's end, three refused forks in a row and a refused Space, each
+  with the queue saved and no replay, the two entries once each at their places; then a fork that runs, replayed as before
+  (10 checks fail on W15's `PlaylistCommands.mm`, the queue reaching 64 entries). `FakePlaylistHost::playFromBrowser` returns
+  its verdict, logs `-> refused`, and takes `refuseBrowserPlays` for the router's `NoRole` and `Locked`.

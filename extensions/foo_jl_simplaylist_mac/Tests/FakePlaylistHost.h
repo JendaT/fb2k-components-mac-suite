@@ -600,10 +600,13 @@ public:
         }
         return simplaylist::PlaylistRole::None;
     }
-    // Recorded in browserPlays, when the router would fork: mode 1, the Browser, a place inside it. As the fork's start in
-    // Now Playing is the default action there, the queue is flushed one hop later, posted, as executeDefaultAction's is.
-    void playFromBrowser(const simplaylist::PlaylistRef &ref, size_t item) override {
-        if (roleOf(ref) == simplaylist::PlaylistRole::Browser && item < itemCount(ref)) {
+    // Recorded in browserPlays, when the router would fork: mode 1, the Browser, a place inside it, and refuseBrowserPlays
+    // unset. As the fork's start in Now Playing is the default action there, the queue is flushed one hop later, posted, as
+    // executeDefaultAction's is. Otherwise nothing starts or flushes, false comes back, and the call log says "-> refused".
+    bool playFromBrowser(const simplaylist::PlaylistRef &ref, size_t item) override {
+        const bool forked =
+            !refuseBrowserPlays && roleOf(ref) == simplaylist::PlaylistRole::Browser && item < itemCount(ref);
+        if (forked) {
             browserPlays.emplace_back(ref, item);
             post([this] {
                 if (m_queue.empty()) return;
@@ -611,7 +614,8 @@ public:
                 queue(FakeEvent::QueueChanged);
             });
         }
-        logCall("playFromBrowser", ref, std::to_string(item));
+        logCall("playFromBrowser", ref, std::to_string(item) + (forked ? "" : " -> refused"));
+        return forked;
     }
     // queue_add_item for each track at those places, by handle (no playlist or item), in the order given; places past the
     // end left out. Nothing in mode 0, as the router's addToQueue refuses there.
@@ -636,6 +640,8 @@ public:
     // The router's resolved roles, which roleOf answers in mode 1.
     std::vector<std::pair<simplaylist::PlaylistRef, simplaylist::PlaylistRole>> roles;
     std::vector<std::pair<simplaylist::PlaylistRef, size_t>> browserPlays;
+    // playFromBrowser refused as the router refuses a fork with no Now Playing or one locked against adds or removes.
+    bool refuseBrowserPlays = false;
 
     std::vector<FakeCall> calls;
     bool logLockReads = false;  // lockMask goes into calls too
