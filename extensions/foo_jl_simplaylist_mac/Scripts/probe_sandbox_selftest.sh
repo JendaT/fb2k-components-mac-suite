@@ -619,7 +619,8 @@ for index, trial in enumerate(plan["trials"]):
             passed += ok
             lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0%s"
                          % (now, index, step, ok, "policy_acted" if finder_acts else "menu_keys" if menu_bound else "-",
-                            (" menu_keys=%d" % (1 if menu_bound else 0)) if step == "key_show" else ""))
+                            (" menu_keys=%d" % (1 if menu_bound else 0)) if step == "key_show" else
+                            " panels=1 echoes=0" if step == "mode_off" else ""))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
                      % (now, index, len(router_steps), passed))

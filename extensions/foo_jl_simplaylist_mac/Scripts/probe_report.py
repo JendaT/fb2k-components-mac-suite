@@ -5489,7 +5489,8 @@ ROUTER_STEP_CHECKS = {
                 "to Option+Return (W16, K12, K14, K18)",
     "finder": "The Finder-open policy left the role playlists alone: a role skip in each part, no list changed (W13, D217)",
     "queue": "addToQueue queued 3 by handle; playNext put the new one first and the 3 after",
-    "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were",
+    "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were, and no "
+                "panel kept an echo (BC-F)",
     "cleanup": "Cleanup removed the trial's playlists and made the playlist active at the start active again",
 }
 ROUTER_UNGATED = ()
@@ -5582,6 +5583,10 @@ def router_checks(launch):
         elif step == "key_show":
             # W16: the step's record, which must also say no main-menu item is bound to Option+Return (K14).
             passed = passed and record.get("menu_keys") == "0"
+        elif step == "mode_off":
+            # BC-F: the record must also say every panel let go of its echo at the event; one with no echoes= is from
+            # before the echo was cleared there.
+            passed = passed and record.get("echoes") == "0"
         checks.append((texts[step], passed, evidence))
     playing = [r.get("step", "-") for r in launch.router_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
     checks.append(("Nothing played: no guard stop, nothing playing at any step (K2)",

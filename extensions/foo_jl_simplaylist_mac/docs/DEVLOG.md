@@ -4886,3 +4886,13 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   and reads back, NUL in any field doesn't encode; a Show with a NUL in its label writes an origin with its generation and
   list and no text, which reads back (fails on the previous core: nothing read back). A playlist name can't hold a NUL
   through the SDK, so this changes nothing a user can reach today.
+- **The echo goes when Browsing does** (W17). Only role panels heard `SimPlaylistBrowsingChangedNotification`, and their
+  handling never read the echo again, so a panel showing the Browser that isn't a role panel (an Active panel with the
+  Browser active, D216, or a `jl_bind=guid` panel on it) kept drawing its echo in mode 0. Now every controller observes the
+  event (`-handleBrowsingChangedEcho:`) and calls `updateEchoIndicator`, which in mode 0 reads the cached mode only and sets
+  -1; the view's setter redraws only a change, so a classic panel draws as before. Probe: the `--router` trial's
+  `mode_off` sets every panel's echo to row 0 before the pin (a stand-in, as the sandbox plays nothing, K2) and requires
+  `echoes=0` of `panels=` after the event, the Active panel showing the Browser there (the Finder step leaves it active);
+  the report also holds the step to `echoes=0`, so a record without it (a probe from before) fails. `probe_report_check`:
+  routerok passes; `echoes=1` and no `echoes=` fail (both pass with the report's check taken out, scratch). Without the
+  controller change, the step's `echoes` is 1 in the host: a sandbox re-gate (`--router`) shows it.

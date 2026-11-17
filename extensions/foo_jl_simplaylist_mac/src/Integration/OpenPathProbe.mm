@@ -6712,7 +6712,9 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //   queue         the queue flushed, addToQueue(3 tracks): 3 entries, all by handle; playNext(1 track): 4, the new one
 //                 first and the 3 after it in their order. Then flushed
 //   mode_off      the pin to 0 and browsingChanged: an event with on=0, browsing_on=0, our lock off the Browser, the
-//                 playlist count as it was, both tags still there, and the Browser no role (roleOf in mode 0)
+//                 playlist count as it was, both tags still there, and the Browser no role (roleOf in mode 0). Before the
+//                 pin, every panel gets an echo row as a stand-in for one drawn in mode 1 (playback is blocked, K2); after
+//                 the event none may keep it (BC-F): the Active panel shows the Browser here, the Finder step left it active
 //   cleanup       the playlist active at the start active again, Browser, Now Playing and the Finder target removed, the
 //                 queue flushed: the playlist count as at the start
 // Then "# trial_end kind=router" with how many steps passed and the guard's stops. The router_fork span (OpenPathTimers.h)
@@ -7762,6 +7764,13 @@ void routerStepQueue(RouterRunPtr run) {
 void routerStepModeOff(RouterRunPtr run) {
     const size_t before = playlist_manager::get()->get_playlist_count();
     const unsigned eventsBefore = simplaylist::routerProbeCounts().events;
+    // BC-F: an echo on every panel, role or not, which Browsing going off must clear (each panel re-reads its echo at the
+    // event). Row 0, whatever the panel shows: the read in mode 0 gives -1 for any.
+    size_t panels = 0;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        [controller.playlistView probeSetEchoIndex:0];
+        panels++;
+    }
     configOverlay().pinInt(jl_router::kModeKey, 0);
     simplaylist::browsingChanged();
     routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
@@ -7776,12 +7785,18 @@ void routerStepModeOff(RouterRunPtr run) {
         const bool browserTag = routerTag(browser) == jl_router::Role::Browser;
         const bool nowPlayingTag = routerTag(routerNowPlaying(*run)) == jl_router::Role::NowPlaying;
         const bool roleNone = simplaylist::roleOfIndex(browser) == jl_router::Role::None;
+        size_t echoes = 0;
+        for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+            if ([controller.playlistView probeEchoIndex] != -1) echoes++;
+        }
         const bool ok = came && !counts.lastEventOn && !simplaylist::browsingOn() && !lock && countSame && browserTag &&
-                        nowPlayingTag && roleNone;
-        routerDone(run, "mode_off", ok, came ? "" : "no_event",
-                   formatted("event=%d last_on=%d browsing_on=%d lock=%d count_same=%d browser_tag=%d np_tag=%d role_none=%d",
+                        nowPlayingTag && roleNone && panels > 0 && echoes == 0;
+        routerDone(run, "mode_off", ok, !came ? "no_event" : echoes > 0 ? "echo_kept" : "",
+                   formatted("event=%d last_on=%d browsing_on=%d lock=%d count_same=%d browser_tag=%d np_tag=%d role_none=%d "
+                             "panels=%zu echoes=%zu",
                              came ? 1 : 0, counts.lastEventOn ? 1 : 0, simplaylist::browsingOn() ? 1 : 0, lock ? 1 : 0,
-                             countSame ? 1 : 0, browserTag ? 1 : 0, nowPlayingTag ? 1 : 0, roleNone ? 1 : 0));
+                             countSame ? 1 : 0, browserTag ? 1 : 0, nowPlayingTag ? 1 : 0, roleNone ? 1 : 0, panels,
+                             echoes));
     });
 }
 

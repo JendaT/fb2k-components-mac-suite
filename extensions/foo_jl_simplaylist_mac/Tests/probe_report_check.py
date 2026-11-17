@@ -3791,6 +3791,15 @@ check("router: a key_show record with no menu_keys fails it", router_case(router
 check("router: no key_show record", router_case(router_events(
     lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_show " in l)])),
       "fail: The trial ran each of its steps; " + ROUTER_KEY_SHOW)
+# BC-F: mode_off's record must say no panel kept its echo when Browsing went off.
+ROUTER_MODE_OFF = report.ROUTER_STEP_CHECKS["mode_off"]
+check("router: mode_off passes in routerok, its echoes=0 read", router_results[ROUTER_MODE_OFF], True)
+check("router: a panel that kept its echo fails mode_off, whatever its record says",
+      router_case(router_step_field("mode_off", "echoes", "1")), "fail: " + ROUTER_MODE_OFF)
+check("router: a mode_off record with no echoes (a probe from before BC-F) fails it", router_case(router_events(
+    lambda lines: [l.replace(" echoes=0", "") if l.startswith("# router_step") and "step=mode_off " in l else l
+                   for l in lines])), "fail: " + ROUTER_MODE_OFF)
+
 router_launches, router_text = label_report("routerok")
 check_true("router: the report's section", "## Router" in router_text and "The router verdict: pass." in router_text)
 check_true("router: the Finder step gated, passing, with its marks",

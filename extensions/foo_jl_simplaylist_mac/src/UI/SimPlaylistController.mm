@@ -273,6 +273,12 @@
                                              selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistRedrawNeededNotification
                                                object:nil];
+    // The router's "browsing changed" (K4), for every panel: the echo goes with Browsing (W17, BC-F), in a panel showing
+    // the Browser whether or not it's a role panel. A role panel also hears it for its playlist (-roleBindWillLoad).
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleBrowsingChangedEcho:)
+                                                 name:SimPlaylistBrowsingChangedNotification
+                                               object:nil];
 
     // The rows' art, decorations and column values (SimPlaylistRowProvider), and the view's data source: it hears
     // the art cache's answers from here, and makes the decorator coordinator, nil with zero providers.
@@ -741,6 +747,13 @@
     // As the playing row: no echo once nothing plays, and Now Playing's band no longer says "Playing from" (W17).
     _playlistView.echoIndex = -1;
     [self refreshBandForPlayback];
+}
+
+// Browsing went on or off (K4, on main): the echo is read again, so once it's off no panel draws one, an Active panel
+// with the Browser active and a jl_bind=guid panel on it included (BC-F). With it off the read is the cached mode only
+// and gives -1, whose setter redraws only a change: a classic panel draws as before.
+- (void)handleBrowsingChangedEcho:(NSNotification *)notification {
+    _panel.updateEchoIndicator();
 }
 
 #pragma mark - Queue Event Handlers

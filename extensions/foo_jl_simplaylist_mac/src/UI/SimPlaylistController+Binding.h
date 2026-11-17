@@ -34,7 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handlePlaylistRenamed:(const simplaylist::PlaylistRef &)ref;
 
 // From -loadView, before the first open: a role panel starts hearing the router's "browsing changed" event (K4). Nothing
-// for any other panel.
+// for any other panel here; every panel hears it for its echo (-handleBrowsingChangedEcho:, SimPlaylistController.mm).
 - (void)roleBindWillLoad;
 
 // From -loadView, after the first open: a role panel asks for its playlist one hop later (ensure, PanelOpen, where D211
