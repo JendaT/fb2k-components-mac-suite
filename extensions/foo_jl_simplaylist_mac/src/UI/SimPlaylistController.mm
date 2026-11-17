@@ -68,7 +68,8 @@
     SimPlaylistStyleMenu *_styleMenu;
     // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
     // gets what it needs from it by value, so no worker reads config. glass is the stored
-    // preference, read only by -applyBackground: the view gets settingsForView's copy.
+    // preference, read only by -applyBackground: the view gets settingsForView's copy. With
+    // jl_style, displayStyle is that style, not the stored one (withLayoutStyle, D221).
     simplaylist::SimPlaylistSettings _settings;
     // Blur layer behind the header and scroll view while glass mode is on and the shell
     // isn't the host (-applyBackground). A subview of the controller's permanent root view — see
@@ -191,7 +192,9 @@
 
 - (void)loadView {
     SPL_BEGIN(load_view);
-    _settings = simplaylist::loadSettings();
+    // With jl_style, its style in place of the stored one (D221), here and at every load after: the header, the group
+    // column, the derive and the view all go by it.
+    _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
     fb2k_ui::AccentMode accentMode =
         static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
@@ -396,8 +399,9 @@
 
         // While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another
         // panel's change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). Otherwise
-        // the settings as stored.
-        const simplaylist::SimPlaylistSettings next = _stylePreview.overlay(simplaylist::loadSettings());
+        // the settings as stored. With jl_style its style over either (D221), so a stored style change finds nothing here.
+        const simplaylist::SimPlaylistSettings next =
+            simplaylist::withLayoutStyle(_stylePreview.overlay(simplaylist::loadSettings()), _hostParams.style);
         const unsigned classes = simplaylist::diffSettings(_settings, next);
         if (classes != 0) [self applySettings:next classes:classes];
         // When this is marked everything but detection is done. The probe's shots go by it,

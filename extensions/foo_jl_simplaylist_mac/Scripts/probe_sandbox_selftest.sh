@@ -824,14 +824,20 @@ for index, trial in enumerate(plan["trials"]):
     if kind == "panels":
         # Two panels, a classic one and one the shell's parameters reached, through the four steps. panels_timeout: the
         # header step runs out of time. A role layout's plan (W14, role_panels): role:browser beside role:nowplaying, both
-        # "Browsing is off" over an empty list; role_band_bad: the second one's band waits instead.
+        # "Browsing is off" over an empty list; role_band_bad: the second one's band waits instead. A pinned style plan
+        # (W8, global_rows): jl_style=grid beside a plain panel through a fifth step, global_rows; pinned_ignored: as a
+        # build that ignores jl_style, both plain, List then Rows.
         now += 1000000
-        lines.append("# trial_begin\t%d\tindex=%d kind=panels label=- hold_s=%d panels=2" % (now, index, trial["hold_s"]))
+        pinned_layout = trial.get("global_rows") == 1
+        lines.append("# trial_begin\t%d\tindex=%d kind=panels label=- hold_s=%d panels=2%s"
+                     % (now, index, trial["hold_s"], " global_rows=1" if pinned_layout else ""))
         timeout = mode == "panels_timeout"
         role_layout = trial.get("role_panels") == 1
         panel_hosts = (("host=0 slot=- chrome=full bind=browser", "host=0 slot=- chrome=full bind=nowplaying") if role_layout
+                       else ("host=0 slot=- chrome=full bind=active",) * 2 if pinned_layout
                        else ("host=0 slot=- chrome=full bind=active", "host=1 slot=main chrome=full bind=active"))
-        for number, step in enumerate(("glass0", "glass1", "header", "resize")):
+        steps = ("glass0", "glass1", "header", "resize") + (("global_rows",) if pinned_layout else ())
+        for number, step in enumerate(steps):
             if step == "resize":
                 now += 1000000
                 lines.append("# panels_resize\t%d\tstep=resize i=1 column=0 width_before=120.00 width_after=160.00 stored_before=120.00 stored_after=160.00 ticks=4 points=40" % now)
@@ -840,12 +846,19 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# panels_step\t%d\tstep=%s settle=%s waited_ms=%d panels=2" % (now, step, settle, 30000 if settle == "timeout" else 1200))
             for i, host in enumerate(panel_hosts):
                 role_fields = ""
+                header_hidden = 0
                 if role_layout:
                     band = "waiting" if mode == "role_band_bad" and i == 1 else "browsing_off"
                     role_fields = (" style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=%s band_h=28.00 header_h=28.00 bind_form=role bind_ref=%s s_differs=-"
                                    % (band, ("browser", "nowplaying")[i]))
-                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1%s"
-                             % (now, step, i, host, i * 4, role_fields))
+                if pinned_layout:
+                    pinned = i == 0 and mode != "pinned_ignored"
+                    style = 2 if pinned else 1 if step == "global_rows" else 0
+                    header_hidden = 0 if style == 0 else 1
+                    role_fields = (" style=%d ref=other count=100 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=- band_h=0.00 header_h=%s bind_form=- bind_ref=- s_differs=- style_pin=%s"
+                                   % (style, "0.00" if header_hidden else "28.00", "grid" if pinned else "-"))
+                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=%d header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1%s"
+                             % (now, step, i, host, i * 4, header_hidden, role_fields))
             name = "panels-%s.png" % step
             write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
             lines.append("# panels_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
@@ -854,8 +867,8 @@ for index, trial in enumerate(plan["trials"]):
         if trial["hold_s"] > 0:
             lines.append("# panels_hold\t%d\twindow=77 s=%d" % (now, trial["hold_s"]))
         now += 1000000
-        lines.append("# trial_end\t%d\tindex=%d kind=panels status=%s elapsed_ms=1 steps=4 timeouts=%d panels=2"
-                     % (now, index, "timeout" if timeout else "ok", 1 if timeout else 0))
+        lines.append("# trial_end\t%d\tindex=%d kind=panels status=%s elapsed_ms=1 steps=%d timeouts=%d panels=2"
+                     % (now, index, "timeout" if timeout else "ok", len(steps), 1 if timeout else 0))
         # Its launch's quit is checked.
         ev("quit_wait_b")
         lines.append("# trial\tquit\tloadavg=0 0 0")
@@ -3879,6 +3892,37 @@ expect_measure "a role panel that isn't the placeholder fails it" 2 -- --panels 
 output_has "says which" "Role panels: fail: At each of the four steps both role panels say Browsing is off over an empty list (D226)"
 output_has "and exits" "a check of the role panels failed"
 if report_of pr2 | grep -q '^- the role panels, panels r1 app: '; then ok; else bad "the report doesn't flag the failed role panels"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: a pinned style (W8)"
+plan_pinned() { python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][0]; print(t.get("global_rows"), t.get("bound_steps"), t.get("role_panels"), t.get("menu_preview"))' "$1"; }
+same "the layout: jl_style=grid beside a plain panel" "$(cat "$PL/styles-pinned.txt")" "$(printf 'splitter vertical style=thin\n simplaylist jl_style=grid\n simplaylist')"
+cp "$PL/styles-pinned.txt" "$FAKE/pinned-other.txt"
+expect_measure "a layout with jl_style under another name" 1 -- --panels --label py0 --layout "$FAKE/pinned-other.txt"
+output_has "says so" "a layout with jl_style is styles-pinned.txt"
+expect_measure "nor with the menu preview" 1 -- --panels --menu-preview --label py0 --layout "$PL/styles-pinned.txt"
+output_has "says so" "--menu-preview with styles-pinned.txt"
+expect_measure "a dry run" 0 -- --panels --label pydry --layout "$PL/styles-pinned.txt" --dry-run
+output_has "global_rows in its line" "pydry.panels.r1.app.a1: panels, held 0 s, then global_rows (display_style 1)"
+output_has "the layout to prepare-run" "probe_sandbox.sh prepare-run --layout $PL/styles-pinned.txt"
+output_has "the verdict to come" "probe_report.py --styles-pinned-verdict"
+same "it writes nothing" "$(launch_folders pydry)" "0"
+expect_measure "the launch" 0 -- --panels --label py1 --layout "$PL/styles-pinned.txt"
+same "the plan asks for global_rows alone" "$(plan_pinned "$ROOT/out/py1.panels.r1.app.a1/plan.json")" "1 None None None"
+if /usr/bin/cmp -s "$PL/styles-pinned.txt" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt"; then ok; else bad "the run copy's layout isn't the template"; fi
+output_has "five steps in its summary" "Panels: 2 panels (0 host=0, 1 host=0); 5 of 5 steps settled; 5 window captures"
+output_has "its verdict" "Pinned style: pass"
+if report_of py1 | grep -q '^panels r1 app: pass\.$'; then ok; else bad "no pinned style verdict in the report"; fi
+exists "global_rows's image" "$ROOT/out/py1.panels.r1.app.a1/panels-global_rows.png"
+expect_measure "a plain layout asks for no global_rows" 0 -- --panels --label py2 --layout "$PL/shell-typed.txt"
+same "its plan" "$(plan_pinned "$ROOT/out/py2.panels.r1.app.a1/plan.json")" "None None None None"
+if grep -q 'Pinned style' <<< "$OUTPUT"; then bad "a plain layout has no pinned style verdict"; else ok; fi
+echo pinned_ignored > "$FAKE/app_mode"
+expect_measure "a build that ignores jl_style fails it (the negative control's shape)" 2 -- --panels --label py3 --layout "$PL/styles-pinned.txt"
+output_has "on what the panels show" "Pinned style: fail: Two visible panels: one with jl_style=grid, one with none; The pinned panel shows Grid with no column header at every step, global_rows included (D221)"
+output_has "and exits" "a check of the pinned style failed"
+if report_of py3 | grep -q '^- the pinned style, panels r1 app: '; then ok; else bad "the report doesn't flag the failed pinned style"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

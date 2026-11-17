@@ -12,6 +12,8 @@
 //    jl_chrome none, minimal, full                                the panel's own header and borders
 //    jl_bind   active, role:browser, role:nowplaying, guid:{...}  which playlist: guid:{...} shows that one (W5), a role
 //                                                                 the router's playlist for it (W14)
+//    jl_style  list, rows, grid                                   the panel's display style, whatever display_style says
+//                                                                 (W8, D221)
 //
 //  Parsing:
 //  - Anything that isn't an NSDictionary gives the defaults.
@@ -19,12 +21,15 @@
 //  - Keyword values compare ASCII case-insensitively.
 //  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown. The host keeps the braces in a layout
 //    line's value (p7-design K1 outcomes), so a bare guid:8-4-4-4-12 stays Unknown.
-//  - Any other value gives the key's default. Unknown keys are ignored.
+//  - Any other value gives the key's default: for jl_style none, so the panel goes by the stored display_style. Unknown keys
+//    are ignored.
 //
 //  What the panel does with them: panelBackground and settingsForView below (jl_host), showsHeader and headerAccent
 //  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206), with
 //  showsBand its band above the header (D224). A role bind shows the play router's Browser or Now Playing with Browsing on,
 //  and an empty list with "Browsing is off" with it off (W14, D226). Unknown shows the active playlist, as with no jl_bind.
+//  style (jl_style) fixes the panel's display style: the controller folds it into every load (Core/DisplayStyle.h,
+//  withLayoutStyle), and that panel's Display Style menu has the other two styles disabled (UI/SimPlaylistStyleMenu.h).
 //
 //  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
 //  Tested by Tests/PanelHostParamsTests.mm.
@@ -32,6 +37,7 @@
 
 #pragma once
 
+#include "DisplayStyle.h"
 #include "PlaylistRef.h"
 #include "SimPlaylistSettings.h"
 
@@ -50,11 +56,12 @@ struct PanelHostParams {
     PanelBindKind bind = PanelBindKind::Active;  // jl_bind
     std::string bindText;                        // jl_bind verbatim
     std::optional<PlaylistRef> bindRef;          // the playlist a guid bind names; set exactly when bind is Guid
+    std::optional<DisplayStyle> style;           // jl_style; none for no jl_style or a value that isn't one
 };
 
 // One line for the probe's notes: "shell=1 slot=main chrome=full bind=active". The slot is '-' when empty, and a
 // space, tab or other control character in it becomes '_', so the line stays one token per field. bind is active,
-// browser, nowplaying, guid or unknown.
+// browser, nowplaying, guid or unknown. jl_style isn't in it: the probe's panel line has its own field (style_pin).
 std::string describe(const PanelHostParams &params);
 
 // The panel's background, from the stored Glass background preference and the host. In classic the list, the column

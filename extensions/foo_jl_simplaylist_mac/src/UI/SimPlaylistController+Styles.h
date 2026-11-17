@@ -11,7 +11,8 @@
 //  the anchor its pin gives and no config write or notification, so no other panel moves. While it shows an option, a
 //  SettingsChanged load keeps that option over the stored settings (-handleSettingsChanged:). The switch pin of D190 is
 //  the settings path's own, in -applySettings:classes:. The state they share is the class extension below, so both files
-//  reach it; the methods it declares are SimPlaylistController.mm's.
+//  reach it; the methods it declares are SimPlaylistController.mm's. A panel whose layout line fixes its style (jl_style,
+//  D221) has no preview: no session begins, and a choice stores its option alone (DisplayStyleOptions.h).
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
 //

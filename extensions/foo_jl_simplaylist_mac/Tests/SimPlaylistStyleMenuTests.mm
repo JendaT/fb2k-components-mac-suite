@@ -15,7 +15,13 @@
 //  which an opening within that turn cancels, and so does an option's action, which also drops a highlight still
 //  waiting; the host's return from its menu asks for the session's end a turn later, after the revert, which an opening
 //  before then cancels, so a quick reopen keeps its preview. The run loop turns in NSEventTrackingRunLoopMode, as a menu's
-//  tracking turns it, so a delay, revert or end scheduled in the default mode only fails. Run by Scripts/build.sh.
+//  tracking turns it, so a delay, revert or end scheduled in the default mode only fails.
+//
+//  A panel whose layout line fixes its style (jl_style, W8, D221): the same items under a disabled "Set by the layout"
+//  title and a separator, that style's options enabled with the check mark on the one the host's settings show, the other
+//  two styles' options disabled; an enabled option still commits through the host; and no live preview: open, highlight,
+//  close and return ask nothing of the host's preview, and nothing waits to be flushed. A host whose value isn't a style
+//  gets the menu as without one. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistStyleMenu.mm
 // TEST_FRAMEWORKS: AppKit
@@ -37,14 +43,26 @@ using namespace simplaylist;
 @implementation FakeStyleMenuHost {
 @public
     SimPlaylistSettings _settings;
+    // What styleMenuLayoutStyle answers: -1 for no jl_style.
+    NSInteger _layoutStyle;
     std::vector<NSInteger> _commits;
     // What the menu asked of the live preview, in order: "begin", "preview <choice>", "revert", "end".
     std::vector<std::string> _preview;
 }
 
+- (instancetype)init {
+    self = [super init];
+    if (self) _layoutStyle = -1;
+    return self;
+}
+
 - (SimPlaylistSettings)styleMenuCurrentSettings {
     _settingsReads++;
     return _settings;
+}
+
+- (NSInteger)styleMenuLayoutStyle {
+    return _layoutStyle;
 }
 
 - (void)styleMenuCommitChoice:(NSInteger)choice {
@@ -383,6 +401,100 @@ void testEndAfterReturn() {
     CHECK_STR(joined(host->_preview), "end", "once");
 }
 
+// The titles of the enabled options, joined by " | ".
+std::string enabledOptionsOf(NSMenu *menu) {
+    std::string joined;
+    for (NSMenuItem *item : optionsOf(menu)) {
+        if (!item.enabled) continue;
+        if (!joined.empty()) joined += " | ";
+        joined += item.title.UTF8String;
+    }
+    return joined;
+}
+
+void testLayoutStyle() {
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+    const struct {
+        DisplayStyle style;
+        const char *enabled;
+    } layouts[] = {
+        {kDisplayStyleList, "Above tracks | Album art aligned | Inline (no header row) | Under album art"},
+        {kDisplayStyleRows, "With Group Headers | Without Group Headers"},
+        {kDisplayStyleGrid, "Small Tiles | Medium Tiles | Large Tiles"},
+    };
+    for (const auto &layout : layouts) {
+        g_context = std::string("layout style: ") + displayStyleSectionTitle(layout.style);
+        host->_layoutStyle = layout.style;
+        // The host folds its layout style into the settings (withLayoutStyle): the stored style is another.
+        host->_settings = SimPlaylistSettings{};
+        host->_settings.displayStyle = layout.style;
+        host->_settings.headerStyle = 2;
+        host->_settings.rowsGroupHeaders = 0;
+        host->_settings.gridTileSize = 2;
+        for (NSMenu *menu : {[styleMenu standaloneMenu], [styleMenu displayStyleItem].submenu}) {
+            CHECK_STR(titlesOf(menu), std::string("Set by the layout | - | ") + kExpectedTitles,
+                      "the title and a separator above the same sections");
+            NSMenuItem *title = menu.itemArray.firstObject;
+            CHECK(!title.enabled && title.action == nullptr && title.representedObject == nil && title.indentationLevel == 0,
+                  "the title is disabled, with no action, flush left");
+            CHECK_STR(enabledOptionsOf(menu), layout.enabled, "that style's options alone enabled");
+            const char *checked = layout.style == kDisplayStyleList   ? "Inline (no header row)"
+                                  : layout.style == kDisplayStyleRows ? "Without Group Headers"
+                                                                      : "Large Tiles";
+            CHECK_STR(checkedOf(menu), checked, "the check mark on the option the settings show, in the layout's style");
+            std::size_t options = 0;
+            for (NSMenuItem *item : optionsOf(menu)) {
+                const DisplayStyleChoice &choice = kDisplayStyleChoices[[item.representedObject integerValue]];
+                CHECK(item.enabled == (choice.style == layout.style), "an option is enabled exactly in the layout's style");
+                CHECK(item.target == styleMenu && item.action == @selector(choiceItemClicked:), "every option keeps its action");
+                options++;
+            }
+            CHECK_EQ(options, kDisplayStyleChoiceCount, "every choice still there");
+        }
+    }
+
+    g_context = "layout style: an enabled option commits";
+    host->_layoutStyle = kDisplayStyleGrid;
+    host->_commits.clear();
+    NSMenu *menu = [styleMenu standaloneMenu];
+    NSMenuItem *small = optionsOf(menu)[6];
+    [menu performActionForItemAtIndex:[menu indexOfItem:small]];
+    CHECK_EQ(host->_commits.size(), 1, "the host told once");
+    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 6, "Small Tiles");
+
+    g_context = "layout style: no live preview";
+    host->_preview.clear();
+    const std::vector<NSMenuItem *> options = optionsOf(menu);
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menu:menu willHighlightItem:options[7]];
+    CHECK(![styleMenu flushPendingPreview], "nothing waiting to be flushed");
+    [styleMenu menu:menu willHighlightItem:options[0]];
+    spin(0.2);
+    [styleMenu menuDidClose:menu];
+    [styleMenu menuTrackingDidReturn];
+    spin(0.2);
+    CHECK_STR(joined(host->_preview), "", "no begin, preview, revert or end");
+
+    g_context = "layout style: a value that isn't a style";
+    for (NSInteger value : {-1L, 3L, 99L, -7L}) {
+        host->_layoutStyle = value;
+        host->_settings = SimPlaylistSettings{};
+        host->_preview.clear();
+        NSMenu *plain = [styleMenu standaloneMenu];
+        CHECK_STR(titlesOf(plain), kExpectedTitles, "the menu as without one");
+        CHECK_EQ(optionsOf(plain).size(), kDisplayStyleChoiceCount, "every option");
+        CHECK_STR(enabledOptionsOf(plain).substr(0, 12), "Above tracks", "every option enabled, from the first");
+        bool allEnabled = true;
+        for (NSMenuItem *item : optionsOf(plain)) allEnabled = allEnabled && item.enabled;
+        CHECK(allEnabled, "every option enabled");
+        [styleMenu menuWillOpen:plain];
+        CHECK_STR(joined(host->_preview), "begin", "and its live preview");
+        [styleMenu menuDidClose:plain];
+        spin(0.05);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -397,6 +509,7 @@ int main() {
         testDebounce();
         testCloseAndRevert();
         testEndAfterReturn();
+        testLayoutStyle();
     }
     TEST_MAIN_END();
 }

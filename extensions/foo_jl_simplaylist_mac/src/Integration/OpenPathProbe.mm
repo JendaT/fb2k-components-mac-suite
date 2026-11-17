@@ -4194,7 +4194,9 @@ void runShotsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 //
 // Every panel the host made, where the layout put it, through four steps in turn. glass0, glass1 and header set settings
 // through the config overlay, as the shots do, and the overlay stays on to the end, so no write of any panel's reaches
-// config.sqlite from then on. resize drags a column of one panel through its header's delegate. Once a step has settled
+// config.sqlite from then on. resize drags a column of one panel through its header's delegate. With the plan's global_rows
+// (W8, styles-pinned.txt) a fifth, global_rows, writes display_style 1 the same way: a panel with jl_style keeps its own
+// style, every other panel takes Rows. Once a step has settled
 // (isPanelsStepSettled), or after kPanelsStepCapNs, a "# panel" line per panel, then the window as the window server has
 // it, panels-<step>.png, which shows the library and stays in the launch's folder. See docs/OPEN_PATH_PROBE.md, "Panels".
 // Not a timing trial: its notes, renders and captures come between its steps.
@@ -4215,9 +4217,12 @@ std::unordered_map<const void *, PanelViewState> g_panelViews;  // main thread
 bool g_panelsWatch = false;      // the plan has a panels trial
 bool g_panelsOffscreen = false;  // the trial's own render is under way
 
-constexpr const char *kPanelsSteps[] = {"glass0", "glass1", "header", "resize"};
-constexpr size_t kPanelsStepCount = sizeof(kPanelsSteps) / sizeof(kPanelsSteps[0]);
+// The four steps every panels trial runs, then global_rows where the plan asks for it (panelsStepCount).
+constexpr const char *kPanelsSteps[] = {"glass0", "glass1", "header", "resize", "global_rows"};
+constexpr size_t kPanelsStepCount = 4;
 constexpr size_t kPanelsResizeStep = 3;
+constexpr size_t kPanelsGlobalRowsStep = 4;
+static_assert(sizeof(kPanelsSteps) / sizeof(kPanelsSteps[0]) == kPanelsGlobalRowsStep + 1, "global_rows is the last step");
 constexpr int64_t kPanelsPollMs = 100;
 constexpr double kPanelsResizePoints = 40;
 constexpr NSInteger kPanelsResizeTicks = 4;
@@ -4439,12 +4444,18 @@ struct PanelsRun {
     NSUInteger panels = 0;    // the most seen at a step
     NSInteger windowNumber = 0;  // the window last captured
     bool menuPreview = false;    // the plan's menu_preview: the live style preview in a real menu, after the steps (Y14)
+    bool globalRows = false;     // the plan's global_rows: the fifth step (W8)
     BoundRefs refs;              // from the plan's f10k and f50k, and S once the bound steps make it
     BoundRun bound;
     RoleStepsRun roles;
     dispatch_block_t next = nil;
 };
 using PanelsRunPtr = std::shared_ptr<PanelsRun>;
+
+// The four steps, and global_rows where the plan asks for it.
+size_t panelsStepCount(const PanelsRun &run) {
+    return run.globalRows ? kPanelsGlobalRowsStep + 1 : kPanelsStepCount;
+}
 
 void panelsStartStep(PanelsRunPtr run);
 void panelsMenuPreview(PanelsRunPtr run);
@@ -4645,8 +4656,9 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
     if (![controller probeAnchorIndex:&top offset:&topOffset]) top = -1;
     const std::vector<size_t> inView = panelIndicesInView(view);
     const std::string bindText = [summary[@"bind_text"] UTF8String] ?: "";
+    // W8's: the style the panel's jl_style fixes, by its layout word, "-" with none.
     note("panel",
-         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld ref=%s count=%ld top_index=%ld active=%d sel=%lu focus=%ld opens=%ld rows_hash=%s text_ok=%s band=%s band_h=%.2f header_h=%.2f bind_form=%s bind_ref=%s s_differs=%s",
+         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld ref=%s count=%ld top_index=%ld active=%d sel=%lu focus=%ld opens=%ld rows_hash=%s text_ok=%s band=%s band_h=%.2f header_h=%.2f bind_form=%s bind_ref=%s s_differs=%s style_pin=%s",
          step, (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
          fill, [summary[@"blur"] boolValue] ? 1 : 0, [summary[@"header_hidden"] boolValue] ? 1 : 0,
          (long)[summary[@"header_accent"] integerValue], [summary[@"scroll_top"] doubleValue],
@@ -4659,7 +4671,8 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
          panelRowsHash(inView, currentIndex).c_str(), panelTextOk(view, inView, ownPlaylist).c_str(),
          [summary[@"band"] UTF8String] ?: "-", [summary[@"band_h"] doubleValue], [summary[@"header_h"] doubleValue],
          bindForm(bindText),
-         panelBindRef(summary, run.refs).c_str(), panelScratchDiffers(run.refs, inView, ownPlaylist).c_str());
+         panelBindRef(summary, run.refs).c_str(), panelScratchDiffers(run.refs, inView, ownPlaylist).c_str(),
+         [summary[@"style_pin"] UTF8String] ?: "-");
 }
 
 void panelsEnd(const PanelsRunPtr &run) {
@@ -4726,7 +4739,7 @@ void panelsRecordStep(PanelsRunPtr run, const char *settle) {
     panelsRecordLines(*run, step);
     flush(nullptr);
     run->step++;
-    if (run->step < kPanelsStepCount) {
+    if (run->step < panelsStepCount(*run)) {
         dispatch_async(dispatch_get_main_queue(), ^{
             panelsStartStep(run);
         });
@@ -4835,6 +4848,10 @@ void panelsStartStep(PanelsRunPtr run) {
                 settings = @{@(simplaylist_config::kGlassBackground): @0};
             } else if (run->step == 1) {
                 settings = @{@(simplaylist_config::kGlassBackground): @1};
+            } else if (run->step == kPanelsGlobalRowsStep) {
+                // Over the run-wide pin's List (D183), as the styles trial's steps are: the stored style every panel
+                // without jl_style goes by.
+                settings = @{@(simplaylist_config::kDisplayStyle): @((long long)simplaylist::kDisplayStyleRows)};
             } else {
                 settings = @{
                     @(simplaylist_config::kGlassBackground): @0,
@@ -4869,6 +4886,8 @@ void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     if (integerField(spec, @"hold_s", &hold)) run->holdS = MAX((NSInteger)0, MIN(hold, kPanelsHoldMaxS));
     NSInteger menuPreview = 0;
     run->menuPreview = integerField(spec, @"menu_preview", &menuPreview) && menuPreview == 1;
+    NSInteger globalRows = 0;
+    run->globalRows = integerField(spec, @"global_rows", &globalRows) && globalRows == 1;
     // W2: the fixtures by the plan's names, for every panel line's ref, and the bound steps if it asks for them.
     std::string resolvedBy;
     id f10k = spec[@"f10k"];
@@ -4883,10 +4902,11 @@ void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->roles.playlistsAtTrial = playlist_manager::get()->get_playlist_count();
     run->roles.propsAtTrial = simplaylist::routerProbeCounts().propertyWrites;
     note("trial_begin",
-         "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d bound=%d f10k=%d f50k=%d role=%d playlists=%zu mode=%lld",
+         "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d bound=%d f10k=%d f50k=%d role=%d playlists=%zu mode=%lld global_rows=%d",
          (unsigned long)index, (long)run->holdS, (unsigned long)panels.count, run->menuPreview ? 1 : 0,
          run->bound.on ? 1 : 0, run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1, run->roles.on ? 1 : 0,
-         run->roles.playlistsAtTrial, (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0));
+         run->roles.playlistsAtTrial, (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0),
+         run->globalRows ? 1 : 0);
     // On before the first step's settings, and on to the end of the process.
     configOverlay().setOn(true);
     panelsStartStep(run);

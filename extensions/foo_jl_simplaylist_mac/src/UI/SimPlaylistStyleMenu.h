@@ -18,6 +18,12 @@
 //  cancels, so a menu opened again at once keeps its live preview. The host does it all on the panel itself: nothing is
 //  stored until an option is chosen.
 //
+//  A panel whose layout line fixes its style (jl_style, p7-design D221; the host's styleMenuLayoutStyle) gets the same items
+//  under a disabled "Set by the layout" title and a separator: that style's options stay enabled, with the check mark on the
+//  one the host's settings show, and the other two styles' options are disabled. Its menus ask nothing of the live preview:
+//  no begin, no preview, no revert, no end. A choice there stores its option alone (the host's commit, DisplayStyleOptions.h's
+//  panelChoiceKeyWrites), and every panel applies it as any settings change.
+//
 //  SDK-free (Scripts/check_sdk_free.sh), and tested window-less by Tests/SimPlaylistStyleMenuTests.mm.
 //
 
@@ -31,6 +37,9 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistStyleMenuHost <NSObject>
 // The settings the check mark goes by, read each time a menu is built.
 - (simplaylist::SimPlaylistSettings)styleMenuCurrentSettings;
+// The display style the panel's layout line fixes (jl_style: a DisplayStyle value), -1 for none. Read as a menu is built and
+// at each of the menu's delegate calls.
+- (NSInteger)styleMenuLayoutStyle;
 // An option was chosen: its index in kDisplayStyleChoices.
 - (void)styleMenuCommitChoice:(NSInteger)choice;
 // A menu built here opened: begin the live preview, or carry on with the one under way.
@@ -44,6 +53,9 @@ NS_ASSUME_NONNULL_BEGIN
 // for, and none built here has opened since: the session is over, the panel put back if it still shows an option.
 - (void)styleMenuEndPreview;
 @end
+
+// The title of the item above the sections in a panel whose layout fixes its style.
+extern NSString *const SimPlaylistStyleMenuLayoutTitle;
 
 // The delegate of every menu it builds: AppKit calls menuWillOpen:, menu:willHighlightItem: and menuDidClose:.
 @interface SimPlaylistStyleMenu : NSObject <NSMenuDelegate>

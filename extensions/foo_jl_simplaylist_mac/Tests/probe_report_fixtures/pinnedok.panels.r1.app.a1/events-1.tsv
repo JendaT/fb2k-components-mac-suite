@@ -1,0 +1,41 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0
+1000000000	instantiate	259	0	0	0
+1000100000	load_view_b	259	0	0	0
+1000200000	load_view_e	259	0	0	0
+1001000000	instantiate	259	0	0	0
+1001100000	load_view_b	259	0	0	0
+1001200000	load_view_e	259	0	0	0
+# trial	index=0 kind=panels	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=panels label=- hold_s=0 panels=2 menu_preview=0 bound=0 f10k=1 f50k=1 role=0 playlists=4 mode=0 global_rows=1
+# panels_step	3500000000	step=glass0 settle=ok waited_ms=1200 panels=2
+# panel	3500001000	step=glass0 i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,0,2056,2600 fill=1 blur=0 header_hidden=1 header_accent=0 scroll_top=0.00 scroll_h=1300.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=2 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=0.00 bind_form=- bind_ref=- s_differs=- style_pin=grid
+# panel	3500002000	step=glass0 i=1 host=0 slot=- chrome=full bind=active hidden=0 frame_px=2056,0,2056,2600 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=1272.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=0 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=28.00 bind_form=- bind_ref=- s_differs=- style_pin=-
+# panels_png	3500003000	status=ok file=panels-glass0.png w=4112 h=2600
+# panels_step	5000000000	step=glass1 settle=ok waited_ms=1200 panels=2
+# panel	5000001000	step=glass1 i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,0,2056,2600 fill=0 blur=1 header_hidden=1 header_accent=0 scroll_top=0.00 scroll_h=1300.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=2 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=0.00 bind_form=- bind_ref=- s_differs=- style_pin=grid
+# panel	5000002000	step=glass1 i=1 host=0 slot=- chrome=full bind=active hidden=0 frame_px=2056,0,2056,2600 fill=0 blur=1 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=1272.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=0 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=28.00 bind_form=- bind_ref=- s_differs=- style_pin=-
+# panels_png	5000003000	status=ok file=panels-glass1.png w=4112 h=2600
+# panels_step	6500000000	step=header settle=ok waited_ms=1200 panels=2
+# panel	6500001000	step=header i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,0,2056,2600 fill=1 blur=0 header_hidden=1 header_accent=1 scroll_top=0.00 scroll_h=1300.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=2 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=0.00 bind_form=- bind_ref=- s_differs=- style_pin=grid
+# panel	6500002000	step=header i=1 host=0 slot=- chrome=full bind=active hidden=0 frame_px=2056,0,2056,2600 fill=1 blur=0 header_hidden=0 header_accent=1 scroll_top=34.00 scroll_h=1266.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=0 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=34.00 bind_form=- bind_ref=- s_differs=- style_pin=-
+# panels_png	6500003000	status=ok file=panels-header.png w=4112 h=2600
+# panels_resize	7999999000	step=resize i=0 column=0 width_before=120.00 width_after=160.00 stored_before=120.00 stored_after=160.00 ticks=4 points=40
+# panels_step	8000000000	step=resize settle=ok waited_ms=1200 panels=2
+# panel	8000001000	step=resize i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,0,2056,2600 fill=1 blur=0 header_hidden=1 header_accent=1 scroll_top=0.00 scroll_h=1300.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=2 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=0.00 bind_form=- bind_ref=- s_differs=- style_pin=grid
+# panel	8000002000	step=resize i=1 host=0 slot=- chrome=full bind=active hidden=0 frame_px=2056,0,2056,2600 fill=1 blur=0 header_hidden=0 header_accent=1 scroll_top=34.00 scroll_h=1266.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=0 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=34.00 bind_form=- bind_ref=- s_differs=- style_pin=-
+# panels_png	8000003000	status=ok file=panels-resize.png w=4112 h=2600
+# panels_step	9500000000	step=global_rows settle=ok waited_ms=1200 panels=2
+# panel	9500001000	step=global_rows i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,0,2056,2600 fill=1 blur=0 header_hidden=1 header_accent=1 scroll_top=0.00 scroll_h=1300.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=2 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=0.00 bind_form=- bind_ref=- s_differs=- style_pin=grid
+# panel	9500002000	step=global_rows i=1 host=0 slot=- chrome=full bind=active hidden=0 frame_px=2056,0,2056,2600 fill=1 blur=0 header_hidden=1 header_accent=1 scroll_top=0.00 scroll_h=1300.00 clip_w=1028.00 content_w=1028.00 band_pt=0.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=6 art_held=6 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2 style=1 ref=other count=120 top_index=0 active=1 sel=0 focus=-1 opens=1 rows_hash=0123456789abcdef text_ok=- band=- band_h=0.00 header_h=0.00 bind_form=- bind_ref=- s_differs=- style_pin=-
+# panels_png	9500003000	status=ok file=panels-global_rows.png w=4112 h=2600
+# trial_end	9501000000	index=0 kind=panels status=ok elapsed_ms=7500 steps=5 timeouts=0 panels=2 bound_steps=0 role_steps=0
+# loads_wait	9501000000	status=back out=0 waited_ms=1
+# recheck_wait	9501000000	status=back out=0 waited_ms=1
+# plan_done	9501000000	trials=1 then=quit

@@ -5,6 +5,8 @@
 //  Unit tests for DisplayStyle.h: List's fold is the identity, field by field, over the settings the loader makes; what the
 //  loader accepts and clamps; the Rows and Grid metrics, with the row whose cover cell the probe takes for a Rows group at
 //  the view's top; and the anchor across styles (D177), with the first track at or below the top that a switch starts from.
+//  jl_style's fold (W8, D221): with no layout style the settings field by field, in every stored style; with one, that
+//  style and every other field as loaded, so a stored style change folds to the same settings.
 //  Compiled standalone (no SDK, no Foundation); gating phase of Scripts/build.sh.
 //
 
@@ -124,6 +126,50 @@ int main() {
         // The defaults too, as an updated install with no keys has them.
         const SimPlaylistSettings defaults;
         CHECK_SAME_FIELDS(styledViewSettings(defaults), defaults);
+    }
+
+    {
+        g_context = "withLayoutStyle: none is the identity";
+        for (long stored = 0; stored <= 2; stored++) {
+            for (long displaySize = 0; displaySize <= 2; displaySize++) {
+                SimPlaylistSettings settings = loaded(displaySize, 1, 1, 64.0);
+                settings.displayStyle = stored;
+                settings.rowsGroupHeaders = displaySize == 1 ? 0 : 1;
+                settings.gridTileSize = displaySize;
+                CHECK_SAME_FIELDS(withLayoutStyle(settings, std::nullopt), settings);
+            }
+        }
+        const SimPlaylistSettings defaults;
+        CHECK_SAME_FIELDS(withLayoutStyle(defaults, std::nullopt), defaults);
+    }
+
+    {
+        g_context = "withLayoutStyle: the layout's style over the stored one";
+        for (long pinned = 0; pinned <= 2; pinned++) {
+            for (long stored = 0; stored <= 2; stored++) {
+                g_context = "withLayoutStyle: layout " + std::to_string(pinned) + " over stored " + std::to_string(stored);
+                SimPlaylistSettings settings = loaded(2, 3, 2, 154.0);
+                settings.displayStyle = stored;
+                settings.rowsGroupHeaders = 0;
+                settings.gridTileSize = 2;
+                const SimPlaylistSettings folded = withLayoutStyle(settings, static_cast<DisplayStyle>(pinned));
+                CHECK_EQ(folded.displayStyle, pinned, "the layout's style");
+                SimPlaylistSettings want = settings;
+                want.displayStyle = pinned;
+                // Every other field as loaded, the style options included: they stay global.
+                CHECK_SAME_FIELDS(folded, want);
+                // So a change of the stored style alone folds to the same settings, and the panel diffs to nothing.
+                SimPlaylistSettings other = settings;
+                other.displayStyle = (stored + 1) % 3;
+                CHECK_SAME_FIELDS(withLayoutStyle(other, static_cast<DisplayStyle>(pinned)), folded);
+            }
+        }
+        // The view's fold comes after it: Grid's metrics from a Grid layout over a stored List.
+        SimPlaylistSettings list = loaded(1, 0, 1, 64.0);
+        list.displayStyle = kDisplayStyleList;
+        const SimPlaylistSettings grid = styledViewSettings(withLayoutStyle(list, kDisplayStyleGrid));
+        CHECK_EQ(grid.displayStyle, kDisplayStyleGrid, "Grid");
+        CHECK_EQ(grid.headerStyle, 3, "Grid's view has no header rows");
     }
 
     {

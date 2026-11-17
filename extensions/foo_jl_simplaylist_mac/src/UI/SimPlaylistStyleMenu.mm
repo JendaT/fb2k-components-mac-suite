@@ -9,6 +9,8 @@
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/OpenPathTimers.h"
 
+NSString *const SimPlaylistStyleMenuLayoutTitle = @"Set by the layout";
+
 @interface SimPlaylistStyleMenu ()
 @property (nonatomic, readwrite, weak, nullable) NSMenu *lastMenu;
 @end
@@ -40,8 +42,24 @@
     return item;
 }
 
+// The style the host's layout line fixes, -1 for none or no host.
+- (long)layoutStyle {
+    id<SimPlaylistStyleMenuHost> host = _host;
+    if (!host) return -1;
+    const NSInteger style = [host styleMenuLayoutStyle];
+    switch (style) {
+        case simplaylist::kDisplayStyleList:
+        case simplaylist::kDisplayStyleRows:
+        case simplaylist::kDisplayStyleGrid:
+            return (long)style;
+        default:
+            return -1;
+    }
+}
+
 // A section per style, in the table's order, a separator between two. A title is a disabled item, as the column menu's
-// are: NSMenuItem's sectionHeaderWithTitle: needs macOS 14 and the target is 12.
+// are: NSMenuItem's sectionHeaderWithTitle: needs macOS 14 and the target is 12. With a layout style, "Set by the layout"
+// and a separator first, and only that style's options enabled.
 - (NSMenu *)standaloneMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Display Style"];
     // Otherwise the menu enables every item that has a target and an action, and a title item has neither.
@@ -51,6 +69,13 @@
     // With no host, no check mark: nothing would take a choice either.
     id<SimPlaylistStyleMenuHost> host = _host;
     const simplaylist::SimPlaylistSettings settings = host ? [host styleMenuCurrentSettings] : simplaylist::SimPlaylistSettings{};
+    const long layoutStyle = [self layoutStyle];
+    if (layoutStyle >= 0) {
+        NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuLayoutTitle action:nil keyEquivalent:@""];
+        title.enabled = NO;
+        [menu addItem:title];
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
     long section = -1;
     for (NSUInteger i = 0; i < simplaylist::kDisplayStyleChoiceCount; i++) {
         const simplaylist::DisplayStyleChoice &choice = simplaylist::kDisplayStyleChoices[i];
@@ -69,7 +94,7 @@
         option.target = self;
         option.representedObject = @(i);
         option.indentationLevel = 1;
-        option.enabled = YES;
+        option.enabled = layoutStyle < 0 || choice.style == layoutStyle;
         option.state = host && simplaylist::choiceMatches(settings, choice) ? NSControlStateValueOn : NSControlStateValueOff;
         [menu addItem:option];
     }
@@ -98,12 +123,18 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
 
 #pragma mark - The live preview
 
+// A panel whose layout fixes its style has none (D221): its menus ask nothing of the host's preview.
+- (BOOL)previews {
+    return [self layoutStyle] < 0;
+}
+
 - (void)menuWillOpen:(NSMenu *)menu {
     // A close a moment ago, or the return of the host's menu, then this: the same preview goes on, and isn't put back or
     // ended under this menu.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(revertAfterClose) object:nil];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endAfterReturn) object:nil];
     SPL_MARK(style_menu, spl_probe::style_menu_open);
+    if (![self previews]) return;
     [_host styleMenuBeginPreview];
 }
 
@@ -111,6 +142,7 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
     const NSInteger choice = choiceOfItem(item);
     SPL_MARK(style_menu, spl_probe::style_menu_highlight, (int32_t)choice);
     [self cancelWaitingPreview];
+    if (![self previews]) return;
     _previewWaiting = YES;
     _waitingChoice = choice;
     // In the common modes, so it fires while the menu tracks, which runs the run loop in its own mode.
@@ -123,6 +155,7 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
 - (void)menuDidClose:(NSMenu *)menu {
     SPL_MARK(style_menu, spl_probe::style_menu_close);
     [self cancelWaitingPreview];
+    if (![self previews]) return;
     // A turn later: an option's action comes after the close, and a submenu closed by the pointer leaving it can open
     // again at once. Either cancels this.
     [self performSelector:@selector(revertAfterClose) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
@@ -141,6 +174,7 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
 
 - (void)menuTrackingDidReturn {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endAfterReturn) object:nil];
+    if (![self previews]) return;
     // A turn later, after the revert the close asked for; in the common modes, as a menu opened again may be tracking.
     [self performSelector:@selector(endAfterReturn) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
 }

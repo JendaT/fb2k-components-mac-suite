@@ -11,6 +11,9 @@
 //  Rows and Grid. Rows draws in its own category, UI/SimPlaylistView+Rows.mm (Y6), at its own metrics; Grid in
 //  UI/SimPlaylistView+Grid.mm (Y9), with its geometry from GridLayout.h.
 //
+//  One panel can fix its own style with the layout parameter jl_style (p7-design D221, Core/PanelHostParams.h): the
+//  controller folds every load through withLayoutStyle, so that panel ignores the stored display_style.
+//
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleTests.cpp.
 //
 
@@ -42,6 +45,18 @@ inline DisplayStyle acceptedDisplayStyle(long long stored) {
         default:
             return kDisplayStyleList;
     }
+}
+
+// The settings a panel goes by, from the settings as loaded (jl_style, p7-design D221). With a layout style, that style in
+// place of the stored display_style, which that panel ignores; the style options (List's header style, rows_group_headers,
+// grid_tile_size) stay as stored, global and live. With none, the settings as they are, field by field. The controller
+// folds each load through it (-loadView, -handleSettingsChanged:, the Display Style menu's check mark), so a change to the
+// stored display_style diffs to nothing in a panel that has one.
+inline SimPlaylistSettings withLayoutStyle(const SimPlaylistSettings &settings, std::optional<DisplayStyle> layoutStyle) {
+    if (!layoutStyle) return settings;
+    SimPlaylistSettings folded = settings;
+    folded.displayStyle = *layoutStyle;
+    return folded;
 }
 
 // rows_group_headers: 1 light (the default), 0 none. Out of range clamps.

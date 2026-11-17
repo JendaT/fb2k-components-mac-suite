@@ -7,6 +7,8 @@
 //  the style and that style's one option: List's header style (Preferences' Header Display, the same four titles and
 //  values), Rows' group headers, or Grid's tile size. The other styles' options stay as they are.
 //
+//  A panel whose layout line fixes its style (jl_style, D221) stores only the option of that style (panelChoiceKeyWrites).
+//
 //  What a choice does to the settings, applyChoice, is what the loader reads after its key writes, choiceKeyWrites:
 //  Integration/SimPlaylistSettingsLoader.mm recomputes headerHeight from the header style the same way. choiceMatches is
 //  the check mark. UI/SimPlaylistStyleMenu.mm builds the menu from this table; the controller stores a choice's writes
@@ -28,6 +30,7 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
+#include <vector>
 
 namespace simplaylist {
 
@@ -136,6 +139,18 @@ constexpr std::array<DisplayStyleKeyWrite, 2> choiceKeyWrites(const DisplayStyle
         default:
             return {{{DisplayStyleKey::DisplayStyle, choice.style}, {DisplayStyleKey::HeaderStyle, choice.headerStyle}}};
     }
+}
+
+// What choosing it stores from a panel, by the style its layout line fixes (jl_style, p7-design D221): none, both of
+// choiceKeyWrites. A panel with one has only that style's options enabled (UI/SimPlaylistStyleMenu.mm): such a choice
+// stores its option alone, as Preferences' option pop-ups do, so the stored display_style, which the other panels show,
+// stays as it is, and the option, global, reaches every panel. A choice of another style stores nothing.
+inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(const DisplayStyleChoice &choice,
+                                                              std::optional<DisplayStyle> layoutStyle) {
+    const std::array<DisplayStyleKeyWrite, 2> writes = choiceKeyWrites(choice);
+    if (!layoutStyle) return {writes.begin(), writes.end()};
+    if (choice.style != *layoutStyle) return {};
+    return {writes[1]};
 }
 
 // Preferences' Display Style box (Y15): three pop-ups, each storing one key. The Style pop-up's items are the three styles,

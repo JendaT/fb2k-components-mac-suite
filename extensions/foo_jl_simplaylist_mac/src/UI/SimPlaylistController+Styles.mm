@@ -35,8 +35,14 @@ auto headerTopOf(SimPlaylistController *controller) {
 
 // The settings as stored, as Preferences' controls read them: what every panel shows once it has applied the last
 // SettingsChanged, and what a choice is stored over. A preview under way isn't stored, so the check mark stays on what is.
+// With jl_style, its style in place of the stored one (D221), as this panel shows it.
 - (simplaylist::SimPlaylistSettings)styleMenuCurrentSettings {
-    return simplaylist::loadSettings();
+    return simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+}
+
+// jl_style's display style (Core/PanelHostParams.h), -1 for none.
+- (NSInteger)styleMenuLayoutStyle {
+    return _hostParams.style ? (NSInteger)*_hostParams.style : -1;
 }
 
 // Shown at once, then stored through the config path Preferences writes with, then SettingsChanged, as Preferences'
@@ -45,12 +51,17 @@ auto headerTopOf(SimPlaylistController *controller) {
 // ends below, and that is what's now stored). With no preview under way (a menu whose opening this didn't hear), the load
 // applies it here too, at the capture, as any settings change. A style or an option is a kLayout change, so no panel
 // detects again (DisplayStyle.h). Choosing what's checked stores the same values, and no panel finds a difference.
+// With jl_style (D221) there is never a preview: a choice of that style's options stores the option alone, so the stored
+// style the other panels show stays, and every panel applies it from the load; another style's stores nothing.
 - (void)styleMenuCommitChoice:(NSInteger)choice {
     if (choice < 0 || choice >= (NSInteger)simplaylist::kDisplayStyleChoiceCount) return;
+    const std::vector<simplaylist::DisplayStyleKeyWrite> writes =
+        simplaylist::panelChoiceKeyWrites(simplaylist::kDisplayStyleChoices[choice], _hostParams.style);
+    if (writes.empty()) return;
     const std::optional<simplaylist::StylePreviewStep> step =
         _stylePreview.commit(simplaylist::loadSettings(), (long)choice, headerTopOf(self));
     if (step) [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Commit choice:choice];
-    for (const simplaylist::DisplayStyleKeyWrite &write : simplaylist::choiceKeyWrites(simplaylist::kDisplayStyleChoices[choice])) {
+    for (const simplaylist::DisplayStyleKeyWrite &write : writes) {
         simplaylist::storeDisplayStyleKeyWrite(write);
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
@@ -68,9 +79,10 @@ auto headerTopOf(SimPlaylistController *controller) {
 
 // A menu opened: a session begins, pinned where the menu that holds it says (_stylePinFrom), with the columns' widths held
 // as they are (a step back at their room puts them back), or the one under way, a submenu closed and opened again,
-// carries on as it is.
+// carries on as it is. None with jl_style (D221), whose menu asks for none either: the steps would go by the stored style,
+// and with no session every other step of the preview does nothing.
 - (void)styleMenuBeginPreview {
-    if (_stylePreview.active()) return;
+    if (_stylePreview.active() || _hostParams.style) return;
     _viewportAtPreview = [self viewportMark];
     _switchPinHeldAtPreview = _styleSwitchPin.holds(_viewportAtPreview);
     _stylePreviewToken = [_playlistView.playlistToken copy];

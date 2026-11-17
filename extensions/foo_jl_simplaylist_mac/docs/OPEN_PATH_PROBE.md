@@ -1660,6 +1660,7 @@ $M --panels --layout $L/shell-tabs.txt --add-component foo_jl_shell --no-art-sto
 $M --panels --layout $L/shell-typed.txt --no-art-store --label <name> --component $A
 $M --panels --layout $L/shell-chrome.txt --label <name> --component $A
 $M --panels --layout $L/shell-tabs.txt --add-component foo_jl_shell --no-art-store --hold 15 --label <name> --component $A
+$M --panels --layout $L/styles-pinned.txt --label <name> --component $A
 ```
 
 **The launch.** `reset` (with `--component`'s build), `prepare-run --layout <file> [--add-component <name>] [--no-art-store]`,
@@ -1679,6 +1680,7 @@ outside; the wait's limit grows by as much. A rerun with the same label does not
 | `glass1` | `glass_background` 1 |
 | `header` | `glass_background` 0, `column_header_size` 2, `header_accent_color` 1 |
 | `resize` | On the first visible panel the shell's parameters reached (`host=1`), else the first visible one: `-probeResizeColumnBy:steps:` drives the columns controller's header delegate, 40 pt in 4 calls of `headerBar:didResizeColumn:toWidth:` on the first column that is neither locked nor the fill column, each followed by marking the header bar for display as its `mouseDragged:` does, then `headerBar:didFinishResizingColumn:`, which stores the layout (in the overlay) and tells the other panels |
+| `global_rows` | Only with the plan's `"global_rows": 1` (W8, `styles-pinned.txt`, "Pinned style" below): `display_style` 1, over the run-wide pin's List (D183) |
 
 A settings step writes its keys to the overlay as ints and posts `SimPlaylistSettingsChangedNotification`, as the shots do; each
 panel marks `settings_applied` whatever differs. **Settled** (`isPanelsStepSettled`, with a table test): every panel has marked
@@ -1699,13 +1701,14 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 
 ```
 # trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels= menu_preview=0|1 bound=0|1 f10k=0|1 f50k=0|1 role=0|1 playlists= mode=
+                         global_rows=0|1
 # panels_resize  <t_ns>  step=resize i= column= width_before= width_after= stored_before= stored_after= ticks=4 points=40
-# panels_step    <t_ns>  step=glass0|glass1|header|resize|<a bound step>|<a role step> settle=ok|timeout waited_ms= panels=
+# panels_step    <t_ns>  step=glass0|glass1|header|resize|global_rows|<a bound step>|<a role step> settle=ok|timeout waited_ms= panels=
 # panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
                          scroll_top= scroll_h= clip_w= content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb=
                          art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws= style=
                          ref= count= top_index= active=0|1 sel= focus= opens= rows_hash= text_ok=0|1|- band=name|not_found|-
-                         band_h= header_h= bind_form= bind_ref= s_differs=0|1|-
+                         band_h= header_h= bind_form= bind_ref= s_differs=0|1|- style_pin=list|rows|grid|-
 # panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
 # panels_hold    <t_ns>  window= s=
 # trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels= bound_steps= role_steps=
@@ -1736,6 +1739,7 @@ the trial_end how many role steps it recorded ("Role panels" below).
 | `draws` | The panel's draws since the step began, the trial's own renders left out |
 | `style` | The display style the panel's view took (`-probeDisplayStyle`): 0 List, 1 Rows, 2 Grid, -1 with no view. Appended at Y4; a line from an older probe has none, and the report shows `-`. The run-wide pin (D183) keeps it 0 in this trial, as the trial writes no style key |
 | `ref` ... `s_differs` | W2's, under "Bound panels" below. Appended after `style=` as Y4 did; a line from an older probe has none |
+| `style_pin` | The display style the panel's `jl_style` fixes (W8, D221), by its layout word, `-` with none. Appended last; a line from an older probe has none, and the report shows `-` |
 
 The render offscreen draws what memory has, so it folds nothing and counts as no draw; the art fields are read before it.
 
@@ -1758,6 +1762,40 @@ at launch (`hidden` says), and whether the render offscreen of a panel in the re
 
 **An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=panels`, and the driver stops with "a
 trial couldn't run".
+
+### Pinned style (W8)
+
+`jl_style=list|rows|grid` fixes one panel's display style (`code-reviews/2026-11-05-v2/p7-design.md` 3.11, D221): the
+controller folds it into every settings load (`DisplayStyle.h`, `withLayoutStyle`), so that panel ignores the stored
+`display_style`, and its Display Style menu has the other two styles disabled under "Set by the layout", with no live preview.
+`Scripts/layouts/styles-pinned.txt` puts `jl_style=grid` beside a plain panel, side by side:
+
+```bash
+$M --panels --layout $L/styles-pinned.txt --label <name> --component $A
+```
+
+The driver knows the layout by its name (any other layout with `jl_style` is refused, and so is `--menu-preview` with it) and
+adds `"global_rows": 1` to the plan; `trial_begin` says `global_rows=1`. After the four steps a fifth, `global_rows`, writes
+`display_style` 1 through the overlay, over the run-wide pin's List (D183), and settles as any settings step: each panel marks
+`settings_applied`, the pinned one with no class, as nothing differs for it. Its lines and `panels-global_rows.png` follow as
+for any step.
+
+**The verdict** (`probe_report.py --styles-pinned-verdict <folder>`, which the driver prints as "Pinned style: ..." and exits 2
+on; the report's "Pinned style" section has the checks, and a failed one is under Flags):
+
+| Check | What it rests on |
+|---|---|
+| The plan asked for `global_rows`, and the trial ran to its end with all five steps settled | the plan, `trial_begin`'s `global_rows=1`, `trial_end`, each `# panels_step` |
+| Two visible panels: one with `jl_style=grid`, one with none | `style_pin` and `hidden` on every line |
+| The pinned panel shows Grid with no column header at every step, `global_rows` included | `style=2 header_hidden=1` at the five steps: the view's style and the controller's header agree |
+| The plain panel shows List with its header until `global_rows`, and Rows with none from it | `style=0 header_hidden=0` at the four steps, `style=1 header_hidden=1` at `global_rows` |
+
+and K2's guard, as every verdict. A build with this probe that ignored `jl_style` would fail the last three, both panels plain,
+List then Rows (the self-test's `pinned_ignored`); an archive from before W8 has neither the fifth step nor `style_pin`, and
+fails all four.
+
+**Not shown here.** The Display Style menu of a pinned panel (its "Set by the layout" title, the disabled items, no preview) and
+a choice made from it: `Tests/SimPlaylistStyleMenuTests.mm` and `DisplayStyleOptionsTests.mm` hold them, the app doesn't.
 
 ### Menu preview (Y14)
 

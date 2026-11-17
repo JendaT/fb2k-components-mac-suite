@@ -2722,6 +2722,95 @@ for arguments, wanted in ((["--styles-verdict", os.path.join(FIXTURES, OK_STYLES
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
     check("the command line: " + arguments[0] + " " + arguments[1][-20:], (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
 
+# The pinned style (W8, D221): pinnedok is styles-pinned.txt's launch, jl_style=grid beside a plain panel, through the four
+# panels steps and global_rows, passing every check; a build that ignores jl_style fails on what the panels show.
+PINNED_OK = "pinnedok.panels.r1.app.a1"
+PINNED_CHECKS = (report.PINNED_CHECK_RAN, report.PINNED_CHECK_LAYOUT, report.PINNED_CHECK_PINNED, report.PINNED_CHECK_PLAIN)
+pinned_launches, pinned_text = label_report("pinnedok")
+pinned_section = section_of(pinned_text, "## Pinned style")
+for words in PINNED_CHECKS:
+    check_true("pinned style passes: " + words, "| %s | pass |" % words in pinned_section)
+check_true("pinned style: the launch's line", "panels r1 app: pass." in pinned_section)
+check("pinned style: the verdict", report.styles_pinned_verdict(os.path.join(FIXTURES, PINNED_OK)), "pass")
+check("pinned style: the summary counts the fifth step", report.panels_summary(os.path.join(FIXTURES, PINNED_OK)).split("; ")[1],
+      "5 of 5 steps settled")
+check_true("pinned style: style_pin in the panels table", "| global_rows | 0 | 0 | - | full | active |" in pinned_text and
+           "| 2 | grid |" in pinned_text)
+check_true("pinned style: nothing flagged", "## Flags\n\nNone." in pinned_text)
+check_true("pinned style: no section in a plain panels report", "## Pinned style" not in label_report("panelsok")[1])
+check("pinned style: a plain panels launch", report.styles_pinned_verdict(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1")),
+      "fail: " + "; ".join(PINNED_CHECKS))
+check("pinned style: no panels trial", report.styles_pinned_verdict(os.path.join(FIXTURES, "knobok.knob.r1.app.a1")),
+      "fail: no panels trial in this launch")
+
+
+def pinned_failing(change):
+    launch = report.verdict_launch(os.path.join(FIXTURES, PINNED_OK))
+    change(launch)
+    return report.styles_pinned_failures(launch)
+
+
+def pinned_set(step, i, **fields):
+    def change(launch):
+        for line in launch.panel_lines:
+            if line.get("step") == step and line.get("i") == str(i):
+                line.update(fields)
+    return change
+
+
+check("pinned: nothing changed", pinned_failing(lambda launch: None), [])
+check("pinned: the pinned panel follows the stored style at global_rows",
+      pinned_failing(pinned_set("global_rows", 0, style="1")), [report.PINNED_CHECK_PINNED])
+check("pinned: its view in Grid with a column header (the controller left behind)",
+      pinned_failing(pinned_set("header", 0, header_hidden="0")), [report.PINNED_CHECK_PINNED])
+check("pinned: the plain panel stays List at global_rows", pinned_failing(pinned_set("global_rows", 1, style="0", header_hidden="0")),
+      [report.PINNED_CHECK_PLAIN])
+check("pinned: the plain panel not List before it", pinned_failing(pinned_set("glass0", 1, style="2", header_hidden="1")),
+      [report.PINNED_CHECK_PLAIN])
+
+
+def ignored_style(launch):
+    """The negative control's shape: a build that ignores jl_style, both panels plain, the stored style for both."""
+    for line in launch.panel_lines:
+        line["style_pin"] = "-"
+        rows = line.get("step") == "global_rows"
+        line.update(style="1" if rows else "0", header_hidden="1" if rows else "0")
+
+
+check("pinned: a build that ignores jl_style", pinned_failing(ignored_style),
+      [report.PINNED_CHECK_LAYOUT, report.PINNED_CHECK_PINNED, report.PINNED_CHECK_PLAIN])
+check("pinned: a probe from before W8, with no global_rows step and no style_pin",
+      pinned_failing(lambda launch: (launch.panels_steps.pop(), [l.pop("style_pin") for l in launch.panel_lines],
+                                     report.panels_trial_of(launch).fields.pop("global_rows"))),
+      list(PINNED_CHECKS))
+check("pinned: the global_rows step didn't settle", pinned_failing(lambda launch: launch.panels_steps[4].update(settle="timeout")),
+      [report.PINNED_CHECK_RAN])
+check("pinned: a plan that didn't ask", pinned_failing(lambda launch: launch.plan["trials"][0].pop("global_rows")),
+      [report.PINNED_CHECK_RAN])
+check("pinned: a third panel", pinned_failing(lambda launch: launch.panel_lines.append(dict(launch.panel_lines[0], i="2",
+                                                                                          style_pin="rows"))),
+      [report.PINNED_CHECK_LAYOUT])
+check("pinned: two with jl_style=grid", pinned_failing(lambda launch: [l.update(style_pin="grid") for l in launch.panel_lines]),
+      [report.PINNED_CHECK_LAYOUT, report.PINNED_CHECK_PINNED, report.PINNED_CHECK_PLAIN])
+check("pinned: a hidden panel", pinned_failing(pinned_set("glass1", 1, hidden="1")), [report.PINNED_CHECK_LAYOUT])
+guarded = report.verdict_launch(os.path.join(FIXTURES, PINNED_OK))
+guarded.guard_stops = 1
+check("pinned: a guard stop (K2)", report.styles_pinned_failures(guarded), ["the playback guard stopped playback 1 times (K2)"])
+followed = report.load_launches(FIXTURES, "pinnedok")[0][0]
+report.analyse_launch(followed)
+pinned_set("global_rows", 0, style="1")(followed)
+check_true("pinned: flagged", "the pinned style, panels r1 app: " + report.PINNED_CHECK_PINNED in
+           report.build_report("pinnedok", [followed], 0).split("## Flags")[1])
+dropped = report.load_launches(FIXTURES, "pinnedok")[0][0]
+dropped.panels_steps = dropped.panels_steps[:4]
+check("pinned: the panels flags want the fifth step where the probe noted it", report.panels_failures(dropped)[:1],
+      ["no step global_rows"])
+for arguments, wanted in ((["--styles-pinned-verdict", os.path.join(FIXTURES, PINNED_OK)], (0, "pass")),
+                          (["--styles-pinned-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: " + arguments[0], (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
 # A pin the probe refused (Y3, D183: "# pin_error", which leaves that key at List's value) is flagged in the launch it's
 # in, whatever its trials: a copy of a launch of each kind with the line put in after its first.
 PIN_ERROR_LINE = "# pin_error\t1000000\treason=unknown_key key=display_styel\n"

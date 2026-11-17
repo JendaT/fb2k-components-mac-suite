@@ -87,6 +87,11 @@
 #                  and show the same two again. That run makes two playlists, so its copy is this label's and its census
 #                  reads changed. The driver prints probe_report.py --role-panels-verdict and exits 2 if it fails. See
 #                  "Role panels" in docs/OPEN_PATH_PROBE.md.
+#                  A pinned style layout (Scripts/layouts/styles-pinned.txt: jl_style=grid beside a plain panel, W8) adds a
+#                  fifth step, global_rows, which writes display_style 1 through the overlay: the pinned panel must keep
+#                  Grid at every step, the plain one List (the run-wide pin) until global_rows and Rows from it. The driver
+#                  prints probe_report.py --styles-pinned-verdict and exits 2 if it fails. See "Pinned style" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --layout       --panels: the run copy's UI-Layout.txt, one of Scripts/layouts/. prepare-run checks it.
 #   --add-component
 #                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.
@@ -375,6 +380,8 @@ PANELS_BOUND=""
 # A role layout's (W14): pair, from its name, empty for any other layout; and --role-steps.
 PANELS_ROLE=""
 PANELS_ROLE_STEPS=0
+# A pinned style layout's (W8): 1 for styles-pinned.txt, from its name; 0 for any other layout.
+PANELS_PINNED=0
 # --edits --bound (W2).
 BOUND_EDITS=0
 # --router (W12).
@@ -1845,8 +1852,8 @@ panels_attempt() {
     sandbox prepare-run "${prepare[@]}" || return $?
     set_run_owner "$LABEL.panels"
     # The fixtures by name, for every panel line's ref (W2), and the bound steps for a bound layout.
-    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1'), \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}$([ -z "$PANELS_BOUND" ] || printf ', \"bound_steps\": 1, \"bound_layout\": \"%s\"' "$PANELS_BOUND")$([ -z "$PANELS_ROLE" ] || printf ', \"role_panels\": 1')$([ "$PANELS_ROLE_STEPS" = 0 ] || printf ', \"role_steps\": 1')}"
-    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ -z "$PANELS_BOUND" ] || printf ', then the bound steps')$([ -z "$PANELS_ROLE" ] || printf ', role panels with Browsing off')$([ "$PANELS_ROLE_STEPS" = 0 ] || printf ', then the role steps (mode 1, 0, 1)')$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
+    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1'), \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}$([ -z "$PANELS_BOUND" ] || printf ', \"bound_steps\": 1, \"bound_layout\": \"%s\"' "$PANELS_BOUND")$([ -z "$PANELS_ROLE" ] || printf ', \"role_panels\": 1')$([ "$PANELS_ROLE_STEPS" = 0 ] || printf ', \"role_steps\": 1')$([ "$PANELS_PINNED" = 0 ] || printf ', \"global_rows\": 1')}"
+    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ "$PANELS_PINNED" = 0 ] || printf ', then global_rows (display_style 1)')$([ -z "$PANELS_BOUND" ] || printf ', then the bound steps')$([ -z "$PANELS_ROLE" ] || printf ', role panels with Browsing off')$([ "$PANELS_ROLE_STEPS" = 0 ] || printf ', then the role steps (mode 1, 0, 1)')$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
     ART_EXPECT=any
     QUIT_CHECK=1
     LAUNCH_EXTRA_WAIT="$PANELS_HOLD"
@@ -1879,6 +1886,15 @@ role_panels_verdict() {
     done
 }
 
+# What a finished launch's pinned style came to (W8): pass, or fail and which checks.
+styles_pinned_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --styles-pinned-verdict "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
 # What a finished launch's menu preview came to: pass, or fail and which checks.
 menu_preview_verdict() {
     local dir
@@ -1905,6 +1921,7 @@ run_panels() {
     if [ "$DRY_RUN" = 1 ]; then
         say "  The window's images land in $OUTS/$LABEL.panels.r1.app.a<n>/panels-<step>.png"
         [ -z "$PANELS_ROLE" ] || say "  probe_report.py --role-panels-verdict $OUTS/$LABEL.panels.r1.app.a<n>"
+        [ "$PANELS_PINNED" = 0 ] || say "  probe_report.py --styles-pinned-verdict $OUTS/$LABEL.panels.r1.app.a<n>"
         return 0
     fi
     say "Panels: $(panels_summary "$LABEL.panels.r1.app")"
@@ -1931,6 +1948,12 @@ run_panels() {
         roles="$(role_panels_verdict "$LABEL.panels.r1.app")"
         say "Role panels: $roles"
         [ "${roles%%:*}" = pass ] || failed="${failed:+$failed }a check of the role panels failed. See the report's \"Role panels\"."
+    fi
+    if [ "$PANELS_PINNED" = 1 ]; then
+        local pinned
+        pinned="$(styles_pinned_verdict "$LABEL.panels.r1.app")"
+        say "Pinned style: $pinned"
+        [ "${pinned%%:*}" = pass ] || failed="${failed:+$failed }a check of the pinned style failed. See the report's \"Pinned style\"."
     fi
     [ -z "$failed" ] || fail_exit "$failed"
 }
@@ -2577,8 +2600,18 @@ main() {
                     *) die "a layout with role binds is role-pair.txt: '$PANELS_LAYOUT'" ;;
                 esac
             fi
+            # A layout with jl_style is the pinned style layout, by its name (W8).
+            if [ -f "$PANELS_LAYOUT" ] && grep -qi 'jl_style=' "$PANELS_LAYOUT"; then
+                case "$(basename "$PANELS_LAYOUT")" in
+                    styles-pinned.txt) PANELS_PINNED=1 ;;
+                    *) die "a layout with jl_style is styles-pinned.txt: '$PANELS_LAYOUT'" ;;
+                esac
+            fi
             [ "$PANELS_ROLE_STEPS" = 0 ] || [ -n "$PANELS_ROLE" ] || die "--role-steps goes with a role layout: Scripts/layouts/role-pair.txt"
             [ -z "$PANELS_ROLE" ] || [ -z "$PANELS_BOUND" ] || die "a layout is a bound layout or a role layout, not both"
+            [ "$PANELS_PINNED" = 0 ] || [ -z "$PANELS_ROLE$PANELS_BOUND" ] || die "a layout is a pinned style layout or a bound or role layout, not both"
+            # The menu preview runs on the first visible panel, which in styles-pinned.txt has no preview (D221).
+            [ "$PANELS_PINNED" = 0 ] || [ "$PANELS_MENU_PREVIEW" = 0 ] || die "--menu-preview with styles-pinned.txt: give each its own label"
             [ "$PANELS_ROLE_STEPS" = 0 ] || [ "$PANELS_MENU_PREVIEW" = 0 ] || die "--role-steps with --menu-preview: give each its own label"
             case "${PANELS_HOLD:-0}" in
                 *[!0-9]*) die "--hold takes whole seconds: '$PANELS_HOLD'" ;;

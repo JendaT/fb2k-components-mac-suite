@@ -9,7 +9,8 @@
 //  braces stays Unknown, as the host keeps the braces (p7-design K1 outcomes). Then what jl_host does: panelBackground's
 //  table and the view's settings, settingsForView. And what jl_chrome does: showsHeader and headerAccent. The band
 //  (W7): showsBand for a guid bind unless jl_chrome=none, and bindLayoutLine, which parses back to its playlist; from W14
-//  for a role bind too, and Preferences' role lines (Core/BrowsingPrefs.h) parse back to their roles.
+//  for a role bind too, and Preferences' role lines (Core/BrowsingPrefs.h) parse back to their roles. jl_style (W8, D221):
+//  list, rows and grid in any case give the panel's style; anything else gives none, and describe's line stays as it was.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
@@ -41,7 +42,7 @@ const char kGuidText[] = "4FA6D2C1-0B3E-4C5D-8E7F-112233445566";
 
 bool isDefault(const PanelHostParams &params) {
     return !params.shell && params.slot.empty() && params.chrome == PanelChrome::Full &&
-           params.bind == PanelBindKind::Active && params.bindText.empty() && !params.bindRef;
+           params.bind == PanelBindKind::Active && params.bindText.empty() && !params.bindRef && !params.style;
 }
 
 std::string refText(const std::optional<PlaylistRef> &ref) {
@@ -204,6 +205,51 @@ int main() {
             // No jl_bind, or one that isn't a string: no bindRef.
             CHECK(!parsePanelHostParams(@{@"jl_host" : @"shell"}).bindRef, "no jl_bind");
             CHECK(!parsePanelHostParams(@{@"jl_bind" : @7}).bindRef, "a number");
+        }
+
+        {
+            g_context = "jl_style";
+            struct Case {
+                NSString *value;
+                DisplayStyle style;
+            };
+            const Case known[] = {
+                {@"list", kDisplayStyleList}, {@"LIST", kDisplayStyleList}, {@"List", kDisplayStyleList},
+                {@"rows", kDisplayStyleRows}, {@"ROWS", kDisplayStyleRows}, {@"Rows", kDisplayStyleRows},
+                {@"grid", kDisplayStyleGrid}, {@"GRID", kDisplayStyleGrid}, {@"gRiD", kDisplayStyleGrid},
+            };
+            for (const Case &c : known) {
+                const PanelHostParams parsed = parseOne(@"jl_style", c.value);
+                CHECK(parsed.style.has_value() && *parsed.style == c.style, c.value.UTF8String);
+                CHECK(!parsed.shell && parsed.chrome == PanelChrome::Full && parsed.bind == PanelBindKind::Active &&
+                          parsed.slot.empty() && parsed.bindText.empty() && !parsed.bindRef,
+                      "nothing else moves");
+            }
+            // An unknown value is ignored: no style, so the panel goes by the stored display_style.
+            for (NSString *value : @[ @"", @"0", @"1", @"2", @"lists", @"row", @" grid", @"grid ", @"tiles", @"Rows (Experimental)",
+                                      @"ıist" ]) {
+                CHECK(isDefault(parseOne(@"jl_style", value)), value.UTF8String);
+            }
+            CHECK(isDefault(parsePanelHostParams(@{@"jl_style" : @2})), "a number");
+            CHECK(isDefault(parseOne(@"JL_STYLE", @"grid")), "the key matches exactly");
+            CHECK(!parsePanelHostParams(@{@"jl_host" : @"shell"}).style, "no jl_style");
+
+            // Beside the other keys, which it doesn't move, and they don't move it.
+            NSString *guidBind = [@"guid:" stringByAppendingString:@(kGuidUpper)];
+            const PanelHostParams all = parsePanelHostParams(@{
+                @"jl_host" : @"shell",
+                @"jl_chrome" : @"none",
+                @"jl_bind" : guidBind,
+                @"jl_style" : @"Rows",
+            });
+            CHECK(all.style && *all.style == kDisplayStyleRows, "the style beside them");
+            CHECK(all.shell && all.chrome == PanelChrome::None && all.bind == PanelBindKind::Guid && all.bindRef,
+                  "and they as without it");
+            CHECK_STR(describe(all), "shell=1 slot=- chrome=none bind=guid", "describe's line has no style");
+            CHECK_STR(describe(parseOne(@"jl_style", @"grid")), "shell=0 slot=- chrome=full bind=active",
+                      "describe unchanged by jl_style alone");
+            CHECK(!showsBand(parseOne(@"jl_style", @"grid")) && showsHeader(parseOne(@"jl_style", @"grid")),
+                  "no band, and jl_chrome alone decides the header's chrome");
         }
 
         {

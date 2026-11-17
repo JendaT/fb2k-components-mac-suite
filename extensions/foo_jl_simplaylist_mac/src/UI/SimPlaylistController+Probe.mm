@@ -130,7 +130,17 @@
     NSString *band = _band && _bandState ? @(simplaylist::roleBandStateName(*_bandState)) : @"-";
     const double bandHeight = _band && !_band.hidden ? NSHeight(_band.frame) : 0;
     const double headerHeight = _headerBar.hidden ? 0 : NSHeight(_headerBar.frame);
+    // W8's: the style jl_style fixes, by its layout word, "-" with none (the panel goes by the stored display_style).
+    NSString *stylePin = @"-";
+    if (_hostParams.style) {
+        switch (*_hostParams.style) {
+            case simplaylist::kDisplayStyleList: stylePin = @"list"; break;
+            case simplaylist::kDisplayStyleRows: stylePin = @"rows"; break;
+            case simplaylist::kDisplayStyleGrid: stylePin = @"grid"; break;
+        }
+    }
     return @{
+        @"style_pin": stylePin,
         @"current": current ? @(current->toString().c_str()) : @"",
         @"opens": @(_session->counts().opens),
         @"bind_text": bindText,

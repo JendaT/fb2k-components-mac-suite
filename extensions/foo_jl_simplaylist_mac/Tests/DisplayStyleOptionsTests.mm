@@ -6,7 +6,8 @@
 //  own style's option only, List's four titles and values as Preferences' Header Display has them, every style one the
 //  loader accepts); over a sweep of stored settings, every choice costs kLayout at most, never kGrouping, and nothing when
 //  it is the checked one; what applyChoice gives is what the loader reads after the choice's key writes, headerHeight
-//  included; one check mark after any choice; and the key writes themselves. Preferences' Display Style box (Y15): each
+//  included; one check mark after any choice; and the key writes themselves, and from a panel whose layout fixes its style
+//  (jl_style, W8, D221) its own style's option alone, nothing for another style's. Preferences' Display Style box (Y15): each
 //  pop-up's items, titles and key writes, the menu's; over the sweep, the item the stored settings select, which the loader
 //  reads back after that item's write; an option item's write, with its style showing, is the menu's choice of that option;
 //  the option pop-ups enabled with their own style only. What a right-click pops (D180): the track menu for tracks named in
@@ -259,6 +260,41 @@ void testKeyWrites() {
           "Large Tiles: display_style 2, grid_tile_size 2");
 }
 
+// A panel whose layout line fixes its style (D221): with none, the choice's two writes; with one, an option of that style
+// writes its option alone, so the stored style the other panels show stays; another style's option writes nothing.
+void testPanelKeyWrites() {
+    for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
+        const DisplayStyleChoice &choice = kDisplayStyleChoices[i];
+        g_context = std::string("panel key writes ") + choice.title;
+        const auto both = choiceKeyWrites(choice);
+        const std::vector<DisplayStyleKeyWrite> none = panelChoiceKeyWrites(choice, std::nullopt);
+        CHECK_EQ(none.size(), 2, "no layout style: both writes");
+        if (none.size() == 2) {
+            CHECK(none[0].key == both[0].key && none[0].value == both[0].value, "the style first, as choiceKeyWrites");
+            CHECK(none[1].key == both[1].key && none[1].value == both[1].value, "then its option");
+        }
+        for (DisplayStyle layout : {kDisplayStyleList, kDisplayStyleRows, kDisplayStyleGrid}) {
+            const std::vector<DisplayStyleKeyWrite> writes = panelChoiceKeyWrites(choice, layout);
+            if (choice.style != layout) {
+                CHECK(writes.empty(), "another style's option stores nothing");
+                continue;
+            }
+            CHECK_EQ(writes.size(), 1, "the layout's own style: one write");
+            if (writes.size() != 1) continue;
+            CHECK(writes[0].key != DisplayStyleKey::DisplayStyle, "never the stored style");
+            CHECK(writes[0].key == both[1].key && writes[0].value == both[1].value, "the option, as the menu's choice writes it");
+            // What the loader then reads: the stored style as it was, the option the choice's.
+            Store store;
+            store.displayStyle = (choice.style + 1) % 3;
+            const SimPlaylistSettings read = loaded(afterWrite(store, writes[0]));
+            CHECK_EQ(read.displayStyle, store.displayStyle, "the stored style stays");
+            const SimPlaylistSettings chosen = applyChoice(read, choice);
+            CHECK(choiceMatches(withLayoutStyle(read, layout), choice), "the layout's panel shows the choice checked");
+            CHECK_EQ(diffSettings(withLayoutStyle(read, layout), chosen), 0, "and shows what the choice gives");
+        }
+    }
+}
+
 const DisplayStylePrefsControl kPrefsControls[] = {DisplayStylePrefsControl::Style,
                                                    DisplayStylePrefsControl::RowsGroupHeaders,
                                                    DisplayStylePrefsControl::GridTileSize};
@@ -445,6 +481,7 @@ int main() {
         testSweep();
         testCheckMark();
         testKeyWrites();
+        testPanelKeyWrites();
         testPrefsItems();
         testPrefsSweep();
         testPrefsEnabled();

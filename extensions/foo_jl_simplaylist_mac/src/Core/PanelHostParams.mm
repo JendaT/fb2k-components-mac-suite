@@ -73,6 +73,19 @@ void applyBind(PanelHostParams &params, const std::string &value) {
     }
 }
 
+// list, rows or grid, in any ASCII case; anything else is none, and the panel goes by the stored display_style.
+void applyStyle(PanelHostParams &params, const std::string &value) {
+    if (equalsIgnoringAsciiCase(value, "list")) {
+        params.style = kDisplayStyleList;
+    } else if (equalsIgnoringAsciiCase(value, "rows")) {
+        params.style = kDisplayStyleRows;
+    } else if (equalsIgnoringAsciiCase(value, "grid")) {
+        params.style = kDisplayStyleGrid;
+    } else {
+        params.style.reset();
+    }
+}
+
 const char *chromeName(PanelChrome chrome) {
     switch (chrome) {
         case PanelChrome::Full: return "full";
@@ -162,6 +175,8 @@ PanelHostParams parsePanelHostParams(id _Nullable params) {
             applyChrome(parsed, text);
         } else if ([name isEqualToString:@"jl_bind"]) {
             applyBind(parsed, text);
+        } else if ([name isEqualToString:@"jl_style"]) {
+            applyStyle(parsed, text);
         }
     }
     return parsed;

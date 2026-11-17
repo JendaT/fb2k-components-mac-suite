@@ -14,6 +14,7 @@ Usage:
     probe_report.py --router-verdict <a launch's folder>
     probe_report.py --roles-verdict <part 1's folder> <part 2's folder> <launch 3's folder>
     probe_report.py --role-panels-verdict <a launch's folder>
+    probe_report.py --styles-pinned-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -83,8 +84,13 @@ untouched; with the role steps, the mode pinned to 1, 0 and 1 again (K4), the pa
 (two new GUIDs, one lock, ours, on the Browser), say "Browsing is off" again, and show the same two. The report's "Role
 panels" section holds the checks.
 
-Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels) fails a
-launch with a
+A pinned style (W8, measure_open_path.sh --panels --layout styles-pinned.txt): jl_style=grid beside a plain panel, and a fifth
+panels step, global_rows, that writes display_style 1 through the overlay. --styles-pinned-verdict prints one launch's, pass or
+fail and which: the pinned panel shows Grid, its column header hidden, at every step; the plain one List with its header (the
+run-wide pin, D183) until global_rows and Rows from it. The report's "Pinned style" section holds the checks.
+
+Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
+style) fails a launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
 launch with one before its verdict, and the report flags it.
 
@@ -3372,21 +3378,32 @@ def knob_flags(launches):
             for launch in launches if knob_trial_of(launch) is not None for what in knob_failures(launch)]
 
 
-# The panels trial's steps, in order (OpenPathProbe.mm, kPanelsSteps), and its record's fields, as the table's columns.
+# The panels trial's steps, in order (OpenPathProbe.mm, kPanelsSteps), and its record's fields, as the table's columns. The
+# fifth, global_rows (W8), runs only where the plan asks for it (styles-pinned.txt); its trial_begin says global_rows=1.
 PANELS_STEPS = ("glass0", "glass1", "header", "resize")
+PANELS_GLOBAL_ROWS = "global_rows"
+PANELS_ORDER = PANELS_STEPS + (PANELS_GLOBAL_ROWS,)
 PANELS_COLUMNS = ("step", "i", "host", "slot", "chrome", "bind", "hidden", "frame_px", "fill", "blur", "header_hidden",
                   "header_accent", "scroll_top", "scroll_h", "clip_w", "content_w", "band_pt", "fill_index", "stored_fill_w",
                   "alpha0_pct", "bg_rgb", "art_in_view", "art_held", "art_noart", "art_unanswered", "art_held_placeholder",
-                  "draws", "style")
+                  "draws", "style", "style_pin")
 
 
 def panels_trial_of(launch):
     return next((t for t in launch.trials if t.fields.get("kind") == "panels"), None)
 
 
+def panels_steps_of(launch):
+    """The panels steps a launch's trial runs: the four, and global_rows where its trial_begin says the plan asked for it."""
+    trial = panels_trial_of(launch)
+    if trial is not None and trial.fields.get("global_rows") == "1":
+        return PANELS_ORDER
+    return PANELS_STEPS
+
+
 def panels_step_order(fields):
     step = fields.get("step")
-    return (PANELS_STEPS.index(step) if step in PANELS_STEPS else len(PANELS_STEPS), to_int(fields.get("i"), 0))
+    return (PANELS_ORDER.index(step) if step in PANELS_ORDER else len(PANELS_ORDER), to_int(fields.get("i"), 0))
 
 
 def panels_settle_text(launch):
@@ -3424,7 +3441,7 @@ def panels_failures(launch):
     if status not in ("ok", "timeout"):
         failed.append("the trial ended %s" % (status or "unfinished"))
     seen = [step.get("step") for step in launch.panels_steps]
-    for name in PANELS_STEPS:
+    for name in panels_steps_of(launch):
         if name not in seen:
             failed.append("no step %s" % name)
     for step in launch.panels_steps:
@@ -3448,10 +3465,11 @@ def panels_summary(folder):
     panels = sorted({to_int(line.get("i"), -1) for line in launch.panel_lines})
     hosts = ", ".join("%d host=%s" % (i, next(line.get("host", "-") for line in launch.panel_lines if to_int(line.get("i"), -1) == i))
                       for i in panels)
-    settled = sum(1 for step in launch.panels_steps if step.get("settle") == "ok" and step.get("step") in PANELS_STEPS)
-    captured = sum(1 for step, fields in launch.panels_pngs if fields.get("status") == "ok" and step in PANELS_STEPS)
+    steps = panels_steps_of(launch)
+    settled = sum(1 for step in launch.panels_steps if step.get("settle") == "ok" and step.get("step") in steps)
+    captured = sum(1 for step, fields in launch.panels_pngs if fields.get("status") == "ok" and step in steps)
     text = "%d panels (%s); %d of %d steps settled; %d window captures; resize: %s; ended %s" % (
-        len(panels), hosts or "none", settled, len(PANELS_STEPS), captured, panels_resize_text(launch) or "none",
+        len(panels), hosts or "none", settled, len(steps), captured, panels_resize_text(launch) or "none",
         trial.end_fields.get("status") or "unfinished")
     if launch.bound_steps:
         text += "; bound steps: %d of %d settled" % (sum(1 for step in launch.bound_steps if step.get("settle") == "ok"),
@@ -3496,8 +3514,10 @@ def panels_lines(launches):
              "no draw, or 30 s. scroll_top and scroll_h are the scroll view's top and height, in points from the panel's "
              "top. band_pt is clip_w less content_w. alpha0_pct is from a render of the panel offscreen, bg_rgb "
              "from the window capture under what that render has most of. style is the display style the panel's view "
-             "took (0 List, 1 Rows, 2 Grid; - from a probe before Y4), and header_hidden follows it. Not a timing trial, "
-             "and no verdict here.", ""]
+             "took (0 List, 1 Rows, 2 Grid; - from a probe before Y4), and header_hidden follows it; style_pin the one its "
+             "jl_style fixes (W8; - for none or from an older probe). With the plan's global_rows (styles-pinned.txt) a "
+             "fifth step writes display_style 1, and \"Pinned style\" below holds its checks. Not a timing trial, and no "
+             "verdict here.", ""]
     for launch in runs:
         if len(runs) > 1:
             lines.extend(["### %s" % launch.describe(), ""])
@@ -3592,6 +3612,120 @@ def menu_preview_lines(launch):
         lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
     lines.extend(["", "In order: %s." % launch.menu_preview.get("order", "-"), ""])
     return lines
+
+
+# The pinned style (W8, D221, "Pinned style" in docs/OPEN_PATH_PROBE.md): styles-pinned.txt's jl_style=grid beside a plain
+# panel, through the four panels steps and global_rows, which writes display_style 1 over the run-wide pin's List (D183).
+PINNED_STYLE = "grid"
+PINNED_STYLE_VALUE = "2"
+PINNED_CHECK_RAN = "The plan asked for global_rows, and the trial ran to its end with all five steps settled"
+PINNED_CHECK_LAYOUT = "Two visible panels: one with jl_style=grid, one with none"
+PINNED_CHECK_PINNED = "The pinned panel shows Grid with no column header at every step, global_rows included (D221)"
+PINNED_CHECK_PLAIN = "The plain panel shows List with its header until global_rows, and Rows with none from it"
+
+
+def styles_pinned_asked(launch):
+    """The panels trial's plan asked for global_rows (W8)."""
+    trial = panels_trial_of(launch)
+    return trial is not None and plan_trial(launch, trial).get("global_rows") == 1
+
+
+def styles_pinned_panels(launch):
+    """The panel indices with jl_style=grid and with none, from every line of the launch."""
+    pinned = sorted({to_int(l.get("i"), -1) for l in launch.panel_lines if l.get("style_pin") == PINNED_STYLE})
+    plain = sorted({to_int(l.get("i"), -1) for l in launch.panel_lines if l.get("style_pin") == "-"})
+    return pinned, plain
+
+
+def styles_pinned_problems(launch, panel, wanted):
+    """What one panel showed against wanted, {step: (style, header_hidden)}, at each step."""
+    problems = []
+    for step, (style, hidden) in wanted.items():
+        line = next((l for l in launch.panel_lines if l.get("step") == step and to_int(l.get("i"), -1) == panel), None)
+        if line is None:
+            problems.append("%s: no line" % step)
+        elif (line.get("style"), line.get("header_hidden")) != (style, hidden):
+            problems.append("%s: style=%s header_hidden=%s" % (step, line.get("style", "-"), line.get("header_hidden", "-")))
+    return problems
+
+
+def styles_pinned_checks(launch):
+    """The pinned style's checks (W8): (what, passed, what it rests on)."""
+    trial = panels_trial_of(launch)
+    if trial is None:
+        return [(PINNED_CHECK_RAN, False, "no panels trial in this launch")]
+    steps = {fields.get("step"): fields for fields in launch.panels_steps}
+    unsettled = [step for step in PANELS_ORDER if (steps.get(step) or {}).get("settle") != "ok"]
+    status = trial.end_fields.get("status")
+    asked = styles_pinned_asked(launch)
+    noted = trial.fields.get("global_rows") == "1"
+    checks = [(PINNED_CHECK_RAN, asked and noted and status == "ok" and not unsettled,
+               "the plan %s, the probe %s; ended %s%s" % (
+                   "asked" if asked else "didn't ask", "noted it" if noted else "didn't note it", status or "unfinished",
+                   "; not settled: %s" % ", ".join(unsettled) if unsettled else ""))]
+    pinned, plain = styles_pinned_panels(launch)
+    hidden = sorted({to_int(l.get("i"), -1) for l in launch.panel_lines if l.get("hidden") != "0"})
+    panels = sorted({to_int(l.get("i"), -1) for l in launch.panel_lines})
+    checks.append((PINNED_CHECK_LAYOUT, len(panels) == 2 and len(pinned) == 1 and len(plain) == 1 and not hidden,
+                   "%d panels; jl_style=grid: %s; none: %s; hidden: %s" % (
+                       len(panels), ", ".join(map(str, pinned)) or "none", ", ".join(map(str, plain)) or "none",
+                       ", ".join(map(str, hidden)) or "none")))
+    if len(pinned) == 1:
+        problems = styles_pinned_problems(launch, pinned[0], {step: (PINNED_STYLE_VALUE, "1") for step in PANELS_ORDER})
+        checks.append((PINNED_CHECK_PINNED, not problems,
+                       "; ".join(problems[:4]) if problems else "panel %d: style=2 header_hidden=1 at %d steps" % (
+                           pinned[0], len(PANELS_ORDER))))
+    else:
+        checks.append((PINNED_CHECK_PINNED, False, "no one panel with jl_style=grid"))
+    if len(plain) == 1:
+        wanted = {step: ("0", "0") for step in PANELS_STEPS}
+        wanted[PANELS_GLOBAL_ROWS] = ("1", "1")
+        problems = styles_pinned_problems(launch, plain[0], wanted)
+        checks.append((PINNED_CHECK_PLAIN, not problems,
+                       "; ".join(problems[:4]) if problems else
+                       "panel %d: style=0 header_hidden=0 at the four steps, style=1 header_hidden=1 at global_rows" % plain[0]))
+    else:
+        checks.append((PINNED_CHECK_PLAIN, False, "no one panel with no jl_style"))
+    return checks
+
+
+def styles_pinned_failures(launch):
+    return [what for what, passed, _ in styles_pinned_checks(launch) if not passed] + guard_failures(launch)
+
+
+def styles_pinned_verdict(folder):
+    """One styles-pinned launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if panels_trial_of(launch) is None:
+        return "fail: no panels trial in this launch"
+    failed = styles_pinned_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def styles_pinned_lines(launches):
+    """The pinned style's checks, launch by launch, or nothing for a label with none."""
+    taken = [l for l in launches if styles_pinned_asked(l)]
+    if not taken:
+        return []
+    lines = ["## Pinned style", "",
+             "jl_style=grid beside a plain panel (W8, \"Pinned style\" in docs/OPEN_PATH_PROBE.md), through the four panels "
+             "steps, then global_rows, which writes display_style 1 through the probe's config overlay over the run-wide "
+             "pin's List (D183).", ""]
+    for launch in taken:
+        checks = styles_pinned_checks(launch)
+        failed = styles_pinned_failures(launch)
+        lines.extend(["%s: %s." % (launch.describe(), "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def styles_pinned_flags(launches):
+    return ["the pinned style, %s: %s" % (launch.describe(), what)
+            for launch in launches if styles_pinned_asked(launch)
+            for what, passed, _ in styles_pinned_checks(launch) if not passed]
 
 
 # The panels trial's bound steps (W2, "Bound panels"): bound panels against the active playlist. The verdicts are the
@@ -6629,6 +6763,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(knob_lines(launches))
     lines.extend(listops_lines(launches, compared))
     lines.extend(panels_lines(launches))
+    lines.extend(styles_pinned_lines(launches))
     lines.extend(bound_lines(launches))
     lines.extend(styles_lines(launches))
     lines.extend(builder_lines(launches))
@@ -6639,7 +6774,8 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(census_lines(all_launches, host_deltas))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
-             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + bound_flags(launches) +
+             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
+             styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -6724,6 +6860,8 @@ def main():
                         "(W13, W14), part 1's folder, part 2's, then launch 3's: pass, or fail and which")
     parser.add_argument("--role-panels-verdict", metavar="FOLDER", help="prints what one role layout's panels launch came to "
                         "(W14): pass, or fail and which")
+    parser.add_argument("--styles-pinned-verdict", metavar="FOLDER", help="prints what one styles-pinned panels launch came "
+                        "to (W8): pass, or fail and which")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
@@ -6800,6 +6938,11 @@ def main():
         if not os.path.isdir(args.role_panels_verdict):
             sys.exit("no such folder: " + args.role_panels_verdict)
         print(role_panels_verdict(args.role_panels_verdict))
+        return
+    if args.styles_pinned_verdict:
+        if not os.path.isdir(args.styles_pinned_verdict):
+            sys.exit("no such folder: " + args.styles_pinned_verdict)
+        print(styles_pinned_verdict(args.styles_pinned_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")
