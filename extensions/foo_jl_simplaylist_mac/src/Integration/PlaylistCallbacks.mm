@@ -7,6 +7,7 @@
 
 #import "PlaylistCallbacks.h"
 #import "../UI/SimPlaylistController.h"
+#import "../UI/SimPlaylistController+Binding.h"
 #import "../Core/AlbumArtCache.h"
 #include "BackgroundLayoutBuilder.h"
 #include "FinderOpenPolicy.h"
@@ -255,6 +256,13 @@ void SimPlaylistCallbackManager::onBoundFocusChanged(const simplaylist::Playlist
     });
 }
 
+void SimPlaylistCallbackManager::onBoundRenamed(const simplaylist::PlaylistRef &ref) {
+    const simplaylist::PlaylistRef captured = ref;
+    dispatchToControllers(^(SimPlaylistController *c) {
+        [c handlePlaylistRenamed:captured];
+    });
+}
+
 void SimPlaylistCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handlePlaybackNewTrack];
@@ -443,10 +451,11 @@ static std::optional<simplaylist::PlaylistRef> boundRefOf(t_size playlist) {
 // the next flush, flagged bound, as the panels' own callback notes the active playlist's, in the same accumulator, so a
 // turn's events keep their order when a watched playlist becomes active; the flush counts them in b_edits and in no h_*
 // mark. Their selection and focus changes go to every panel, marked bound, through the same flush-first fan-out, and
-// only a bound panel showing that playlist takes them (PlaylistViewportSession::takesChangeIn). Only reads inside, as
-// the SDK asks of every playlist callback (playlist.h, playlist_callback). Made and deleted by setWatched, deleted in
-// shutdownCallbacks: no bound panel showing a playlist, no callback. A rename isn't heard: what it refreshes is a bound
-// panel's band, which comes with the band (p7-design W7).
+// only a bound panel showing that playlist takes them (PlaylistViewportSession::takesChangeIn). A rename of a watched
+// playlist goes to every panel too, the active one's included, as the panels' own callback hears none, and only a band
+// on that playlist reads its name again (W7, -[SimPlaylistController handlePlaylistRenamed:]). Only reads inside, as the
+// SDK asks of every playlist callback (playlist.h, playlist_callback). Made and deleted by setWatched, deleted in
+// shutdownCallbacks: no bound panel showing a playlist, no callback.
 class simplaylist_bound_playlist_callback : public playlist_callback_impl_base {
 public:
     simplaylist_bound_playlist_callback() : playlist_callback_impl_base(
@@ -456,7 +465,8 @@ public:
         flag_on_items_modified |
         flag_on_items_replaced |
         flag_on_items_selection_change |
-        flag_on_item_focus_change
+        flag_on_item_focus_change |
+        flag_on_playlist_renamed
     ) {}
 
     void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
@@ -496,6 +506,14 @@ public:
     void on_item_focus_change(t_size p_playlist, t_size p_from, t_size p_to) override {
         const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(p_playlist);
         if (ref) SimPlaylistCallbackManager::instance().onBoundFocusChanged(*ref, p_from, p_to);
+    }
+
+    // Whichever playlist is active: the name is read again on main, not taken from here.
+    void on_playlist_renamed(t_size p_index, const char *p_new_name, t_size p_new_name_len) override {
+        const std::optional<simplaylist::PlaylistRef> ref = simplaylist::SdkPlaylistHost().refAt(p_index);
+        if (ref && SimPlaylistCallbackManager::instance().isWatched(*ref)) {
+            SimPlaylistCallbackManager::instance().onBoundRenamed(*ref);
+        }
     }
 
 private:

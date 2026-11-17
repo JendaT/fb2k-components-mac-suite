@@ -11,11 +11,12 @@ Where the code is:
 
 | File | What it does here |
 |---|---|
-| `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `settingsForView`, `showsHeader`, `headerAccent` |
+| `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `settingsForView`, `showsHeader`, `headerAccent`, `showsBand` |
 | `Core/ColumnFitter.{h,mm}` | The stored column list, the display list the header and the view draw, and the fill |
 | `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyBackground`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
 | `UI/SimPlaylistColumnsController.mm` | Hands the display list to the header and the view, locks the fill column's handle, refills per drag tick |
 | `UI/SimPlaylistHeaderBar.mm` | `lockedColumnIndex`; the header's fill through `fb2k_ui::headerBackgroundColorForGlass` |
+| `UI/SimPlaylistRoleBand.mm` | A bound panel's band, filled as the header is, and the panel's stack (W7) |
 
 ## The parameters
 
@@ -170,6 +171,29 @@ and the list starts at the panel's top.
 
 [measured 2026-11-15, P6-B, D191] The panels trial in Rows prints `style=1` and `header_hidden=1` for both panels.
 
+### The band (W7)
+
+A panel bound by `jl_bind=guid:{…}` has a band above the column header (p7-design D224, `UI/SimPlaylistRoleBand.h`): one line
+at the header's height, drawn with the header's background, accent and glass, which names the playlist, or says "Playlist
+not found" once it's gone (`Core/RoleBandText.h`). `showsBand` in `Core/PanelHostParams.h` decides it: a guid bind, unless
+`jl_chrome=none`, which hides the band as it hides the header. Every panel that shows the active playlist (no `jl_bind`,
+`active`, a role bind until W14, a malformed bind) has none, so its frames are as before.
+
+- **The stack.** `-layoutHeaderAndScrollView` lays out through `SimPlaylistLayoutPanelStack`: band, header, scroll view
+  from the top. The band shows in every style, so in Rows and Grid the hidden header sits under it and the list starts under
+  the band. With no band the function sets exactly the frames the method set before (`SimPlaylistViewFrameTests`).
+- **D177's re-base.** `-columnHeaderTopFor:` adds the band, which is on both sides of a style switch and cancels out. Column
+  Header Size moves a bound panel's list in every style, as the band takes the new size, so the settings change counts it
+  as a moved top there even with the header hidden.
+- **What it reads.** One `playlist_get_name` when the panel opens a playlist (the panel side's `showing`, which an empty or
+  gone playlist's open reaches too) and when the playlist is renamed (the bound callback's `on_playlist_renamed`, for a
+  watched playlist, active or not). It writes nothing.
+- **The layout line.** Preferences › SimPlaylist, Layout Lines: a pop-up of every playlist by name (the active one
+  selected, read when the page opens) and Copy Line, which puts `simplaylist jl_bind=guid:{…}` on the clipboard
+  (`bindLayoutLine`, which the parse reads back to the same playlist).
+
+Untested in the app: nothing was launched; the probe's bound verdicts check `band=name` and `scroll_top` as band plus header.
+
 ## A typed jl_host=shell in a classic layout
 
 The layout editor passes whatever the line says, so `simplaylist jl_host=shell` works without the shell. It is harmless
@@ -181,8 +205,9 @@ panel.
 ## Not done yet
 
 - `jl_slot`: parsed, no presentation per slot.
-- `jl_bind`: `guid:{…}` binds a panel (W5). The role binds follow the active playlist until W14; there is no band naming
-  the playlist until W7, and no way to see a playlist's GUID in the app until W7's layout-line helper.
+- `jl_bind`: `guid:{…}` binds a panel (W5), and from W7 a band above its column header names the playlist ("The band"
+  below); Preferences' Layout Lines box copies a playlist's line. The role binds follow the active playlist until W14, with
+  no band.
 - `jl_theme`: no theme service exists. When one lands, the title and subgroup text attribute dictionaries in
   `SimPlaylistView.mm`, static today and correct because they hold dynamic system colours, have to be rebuilt per view on
   a palette change (KB 15 §5 has the theme owner's notes).

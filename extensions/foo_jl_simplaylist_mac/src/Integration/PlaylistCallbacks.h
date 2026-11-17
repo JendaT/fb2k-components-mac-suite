@@ -51,6 +51,9 @@ public:
     // a bound panel showing ref takes (PlaylistViewportSession::takesChangeIn).
     void onBoundSelectionChanged(const simplaylist::PlaylistRef &ref);
     void onBoundFocusChanged(const simplaylist::PlaylistRef &ref, t_size from, t_size to);
+    // A watched playlist was renamed, active or not, from the bound callback (W7): to every panel, which reads its band's
+    // name again if it shows ref (-[SimPlaylistController handlePlaylistRenamed:]).
+    void onBoundRenamed(const simplaylist::PlaylistRef &ref);
 
     // Hands every panel what the item and metadb callbacks have noted since the last flush, as one
     // change, if anything's waiting. The first note arms a hop that calls this, and every other event's

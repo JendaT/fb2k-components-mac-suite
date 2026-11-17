@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistPanelSide.h"
+#import "SimPlaylistController+Binding.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/GroupLayout.h"
@@ -314,10 +315,15 @@ void SimPlaylistPanelSide::rowsMayHaveMoved() {
 
 // The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setPlaylistToken:]). A bound
 // panel tells the callbacks which playlist it shows (D207), none included, so the bound callback hears that playlist's
-// item, selection and focus events while another is active, and exists only while a bound panel shows a playlist. A
-// panel that follows the active playlist tells them nothing: the panels' own callback hears the active playlist.
+// item, selection and focus events while another is active, and its rename whichever is, and exists only while a bound
+// panel shows a playlist; and its band says which (W7), here rather than at landed(), which an empty or gone playlist's
+// open never reaches. A panel that follows the active playlist tells them nothing: the panels' own callback hears the active
+// playlist, and it has no band.
 void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref) {
-    if (!m_session->followsActive()) SimPlaylistCallbackManager::instance().setWatched(m_controller, ref);
+    if (!m_session->followsActive()) {
+        SimPlaylistCallbackManager::instance().setWatched(m_controller, ref);
+        [m_controller refreshBand];
+    }
     if (!ref) {
         m_view.playlistToken = nil;
         return;

@@ -3262,6 +3262,7 @@ BOUND_EDITS_OK = "boundedits.bound-10k.r1.app.a1"
 B_LAYOUT = "Two visible panels side by side, bound to the 10k and the 50k fixture"
 B_RAN = "Every bound step ran and settled"
 B_SHOWN = "Each panel shows the playlist its jl_bind names, with text_ok 1, at every bound step"
+B_BAND = "Each panel's band names its playlist above the column header: scroll_top is band_h plus header_h (W7)"
 B_SWITCH = "The switch and an edit of the active playlist leave both panels as they were"
 B_EDIT = "An edit of the 10k fixture reaches only its panel, as an edit"
 B_SELECT = "A selection in the active playlist changes neither panel's; one through the 50k fixture's panel only its own"
@@ -3273,6 +3274,7 @@ B_DRAG = ("A drag from the 50k fixture's panel, S active, archives no indices bu
 B_PUT_BACK = "Put back: the fixtures as they were, S gone, the window's image kept"
 M_LAYOUT = "Two visible panels side by side, one Active and one bound to the 10k fixture"
 M_SHOWN = "Each panel shows its own playlist, with text_ok 1, at every bound step"
+M_BAND = "The bound panel's band names its playlist above the column header, and the Active panel has none (W7)"
 M_REOPEN = "The Active panel never reopens on bound edits"
 M_PROPERTIES = "Properties follow first responder (W6)"
 M_CLICK = "Properties follow a click in the bound panel, its view first responder (W6)"
@@ -3315,7 +3317,7 @@ def both(*changes):
 
 check("bound: the verdict", report.bound_verdict(os.path.join(FIXTURES, BOUND_OK), "bound"), "pass")
 check("bound: every check is there", [w for w, _, _ in report.bound_checks(report.verdict_launch(os.path.join(FIXTURES, BOUND_OK)))],
-      [B_LAYOUT, B_RAN, B_SHOWN, B_SWITCH, B_EDIT, B_SELECT, B_UNDO, B_QUEUE, B_K7, B_DRAG, B_PUT_BACK])
+      [B_LAYOUT, B_RAN, B_SHOWN, B_BAND, B_SWITCH, B_EDIT, B_SELECT, B_UNDO, B_QUEUE, B_K7, B_DRAG, B_PUT_BACK])
 check("bound: side by side, not stacked", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, frame_px="0,1324,2056,1276")),
       [B_LAYOUT])
 check("bound: a panel hidden, which plays no part then", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, hidden="1")),
@@ -3383,6 +3385,25 @@ check("bound: focus_active may find no Active panel, and only that", bound_faili
       [B_RAN])
 check("bound: a probe from before W2", bound_failing(BOUND_OK, "bound", lambda launch: launch.bound_steps.clear()),
       ["The bound steps ran"])
+# W7's band (D224): each bound panel's names its playlist, and the list starts under band and column header.
+check("bound: a panel with no band at one step", bound_failing(BOUND_OK, "bound", panel_set("switch", 1, band="-", band_h="0.00",
+                                                                                             scroll_top="28.00")), [B_BAND])
+check("bound: a band with no height", bound_failing(BOUND_OK, "bound", panel_set("edit_bound", 0, band_h="0.00",
+                                                                                 scroll_top="28.00")), [B_BAND])
+check("bound: the band over the list (scroll_top the header's alone)", bound_failing(BOUND_OK, "bound",
+                                                                                     panel_set("bound_start", 0, scroll_top="28.00")),
+      [B_BAND])
+check("bound: the list a point off", bound_failing(BOUND_OK, "bound", panel_set("put_back", 1, scroll_top="57.00")), [B_BAND])
+check("bound: \"Playlist not found\" over a fixture that's there", bound_failing(BOUND_OK, "bound",
+                                                                                panel_set("undo_bound", 1, band="not_found")),
+      [B_BAND])
+check("bound: a probe from before W7 (band=- band_h=-, no header_h)", bound_failing(BOUND_OK, "bound", lambda launch: [
+    (line.update(band="-", band_h="-", scroll_top="28.00"), line.pop("header_h", None)) for line in launch.panel_lines]),
+      [B_BAND])
+check("bound: the header hidden (Rows, Grid): the list under the band alone passes", bound_failing(BOUND_OK, "bound", lambda launch: [
+    line.update(header_h="0.00", header_hidden="1", scroll_top="28.00") for line in launch.panel_lines]), [])
+check("bound: no line at all for the band to read", report.bound_band_check(
+    report.verdict_launch(os.path.join(FIXTURES, BOUND_OK)), (7, 8))[0], False)
 
 
 def follows_active(launch):
@@ -3401,11 +3422,19 @@ check_true("bound: the negative control fails on what the panels show", B_SHOWN 
 check_true("bound: on the switch, and the edit's", B_EDIT in negative and B_UNDO in negative)
 check("mixed: the verdict", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "mixed"), "pass")
 check("mixed: every check is there", [w for w, _, _ in report.mixed_checks(report.verdict_launch(os.path.join(FIXTURES, MIXED_OK)))],
-      [M_LAYOUT, B_RAN, M_SHOWN, M_REOPEN, M_PROPERTIES, M_CLICK, M_UNDO_PROPERTIES, M_EDIT, M_KEEP])
+      [M_LAYOUT, B_RAN, M_SHOWN, M_BAND, M_REOPEN, M_PROPERTIES, M_CLICK, M_UNDO_PROPERTIES, M_EDIT, M_KEEP])
 check("mixed: both panels bound", bound_failing(MIXED_OK, "mixed", panel_set("bound_start", 0, bind_ref="f10k"))[:1], [M_LAYOUT])
 check("mixed: the Active panel not following the switch", bound_failing(MIXED_OK, "mixed", panel_set("switch", 0, ref="other")),
       [M_SHOWN])
 check("mixed: the bound panel following it", bound_failing(MIXED_OK, "mixed", panel_set("switch", 1, ref="scratch")), [M_SHOWN])
+# W7: the bound panel's band, and none on the Active panel, whose frames are as before.
+check("mixed: the bound panel with no band", bound_failing(MIXED_OK, "mixed", panel_set("queue_bound", 1, band="-", band_h="0.00",
+                                                                                        scroll_top="28.00")), [M_BAND])
+check("mixed: a band on the Active panel", bound_failing(MIXED_OK, "mixed", panel_set("select_active", 0, band="name",
+                                                                                     band_h="28.00", scroll_top="56.00")),
+      [M_BAND])
+check("mixed: the Active panel's list moved down", bound_failing(MIXED_OK, "mixed", panel_set("bound_start", 0, scroll_top="56.00")),
+      [M_BAND])
 check("mixed: the Active panel reopening on the 10k fixture's edit",
       bound_failing(MIXED_OK, "mixed", both(*[panel_set(step, 0, opens="3") for step in report.BOUND_STEPS[3:10]])), [M_REOPEN])
 check("mixed: or on its undo", bound_failing(MIXED_OK, "mixed", both(*[panel_set(step, 0, opens="3")
@@ -3542,7 +3571,10 @@ check_true("mixed: the steps table has what the bound panel and Properties held 
            "| focus_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | 5050505050505050 | 0 | 0 | 0 | 0 | "
            "0 | 5 | 0 | 5 | 3 | - | - | - | - | - |" in label_report("mixedok")[1])
 check_true("bound: the panels table", "| edit_bound | 0 | guid | braces | f10k | f10k | 10001 | 8001 | 0 | 1 | -1 | 1 | "
-           "a0a0a0a0a0a0a0a0 | 1 | 1 | 1 | - | - |" in bound_text)
+           "a0a0a0a0a0a0a0a0 | 1 | 1 | 1 | name | 28.00 | 28.00 | 56.00 |" in bound_text)
+check_true("bound: the band's row", "| %s | pass | at every bound step; at bound_start panel 0 band=name, scroll_top 56.00 = "
+           "band_h 28.00 + header_h 28.00, panel 1 band=name, scroll_top 56.00 = band_h 28.00 + header_h 28.00 |" % B_BAND
+           in bound_text)
 check_true("bound: the panels trial's own flags have none for the bound steps", "## Flags\n\nNone." in bound_text)
 broken = bound_launches[0]
 panel_set("switch", 0, ref="scratch")(broken)

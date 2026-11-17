@@ -18,10 +18,17 @@
 //  raw layout's subgroups and List's padding would be; no width input changes that height. Since Y6 it is as wide as
 //  the clip, whatever the columns and the gutter. The detection window's points per track (p6-design D178, Y9) are the
 //  row height in List and in Rows, at any width; Grid's are Tests/SimPlaylistViewGridTests.mm's.
+//  The panel's stack (W7, UI/SimPlaylistRoleBand.h), what the controller's -layoutHeaderAndScrollView lays out through, in
+//  a root with the real header bar and a scroll view: with no band, the frames that method set before the band, exactly,
+//  in each header size with the header shown and hidden (Active panels' frames are identical); with a band, the band at
+//  the top at the header's height, the header under it and the scroll view below, kept so by the autoresizing masks
+//  through a host's resize. The band's button: hidden with no title, at the right end with one, its click calling its
+//  action.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/SimPlaylistRoleBand.mm src/UI/SimPlaylistHeaderBar.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
 // TEST_DEPS: src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.mm
@@ -30,6 +37,8 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/Core/ColumnFitter.h"
+#import "../src/UI/SimPlaylistHeaderBar.h"
+#import "../src/UI/SimPlaylistRoleBand.h"
 #include "../src/Core/DisplayStyle.h"
 
 #include <string>
@@ -730,11 +739,151 @@ void testWindowPointsPerTrackIsRowHeight() {
     CHECK_DOUBLE_EQ(small.view.windowPointsPerTrack, 40, "Rows' compact 40 points");
 }
 
+#define CHECK_RECT(actual, x, y, w, h, what)                                                                         \
+    do {                                                                                                               \
+        g_checks++;                                                                                                    \
+        const NSRect chk_r = (actual);                                                                                 \
+        if (!NSEqualRects(chk_r, NSMakeRect((x), (y), (w), (h)))) {                                                   \
+            FAIL_AT(__FILE__, __LINE__, "%s: got %g,%g %gx%g, expected %g,%g %gx%g", what, (double)NSMinX(chk_r),     \
+                    (double)NSMinY(chk_r), (double)NSWidth(chk_r), (double)NSHeight(chk_r), (double)(x), (double)(y), \
+                    (double)(w), (double)(h));                                                                         \
+        }                                                                                                              \
+    } while (0)
+
+// A panel's root and its subviews as -loadView makes them: the header bar (its masks), a band when asked for, then the
+// scroll view (its masks, set after the first layout as loadView does).
+struct PanelStack {
+    NSView *root;
+    SimPlaylistHeaderBar *header;
+    NSScrollView *scrollView;
+    SimPlaylistRoleBand *band;
+};
+
+PanelStack panelStack(NSSize size, BOOL withBand) {
+    PanelStack stack;
+    stack.root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
+    stack.header = [[SimPlaylistHeaderBar alloc] initWithFrame:NSZeroRect];
+    stack.header.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    [stack.root addSubview:stack.header];
+    stack.band = withBand ? [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect] : nil;
+    if (stack.band) [stack.root addSubview:stack.band];
+    stack.scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    return stack;
+}
+
+void layOut(PanelStack &stack, BOOL headerShown, CGFloat headerHeight) {
+    SimPlaylistLayoutPanelStack(stack.root, stack.band, stack.header, stack.scrollView, headerShown, headerHeight);
+    if (!stack.scrollView.superview) {
+        stack.scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [stack.root addSubview:stack.scrollView];
+    }
+}
+
+// Active panels (W7: no band on them): the frames -layoutHeaderAndScrollView set before the band, written out here as it
+// had them, header at the root's top at its height and the scroll view below it, or the whole height with the header
+// hidden, which keeps its frame. In each header size and two root sizes, the stack lays out exactly those.
+void testPanelStackWithoutBandIsAsBefore() {
+    for (fb2k_ui::SizeVariant size : {fb2k_ui::SizeVariant::Compact, fb2k_ui::SizeVariant::Normal, fb2k_ui::SizeVariant::Large}) {
+        const CGFloat headerHeight = fb2k_ui::headerHeight(size);
+        for (NSSize root : {NSMakeSize(400, 300), NSMakeSize(1028, 1272.5)}) {
+            for (BOOL shown : {YES, NO}) {
+                g_context = std::string("no band: header ") + std::to_string((int)headerHeight) + (shown ? ", shown" : ", hidden");
+                PanelStack stack = panelStack(root, NO);
+                layOut(stack, shown, headerHeight);
+                CHECK_RECT(stack.header.frame, 0, root.height - headerHeight, root.width, headerHeight,
+                           "the header at the root's top, as before");
+                CHECK(stack.header.hidden == !shown, "hidden as asked");
+                CHECK_RECT(stack.scrollView.frame, 0, 0, root.width, shown ? root.height - headerHeight : root.height,
+                           "the scroll view below it, or the whole height, as before");
+                CHECK_EQ(stack.root.subviews.count, 2, "no band among the subviews");
+            }
+        }
+    }
+}
+
+// A bound panel's (D224): the band on top at the header's height, the header right under it, the scroll view below; the
+// header hidden (Rows, Grid) keeps its frame under the band, and the scroll view reaches up to the band, which shows in
+// every style. A host's resize keeps the stack by the masks alone, as the controller lays out again only on a header
+// change.
+void testPanelStackWithBand() {
+    const NSSize root = NSMakeSize(400, 300);
+    for (fb2k_ui::SizeVariant size : {fb2k_ui::SizeVariant::Compact, fb2k_ui::SizeVariant::Normal, fb2k_ui::SizeVariant::Large}) {
+        const CGFloat h = fb2k_ui::headerHeight(size);
+        for (BOOL shown : {YES, NO}) {
+            g_context = std::string("band: header ") + std::to_string((int)h) + (shown ? ", shown" : ", hidden");
+            PanelStack stack = panelStack(root, YES);
+            layOut(stack, shown, h);
+            CHECK_RECT(stack.band.frame, 0, root.height - h, root.width, h, "the band at the top, the header's height");
+            CHECK(!stack.band.hidden, "shown, in every style");
+            CHECK_RECT(stack.header.frame, 0, root.height - 2 * h, root.width, h, "the header right under the band");
+            CHECK(stack.header.hidden == !shown, "hidden as asked");
+            CHECK_RECT(stack.scrollView.frame, 0, 0, root.width, shown ? root.height - 2 * h : root.height - h,
+                       "the scroll view below the header, or up to the band");
+            // The list's top from the root's top, as the probe's scroll_top reads it: band plus header.
+            CHECK_DOUBLE_EQ(root.height - NSMaxY(stack.scrollView.frame), (shown ? 2 : 1) * h, "scroll_top");
+
+            [stack.root setFrameSize:NSMakeSize(640, 520)];
+            CHECK_RECT(stack.band.frame, 0, 520 - h, 640, h, "after a resize: the band still on top");
+            CHECK_RECT(stack.header.frame, 0, 520 - 2 * h, 640, h, "the header still under it");
+            CHECK_RECT(stack.scrollView.frame, 0, 0, 640, shown ? 520 - 2 * h : 520 - h, "the scroll view took the height");
+        }
+    }
+
+    g_context = "band: laid out again";
+    PanelStack stack = panelStack(root, YES);
+    layOut(stack, YES, 28);
+    layOut(stack, YES, 34);
+    CHECK_RECT(stack.band.frame, 0, 300 - 34, 400, 34, "a new header size: the band takes it too");
+    CHECK_RECT(stack.scrollView.frame, 0, 0, 400, 300 - 68, "and the scroll view gives it up");
+    layOut(stack, NO, 34);
+    CHECK_RECT(stack.scrollView.frame, 0, 0, 400, 300 - 34, "the header gone (a style switch): the scroll view to the band");
+}
+
+// The band's text and its optional button (W7's states have none; the role states' come with W14 and W17).
+void testRoleBandButton() {
+    g_context = "band: text and button";
+    SimPlaylistRoleBand *band = [[SimPlaylistRoleBand alloc] initWithFrame:NSMakeRect(0, 0, 400, 28)];
+    CHECK([band.text isEqualToString:@""], "no text to start with");
+    band.text = nil;
+    CHECK([band.text isEqualToString:@""], "nil reads as empty");
+    band.text = @"A name";
+    CHECK([band.text isEqualToString:@"A name"], "the text as set");
+    CHECK(band.button.hidden, "no button to start with");
+
+    __block int clicks = 0;
+    [band setButtonTitle:@"Do It" action:^{
+        clicks++;
+    }];
+    CHECK(!band.button.hidden, "a title shows it");
+    CHECK([band.button.title isEqualToString:@"Do It"], "with that title");
+    const NSRect frame = band.button.frame;
+    CHECK_DOUBLE_EQ(NSMaxX(frame), 400 - 8, "at the right end, 8 points in");
+    CHECK(NSMinY(frame) >= 0 && NSMaxY(frame) <= 28, "inside the band's height");
+    CHECK_DOUBLE_EQ(NSMinY(frame), floor((28 - NSHeight(frame)) / 2), "centred");
+    [band.button performClick:nil];
+    CHECK_EQ(clicks, 1, "a click calls the action once");
+
+    [band setFrameSize:NSMakeSize(600, 28)];
+    CHECK_DOUBLE_EQ(NSMaxX(band.button.frame), 600 - 8, "a wider band: still at the right end");
+
+    [band setButtonTitle:nil action:^{
+        clicks += 10;
+    }];
+    CHECK(band.button.hidden, "nil hides it");
+    [band.button performClick:nil];
+    CHECK_EQ(clicks, 1, "and its action is gone");
+    [band setButtonTitle:@"" action:nil];
+    CHECK(band.button.hidden, "an empty title too");
+}
+
 }  // namespace
 
 int main() {
     @autoreleasepool {
         startAppKitWithNoWindow();
+        testPanelStackWithoutBandIsAsBefore();
+        testPanelStackWithBand();
+        testRoleBandButton();
         testReloadFloorsAtVisibleSize();
         testApplyThatShrinksThenGrowsKeepsClipOrigin();
         testDocumentNeverBelowVisibleSize();

@@ -21,8 +21,9 @@
 //  - Any other value gives the key's default. Unknown keys are ignored.
 //
 //  What the panel does with them: panelBackground and settingsForView below (jl_host), showsHeader and headerAccent
-//  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206). The
-//  role binds and Unknown show the active playlist, as with no jl_bind (role panels come with W14).
+//  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206), with
+//  showsBand its band above the header (D224). The role binds and Unknown show the active playlist, as with no jl_bind
+//  (role panels come with W14).
 //
 //  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
 //  Tested by Tests/PanelHostParamsTests.mm.
@@ -85,6 +86,19 @@ SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const P
 bool showsHeader(const PanelHostParams &host);
 // The header's accent mode (SimPlaylistSettings::accentMode, 0 is none), from the stored setting and jl_chrome.
 long headerAccent(long accentSetting, const PanelHostParams &host);
+
+// The band (p7-design D224, UI/SimPlaylistRoleBand.h): one line above the column header, naming the playlist a guid bind
+// shows. Hidden under jl_chrome=none, as the header is, and on every panel that shows the active playlist (no jl_bind,
+// active, a role bind until W14, Unknown), so those panels' frames are as before.
+//   bind     chrome         band
+//   guid     full, minimal  yes
+//   guid     none           no
+//   other    any            no
+bool showsBand(const PanelHostParams &host);
+
+// The layout line that shows this playlist in a panel whichever is active: "simplaylist jl_bind=guid:{8-4-4-4-12}", the GUID
+// upper case, as Preferences' Copy Line puts it on the clipboard (W7). The parse above reads it back to the same ref.
+std::string bindLayoutLine(const PlaylistRef &ref);
 
 #ifdef __OBJC__
 PanelHostParams parsePanelHostParams(id _Nullable params);

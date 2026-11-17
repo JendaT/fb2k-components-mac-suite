@@ -380,11 +380,16 @@ def bound_lines(trial):
             if plain:
                 count, sel = (4000 if active == "other" else 10000 if active == "f10k" else 21), (3 if step in BOUND_STEPS[4:10] else 0)
             opens = (1 if step == "bound_start" else 4 if step == "put_back" else 3 if step in DRAG_STEPS else 2) if plain else 1
-            lines.append("# panel\t%d\tstep=%s i=%d host=0 slot=- chrome=full bind=%s hidden=0 frame_px=%d,56,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=%d style=0 ref=%s count=%d top_index=0 active=%d sel=%d focus=-1 opens=%d rows_hash=%s text_ok=%d band=- band_h=- bind_form=%s bind_ref=%s s_differs=%s"
-                         % (now, step, i, "active" if plain else "guid", i * 4, 1 if step == "edit_bound" and tens else 0, ref,
+            # W7: a bound panel's band above its header, the list under both; none on the Active panel, nor on a build that
+            # doesn't act on jl_bind.
+            banded = not plain and not follow
+            frame = ("56.00", "574.00", "name", "28.00") if banded else ("28.00", "602.00", "-", "0.00")
+            lines.append("# panel\t%d\tstep=%s i=%d host=0 slot=- chrome=full bind=%s hidden=0 frame_px=%d,56,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=%s scroll_h=%s clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=%d style=0 ref=%s count=%d top_index=0 active=%d sel=%d focus=-1 opens=%d rows_hash=%s text_ok=%d band=%s band_h=%s header_h=28.00 bind_form=%s bind_ref=%s s_differs=%s"
+                         % (now, step, i, "active" if plain else "guid", i * 4, frame[0], frame[1],
+                            1 if step == "edit_bound" and tens else 0, ref,
                             count, 1 if plain else 0, sel, opens, "a0a0a0a0a0a0a0a0" if tens else "b0b0b0b0b0b0b0b0",
-                            0 if follow else 1, "-" if plain else "braces", "-" if plain else ("f10k" if tens else "f50k"),
-                            "-" if active == "other" else "1"))
+                            0 if follow else 1, frame[2], frame[3], "-" if plain else "braces",
+                            "-" if plain else ("f10k" if tens else "f50k"), "-" if active == "other" else "1"))
         name = "panels-%s.png" % step
         write_png(os.path.join(os.path.dirname(plan_path), name), 40)
         lines.append("# panels_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))

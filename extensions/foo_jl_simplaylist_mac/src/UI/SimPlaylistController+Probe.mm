@@ -16,6 +16,7 @@
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistPanelSide.h"
+#import "SimPlaylistRoleBand.h"
 #import "SimPlaylistRowProvider.h"
 #import "SimPlaylistView.h"
 #import "../Core/ColumnDefinition.h"
@@ -123,10 +124,18 @@
     // the host passed it, which the probe reads for its form and which playlist it names and writes neither.
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     NSString *bindText = [NSString stringWithUTF8String:_hostParams.bindText.c_str()] ?: @"";
+    // W7's: the band's state by name, never its text, "-" with no band; its height and the shown column header's, 0 for
+    // none, so the list's top (scroll_top) reads as band plus header.
+    NSString *band = _band ? @(simplaylist::roleBandStateName(_bandState)) : @"-";
+    const double bandHeight = _band && !_band.hidden ? NSHeight(_band.frame) : 0;
+    const double headerHeight = _headerBar.hidden ? 0 : NSHeight(_headerBar.frame);
     return @{
         @"current": current ? @(current->toString().c_str()) : @"",
         @"opens": @(_session->counts().opens),
         @"bind_text": bindText,
+        @"band": band,
+        @"band_h": @(bandHeight),
+        @"header_h": @(headerHeight),
         @"params": @(params.c_str()),
         @"scroll_draws_background": @(_scrollView.drawsBackground),
         @"header_glass": @(_headerBar.glassBackground),

@@ -3555,7 +3555,7 @@ def check_result(what, passed):
 
 # What each panel shows, as the bound panels table's columns.
 BOUND_PANEL_COLUMNS = ("step", "i", "bind", "bind_form", "bind_ref", "ref", "count", "top_index", "active", "sel", "focus",
-                       "opens", "rows_hash", "text_ok", "s_differs", "draws", "band", "band_h")
+                       "opens", "rows_hash", "text_ok", "s_differs", "draws", "band", "band_h", "header_h", "scroll_top")
 BOUND_CHECK_STEPS = ("ref", "count", "top_index", "rows_hash", "opens")
 
 
@@ -3650,8 +3650,46 @@ def bound_shown_check(launch, expect):
         if problems else "every bound step, each panel its own playlist, text_ok 1"
 
 
+def bound_band_check(launch, bound, plain=()):
+    """W7's band (D224) at every bound step: each panel in bound has its band naming its playlist (band=name, band_h above
+    0) with the list under band and column header (scroll_top is band_h plus header_h, header_h 0 where the header is
+    hidden); each in plain, an Active panel, has none (band=-, band_h 0) and its list under the header alone, as before
+    the band. A step with no line for a panel is the shown check's to name; no line at all fails. (passed, evidence)."""
+    lines = bound_panel_lines(launch)
+    problems = []
+    seen = 0
+    for name in BOUND_STEPS:
+        for i in tuple(bound) + tuple(plain):
+            line = lines.get(name, {}).get(i)
+            if line is None:
+                continue
+            seen += 1
+            band, top = line.get("band", "-"), to_float(line.get("scroll_top"))
+            band_h, header_h = to_float(line.get("band_h")), to_float(line.get("header_h"))
+            if band_h is None or header_h is None or top is None:
+                problems.append("panel %d at %s: band_h %s, header_h %s, scroll_top %s (a probe from before W7?)" % (
+                    i, name, line.get("band_h", "-"), line.get("header_h", "-"), line.get("scroll_top", "-")))
+                continue
+            if i in bound and (band != "name" or band_h <= 0):
+                problems.append("panel %d at %s: band=%s band_h %.2f, not its playlist's name" % (i, name, band, band_h))
+            if i in plain and (band != "-" or band_h != 0):
+                problems.append("panel %d (Active) at %s: band=%s band_h %.2f, where it has none" % (i, name, band, band_h))
+            if abs(top - (band_h + header_h)) > 0.011:
+                problems.append("panel %d at %s: scroll_top %.2f, band_h %.2f plus header_h %.2f is %.2f" % (
+                    i, name, top, band_h, header_h, band_h + header_h))
+    if not seen:
+        return False, "no panel line at any bound step"
+    if problems:
+        return False, "; ".join(problems[:4]) + (" and %d more" % (len(problems) - 4) if len(problems) > 4 else "")
+    start = lines.get("bound_start", {})
+    said = ", ".join("panel %d band=%s, scroll_top %s = band_h %s + header_h %s" % (
+        i, start[i].get("band", "-"), start[i].get("scroll_top", "-"), start[i].get("band_h", "-"), start[i].get("header_h", "-"))
+        for i in tuple(bound) + tuple(plain) if i in start)
+    return True, "at every bound step; at bound_start " + (said or "no line")
+
+
 def bound_checks(launch):
-    """The bound verdict, the phase 7 exit (W2): (what, passed, what it rests on), for bound-pair.txt."""
+    """The bound verdict, the phase 7 exit (W2): (what, passed, what it rests on), for bound-pair.txt. W7 adds the band."""
     if not launch.bound_steps:
         return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
                                                "the plan")]
@@ -3667,6 +3705,9 @@ def bound_checks(launch):
         return checks
     passed, said = bound_shown_check(launch, [(a, "f10k"), (b, "f50k")])
     checks.append(("Each panel shows the playlist its jl_bind names, with text_ok 1, at every bound step", passed, said))
+    passed, said = bound_band_check(launch, (a, b))
+    checks.append(("Each panel's band names its playlist above the column header: scroll_top is band_h plus header_h (W7)",
+                   passed, said))
 
     def field(step, i, name):
         return bound_field(lines, step, i, name)
@@ -3771,6 +3812,9 @@ def mixed_checks(launch):
         return checks
     passed, said = bound_shown_check(launch, [(a, "f10k"), (active, None)])
     checks.append(("Each panel shows its own playlist, with text_ok 1, at every bound step", passed, said))
+    passed, said = bound_band_check(launch, (a,), (active,))
+    checks.append(("The bound panel's band names its playlist above the column header, and the Active panel has none (W7)",
+                   passed, said))
 
     def field(step, i, name):
         return bound_field(lines, step, i, name)
@@ -3999,7 +4043,9 @@ def bound_lines(launches):
              "edit_bound (both layouts) with the 10k fixture's panel first responder, before the edit (W6f); at select_bound "
              "(both layouts) with the clicked panel first responder, before the click; and at bound-mixed's focus_bound "
              "before the focus change. drag_* are drag_bound's and drag_bound_active's: what the drag's archived "
-             "payload read back as (D220, K6). band and band_h are W7's. A check marked \"fail, not gated yet\" is "
+             "payload read back as (D220, K6). band, band_h and header_h are W7's: the band's state by name (- with "
+             "none), its height and the shown column header's, so scroll_top reads as band_h plus header_h. A check "
+             "marked \"fail, not gated yet\" is "
              "shown and left out of the verdict until the step it waits for (none now: W6 gates K6's Properties half).", ""]
     for launch in panels:
         layout = bound_layout_of(launch) or "-"

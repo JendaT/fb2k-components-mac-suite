@@ -4215,3 +4215,59 @@ List, Rows and Grid draw the same pixels once their art is in.
 - **Fallback:** if the contention check fails (the route limited by bandwidth), the slots go to `{6, 4}` or back to
   `{4, 4}`, one constant, with the mechanism kept. Playback from the same share during a cold flick can't be measured in the
   sandbox, where playback is blocked: a hand check after install.
+
+## 2026-11-17: a bound panel's band; copy a layout line (W7)
+
+p7-design W7 (D224, 3.9). A panel bound by `jl_bind=guid:{…}` has a band above its column header that names the playlist,
+or says "Playlist not found" once it's gone; Preferences copies a playlist's layout line. Nothing here creates a playlist,
+sets a property, installs a lock or writes a setting. Untested in the app: nothing was launched; the probe verdicts are
+the orchestrator's.
+
+- **The text** (`Core/RoleBandText.h`, pure C++): a state (`Name`, `NotFound`), its text and its button's title, empty for
+  W7's two. The name is kept to one line (ASCII control characters and DEL become spaces, UTF-8 untouched). The role states
+  and their buttons come with W14 and W17. `roleBandStateName` is what the probe prints, never the text.
+- **The view** (`UI/SimPlaylistRoleBand.{h,mm}`, SDK-free): one line at the column header's height, filled as the header is
+  (its accent, glass, top highlight and bottom line), the text from the left, truncated at its tail, and an optional button
+  at the right end (hidden with no title; a hidden button's action is dropped, as `performClick:` still fires on a hidden
+  button). Its mask keeps it at its root's top through a host's resize.
+- **The stack**: `-layoutHeaderAndScrollView` lays out through `SimPlaylistLayoutPanelStack`: band, header and scroll view
+  from the top. With no band it sets exactly the frames the method set before; the band shows in every style, so in Rows
+  and Grid the hidden header keeps its frame under it and the list starts under the band.
+- **Who has one**: `showsBand` in `Core/PanelHostParams.h`: a guid bind, unless `jl_chrome=none`. Active panels, a role bind
+  (until W14) and a malformed bind have none. The controller makes it in `-loadView` and sets its size, accent and glass with
+  the header's.
+- **D177's re-base**: `-columnHeaderTopFor:` adds the band, which is on both sides of a style switch. Column Header Size
+  moves a bound panel's list in every style (the band takes the size), so the settings change reports a moved top there
+  with the header hidden too; an Active panel's condition is as before.
+- **When it reads** (`SimPlaylistController+Binding.mm`, one `playlist_get_name`): at the panel side's `showing()`, which
+  every open reaches, rather than at `landed()` as section 3.9 has it: `landed()` isn't reached for an empty playlist or
+  a gone one, which would leave the band on the last name. And on a rename: the bound callback adds
+  `flag_on_playlist_renamed`; a rename of a watched playlist, active or not (the panels' own callback hears none), goes to
+  every panel, and the band on that playlist reads the name again. No re-read on a flush: neither W7 state depends on the
+  list (W14 and W17's labels do).
+- **Preferences**: a "Layout Lines" box under Display Style: every playlist by name in tab order (the active one selected,
+  read when the page opens, items added through the menu so two playlists of one name both show; "(no name)" for an empty
+  one) and Copy Line, which puts `simplaylist jl_bind=guid:{…}` on the general pasteboard (`bindLayoutLine`, GUID upper
+  case). It writes no setting. The disabled Finder target pop-up in the same page (BACKLOG) was unresponsive to clicks; this
+  pop-up is built in `-loadView` and filled in `-loadSettings`, as the working preset pop-up is. Whether it responds is a
+  hands-on check.
+- **Probe**: the `# panel` line's `band=` is the state's name (`-` with no band), `band_h=` its height, and a new
+  `header_h=` the shown column header's, each 0 for none. The bound verdict gains "Each panel's band names its playlist above
+  the column header: scroll_top is band_h plus header_h (W7)" and the mixed verdict "The bound panel's band names its
+  playlist above the column header, and the Active panel has none (W7)", at every bound step. A probe from before W7 fails
+  both. Fixtures (boundok, mixedok) and the self-test's fake have W7's lines.
+- **Tests**: `RoleBandTextTests` (new): both states, one line, UTF-8 whole, the probe names. `PanelHostParamsTests`:
+  `showsBand`'s table (guid with each chrome, Active, roles, Unknown, the shell) and `bindLayoutLine` read back by the parse
+  to the same playlist. `SimPlaylistViewFrameTests`: with no band the old frames, exactly, in each header size, shown and
+  hidden, at two root sizes (Active frames identical); with a band the stack, through a host's resize by the masks and a new
+  header size; the band's button. `check_sdk_free` compiles `SimPlaylistRoleBand.mm` and `SimPlaylistController+Binding.h`
+  (30 compiles).
+- **Classic**: no band, so `-layoutHeaderAndScrollView` sets the same frames (the test above), `-columnHeaderTopFor:` and the
+  settings change's moved-top condition are as before, and the bound callback, which carries the rename, exists only with a
+  bound panel. Preferences gains the Layout Lines box, which only reads.
+- **Checked**: `build.sh --regenerate`, then `build.sh`: 69 suites PASS (`RoleBandTextTests` new; `probe_report_check` 1568
+  checks; `check_sdk_free` 30 compiles), the probe build, `nm` on the normal binary 0 `spl_probe`, shot set identities
+  1fb6b587a552 and 47bf50e3c049 unchanged, `probe_sandbox.sh --self-test` 2438 passed, 0 failed. The model isn't touched,
+  so the benchmark wasn't run. Each new check seen to fail with its piece taken out, in a scratch copy: `showsBand`
+  ignoring `jl_chrome`, `bindLayoutLine` without braces, the stack ignoring the band, the band with no autoresizing mask,
+  a hidden button keeping its action, `bandLine` keeping control characters, and the report's `scroll_top` comparison.

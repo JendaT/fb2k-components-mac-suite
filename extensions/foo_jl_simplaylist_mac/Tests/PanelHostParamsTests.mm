@@ -7,7 +7,8 @@
 //  jl_chrome and jl_bind in any case, unknown values and keys, malformed guid: binds, jl_slot kept verbatim, and the
 //  probe's describe line. A guid bind's bindRef, the playlist it names (W5), set for that form alone: a bare GUID with no
 //  braces stays Unknown, as the host keeps the braces (p7-design K1 outcomes). Then what jl_host does: panelBackground's
-//  table and the view's settings, settingsForView. And what jl_chrome does: showsHeader and headerAccent.
+//  table and the view's settings, settingsForView. And what jl_chrome does: showsHeader and headerAccent. The band
+//  (W7): showsBand for a guid bind unless jl_chrome=none, and bindLayoutLine, which parses back to its playlist.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
@@ -349,6 +350,59 @@ int main() {
             CHECK(showsHeader(typedFull) && headerAccent(1, typedFull) == 1, "jl_chrome=FULL");
             const PanelHostParams typedOther = parseOne(@"jl_chrome", @"hidden");
             CHECK(showsHeader(typedOther) && headerAccent(1, typedOther) == 1, "an unknown jl_chrome is full");
+        }
+
+        {
+            g_context = "showsBand";
+            NSString *guidBind = [NSString stringWithFormat:@"guid:%s", kGuidUpper];
+            struct Row {
+                NSString *bind;
+                NSString *chrome;  // nil for no jl_chrome
+                bool shows;
+                const char *what;
+            };
+            const Row rows[] = {
+                {guidBind, nil, true, "guid, no jl_chrome: a band"},
+                {guidBind, @"full", true, "guid, full"},
+                {guidBind, @"minimal", true, "guid, minimal: a band, as the header shows"},
+                {guidBind, @"none", false, "guid, none: hidden, as the header is"},
+                {nil, nil, false, "no jl_bind: the active playlist, no band"},
+                {@"active", nil, false, "active"},
+                {@"role:browser", nil, false, "a role bind shows the active playlist until W14: no band"},
+                {@"role:nowplaying", @"full", false, "role:nowplaying"},
+                {@"guid:4FA6D2C1-0B3E-4C5D-8E7F-112233445566", nil, false, "Unknown (a bare guid) acts as Active"},
+                {@"guid:{nonsense}", @"full", false, "Unknown"},
+            };
+            for (const Row &row : rows) {
+                NSMutableDictionary *params = [NSMutableDictionary dictionary];
+                if (row.bind) params[@"jl_bind"] = row.bind;
+                if (row.chrome) params[@"jl_chrome"] = row.chrome;
+                CHECK(showsBand(parsePanelHostParams(params)) == row.shows, row.what);
+            }
+            // jl_host doesn't decide it.
+            CHECK(showsBand(parsePanelHostParams(@{@"jl_bind" : guidBind, @"jl_host" : @"shell"})), "shell: a band too");
+            const PanelHostParams defaults;
+            CHECK(!showsBand(defaults), "the defaults: none");
+        }
+
+        {
+            g_context = "bindLayoutLine";
+            const std::optional<PlaylistRef> ref = PlaylistRef::parse(kGuidText);
+            CHECK(ref.has_value(), "the test's GUID parses");
+            if (ref) {
+                const std::string line = bindLayoutLine(*ref);
+                CHECK_STR(line, std::string("simplaylist jl_bind=guid:") + kGuidUpper, "the element, then the braced guid");
+                // The value after "jl_bind=", as the host hands it over, parses back to the same playlist.
+                const std::string prefix = "simplaylist jl_bind=";
+                CHECK(line.compare(0, prefix.size(), prefix) == 0, "starts with the element and the key");
+                const PanelHostParams parsed = parseOne(@"jl_bind", @(line.substr(prefix.size()).c_str()));
+                CHECK(parsed.bind == PanelBindKind::Guid, "reads back as a guid bind");
+                CHECK(parsed.bindRef && *parsed.bindRef == *ref, "the same playlist");
+                CHECK(showsBand(parsed), "and its panel has the band");
+            }
+            // A lower-case GUID comes out upper case, as index.txt and pfc::print_guid have it.
+            const std::optional<PlaylistRef> lower = PlaylistRef::parse("4fa6d2c1-0b3e-4c5d-8e7f-112233445566");
+            CHECK(lower && ref && bindLayoutLine(*lower) == bindLayoutLine(*ref), "upper case whatever it was parsed from");
         }
     }
     TEST_MAIN_END();

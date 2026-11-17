@@ -16,8 +16,11 @@
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../Core/PanelHostParams.h"
+#include "../Core/PlaylistRef.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/LibrarySelectionSort.h"
+#include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
@@ -73,6 +76,8 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *finderOpenTargetPopup;
 @property (nonatomic, assign) NSRect finderOpenTargetPopupFrame;
 @property (nonatomic, weak)   NSView *finderOpenTargetPopupParent;
+@property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
+@property (nonatomic, strong) NSButton *layoutLineCopyButton;
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
@@ -625,6 +630,37 @@ static const double kNoArtDrag = -1;
         styleNote.font = [NSFont systemFontOfSize:10];
         styleNote.textColor = [NSColor secondaryLabelColor];
         [styleContent addSubview:styleNote];
+
+        // ==================== LAYOUT LINES (side box, under Display Style) ====================
+        // W7 (p7-design 3.12): a layout line that makes a panel show one playlist whichever is active,
+        // "simplaylist jl_bind=guid:{...}", copied to the clipboard for the layout editor. GUIDs aren't shown anywhere
+        // else, so without this a guid bind couldn't be typed. Reads the playlists when the page opens (-loadSettings),
+        // writes no setting.
+        CGFloat linesBoxY = styleBoxY + 150 + 12;  // below the Display Style box
+        NSBox *linesBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, linesBoxY, styleW, 112)];
+        linesBox.title = @"Layout Lines";
+        linesBox.titlePosition = NSAtTop;
+        [container addSubview:linesBox];
+
+        NSView *linesContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 92)];
+        linesBox.contentView = linesContent;
+
+        CGFloat ly = 8;
+        NSTextField *linesNote = [NSTextField wrappingLabelWithString:
+            @"A panel with this line in a layout shows the playlist, whichever one is active."];
+        linesNote.frame = NSMakeRect(sMargin, ly, sW, 28);
+        linesNote.font = [NSFont systemFontOfSize:10];
+        linesNote.textColor = [NSColor secondaryLabelColor];
+        [linesContent addSubview:linesNote];
+        ly += 34;
+
+        CGFloat copyW = 84;
+        _layoutLinePlaylistPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(sMargin, ly, sW - copyW - 8, 26)
+                                                              pullsDown:NO];
+        [linesContent addSubview:_layoutLinePlaylistPopup];
+        _layoutLineCopyButton = [NSButton buttonWithTitle:@"Copy Line" target:self action:@selector(copyLayoutLine:)];
+        _layoutLineCopyButton.frame = NSMakeRect(sMargin + sW - copyW, ly, copyW, 26);
+        [linesContent addSubview:_layoutLineCopyButton];
     }
 
     // Load current settings
@@ -809,6 +845,43 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 
     // Validate the loaded pattern fields once so warnings show for any saved typos.
     [self refreshPatternWarnings];
+
+    [self reloadLayoutLinePlaylists];
+}
+
+// Every playlist in tab order, by name, with its GUID as the item's object, the active one selected. Items go through the
+// menu, as two playlists can share a name and -addItemWithTitle: keeps only one of a title. A playlist with no name shows
+// as "(no name)". Copy Line is off with no playlist.
+- (void)reloadLayoutLinePlaylists {
+    NSMenu *menu = _layoutLinePlaylistPopup.menu;
+    [menu removeAllItems];
+    auto pm = playlist_manager::get();
+    simplaylist::SdkPlaylistHost host;
+    const t_size count = pm->get_playlist_count();
+    const t_size active = pm->get_active_playlist();
+    NSMenuItem *selected = nil;
+    pfc::string8 name;
+    for (t_size i = 0; i < count; i++) {
+        const std::optional<simplaylist::PlaylistRef> ref = host.refAt(i);
+        if (!ref) continue;
+        NSString *title = pm->playlist_get_name(i, name) ? [NSString stringWithUTF8String:name.c_str()] : nil;
+        NSMenuItem *item = [menu addItemWithTitle:(title.length > 0 ? title : @"(no name)") action:nil keyEquivalent:@""];
+        item.representedObject = @(ref->toString().c_str());
+        if (i == active) selected = item;
+    }
+    if (selected) [_layoutLinePlaylistPopup selectItem:selected];
+    _layoutLineCopyButton.enabled = menu.numberOfItems > 0;
+}
+
+// The selected playlist's layout line (Core/PanelHostParams.h, bindLayoutLine) on the general pasteboard, as plain text.
+- (void)copyLayoutLine:(id)sender {
+    id guid = _layoutLinePlaylistPopup.selectedItem.representedObject;
+    if (![guid isKindOfClass:[NSString class]]) return;
+    const std::optional<simplaylist::PlaylistRef> ref = simplaylist::PlaylistRef::parse([(NSString *)guid UTF8String]);
+    if (!ref) return;
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    [pasteboard setString:@(simplaylist::bindLayoutLine(*ref).c_str()) forType:NSPasteboardTypeString];
 }
 
 // Build the Target playlist popup fresh from scratch. Avoids removeAllItems

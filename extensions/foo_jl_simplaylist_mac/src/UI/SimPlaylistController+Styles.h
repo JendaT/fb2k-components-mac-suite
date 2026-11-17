@@ -64,7 +64,8 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)next
               classes:(unsigned)classes
                anchor:(const std::optional<simplaylist::ScrollAnchor> &)anchor;
-// The column header's height above the list under these settings, 0 where it's hidden (a style with none, jl_chrome=none).
+// The column header's height above the list under these settings, 0 where it's hidden (a style with none, jl_chrome=none),
+// plus a bound panel's band above it (D224), which shows in every style.
 - (double)columnHeaderTopFor:(const simplaylist::SimPlaylistSettings &)settings;
 // Where the viewport stands now, for the switch pin.
 - (simplaylist::ViewportMark)viewportMark;

@@ -9,7 +9,8 @@
 //  state its live preview shares with the controller is SimPlaylistController+Styles.h's.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
-//  host is only forward-declared here; both .mm files include its header.
+//  host is only forward-declared here; both .mm files include its header. The binding category
+//  (SimPlaylistController+Binding.mm) sets the band through these too.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -21,6 +22,7 @@
 
 #import "SimPlaylistController.h"
 #include "../Core/PanelHostParams.h"
+#include "../Core/RoleBandText.h"
 
 #include <memory>
 
@@ -32,6 +34,7 @@ class SdkPlaylistHost;
 @class SimPlaylistColumnsController;
 @class SimPlaylistHeaderBar;
 @class SimPlaylistKnobWatcher;
+@class SimPlaylistRoleBand;
 @class SimPlaylistRowProvider;
 
 @interface SimPlaylistController () {
@@ -55,6 +58,11 @@ class SdkPlaylistHost;
     SimPlaylistHeaderBar *_headerBar;
     NSScrollView *_scrollView;
     SimPlaylistRowProvider *_rows;
+    // The band above the column header (W7, D224): made in -loadView for a panel that shows a playlist by jl_bind=guid,
+    // unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and never changed; nil for every other panel, whose
+    // frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names.
+    SimPlaylistRoleBand *_band;
+    simplaylist::RoleBandState _bandState;
 }
 
 @end

@@ -132,6 +132,14 @@ long headerAccent(long accentSetting, const PanelHostParams &host) {
     return host.chrome == PanelChrome::Full ? accentSetting : 0;
 }
 
+bool showsBand(const PanelHostParams &host) {
+    return host.bind == PanelBindKind::Guid && host.bindRef && host.chrome != PanelChrome::None;
+}
+
+std::string bindLayoutLine(const PlaylistRef &ref) {
+    return "simplaylist jl_bind=guid:{" + ref.toString() + "}";
+}
+
 PanelHostParams parsePanelHostParams(id _Nullable params) {
     PanelHostParams parsed;
     if (![params isKindOfClass:[NSDictionary class]]) return parsed;

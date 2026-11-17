@@ -1,0 +1,50 @@
+//
+//  SimPlaylistRoleBand.h
+//  foo_simplaylist_mac
+//
+//  The band (p7-design D224, 3.9): one line at the column header's height above it, which says what a bound panel shows
+//  (Core/RoleBandText.h), with an optional button at its right end. The controller makes it for a panel that shows a
+//  playlist by jl_bind=guid, unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and sets its text and button
+//  (SimPlaylistController+Binding.mm); every other panel has none. Drawn as the column header's background is, glass and
+//  accent included, so the two read as one strip.
+//
+//  And the panel's stack, SimPlaylistLayoutPanelStack: the band, the column header and the scroll view from the root's
+//  top down, which -[SimPlaylistController layoutHeaderAndScrollView] lays out through it. With no band it lays out what
+//  that method did before the band, frame for frame.
+//
+//  SDK-free, as the view is: Scripts/check_sdk_free.sh compiles it alone. Tested by Tests/SimPlaylistViewFrameTests.mm.
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+#import "../../../../shared/UIStyles.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface SimPlaylistRoleBand : NSView
+
+// The one line, truncated at its tail where it doesn't fit. Empty to start with, and nil sets it empty.
+@property (nonatomic, copy, null_resettable) NSString *text;
+// The column header's size (its height, the font) and accent, and whether the panel draws no fill of its own: set with
+// the header bar's, from the same settings.
+@property (nonatomic, assign) fb2k_ui::SizeVariant headerSize;
+@property (nonatomic, assign) fb2k_ui::AccentMode accentMode;
+@property (nonatomic, assign) BOOL glassBackground;
+// The button at the right end: shown with a title, hidden with nil or an empty one. A click calls action once, on main.
+// W7's states have none (RoleBandText.h): the role states' buttons come with W14 and W17.
+- (void)setButtonTitle:(nullable NSString *)title action:(nullable void (^)(void))action;
+// The button itself, for the tests: hidden while there's none.
+@property (nonatomic, readonly) NSButton *button;
+
+@end
+
+// The panel's subviews in its root, which isn't flipped, from the top: the band at headerHeight (when there is one), the
+// column header at headerHeight under it, and the scroll view below, to the root's bottom. headerShown NO (jl_chrome=none,
+// or a display style with no column header) hides the header, which keeps its frame, and the scroll view reaches up to
+// the band, or with none to the root's top. Each spans the root's width. band nil is a panel with no band, laid out as
+// before it existed.
+void SimPlaylistLayoutPanelStack(NSView *root, SimPlaylistRoleBand *_Nullable band, NSView *header, NSScrollView *scrollView,
+                                 BOOL headerShown, CGFloat headerHeight);
+
+NS_ASSUME_NONNULL_END

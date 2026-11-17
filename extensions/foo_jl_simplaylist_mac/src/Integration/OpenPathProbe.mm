@@ -4541,8 +4541,8 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
     // The display style the panel's view took (DisplayStyle.h), -1 with no view. header_hidden above follows it: Rows and
     // Grid hide the column header as jl_chrome=none does.
     const long long style = view ? (long long)[view probeDisplayStyle] : -1;
-    // W2's fields: which playlist the panel shows and what of it, and what its jl_bind names. band and band_h are the
-    // band's, which comes at W7: "-" until then.
+    // W2's fields: which playlist the panel shows and what of it, and what its jl_bind names. W7's: the band's state by
+    // name ("-" with none), its height and the shown column header's, so scroll_top reads as band_h plus header_h.
     const std::string current = [summary[@"current"] UTF8String] ?: "";
     const size_t currentIndex = playlistIndexOfGuidText(current);
     const size_t active = playlist_manager::get()->get_active_playlist();
@@ -4553,7 +4553,7 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
     const std::vector<size_t> inView = panelIndicesInView(view);
     const std::string bindText = [summary[@"bind_text"] UTF8String] ?: "";
     note("panel",
-         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld ref=%s count=%ld top_index=%ld active=%d sel=%lu focus=%ld opens=%ld rows_hash=%s text_ok=%s band=- band_h=- bind_form=%s bind_ref=%s s_differs=%s",
+         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld ref=%s count=%ld top_index=%ld active=%d sel=%lu focus=%ld opens=%ld rows_hash=%s text_ok=%s band=%s band_h=%.2f header_h=%.2f bind_form=%s bind_ref=%s s_differs=%s",
          step, (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
          fill, [summary[@"blur"] boolValue] ? 1 : 0, [summary[@"header_hidden"] boolValue] ? 1 : 0,
          (long)[summary[@"header_accent"] integerValue], [summary[@"scroll_top"] doubleValue],
@@ -4563,7 +4563,9 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
          (unsigned long long)draws, style, boundRefClass(run.refs, current), view ? (long)view.itemCount : -1L, (long)top,
          currentIndex != SIZE_MAX && currentIndex == active ? 1 : 0, view ? (unsigned long)view.selectedIndices.count : 0UL,
          view ? (long)view.focusIndex : -1L, (long)[summary[@"opens"] integerValue],
-         panelRowsHash(inView, currentIndex).c_str(), panelTextOk(view, inView, ownPlaylist).c_str(), bindForm(bindText),
+         panelRowsHash(inView, currentIndex).c_str(), panelTextOk(view, inView, ownPlaylist).c_str(),
+         [summary[@"band"] UTF8String] ?: "-", [summary[@"band_h"] doubleValue], [summary[@"header_h"] doubleValue],
+         bindForm(bindText),
          panelBindRef(summary, run.refs).c_str(), panelScratchDiffers(run.refs, inView, ownPlaylist).c_str());
 }
 

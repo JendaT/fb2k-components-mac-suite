@@ -18,6 +18,7 @@
 #import "SimPlaylistContextMenu.h"
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPanelSide.h"
+#import "SimPlaylistRoleBand.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -189,6 +190,15 @@
     _headerBar.accentMode = accentMode;
     [container addSubview:_headerBar];
 
+    // A panel that shows a playlist by jl_bind=guid has a band above the header (D224), at its size and accent, which says
+    // which playlist from the first open on (-refreshBand). Every other panel has none, and its frames are as before.
+    if (simplaylist::showsBand(_hostParams)) {
+        _band = [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect];
+        _band.headerSize = headerSize;
+        _band.accentMode = accentMode;
+        [container addSubview:_band];
+    }
+
     _scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
     [self layoutHeaderAndScrollView];
     _scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -292,18 +302,16 @@
     SPL_ON_SCROLL(_playlistView);
 }
 
-// The column header at the root's top, at its size's height, and the scroll view below it. With jl_chrome=none
-// (Core/PanelHostParams.h, showsHeader), or in a display style with no column header (Rows and Grid, DisplayStyle.h),
-// the header is hidden and the scroll view takes the root's full height. The hidden header keeps its frame, its columns
-// and its place as the columns controller's header: it only takes no clicks, so that panel has no column menu, resize or
-// reorder. The root isn't flipped: y grows upward.
+// The column header at the root's top, at its size's height, and the scroll view below it, through
+// SimPlaylistLayoutPanelStack (SimPlaylistRoleBand.h). With jl_chrome=none (Core/PanelHostParams.h, showsHeader), or in a
+// display style with no column header (Rows and Grid, DisplayStyle.h), the header is hidden and the scroll view takes the
+// root's full height. The hidden header keeps its frame, its columns and its place as the columns controller's header: it
+// only takes no clicks, so that panel has no column menu, resize or reorder. A bound panel's band (D224) sits above the
+// header at the same height, in every style, and the header and the scroll view are stacked under it. The root isn't
+// flipped: y grows upward.
 - (void)layoutHeaderAndScrollView {
-    const NSSize size = self.view.bounds.size;
-    const BOOL showsHeader = [self showsColumnHeaderFor:_settings];
-    const CGFloat headerHeight = fb2k_ui::headerHeight(_headerBar.headerSize);
-    _headerBar.frame = NSMakeRect(0, size.height - headerHeight, size.width, headerHeight);
-    _headerBar.hidden = !showsHeader;
-    _scrollView.frame = NSMakeRect(0, 0, size.width, showsHeader ? size.height - headerHeight : size.height);
+    SimPlaylistLayoutPanelStack(self.view, _band, _headerBar, _scrollView, [self showsColumnHeaderFor:_settings],
+                                fb2k_ui::headerHeight(_headerBar.headerSize));
 }
 
 // Whether the column header shows under these settings: the host's chrome has one and the display style does.
@@ -318,6 +326,7 @@
     const simplaylist::PanelBackground background = simplaylist::panelBackground(_settings.glass, _hostParams);
     [self updateGlassEffectView:background.ownBlur];
     _headerBar.glassBackground = !background.fill;
+    _band.glassBackground = !background.fill;
     fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
 }
 
@@ -412,9 +421,10 @@
         [self applyAppearanceChangedFrom:previous];
     }
 
-    // A hidden header's size moves nothing on screen; a header that came or went moved the viewport's top.
+    // A hidden header's size moves nothing on screen, unless there's a band, which takes the size whatever the style; a
+    // header that came or went moved the viewport's top.
     _session->endSettingsChange(anchor, classes,
-                                (previous.headerBarSize != _settings.headerBarSize && headerShown) ||
+                                (previous.headerBarSize != _settings.headerBarSize && (headerShown || _band)) ||
                                     headerWasShown != headerShown);
 }
 
@@ -434,10 +444,13 @@
     return _styleMenu;
 }
 
-// The header's own height, from its size in these settings, where it shows (D177's re-base).
+// The header's own height, from its size in these settings, where it shows (D177's re-base), under a bound panel's band
+// at the same height. The band shows in every style, so across a style switch it's on both sides and cancels out (D224).
 - (double)columnHeaderTopFor:(const simplaylist::SimPlaylistSettings &)settings {
-    if (![self showsColumnHeaderFor:settings]) return 0;
-    return fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(settings.headerBarSize));
+    const double height = fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(settings.headerBarSize));
+    const double band = _band ? height : 0;
+    if (![self showsColumnHeaderFor:settings]) return band;
+    return band + height;
 }
 
 - (simplaylist::ViewportMark)viewportMark {
@@ -453,13 +466,15 @@
 
 - (void)applyAppearanceChangedFrom:(const simplaylist::SimPlaylistSettings &)previous {
     _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
+    _band.accentMode = _headerBar.accentMode;
 
     if (previous.headerBarSize != _settings.headerBarSize) {
         _headerBar.headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+        _band.headerSize = _headerBar.headerSize;
         const CGFloat scrollHeight = NSHeight(_scrollView.frame);
         [self layoutHeaderAndScrollView];
         // The clip view's height moved with the scroll view's, and a short list's document is as tall as that. Under
-        // a hidden header it stays put.
+        // a hidden header it stays put, unless a band above it took the new size.
         if (NSHeight(_scrollView.frame) != scrollHeight) [_playlistView reloadData];
     }
 

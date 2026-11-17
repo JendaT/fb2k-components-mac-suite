@@ -1697,8 +1697,8 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 # panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
                          scroll_top= scroll_h= clip_w= content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb=
                          art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws= style=
-                         ref= count= top_index= active=0|1 sel= focus= opens= rows_hash= text_ok=0|1|- band=- band_h=-
-                         bind_form= bind_ref= s_differs=0|1|-
+                         ref= count= top_index= active=0|1 sel= focus= opens= rows_hash= text_ok=0|1|- band=name|not_found|-
+                         band_h= header_h= bind_form= bind_ref= s_differs=0|1|-
 # panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
 # panels_hold    <t_ns>  window= s=
 # trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels= bound_steps=
@@ -1717,7 +1717,7 @@ every step: the fields after `style=`, and the bound steps' lines take the same 
 | `fill` | 1 if the scroll view draws its background, 0 if not; `mixed` if the header's or the view's `glassBackground` disagrees with it |
 | `blur` | 1 if an `NSVisualEffectView` is a subview of the root |
 | `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode`. Hidden with `jl_chrome=none`, and from Y4 in a display style with no column header (Rows, then Grid), whatever the chrome |
-| `scroll_top`, `scroll_h` | The scroll view's top and height in the root, in points from the root's top. At the panel's full height they are 0 and the root's height, which is `frame_px`'s h over the window's scale |
+| `scroll_top`, `scroll_h` | The scroll view's top and height in the root, in points from the root's top. At the panel's full height they are 0 and the root's height, which is `frame_px`'s h over the window's scale. From W7 a bound panel's band sits above the header, so its `scroll_top` is `band_h` plus `header_h` (below) |
 | `clip_w`, `content_w`, `band_pt` | The clip view's width; the group column, the gutter and the widths of the view's columns; `band_pt` is the first less the second |
 | `fill_index`, `stored_fill_w` | The column that fills the width (`ColumnFitter`'s fill index), and its width in the stored layout; -1 for none. A classic panel prints -1 for both (its fitter has forceFill NO); a shell panel (`host=1`) prints its fill column (the widest left-aligned one, else the last), and that column's stored width, which the fill never changes |
 | `alpha0_pct` | The share of alpha-0 pixels in the scroll view's rect, from a render of the panel's root offscreen at the window's scale into a cleared bitmap (`cacheDisplayInRect:`, as a shot). Glass's blur draws an opaque grey there (Reference shots, "Limits"), so a pixel at alpha 0 is one nothing filled; `-` for a hidden panel |
@@ -1842,7 +1842,8 @@ GUIDs take over 64 KiB, is refused, and the file goes with the refusal. A refusa
 | `opens` | The session's opens so far (`Counts::opens`): an edit applied as an edit leaves it, a reopen adds one |
 | `rows_hash` | FNV over the location hashes of the rows in view, from the playlist it shows; `-` with none |
 | `text_ok` | For each row in view, the data source's text in every column that's a title format with something in its pattern against `playlist_item_format_title` with that pattern on the panel's own playlist: the one its jl_bind names, or the active one. Not the queue column, nor Playing, whose empty pattern formats to "" for every track, so compared alone any playlist passed. 0 on a cell not the same or a row past the own playlist's end; `-` with no row in view, no such column, or no compared cell with any text, which fails like 0 |
-| `band`, `band_h` | The band's (W7): `-` until then |
+| `band` | The band's state (W7, `Core/RoleBandText.h`, D224), never its text: `name` (the playlist's name) or `not_found` ("Playlist not found", the playlist gone); `-` for a panel with no band (one that shows the active playlist, or `jl_chrome=none`). W14 and W17 add the role states. A probe from before W7 prints `-` |
+| `band_h`, `header_h` | The band's height and the column header's, in points, each 0 where there's none or it's hidden, so `scroll_top` is `band_h` plus `header_h`. A probe from before W7 prints `band_h=-` and no `header_h` |
 | `bind_form` | jl_bind's text as the host passed it, with no GUID: `braces` (`guid:{…}`), `bare` (`guid:…`, the braces lost on the way), `guid` (other `guid:` text), `role`, `active`, `other`, `-` for none. `bind=` (the parse) says only `guid` or `unknown` |
 | `bind_ref` | What jl_bind's GUID names: `f10k`, `f50k`, `other`, `-` with no GUID. A panel plays its part in the steps by this, read from the text, so the steps hold on a build that doesn't act on jl_bind |
 | `s_differs` | K7: 1 if S has another track than the panel's own playlist at one of the rows in view at least (so `text_ok` can fail when a panel shows S). Only an index both lists have is compared, as S has 20 tracks and a view of more rows isn't a difference by itself; `-` with no S or no index both have, which fails |
@@ -1901,10 +1902,13 @@ failure):
   S's; `queue_bound` adds 5 entries naming the 50k fixture; `s_differs=1` for both at the switch (K7); D220's writer side
   (K6): `drag_bound`, taken with S active, reads back `drag_indices=0` with `drag_source` and `drag_ref` the 50k fixture and
   5 paths, and `drag_bound_active`, taken with the 10k fixture active, `drag_indices=5` with both the 10k fixture; after
-  `put_back` both fixtures' order hashes are as at bound_start, S is gone and `panels-put_back.png` is kept.
+  `put_back` both fixtures' order hashes are as at bound_start, S is gone and `panels-put_back.png` is kept. And from W7 the
+  band (D224): at every bound step each panel's `band=name` with `band_h` above 0, and the list under band and column header,
+  `scroll_top` equal to `band_h` plus `header_h` (to the hundredth). A probe from before W7 fails this check.
 - **mixed**: two visible panels side by side, one Active and one bound to the 10k fixture; every bound step ran and settled;
-  each shows its own playlist (the Active one the active playlist's class) with `text_ok=1` at every bound step; the Active
-  panel never reopens on bound edits (its `opens` the same across `edit_bound`, `select_bound`, `undo_bound` and `queue_bound`,
+  each shows its own playlist (the Active one the active playlist's class) with `text_ok=1` at every bound step; from W7
+  the bound panel's band as in bound, and none on the Active panel (`band=-`, `band_h=0`, `scroll_top` its header's alone,
+  as before the band); the Active panel never reopens on bound edits (its `opens` the same across `edit_bound`, `select_bound`, `undo_bound` and `queue_bound`,
   with the 10k fixture really edited); and "Properties follow first responder (W6)": `selection` at `focus_bound` is the bound
   panel's `sel`, which is 5 (the rows focus_bound selected, so an empty selection can't pass as 0 and 0), at `focus_active`
   the Active one's, and the two differ; and at `focus_bound` the 5 had reached the bound panel before the focus change
