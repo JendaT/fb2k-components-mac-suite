@@ -39,7 +39,9 @@ extern NSString* const RemoteServerStatusChangedNotification;
 
 // Links a phone on the local network can open, one per active private IPv4
 // interface address of this Mac: http://<ip>:<port>/#k=<pairing token>.
-// Creates the pairing token when there is none yet. Main thread only.
+// Wi-Fi and Ethernet (en*) come first; VM bridge, VPN and peer-to-peer
+// interfaces are left out. Creates the pairing token when there is none yet.
+// Main thread only.
 - (NSArray<NSString *> *)localURLs;
 
 // Stores a new random pairing token and applies it at once: every paired

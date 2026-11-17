@@ -54,6 +54,12 @@
     [self refresh];
 }
 
+// Addresses change with the network: list them again whenever the page shows.
+- (void)viewWillAppear {
+    [super viewWillAppear];
+    [self refresh];
+}
+
 - (void)buildUI {
     CGFloat y = 10;
     const CGFloat labelX = JLPrefsLeftMargin;
