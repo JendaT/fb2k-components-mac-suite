@@ -3,8 +3,9 @@
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16) and the
 # controller's four headers; and the shared
-# play router core, shared/JLPlayRouterCore.h (W11), compiles as plain C++: no SDK, no Foundation, no Objective-C; and the
-# shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation and AppKit alone.
+# play router core, shared/JLPlayRouterCore.h (W11), and the welcome sheet's rules, src/Core/WelcomeSheetPolicy.h (Z3),
+# compile as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9),
+# compiles with Foundation and AppKit alone.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -14,9 +15,9 @@
 # with the same flags. If it compiles, the SDK is reachable without -I (through CPATH, say), the files' passes
 # would prove nothing, and the check fails.
 #
-# The router core is compiled through a one-line file, CXX_FILES below, as C++ (-x c++) rather than Objective-C++, so an
-# include of Foundation fails it too; a second control, a C++ file that includes Foundation, has to fail with those
-# flags, in both variants.
+# The router core and the welcome policy are compiled through one-line files, CXX_FILES below, as C++ (-x c++) rather than
+# Objective-C++, so an include of Foundation fails them too; a second control, a C++ file that includes Foundation, has to
+# fail with those flags, in both variants.
 #
 # Plain clang++ builds against the Command Line Tools SDK (27.2 when this was written), while the product builds
 # against Xcode's (27.0). A difference between Apple SDKs is the product build's to catch: this check is only
@@ -54,6 +55,7 @@ CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.m
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
 CONTROLLER_BINDING_HEADER=build/tests/check_sdk_free_controller_binding_header.mm
 ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
+WELCOME_POLICY=build/tests/check_sdk_free_welcome_policy.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 FILES=(
     src/UI/SimPlaylistView.mm
@@ -80,6 +82,7 @@ FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsynt
 # Plain C++, project-relative, the same way.
 CXX_FILES=(
     "$ROUTER_CORE"
+    "$WELCOME_POLICY"
 )
 CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall)
 
@@ -95,6 +98,7 @@ printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DI
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
+printf '#include "../../src/Core/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"

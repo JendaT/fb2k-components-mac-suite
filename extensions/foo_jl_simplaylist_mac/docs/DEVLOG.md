@@ -5136,3 +5136,42 @@ root `"schema": 1`, and fields this build doesn't know kept through a save, at t
   fields, none from the parser, `auto_resize` or `id` left in, unsorted keys, no max, no stored root, stored over known,
   each of the four writes over nothing, the rebuilt catalogue keeping the layout's fields.
 - **Not checked here**: in the app. The round trip 2.0 to 1.6.2 to 2.0 on a real profile is a hands-on item (L6).
+
+## 2026-11-18: the welcome sheet's rules (Z3)
+
+p8-design Z3 (4.1-4.7), with L1 (no install-kind detection, one wording) and L8 (writes against the show-time snapshot).
+`src/Core/WelcomeSheetPolicy.h`, header-only, no SDK and no Foundation, with no consumer yet: Z5's sheet and coordinator do
+what it decides.
+
+- **Texts**: 4.2's update wording for every install (L1): "SimPlaylist 2.0", the intro, the Double-click pair with each
+  option's note, Look, and the footer. No `decideInstallKind`, no `kNewInstallPreselectsBrowsing`.
+- **`welcomeStep`**, in this order: Quitting, Answered (`welcome_seen` from 1 up, so a later sheet's answer counts too),
+  Showing (the sheet is already up, the automatic one or Preferences'), NoPanel, Hidden, Busy, Show. Showing is one more
+  than 4.7 lists: it's how "one at a time" reads. The panel is the first visible one in the key window, else the first
+  visible one; visible means the view isn't hidden and its window is on screen and not in the Dock. Busy is the chosen
+  panel's window with a sheet, or entering or leaving full screen (L8), or an app-modal session; a sheet on a window that
+  wasn't chosen doesn't matter. Quitting comes before Answered, so nothing is read during quit; 4.1's table lists
+  `welcome_seen` first, but both mean never. After a Closed (the window went, L8) the next check may show it again.
+- **`welcomePreselection`**: Browsing only at mode 1, as the router and Preferences' Browsing box read it; the style and
+  the tile size as the loader reads them (`acceptedDisplayStyle`, `acceptedGridTileSize`). The row size is read as the
+  panels draw it: 0-2 as stored, Normal for anything else (`shared/UIStyles.h`'s `rowHeight` and `rowsTrackHeight` both
+  fall back to Normal). Preferences' Row Size pop-up clamps instead (`selectClampedItem`); classic, left as it is.
+- **`welcomeSizeControl`**: "Tile size:" with Preferences' Grid titles in Grid, "Row size:" with Compact / Normal / Large
+  otherwise, item i being value i for both.
+- **`welcomeWrites`**: Closed nothing; Skip only `welcome_seen`; Done each value whose control differs from what the
+  snapshot preselected, in the order mode, `display_style`, the size key, then `welcome_seen`. Compared with the
+  preselection, not with the raw stored value: a stored value no control offers (a later build's style, a `display_size`
+  of 9) stays unless its control is moved, and a value changed elsewhere while the sheet is up isn't undone. Only the
+  size key the chosen style shows is written, so a row size changed before switching to Grid, then hidden, isn't.
+  `welcome_seen` is written only while the snapshot's isn't answered, so a sheet reopened from Preferences writes only
+  differences, and a later sheet's answer is never lowered. Flags: `browsingChanged` with the mode, `postSettingsChanged`
+  with a display key. `welcomeDisplayStyleKey` maps `display_style` and `grid_tile_size` to `storeDisplayStyleKeyWrite`'s
+  keys.
+- **Tests**: `WelcomeSheetPolicyTests` (422 checks): every step reason and its order over all flag combinations; the
+  panel chosen; shown once, and again after a Closed; the mode absent, 0, 1, 7 and the extremes; the look over valid,
+  stray and extreme values; the size pop-up per style against Preferences' items; 28 write rows; a sweep of 124416
+  snapshot, choice, answer and `welcome_seen` combinations (each key at most once, in order, `welcome_seen` last, Done's
+  writes read back as the choice and a second Done writes nothing); the texts. 24 mutations of the header in scratch
+  copies each fail it.
+- **`check_sdk_free`**: the header compiles as plain C++ through a one-line file, like the router core: 38 compiles.
+- **Not checked here**: in the app; nothing calls it yet.

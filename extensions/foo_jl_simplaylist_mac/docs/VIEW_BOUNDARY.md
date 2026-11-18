@@ -312,8 +312,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   Y13) `SimPlaylistController+Styles.h` and (since W7) `SimPlaylistController+Binding.h`, and (since W9) a one-line file
   including `shared/jl_pasteboard.h` (Foundation and AppKit only; since W10 the view, `SimPlaylistDropPayload.mm` and
   `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
-  and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, compiled as C++
-  (`-x c++`) so Foundation fails it too: 36 compiles. First, in both variants, a negative
+  and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h` and (since Z3) one
+  including `src/Core/WelcomeSheetPolicy.h`, compiled as C++ (`-x c++`) so Foundation fails them too: 38 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
