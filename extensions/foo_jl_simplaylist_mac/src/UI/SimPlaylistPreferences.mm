@@ -18,6 +18,7 @@
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/PanelHostParams.h"
+#include "../Core/PatternWarnings.h"
 #include "../Core/PlaylistRef.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/LibrarySelectionSort.h"
@@ -960,43 +961,13 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     [self refreshPatternWarnings];
 }
 
-// Scan a title-format pattern for common typos that produce empty output.
-// Returns a warning string for display, or nil if no issues found.
-// We deliberately only flag KNOWN typos (not "unknown" fields), since custom
-// tags are valid in foobar2000 and we don't want false positives.
+// The typo line for a pattern (Core/PatternWarnings.h, p9-design P9-3): known typos only, never "unknown" fields, as
+// custom tags are valid in foobar2000. nil when there is none.
 + (NSString *)warningForPattern:(NSString *)pattern {
     if (pattern.length == 0) return nil;
-    NSString *lower = pattern.lowercaseString;
-
-    // typo → correction (in lowercase; we match case-insensitive)
-    static NSDictionary<NSString *, NSString *> *typos = nil;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        typos = @{
-            @"%albumartist%":   @"%album artist%",
-            @"%album_artist%":  @"%album artist%",
-            @"%albumartists%":  @"%album artist%",
-            @"%trackno%":       @"%tracknumber%",
-            @"%track_number%":  @"%tracknumber%",
-            @"%trackno.%":      @"%tracknumber%",
-            @"%discno%":        @"%discnumber%",
-            @"%disc_number%":   @"%discnumber%",
-            @"%discno.%":       @"%discnumber%",
-            @"%year%":          @"%date%",
-            @"%total_tracks%":  @"%totaltracks%",
-            @"%total_discs%":   @"%totaldiscs%",
-        };
-    });
-
-    NSMutableArray<NSString *> *hits = [NSMutableArray array];
-    for (NSString *typo in typos) {
-        if ([lower rangeOfString:typo].location != NSNotFound) {
-            [hits addObject:[NSString stringWithFormat:@"%@ → %@", typo, typos[typo]]];
-        }
-    }
-    if (hits.count == 0) return nil;
-    return [NSString stringWithFormat:@"Unknown field — did you mean: %@",
-            [hits componentsJoinedByString:@", "]];
+    const std::string warning = simplaylist::patternTypoWarning(pattern.UTF8String ?: "");
+    if (warning.empty()) return nil;
+    return [NSString stringWithUTF8String:warning.c_str()];
 }
 
 // Resolve a pattern against a representative track from the active playlist —

@@ -1,0 +1,292 @@
+//
+//  PrefsText.h
+//  foo_simplaylist_mac
+//
+//  The words of the Preferences pages in cards (p9-design P9-3, as written for P9-4 and P9-6 in its section 3, with
+//  correction N12 to the Pattern syntax text): card titles, subsections, headings, checkbox titles, placeholders, hints,
+//  pop-up items, button titles, the (?) topics and texts, and the group pattern's warning. "Today's" texts (the Keep
+//  playing popover and note, the library sort note, the drag-to-Finder warning, the cover cache and album spacing
+//  tooltips) are the pre-P9 page's, character for character. The Layout Lines note is the fixed one: the panel always
+//  shows the chosen playlist, whichever is active (before P9 it read the other way round).
+//
+//  Card titles are written as words; UI/SimPlaylistPrefsCards.mm shows them in capitals. Header display's items are
+//  Core/DisplayStyleOptions.h's List titles, and the Display Style card's items that file's prefs* titles, so they
+//  aren't here. The Try JL Shell card's texts come with it (P9-10).
+//
+//  kPrefsTexts lists every text once, for the tests; kPrefsItemLists every pop-up's items.
+//
+//  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsTextsTests.cpp. UTF-8: "…", "›", "⌥" and "•" are typographic
+//  characters, not emoji.
+//
+
+#pragma once
+
+#include <cstddef>
+#include <iterator>
+
+namespace simplaylist::prefs_text {
+
+// The page titles (JLCreatePreferencesTitle)
+inline constexpr const char *kPageTitle = "SimPlaylist";
+inline constexpr const char *kCustomColumnsPageTitle = "Custom Columns";
+
+// Card titles
+inline constexpr const char *kGroupingCard = "Grouping";
+inline constexpr const char *kHeadersAndGroupsCard = "Headers and Groups";
+inline constexpr const char *kAlbumArtCard = "Album Art";
+inline constexpr const char *kDisplayStyleCard = "Display Style";
+inline constexpr const char *kTrackLinesCard = "Track Lines";
+inline constexpr const char *kBehaviorCard = "Behavior";
+inline constexpr const char *kLayoutLinesCard = "Layout Lines";
+inline constexpr const char *kCustomColumnsCard = "Custom Columns";
+
+// Subsections
+inline constexpr const char *kGroupHeadersSubsection = "Group headers";
+inline constexpr const char *kColumnHeaderSubsection = "Column header";
+inline constexpr const char *kPlaybackSubsection = "Playback";
+inline constexpr const char *kLibrarySubsection = "Library";
+inline constexpr const char *kFinderSubsection = "Finder";
+inline constexpr const char *kTroubleshootingSubsection = "Troubleshooting";
+
+// Headings, each above its control
+inline constexpr const char *kPresetHeading = "Preset";
+inline constexpr const char *kHeaderPatternHeading = "Group header pattern";
+inline constexpr const char *kSubgroupPatternHeading = "Subgroup pattern";
+inline constexpr const char *kHeaderDisplayHeading = "Header display";
+inline constexpr const char *kGroupHeaderSpacingHeading = "Group header spacing";
+inline constexpr const char *kAlbumSpacingHeading = "Album spacing";
+inline constexpr const char *kColumnHeaderSizeHeading = "Size";
+inline constexpr const char *kAccentHeading = "Accent";
+inline constexpr const char *kAlbumArtSizeHeading = "Size";
+inline constexpr const char *kStyleHeading = "Style";
+inline constexpr const char *kRowsHeading = "Rows";
+inline constexpr const char *kGridHeading = "Grid";
+inline constexpr const char *kRowSizeHeading = "Row size";
+inline constexpr const char *kQueueColumnHeading = "Queue column";
+inline constexpr const char *kOpenFromFinderHeading = "Open from Finder";
+
+// Checkbox titles
+inline constexpr const char *kShowFirstSubgroupCheckbox = "Show first subgroup header (e.g., Disc 1)";
+inline constexpr const char *kHideSingleSubgroupCheckbox = "Hide subgroups if only one in album";
+inline constexpr const char *kGroupPatternCheckbox = "Use different pattern for the group";
+inline constexpr const char *kShowGroupDurationCheckbox = "Show album duration in group header";
+inline constexpr const char *kGlassBackgroundCheckbox = "Glass background";
+inline constexpr const char *kNowPlayingShadingCheckbox = "Highlight now playing row";
+inline constexpr const char *kDimParenthesesCheckbox = "Dim text in parentheses () and []";
+inline constexpr const char *kPreserveQueueCheckbox = "Double-click preserves playback queue";
+inline constexpr const char *kKeepPlayingCheckbox = "Keep playback in its playlist";
+inline constexpr const char *kSortLibraryCheckbox = "Sort library selection by:";
+inline constexpr const char *kDragToFinderMoveCheckbox = "Drag to Finder moves files (hold ⌥ to copy)";
+inline constexpr const char *kDebugRenderingCheckbox = "Show debug rendering diagnostics";
+
+// Placeholders. The group pattern's is also what ticking its box fills in when it has none (PR #26's pattern, P9-6).
+inline constexpr const char *kHeaderPatternPlaceholder = "[%album artist% - ][%album%]";
+inline constexpr const char *kSubgroupPatternPlaceholder = "[Disc %discnumber%]";
+inline constexpr const char *kGroupPatternPlaceholder = "['['%date%']' ][%album%]";
+
+// Hints, notes and tooltips
+inline constexpr const char *kPreviewPrefix = "Preview: ";
+inline constexpr const char *kHeaderDisplayHint =
+    "How List shows a group's header. Rows and Grid set theirs under Display Style.";
+inline constexpr const char *kAlbumSpacingTooltip =
+    "Empty rows between albums, after the tracks or the album art, whichever ends lower";
+// The value right of Album Art's Size heading (a long long), and the cover cache's size in MB (an unsigned long long).
+inline constexpr const char *kAlbumArtSizeFormat = "%lld px";
+inline constexpr const char *kCoverCacheFormat = "Cover cache: %llu MB";
+inline constexpr const char *kCoverCacheHint =
+    "Covers kept on this disk, so they show without reaching the music volume. They come back as they're "
+    "shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
+inline constexpr const char *kDisplayStyleHint =
+    "List's group headers are under Headers and Groups. A panel whose layout line sets jl_style keeps its own style.";
+inline constexpr const char *kGlassBackgroundHint = "A translucent panel background.";
+inline constexpr const char *kKeepPlayingNote =
+    "Prevents library browsing (ReFacets) from changing which playlist continues playing when the current track ends";
+inline constexpr const char *kLibrarySortNote =
+    "Re-sorts the ReFacets selection each time it changes, so the order survives switching artists";
+inline constexpr const char *kDragToFinderMoveWarning =
+    "Warning: moves files from their original location when dragging out of foobar2000";
+inline constexpr const char *kLayoutLinesNote =
+    "A panel with this line always shows the playlist chosen here, whichever playlist is active.";
+inline constexpr const char *kCustomColumnsHint =
+    "Columns added here appear in the column header's right-click menu, under Custom.";
+
+// Button titles
+inline constexpr const char *kClearButton = "Clear";
+inline constexpr const char *kCopyLineButton = "Copy Line";
+
+// The (?) buttons: each one's topic (its accessibility label is "Help: <topic>") and text.
+inline constexpr const char *kPatternSyntaxTopic = "Pattern syntax";
+inline constexpr const char *kPatternSyntaxHelp =
+    "Patterns use foobar2000's title formatting. Field names keep their spaces: %artist%, %album artist%, %album%, "
+    "%title%, %tracknumber%, %discnumber%, %date%, %length%. %album artist% falls back to %artist% when a track has no "
+    "album artist tag.\n"
+    "\n"
+    "[ … ] shows its contents only when a field inside has a value: [Disc %discnumber%] shows \"Disc 2\" when the "
+    "track has a disc number, and nothing when it hasn't.\n"
+    "\n"
+    "$if2(%a%,%b%) uses %a%, or %b% when %a% is empty, for example $if2(%album artist%,%artist%).\n"
+    "\n"
+    "A new group starts wherever the header pattern gives a different text from the track before, or the group "
+    "pattern does when that option is on. Each preview formats the focused track of the active playlist.";
+
+inline constexpr const char *kGroupPatternTopic = "Group pattern";
+inline constexpr const char *kGroupPatternHelp =
+    "Normally the group header pattern does two jobs: its text is the group's name, and a new group starts wherever "
+    "that text changes from one track to the next.\n"
+    "\n"
+    "With this option on, the jobs are split:\n"
+    "• The group header pattern above still names the group, from the group's first track.\n"
+    "• This pattern decides which tracks form a group: neighbouring tracks that give the same text here stay in one "
+    "group, even when their header text differs.\n"
+    "\n"
+    "Example: header [%album artist% - ][%album%] and group pattern ['['%date%']' ][%album%]. A compilation whose "
+    "tracks each carry their own album artist shows as one group, named after its first track.\n"
+    "\n"
+    "Only neighbouring tracks can form a group, so the playlist's order still matters. Clearing this field turns the "
+    "option off.";
+
+inline constexpr const char *kTryALineTopic = "Try a line";
+inline constexpr const char *kTryALineHelp =
+    "A layout line puts a SimPlaylist panel in your layout that always shows the playlist you choose here, whichever "
+    "playlist is active.\n"
+    "\n"
+    "To try one:\n"
+    "1. Choose a playlist and click Copy Line.\n"
+    "2. Open View › Layout › Edit Layout…\n"
+    "3. Replace an existing simplaylist line with the copied one, or paste it on a new line where another panel "
+    "should go, indented like its neighbours (one space per level).\n"
+    "4. Click Apply.\n"
+    "\n"
+    "To undo it, change the line back to simplaylist (or delete it) and click Apply. Before a bigger change, copy "
+    "your layout text somewhere safe.";
+
+inline constexpr const char *kKeepPlayingTopic = "Keep playback in its playlist";
+inline constexpr const char *kKeepPlayingHelp =
+    "foobar2000 tracks two playlists independently: the one displayed in the UI "
+    "(active playlist) and the one playback continues in when the current track "
+    "ends (playing playlist).\n\n"
+    "On the Mac, browsing the media library with ReFacets silently redirects the "
+    "playing playlist to a hidden playlist mirroring your selection. Your track "
+    "keeps playing, but the moment it ends, playback jumps to the first browsed "
+    "track and abandons your playlist. No native setting prevents this.\n\n"
+    "With this option on, SimPlaylist detects the redirect and points playback "
+    "continuation back at the playlist the current track is playing from, so "
+    "browsing the library never changes what plays next.\n\n"
+    "Double-clicking a track in ReFacets still starts playback from the selection "
+    "as usual, and the playback queue always takes priority either way. Each "
+    "restore is logged to the foobar2000 console.";
+
+// The warning box under the group pattern block (P9-6), always shown: its lead in bold, then the rest.
+inline constexpr const char *kGroupPatternWarningLead = "The right fix is correct tags.";
+inline constexpr const char *kGroupPatternWarning =
+    "A release splits into several groups when its tracks carry different Album Artist tags. Give every track of the "
+    "release the same Album Artist (for example \"Various Artists\" on a compilation) and it shows as one album here, "
+    "in the library and in other components. Use a separate group pattern only when you can't change the tags. A "
+    "group pattern without the artist also joins neighbouring albums that share a title and year.";
+
+// Pop-up items, by stored value
+inline constexpr const char *kSizeItems[] = {"Compact", "Normal", "Large"};  // Row size, and the column header's Size
+inline constexpr const char *kGroupHeaderSpacingItems[] = {"Compact", "Normal", "Larger"};
+inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows"};
+inline constexpr const char *kAccentItems[] = {"None", "Tinted"};
+inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent color"};
+inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",
+                                                   "Send to named playlist"};
+
+// Every text above once, for the tests. help marks a (?) text.
+struct PrefsTextEntry {
+    const char *name;
+    const char *text;
+    bool help;
+};
+
+inline constexpr PrefsTextEntry kPrefsTexts[] = {
+    {"kPageTitle", kPageTitle, false},
+    {"kCustomColumnsPageTitle", kCustomColumnsPageTitle, false},
+    {"kGroupingCard", kGroupingCard, false},
+    {"kHeadersAndGroupsCard", kHeadersAndGroupsCard, false},
+    {"kAlbumArtCard", kAlbumArtCard, false},
+    {"kDisplayStyleCard", kDisplayStyleCard, false},
+    {"kTrackLinesCard", kTrackLinesCard, false},
+    {"kBehaviorCard", kBehaviorCard, false},
+    {"kLayoutLinesCard", kLayoutLinesCard, false},
+    {"kCustomColumnsCard", kCustomColumnsCard, false},
+    {"kGroupHeadersSubsection", kGroupHeadersSubsection, false},
+    {"kColumnHeaderSubsection", kColumnHeaderSubsection, false},
+    {"kPlaybackSubsection", kPlaybackSubsection, false},
+    {"kLibrarySubsection", kLibrarySubsection, false},
+    {"kFinderSubsection", kFinderSubsection, false},
+    {"kTroubleshootingSubsection", kTroubleshootingSubsection, false},
+    {"kPresetHeading", kPresetHeading, false},
+    {"kHeaderPatternHeading", kHeaderPatternHeading, false},
+    {"kSubgroupPatternHeading", kSubgroupPatternHeading, false},
+    {"kHeaderDisplayHeading", kHeaderDisplayHeading, false},
+    {"kGroupHeaderSpacingHeading", kGroupHeaderSpacingHeading, false},
+    {"kAlbumSpacingHeading", kAlbumSpacingHeading, false},
+    {"kColumnHeaderSizeHeading", kColumnHeaderSizeHeading, false},
+    {"kAccentHeading", kAccentHeading, false},
+    {"kAlbumArtSizeHeading", kAlbumArtSizeHeading, false},
+    {"kStyleHeading", kStyleHeading, false},
+    {"kRowsHeading", kRowsHeading, false},
+    {"kGridHeading", kGridHeading, false},
+    {"kRowSizeHeading", kRowSizeHeading, false},
+    {"kQueueColumnHeading", kQueueColumnHeading, false},
+    {"kOpenFromFinderHeading", kOpenFromFinderHeading, false},
+    {"kShowFirstSubgroupCheckbox", kShowFirstSubgroupCheckbox, false},
+    {"kHideSingleSubgroupCheckbox", kHideSingleSubgroupCheckbox, false},
+    {"kGroupPatternCheckbox", kGroupPatternCheckbox, false},
+    {"kShowGroupDurationCheckbox", kShowGroupDurationCheckbox, false},
+    {"kGlassBackgroundCheckbox", kGlassBackgroundCheckbox, false},
+    {"kNowPlayingShadingCheckbox", kNowPlayingShadingCheckbox, false},
+    {"kDimParenthesesCheckbox", kDimParenthesesCheckbox, false},
+    {"kPreserveQueueCheckbox", kPreserveQueueCheckbox, false},
+    {"kKeepPlayingCheckbox", kKeepPlayingCheckbox, false},
+    {"kSortLibraryCheckbox", kSortLibraryCheckbox, false},
+    {"kDragToFinderMoveCheckbox", kDragToFinderMoveCheckbox, false},
+    {"kDebugRenderingCheckbox", kDebugRenderingCheckbox, false},
+    {"kHeaderPatternPlaceholder", kHeaderPatternPlaceholder, false},
+    {"kSubgroupPatternPlaceholder", kSubgroupPatternPlaceholder, false},
+    {"kGroupPatternPlaceholder", kGroupPatternPlaceholder, false},
+    {"kPreviewPrefix", kPreviewPrefix, false},
+    {"kHeaderDisplayHint", kHeaderDisplayHint, false},
+    {"kAlbumSpacingTooltip", kAlbumSpacingTooltip, false},
+    {"kAlbumArtSizeFormat", kAlbumArtSizeFormat, false},
+    {"kCoverCacheFormat", kCoverCacheFormat, false},
+    {"kCoverCacheHint", kCoverCacheHint, false},
+    {"kDisplayStyleHint", kDisplayStyleHint, false},
+    {"kGlassBackgroundHint", kGlassBackgroundHint, false},
+    {"kKeepPlayingNote", kKeepPlayingNote, false},
+    {"kLibrarySortNote", kLibrarySortNote, false},
+    {"kDragToFinderMoveWarning", kDragToFinderMoveWarning, false},
+    {"kLayoutLinesNote", kLayoutLinesNote, false},
+    {"kCustomColumnsHint", kCustomColumnsHint, false},
+    {"kClearButton", kClearButton, false},
+    {"kCopyLineButton", kCopyLineButton, false},
+    {"kPatternSyntaxTopic", kPatternSyntaxTopic, false},
+    {"kPatternSyntaxHelp", kPatternSyntaxHelp, true},
+    {"kGroupPatternTopic", kGroupPatternTopic, false},
+    {"kGroupPatternHelp", kGroupPatternHelp, true},
+    {"kTryALineTopic", kTryALineTopic, false},
+    {"kTryALineHelp", kTryALineHelp, true},
+    {"kKeepPlayingTopic", kKeepPlayingTopic, false},
+    {"kKeepPlayingHelp", kKeepPlayingHelp, true},
+    {"kGroupPatternWarningLead", kGroupPatternWarningLead, false},
+    {"kGroupPatternWarning", kGroupPatternWarning, false},
+};
+
+struct PrefsItemList {
+    const char *name;
+    const char *const *items;
+    std::size_t count;
+};
+
+inline constexpr PrefsItemList kPrefsItemLists[] = {
+    {"kSizeItems", kSizeItems, std::size(kSizeItems)},
+    {"kGroupHeaderSpacingItems", kGroupHeaderSpacingItems, std::size(kGroupHeaderSpacingItems)},
+    {"kAlbumSpacingItems", kAlbumSpacingItems, std::size(kAlbumSpacingItems)},
+    {"kAccentItems", kAccentItems, std::size(kAccentItems)},
+    {"kQueueColumnItems", kQueueColumnItems, std::size(kQueueColumnItems)},
+    {"kFinderOpenItems", kFinderOpenItems, std::size(kFinderOpenItems)},
+};
+
+}  // namespace simplaylist::prefs_text

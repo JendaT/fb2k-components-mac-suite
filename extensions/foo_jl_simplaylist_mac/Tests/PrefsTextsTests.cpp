@@ -1,0 +1,179 @@
+//
+//  PrefsTextsTests.cpp
+//  foo_simplaylist_mac
+//
+//  The Preferences pages' words (Core/PrefsText.h, p9-design P9-3, N12): no text or pop-up item is empty, every one is
+//  valid UTF-8 with no emoji code point, every (?) text is under 900 characters; the Layout Lines note says the panel
+//  always shows the chosen playlist (no longer "whichever one is active"); Try a line names "View › Layout › Edit
+//  Layout…"; the Pattern syntax text gives N12's [Disc %discnumber%] example and %album artist%'s fallback, and the old
+//  claim that [%album artist% - ][%album%] gives just "Album" is gone; the group pattern's placeholder is PR #26's
+//  pattern; each pop-up has an item per stored value. Pure C++, compiled standalone; run by Scripts/build.sh.
+//
+
+#include "../src/Core/PrefsText.h"
+#include "TestHarness.h"
+
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace simplaylist::prefs_text;
+
+namespace {
+
+// The text's code points, or nullopt when it isn't valid UTF-8 (overlong forms and surrogates included).
+std::optional<std::vector<uint32_t>> codePoints(const char *text) {
+    std::vector<uint32_t> points;
+    const auto *s = reinterpret_cast<const unsigned char *>(text);
+    while (*s) {
+        uint32_t point = 0;
+        int extra = 0;
+        if (*s < 0x80) {
+            point = *s;
+        } else if ((*s & 0xE0) == 0xC0) {
+            point = *s & 0x1F;
+            extra = 1;
+        } else if ((*s & 0xF0) == 0xE0) {
+            point = *s & 0x0F;
+            extra = 2;
+        } else if ((*s & 0xF8) == 0xF0) {
+            point = *s & 0x07;
+            extra = 3;
+        } else {
+            return std::nullopt;
+        }
+        s++;
+        for (int i = 0; i < extra; i++, s++) {
+            if ((*s & 0xC0) != 0x80) return std::nullopt;
+            point = (point << 6) | (*s & 0x3F);
+        }
+        const uint32_t smallest[] = {0, 0x80, 0x800, 0x10000};
+        if (point < smallest[extra] || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF)) return std::nullopt;
+        points.push_back(point);
+    }
+    return points;
+}
+
+// Emoji, and what builds them (variation selector 16, the joiner, the keycap, tags). Typographic characters the page
+// uses, such as … › ⌥ • → —, aren't.
+bool isEmoji(uint32_t p) {
+    if (p >= 0x1F000 && p <= 0x1FAFF) return true;  // pictographs, emoticons, transport, flags, and the rest
+    if (p >= 0x2600 && p <= 0x27BF) return true;    // miscellaneous symbols, dingbats
+    if (p == 0x231A || p == 0x231B || p == 0x2328 || p == 0x23CF || (p >= 0x23E9 && p <= 0x23F3) ||
+        (p >= 0x23F8 && p <= 0x23FA)) {
+        return true;
+    }
+    if (p == 0x25AA || p == 0x25AB || p == 0x25B6 || p == 0x25C0 || (p >= 0x25FB && p <= 0x25FE)) return true;
+    if ((p >= 0x2B05 && p <= 0x2B07) || p == 0x2B1B || p == 0x2B1C || p == 0x2B50 || p == 0x2B55) return true;
+    if (p == 0x3030 || p == 0x303D || p == 0x3297 || p == 0x3299) return true;
+    if (p == 0xFE0F || p == 0x200D || p == 0x20E3) return true;
+    if (p >= 0xE0020 && p <= 0xE007F) return true;
+    return false;
+}
+
+void checkText(const char *name, const char *text) {
+    g_context = name;
+    CHECK(text != nullptr && text[0] != '\0', "not empty");
+    if (text == nullptr) return;
+    const std::optional<std::vector<uint32_t>> points = codePoints(text);
+    CHECK(points.has_value(), "valid UTF-8");
+    if (!points) return;
+    bool emoji = false;
+    for (uint32_t p : *points) emoji = emoji || isEmoji(p);
+    CHECK(!emoji, "no emoji code point");
+}
+
+bool contains(const char *text, const char *part) {
+    return std::strstr(text, part) != nullptr;
+}
+
+std::size_t characters(const char *text) {
+    const std::optional<std::vector<uint32_t>> points = codePoints(text);
+    return points ? points->size() : SIZE_MAX;
+}
+
+}  // namespace
+
+int main() {
+    g_context = "the checker";
+    CHECK(codePoints("\xF0\x9F\x98\x80").has_value() && isEmoji(codePoints("\xF0\x9F\x98\x80")->at(0)),
+          "a face is an emoji");
+    CHECK(isEmoji(0x2705) && isEmoji(0x26A0) && isEmoji(0xFE0F) && isEmoji(0x2B50), "check mark, warning sign, VS16, star");
+    CHECK(!codePoints("\xC0\x80").has_value(), "an overlong form isn't valid");
+    CHECK(!codePoints("\xED\xA0\x80").has_value(), "a surrogate isn't valid");
+    CHECK(!codePoints("\xE2\x80").has_value(), "a cut sequence isn't valid");
+    for (uint32_t typographic : {0x2026u, 0x203Au, 0x2325u, 0x2022u, 0x2192u, 0x2014u, 0x2318u}) {
+        CHECK(!isEmoji(typographic), "… › ⌥ • → — ⌘ aren't emoji");
+    }
+    CHECK_EQ(characters("\xE2\x80\xA6x"), 2, "characters count code points");
+
+    std::set<std::string> names;
+    int helpTexts = 0;
+    for (const PrefsTextEntry &entry : kPrefsTexts) {
+        names.insert(entry.name);
+        checkText(entry.name, entry.text);
+        if (entry.help) {
+            helpTexts++;
+            CHECK(characters(entry.text) < 900, "a (?) text is under 900 characters");
+        }
+    }
+    g_context = "the list";
+    CHECK_EQ(names.size(), std::size(kPrefsTexts), "each text listed once");
+    CHECK_EQ(helpTexts, 4, "four (?) texts: Pattern syntax, Group pattern, Try a line, Keep playback");
+
+    for (const PrefsItemList &list : kPrefsItemLists) {
+        g_context = list.name;
+        CHECK(list.count >= 2, "a choice of two or more");
+        std::set<std::string> items;
+        for (std::size_t i = 0; i < list.count; i++) {
+            checkText(list.name, list.items[i]);
+            items.insert(list.items[i]);
+        }
+        g_context = list.name;
+        CHECK_EQ(items.size(), list.count, "no item twice");
+    }
+
+    g_context = "items per stored value";
+    CHECK_EQ(std::size(kSizeItems), 3, "row size and column header size: 0 compact, 1 normal, 2 large");
+    CHECK_EQ(std::size(kGroupHeaderSpacingItems), 3, "group header spacing: 0-2");
+    CHECK_EQ(std::size(kAlbumSpacingItems), 3, "album spacing: 0-2 rows");
+    CHECK_EQ(std::size(kAccentItems), 2, "accent: 0 none, 1 tinted");
+    CHECK_EQ(std::size(kQueueColumnItems), 2, "queue column: 0 brackets, 1 accent color");
+    CHECK_EQ(std::size(kFinderOpenItems), 3, "open from Finder: 0 replace, 1 append, 2 named");
+
+    g_context = "the Layout Lines note, fixed";
+    CHECK(!contains(kLayoutLinesNote, "whichever one is active"), "no longer the backwards note");
+    CHECK(contains(kLayoutLinesNote, "always shows the playlist chosen here"), "the panel always shows the chosen playlist");
+
+    g_context = "Try a line";
+    CHECK(contains(kTryALineHelp, "View \xE2\x80\xBA Layout \xE2\x80\xBA Edit Layout\xE2\x80\xA6"),
+          "names View › Layout › Edit Layout…");
+    CHECK(contains(kTryALineHelp, kCopyLineButton), "names the Copy Line button");
+
+    g_context = "Pattern syntax (N12)";
+    CHECK(!contains(kPatternSyntaxHelp, "just \"Album\""), "the old claim is gone");
+    CHECK(contains(kPatternSyntaxHelp,
+                   "[Disc %discnumber%] shows \"Disc 2\" when the track has a disc number, and nothing when it hasn't."),
+          "the [ ... ] example");
+    CHECK(contains(kPatternSyntaxHelp, "%album artist% falls back to %artist% when a track has no album artist tag."),
+          "the fallback sentence");
+    CHECK(contains(kPatternSyntaxHelp, "$if2(%album artist%,%artist%)"), "the $if2 example");
+
+    g_context = "the group pattern";
+    CHECK(std::string(kGroupPatternPlaceholder) == "['['%date%']' ][%album%]", "PR #26's pattern");
+    CHECK(contains(kGroupPatternHelp, kGroupPatternPlaceholder), "its (?) gives it as the example");
+    CHECK(contains(kGroupPatternHelp, kHeaderPatternPlaceholder), "with the default header");
+    CHECK(contains(kGroupPatternWarning, "Album Artist"), "the warning names the tag to fix");
+
+    g_context = "placeholders";
+    CHECK(std::string(kHeaderPatternPlaceholder) == "[%album artist% - ][%album%]", "the header's, as before P9");
+    CHECK(std::string(kSubgroupPatternPlaceholder) == "[Disc %discnumber%]", "the subgroup's, as before P9");
+
+    g_context = "the drag checkbox";
+    CHECK(contains(kDragToFinderMoveCheckbox, "\xE2\x8C\xA5"), "names the Option key by its symbol");
+
+    TEST_MAIN_END();
+}
