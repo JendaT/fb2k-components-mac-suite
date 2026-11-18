@@ -83,6 +83,9 @@ struct KeyDepth {
 @interface SimPlaylistWelcomeWindow : NSWindow
 @property (nonatomic, weak) SimPlaylistWelcomeSheet *welcomeSheet;
 @property (nonatomic, readonly) BOOL handlingKey;
+#if SIMPLAYLIST_PROBE
+- (void)probeAsKey:(void (^)(void))block;
+#endif
 @end
 
 @implementation SimPlaylistWelcomeWindow {
@@ -115,6 +118,14 @@ struct KeyDepth {
     [self.welcomeSheet skipFromKey];
 }
 
+#if SIMPLAYLIST_PROBE
+// What the block does counts as a key's, as a button's action inside -sendEvent: does.
+- (void)probeAsKey:(void (^)(void))block {
+    KeyDepth depth(_keyDepth);
+    block();
+}
+#endif
+
 @end
 
 @implementation SimPlaylistWelcomeSheet {
@@ -141,6 +152,10 @@ struct KeyDepth {
         _values = welcomePreselection({values.browsing ? 1 : 0, values.style, values.rowSize, values.tileSize});
         window.welcomeSheet = self;
         window.releasedWhenClosed = NO;
+        // AppKit refuses -[NSApplication terminate:] while a window that prevents it is modal, a sheet included, and asks
+        // nobody: Quit, a logout or the host's restart would do nothing with the sheet up. Without that, the quit goes on,
+        // and stopWelcome() at the host's quit ends the sheet as Closed (p8-design 4.1), so it shows next launch.
+        window.preventsApplicationTerminationWhenModal = NO;
         window.title = @(kWelcomeTitle);
         [self buildControlsIn:window];
         [self showValues];
@@ -414,8 +429,18 @@ NSEvent *probeKeyDown(NSWindow *window, NSString *characters, unsigned short key
     return YES;
 }
 
+// Return as the window takes it. A key equivalent reaches a button only in the key window, and AppKit makes no window key
+// in an app in the background, where the sandbox's process runs: there, after the event did nothing, the window's default
+// button takes Return as AppKit's Return does in a key window, counted as a key, and only while it is the one whose key
+// equivalent is Return.
 - (void)probePressReturn {
-    [self.window sendEvent:probeKeyDown(self.window, @"\r", 36)];
+    SimPlaylistWelcomeWindow *window = (SimPlaylistWelcomeWindow *)self.window;
+    [window sendEvent:probeKeyDown(window, @"\r", 36)];
+    NSButtonCell *cell = window.defaultButtonCell;
+    if (self.ended || !cell || ![cell.keyEquivalent isEqualToString:@"\r"]) return;
+    [window probeAsKey:^{
+        [cell performClick:nil];
+    }];
 }
 
 - (void)probePressEscape {

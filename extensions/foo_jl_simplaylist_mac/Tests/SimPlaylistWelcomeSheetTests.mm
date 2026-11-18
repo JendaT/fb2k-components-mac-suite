@@ -9,7 +9,8 @@
 //  a click on either button says so (via button), a key says via key; Closed hands back what the controls held, and nothing
 //  answers after an end; choosing Grid swaps the size pop-up's label, titles and value, and a size chosen there moves the
 //  tile size only; nothing is empty: every text, title and item has words, every control lies inside the content, no
-//  wrapped label is cut short, no two controls overlap, Return and Escape are the buttons' keys, and the sheet renders
+//  wrapped label is cut short, no two controls overlap, Return and Escape are the buttons' keys, Done is the default button, the sheet doesn't stop
+//  the app quitting (preventsApplicationTerminationWhenModal), and the sheet renders
 //  to a PNG. The Preferences entry (Z7, p8-design 4.6 and L8): the sheet preselected from the values as they are now, as
 //  the coordinator reads them, shows them, and its answer, written against those values with the sheet answered already,
 //  writes only what was moved (nothing for Skip, Closed or Return unchanged, a stored value no control holds left as it
@@ -496,6 +497,9 @@ void testNothingEmpty() {
         CHECK(text(sheet.doneButton.title) == kWelcomeDoneTitle, "Done");
         CHECK(text(sheet.doneButton.keyEquivalent) == "\r", "Return is Done's key");
         CHECK(text(sheet.skipButton.keyEquivalent) == "\e", "Escape is Skip's key");
+        CHECK(sheet.window.defaultButtonCell == sheet.doneButton.cell, "Done is the default button");
+        CHECK(!sheet.window.preventsApplicationTerminationWhenModal,
+              "the sheet lets the app quit: AppKit refuses terminate: while a window that prevents it is modal");
         CHECK(sheet.window.defaultButtonCell == sheet.doneButton.cell, "Done is the default button");
 
         std::vector<std::string> styleTitles;

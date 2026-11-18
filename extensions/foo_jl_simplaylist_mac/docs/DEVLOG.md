@@ -5442,3 +5442,21 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   the bare domain lists every key.
 - **Mounts**: the first launch mounted the music share's IP mount again (the daily profile's migration had dropped it; the
   frozen base's fixtures still reach it through volume bookmarks), flagged `mounts=new`; every later launch read `same`.
+
+## 2026-11-18: the welcome sheet lets foobar2000 quit; the probe's Return reaches Done (P8 tip gates)
+
+- **Found at the P8 tip's welcome runs**: `--welcome classic` (Done by Return) timed out in launch 1, and the plan's quit
+  after it left the sandbox process running with the sheet up (main thread idle in `-[NSApplication run]`, no on_quit).
+- **Measured in a standalone AppKit program** (a window, a sheet by `beginSheet:completionHandler:`, an app in the
+  background): `[NSApp terminate:nil]` returns at once with the sheet up and never asks `applicationShouldTerminate:`;
+  with the sheet window's `preventsApplicationTerminationWhenModal = NO` it asks and terminates. A Return key event reaches
+  the default button neither through `-[NSWindow sendEvent:]` nor `-performKeyEquivalent:` (on the window or the button)
+  while the window isn't key, which AppKit never makes it in a background app; `[defaultButtonCell performClick:]` does.
+- **App fix**: the sheet's window sets `preventsApplicationTerminationWhenModal = NO`. Before it, Quit, a logout or the
+  host's own restart did nothing while the sheet was up; now the quit goes on and `stopWelcome()` ends the sheet as Closed
+  (p8-design 4.1), so it shows next launch. Classic never builds the sheet (welcome_seen pinned), so nothing else changes.
+- **Probe fix**: `-probePressReturn` sends the key event as before (the unit tests' unattached window takes it there) and,
+  when that did nothing, presses the window's default button as a key (`probeAsKey:` counts it in the window's key depth,
+  so the answer reads `via=key`), only while that button's key equivalent is Return.
+- **Tests**: `SimPlaylistWelcomeSheetTests` "nothing empty": Done is the default button and the window doesn't prevent
+  termination; with the line taken out, both style rows fail. The sandbox's classic and quit runs are the host check.
