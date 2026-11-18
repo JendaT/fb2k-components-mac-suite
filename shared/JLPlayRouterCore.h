@@ -20,6 +20,7 @@
 //    inline namespace (v1 -> v2).
 //
 //  The switch (D210): configStore int kModeKey. Absent or 0 is classic, 1 is Now Playing; any other value counts as off.
+//  Renamed before any release (SimPlaylist's D276), so a tester's profile that holds the old key at 1 no longer counts.
 //  With Browsing off every Router verb is refused after one read of the mode: nothing is created, no property is read
 //  or written, and no key is written. The owner keys and properties are written only in mode 1.
 //
@@ -88,7 +89,7 @@ inline namespace v1 {
 // Keys, names and limits
 
 // configStore keys, unprefixed suite keys as jl.dependency.resume is (D210, D211).
-inline constexpr const char *kModeKey = "jl.browsing.mode";                       // int: absent or 0 classic, 1 Now Playing
+inline constexpr const char *kModeKey = "jl.browsing.enabled";                    // int: absent or 0 classic, 1 Now Playing
 inline constexpr const char *kOwnerBrowserKey = "jl.browsing.owner.browser";        // GUID
 inline constexpr const char *kOwnerNowPlayingKey = "jl.browsing.owner.nowplaying";  // GUID
 inline constexpr const char *kOwnerCopiesKey = "jl.browsing.owner.copies";          // string: encodeCopies

@@ -22,7 +22,7 @@ Stage them by path (`git add <paths>`), never `git add -A`.
 1. Finish what's in progress (1.6.x).
 2. Phase 0 (V2_PLAN §4): the review's Step 0 list plus M5 and M4. Playlist GUIDs are settled: they hold, with caveats (V2_PLAN §3.6), so `PlaylistRef` work can go ahead in phase 3.
 3. Phase 1: measure the open path on a 10k and a 50k grouped playlist, cold and warm, and capture the reference screenshot set (V2_PLAN §4.1). Share the numbers with Jenda before changing the load path.
-4. Then phases 2–8 in order. The review's ordering constraints still hold: `PlaylistRef` lands before any playlist-keyed extraction. Browsing (phase 7) waits for master design phase A, which this worktree doesn't own.
+4. Then phases 2–8 in order. The review's ordering constraints still hold: `PlaylistRef` lands before any playlist-keyed extraction. Browsing (phase 7) waits for master design phase A, which this worktree doesn't own. (Since built, and hidden until unified search: D250, P9-1, V2_PLAN §3.4.)
 
 ## Your review, answered (2026-11-05)
 

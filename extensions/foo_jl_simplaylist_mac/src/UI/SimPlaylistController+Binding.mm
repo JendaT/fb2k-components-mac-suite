@@ -113,9 +113,10 @@ static const int64_t kBandNoteSeconds = 3;
     _bandState = state;
 }
 
-// [Turn On...] opens SimPlaylist's Preferences, where the switch is (D226); [Create] asks the router for the role's
-// playlist as the user's own request (ensure, UserAsked), which makes one whether or not one was recorded before; [Save]
-// copies the playlist into a new one (W17).
+// [Turn On...] opens SimPlaylist's Preferences, where the switch is (D226), only while Browsing is offered: with it hidden
+// (D250) the mode-0 band has no button (Core/RoleBandText.h); [Create] asks the router for the role's playlist as the
+// user's own request (ensure, UserAsked), which makes one whether or not one was recorded before; [Save] copies the
+// playlist into a new one (W17).
 - (void)setRoleBandButton:(const std::string &)title forState:(simplaylist::RoleBandState)state {
     if (title.empty()) {
         [_band setButtonTitle:nil action:nil];
@@ -124,9 +125,11 @@ static const int64_t kBandNoteSeconds = 3;
     __weak typeof(self) weakSelf = self;
     void (^action)(void) = nil;
     if (state == simplaylist::RoleBandState::BrowsingOff) {
-        action = ^{
-            SimPlaylistShowPreferencesPage();
-        };
+        if (simplaylist::kBrowsingOffered) {
+            action = ^{
+                SimPlaylistShowPreferencesPage();
+            };
+        }
     } else if (simplaylist::roleBandSaves(state)) {
         action = ^{
             typeof(self) strongSelf = weakSelf;

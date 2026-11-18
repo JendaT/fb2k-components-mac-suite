@@ -5075,7 +5075,7 @@ void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
          "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d bound=%d f10k=%d f50k=%d role=%d playlists=%zu mode=%lld global_rows=%d",
          (unsigned long)index, (long)run->holdS, (unsigned long)panels.count, run->menuPreview ? 1 : 0,
          run->bound.on ? 1 : 0, run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1, run->roles.on ? 1 : 0,
-         run->roles.playlistsAtTrial, (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0),
+         run->roles.playlistsAtTrial, (long long)simplaylist::browsingModeRead(),
          run->globalRows ? 1 : 0);
     // On before the first step's settings, and on to the end of the process.
     configOverlay().setOn(true);
@@ -5722,6 +5722,12 @@ std::atomic<bool> g_welcomeRecording{false};
 std::vector<std::string> g_welcomeWrites;  // under g_configWriteKeysMutex
 // Z6's negative control (L5): the plan's "welcome_fault": "extra_write" (startPlan). Main thread.
 bool g_welcomeFaultExtraWrite = false;
+// N11 (p9-design P9-1): the plan's "browsing_offered": true (startPlan), the --browsing-hidden negative control, which
+// PlayRouterService.mm's browsingModeRead asks for on any thread.
+std::atomic<bool> g_browsingOfferedByPlan{false};
+// K2's default-action recorder lines so far (noteRecorded), which the browsing_hidden trial counts around its Option+Return.
+// Main thread.
+unsigned g_defaultActionsRecorded = 0;
 
 void noteConfigWrite(const char *key) {
     g_componentConfigWrites.fetch_add(1, std::memory_order_relaxed);
@@ -6871,7 +6877,7 @@ void panelsMenuPreview(PanelsRunPtr run) {
 // --- Trial kind "router" (W12): the play router's lock, fork, Show, undo and queue verbs, with no playback. ---
 //
 // docs/OPEN_PATH_PROBE.md, "Router". measure_open_path.sh --router: one launch on a fresh run copy whose plan pins
-// jl.browsing.mode to 1 (pin_settings, D230). The config overlay stays off but for the Finder step. Only playlists the
+// jl.browsing.enabled to 1 (pin_settings, D230). The config overlay stays off but for the Finder step. Only playlists the
 // trial makes are written: Browser and Now Playing, which ensure makes, and the Finder step's target, which the Finder-open
 // policy makes; the cleanup removes all three. Nothing starts playback: the router's start hook is a recorder in every
 // probe build ("# router_start", D230), SdkPlaylistHost's default action and play/pause are recorders in an armed one, and
@@ -8121,7 +8127,7 @@ void startRouter(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
     note("trial_begin", "index=%lu kind=router f10k=%d f50k=%d playlists=%zu mode=%lld panels=%d", (unsigned long)index,
          f10k != SIZE_MAX ? 1 : 0, f50k != SIZE_MAX ? 1 : 0, run->playlistsAtStart,
-         (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0), run->panels ? 1 : 0);
+         (long long)simplaylist::browsingModeRead(), run->panels ? 1 : 0);
     if (!guids || f10k == SIZE_MAX || f50k == SIZE_MAX) {
         note("trial_error", "index=%lu reason=%s", (unsigned long)index, guids ? "no_fixtures" : "no_playlist_guids");
         routerFinish(run, "error");
@@ -8145,7 +8151,7 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //
 // docs/OPEN_PATH_PROBE.md, "Browser replace and the 200k Browser". measure_open_path.sh --browser: three launches, each on a
 // fresh run copy with Scripts/layouts/roles-browser.txt (one role:browser panel) and the 10k fixture active, each plan
-// pinning jl.browsing.mode to 1 (pin_settings, D230). Each plan has three trials:
+// pinning jl.browsing.enabled to 1 (pin_settings, D230). Each plan has three trials:
 //   edits    "browser": 1. The Shows below as timed steps, edit_b just before each and edit_e once it has settled
 //            (isEditStepSettled), so the report reads them as X1's full replace. After each, "# browser_show": what Show
 //            answered and what it took on main (show_us: the router's undo point, clear, add and origin, the host's
@@ -8460,7 +8466,7 @@ void runBrowserTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
             run->hadActive = guids && active != SIZE_MAX;
             if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
             note("trial_begin", "index=%lu kind=browser playlists=%zu mode=%lld browser=%d", (unsigned long)index,
-                 manager->get_playlist_count(), (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0),
+                 manager->get_playlist_count(), (long long)simplaylist::browsingModeRead(),
                  rolePlaylist(jl_router::Role::Browser) != SIZE_MAX ? 1 : 0);
             browserStepFork(run);
         } catch (const std::exception &e) {
@@ -8473,7 +8479,7 @@ void runBrowserTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 // --- Trial kind "roles" (W13): the role playlists across a restart, K3's copies and K15's Finder rule, with no playback. ---
 //
 // docs/OPEN_PATH_PROBE.md, "Roles". measure_open_path.sh --roles: two launches on one run copy, the first on a fresh one,
-// each with the 10k fixture active and jl.browsing.mode pinned to 1 (pin_settings, D230); the plan's "part" says which.
+// each with the 10k fixture active and jl.browsing.enabled pinned to 1 (pin_settings, D230); the plan's "part" says which.
 // Only playlists the trial makes are written: Browser and Now Playing (ensure, and in part 2 the Browser a Show makes),
 // two copies of the Browser made as a user's duplicate is (playlist_get_sideinfo, then create_playlist_ex with it, which
 // copies the properties), and the recycler's restore of the Browser. Part 1 leaves them in the run copy for part 2, which
@@ -9352,7 +9358,7 @@ void startRoles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
     note("trial_begin", "index=%lu kind=roles part=%d f10k=%d f50k=%d playlists=%zu mode=%lld lock_installs=%u",
          (unsigned long)index, run->part, f10k != SIZE_MAX ? 1 : 0, f50k != SIZE_MAX ? 1 : 0, run->playlistsAtStart,
-         (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0), run->lockInstallsAtStart);
+         (long long)simplaylist::browsingModeRead(), run->lockInstallsAtStart);
     if (run->part != 1 && run->part != 2) {
         note("trial_error", "index=%lu reason=no_part", (unsigned long)index);
         rolesFinish(run, "error");
@@ -11911,6 +11917,179 @@ void runWelcomeTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
     });
 }
 
+// --- Trial kind "browsing_hidden" (p9-design P9-1 with N11 and N16): Browsing can't be turned on. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Browsing hidden". measure_open_path.sh --browsing-hidden runs it on a fresh copy that
+// prepare-run seeded with the switch, jl.browsing.enabled, at 1 (--seed-browsing) or with the old key, jl.browsing.mode,
+// at 1 (--seed-legacy-browsing), with Scripts/layouts/browsing-hidden.txt (a plain panel beside role-pair's two) and the
+// 10k fixture active. Its plan unpins the switch (pin_settings {"jl.browsing.enabled": null}), so nothing but the overlay
+// could give a probe value, and the negative control adds browsing_offered (N11). From the first draw:
+//   1. up to 10 s for the router's start hop (routerApplied), the plain panel showing the active playlist with its rows
+//      laid out, and every role panel's band set to a state other than waiting;
+//   2. the switch: stored, the real store's jl.browsing.enabled past the pins and the overlay (welcomeRealInt); legacy,
+//      the real store's jl.browsing.mode; read, what the router reads (simplaylist::browsingModeRead); on, the router's
+//      cached mode; applied, whether its start hop has run;
+//   3. the role panels' bands by state name, and how many show a button; whether the plain panel's track menu would offer
+//      Show in Browser (show_item, the menu's own read);
+//   4. Option+Return through the plain panel's keyDown:, the panel first responder and its third track clicked: played
+//      when K2's default-action recorder wrote one line and no Show reached the router, shown when SimPlaylist's own Show
+//      did, none or more otherwise. Nothing starts playback.
+// Then the counts: playlists at the trial's start and end, our locks, the router's lock installs and property writes since
+// the process began, Shows, playing and guard stops. probe_report.py --browsing-hidden-verdict holds them to the plan's
+// seed. The trial's lines:
+//
+//   # trial_begin      index= kind=browsing_hidden seeded=new|legacy|- value= offered=0|1 playlists=
+//   # browsing_hidden  index= settle=ok|timeout waited_ms= stored= legacy= read= on= applied= role_panels= bands= band_buttons= show_item= opt_return=played|shown|none|more|<why> playlists_before= playlists_after= locks= lock_installs= props= shows= playing= guard_stops=
+//   # trial_end        index= kind=browsing_hidden status=ok|no_panel|error elapsed_ms= guard_stops=
+//
+// stored and legacy are "-" for a missing key; bands is each role panel's state in the layout's order, "-" for none.
+
+// The key the switch had before P9-1 renamed it (N16, D276): only ever read here, to show that it no longer counts.
+constexpr const char *kLegacyModeKey = "jl.browsing.mode";
+constexpr uint64_t kBrowsingHiddenWaitNs = 10ull * NSEC_PER_SEC;
+constexpr int64_t kBrowsingHiddenPollMs = 50;
+constexpr NSInteger kBrowsingHiddenTrack = 2;
+
+struct BrowsingHiddenRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    size_t playlistsAtStart = 0;
+    RouterRun keys;  // the Option+Return's first responder and click, through the router trial's helpers
+};
+using BrowsingHiddenRunPtr = std::shared_ptr<BrowsingHiddenRun>;
+
+// The first shown panel that follows the active playlist, once it shows that playlist with tracks and the trial's track's
+// row laid out; nil until then.
+SimPlaylistController *browsingHiddenPlainPanel() {
+    auto manager = playlist_manager::get();
+    const size_t active = manager->get_active_playlist();
+    if (active == SIZE_MAX) return nil;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (panelHidden(controller) || ![controller probeFollowsActive]) continue;
+        if (!routerPanelShows(controller, active)) return nil;
+        SimPlaylistView *view = controller.playlistView;
+        const size_t count = manager->playlist_get_item_count(active);
+        if (count <= (size_t)kBrowsingHiddenTrack || (size_t)view.itemCount != count ||
+            [view rowForPlaylistIndex:kBrowsingHiddenTrack] < 0) {
+            return nil;
+        }
+        return controller;
+    }
+    return nil;
+}
+
+// The role panels' bands, in the layout's order: their state names joined by commas ("-" for none), how many there are,
+// how many show a button, and whether any is unset or still waiting.
+struct BrowsingHiddenBands {
+    std::string states;
+    size_t panels = 0;
+    size_t buttons = 0;
+    bool settled = true;
+};
+
+BrowsingHiddenBands browsingHiddenBands() {
+    BrowsingHiddenBands bands;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
+        if (bindRole([summary[@"bind_text"] UTF8String] ?: "") == jl_router::Role::None) continue;
+        bands.panels++;
+        NSString *band = [summary[@"band"] isKindOfClass:[NSString class]] ? summary[@"band"] : @"-";
+        const std::string state = band.UTF8String ?: "-";
+        bands.states += (bands.states.empty() ? "" : ",") + state;
+        if ([summary[@"band_button"] boolValue]) bands.buttons++;
+        if (state == "-" || state == "waiting") bands.settled = false;
+    }
+    if (bands.states.empty()) bands.states = "-";
+    return bands;
+}
+
+void browsingHiddenFinish(const BrowsingHiddenRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=browsing_hidden status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index,
+         status, (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void browsingHiddenMeasure(BrowsingHiddenRunPtr run, bool settled, uint64_t waited) {
+    SimPlaylistController *panel = browsingHiddenPlainPanel();
+    const BrowsingHiddenBands bands = browsingHiddenBands();
+    const std::optional<int64_t> stored = welcomeRealInt(jl_router::kModeKey);
+    const std::optional<int64_t> legacy = welcomeRealInt(kLegacyModeKey);
+    const int64_t read = simplaylist::browsingModeRead();
+    const bool on = simplaylist::browsingOn();
+    const bool applied = simplaylist::routerApplied();
+    const bool showItem = panel && [panel probeShowsShowInBrowser];
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    std::string optReturn = "no_panel";
+    if (panel) {
+        SimPlaylistView *view = panel.playlistView;
+        const std::string why = routerFocusRow(run->keys, panel, kBrowsingHiddenTrack);
+        if (!why.empty()) {
+            optReturn = why;
+        } else {
+            const unsigned recordedBefore = g_defaultActionsRecorded;
+            const unsigned showsBefore = simplaylist::routerProbeCounts().shows;
+            [view keyDown:listopsKeyEvent(view, @"\r", 36, NSEventModifierFlagOption)];
+            const unsigned recorded = g_defaultActionsRecorded - recordedBefore;
+            const unsigned shows = simplaylist::routerProbeCounts().shows - showsBefore;
+            optReturn = shows > 0 ? "shown" : recorded == 1 ? "played" : recorded == 0 ? "none" : "more";
+        }
+        routerRestoreResponder(run->keys);
+    }
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    note("browsing_hidden",
+         "index=%lu settle=%s waited_ms=%llu stored=%s legacy=%s read=%lld on=%d applied=%d role_panels=%zu bands=%s "
+         "band_buttons=%zu show_item=%d opt_return=%s playlists_before=%zu playlists_after=%zu locks=%zu lock_installs=%u "
+         "props=%u shows=%u playing=%d guard_stops=%u",
+         (unsigned long)run->index, settled ? "ok" : "timeout", waited / NSEC_PER_MSEC, welcomeIntText(stored).c_str(),
+         welcomeIntText(legacy).c_str(), (long long)read, on ? 1 : 0, applied ? 1 : 0, bands.panels, bands.states.c_str(),
+         bands.buttons, showItem ? 1 : 0, optReturn.c_str(), run->playlistsAtStart,
+         playlist_manager::get()->get_playlist_count(), rolesOurLocks(), counts.lockInstalls, counts.propertyWrites,
+         counts.shows - at.shows, routerPlaying() ? 1 : 0, g_guardStops);
+    browsingHiddenFinish(run, panel ? "ok" : "no_panel");
+}
+
+void browsingHiddenWait(BrowsingHiddenRunPtr run) {
+    try {
+        const bool ready = simplaylist::routerApplied() && browsingHiddenPlainPanel() != nil && browsingHiddenBands().settled;
+        const uint64_t waited = nowNs() - run->startNs;
+        if (!ready && waited < kBrowsingHiddenWaitNs) {
+            afterMs(kBrowsingHiddenPollMs, ^{
+                browsingHiddenWait(run);
+            });
+            return;
+        }
+        browsingHiddenMeasure(run, ready, waited);
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        browsingHiddenFinish(run, "error");
+    }
+}
+
+void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            auto run = std::make_shared<BrowsingHiddenRun>();
+            run->index = index;
+            run->next = next;
+            run->startNs = nowNs();
+            run->playlistsAtStart = playlist_manager::get()->get_playlist_count();
+            NSInteger value = 0;
+            const bool hasValue = integerField(spec, @"value", &value);
+            note("trial_begin", "index=%lu kind=browsing_hidden seeded=%s value=%s offered=%d playlists=%zu",
+                 (unsigned long)index, stringField(spec, @"seeded") ? tokenField(spec, @"seeded").c_str() : "-",
+                 hasValue ? std::to_string((long long)value).c_str() : "-", spl_probe::browsingOfferedByPlan() ? 1 : 0,
+                 run->playlistsAtStart);
+            browsingHiddenWait(run);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -11991,6 +12170,8 @@ void runNextTrial() {
         runBrowserTrial(index, trial, next);
     } else if ([name isEqualToString:@"welcome"]) {
         runWelcomeTrial(index, trial, next);
+    } else if ([name isEqualToString:@"browsing_hidden"]) {
+        runBrowsingHiddenTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -12001,8 +12182,9 @@ void runNextTrial() {
 // otherwise run every trial and every classic shot. The plan's pin_settings sets a key's pinned value, List's by default;
 // a trial whose config overlay holds a key overrides it (ConfigOverlay). Any other key, or a value that isn't a whole
 // number, is refused and logged, and that key keeps its default.
-// D230 (W12): the suite switch jl.browsing.mode too, 0 (Browsing off) unless the plan pins it, under its full name as
-// simplaylist_config::getSharedConfigInt asks for it: whatever the daily profile holds, a run is in mode 0.
+// D230 (W12): the suite switch jl.browsing.enabled too, 0 (Browsing off) unless the plan pins it, under its full name as
+// simplaylist::browsingModeRead asks for it: whatever the daily profile holds, a run is in mode 0. A plan's null unpins it
+// (--browsing-hidden, P9-1): then only the overlay could give a probe value, and the read is 0 while Browsing isn't offered.
 // Z1 (p8-design L4): display_size too, Normal unless the plan pins it, so a row size changed in the daily profile can't move
 // listops or the timings after a new clone. Base holds Normal, so every run draws as it did before.
 // Z5 (p8-design P8-11): welcome_seen too, 1 (answered) unless the plan pins it, so no run sees the welcome sheet by chance.
@@ -12110,6 +12292,15 @@ void startPlan() {
         note("welcome_fault", "extra_write");
     } else if (welcomeFault) {
         note("welcome_fault_error", "reason=unknown_fault");
+    }
+    // N11 (p9-design P9-1): the --browsing-hidden negative control, read before the router's start hop (a main-queue hop
+    // after on_init), so its first read of the switch already has it.
+    id browsingOffered = plan[@"browsing_offered"];
+    if ([browsingOffered isEqual:@YES]) {
+        g_browsingOfferedByPlan.store(true, std::memory_order_relaxed);
+        note("browsing_offered", "on");
+    } else if (browsingOffered && ![browsingOffered isEqual:@NO]) {
+        note("browsing_offered_error", "reason=not_a_bool");
     }
     // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
     // get in first.
@@ -12401,6 +12592,7 @@ void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *i
 }
 
 void noteRecorded(const char *tag, const std::string &text) {
+    if (tag && std::strcmp(tag, "default_action") == 0) g_defaultActionsRecorded++;
     note(tag, "%s", text.c_str());
 }
 
@@ -12450,6 +12642,10 @@ void noteWelcome(const char *tag, const std::string &text) {
 
 bool welcomeFaultExtraWrite() {
     return g_welcomeFaultExtraWrite;
+}
+
+bool browsingOfferedByPlan() {
+    return g_browsingOfferedByPlan.load(std::memory_order_relaxed);
 }
 
 // Answers a pinned key whether the overlay is on or not (ConfigOverlay, pinStyleSettings).

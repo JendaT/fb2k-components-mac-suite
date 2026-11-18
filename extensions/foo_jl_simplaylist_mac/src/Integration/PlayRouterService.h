@@ -5,9 +5,12 @@
 //  SimPlaylist's play router (p7-design 3.7, D210, D230): the component's one jl_router::Instance
 //  (shared/JLPlayRouter.h), started a main-queue hop after on_init and stopped first in on_quit. Its config goes through
 //  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. In mode 0 the router
-//  registers one configStore notify and reads the mode, and does nothing else (3.12); W14's Preferences switch writes the
-//  mode, and W15's Play and Q in the role playlists and W16's Show in Browser go through the verbs below, as do W17's echo
-//  and the band's [Save].
+//  registers one configStore notify and reads the mode, and does nothing else (3.12). W15's Play and Q in the role
+//  playlists and W16's Show in Browser go through the verbs below, as do W17's echo and the band's [Save].
+//
+//  D250 (p9-design P9-1): Browsing is built but hidden. The router reads its switch through browsingModeRead, which
+//  answers a probe's value or 0 while Browsing isn't offered (Core/BrowsingOffered.h), so in a normal build the mode is
+//  always 0 and every verb below does nothing. Preferences has no Browsing box any more.
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
 //  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and
@@ -49,10 +52,19 @@ bool routerApplied();
 // whatever writes the mode in process.
 void browsingChanged();
 
-// The one writer of the switch in this component (p8-design 3.2, L2): Preferences' Browsing box and the welcome sheet's Done
-// store the mode here. It writes mode to jl.browsing.mode through simplaylist_config's shared write (the probe's overlay and
-// pin included), reads it back, then calls browsingChanged(), whatever the read says, as the box always did. True when the
-// key reads back as mode. Makes no playlist call itself: the router's hop, one later, may (D211, K4, K17). Main.
+// The switch as the router reads it (P9-D2, N11): in a probe build the probe's value for jl_router::kModeKey when it has one
+// (its pin, or a value its overlay holds, spl_probe::configOverlayReadInt); then Core/BrowsingPrefs.h's
+// effectiveBrowsingMode, with offered kBrowsingOffered, or in a probe build also the plan's browsing_offered
+// (spl_probe::browsingOfferedByPlan), and the stored value read through simplaylist_config's shared read only while
+// offered. So a normal build reads 0 and never reads the store. The router's readInt hook answers this for kModeKey, and
+// the probe's lines log it. Any thread.
+int64_t browsingModeRead();
+
+// The one writer of the switch in this component (p8-design 3.2, L2): the welcome sheet's Done stores the mode here. It
+// writes mode to jl.browsing.enabled through simplaylist_config's shared write (the probe's overlay and pin included),
+// reads it back, then calls browsingChanged(), whatever the read says. True when the key reads back as mode. Makes no
+// playlist call itself: the router's hop, one later, may (D211, K4, K17). While Browsing isn't offered the router reads 0
+// whatever this writes (browsingModeRead). Main.
 bool storeBrowsingMode(int64_t mode);
 
 // The role playlist p is (K15: the role's resolved owner, never the bare tag), None in mode 0 with nothing read. Main.

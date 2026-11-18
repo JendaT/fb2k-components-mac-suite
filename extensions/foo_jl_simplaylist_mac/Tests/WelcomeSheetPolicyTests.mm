@@ -43,7 +43,7 @@ namespace {
 const char *keyName(WelcomeKey key) {
     switch (key) {
         case WelcomeKey::BrowsingMode:
-            return "jl.browsing.mode";
+            return "jl.browsing.enabled";
         case WelcomeKey::DisplayStyle:
             return "display_style";
         case WelcomeKey::DisplaySize:
@@ -461,11 +461,11 @@ int main() {
             {skip, values(true, grid, 2, 2), base, 0, "welcome_seen=1", false, false,
              "Skip after moving every control: only welcome_seen"},
             {done, unchanged, base, 0, "welcome_seen=1", false, false, "Done, nothing changed"},
-            {done, values(true, list, 1, 1), base, 0, "jl.browsing.mode=1 welcome_seen=1", true, false,
+            {done, values(true, list, 1, 1), base, 0, "jl.browsing.enabled=1 welcome_seen=1", true, false,
              "Done, Browsing"},
-            {done, values(true, list, 1, 1), stored(7, 0, 1, 1), 0, "jl.browsing.mode=1 welcome_seen=1", true, false,
+            {done, values(true, list, 1, 1), stored(7, 0, 1, 1), 0, "jl.browsing.enabled=1 welcome_seen=1", true, false,
              "Done, Browsing over a stray 7"},
-            {done, values(false, list, 1, 1), stored(1, 0, 1, 1), 0, "jl.browsing.mode=0 welcome_seen=1", true, false,
+            {done, values(false, list, 1, 1), stored(1, 0, 1, 1), 0, "jl.browsing.enabled=0 welcome_seen=1", true, false,
              "Done, Classic with the mode stored at 1"},
             {done, values(true, list, 1, 1), stored(1, 0, 1, 1), 0, "welcome_seen=1", false, false,
              "Done, Browsing kept: the mode not written"},
@@ -480,13 +480,13 @@ int main() {
             {done, values(false, grid, 1, 0), stored(0, 2, 1, 1), 0, "grid_tile_size=0 welcome_seen=1", false, true,
              "Done, tile size changed in Grid"},
             {done, values(true, rowsStyle, 0, 1), base, 0,
-             "jl.browsing.mode=1 display_style=1 display_size=0 welcome_seen=1", true, true,
+             "jl.browsing.enabled=1 display_style=1 display_size=0 welcome_seen=1", true, true,
              "Done, all changes (Rows)"},
             {done, values(true, grid, 1, 2), base, 0,
-             "jl.browsing.mode=1 display_style=2 grid_tile_size=2 welcome_seen=1", true, true,
+             "jl.browsing.enabled=1 display_style=2 grid_tile_size=2 welcome_seen=1", true, true,
              "Done, all changes (Grid)"},
             {done, values(false, list, 0, 2), stored(1, 2, 1, 1), 0,
-             "jl.browsing.mode=0 display_style=0 display_size=0 welcome_seen=1", true, true,
+             "jl.browsing.enabled=0 display_style=0 display_size=0 welcome_seen=1", true, true,
              "Done, all changes back to Classic and List"},
             // Only the size key the chosen style shows.
             {done, values(false, grid, 2, 1), base, 0, "display_style=2 welcome_seen=1", false, true,
@@ -501,13 +501,13 @@ int main() {
             // Reopened from Preferences: welcome_seen is already 1.
             {skip, unchanged, base, 1, "", false, false, "reopened, Skip: nothing"},
             {done, unchanged, base, 1, "", false, false, "reopened, Done unchanged: nothing"},
-            {done, values(true, list, 1, 1), base, 1, "jl.browsing.mode=1", true, false,
+            {done, values(true, list, 1, 1), base, 1, "jl.browsing.enabled=1", true, false,
              "reopened, Browsing: only the mode"},
             {done, values(false, rowsStyle, 2, 1), base, 1, "display_style=1 display_size=2", false, true,
              "reopened, look changed: only the differences"},
             {closed, values(true, rowsStyle, 2, 1), base, 1, "", false, false, "reopened, Closed"},
             {skip, unchanged, base, 2, "", false, false, "a later sheet's answer: never lowered"},
-            {done, values(true, list, 1, 1), base, 2, "jl.browsing.mode=1", true, false,
+            {done, values(true, list, 1, 1), base, 2, "jl.browsing.enabled=1", true, false,
              "a later sheet's answer, Done: not lowered"},
             {skip, unchanged, base, -4, "welcome_seen=1", false, false, "a negative welcome_seen: answered now"},
         };

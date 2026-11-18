@@ -3458,16 +3458,16 @@ check("1.6.x's group cache", census_case(family_is("spl", "v1cache", count="0", 
       "changed: spl:v1cache (count 4 before, 0 after)")
 check("a key nothing names", census_case(family_is("spl", "other", count="1", set=NEW_HASH, values=NEW_HASH)),
       "changed: spl:other (count 0 before, 1 after)")
-JL_MODE = lambda folder: (key_is("jl", "mode", "configInts", NEW_HASH)(folder),
+JL_MODE = lambda folder: (key_is("jl", "enabled", "configInts", NEW_HASH)(folder),
                           edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "1"))(folder))
-check("jl.browsing.mode written", census_case(JL_MODE),
-      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added)")
-check("no file may allow it", census_case(JL_MODE, spl="* jl:mode\n"),
-      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); not read: the SimPlaylist "
-      "allowances file's line 1: jl:mode is a jl.browsing key, which nothing may write with Browsing off")
-check("nor the host deltas file", census_case(JL_MODE, deltas="* jl:mode\n"),
-      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); not read: the host deltas file's "
-      "line 1: jl:mode isn't a delta a control may allow")
+check("jl.browsing.enabled written", census_case(JL_MODE),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:enabled (added)")
+check("no file may allow it", census_case(JL_MODE, spl="* jl:enabled\n"),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:enabled (added); not read: the SimPlaylist "
+      "allowances file's line 1: jl:enabled is a jl.browsing key, which nothing may write with Browsing off")
+check("nor the host deltas file", census_case(JL_MODE, deltas="* jl:enabled\n"),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:enabled (added); not read: the host deltas file's "
+      "line 1: jl:enabled isn't a delta a control may allow")
 check("an owner key", census_case(key_is("jl", "owner.browser", "configStrings", NEW_HASH)), "changed: jl:owner.browser (added)")
 check("a jl.browsing key not on the list", census_case(family_is("jl", "other", count="1", set=NEW_HASH, values=NEW_HASH)),
       "changed: jl:other (count 0 before, 1 after)")
@@ -4091,11 +4091,11 @@ check("router: a default action of SimPlaylist's own", router_case(router_events
     lambda lines: lines + ["# default_action\t8000000000\tplaylist=browser item=3"])),
       "fail: No default action or play/pause of SimPlaylist's own reached the host")
 check("router: the plan's pin not Browsing on", router_case(router_events(
-    lambda lines: [l.replace("jl.browsing.mode=1", "jl.browsing.mode=0") for l in lines])),
-      "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
+    lambda lines: [l.replace("jl.browsing.enabled=1", "jl.browsing.enabled=0") for l in lines])),
+      "fail: The plan pinned Browsing on (jl.browsing.enabled 1)")
 check("router: a probe build from before W12 pins no mode", router_case(router_events(
-    lambda lines: [l.replace(" jl.browsing.mode=1", "") for l in lines])),
-      "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
+    lambda lines: [l.replace(" jl.browsing.enabled=1", "") for l in lines])),
+      "fail: The plan pinned Browsing on (jl.browsing.enabled 1)")
 check("router: a launch with no router trial", report.router_verdict(os.path.join(FIXTURES, BOUND_EDITS_OK)),
       "fail: The router trial ran")
 # W16: Option+Return's Show in Browser, launch 1's key_show, after browser_undo; its record also counts the main-menu items
@@ -4298,8 +4298,8 @@ check("roles: launch 3 whose census changed", roles_case(third_change=edit_after
     lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
     "fail: Launch 3: The census: profile untouched"), True)
 check("roles: launch 3 with Browsing pinned on", roles_case(third_change=edit_file(
-    "events-1.tsv", lambda lines: [l.replace("jl.browsing.mode=0", "jl.browsing.mode=1") for l in lines])).startswith(
-    "fail: Launch 3: The probe pinned Browsing off at launch (jl.browsing.mode 0)"), True)
+    "events-1.tsv", lambda lines: [l.replace("jl.browsing.enabled=0", "jl.browsing.enabled=1") for l in lines])).startswith(
+    "fail: Launch 3: The probe pinned Browsing off at launch (jl.browsing.enabled 0)"), True)
 check("roles: each part's records read", ([r.get("step") for r in roles_first.roles_steps],
                                            [r.get("step") for r in roles_second.roles_steps]),
       (list(report.ROLES_STEPS[1]), list(report.ROLES_STEPS[2])))
@@ -4338,8 +4338,8 @@ check("roles: a Play recorded", roles_case(first_change=edit_file(
     "events-1.tsv", lambda lines: lines + ["# router_start\t8000000000\tplaylist=nowplaying item=0"])),
       "fail: Part 1: no Play recorded, and no default action or play/pause of SimPlaylist's own reached the host")
 check("roles: part 2's pin not Browsing on", roles_case(second_change=edit_file(
-    "events-1.tsv", lambda lines: [l.replace("jl.browsing.mode=1", "jl.browsing.mode=0") for l in lines])),
-      "fail: Part 2: the plan pinned Browsing on (jl.browsing.mode 1)")
+    "events-1.tsv", lambda lines: [l.replace("jl.browsing.enabled=1", "jl.browsing.enabled=0") for l in lines])),
+      "fail: Part 2: the plan pinned Browsing on (jl.browsing.enabled 1)")
 check("roles: the launches the other way round", roles_case(swap=True).split("; ")[:2],
       ["fail: Part 1: the roles trial ran", "Part 2: the roles trial ran"])
 check("roles: a launch with no roles trial", report.roles_verdict(os.path.join(FIXTURES, ROUTER_OK), os.path.join(FIXTURES, ROLES_SECOND),
@@ -4445,7 +4445,7 @@ ROLE_CENSUS_ON = "The census: exactly 2 new GUIDs, the Browser and Now Playing r
 ROLE_LOCK = "At the plan's end exactly 1 lock, ours, on the Browser"
 check("role panels: Browsing off passes", role_case(ROLE_OFF), "pass")
 check("role panels: its checks", [what for what, _, _ in report.role_panels_checks(role_off_launch)],
-      ["The probe pinned Browsing off at launch (jl.browsing.mode 0)", "The trial ran to its end, every step settled", ROLE_FOUR,
+      ["The probe pinned Browsing off at launch (jl.browsing.enabled 0)", "The trial ran to its end, every step settled", ROLE_FOUR,
        ROLE_CENSUS_OFF, "Nothing played: no guard stop, nothing playing at a role step (K2)"])
 check("role panels: the role steps pass", role_case(ROLE_ON), "pass")
 check("role panels: their checks", [what for what, _, _ in report.role_panels_checks(role_on_launch)][3:-1],
@@ -4465,8 +4465,8 @@ check("role panels: a router write with Browsing off changes the census (K11)", 
     "events-1.tsv", lambda lines: lines + ["3000000000\trouter_prop\t259\t0\t4\t0"])).startswith("fail: " + ROLE_CENSUS_OFF),
       True)
 check("role panels: Browsing pinned on at launch", role_case(ROLE_OFF, edit_file(
-    "events-1.tsv", lambda lines: [l.replace("jl.browsing.mode=0", "jl.browsing.mode=1") for l in lines])),
-      "fail: The probe pinned Browsing off at launch (jl.browsing.mode 0)")
+    "events-1.tsv", lambda lines: [l.replace("jl.browsing.enabled=0", "jl.browsing.enabled=1") for l in lines])),
+      "fail: The probe pinned Browsing off at launch (jl.browsing.enabled 0)")
 check("role panels: a step that didn't settle", role_case(ROLE_OFF, edit_file(
     "events-1.tsv", lambda lines: [l.replace("step=glass0 settle=ok", "step=glass0 settle=timeout") for l in lines])),
       "fail: The trial ran to its end, every step settled")
@@ -4571,7 +4571,7 @@ check("K2: the router's own check, not this one", guarded(ROUTER_OK, report.rout
 
 # K11 (W12):a launch the probe ran in mode 0 is changed by any router_lock or router_prop mark, whatever its files say;
 # one in mode 1 (the router trial's) or from before W12 isn't held to it. Copies of censusok, whose plan pins nothing.
-MODE_0 = "# pin_settings\t500000000\tfrom=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=%s"
+MODE_0 = "# pin_settings\t500000000\tfrom=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=%s"
 
 
 def census_pinned(mode, marks=()):
@@ -4741,7 +4741,7 @@ check("browser: a default action reaching the host", browser_case(edit_file("eve
 check("browser: a second Play", browser_case(edit_file("events-1.tsv", lambda lines: lines + [
     "# router_start\t9900000000\tplaylist=nowplaying item=3"])), "fail: " + B_PLAY)
 check("browser: Browsing not pinned on", browser_case(edit_file("events-1.tsv", lambda lines: [
-    l.replace("jl.browsing.mode=1", "jl.browsing.mode=0") for l in lines])), "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
+    l.replace("jl.browsing.enabled=1", "jl.browsing.enabled=0") for l in lines])), "fail: The plan pinned Browsing on (jl.browsing.enabled 1)")
 check("browser: none in a launch", report.browser_checks(report.verdict_launch(os.path.join(FIXTURES, ROUTER_OK)))[0][:2],
       ("The browser trial ran", False))
 browser_launches, browser_text = label_report("browserok")
@@ -5008,6 +5008,95 @@ for arguments, wanted in ((["--welcome-verdict"] + welcome_folders(W_OK), (0, "p
                           universal_newlines=True)
     check("the command line: --welcome-verdict with %d folders" % (len(arguments) - 1),
           (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
+# Browsing hidden (P9-1, N11, N16; measure_open_path.sh --browsing-hidden): bhnew (the switch at 1) and bhlegacy (only the
+# old key at 1) pass; bhcontrol (browsing_offered with the switch at 1), the negative control, reads 1 and must fail. Each
+# other failing case is a copy of bhnew or bhlegacy with one thing broken.
+BH_NEW, BH_LEGACY, BH_CONTROL = ("%s.browsing_hidden.r1.app.a1" % label for label in ("bhnew", "bhlegacy", "bhcontrol"))
+BH_SETTLED = "The trial ran to its end and settled"
+BH_PIN = "No pin held the switch (pin_settings jl.browsing.enabled=real)"
+BH_SEED_NEW = "The store held the plan's seed (the switch at 1)"
+BH_SEED_LEGACY = "The store held the plan's seed (the old key at 1)"
+BH_OFF = "Browsing reads off: read 0, the router off, its start hop run (D250)"
+BH_BANDS = "Both role panels say Browsing isn't available, with no button (P9-D4)"
+BH_SHOW = "The track menu has no Show in Browser"
+BH_RETURN = "Option+Return played the focus, recorded (K2), and showed nothing"
+BH_MADE = "Nothing made, locked or marked: the playlist count kept, no lock, no router lock or property write"
+BH_CENSUS = "The census: profile untouched, so no playlist, property, lock or jl.browsing key (3.12)"
+BH_PLAYED = "Nothing played: no guard stop, nothing playing, no router start (K2)"
+
+
+def bh_case(name, change=None):
+    """The browsing_hidden verdict of a copy of the fixture name after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        if change:
+            change(copied)
+        return report.browsing_hidden_verdict(copied)
+
+
+def bh_field(field, value):
+    """The # browsing_hidden line with field= set to value."""
+    return edit_file("events-1.tsv", lambda lines: [
+        " ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+        if line.startswith("# browsing_hidden\t") else line for line in lines])
+
+
+check("browsing hidden: the switch at 1 passes", bh_case(BH_NEW), "pass")
+check("browsing hidden: only the old key at 1 passes", bh_case(BH_LEGACY), "pass")
+check("browsing hidden: its checks", [what for what, _, _ in report.browsing_hidden_checks(
+    report.verdict_launch(os.path.join(FIXTURES, BH_NEW)))],
+      [BH_SETTLED, BH_PIN, BH_SEED_NEW, BH_OFF, BH_BANDS, BH_SHOW, BH_RETURN, BH_MADE, BH_CENSUS, BH_PLAYED])
+check("browsing hidden: the old key's seed check", [what for what, _, _ in report.browsing_hidden_checks(
+    report.verdict_launch(os.path.join(FIXTURES, BH_LEGACY)))][2], BH_SEED_LEGACY)
+check("browsing hidden: the negative control fails for what it turned on", bh_case(BH_CONTROL),
+      "fail: " + "; ".join([BH_OFF, BH_BANDS, BH_SHOW, BH_RETURN, BH_MADE, BH_CENSUS]))
+check("browsing hidden: read 1 alone", bh_case(BH_NEW, bh_field("read", "1")), "fail: " + BH_OFF)
+check("browsing hidden: the router on alone", bh_case(BH_NEW, bh_field("on", "1")), "fail: " + BH_OFF)
+check("browsing hidden: no start hop", bh_case(BH_NEW, bh_field("applied", "0")), "fail: " + BH_OFF)
+check("browsing hidden: a band with a button", bh_case(BH_NEW, bh_field("band_buttons", "1")), "fail: " + BH_BANDS)
+check("browsing hidden: a band still waiting", bh_case(BH_NEW, bh_field("bands", "browsing_off,waiting")),
+      "fail: " + BH_BANDS)
+check("browsing hidden: one role panel", bh_case(BH_NEW, bh_field("role_panels", "1")), "fail: " + BH_BANDS)
+check("browsing hidden: Show in Browser offered", bh_case(BH_NEW, bh_field("show_item", "1")), "fail: " + BH_SHOW)
+check("browsing hidden: Option+Return showed", bh_case(BH_NEW, bh_field("opt_return", "shown")), "fail: " + BH_RETURN)
+check("browsing hidden: no default action recorded", bh_case(BH_NEW, edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# default_action")])), "fail: " + BH_RETURN)
+check("browsing hidden: a router property write", bh_case(BH_NEW, edit_file(
+    "events-1.tsv", lambda lines: lines + ["2550000000\trouter_prop\t259\t0\t4\t0"])), "fail: " + BH_MADE)
+check("browsing hidden: a playlist added", bh_case(BH_NEW, bh_field("playlists_after", "5")), "fail: " + BH_MADE)
+check("browsing hidden: the switch pinned", bh_case(BH_NEW, edit_file("events-1.tsv", lambda lines: [
+    l.replace("jl.browsing.enabled=real", "jl.browsing.enabled=0") for l in lines])), "fail: " + BH_PIN)
+check("browsing hidden: the switch not where the seed put it", bh_case(BH_NEW, bh_field("stored", "-")),
+      "fail: " + BH_SEED_NEW)
+check("browsing hidden: the switch beside the old key", bh_case(BH_LEGACY, bh_field("stored", "1")),
+      "fail: " + BH_SEED_LEGACY)
+check("browsing hidden: the old key not where the seed put it", bh_case(BH_LEGACY, bh_field("legacy", "-")),
+      "fail: " + BH_SEED_LEGACY)
+check("browsing hidden: a timeout", bh_case(BH_NEW, bh_field("settle", "timeout")), "fail: " + BH_SETTLED)
+check("browsing hidden: the census changed", bh_case(BH_NEW, edit_after(
+    lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
+    "fail: " + BH_CENSUS), True)
+check("browsing hidden: a jl key written", bh_case(BH_NEW, edit_after(lambda lines: [
+    l.replace("jl key=owner.browser table=- vh=none", "jl key=owner.browser table=configStrings vh=" + NEW_HASH)
+    for l in lines])).startswith("fail: " + BH_CENSUS), True)
+check("browsing hidden: something played", bh_case(BH_NEW, bh_field("playing", "1")), "fail: " + BH_PLAYED)
+check("browsing hidden: a launch without the trial", report.browsing_hidden_verdict(os.path.join(FIXTURES, ROLE_OFF)),
+      "fail: no browsing_hidden trial in this launch")
+bh_launches, bh_text = label_report("bhnew")
+check_true("browsing hidden: the report's section", "## Browsing hidden" in bh_text and "run new: pass." in bh_text)
+check("browsing hidden: no flag for a passing launch", report.browsing_hidden_flags(bh_launches), [])
+bh_control_launches, bh_control_text = label_report("bhcontrol")
+check_true("browsing hidden: the control's section says it failed",
+           "run offered-new, browsing_offered: FAIL." in bh_control_text)
+check("browsing hidden: no flag for the control, whose failure is the point",
+      report.browsing_hidden_flags(bh_control_launches), [])
+for arguments, wanted in ((["--browsing-hidden-verdict", os.path.join(FIXTURES, BH_NEW)], (0, "pass")),
+                          (["--browsing-hidden-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

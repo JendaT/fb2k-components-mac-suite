@@ -5,7 +5,7 @@
 # main_thread	259
 # state	900000000	playlists=4	is_playing=0
 t_ns	event	thread	a	b	c
-# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=real
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=real
 1000000000	instantiate	259	0	0	0
 # welcome_check	1500000000	reason=scheduled
 # trial	index=0 kind=welcome	loadavg=1.00 1.00 1.00

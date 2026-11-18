@@ -203,6 +203,9 @@ domain during a run.
   `foo_simplaylist_mac.welcome_seen` out of every config table the run copy has, in the same transaction through the
   one SQL write path, which refuses any file but the run copy's, and exits 2 unless it then reads as gone: the welcome
   sheet is then unanswered in that copy alone, whatever base holds. It says how many rows it took out.
+  `--seed-browsing <n>` and `--seed-legacy-browsing <n>` (P9-1, N16) write Browsing's switch, `jl.browsing.enabled`, or
+  the key it had before P9-1 renamed it, `jl.browsing.mode`, as the whole number n into the run copy's `configInts`
+  alone, in the same transaction, and exit 2 unless it then reads back as n ("Browsing hidden"). Each comes once.
 - `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
   run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
 - `reclone` replaces the run copy by a clone of itself, with no process holding it: the same `cp -c` and
@@ -1739,7 +1742,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 From W2 (`code-reviews/2026-11-05-v2/p7-design.md`), the trial_begin says whether the plan asked for the bound steps and named
 each fixture, the trial_end how many bound steps it recorded, and each `# panel` line has what "Bound panels" below reads, in
 every step: the fields after `style=`, and the bound steps' lines take the same form. From W14 the trial_begin also says
-whether the plan asked for the role steps (`role`), the playlist count and `jl.browsing.mode` as the probe reads it then, and
+whether the plan asked for the role steps (`role`), the playlist count and `jl.browsing.enabled` as the probe reads it then, and
 the trial_end how many role steps it recorded ("Role panels" below).
 
 | Field | What |
@@ -2069,7 +2072,7 @@ lines, and refuses a layout with role binds under another name, `--role-steps` w
 lines at each step to `band=browsing_off ref=none count=0`, and the census to untouched: no playlist made, no property, no
 lock, no jl.browsing key, and no `router_lock` or `router_prop` mark (K11).
 
-**The role steps** (`--role-steps`), after the four steps, each pinning `jl.browsing.mode` through the probe's pin and calling
+**The role steps** (`--role-steps`), after the four steps, each pinning `jl.browsing.enabled` through the probe's pin and calling
 `browsingChanged`, as Preferences' Browsing box does with the real key:
 
 | Step | Mode | What it shows |
@@ -2763,23 +2766,29 @@ unstable.txt      Failed it: the shots comparisons skip.
 `# art_slots_error reason=not_a_dictionary|not_whole_numbers|out_of_range` for what it refused, with the build's own slots
 kept; the report flags that. `pin_settings` is optional, a dictionary of
 `display_style`, `rows_group_headers` and `grid_tile_size` to whole numbers, under "Settings: the config overlay" (the style
-pin): any key it leaves out keeps List's value. From W12 (D230) it also takes `jl.browsing.mode`, the suite's Browsing switch,
+pin): any key it leaves out keeps List's value. From W12 (D230) it also takes `jl.browsing.enabled`, the suite's Browsing switch,
 which the probe pins to 0 (Browsing off) unless the plan gives it, by its full configStore name as SimPlaylist's shared
 config reads ask for it (`simplaylist_config::getSharedConfigInt`): the sandbox clones the daily profile, and whatever that
 holds, a run is in mode 0. From Z1 (p8-design L4) it also takes `display_size`, which the probe pins to Normal (1) unless
 the plan gives it, so a row size changed in the daily profile can't move listops or the timings after a new clone (base holds
 Normal, so nothing draws otherwise). From Z5 (p8-design P8-11) it also takes `welcome_seen`, which the probe pins to 1 (the
 welcome sheet answered) unless the plan gives it ("Welcome sheet"), and a JSON `null` for any of these keys unpins it, so that
-key reads the real store. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size= jl.browsing.mode= display_size= welcome_seen=` at the plan's start, in every armed launch, each a number, or
+key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
+overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
+`# pin_settings from=plan|default display_style= rows_group_headers=
+grid_tile_size= jl.browsing.enabled= display_size= welcome_seen=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
-`--roles` and `--browser` write `{"jl.browsing.mode": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
+`--roles` and `--browser` write `{"jl.browsing.enabled": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
 Browser"), and from Z6 `--welcome` writes each run's unpins into its launches 1 and 2 ("Welcome trial"); nothing else does.
 `welcome_fault` is optional, from Z6: `"extra_write"`, the welcome trial's negative control ("Welcome trial"). The probe logs
 `# welcome_fault extra_write`, and `# welcome_fault_error reason=unknown_fault` for any other value, which runs no fault and
 which the report flags.
+`browsing_offered` is optional, from P9-1 (N11): `true` makes the probe build read the stored switch as a build that offers
+Browsing would (`browsingModeRead` with offered true), the negative control of `--browsing-hidden` ("Browsing hidden"). The
+probe logs `# browsing_offered on`, and `# browsing_offered_error reason=not_a_bool` for a value that is neither `true` nor
+`false`, which changes nothing. A normal build has no such field: it never offers Browsing (`kBrowsingOffered`).
 `sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
@@ -3000,14 +3009,14 @@ cost of one mark, timed off main at startup, about 340 ms before `loadView` in t
 The play router in mode 1 with no playback (W12, `code-reviews/2026-11-05-v2/p7-design.md` 3.6, 3.7, D213, D214, D230, with
 K2, K3, K4, K8, K11 and K18). `shared/JLPlayRouter.h` binds the router's core to the SDK; SimPlaylist's one `Instance` is in
 `src/Integration/PlayRouterService.mm`, started a main-queue hop after `on_init` and stopped first in `on_quit`. Nothing
-outside the probe writes `jl.browsing.mode` in W12, so in every other run it is the probe's pin, 0.
+outside the probe writes `jl.browsing.enabled` in W12, so in every other run it is the probe's pin, 0.
 
 ```bash
 ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run]
 ```
 
 From W15 two launches, the second with role-pair's panels (below). The first: one launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
-"f50k": {...}}` with `pin_settings` `{"jl.browsing.mode": 1}`. The config overlay stays off but for the Finder step. Only
+"f50k": {...}}` with `pin_settings` `{"jl.browsing.enabled": 1}`. The config overlay stays off but for the Finder step. Only
 playlists the trial makes are written: Browser and Now Playing, which `ensure` makes, and the Finder step's target, `spl
 router finder`, which the Finder-open policy makes; the cleanup removes all three. The run copy keeps the owner keys
 (`jl.browsing.owner.*`), so it is this label's: no `--reuse-run` runs on it, and its census reads `changed`
@@ -3107,7 +3116,7 @@ D211, D212 as K3 replaces it, D217, K15). Two launches on one run copy:
 ```
 
 Each launch has the 10k fixture active (`prepare-run --active`) and its plan `{"kind": "roles", "part": 1|2, "f10k": {...},
-"f50k": {...}}` with `pin_settings` `{"jl.browsing.mode": 1}`. Part 1 runs on a fresh copy and quits with what it made in
+"f50k": {...}}` with `pin_settings` `{"jl.browsing.enabled": 1}`. Part 1 runs on a fresh copy and quits with what it made in
 it; part 2 runs on the same copy and removes it. A failed launch of either runs the pair again from a fresh copy. From W14
 part 2's copy gets `Scripts/layouts/role-pair.txt` as its layout (`prepare-run --layout`), so its role panels open on what
 the startup scan finds; and a third launch, on a fresh copy with role-pair.txt and nothing pinned but what every run pins
@@ -3172,7 +3181,7 @@ What a Show into the Browser costs the panel that shows it, at 10k, 50k and 200k
 ```
 
 Three launches, `<label>.browser.r1.app` to `r3`, each on a fresh run copy: `prepare-run --layout
-Scripts/layouts/roles-browser.txt --active` the 10k fixture, and `pin_settings` `{"jl.browsing.mode": 1}`. The layout has one
+Scripts/layouts/roles-browser.txt --active` the 10k fixture, and `pin_settings` `{"jl.browsing.enabled": 1}`. The layout has one
 panel, `simplaylist jl_bind=role:browser`, so the draw records are that panel's, and its open makes the Browser (D211's
 PanelOpen, one hop after the router's start event, K17). Three runs give X1's "3 of 3" (section 5's exit item 4). The run copy
 keeps the router's owner keys, so it is this label's: no `--reuse-run` runs on it, and its census reads `changed`
@@ -3320,7 +3329,7 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
   Preferences window with `host=- panels=- chosen=-`; no plan presses that button, so a `prefs` line in a run is a fault. For
   the automatic sheet `panels` is the panels remembered and alive, `chosen` the index of the one the sheet went on. `pre_*` are what the controls preselect from the values read when it
   showed (`pre_size` is the size pop-up's value: the tile size in Grid, the row size otherwise). `writes` names, in order,
-  the keys written (`jl.browsing.mode`, `display_style`, `display_size`, `grid_tile_size`, `welcome_seen`), the unconfirmed
+  the keys written (`jl.browsing.enabled`, `display_style`, `display_size`, `grid_tile_size`, `welcome_seen`), the unconfirmed
   one last; `readback` is `ok` or the first key that didn't read back, after which nothing was written.
 - **Every launch with a panel and the default pin** has exactly one `# welcome_check reason=answered` and no
   `# welcome_shown`. A launch with no panel has no `welcome_check`.
@@ -3336,7 +3345,7 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
   # welcome_writes  <t_ns>  keys=<names, in order>|-
   ```
 
-  A name is SimPlaylist's key without `foo_simplaylist_mac.` or a suite key by its full name (`jl.browsing.mode`), as
+  A name is SimPlaylist's key without `foo_simplaylist_mac.` or a suite key by its full name (`jl.browsing.enabled`), as
   `welcome_end`'s `writes` names them, and a key that holds a playlist's GUID or name only by its family, as the census
   names them (`anchors`, `v1anchors`, `v1cache`, `jl_other`, `other`: `OpenPathProbeCore.h`'s `welcomeWriteName`, with a table
   test). A write of the value a key already holds changes no file, so the census can't see it; this line can.
@@ -3380,12 +3389,12 @@ all three again from a fresh copy (the two-attempt rule). The runs, and what lau
 |---|---|---|---|---|
 | skip | base's | - | Escape | welcome_seen |
 | classic | base's | - | Return, nothing changed | welcome_seen |
-| browsing | base's | jl.browsing.mode | the other playing choice, a click on Done; then Browsing pinned on (`browsing_on_after`) | jl.browsing.mode, welcome_seen |
-| browsing-role | welcome-role.txt | jl.browsing.mode | the other playing choice, Return; what that makes recorded (`role`, L2) | jl.browsing.mode, welcome_seen |
+| browsing | base's | jl.browsing.enabled | the other playing choice, a click on Done; then Browsing pinned on (`browsing_on_after`) | jl.browsing.enabled, welcome_seen |
+| browsing-role | welcome-role.txt | jl.browsing.enabled | the other playing choice, Return; what that makes recorded (`role`, L2) | jl.browsing.enabled, welcome_seen |
 | style | base's | display_style, display_size | another style and row size, Return; the panel applies them (`applied`) | display_style, display_size, welcome_seen |
 | quit | base's | - | another style, then the quit with the sheet up | none |
 | pair | welcome-pair.txt | - | two panels, one sheet, Escape | welcome_seen |
-| browsing-preset | base's | (jl.browsing.mode pinned to 1) | a click on Skip | welcome_seen |
+| browsing-preset | base's | (jl.browsing.enabled pinned to 1) | a click on Skip | welcome_seen |
 
 `Scripts/layouts/welcome-role.txt` is role-pair.txt's two role panels beside a plain one. With Browsing off a role panel
 resolves nothing (`findRole`), so `PlaylistViewportSession::open` returns before `landed()`, and only a landing starts the
@@ -3445,7 +3454,7 @@ when it fails, and the report's "Welcome sheet" section, check by check:
 - `welcome_keys`: `welcome_seen=1` and each other written key the value chosen, every key not written what the store held at
   the start (none for quit, whose sheet stayed up);
 - launch 1's census judged exactly, with no migration allowance (L3; a census before with no schema key fails): the codes
-  each write must make (`spl:<key>`, `jl:mode` for the mode, which may also move `jl_browsing` and `jl_browsing_live`), and
+  each write must make (`spl:<key>`, `jl:enabled` for the mode, which may also move `jl_browsing` and `jl_browsing_live`), and
   nothing else but the `*` lines and the plan's trial kinds' of the two allowances files. In browsing-role it may also hold
   `added`, the owner keys and our lock, alone, on the Browser `welcome_role` names, mask 0x40;
 - `router_marks` 0 (skip, classic, style, quit, pair): Browsing pinned off, and no `router_lock` or `router_prop` mark (L2);
@@ -3471,6 +3480,50 @@ with a wrong `expect.writes` is `probe_report_check.py`'s fixture.
 window-modal sheet up, quit's two launches); key-downs sent through the sheet's window while it may not be key; what
 Done with Browsing makes beside the two role playlists (which owner keys); whether the census's `*` allowances hold
 SimPlaylist's own writes at a second launch's quit (`census_spl_allow.txt` is still empty: Z1's controls fill it).
+
+## Browsing hidden
+
+P9-1 (`code-reviews/2026-11-05-v2/p9-design.md`, with N11 and N16; D250): Browsing is built but no install can turn it on.
+`kBrowsingOffered` is false, so the play router reads its switch, `jl.browsing.enabled`, as a probe's value when there is
+one (its pin, or a value the overlay holds) and as 0 otherwise, never from the store; the old key, `jl.browsing.mode`,
+which a tester's daily profile holds at 1, isn't read at all. Only a probe value turns Browsing on: the router, roles and
+browser trials, the role steps and the roles shots pin it to 1 as before, and every other plan pins it to 0.
+
+`measure_open_path.sh --browsing-hidden <run> --label <name>` shows it, with no playback: one launch on a fresh run copy
+with `Scripts/layouts/browsing-hidden.txt` (a plain panel beside a role:browser and a role:nowplaying panel), the 10k
+fixture active, and `pin_settings` `{"jl.browsing.enabled": null}`, so no pin holds the switch. The run says what
+`prepare-run` seeds and whether the plan has `browsing_offered`:
+
+| Run | Seed | `browsing_offered` | What the verdict wants |
+|---|---|---|---|
+| `legacy` | `--seed-legacy-browsing 1` | no | stored `-` (the new key absent), legacy 1, read 0 |
+| `new` | `--seed-browsing 1` | no | stored 1, read 0 |
+| `offered-legacy` | `--seed-legacy-browsing 1` | true | stored `-`, legacy 1, read 0: the old key doesn't count even where the build would read the store |
+| `offered-new` | `--seed-browsing 1` | true | the negative control: it reads 1 and turns Browsing on, so its verdict must fail (exit 2) |
+
+The trial (`browsing_hidden`) waits up to 10 s for the router's start hop, the plain panel showing the fixture, and each
+role panel's band past `waiting`; reads the switch; then sends Option+Return through the plain panel's `keyDown:` with
+its third track clicked (K2's default-action recorder, so nothing plays):
+
+```
+# trial_begin      <t_ns>  index= kind=browsing_hidden seeded=new|legacy value= offered=0|1 playlists=
+# browsing_hidden  <t_ns>  index= settle=ok|timeout waited_ms= stored= legacy= read= on= applied= role_panels= bands= band_buttons= show_item= opt_return= playlists_before= playlists_after= locks= lock_installs= props= shows= playing= guard_stops=
+# trial_end        <t_ns>  index= kind=browsing_hidden status=ok|no_panel|error elapsed_ms= guard_stops=
+```
+
+`stored` is the real store's `jl.browsing.enabled` and `legacy` its `jl.browsing.mode`, each past the pins and the overlay
+(`-` for a missing key); `read` is what the router reads (`browsingModeRead`), `on` the router's cached mode, `applied`
+whether its start hop has run. `bands` is the role panels' band states in the layout's order and `band_buttons` how many show
+a button; `show_item` whether the plain panel's track menu would offer Show in Browser (the menu's own read); `opt_return` is
+`played` (one default action recorded, no Show), `shown` (SimPlaylist's own Show reached the router), `none` or `more`.
+`lock_installs` and `props` are the router's since the process began.
+
+`probe_report.py --browsing-hidden-verdict <folder>` passes when: the trial ran and settled; stored and legacy are what the
+plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`, no button; `show_item=0`;
+`opt_return=played`; the playlist count unchanged, no lock, no router lock install or property write (and no `router_lock` or
+`router_prop` mark); the census untouched (so no playlist added, no `jl:` delta); nothing played.
+
+**Not verified in the host**: all of it, until the orchestrator runs the four runs (three pass, `offered-new` fails).
 
 ## Census
 
@@ -3582,11 +3635,11 @@ the census before. One word and what:
   config.sqlite), `jl_browsing_live` (keys in the store at the plan's end against the rows before), and
   `lock:<lockname_hash>:<mask>` (a lock at the plan's end, on a user playlist, a fixture, or one the census before hasn't
   got); from Z1 `spl:<name>` (a fixed name's key `added`, `removed` or `changed`), `spl:<family>` (its count, its names or
-  its values, which the text says), `jl:<suffix>` (`jl:mode`, `jl:owner.browser`, ...) and `jl:other`. `<class>` is `fixture` or `user`, and for `markers` and `content` also `active`: the playlist active at launch
+  its values, which the text says), `jl:<suffix>` (`jl:enabled`, `jl:owner.browser`, ...) and `jl:other`. `<class>` is `fixture` or `user`, and for `markers` and `content` also `active`: the playlist active at launch
   (W2d), fixture or user. Its other parts stay `fixture` or `user`. From W12, `router_marks` (K11): in a launch whose
-  `# pin_settings` says `jl.browsing.mode=0`, every run but the router trial's, any `router_lock` or `router_prop` mark,
+  `# pin_settings` says `jl.browsing.enabled=0`, every run but the router trial's, any `router_lock` or `router_prop` mark,
   the play router installing a lock or writing a playlist property with Browsing off, whatever the files say. No control
-  can allow it. A launch from before W12, whose pin line has no `jl.browsing.mode`, isn't held to it.
+  can allow it. A launch from before W12, whose pin line has no `jl.browsing.enabled`, isn't held to it.
 - **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
   version, a props file or config.sqlite read as `error` or `journal`, a playlist file read as `error`, `# census_error`, the
   store unread, a census with no `spl` or `jl` lines or a line one census has and the other hasn't (Z1), a line in the host

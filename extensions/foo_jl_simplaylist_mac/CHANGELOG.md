@@ -12,10 +12,6 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Bound panels**: a band names the playlist; Preferences copies a playlist's layout line; untested in the app.
 - **Layout parameter `jl_style`**: list, rows or grid fixes one panel's display style; its menu is untested in the app.
 - **Drag and drop**: drags between JL components keep their order and exact subsongs; TIDAL drags work as before; untested in the app.
-- **Browsing (opt-in)**: a Preferences switch, off by default; with it on, `jl_bind=role:browser` and `role:nowplaying` panels show two playlists SimPlaylist creates; untested in the app.
-- **Play from the Browser**: double-click, Return or Space there plays the list in Now Playing, leaving your playlists untouched; Q queues the tracks themselves; untested with real playback.
-- **Show in Browser (Option+Return)**: the selected tracks go to the Browser, from the key or the track menu, with Browsing on; untested in the app.
-- **Now Playing and Browser**: 'Playing from …' above Now Playing with Save; the Browser marks the row Now Playing plays; untested in the app.
 - **Column menu**: Right-click a column header and choose Stretch “<column>” to Fill to have that column follow the panel's width, sharing the spare width with any other stretch columns in proportion to their widths, saved with the layout; untested in the app.
 - **Display Style**: New Display Style submenu in the track and column header menus: List (default), Rows (Experimental) and Grid (Prototype); untested in the app.
 - **Rows (Experimental)**: Tall rows with the album cover in each, title over artist and the duration on the right; light or no group headers.
@@ -90,6 +86,9 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Horizontal scrollbar going away**: With scroll bars always shown, a list shorter than the panel now grows into the room the horizontal scrollbar leaves when it hides, instead of keeping a strip at the bottom that took no clicks or drops until the next edit or panel resize; untested in the app.
 - **Saved columns**: Fields from a newer version survive a save, as presets already do.
 - **Config database**: 1.6.x's group cache rows, unused since layouts moved to files, are removed; a reinstalled 1.6.x groups each playlist again on first open.
+
+### Technical
+- **Browsing**: Router, role playlists, bands, echo and Show stay built and probe-tested but switched off; the switch, now `jl.browsing.enabled`, counts only when a probe sets it.
 
 ## [1.6.2] - 2026-11-05
 

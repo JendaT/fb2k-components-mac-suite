@@ -28,6 +28,8 @@
 #   ./Scripts/measure_open_path.sh --browser --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --welcome <run> --label <name> [--welcome-fault pinned|extra_write]
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --browsing-hidden <run> --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -199,7 +201,7 @@
 #                  (judged), the other two are reported, and every put back left the list as it was. Exits 2 if it fails.
 #                  See "Bound panels" in docs/OPEN_PATH_PROBE.md.
 #   --router       The play router with no playback (W12): one launch on a fresh run copy with the 10k fixture active, whose
-#                  plan pins jl.browsing.mode to 1 (pin_settings; every other plan leaves the probe's pin at 0, D230). The
+#                  plan pins jl.browsing.enabled to 1 (pin_settings; every other plan leaves the probe's pin at 0, D230). The
 #                  router trial makes Browser and Now Playing (ensure), fills the Browser (show), forks it into Now Playing
 #                  through the router's own lock (K2: the lock's execute_default_action, never the core's default action, and
 #                  the start a recorder), checks Show's and the fork's undo points, Cmd+Z in a panel showing the Browser
@@ -214,7 +216,7 @@
 #                  verdict is probe_report.py --router-verdict on each launch, and the driver exits 2 if either fails. A
 #                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
 #   --roles        The router's role playlists across a restart (W13), with no playback: two launches on one run copy, the
-#                  first on a fresh one, each with the 10k fixture active and jl.browsing.mode pinned to 1, then a third on a
+#                  first on a fresh one, each with the 10k fixture active and jl.browsing.enabled pinned to 1, then a third on a
 #                  fresh copy with Browsing off (W14). Part 1 makes
 #                  Browser and Now Playing, a copy of the Browser as a user's duplicate is made, removes the Browser and
 #                  restores it from the recycler (K3's re-link), and quits with all of it in the copy. Part 2 checks what
@@ -229,7 +231,7 @@
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Roles" in docs/OPEN_PATH_PROBE.md.
 #   --browser      The Browser's replace and a 200k Browser, measured (W18), with no playback: three launches, each on a
 #                  fresh run copy with Scripts/layouts/roles-browser.txt (one role:browser panel) and the 10k fixture
-#                  active, jl.browsing.mode pinned to 1. Each makes the same Shows through the play router into the
+#                  active, jl.browsing.enabled pinned to 1. Each makes the same Shows through the play router into the
 #                  Browser, timed as X1's full replace: the 50k fixture with its tags unread (cold, reported), the 10k over
 #                  it and the 50k over a 10k (each judged as X1, D11's 50 ms), a same-count Show (reported), and the 50k
 #                  fixture's tracks four times over, the scratch 200k Browser; then the flick trial on that Browser, the fork
@@ -248,11 +250,11 @@
 #                  run, and what launch 1 must write:
 #                    skip             Escape: only welcome_seen
 #                    classic          Return with nothing changed: only welcome_seen
-#                    browsing         the other playing choice, a click on Done: jl.browsing.mode and welcome_seen; then
+#                    browsing         the other playing choice, a click on Done: jl.browsing.enabled and welcome_seen; then
 #                                     Browsing pinned on with the default layout makes nothing (no playlist, property,
 #                                     lock or owner key)
 #                    browsing-role    welcome-role.txt (a plain panel, whose landing brings the sheet, beside role-pair's
-#                                     two), the other playing choice, Return: jl.browsing.mode and welcome_seen, and what
+#                                     two), the other playing choice, Return: jl.browsing.enabled and welcome_seen, and what
 #                                     that makes, recorded: the Browser and Now Playing, our lock on the Browser
 #                    style            another style and row size (Rows and Large on base), Return: display_style,
 #                                     display_size and welcome_seen, applied with no detection job
@@ -265,6 +267,22 @@
 #                  verdict is probe_report.py --welcome-verdict on the three launches, and the driver exits 2 if it fails.
 #                  A label, --welcome-fault, --component, --dry-run and --no-daily-ok, nothing else. See "Welcome trial" in
 #                  docs/OPEN_PATH_PROBE.md.
+#   --browsing-hidden
+#                  Browsing can't be turned on (P9-1, D250, N11, N16), with no playback: one launch on a fresh run copy with
+#                  Scripts/layouts/browsing-hidden.txt (a plain panel beside role:browser and role:nowplaying), the 10k
+#                  fixture active, and pin_settings {"jl.browsing.enabled": null}, so no pin holds the switch. The run says
+#                  what prepare-run seeds and whether the plan has the probe-only browsing_offered:
+#                    legacy           --seed-legacy-browsing 1 (the old key, jl.browsing.mode): it doesn't count
+#                    new              --seed-browsing 1: the build doesn't offer Browsing, so it doesn't count either
+#                    offered-legacy   the old key at 1 with browsing_offered: still off
+#                    offered-new      the switch at 1 with browsing_offered: the negative control, which reads 1, turns
+#                                     Browsing on and must fail the verdict (the driver exits 2)
+#                  The browsing_hidden trial reads the switch as the store holds it and as the router reads it, the role
+#                  bands, Show in Browser's menu item and Option+Return through the plain panel (K2's recorder). The verdict
+#                  is probe_report.py --browsing-hidden-verdict: read 0, Browsing off, both bands browsing_off with no
+#                  button, no Show item, Option+Return played, nothing made, locked or marked, the census untouched, nothing
+#                  played. The copy is the label's: no --reuse-run runs on it. A run, a label, --component, --dry-run and
+#                  --no-daily-ok, nothing else. See "Browsing hidden" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -439,6 +457,9 @@ BROWSER=0
 WELCOME=""
 WELCOME_FAULT=""
 WELCOME_PLAN_FAULT=""
+# --browsing-hidden (P9-1): the run; and the plan's probe-only browsing_offered for the next launch (N11), 0 for none.
+BROWSING_HIDDEN=""
+BROWSING_OFFERED_PLAN=0
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -575,7 +596,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser or --welcome): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome or --browsing-hidden): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1053,7 +1074,7 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
@@ -1181,7 +1202,7 @@ run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome) return 0 ;;
+        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden) return 0 ;;
     esac
     return 1
 }
@@ -2062,7 +2083,7 @@ run_bound_edits() {
 # ---------------------------------------------------------------------------------- the router
 
 # W12: the play router in mode 1 with no playback, one launch on a fresh copy with the 10k fixture active. The plan pins
-# jl.browsing.mode to 1 through pin_settings, the probe's run-wide pin (D230), which every other plan leaves at 0. Owned at
+# jl.browsing.enabled to 1 through pin_settings, the probe's run-wide pin (D230), which every other plan leaves at 0. Owned at
 # once: the trial writes the router's owner keys into the copy's config.
 router_attempt() {
     local index
@@ -2071,7 +2092,7 @@ router_attempt() {
     sandbox prepare-run --active "${index:-0}" || return $?
     set_run_owner "$LABEL.router"
     ART_EXPECT=any
-    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
     TRIALS_TEXT="router: ensure, show, forks through the lock, undo, Option+Return's Show in a panel, the Finder step, the queue verbs, mode 0, cleanup"
     run_launch "$LABEL.router.r1.app" router 1 app
@@ -2087,7 +2108,7 @@ router_panels_attempt() {
     sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-pair.txt" --active "${index:-0}" || return $?
     set_run_owner "$LABEL.router"
     ART_EXPECT=any
-    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"panels\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
     TRIALS_TEXT="router with role-pair.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, cleanup"
     run_launch "$LABEL.router.r2.app" router 2 app
@@ -2143,7 +2164,7 @@ run_router() {
 # ---------------------------------------------------------------------------------- the roles
 
 # W13: the router's role playlists across a restart, with no playback. Each launch has the 10k fixture active and pins
-# jl.browsing.mode to 1 through pin_settings (D230); the plan's part says which half of the trial it runs. From W14 part 2
+# jl.browsing.enabled to 1 through pin_settings (D230); the plan's part says which half of the trial it runs. From W14 part 2
 # has role-pair.txt as its layout, so its role panels show what the startup scan found.
 roles_launch() {
     local part="$1" index
@@ -2152,7 +2173,7 @@ roles_launch() {
     [ "$part" = 1 ] || prepare=(--layout "$SCRIPT_DIR/layouts/role-pair.txt")
     sandbox prepare-run ${prepare[@]+"${prepare[@]}"} --active "${index:-0}" || return $?
     ART_EXPECT=any
-    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"roles\", \"part\": $part, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
     if [ "$part" = 1 ]; then
         TRIALS_TEXT="roles, part 1: ensure, show, a copy of the Browser, the Browser removed and restored from the recycler, then quit with them"
@@ -2232,7 +2253,7 @@ run_roles() {
 # ---------------------------------------------------------------------------------- the browser
 
 # W18: the Browser's replace and a 200k Browser, with no playback. Each launch on a fresh copy with roles-browser.txt, its one
-# role:browser panel making the Browser at its open, and the 10k fixture active; the plan pins jl.browsing.mode to 1
+# role:browser panel making the Browser at its open, and the 10k fixture active; the plan pins jl.browsing.enabled to 1
 # (D230). Three trials: the edits trial's browser variant (the Shows, each timed as X1's replace), the flick on the 200k
 # Browser it leaves, and the browser trial (the fork at 200k through the router's lock, then the cleanup). Owned at once:
 # the router writes its owner keys into the copy.
@@ -2243,7 +2264,7 @@ browser_attempt() {
     sandbox prepare-run --layout "$SCRIPT_DIR/layouts/roles-browser.txt" --active "${index:-0}" || return $?
     set_run_owner "$LABEL.browser"
     ART_EXPECT=any
-    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"edits\", \"label\": \"browser\", \"anchor\": \"top\", \"visit\": \"edits\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}, {\"kind\": \"flick\", \"label\": \"browser-200k\", \"anchor\": \"top\", \"visit\": \"flick\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"steps\": 40, \"step_ms\": 16, \"step_points\": 400}, {\"kind\": \"browser\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
     TRIALS_TEXT="browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k; the flick on the 200k Browser; the fork at 200k, cleanup"
     # Five Shows at their 60 s timeouts, the flick's and the fork's, beyond a launch's usual wait.
@@ -2308,7 +2329,7 @@ run_browser() {
 # names keys, and pre_* "real" means what the real store held at the trial's start.
 readonly WELCOME_RUNS="skip classic browsing browsing-role style quit pair browsing-preset"
 readonly WELCOME_PIN_WELCOME='{"welcome_seen": null}'
-readonly WELCOME_PIN_BROWSING='{"welcome_seen": null, "jl.browsing.mode": null}'
+readonly WELCOME_PIN_BROWSING='{"welcome_seen": null, "jl.browsing.enabled": null}'
 
 # WELCOME_LAYOUT, WELCOME_PIN, WELCOME_TRIAL, WELCOME_TEXT, WELCOME_RETURN (smoke, smoke-listops or smoke-sheet) and
 # WELCOME_RETURN_SMOKE_CHECK for the run, with --welcome-fault's changes.
@@ -2334,7 +2355,7 @@ welcome_run_plan() {
         browsing)
             WELCOME_PIN="$WELCOME_PIN_BROWSING"
             fields='"action": "done", "via": "button", "browsing": "other", "browsing_on_after": 1'
-            expect='"writes": ["jl.browsing.mode", "welcome_seen"], "outcome": "done", "via": "button", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
+            expect='"writes": ["jl.browsing.enabled", "welcome_seen"], "outcome": "done", "via": "button", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
             WELCOME_TEXT="the other playing choice (Browsing on base), a click on Done; then Browsing pinned on with the default layout"
             ;;
         browsing-role)
@@ -2343,7 +2364,7 @@ welcome_run_plan() {
             WELCOME_LAYOUT="$SCRIPT_DIR/layouts/welcome-role.txt"
             WELCOME_PIN="$WELCOME_PIN_BROWSING"
             fields='"action": "done", "via": "key", "browsing": "other", "role": 1'
-            expect='"writes": ["jl.browsing.mode", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
+            expect='"writes": ["jl.browsing.enabled", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
             WELCOME_TEXT="welcome-role.txt, the other playing choice (Browsing on base), Return: what Done with Browsing makes (L2)"
             # Its copy has the role playlists Done made, so smoke's playlist count isn't base's.
             WELCOME_RETURN_SMOKE_CHECK=0
@@ -2367,7 +2388,7 @@ welcome_run_plan() {
             WELCOME_TEXT="welcome-pair.txt, two panels: one sheet, then Escape"
             ;;
         browsing-preset)
-            WELCOME_PIN='{"welcome_seen": null, "jl.browsing.mode": 1}'
+            WELCOME_PIN='{"welcome_seen": null, "jl.browsing.enabled": 1}'
             fields='"action": "skip", "via": "button"'
             expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "button", "pre_browsing": 1, "pre_style": 0, "pre_size": 1'
             WELCOME_TEXT="Browsing pinned on: Browsing preselected, a click on Skip"
@@ -2490,6 +2511,75 @@ run_welcome() {
         say "Launch 2's listops against p4-base: $REPORT $OUTS --label $LABEL --compare p4-base"
     fi
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the welcome trial failed. See the report's \"Welcome sheet\"."
+}
+
+# ---------------------------------------------------------------------------------- Browsing hidden
+
+# P9-1 (D250, N11, N16): Browsing can't be turned on. Each run: what prepare-run seeds (the switch or its old key, at 1)
+# and whether the plan has the probe-only browsing_offered. offered-new is the negative control, whose verdict must fail.
+readonly BROWSING_HIDDEN_RUNS="legacy new offered-legacy offered-new"
+
+# BROWSING_HIDDEN_SEED (prepare-run's option), BROWSING_HIDDEN_SEEDED (new or legacy, for the trial), BROWSING_OFFERED_PLAN
+# and BROWSING_HIDDEN_TEXT for the run.
+browsing_hidden_run_plan() {
+    case "$1" in
+        legacy|offered-legacy)
+            BROWSING_HIDDEN_SEED=--seed-legacy-browsing
+            BROWSING_HIDDEN_SEEDED=legacy
+            ;;
+        *)
+            BROWSING_HIDDEN_SEED=--seed-browsing
+            BROWSING_HIDDEN_SEEDED=new
+            ;;
+    esac
+    case "$1" in
+        offered-*) BROWSING_OFFERED_PLAN=1 ;;
+        *) BROWSING_OFFERED_PLAN=0 ;;
+    esac
+    BROWSING_HIDDEN_TEXT="browsing_hidden: $([ "$BROWSING_HIDDEN_SEEDED" = legacy ] && say "the old key" || say "the switch") at 1$([ "$BROWSING_OFFERED_PLAN" = 0 ] || say ", browsing_offered (the build reads the store)")$([ "$1" != offered-new ] || say "; the negative control, whose verdict must fail")"
+}
+
+# One launch on a fresh copy, owned at once: the seed and the layout are the label's.
+browsing_hidden_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/browsing-hidden.txt" --active "${index:-0}" "$BROWSING_HIDDEN_SEED" 1 ||
+        return $?
+    set_run_owner "$LABEL.browsing_hidden"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"jl.browsing.enabled": null}'
+    TRIALS_JSON="{\"kind\": \"browsing_hidden\", \"run\": \"$BROWSING_HIDDEN\", \"seeded\": \"$BROWSING_HIDDEN_SEEDED\", \"value\": 1}"
+    TRIALS_TEXT="$BROWSING_HIDDEN_TEXT"
+    run_launch "$LABEL.browsing_hidden.r1.app" browsing_hidden 1 app
+}
+
+run_browsing_hidden() {
+    local verdict latest
+    preflight
+    LAUNCHES_LEFT=1
+    browsing_hidden_run_plan "$BROWSING_HIDDEN"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.browsing_hidden.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The browsing-hidden run $BROWSING_HIDDEN: one launch on a fresh run copy with browsing-hidden.txt and the 10k fixture active. Estimate: about 1 min, not measured yet."
+        with_retry browsing_hidden_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --browsing-hidden-verdict $OUTS/$LABEL.browsing_hidden.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.browsing_hidden.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished browsing-hidden launch for $LABEL"
+    verdict="$("$REPORT" --browsing-hidden-verdict "$latest")" || fail_exit "the report couldn't read $latest"
+    say "Browsing hidden ($BROWSING_HIDDEN): $verdict"
+    [ "$BROWSING_HIDDEN" != offered-new ] || say "offered-new is the negative control: its verdict must fail."
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the browsing_hidden trial failed. See the report's \"Browsing hidden\"."
 }
 
 # ---------------------------------------------------------------------------------- the styles
@@ -2785,6 +2875,11 @@ main() {
             --browser) BROWSER=1 ;;
             --welcome) [ $# -ge 2 ] || die "--welcome needs a run: $WELCOME_RUNS"; WELCOME="$2"; shift ;;
             --welcome-fault) [ $# -ge 2 ] || die "--welcome-fault needs pinned or extra_write"; WELCOME_FAULT="$2"; shift ;;
+            --browsing-hidden)
+                [ $# -ge 2 ] || die "--browsing-hidden needs a run: $BROWSING_HIDDEN_RUNS"
+                BROWSING_HIDDEN="$2"
+                shift
+                ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -2818,6 +2913,28 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --browsing-hidden (P9-1) is a mode of its own: a run and a label.
+    if [ -n "$BROWSING_HIDDEN" ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--browsing-hidden takes a run, a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case " $BROWSING_HIDDEN_RUNS " in
+            *" $BROWSING_HIDDEN "*) ;;
+            *) die "--browsing-hidden takes one of: $BROWSING_HIDDEN_RUNS. '$BROWSING_HIDDEN' isn't one" ;;
+        esac
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=browsing_hidden
+        run_browsing_hidden
+        return
+    fi
     # --welcome (Z6) is a mode of its own: a run, a label, and --welcome-fault with skip.
     if [ -n "$WELCOME$WELCOME_FAULT" ]; then
         [ -n "$WELCOME" ] || die "--welcome-fault goes with --welcome skip"

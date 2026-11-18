@@ -400,7 +400,8 @@ inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
            lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels" ||
-           lastTrialKind == "styles" || lastTrialKind == "router" || lastTrialKind == "roles" || lastTrialKind == "browser";
+           lastTrialKind == "styles" || lastTrialKind == "router" || lastTrialKind == "roles" || lastTrialKind == "browser" ||
+           lastTrialKind == "browsing_hidden";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
@@ -1238,7 +1239,7 @@ inline WelcomePick welcomePick(const char *text) {
 // What the run copy's real store held at the trial's start, past the probe's pins, each as the loader reads it: a missing
 // key is its default.
 struct WelcomeRealValues {
-    int64_t mode = 0;      // jl.browsing.mode
+    int64_t mode = 0;      // jl.browsing.enabled
     int64_t style = 0;     // display_style
     int64_t rowSize = 1;   // display_size
     int64_t tileSize = 1;  // grid_tile_size
@@ -1283,7 +1284,7 @@ inline WelcomeTrialChoice welcomeTrialChoice(WelcomePick browsing, WelcomePick s
 // (group_cache.<name>), jl_other (another jl.browsing key) and other (anything else). SimPlaylist's own keys come without
 // foo_simplaylist_mac., the suite's under their full names, as the overlay's write hooks get them.
 inline std::string welcomeWriteName(const std::string &key) {
-    static const char *const kJlKeys[] = {"jl.browsing.mode", "jl.browsing.owner.browser", "jl.browsing.owner.nowplaying",
+    static const char *const kJlKeys[] = {"jl.browsing.enabled", "jl.browsing.owner.browser", "jl.browsing.owner.nowplaying",
                                           "jl.browsing.owner.copies"};
     auto plain = [](const std::string &text) {
         return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {

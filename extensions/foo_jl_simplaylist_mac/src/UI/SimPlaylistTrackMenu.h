@@ -10,7 +10,8 @@
 //    separator after whichever there is;
 //  - the host's commands and the decorators' actions;
 //  - a separator and Focus Playing Now.
-//  With Browsing off, every install's state in phase 7, the items, their titles and their order are 7e6fc44's. Moved from
+//  With Browsing off, every install's state (Browsing is built but hidden, D250), the items, their titles and their order
+//  are 7e6fc44's. Moved from
 //  SimPlaylistContextMenu.mm as it was, with what it read from the SDK, the commands and its host asked of the source
 //  instead, in the same order.
 //

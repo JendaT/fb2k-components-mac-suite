@@ -35,7 +35,7 @@
 //                       With no cover, every panel redraws and asks for art again:
 //                       what's known about missing art has been forgotten, or the
 //                       cache has been cleared.
-//    BrowsingChanged  — the play router has applied jl.browsing.mode (p7-design K4):
+//    BrowsingChanged  — the play router has applied jl.browsing.enabled (p7-design K4):
 //                       its start hop, a hop after on_init, and every change since.
 //                       Posted on main by Integration/PlayRouterService.mm; role
 //                       panels (W14) re-resolve their playlist and band.

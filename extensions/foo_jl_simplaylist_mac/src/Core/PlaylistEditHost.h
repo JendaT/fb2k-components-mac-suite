@@ -121,8 +121,8 @@ public:
 
     // --- Browsing (p7-design 3.8, D210, D216, D223) ---
 
-    // Browsing on: jl.browsing.mode 1, as the play router last applied it. False until its start hop, and in mode 0, which
-    // is every install's in phase 7 until the user turns it on.
+    // Browsing on: jl.browsing.enabled 1, as the play router last applied it. False until its start hop, and in mode 0,
+    // which is every install's: Browsing is built but hidden (D250), and only a probe sets the mode.
     virtual bool browsingOn() = 0;
     // The router's role the playlist is: None in mode 0, with nothing read, and for a gone playlist.
     virtual PlaylistRole roleOf(const PlaylistRef &ref) = 0;

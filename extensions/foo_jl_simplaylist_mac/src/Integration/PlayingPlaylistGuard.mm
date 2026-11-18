@@ -40,7 +40,7 @@
 // Playing. Now Playing is the play router's resolved owner (K15): a playlist that
 // only carries the role tag, a user's duplicate, is guarded as any other. The
 // role is read only for a redirect the guard would undo, and Browsing is a cached
-// flag, so with Browsing off (every install in phase 7) nothing more is read.
+// flag, so with Browsing off (every install: Browsing is built but hidden, D250) nothing more is read.
 
 static std::atomic<bool> g_playingGuardActive{false};
 static std::atomic<bool> g_playingGuardCheckPending{false};

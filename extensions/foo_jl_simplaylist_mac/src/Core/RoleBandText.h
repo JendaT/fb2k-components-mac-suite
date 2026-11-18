@@ -9,11 +9,15 @@
 //  removed with [Create], and "Browser" or "Now Playing" with the label of the list it holds (K18: none once it holds
 //  another). Which one a role panel is in is Core/RolePanelPlan.h's. W17 has "Playing from ..." while Now Playing plays,
 //  [Save] on the Browser's and Now Playing's states while their playlist has tracks, and "Saved as ..." for 3 s after one.
+//  D250 (p9-design P9-1, P9-D4): while Browsing isn't offered (Core/BrowsingOffered.h) the mode-0 band says "Browsing
+//  isn't available yet" with no button, as there is nothing to turn on.
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/RoleBandTextTests.cpp.
 //
 
 #pragma once
+
+#include "BrowsingOffered.h"
 
 #include <optional>
 #include <string>
@@ -25,7 +29,8 @@ enum class RoleBandState {
     Name,               // the panel's playlist, by its name
     NotFound,           // a guid panel's playlist is gone: an empty list under it (D205)
     Waiting,            // a role panel before the router has applied the mode, or while its playlist is being made: empty
-    BrowsingOff,        // a role panel in mode 0: an empty list under it, [Turn On...] opens Preferences (D226)
+    BrowsingOff,        // a role panel in mode 0: an empty list under it; [Turn On...] opens Preferences (D226) only while
+                        // Browsing is offered (D250: none while it isn't)
     BrowserRemoved,     // the Browser's owner is recorded and gone (D211: a panel open doesn't make it again): [Create]
     NowPlayingRemoved,  // Now Playing's likewise
     Browser,            // the Browser, with its list's label when it holds that list (K18)
@@ -108,7 +113,10 @@ inline RoleBandText roleBandText(RoleBandState state, std::string_view text, boo
         case RoleBandState::Name: return RoleBandText{bandLine(text), std::string()};
         case RoleBandState::NotFound: return RoleBandText{"Playlist not found", std::string()};
         case RoleBandState::Waiting: return RoleBandText{};
-        case RoleBandState::BrowsingOff: return RoleBandText{"Browsing is off", kBandTurnOnTitle};
+        case RoleBandState::BrowsingOff:
+            // D250, P9-D4: with Browsing hidden there is nothing to turn on, so no button and no "off".
+            if (!kBrowsingOffered) return RoleBandText{"Browsing isn't available yet", std::string()};
+            return RoleBandText{"Browsing is off", kBandTurnOnTitle};
         case RoleBandState::BrowserRemoved: return RoleBandText{"Browser was removed", kBandCreateTitle};
         case RoleBandState::NowPlayingRemoved: return RoleBandText{"Now Playing was removed", kBandCreateTitle};
         case RoleBandState::Browser: return RoleBandText{roleBandTitle("Browser", text), save};

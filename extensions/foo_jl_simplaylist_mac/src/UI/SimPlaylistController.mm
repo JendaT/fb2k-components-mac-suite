@@ -1043,3 +1043,13 @@
 }
 
 @end
+
+#if SIMPLAYLIST_PROBE
+@implementation SimPlaylistController (OpenPathProbeCommands)
+
+- (BOOL)probeShowsShowInBrowser {
+    return [_commands mayShowInBrowser];
+}
+
+@end
+#endif

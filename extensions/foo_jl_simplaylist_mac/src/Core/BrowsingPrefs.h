@@ -2,22 +2,29 @@
 //  BrowsingPrefs.h
 //  foo_simplaylist_mac
 //
-//  Preferences' Browsing box (p7-design W14, 3.12, D210): the suite switch jl.browsing.mode as a checkbox, its note, the
-//  two layout lines its buttons copy, and the button that shows the welcome sheet again (p8-design Z7, 4.6). UI/SimPlaylistPreferences.mm builds the box from these, reads the key when the
-//  page opens and when the router applies a change (K4), and writes it only when the checkbox is clicked: opening the page
-//  writes nothing, so with the key absent it stays absent.
+//  Browsing's switch as SimPlaylist reads it, and what Preferences' Browsing box said (p7-design W14, 3.12, D210).
 //
-//  The router reads the key as on only at 1, and any other value as off (jl_router::Router::browsingOn), so the box is
-//  checked exactly then, and a click writes 1 or 0 and nothing else.
+//  D250 (p9-design P9-1): Browsing is built but hidden. kBrowsingOffered (Core/BrowsingOffered.h) is false, so
+//  effectiveBrowsingMode makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a
+//  probe's value when there is one and as 0 otherwise, never from the store: a profile that holds 1 from testing behaves
+//  as mode 0. Integration/PlayRouterService.mm's browsingModeRead is the one caller. The Browsing box is gone from the
+//  page (P9-D3); its texts, the two role layout lines and the box's rules stay here with their tests, for the card
+//  Browsing comes back with (unified search). The Welcome Sheet button's title (p8-design Z7, 4.6) is the page's.
+//
+//  The router reads the switch as on only at 1, and any other value as off (jl_router::Router::browsingOn), so the box
+//  was checked exactly then, and a click wrote 1 or 0 and nothing else.
 //
 //  Pure C++. Tested by Tests/BrowsingPrefsTests.cpp.
 //
 
 #pragma once
 
+#include "BrowsingOffered.h"
 #include "RolePanelPlan.h"
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 
 namespace simplaylist {
@@ -33,6 +40,15 @@ inline constexpr const char *kCopyBrowserLineTitle = "Copy Browser Panel Line";
 inline constexpr const char *kCopyNowPlayingLineTitle = "Copy Now Playing Panel Line";
 // Z7 (p8-design 4.6): shows the welcome sheet again, on the Preferences window.
 inline constexpr const char *kWelcomeSheetButtonTitle = "Welcome Sheet…";
+
+// The switch's value as the router reads it (P9-D2): the probe's value when it has one (its pin, or a value its overlay
+// holds), else the stored value only while Browsing is offered, else 0. stored is never called while offered is false.
+// The router then reads 1 as on and any other value, 7 say, as off.
+inline int64_t effectiveBrowsingMode(std::optional<int64_t> probeValue, bool offered,
+                                     const std::function<int64_t()> &stored) {
+    if (probeValue) return *probeValue;
+    return offered ? stored() : 0;
+}
 
 // The checkbox for the key's value: checked at 1 only, as the router reads it.
 inline bool browsingBoxChecked(int64_t mode) {

@@ -129,6 +129,8 @@
     // the shown column header's, 0 for none, so the list's top (scroll_top) reads as band plus header.
     NSString *band = _band && _bandState ? @(simplaylist::roleBandStateName(*_bandState)) : @"-";
     const double bandHeight = _band && !_band.hidden ? NSHeight(_band.frame) : 0;
+    // P9-1's: whether the band shows a button ([Turn On...], [Create], [Save]); none while Browsing is hidden (D250).
+    const BOOL bandButton = _band && !_band.hidden && !_band.button.hidden;
     const double headerHeight = _headerBar.hidden ? 0 : NSHeight(_headerBar.frame);
     // W8's: the style jl_style fixes, by its layout word, "-" with none (the panel goes by the stored display_style).
     NSString *stylePin = @"-";
@@ -146,6 +148,7 @@
         @"bind_text": bindText,
         @"band": band,
         @"band_h": @(bandHeight),
+        @"band_button": @(bandButton),
         @"header_h": @(headerHeight),
         @"params": @(params.c_str()),
         @"scroll_draws_background": @(_scrollView.drawsBackground),

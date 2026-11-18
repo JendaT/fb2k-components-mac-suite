@@ -8,6 +8,8 @@
 #include "PlayRouterService.h"
 
 #include "../../../../shared/JLPlayRouter.h"
+#include "../Core/BrowsingOffered.h"
+#include "../Core/BrowsingPrefs.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/RoleReads.h"
@@ -20,6 +22,7 @@
 #import <Foundation/Foundation.h>
 
 #include <atomic>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <utility>
@@ -93,11 +96,15 @@ void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
     (void)b;
 }
 
-// The router's config through SimPlaylist's shared keys (overlay and pin aware in a probe build), its console lines under
-// SimPlaylist's name, its marks as the probe's, and its changes as an event panels can hear (K4).
+// The router's config through SimPlaylist's shared keys (overlay and pin aware in a probe build), the switch through
+// browsingModeRead (D250: 0 unless a probe sets it), its console lines under SimPlaylist's name, its marks as the probe's,
+// and its changes as an event panels can hear (K4).
 jl_router::Hooks makeHooks() {
     jl_router::Hooks hooks;
-    hooks.readInt = [](const char *key, int64_t fallback) { return simplaylist_config::getSharedConfigInt(key, fallback); };
+    hooks.readInt = [](const char *key, int64_t fallback) {
+        if (key && std::strcmp(key, jl_router::kModeKey) == 0) return simplaylist::browsingModeRead();
+        return simplaylist_config::getSharedConfigInt(key, fallback);
+    };
     hooks.readGuid = [](const char *key) -> std::optional<jl_router::Id> {
         const std::optional<GUID> guid = simplaylist_config::getSharedConfigGuid(key);
         if (!guid) return std::nullopt;
@@ -199,6 +206,20 @@ bool routerApplied() {
 
 void browsingChanged() {
     instance().browsingChanged();
+}
+
+int64_t browsingModeRead() {
+    std::optional<int64_t> probeValue;
+    bool offered = kBrowsingOffered;
+#if SIMPLAYLIST_PROBE
+    int64_t pinned = 0;
+    if (spl_probe::configOverlayReadInt(jl_router::kModeKey, &pinned)) probeValue = pinned;
+    // N11: the negative control of --browsing-hidden, probe builds only.
+    if (spl_probe::browsingOfferedByPlan()) offered = true;
+#endif
+    return effectiveBrowsingMode(probeValue, offered, [] {
+        return simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
+    });
 }
 
 bool storeBrowsingMode(int64_t mode) {

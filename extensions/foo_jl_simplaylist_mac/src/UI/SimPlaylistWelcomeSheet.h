@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The welcome sheet (p8-design 4.2, 4.4, Z5, with L1's one wording): two optional choices, how double-click plays
-//  (Classic or Browsing, one radio pair for jl.browsing.mode, P8-2) and the look (the display style, and the row size, or
+//  (Classic or Browsing, one radio pair for jl.browsing.enabled, P8-2) and the look (the display style, and the row size, or
 //  the tile size in Grid), then Skip or Done. Built in code, frame-based, 480 pt wide, from Core/WelcomeSheetPolicy.h's
 //  texts and Core/DisplayStyleOptions.h's titles. It holds the values its controls show and says how it ended; it reads
 //  and writes no setting. Integration/WelcomeCoordinator.mm takes the snapshot, preselects from it, attaches the sheet and

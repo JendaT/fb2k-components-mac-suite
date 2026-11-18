@@ -2,10 +2,13 @@
 //  BrowsingPrefsTests.cpp
 //  foo_simplaylist_mac
 //
-//  Preferences' Browsing box (Core/BrowsingPrefs.h, p7-design W14, 3.12, D210): the checkbox reflects jl.browsing.mode as
-//  the router reads it (checked at 1 only, absent reading as 0), a click writes 1 or 0 and nothing else, a round trip
-//  through the box keeps the mode, and the box's texts and its two layout lines are 3.12's, its Welcome Sheet button's
-//  p8-design 4.6's. Pure C++, compiled standalone;
+//  Browsing's switch as SimPlaylist reads it (Core/BrowsingPrefs.h, D250, p9-design P9-1, P9-D2): with Browsing not
+//  offered (Core/BrowsingOffered.h, checked false here, so flipping it is a conscious test edit) the router reads a probe's
+//  value when there is one and 0 otherwise, and the stored value is never read; offered, the stored value. The switch's
+//  key is jl.browsing.enabled (N16). Then what Preferences' Browsing box did (p7-design W14, 3.12, D210), kept for when
+//  Browsing comes back: the checkbox reflects the key as the router reads it (checked at 1 only, absent reading as 0), a
+//  click writes 1 or 0 and nothing else, a round trip through the box keeps the mode, and the box's texts and its two
+//  layout lines are 3.12's, its Welcome Sheet button's p8-design 4.6's. Pure C++, compiled standalone;
 //  run by Scripts/build.sh.
 //
 
@@ -15,6 +18,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 
 using namespace simplaylist;
@@ -29,6 +33,37 @@ bool routerOn(int64_t mode) {
 }  // namespace
 
 int main() {
+    g_context = "Browsing isn't offered (D250)";
+    CHECK(!kBrowsingOffered, "kBrowsingOffered is false: Browsing is hidden until unified search");
+
+    g_context = "the switch as the router reads it (P9-D2)";
+    {
+        int calls = 0;
+        int64_t storedValue = 1;
+        const auto stored = [&]() -> int64_t {
+            calls++;
+            return storedValue;
+        };
+        // Not offered: a probe's value, else 0, and the store is never read.
+        CHECK_EQ(effectiveBrowsingMode(std::nullopt, false, stored), 0, "no probe value, stored 1: 0");
+        CHECK_EQ(calls, 0, "and stored wasn't called");
+        storedValue = 0;  // what a missing key reads as through the shared read's default
+        CHECK_EQ(effectiveBrowsingMode(std::nullopt, false, stored), 0, "no probe value, stored absent: 0");
+        storedValue = 1;
+        CHECK_EQ(effectiveBrowsingMode(std::optional<int64_t>(1), false, stored), 1, "probe value 1: 1");
+        CHECK_EQ(effectiveBrowsingMode(std::optional<int64_t>(0), false, stored), 0, "probe value 0: 0");
+        CHECK_EQ(effectiveBrowsingMode(std::optional<int64_t>(7), false, stored), 7, "probe value 7: 7");
+        CHECK(!routerOn(effectiveBrowsingMode(std::optional<int64_t>(7), false, stored)), "which the router reads as off");
+        CHECK_EQ(calls, 0, "stored is never called while Browsing isn't offered");
+        // Offered: the stored value when there is no probe value.
+        CHECK_EQ(effectiveBrowsingMode(std::nullopt, true, stored), 1, "offered, no probe value, stored 1: 1");
+        CHECK_EQ(calls, 1, "the one read of the store");
+        CHECK_EQ(effectiveBrowsingMode(std::optional<int64_t>(0), true, stored), 0, "offered, probe value 0: 0");
+        CHECK_EQ(calls, 1, "a probe value still wins, with no read");
+        CHECK(!routerOn(effectiveBrowsingMode(std::nullopt, kBrowsingOffered, stored)),
+              "this build: a stored 1 doesn't turn Browsing on");
+    }
+
     g_context = "the box reflects the key";
     // Absent reads as the default the box passes, 0.
     CHECK(!browsingBoxChecked(0), "0 (or absent): unchecked");
@@ -56,7 +91,7 @@ int main() {
     CHECK_EQ(browsingModeOfBox(!browsingBoxChecked(first)), 0, "the next writes 0");
 
     g_context = "the key";
-    CHECK(std::strcmp(jl_router::kModeKey, "jl.browsing.mode") == 0, "the suite key D210 names");
+    CHECK(std::strcmp(jl_router::kModeKey, "jl.browsing.enabled") == 0, "the suite key, renamed in P9-1 (N16, D276)");
 
     g_context = "texts (3.12)";
     CHECK(std::string(kBrowsingBoxTitle) == "Browsing", "the box");

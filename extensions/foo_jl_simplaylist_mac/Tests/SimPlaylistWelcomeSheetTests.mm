@@ -319,7 +319,7 @@ std::string writesText(const WelcomeWritePlan &plan) {
         const char *name = "-";
         switch (write.key) {
             case WelcomeKey::BrowsingMode:
-                name = "jl.browsing.mode";
+                name = "jl.browsing.enabled";
                 break;
             case WelcomeKey::DisplayStyle:
                 name = "display_style";
@@ -392,7 +392,7 @@ void testPreferencesEntry() {
              [s.classicRadio performClick:nil];
              [s.doneButton performClick:nil];
          },
-         WelcomeOutcome::Done, "jl.browsing.mode=0", "Browsing on, Classic clicked: only the mode, 0"},
+         WelcomeOutcome::Done, "jl.browsing.enabled=0", "Browsing on, Classic clicked: only the mode, 0"},
         {{0, kDisplayStyleGrid, 1, 1}, 1, {false, kDisplayStyleGrid, 1, 1},
          ^(SimPlaylistWelcomeSheet *s) {
              [s probeChooseBrowsing:NO style:kDisplayStyleGrid size:2];
@@ -419,7 +419,7 @@ void testPreferencesEntry() {
              [s probeChooseBrowsing:YES style:kDisplayStyleRows size:2];
              [s probePressReturn];
          },
-         WelcomeOutcome::Done, "jl.browsing.mode=1,display_style=1,display_size=2,welcome_seen=1",
+         WelcomeOutcome::Done, "jl.browsing.enabled=1,display_style=1,display_size=2,welcome_seen=1",
          "before the automatic sheet was answered, every choice: in order, welcome_seen last"},
     };
     for (const auto &row : kRows) {
@@ -444,7 +444,7 @@ void testPreferencesEntry() {
     CHECK_EQ(endings.size(), 1, "the first one ends");
     if (endings.size() == 1) {
         const WelcomeWritePlan plan = welcomeWrites(endings[0].outcome, endings[0].values, current, 1);
-        CHECK(writesText(plan) == "jl.browsing.mode=1,display_style=1,display_size=0", "the first one's writes");
+        CHECK(writesText(plan) == "jl.browsing.enabled=1,display_style=1,display_size=0", "the first one's writes");
         current = afterWrites(current, plan);
     }
     endings.clear();

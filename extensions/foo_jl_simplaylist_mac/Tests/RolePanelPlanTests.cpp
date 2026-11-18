@@ -4,7 +4,8 @@
 //
 //  A role panel's binding (p7-design W14, D211, D226, K4, K17): Core/RolePanelPlan.h's table, what the panel's band says
 //  and whether it asks the router for its playlist, for each mode and what was found; above all that mode 0 gives the
-//  "Browsing is off" placeholder and never an ensure; W17's "Playing from" for a Now Playing panel whose playlist plays,
+//  BrowsingOff placeholder ("Browsing isn't available yet" with no button while Browsing is hidden, D250) and never an
+//  ensure; W17's "Playing from" for a Now Playing panel whose playlist plays,
 //  and [Save] while the playlist found has tracks. Then Integration/PanelTargets.h's RoleTarget: it asks its find once
 //  and keeps the answer until invalidate(), and a find in mode 0 answers none. Pure C++, compiled standalone; run by
 //  Scripts/build.sh.
@@ -82,7 +83,8 @@ int main() {
             CHECK(!plan.ensurePanelOpen, "no ensure in mode 0");
             CHECK(plan.band == RoleBandState::BrowsingOff, "the placeholder in mode 0");
             const RoleBandText said = roleBandText(plan.band, "");
-            CHECK(said.text == "Browsing is off" && said.button == kBandTurnOnTitle, "its text and [Turn On...]");
+            // D250, P9-D4: while Browsing isn't offered there is nothing to turn on.
+            CHECK(said.text == "Browsing isn't available yet" && said.button.empty(), "its text, with no button");
         }
     }
 

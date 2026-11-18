@@ -580,7 +580,7 @@ void testPutBackSettled() {
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
     for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops",
-                             "panels", "styles", "router", "roles", "browser"}) {
+                             "panels", "styles", "router", "roles", "browser", "browsing_hidden"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -1304,10 +1304,10 @@ void testPinSettings() {
     // The probe's defaults (pinStyleSettings): List's style keys, Browsing off, Normal rows, the welcome sheet answered.
     const std::vector<SettingPin> defaults = {
         {"display_style", 0}, {"rows_group_headers", 1}, {"grid_tile_size", 1},
-        {"jl.browsing.mode", 0}, {"display_size", 1}, {"welcome_seen", 1},
+        {"jl.browsing.enabled", 0}, {"display_size", 1}, {"welcome_seen", 1},
     };
     const std::string defaultFields =
-        " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=1";
+        " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1";
     const struct {
         const char *key;
         PinGiven given;
@@ -1317,17 +1317,22 @@ void testPinSettings() {
         const char *what;
     } kRows[] = {
         {"welcome_seen", PinGiven::Null, 0, nullptr,
-         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=real",
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=real",
          "null unpins welcome_seen: it reads the real store"},
         {"welcome_seen", PinGiven::WholeNumber, 0, nullptr,
-         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=0",
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=0",
          "an int pins that value"},
         {"display_style", PinGiven::Null, 0, nullptr,
-         " display_style=real rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=1",
+         " display_style=real rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1",
          "null unpins any pinnable key"},
-        {"jl.browsing.mode", PinGiven::WholeNumber, 1, nullptr,
-         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=1 display_size=1 welcome_seen=1",
+        {"jl.browsing.enabled", PinGiven::WholeNumber, 1, nullptr,
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=1 display_size=1 welcome_seen=1",
          "the suite switch by its full name, as before"},
+        {"jl.browsing.enabled", PinGiven::Null, 0, nullptr,
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=real display_size=1 welcome_seen=1",
+         "null unpins the switch (--browsing-hidden, P9-1): only the overlay could give a probe value"},
+        {"jl.browsing.mode", PinGiven::WholeNumber, 1, "unknown_key", defaultFields.c_str(),
+         "the switch's old name (N16): refused, the default kept"},
         {"new_install", PinGiven::WholeNumber, 1, "unknown_key", defaultFields.c_str(),
          "a key the table hasn't got (L1: no new_install): refused, nothing changed"},
         {"welcome_seen", PinGiven::Other, 0, "not_a_whole_number", defaultFields.c_str(),
@@ -1429,12 +1434,13 @@ void testWelcomeTrial() {
         {"display_style", "display_style"},
         {"display_size", "display_size"},
         {"grid_tile_size", "grid_tile_size"},
-        {"jl.browsing.mode", "jl.browsing.mode"},
+        {"jl.browsing.enabled", "jl.browsing.enabled"},
+        {"jl.browsing.mode", "jl_other"},
         {"jl.browsing.owner.browser", "jl.browsing.owner.browser"},
         {"jl.browsing.owner.nowplaying", "jl.browsing.owner.nowplaying"},
         {"jl.browsing.owner.copies", "jl.browsing.owner.copies"},
         {"jl.browsing.something", "jl_other"},
-        {"jl.browsing.mode.x", "jl_other"},
+        {"jl.browsing.enabled.x", "jl_other"},
         {"scroll_anchor.g.01234567-89AB-CDEF-0123-456789ABCDEF", "anchors"},
         {"scroll_anchor.My Playlist", "v1anchors"},
         {"group_cache.My Playlist", "v1cache"},

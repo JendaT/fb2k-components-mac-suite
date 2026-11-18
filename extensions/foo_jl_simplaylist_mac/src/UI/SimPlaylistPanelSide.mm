@@ -440,7 +440,7 @@ void SimPlaylistPanelSide::updatePlayingIndicator() {
     }
 }
 
-// With Browsing off, every install's state in phase 7, nothing is read and the view's -1 stays (its setter redraws only a
+// With Browsing off, every install's state (D250), nothing is read and the view's -1 stays (its setter redraws only a
 // change). With it on, the router's answer for the playlist on screen, which reads nothing past the playing item's place
 // while nothing plays.
 void SimPlaylistPanelSide::updateEchoIndicator() {

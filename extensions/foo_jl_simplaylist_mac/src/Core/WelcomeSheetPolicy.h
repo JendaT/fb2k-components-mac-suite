@@ -136,7 +136,7 @@ inline WelcomeStepResult welcomeStep(const WelcomeSituation &situation) {
 
 // The stored values the sheet reads when it shows, raw: the snapshot both the preselection and the writes go by (L8).
 struct WelcomeStored {
-    int64_t browsingMode = 0;  // jl.browsing.mode, 0 when absent
+    int64_t browsingMode = 0;  // jl.browsing.enabled, 0 when absent
     int64_t displayStyle = simplaylist_config::kDefaultDisplayStyle;
     int64_t displaySize = simplaylist_config::kDefaultDisplaySize;
     int64_t gridTileSize = simplaylist_config::kDefaultGridTileSize;
@@ -177,7 +177,7 @@ inline WelcomeValues welcomePreselection(const WelcomeStored &stored) {
 // A key the sheet writes. The coordinator maps each to its config key: the mode through storeBrowsingMode, display_style
 // and grid_tile_size through storeDisplayStyleKeyWrite (welcomeDisplayStyleKey), display_size and welcome_seen directly.
 enum class WelcomeKey {
-    BrowsingMode,  // jl.browsing.mode
+    BrowsingMode,  // jl.browsing.enabled
     DisplayStyle,  // display_style
     DisplaySize,   // display_size
     GridTileSize,  // grid_tile_size

@@ -129,7 +129,8 @@ NS_ASSUME_NONNULL_BEGIN
 // W2's: current (NSString), the playlist on screen as its GUID's text, upper case with no braces, empty for none; opens,
 // the session's opens so far; bind_text (NSString), jl_bind's value as the host passed it, empty with none. W7's: band
 // (NSString), the band's state as Core/RoleBandText.h names it, "-" for a panel with no band; band_h, its height, and
-// header_h, the column header's where it shows, each 0 for none.
+// header_h, the column header's where it shows, each 0 for none. P9-1's: band_button, whether the band shows its button
+// (NO for a panel with no band).
 - (NSDictionary<NSString *, id> *)probePanelSummary;
 // Drives the columns controller's header delegate as a drag of a column's divider would: the first column that is neither
 // locked nor the fill column, to its width plus points over steps calls, the header bar marked for display after each as
@@ -166,6 +167,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeSetBandText:(nullable NSString *)text state:(nullable NSString *)state;
 - (BOOL)probeFollowsActive;
 - (NSInteger)probeShownPlaylistIndex;
+@end
+
+// The browsing_hidden trial (p9-design P9-1): whether this panel's track menu would offer Show in Browser now, by the read
+// the menu makes (PlaylistCommands' -mayShowInBrowser, UI/SimPlaylistContextMenu.mm). In SimPlaylistController.mm, which
+// holds the commands; compiled out of normal builds.
+@interface SimPlaylistController (OpenPathProbeCommands)
+- (BOOL)probeShowsShowInBrowser;
 @end
 #endif
 

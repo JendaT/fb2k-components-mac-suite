@@ -62,7 +62,7 @@ before, apart from the host deltas a control run showed, which census_host_delta
 The playlist active at launch (W2d) is a class of its own for its markers and playlist file; with it unknown a launch can't be
 untouched. A launch is untouched, changed or incomplete, and the report's "Profile census" says which and what; anything but
 untouched is flagged. --census-verdict prints one launch's, for the driver. A label with no census, as every label from
-before W1, has no such section. From W12 a launch whose probe pinned jl.browsing.mode to 0 (D230, every run but the router
+before W1, has no such section. From W12 a launch whose probe pinned jl.browsing.enabled to 0 (D230, every run but the router
 trial's) is changed if the play router installed a lock or wrote a playlist property in it (router_lock, router_prop: K11),
 whatever the files say; each playlist's census line says whether it carries the router's role and origin properties.
 From Z1 (census version 4) the census also holds SimPlaylist's own config keys, each fixed name by its value's hash and the
@@ -529,6 +529,7 @@ class Launch:
         self.browser_fork = None      # of "# browser_fork", None with none (W18)
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
         self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6)
+        self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -685,6 +686,10 @@ def read_events(launch):
                     launch.browser_fork = key_values(parts[2])
                 elif tag == "browser_cleanup" and len(parts) > 2:
                     launch.browser_cleanup = key_values(parts[2])
+                elif tag == "browsing_hidden" and len(parts) > 2:
+                    launch.browsing_hidden = key_values(parts[2])
+                elif tag == "browsing_offered_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
                 elif tag.startswith("welcome_") and len(parts) > 2:
@@ -5675,7 +5680,7 @@ def style_name(pin):
     return name
 
 
-# The style keys of a plan's pin_settings (D183). From W12 a pin may hold jl.browsing.mode alone (--router), which pins no
+# The style keys of a plan's pin_settings (D183). From W12 a pin may hold jl.browsing.enabled alone (--router), which pins no
 # style.
 STYLE_PIN_KEYS = ("display_style", "rows_group_headers", "grid_tile_size")
 
@@ -5831,8 +5836,8 @@ def router_checks(launch):
         return [("The router trial ran", False, "no router trial in this launch")]
     checks = []
     mode = census_mode(launch)
-    checks.append(("The plan pinned Browsing on (jl.browsing.mode 1)", mode == "1",
-                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode: a probe build from before W12")))
+    checks.append(("The plan pinned Browsing on (jl.browsing.enabled 1)", mode == "1",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.enabled: a probe build from before W12")))
     records = router_records(launch)
     panels = router_panels_of(trial)
     steps, texts = (ROUTER_PANEL_STEPS, ROUTER_PANEL_STEP_CHECKS) if panels else (ROUTER_STEPS, ROUTER_STEP_CHECKS)
@@ -6037,8 +6042,8 @@ def roles_launch_checks(launch, part):
         return [("Part %d: the roles trial ran" % part, False,
                  "no roles trial in this launch" if trial is None else "the launch ran part %s" % trial.fields.get("part", "-"))]
     mode = census_mode(launch)
-    checks.append(("Part %d: the plan pinned Browsing on (jl.browsing.mode 1)" % part, mode == "1",
-                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode")))
+    checks.append(("Part %d: the plan pinned Browsing on (jl.browsing.enabled 1)" % part, mode == "1",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.enabled")))
     records = roles_records(launch)
     missing = [step for step in ROLES_STEPS[part] if step not in records]
     status = trial.end_fields.get("status")
@@ -6307,8 +6312,8 @@ def role_panels_checks(launch):
     with_steps = plan.get("role_steps") == 1
     checks = []
     mode = census_mode(launch)
-    checks.append(("The probe pinned Browsing off at launch (jl.browsing.mode 0)", mode == "0",
-                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode")))
+    checks.append(("The probe pinned Browsing off at launch (jl.browsing.enabled 0)", mode == "0",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.enabled")))
     steps = {fields.get("step"): fields for fields in launch.panels_steps}
     wanted = list(PANELS_STEPS) + (list(ROLE_STEPS) if with_steps else [])
     unsettled = [step for step in wanted if (steps.get(step) or {}).get("settle") != "ok"]
@@ -6504,8 +6509,8 @@ def browser_checks(launch):
         return [("The browser trial ran", False, "no edits trial with browser in its plan")]
     checks = []
     mode = census_mode(launch)
-    checks.append(("The plan pinned Browsing on (jl.browsing.mode 1)", mode == "1",
-                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode: a probe build from before W12")))
+    checks.append(("The plan pinned Browsing on (jl.browsing.enabled 1)", mode == "1",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.enabled: a probe build from before W12")))
     status = trial.end_fields.get("status")
     skipped = to_int(trial.end_fields.get("skipped"), 0)
     missing = [EDIT_STEPS[n] for n in BROWSER_SHOWS if browser_step(trial, n) is None]
@@ -6731,10 +6736,10 @@ WELCOME_KEY_CODES = {
     "display_style": (("spl:display_style",), ()),
     "display_size": (("spl:display_size",), ()),
     "grid_tile_size": (("spl:grid_tile_size",), ()),
-    "jl.browsing.mode": (("jl:mode",), ("jl_browsing", "jl_browsing_live")),
+    "jl.browsing.enabled": (("jl:enabled",), ("jl_browsing", "jl_browsing_live")),
 }
 # How # welcome_keys names each key.
-WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.browsing.mode", "jl_browsing_mode", "real_mode"),
+WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.browsing.enabled", "jl_browsing_mode", "real_mode"),
                        ("display_style", "display_style", "real_style"), ("display_size", "display_size", "real_size"),
                        ("grid_tile_size", "grid_tile_size", "real_tile"))
 # browsing-role (L2): what Done with Browsing may make beside its writes, all of it recorded: the Browser and Now Playing
@@ -6860,7 +6865,7 @@ def welcome_keys_problems(launch, writes, begin, choice):
     if keys is None:
         return ["no welcome_keys line"]
     chosen_size_key = "grid_tile_size" if to_int((choice or {}).get("style")) == 2 else "display_size"
-    chosen = {"welcome_seen": "1", "jl.browsing.mode": (choice or {}).get("browsing", "-"),
+    chosen = {"welcome_seen": "1", "jl.browsing.enabled": (choice or {}).get("browsing", "-"),
               "display_style": (choice or {}).get("style", "-"), chosen_size_key: (choice or {}).get("size", "-")}
     problems = []
     for key, field, real in WELCOME_KEYS_FIELDS:
@@ -6949,7 +6954,7 @@ def welcome_checks(l0, l1, l2):
         marks = Counter(e.name for e in l1.events if e.name in ROUTER_WRITE_MARKS)
         mode = census_mode(l1)
         checks.append(("Browsing pinned off, and none of the router's lock or property marks (K11, L2)",
-                       mode == "0" and not marks, "pinned jl.browsing.mode=%s; %d router_lock, %d router_prop" % (
+                       mode == "0" and not marks, "pinned jl.browsing.enabled=%s; %d router_lock, %d router_prop" % (
                            mode if mode is not None else "-", marks["router_lock"], marks["router_prop"])))
     if to_int(spec.get("browsing_on_after")) == 1:
         on = (welcome_notes(l1, "welcome_browsing_on") or [None])[0]
@@ -7009,7 +7014,7 @@ def welcome_checks(l0, l1, l2):
         after2 = read_census(os.path.join(l2.folder, CENSUS_AFTER))
         deltas2, unread2, _ = census_out_of_process(before2, after2, census_named(l2.plan))
         codes2 = Counter(code for code, _ in deltas2)
-        written = [code for code in ("spl:welcome_seen", "jl:mode") if code in codes2]
+        written = [code for code in ("spl:welcome_seen", "jl:enabled") if code in codes2]
         checks.append(("Launch 2 made no playlist and took none away, and changed no answer (the startup scan found them)",
                        not unread2 and not codes2.get("added") and not codes2.get("removed") and not written,
                        "; ".join(unread2) if unread2 else "%d added, %d removed%s" % (
@@ -7080,6 +7085,137 @@ def welcome_flags(launches):
         others = [f.get("reason", "-") for f in welcome_notes(launch, "welcome_check") if f.get("reason") != "answered"]
         if others:
             flags.append("%s: a welcome check found the sheet not answered: %s" % (launch.describe(), ", ".join(others)))
+    return flags
+
+
+# Browsing hidden (P9-1, D250, N11, N16; measure_open_path.sh --browsing-hidden, "Browsing hidden" in
+# docs/OPEN_PATH_PROBE.md): one launch on a copy prepare-run seeded with Browsing's switch (jl.browsing.enabled) or its old
+# key (jl.browsing.mode), with browsing-hidden.txt's plain panel beside two role panels and the switch unpinned. The
+# browsing_hidden trial's line against the plan's seed: read 0, Browsing off, both bands browsing_off with no button, no
+# Show in Browser item, Option+Return played (recorded, K2), nothing made, locked or marked, the census untouched, nothing
+# played. offered-new (the plan's browsing_offered, the switch at 1) is the negative control: it must fail.
+BROWSING_HIDDEN_BANDS = "browsing_off,browsing_off"
+
+
+def browsing_hidden_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "browsing_hidden"), None)
+
+
+def browsing_hidden_seed_problems(spec, record):
+    """What the store held against the plan's seed: the switch at its value, or its old key at its value with the switch
+    absent."""
+    seeded, value = spec.get("seeded"), spec.get("value")
+    if seeded not in ("new", "legacy") or not isinstance(value, int) or isinstance(value, bool):
+        return ["the plan names no seed (seeded=%s value=%s)" % (seeded, value)]
+    stored, legacy = record.get("stored", "-"), record.get("legacy", "-")
+    if seeded == "new":
+        return [] if stored == str(value) else ["stored=%s, not %d" % (stored, value)]
+    problems = [] if stored == "-" else ["stored=%s, not absent" % stored]
+    if legacy != str(value):
+        problems.append("legacy=%s, not %d" % (legacy, value))
+    return problems
+
+
+def browsing_hidden_checks(launch):
+    """The browsing_hidden launch's checks: (what, passed, what it rests on)."""
+    trial = browsing_hidden_trial_of(launch)
+    if trial is None:
+        return [("The browsing_hidden trial ran", False, "no browsing_hidden trial in this launch")]
+    spec = plan_trial(launch, trial)
+    record = launch.browsing_hidden
+    if record is None:
+        return [("The browsing_hidden trial ran", False, "no browsing_hidden line; ended %s" %
+                 (trial.end_fields.get("status") or "unfinished"))]
+    def got(*keys):
+        return " ".join("%s=%s" % (key, record.get(key, "-")) for key in keys)
+    checks = []
+    status = trial.end_fields.get("status")
+    checks.append(("The trial ran to its end and settled", status == "ok" and record.get("settle") == "ok",
+                   "ended %s, settle=%s" % (status or "unfinished", record.get("settle", "-"))))
+    pin = (launch.pin_note or {}).get("jl.browsing.enabled")
+    checks.append(("No pin held the switch (pin_settings jl.browsing.enabled=real)", pin == "real",
+                   "the probe pinned %s" % (pin if pin is not None else "nothing: a probe build from before P9-1")))
+    seed = browsing_hidden_seed_problems(spec, record)
+    checks.append(("The store held the plan's seed (%s at %s)" % ("the old key" if spec.get("seeded") == "legacy" else
+                                                                   "the switch", spec.get("value", "-")),
+                   not seed, "; ".join(seed) if seed else got("stored", "legacy")))
+    checks.append(("Browsing reads off: read 0, the router off, its start hop run (D250)",
+                   record.get("read") == "0" and record.get("on") == "0" and record.get("applied") == "1",
+                   got("read", "on", "applied")))
+    checks.append(("Both role panels say Browsing isn't available, with no button (P9-D4)",
+                   record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
+                   record.get("band_buttons") == "0", got("role_panels", "bands", "band_buttons")))
+    checks.append(("The track menu has no Show in Browser", record.get("show_item") == "0", got("show_item")))
+    defaults = sum(1 for tag, _ in launch.recorded if tag == "default_action")
+    checks.append(("Option+Return played the focus, recorded (K2), and showed nothing",
+                   record.get("opt_return") == "played" and record.get("shows") == "0" and defaults >= 1,
+                   "%s, %s recorded" % (got("opt_return", "shows"), plural(defaults, "default action"))))
+    marks = Counter(e.name for e in launch.events if e.name in ROUTER_WRITE_MARKS)
+    made = record.get("playlists_before") != record.get("playlists_after")
+    checks.append(("Nothing made, locked or marked: the playlist count kept, no lock, no router lock or property write",
+                   not made and record.get("locks") == "0" and record.get("lock_installs") == "0" and
+                   record.get("props") == "0" and not marks,
+                   "%s; %d router_lock, %d router_prop marks" % (got("playlists_before", "playlists_after", "locks",
+                                                                     "lock_installs", "props"),
+                                                                 marks["router_lock"], marks["router_prop"])))
+    census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
+    checks.append(("The census: profile untouched, so no playlist, property, lock or jl.browsing key (3.12)",
+                   census["word"] == "untouched", census["text"]))
+    starts = sum(1 for tag, _ in launch.recorded if tag == "router_start")
+    checks.append(("Nothing played: no guard stop, nothing playing, no router start (K2)",
+                   launch.guard_stops == 0 and record.get("playing") == "0" and record.get("guard_stops") == "0" and
+                   not starts, "%d guard stops, %s, %d router starts" % (launch.guard_stops, got("playing"), starts)))
+    return checks
+
+
+def browsing_hidden_failures(launch):
+    return [what for what, passed, _ in browsing_hidden_checks(launch) if not passed]
+
+
+def browsing_hidden_verdict(folder):
+    """One browsing_hidden launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if browsing_hidden_trial_of(launch) is None:
+        return "fail: no browsing_hidden trial in this launch"
+    failed = browsing_hidden_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def browsing_hidden_launches(launches):
+    return [l for l in launches if browsing_hidden_trial_of(l) is not None]
+
+
+def browsing_hidden_lines(launches):
+    """The browsing_hidden launches' checks, or nothing for a label with none."""
+    taken = browsing_hidden_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Browsing hidden", "",
+             "Browsing can't be turned on (P9-1, D250, \"Browsing hidden\" in docs/OPEN_PATH_PROBE.md): the switch, "
+             "jl.browsing.enabled, counts only when a probe sets it, and its old key not at all. The run offered-new "
+             "(browsing_offered with the switch at 1) is the negative control, which must fail.", ""]
+    for launch in taken:
+        trial = browsing_hidden_trial_of(launch)
+        spec = plan_trial(launch, trial)
+        checks = browsing_hidden_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed]
+        lines.extend(["%s, run %s%s: %s." % (launch.describe(), spec.get("run", "-"),
+                                             ", browsing_offered" if launch.plan.get("browsing_offered") is True else "",
+                                             "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def browsing_hidden_flags(launches):
+    """A failing browsing_hidden launch's checks, but the negative control's, whose failure is what it shows."""
+    flags = []
+    for launch in browsing_hidden_launches(launches):
+        if launch.plan.get("browsing_offered") is True:
+            continue
+        flags.extend("browsing hidden, %s: %s" % (launch.describe(), what) for what in browsing_hidden_failures(launch))
     return flags
 
 
@@ -7170,7 +7306,7 @@ def census_kinds(plan, before=None):
 
 def read_census(path):
     """A census file: "head", "index", "orphans", "config" and "active" as fields, "playlists" by GUID hash and "order" of
-    them, and from version 4 (Z1) "spl" and "jl", each line's fields by its code (spl:display_style, spl:anchors, jl:mode,
+    them, and from version 4 (Z1) "spl" and "jl", each line's fields by its code (spl:display_style, spl:anchors, jl:enabled,
     jl:other), or None with no file."""
     if not os.path.exists(path):
         return None
@@ -7392,9 +7528,9 @@ def census_in_process(launch, before, kinds=frozenset()):
 
 
 def census_mode(launch):
-    """The jl.browsing.mode the probe pinned for the run, as its "# pin_settings" says (D230, W12), or None: a probe build from
+    """The jl.browsing.enabled the probe pinned for the run, as its "# pin_settings" says (D230, W12), or None: a probe build from
     before W12, which has no router."""
-    return (launch.pin_note or {}).get("jl.browsing.mode")
+    return (launch.pin_note or {}).get("jl.browsing.enabled")
 
 
 def census_router_marks(launch):
@@ -7643,13 +7779,14 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(role_panels_lines(launches))
     lines.extend(browser_lines(launches))
     lines.extend(welcome_lines(launches))
+    lines.extend(browsing_hidden_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
-             browser_flags(launches) + welcome_flags(launches) +
+             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -7740,6 +7877,8 @@ def main():
                         "fail and which")
     parser.add_argument("--welcome-verdict", metavar="FOLDER", nargs=3, help="prints what a --welcome run's three launches came "
                         "to (Z6), launch 0's folder, launch 1's and launch 2's: pass, or fail and which checks")
+    parser.add_argument("--browsing-hidden-verdict", metavar="FOLDER", help="prints what one --browsing-hidden launch came to "
+                        "(P9-1): pass, or fail and which checks")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -7757,6 +7896,11 @@ def main():
         if not os.path.isdir(args.census_verdict):
             sys.exit("no such folder: " + args.census_verdict)
         print(census_verdict(args.census_verdict, args.host_deltas, args.spl_allow))
+        return
+    if args.browsing_hidden_verdict:
+        if not os.path.isdir(args.browsing_hidden_verdict):
+            sys.exit("no such folder: " + args.browsing_hidden_verdict)
+        print(browsing_hidden_verdict(args.browsing_hidden_verdict))
         return
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):

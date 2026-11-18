@@ -22,6 +22,7 @@
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
 #               [--no-volume-bookmarks] [--no-art-store] [--no-layouts]
 #               [--add-component <name>] [--layout <file>] [--unanswered]
+#               [--seed-browsing <n>] [--seed-legacy-browsing <n>]
 #                           Edit the run copy's config.sqlite, with its process down: which
 #                           playlist opens, and the saved scroll position by playlist GUID. The
 #                           v1 options do the row 1.6.x has under a sanitized name, which a run
@@ -47,8 +48,12 @@
 #                           docs/OPEN_PATH_PROBE.md). --unanswered takes foo_simplaylist_mac.welcome_seen
 #                           out of every config table of the run copy's, in the edit's one transaction,
 #                           and reads it back as gone, so the welcome sheet is unanswered there (p8-design
-#                           L4); base keeps what it has. Other options can repeat; --layout and each
-#                           component come once.
+#                           L4); base keeps what it has. --seed-browsing writes Browsing's switch,
+#                           jl.browsing.enabled, as the whole number n into the run copy's configInts, and
+#                           --seed-legacy-browsing the key it had before P9-1 renamed it, jl.browsing.mode
+#                           (N16), each in the edit's one transaction and read back as n ("Browsing hidden"
+#                           in docs/OPEN_PATH_PROBE.md). Other options can repeat; --layout, each component
+#                           and each seed come once.
 #   reclone                 Replace the run copy by a fresh clone of itself, with its process down,
 #                           keeping all that its launches saved in it: each file is then a new file
 #                           to the OS cache, as in a fresh clone of base. For an OS-cold launch of a
@@ -153,6 +158,10 @@ readonly VOLUME_BOOKMARKS="name LIKE 'mac.volume.%.bookmark'"
 readonly CONFIG_TABLE_NAMES="configInts configStrings configBlobs configReals config"
 # The welcome sheet's answer (p8-design Z5, L4): prepare-run --unanswered takes it out of the run copy.
 readonly WELCOME_KEY="foo_simplaylist_mac.welcome_seen"
+# Browsing's switch (shared/JLPlayRouterCore.h's kModeKey) and the key it had before P9-1 renamed it (N16, D276): what
+# prepare-run --seed-browsing and --seed-legacy-browsing write into the run copy for measure_open_path.sh --browsing-hidden.
+readonly BROWSING_SWITCH_KEY="jl.browsing.enabled"
+readonly BROWSING_LEGACY_KEY="jl.browsing.mode"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
@@ -932,6 +941,7 @@ write_layout() {
 cmd_prepare_run() {
     local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0 no_layouts=0 layout layouts_gone=0
     local layout_file="" layout_in="" adds=" " name shell_coming=0 unanswered=0 welcome_taken=0 table
+    local seed_switch="" seed_legacy="" seed_key seed_value
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
@@ -983,6 +993,24 @@ cmd_prepare_run() {
                 ;;
             --no-art-store) no_art=1 ;;
             --unanswered) unanswered=1 ;;
+            --seed-browsing|--seed-legacy-browsing)
+                [ $# -ge 2 ] || die "$1 needs a whole number"
+                case "$2" in
+                    0|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|-[1-9]) ;;
+                    *) die "$1 takes a whole number from -9 to 9999: '$2'" ;;
+                esac
+                if [ "$1" = --seed-browsing ]; then
+                    [ -z "$seed_switch" ] || die "one --seed-browsing"
+                    seed_switch="$2"
+                    seed_key="$BROWSING_SWITCH_KEY"
+                else
+                    [ -z "$seed_legacy" ] || die "one --seed-legacy-browsing"
+                    seed_legacy="$2"
+                    seed_key="$BROWSING_LEGACY_KEY"
+                fi
+                sql="$sql DELETE FROM configInts WHERE name='$seed_key'; INSERT INTO configInts(name, value) VALUES('$seed_key', $2);"
+                shift
+                ;;
             --no-layouts) no_layouts=1 ;;
             --add-component)
                 [ $# -ge 2 ] || die "--add-component needs a component name"
@@ -1081,6 +1109,13 @@ cmd_prepare_run() {
         [ "$WELCOME_COUNT" = 0 ] || fail_exit "welcome_seen reads $WELCOME_COUNT rows after taking it out"
         say "welcome_seen taken out: $welcome_taken rows, so the welcome sheet is unanswered in the run copy"
     fi
+    for seed_key in "$BROWSING_SWITCH_KEY" "$BROWSING_LEGACY_KEY"; do
+        if [ "$seed_key" = "$BROWSING_SWITCH_KEY" ]; then seed_value="$seed_switch"; else seed_value="$seed_legacy"; fi
+        [ -n "$seed_value" ] || continue
+        sql_ro "$db" "SELECT value FROM configInts WHERE name='$seed_key';"
+        [ "$SQL_RESULT" = "$seed_value" ] || fail_exit "$seed_key reads '$SQL_RESULT' after seeding $seed_value"
+        say "$seed_key seeded: $seed_value in configInts, read back"
+    done
     say "run copy prepared: $count edits"
 }
 
@@ -1250,7 +1285,7 @@ BROWSING = "jl.browsing."
 SPL = "foo_simplaylist_mac."
 # The suite keys of jl.browsing. the census prints by name (shared/JLPlayRouterCore.h), without the prefix; any other is in
 # jl's other family.
-JL_NAMES = ("mode", "owner.browser", "owner.nowplaying", "owner.copies")
+JL_NAMES = ("enabled", "owner.browser", "owner.nowplaying", "owner.copies")
 # SimPlaylist's per-playlist families, by the start of the key without SPL: the scroll anchors by playlist GUID, the v1
 # anchors by sanitized playlist name, and 1.6.x's group cache by the same. A key in none, and not a fixed name, is "other".
 SPL_FAMILIES = (("anchors", "scroll_anchor.g."), ("v1anchors", "scroll_anchor."), ("v1cache", "group_cache."))

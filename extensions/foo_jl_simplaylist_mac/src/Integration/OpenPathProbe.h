@@ -70,6 +70,12 @@ void noteWelcome(const char *tag, const std::string &text);
 // trial's verdict must fail on it. Main thread.
 bool welcomeFaultExtraWrite();
 
+// N11 (p9-design P9-1): the plan's "browsing_offered": true, the negative control of measure_open_path.sh --browsing-hidden.
+// PlayRouterService.mm's browsingModeRead then reads the stored switch as a build that offers Browsing would, so the run
+// reads 1 where the stored key holds 1 and must fail the browsing_hidden verdict. Set before the router's start hop (on_init,
+// from the plan); false without the field, and in every launch that isn't armed. Any thread.
+bool browsingOfferedByPlan();
+
 }  // namespace spl_probe
 
 #endif  // SIMPLAYLIST_PROBE

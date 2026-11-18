@@ -4,7 +4,7 @@
 # profile	/Users/SENTINEL/Library/foobar2000-v2
 # main_thread	259
 t_ns	event	thread	a	b	c
-# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=1
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=1
 1000000000	instantiate	259	0	0	0
 # trial	index=0 kind=router	loadavg=1.00 1.00 1.00
 # trial_begin	2000000000	index=0 kind=router f10k=1 f50k=1 playlists=6 mode=1

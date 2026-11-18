@@ -93,6 +93,10 @@ A style is a `DisplayPolicy` variant feeding the review's `deriveDisplayLayout` 
 
 See master design §4, §5 and §10.
 
+**Hidden since D250 (P9-1).** Built in phase 7 and still probe-tested, but no install can turn it on until unified search
+fills the Browser: the switch, `jl.browsing.enabled`, counts only when a probe sets it; Preferences has no Browsing box;
+role panels say "Browsing isn't available yet"; Show in Browser and Option+Return's Show don't appear.
+
 **Prerequisite:** master design phase A: `JLPlayRouter.h` (roles, fork-on-play) and `jl_pasteboard.h` (drag contract) in `shared/`, adopted by TIDAL and Cloud. Owner decided (§5 question 7, D192): both are built on `dev/simplaylist` in phase 7, with SimPlaylist as their first consumer; TIDAL and Cloud adopt them in their own branches, outside this worktree.
 
 ### 3.5 Welcome sheet and migration

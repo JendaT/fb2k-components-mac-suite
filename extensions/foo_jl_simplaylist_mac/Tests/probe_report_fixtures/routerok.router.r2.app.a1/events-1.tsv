@@ -20,7 +20,7 @@ t_ns	event	thread	a	b	c
 # plan	/Users/SENTINEL/plan.json
 # profile	/Users/SENTINEL/Library/foobar2000-v2
 # main_thread	259
-# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=1
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=1
 # trial	index=0 kind=router	loadavg=1.00 1.00 1.00
 # trial_begin	2000000000	index=0 kind=router f10k=1 f50k=1 playlists=8 mode=1 panels=1
 # router_step	2000000001	index=0 step=start ok=1 why=- playing=0 guard_stops=0 browsing_on=1 events=1 last_on=1 fixtures=1 playlists=8

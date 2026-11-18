@@ -4,7 +4,8 @@
 //
 //  What a bound panel's band says (Core/RoleBandText.h, p7-design D224): a guid panel's playlist by its name, kept to
 //  one line with UTF-8 whole, and "Playlist not found" once it's gone, neither with a button; a role panel's states
-//  (W14): waiting, "Browsing is off" with [Turn On...] (D226), a role playlist removed with [Create], and "Browser" or
+//  (W14): waiting, "Browsing isn't available yet" with no button while Browsing is hidden (D250, P9-D4; "Browsing is off"
+//  with [Turn On...] was D226's), a role playlist removed with [Create], and "Browser" or
 //  "Now Playing" with a label or plain (K18); W17's: [Save] on those two and on "Playing from ..." (plain "Now Playing"
 //  with no label) only when the panel says it can save, "Saved as ...", and the name [Save] gives the new playlist; and
 //  each state's name on the probe's line, which never carries the text, and back from it.
@@ -69,10 +70,16 @@ int main() {
 
     g_context = "browsing off";
     {
-        const RoleBandText band = roleBandText(RoleBandState::BrowsingOff, "label");
-        CHECK_STR(band.text, "Browsing is off", "D226's text, whatever is passed");
-        CHECK_STR(band.button, "Turn On\xE2\x80\xA6", "[Turn On...] with an ellipsis");
-        CHECK_STR(band.button, kBandTurnOnTitle, "the constant the controller sets");
+        // D250, P9-D4: Browsing is hidden, so the band says it isn't available and offers nothing to turn on.
+        CHECK(!kBrowsingOffered, "Browsing is hidden in this build");
+        for (const char *passed : {"label", ""}) {
+            const RoleBandText band = roleBandText(RoleBandState::BrowsingOff, passed);
+            CHECK_STR(band.text, "Browsing isn't available yet", "P9-D4's text, whatever is passed");
+            CHECK(band.button.empty(), "no button: nothing to turn on");
+            CHECK(roleBandText(RoleBandState::BrowsingOff, passed, true).button.empty(), "nor with canSave");
+        }
+        // D226's button title stays for when Browsing comes back with unified search.
+        CHECK_STR(kBandTurnOnTitle, "Turn On\xE2\x80\xA6", "[Turn On...] with an ellipsis, kept");
     }
 
     g_context = "removed";

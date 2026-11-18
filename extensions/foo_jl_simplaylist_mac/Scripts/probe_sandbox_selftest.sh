@@ -443,11 +443,11 @@ def run_shots(index, trial):
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
 # The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), from W12 the suite
-# switch jl.browsing.mode, 0 unless the plan pins it (D230), from Z1 display_size, Normal unless it does (L4), and from Z5
+# switch jl.browsing.enabled, 0 unless the plan pins it (D230), from Z1 display_size, Normal unless it does (L4), and from Z5
 # welcome_seen, 1 (answered) unless it does; a null unpins a key, noted key=real (P8-11).
 pin = plan.get("pin_settings") if isinstance(plan.get("pin_settings"), dict) else None
-pin_keys = ("display_style", "rows_group_headers", "grid_tile_size", "jl.browsing.mode", "display_size", "welcome_seen")
-pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.mode": 0, "display_size": 1,
+pin_keys = ("display_style", "rows_group_headers", "grid_tile_size", "jl.browsing.enabled", "display_size", "welcome_seen")
+pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.enabled": 0, "display_size": 1,
                "welcome_seen": 1}, **(pin or {}))
 lines.append("# pin_settings\t1\tfrom=%s %s" % ("plan" if pin else "default",
              " ".join("%s=%s" % (k, "real" if pinned[k] is None else "%d" % pinned[k]) for k in pin_keys)))
@@ -460,6 +460,8 @@ if screen_mode != "none":
     lines.append("# screen\t1500\twhen=start window=none %s screens=1" % screen)
     lines.append("# screen\t1600\twhen=first_draw window=panel %s screens=1 occluded=0 occlusion=8194 visible=1" % screen)
 
+if plan.get("browsing_offered") is True:
+    lines.append("# browsing_offered\t1\ton")
 if plan.get("background_builder"):
     lines.append("# background_builder\t1\ton first=%s" % ("given" if isinstance(plan["background_builder"], dict) else "none"))
     with open(os.path.join(fake, "builder_plans"), "a") as f:
@@ -475,7 +477,7 @@ welcome_plan = plan.get("matrix") == "welcome"
 welcome_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
 welcome_state = {"up": False, "lock_gh": None}
 SPL_PREFIX = "foo_simplaylist_mac."
-WELCOME_KEYS = {"welcome_seen": SPL_PREFIX + "welcome_seen", "jl.browsing.mode": "jl.browsing.mode",
+WELCOME_KEYS = {"welcome_seen": SPL_PREFIX + "welcome_seen", "jl.browsing.enabled": "jl.browsing.enabled",
                 "display_style": SPL_PREFIX + "display_style", "display_size": SPL_PREFIX + "display_size",
                 "grid_tile_size": SPL_PREFIX + "grid_tile_size"}
 
@@ -515,7 +517,7 @@ if welcome_plan:
     layout = os.path.join(home, "Library/foobar2000-v2/UI-Layout.txt")
     layout_panels = ([l.strip() for l in open(layout).read().splitlines() if l.strip().startswith("simplaylist")]
                      if os.path.exists(layout) else ["simplaylist"])
-    browsing_on = welcome_read("jl.browsing.mode", 0) == 1
+    browsing_on = welcome_read("jl.browsing.enabled", 0) == 1
     panels = sum(1 for l in layout_panels if browsing_on or "jl_bind=role:" not in l)
     if panels:
         now += 1000000
@@ -541,7 +543,7 @@ def welcome_trial(index, trial):
     lines.append("# trial_begin\t%d\tindex=%d kind=welcome action=%s via=%s browsing=%s style=%s size=%s playlists=%d real_seen=%s real_mode=%s real_style=%s real_size=%s real_tile=%s"
                  % (now, index, trial["action"], trial.get("via", "key"), trial.get("browsing", "keep"), trial.get("style", "keep"),
                     trial.get("size", "keep"), len(index_lines), welcome_text(real["welcome_seen"]),
-                    welcome_text(real["jl.browsing.mode"]), welcome_text(real["display_style"]),
+                    welcome_text(real["jl.browsing.enabled"]), welcome_text(real["display_style"]),
                     welcome_text(real["display_size"]), welcome_text(real["grid_tile_size"])))
     if not welcome_state["up"]:
         lines.append("# trial_end\t%d\tindex=%d kind=welcome status=no_sheet elapsed_ms=10000 guard_stops=0" % (now, index))
@@ -553,7 +555,7 @@ def welcome_trial(index, trial):
     r_style = real["display_style"] if real["display_style"] in (0, 1, 2) else 0
     r_row = real["display_size"] if real["display_size"] in (0, 1, 2) else 1
     r_tile = min(max(1 if real["grid_tile_size"] is None else real["grid_tile_size"], 0), 2)
-    browsing = (0 if real["jl.browsing.mode"] == 1 else 1) if trial.get("browsing") == "other" else pre["browsing"]
+    browsing = (0 if real["jl.browsing.enabled"] == 1 else 1) if trial.get("browsing") == "other" else pre["browsing"]
     style = (0 if r_style == 1 else 1) if trial.get("style") == "other" else pre["style"]
     if trial.get("size") == "other":
         size = 0 if (r_tile if style == 2 else r_row) == 2 else 2
@@ -567,7 +569,7 @@ def welcome_trial(index, trial):
     writes = []
     if trial["action"] == "done":
         if browsing != pre["browsing"]:
-            writes.append(("jl.browsing.mode", browsing))
+            writes.append(("jl.browsing.enabled", browsing))
         if style != pre["style"]:
             writes.append(("display_style", style))
         size_key = "grid_tile_size" if style == 2 else "display_size"
@@ -593,7 +595,7 @@ def welcome_trial(index, trial):
     lines.append("# welcome_writes\t%d\tkeys=%s" % (now, ",".join(made)))
     after = {key: welcome_real(key) for key in WELCOME_KEYS}
     lines.append("# welcome_keys\t%d\tindex=%d welcome_seen=%s jl_browsing_mode=%s display_style=%s display_size=%s grid_tile_size=%s"
-                 % (now, index, welcome_text(after["welcome_seen"]), welcome_text(after["jl.browsing.mode"]),
+                 % (now, index, welcome_text(after["welcome_seen"]), welcome_text(after["jl.browsing.enabled"]),
                     welcome_text(after["display_style"]), welcome_text(after["display_size"]), welcome_text(after["grid_tile_size"])))
     if trial.get("browsing_on_after") == 1:
         lines.append("# welcome_browsing_on\t%d\tindex=%d playlists_before=%d playlists_after=%d role_props=0 locks=0 owner_keys=0 tagged=0 playing=0 guard_stops=0"
@@ -627,9 +629,44 @@ def welcome_trial(index, trial):
         lines.append("# welcome_applied\t%d\tindex=%d settle=ok waited_ms=320 style=%d want_style=%d draws=1" % (now, index, style, style))
     lines.append("# trial_end\t%d\tindex=%d kind=welcome status=ok elapsed_ms=1600 guard_stops=0" % (now, index))
 
+# P9-1: the browsing_hidden trial, as the probe writes it. The switch reads as the probe's value when pinned, else the store's
+# only with the plan's browsing_offered, else 0 (browsingModeRead); off, both role bands say browsing_off with no button and
+# Option+Return plays the focus (a recorded default action); on (offered-new, the negative control), the role panels make
+# their playlists as the router would (marks, two more playlists, our lock) and Option+Return shows.
+def browsing_hidden_trial(index, trial):
+    global now
+    db = sqlite3.connect("file:%s?mode=ro" % welcome_db, uri=True)
+    def real(key):
+        row = db.execute("SELECT value FROM configInts WHERE name = ?", (key,)).fetchone()
+        return None if row is None else row[0]
+    stored, legacy = real("jl.browsing.enabled"), real("jl.browsing.mode")
+    db.close()
+    offered = plan.get("browsing_offered") is True
+    probe_value = pinned.get("jl.browsing.enabled")
+    read = probe_value if probe_value is not None else ((stored or 0) if offered else 0)
+    on = read == 1
+    count = len([l for l in open(os.path.join(lists, "index.txt"), "rb").read().splitlines() if l])
+    now += 1000000
+    lines.append("# trial_begin\t%d\tindex=%d kind=browsing_hidden seeded=%s value=%s offered=%d playlists=%d"
+                 % (now, index, trial.get("seeded", "-"), trial.get("value", "-"), 1 if offered else 0, count))
+    if on:
+        ev("router_prop", 0, count)
+        ev("router_prop", 0, count + 1)
+        ev("router_lock", 1, 1, count)
+    else:
+        lines.append("# default_action\t%d\tplaylist=other item=2" % now)
+    lines.append("# browsing_hidden\t%d\tindex=%d settle=ok waited_ms=300 stored=%s legacy=%s read=%d on=%d applied=1 role_panels=2 bands=%s band_buttons=0 show_item=%d opt_return=%s playlists_before=%d playlists_after=%d locks=%d lock_installs=%d props=%d shows=%d playing=0 guard_stops=0"
+                 % (now, index, welcome_text(stored), welcome_text(legacy), read, 1 if on else 0,
+                    "browser,nowplaying" if on else "browsing_off,browsing_off", 1 if on else 0, "shown" if on else "played",
+                    count, count + 2 if on else count, 1 if on else 0, 1 if on else 0, 2 if on else 0, 1 if on else 0))
+    lines.append("# trial_end\t%d\tindex=%d kind=browsing_hidden status=ok elapsed_ms=400 guard_stops=0" % (now, index))
+
 for index, trial in enumerate(plan["trials"]):
     kind = trial["kind"]
     if kind == "quiet":
+        continue
+    if kind == "browsing_hidden":
+        browsing_hidden_trial(index, trial)
         continue
     if kind == "smoke" and welcome_plan:
         # What the smoke trial writes that smoke-check reads, as the bash fake's smoke launch does, with the run copy's own
@@ -763,7 +800,7 @@ for index, trial in enumerate(plan["trials"]):
         now += 1000000
         panels = trial.get("panels") == 1
         lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d panels=%d"
-                     % (now, index, pinned["jl.browsing.mode"], 1 if panels else 0))
+                     % (now, index, pinned["jl.browsing.enabled"], 1 if panels else 0))
         passed = 0
         router_steps = (("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
                          "key_queue", "cleanup") if panels else
@@ -827,7 +864,7 @@ for index, trial in enumerate(plan["trials"]):
 
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=roles part=%d f10k=1 f50k=1 playlists=%d mode=%d lock_installs=%d"
-                     % (now, index, part, len(roles_index()), pinned["jl.browsing.mode"], part - 1))
+                     % (now, index, part, len(roles_index()), pinned["jl.browsing.enabled"], part - 1))
         steps = (("start", "census", "ensure", "show1", "duplicate", "show2", "remove", "restore", "roles") if part == 1 else
                  ("start", "scan", "k3_off", "k3_on", "k3_show", "copy_finder", "cleanup"))
         roles_line = ("browser=%s nowplaying=%s copy=%s copies=1 playlists=%%d browser_count=50000 copy_props=0123456789abcdef"
@@ -934,7 +971,7 @@ for index, trial in enumerate(plan["trials"]):
         # W18's browser trial: the fork at 200k through the router's lock, the start recorded at Now Playing, then the
         # cleanup.
         now += 1000000
-        lines.append("# trial_begin\t%d\tindex=%d kind=browser playlists=8 mode=%d browser=1" % (now, index, pinned["jl.browsing.mode"]))
+        lines.append("# trial_begin\t%d\tindex=%d kind=browser playlists=8 mode=%d browser=1" % (now, index, pinned["jl.browsing.enabled"]))
         ev("router_fork_b")
         lines.append("# router_start\t%d\tplaylist=nowplaying item=37" % now)
         ev("router_fork_e", 0, 37)
@@ -1361,7 +1398,7 @@ if mode == "census_prop":
     db.close()
 if mode == "census_browsing":
     db = sqlite3.connect(config_db)
-    db.execute("INSERT INTO configInts VALUES ('jl.browsing.mode', 1)")
+    db.execute("INSERT INTO configInts VALUES ('jl.browsing.enabled', 1)")
     db.commit()
     db.close()
 # W2d: what the host does at quit in every K1 control, the playlist file of the playlist active at launch written (base's
@@ -1489,7 +1526,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -1642,6 +1679,7 @@ expect "--help" 0 -- --help
 output_has "--help" "Usage:"
 output_has "--help" "[--add-component <name>] [--layout <file>]"
 output_has "--help" "[--unanswered]"
+output_has "--help" "[--seed-browsing <n>] [--seed-legacy-browsing <n>]"
 output_has "--help" "census <name> before|after"
 
 section "mode guards"
@@ -2594,6 +2632,32 @@ output_has "says so" "none of the host's config tables"
 BASE_SUM="$(shasum "$BASE_DB")"
 expect "the run copy, for what follows, again" 0 -- prepare-run --active 5
 
+# P9-1 (N16): --seed-browsing and --seed-legacy-browsing write Browsing's switch and its old key into the run copy alone.
+seed_of() { /usr/bin/sqlite3 -readonly "$1" "SELECT group_concat(name || '=' || value, ' ') FROM (SELECT name, value FROM configInts WHERE name LIKE 'jl.browsing.%' ORDER BY name);"; }
+BASE_SUM="$(shasum "$BASE_DB")"
+expect "the switch seeded" 0 -- prepare-run --seed-browsing 1
+output_has "says so" "jl.browsing.enabled seeded: 1 in configInts, read back"
+same "the run copy holds it" "$(seed_of "$RUN_DB")" "jl.browsing.enabled=1"
+expect "seeded again, to 7" 0 -- prepare-run --seed-browsing 7
+same "one row, the new value" "$(seed_of "$RUN_DB")" "jl.browsing.enabled=7"
+expect "the old key beside it, with a seed" 0 -- prepare-run --active 4 --seed-legacy-browsing 1
+output_has "says so" "jl.browsing.mode seeded: 1 in configInts, read back"
+same "both, and the seed" "$(seed_of "$RUN_DB") $(config_int)" "jl.browsing.enabled=7 jl.browsing.mode=1 4"
+expect "both at once" 0 -- prepare-run --seed-browsing 0 --seed-legacy-browsing 0
+same "both written" "$(seed_of "$RUN_DB")" "jl.browsing.enabled=0 jl.browsing.mode=0"
+same "base untouched" "$(shasum "$BASE_DB")" "$BASE_SUM"
+absent "no journal left" "$RUN_DB-journal"
+BEFORE="$(shasum "$RUN_DB")"
+expect "a seed that isn't a whole number" 1 -- prepare-run --seed-browsing 1.5
+output_has "says so" "--seed-browsing takes a whole number from -9 to 9999: '1.5'"
+expect "nor SQL" 1 -- prepare-run --seed-legacy-browsing "1); DROP TABLE configInts; --"
+expect "nor nothing" 1 -- prepare-run --seed-browsing
+expect "one --seed-browsing" 1 -- prepare-run --seed-browsing 1 --seed-browsing 0
+expect "one --seed-legacy-browsing" 1 -- prepare-run --seed-legacy-browsing 1 --seed-legacy-browsing 0
+same "the refused seeds changed nothing" "$(shasum "$RUN_DB")" "$BEFORE"
+/usr/bin/sqlite3 "$RUN_DB" "DELETE FROM configInts WHERE name LIKE 'jl.browsing.%';"
+expect "the run copy, for what follows, once more" 0 -- prepare-run --active 5
+
 BEFORE="$(shasum "$RUN_DB")"
 expect "nothing to do" 1 -- prepare-run
 expect "an unknown option" 1 -- prepare-run --nope
@@ -3028,7 +3092,7 @@ same "an empty family's hashes" "$(grep '^jl family=other ' "$CENSUS")" "jl fami
 same "the anchors' names by hash" "$(grep '^spl family=anchors ' "$CENSUS" | sed 's/.* set=\([0-9a-f]*\) .*/\1/')" \
     "$(vh_of "scroll_anchor.g.11111111-0000-0000-0000-000000000001")"
 same "the jl.browsing keys by name, none there" "$(grep '^jl key=' "$CENSUS" | awk '{ print $2, $4 }' | xargs)" \
-    "key=mode vh=none key=owner.browser vh=none key=owner.nowplaying vh=none key=owner.copies vh=none"
+    "key=enabled vh=none key=owner.browser vh=none key=owner.nowplaying vh=none key=owner.copies vh=none"
 same "no family's name in it" "$(grep -ciE 'three|four|nobody_names_me|scroll_anchor|group_cache' "$CENSUS")" "0"
 output_has "says which" "active at launch index 0 from base"
 expect "not twice" 1 -- census cn1 before
@@ -3070,13 +3134,13 @@ census_after_change cn2 "/usr/bin/sqlite3 '$USER_PROPS' \"INSERT INTO props VALU
 same "a property added to a user playlist" "$(census_verdict cn2)" "changed: keys:user on 1 playlist"
 census_after_change cn3 "/usr/bin/sqlite3 '$USER_PROPS' \"UPDATE markers SET value = 4;\""
 same "the focus moved in it, the playlist active at launch here (W2d)" "$(census_verdict cn3)" "changed: markers:active on 1 playlist"
-census_after_change cn4 "/usr/bin/sqlite3 '$ROOT/run/Library/foobar2000-v2/config.sqlite' \"INSERT INTO configInts VALUES ('jl.browsing.mode', 1);\""
-same "a jl.browsing row" "$(census_verdict cn4)" "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added)"
+census_after_change cn4 "/usr/bin/sqlite3 '$ROOT/run/Library/foobar2000-v2/config.sqlite' \"INSERT INTO configInts VALUES ('jl.browsing.enabled', 1);\""
+same "a jl.browsing row" "$(census_verdict cn4)" "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:enabled (added)"
 census_verdict_spl() { python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/$1" --host-deltas "$FAKE/no_deltas" --spl-allow "$2"; }
-printf '* jl:mode\n' > "$FAKE/spl_jl"
+printf '* jl:enabled\n' > "$FAKE/spl_jl"
 same "which no allowance lets through" "$(census_verdict_spl cn4 "$FAKE/spl_jl")" \
-    "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); not read: the SimPlaylist allowances file's line 1: jl:mode is a jl.browsing key, which nothing may write with Browsing off"
-/usr/bin/sqlite3 "$ROOT/run/Library/foobar2000-v2/config.sqlite" "DELETE FROM configInts WHERE name = 'jl.browsing.mode';"
+    "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:enabled (added); not read: the SimPlaylist allowances file's line 1: jl:enabled is a jl.browsing key, which nothing may write with Browsing off"
+/usr/bin/sqlite3 "$ROOT/run/Library/foobar2000-v2/config.sqlite" "DELETE FROM configInts WHERE name = 'jl.browsing.enabled';"
 # Z1: SimPlaylist's own keys, each a delta of its own, and what census_spl_allow.txt's form lets through.
 census_after_change cn27 "/usr/bin/sqlite3 '$RUN_CONFIG' \"INSERT INTO configInts VALUES ('foo_simplaylist_mac.display_style', 1);\""
 same "an unallowed display_style write" "$(census_verdict cn27)" "changed: spl:display_style (added)"
@@ -3950,7 +4014,7 @@ output_has "and its line, with what" "census: changed: keys:user on 1 playlist"
 if report_of cs1 | grep -qF -- '- listops r1 app: profile census changed: keys:user on 1 playlist'; then ok; else bad "the report doesn't flag the census"; fi
 echo census_browsing > "$FAKE/app_mode"
 expect_measure "a jl.browsing key" 0 -- --listops --label cs2
-output_has "says what" "census: changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); jl_browsing_live (keys in the store at the plan's end 1, rows before 0)"
+output_has "says what" "census: changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:enabled (added); jl_browsing_live (keys in the store at the plan's end 1, rows before 0)"
 echo census_lock > "$FAKE/app_mode"
 expect_measure "a lock at the plan's end" 0 -- --listops --label cs3
 output_has "says what" "census: changed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist)"
@@ -4141,7 +4205,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser or --welcome)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome or --browsing-hidden)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -4171,10 +4235,10 @@ same "it writes nothing" "$(launch_folders rodry)" "0"
 expect_measure "the launches" 0 -- --router --label ro1
 same "the plan: the router trial with the fixtures by name, Browsing pinned on and nothing else pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0].get("panels"), t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/ro1.router.r1.app.a1/plan.json")" \
-    "['router'] None {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} router"
+    "['router'] None {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.enabled': 1} router"
 same "launch 2's plan: the router trial with its panels (W15)" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0].get("panels"), t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/ro1.router.r2.app.a1/plan.json")" \
-    "['router'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} router"
+    "['router'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.enabled': 1} router"
 output_has "its verdict, the Finder step gated (W13)" "Router: pass"
 output_has "launch 2's verdict (W15)" "Router with role-pair.txt: pass"
 same "both launches' verdicts in the report" "$(report_of ro1 | grep -c '^The router verdict: pass\.$')" "2"
@@ -4183,7 +4247,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--browser or --welcome): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -4226,7 +4290,7 @@ same "it writes nothing" "$(launch_folders rldry)" "0"
 expect_measure "the three launches" 0 -- --roles --label rl1
 same "the plans: each the roles trial with its part, the fixtures by name, Browsing pinned on and nothing else pinned" \
     "$(for part in 1 2; do python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["part"], t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/rl1.roles.r$part.app.a1/plan.json"; done)" \
-    "$(printf "%s\n%s" "['roles'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} roles" "['roles'] 2 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} roles")"
+    "$(printf "%s\n%s" "['roles'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.enabled': 1} roles" "['roles'] 2 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.enabled': 1} roles")"
 same "launch 3's plan: the panels trial with role panels, nothing pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0].get("role_panels"), t[0].get("role_steps"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/rl1.roles.r3.app.a1/plan.json")" \
     "['panels'] 1 None None roles"
@@ -4272,7 +4336,7 @@ same "it writes nothing" "$(launch_folders brdry)" "0"
 expect_measure "the launches" 0 -- --browser --label br1
 same "the plan: the Shows, the flick on the Browser and the fork, Browsing pinned on and nothing else pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["browser"], t[1]["browser"], t[0]["f10k"], t[0]["f50k"], t[1]["steps"], t[1]["step_ms"], t[1]["step_points"], p["pin_settings"], p["matrix"])' "$ROOT/out/br1.browser.r1.app.a1/plan.json")" \
-    "['edits', 'flick', 'browser'] 1 1 {'name': 'probe 10k'} {'name': 'probe 50k'} 40 16 400 {'jl.browsing.mode': 1} browser"
+    "['edits', 'flick', 'browser'] 1 1 {'name': 'probe 10k'} {'name': 'probe 50k'} 40 16 400 {'jl.browsing.enabled': 1} browser"
 output_has "each launch's verdict" "Browser r1: pass"
 output_has "the third's" "Browser r3: pass"
 same "the three verdicts in the report" "$(report_of br1 | grep -c '^The browser verdict: pass\.$')" "3"
@@ -4283,7 +4347,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--browser or --welcome): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -4350,15 +4414,15 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--browser or --welcome): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
 expect_measure "classic" 0 -- --welcome classic --label wcl
 output_has "its verdict" "Welcome (classic): pass"
 same "Return, nothing changed" "$(welcome_plan_of wcl.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None} None classic done key ['welcome_seen']"
 expect_measure "browsing" 0 -- --welcome browsing --label wbr
 output_has "its verdict" "Welcome (browsing): pass"
 same "the mode unpinned too" "$(welcome_plan_of wbr.welcome.r1.app.a1)" \
-    "['welcome'] {'welcome_seen': None, 'jl.browsing.mode': None} None browsing done button ['jl.browsing.mode', 'welcome_seen']"
-same "the copy holds Browsing" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 jl.browsing.mode=1 "
+    "['welcome'] {'welcome_seen': None, 'jl.browsing.enabled': None} None browsing done button ['jl.browsing.enabled', 'welcome_seen']"
+same "the copy holds Browsing" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 jl.browsing.enabled=1 "
 expect_measure "browsing-role" 0 -- --welcome browsing-role --label wro
 output_has "its verdict" "Welcome (browsing-role): pass"
 same_file "the run copy's layout is welcome-role.txt" "$PL/welcome-role.txt" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt"
@@ -4386,7 +4450,7 @@ output_has "its verdict" "Welcome (pair): pass"
 same "the run copy's layout is welcome-pair.txt's" "$(grep -c '^ simplaylist$' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "2"
 expect_measure "browsing-preset" 0 -- --welcome browsing-preset --label wbp
 output_has "its verdict" "Welcome (browsing-preset): pass"
-same "Browsing pinned on" "$(welcome_plan_of wbp.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None, 'jl.browsing.mode': 1} None browsing-preset skip button ['welcome_seen']"
+same "Browsing pinned on" "$(welcome_plan_of wbp.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None, 'jl.browsing.enabled': 1} None browsing-preset skip button ['welcome_seen']"
 same "only the answer written" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "the default pin fails it (L5)" 2 -- --welcome skip --welcome-fault pinned --label wnp
 output_has "says which" "Welcome (skip): fail: Launch 1 read the real store for welcome_seen, on a copy with none (L4); The welcome trial ran to its end; Exactly one sheet"
@@ -4398,6 +4462,55 @@ same "launch 1's plan has the fault, display_size unpinned" "$(welcome_plan_of w
     "['welcome'] {'welcome_seen': None, 'display_size': None} extra_write skip skip key ['welcome_seen']"
 same "launch 2's hasn't" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("welcome_fault"))' "$ROOT/out/wxw.welcome.r2.app.a1/plan.json")" "None"
 if report_of wxw | grep -q '^- the welcome run: '; then ok; else bad "the report doesn't flag the failed welcome run"; fi
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: Browsing hidden (P9-1)"
+bh_plan_of() {
+    python3 -I -c 'import json, sys
+p = json.load(open(sys.argv[1]))
+t = p["trials"]
+print([x["kind"] for x in t], p.get("pin_settings"), p.get("browsing_offered"), t[0].get("run"), t[0].get("seeded"), t[0].get("value"))' "$ROOT/out/$1/plan.json"
+}
+expect_measure "it needs a run" 1 -- --browsing-hidden
+expect_measure "a run it hasn't got" 1 -- --browsing-hidden old --label bh0
+output_has "says which" "--browsing-hidden takes one of: legacy new offered-legacy offered-new. 'old' isn't one"
+expect_measure "it needs a label" 1 -- --browsing-hidden new
+expect_measure "not with the router" 1 -- --browsing-hidden new --router --label bh0
+output_has "says so" "--browsing-hidden takes a run, a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the welcome sheet" 1 -- --browsing-hidden new --welcome skip --label bh0
+expect_measure "nor a reused copy" 1 -- --browsing-hidden new --reuse-run --label bh0
+expect_measure "nor a style" 1 -- --browsing-hidden new --style grid --label bh0
+expect_measure "a dry run" 0 -- --browsing-hidden new --label bhdry --dry-run
+output_has "its layout, the fixture active and the switch seeded" "probe_sandbox.sh prepare-run --layout $PL/browsing-hidden.txt --active"
+output_has "the seed" "--seed-browsing 1"
+output_has "the verdict to come" "probe_report.py --browsing-hidden-verdict"
+same "it writes nothing" "$(launch_folders bhdry)" "0"
+expect_measure "a dry run of the old key" 0 -- --browsing-hidden offered-legacy --label bhdry --dry-run
+output_has "the old key's seed" "--seed-legacy-browsing 1"
+same "browsing-hidden.txt: a plain panel and role-pair's two" \
+    "$(grep -c '^ simplaylist$' "$PL/browsing-hidden.txt") $(grep -c '^ [^ ]' "$PL/browsing-hidden.txt") $(grep '^ simplaylist jl_bind=' "$PL/browsing-hidden.txt" | tr '\n' '|')" \
+    "1 3  simplaylist jl_bind=role:browser| simplaylist jl_bind=role:nowplaying|"
+expect_measure "the switch at 1" 0 -- --browsing-hidden new --label bhn
+output_has "its verdict" "Browsing hidden (new): pass"
+same "the plan: the trial, the switch unpinned, nothing offered" "$(bh_plan_of bhn.browsing_hidden.r1.app.a1)" \
+    "['browsing_hidden'] {'jl.browsing.enabled': None} None new new 1"
+same "the copy holds the switch" "$(seed_of "$ROOT/run/Library/foobar2000-v2/config.sqlite")" "jl.browsing.enabled=1"
+same_file "the run copy's layout is browsing-hidden.txt" "$PL/browsing-hidden.txt" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt"
+if report_of bhn | grep -q '^## Browsing hidden'; then ok; else bad "the report has no Browsing hidden section"; fi
+expect_measure "a rerun has nothing to do" 0 -- --browsing-hidden new --label bhn
+output_has "says so" "Nothing to run."
+expect_measure "only the old key at 1" 0 -- --browsing-hidden legacy --label bhl
+output_has "its verdict" "Browsing hidden (legacy): pass"
+same "the copy holds only the old key" "$(seed_of "$ROOT/run/Library/foobar2000-v2/config.sqlite")" "jl.browsing.mode=1"
+expect_measure "the old key with browsing_offered" 0 -- --browsing-hidden offered-legacy --label bhol
+output_has "its verdict" "Browsing hidden (offered-legacy): pass"
+same "the plan offers Browsing" "$(bh_plan_of bhol.browsing_hidden.r1.app.a1)" \
+    "['browsing_hidden'] {'jl.browsing.enabled': None} True offered-legacy legacy 1"
+expect_measure "the negative control fails" 2 -- --browsing-hidden offered-new --label bhon
+output_has "says which" "Browsing hidden (offered-new): fail: Browsing reads off: read 0, the router off, its start hop run (D250)"
+output_has "says it must" "offered-new is the negative control: its verdict must fail."
+output_has "and exits" "a check of the browsing_hidden trial failed"
+if report_of bhon | grep -q '^- browsing hidden'; then bad "the report flags the negative control"; else ok; fi
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: role panels (W14)"

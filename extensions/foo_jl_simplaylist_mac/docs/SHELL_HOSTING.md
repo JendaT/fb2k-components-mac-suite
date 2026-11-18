@@ -203,19 +203,20 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 | Browsing | The role's playlist | Band | The panel asks for it (ensure, PanelOpen) |
 |---|---|---|---|
 | not known yet (before the router's start hop) | - | empty | no |
-| off | - | "Browsing is off" [Turn On…] | no: nothing is read or made (D226) |
+| off | - | "Browsing isn't available yet", no button, while Browsing is hidden (D250, P9-D4); "Browsing is off" [Turn On…] once it is offered again | no: nothing is read or made (D226) |
 | on | found | "Browser" or "Now Playing", with the label of the list it holds (K18); for Now Playing while it plays "Playing from" and the label, plain "Now Playing" with none (W17, D224); [Save] while it has tracks | no |
 | on | none, no owner ever recorded | empty, while it's made | yes, one hop later (K17) |
 | on | none, its owner recorded and gone | "Browser was removed" or "Now Playing was removed" [Create] | no: a panel open never makes it again (D211) |
 
 - **When it asks again.** The target keeps the router's answer, as the session asks it at every open and flush; it asks
   again on a playlist created, removed or moved (`-handlePlaylistSetChanged`), on the router's "browsing changed" event
-  (K4: its start hop and every change of `jl.browsing.mode`), and after its own ensure. On the event every role panel opens
+  (K4: its start hop and every change of `jl.browsing.enabled`), and after its own ensure. On the event every role panel opens
   what the mode gives, reads its band, and one hop later makes its playlist where the table says so.
 - **What it reads.** In mode 0 only the router's cached mode. In mode 1 the router's `find` (every playlist's role property;
   it may write the owner record, as the router's own refresh would), and for the band one origin read, its count, and its
   order hash over the list when the count matches.
-- **The buttons.** [Turn On…] opens Preferences at SimPlaylist's page (`ui_control::show_preferences`). [Create] calls
+- **The buttons.** [Turn On…] opens Preferences at SimPlaylist's page (`ui_control::show_preferences`), only while
+  Browsing is offered (none while it is hidden, D250). [Create] calls
   `ensure(UserAsked)`, which makes the role's playlist at the end whatever was recorded. [Save] (W17) copies the playlist
   into a new one at the end, named after the label the band shows, or "Browser copy" or "Now Playing copy" with none
   (`roleSaveName`), untagged and never activated (the router's `save`), and the band says "Saved as …" for 3 s.
@@ -226,12 +227,17 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
   `Core/RoleReads.h` decides it with the router's `echoIndex`: Now Playing came through the Browser from the Show it still
   has (the same generation, its count), and holds the same track at that item. Read where the playing row is read and on a
   flush naming another playlist; with Browsing off nothing is read.
-- **The switch.** Preferences › SimPlaylist, Browsing (`Core/BrowsingPrefs.h`): the checkbox reads `jl.browsing.mode`
-  (checked at 1 only, as the router reads it) and writes 1 or 0 only when clicked, then tells the router; Copy Browser
-  Panel Line and Copy Now Playing Panel Line put `simplaylist jl_bind=role:browser` and `role:nowplaying` on the clipboard.
+- **The switch.** `jl.browsing.enabled` (renamed in P9-1, N16; the old key a tester's profile may hold is never read).
+  Browsing is built but hidden (D250): `kBrowsingOffered` (`Core/BrowsingOffered.h`) is false, so the router reads the
+  switch as a probe's value when there is one and as 0 otherwise (`Core/BrowsingPrefs.h`, `effectiveBrowsingMode`;
+  `browsingModeRead` in `Integration/PlayRouterService.mm`), never from the store. Preferences has no Browsing box (P9-D3);
+  its rules (checked at 1 only, a click writes 1 or 0) and the two role layout lines stay in `BrowsingPrefs.h` for the card
+  Browsing comes back with (unified search). Show in Browser and Option+Return's Show close by themselves, as both ask
+  `browsingOn()`.
 
 Untested in the app: nothing was launched; the probe's role panels verdict (Browsing off, and the role steps 1, 0, 1) and
-the roles trial's part 2 and launch 3 check what the panels show ("Role panels" and "Roles" in OPEN_PATH_PROBE.md).
+the roles trial's part 2 and launch 3 check what the panels show ("Role panels" and "Roles" in OPEN_PATH_PROBE.md), and
+`--browsing-hidden` that a stored switch at 1 doesn't turn Browsing on ("Browsing hidden" there).
 
 ## A typed jl_host=shell in a classic layout
 

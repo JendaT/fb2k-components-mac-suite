@@ -1,1 +1,1 @@
-{"matrix": "router", "label": "routerok", "row": "router", "rep": 2, "phase": "app", "reuse_run": false, "launch": 2, "pin_settings": {"jl.browsing.mode": 1}, "trials": [{"kind": "router", "panels": 1, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}
+{"matrix": "router", "label": "routerok", "row": "router", "rep": 2, "phase": "app", "reuse_run": false, "launch": 2, "pin_settings": {"jl.browsing.enabled": 1}, "trials": [{"kind": "router", "panels": 1, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

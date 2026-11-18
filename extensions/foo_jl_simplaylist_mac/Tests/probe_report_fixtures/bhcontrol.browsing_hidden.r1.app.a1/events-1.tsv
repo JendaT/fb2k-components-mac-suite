@@ -1,0 +1,27 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=real display_size=1 welcome_seen=1
+# browsing_offered	500000001	on
+1000000000	instantiate	259	0	0	0
+1001000000	instantiate	259	0	0	0
+1002000000	instantiate	259	0	0	0
+# trial	index=0 kind=browsing_hidden	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=browsing_hidden seeded=new value=1 offered=1 playlists=4
+2100000000	router_prop	259	4	1	0
+2100000001	router_prop	259	5	1	0
+2100000002	router_lock	259	1	64	4
+# browsing_hidden	2500000000	index=0 settle=ok waited_ms=500 stored=1 legacy=- read=1 on=1 applied=1 role_panels=2 bands=browser,nowplaying band_buttons=0 show_item=1 opt_return=shown playlists_before=4 playlists_after=6 locks=1 lock_installs=1 props=3 shows=1 playing=0 guard_stops=0
+# trial_end	2600000000	index=0 kind=browsing_hidden status=ok elapsed_ms=600 guard_stops=0
+# census_pl	2600000001	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	2600000002	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	2600000003	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	2600000004	i=3 gh=bbbbbbbbbbbbbbbb lock=1 mask=0x40 lockname_hash=cccccccccccccccc role=0 origin=0
+# census_cfg	2600000020	jl_browsing=1 playlists=4 us=180
+# loads_wait	2600000021	status=back out=0 waited_ms=1
+# recheck_wait	2600000022	status=back out=0 waited_ms=1
+# plan_done	2600000023	trials=1 then=quit

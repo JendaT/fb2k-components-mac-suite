@@ -353,7 +353,7 @@ inline std::vector<std::string> listConfigKeys(const char* domain) {
     return keys ? std::move(*keys) : std::vector<std::string>();
 }
 
-// Suite keys every JL component shares (p7-design D210, 3.7: jl.browsing.mode and the play router's owner record), under
+// Suite keys every JL component shares (p7-design D210, 3.7: jl.browsing.enabled and the play router's owner record), under
 // their full configStore name, with no kPrefix. In probe builds they go through the config overlay and its pin as
 // SimPlaylist's own keys do, by that full name: the overlay holds SimPlaylist's keys without kPrefix, and none of those
 // begins with "jl.", so the two can't meet. As getConfigString, a stored empty string reads as missing.
@@ -373,7 +373,8 @@ inline int64_t getSharedConfigInt(const char* key, int64_t defaultValue) {
     return defaultValue;
 }
 
-// Preferences' Browsing box writes jl.browsing.mode through this, and only when its checkbox is clicked (W14).
+// storeBrowsingMode (the welcome sheet's Done) writes jl.browsing.enabled through this; nothing else does since P9-1 took
+// Preferences' Browsing box out (D250).
 inline void setSharedConfigInt(const char* key, int64_t value) {
 #if SIMPLAYLIST_PROBE
     if (spl_probe::configOverlayWriteInt(key, value)) return;

@@ -1,0 +1,1 @@
+{"matrix": "browsing_hidden", "label": "bhnew", "row": "browsing_hidden", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "pin_settings": {"jl.browsing.enabled": null}, "trials": [{"kind": "browsing_hidden", "run": "new", "seeded": "new", "value": 1}], "then": "quit"}

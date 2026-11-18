@@ -5,11 +5,14 @@
 //  shared/JLPlayRouterCore.h's pure parts (p7-design W11, 3.5, D212-D215, K3, K14, K18): keys, names and the lock's
 //  name; role tags; track keys and order hashes; the origin codec (round trips, the label's cut on a UTF-8 boundary,
 //  the 4 KiB cap, malformed input); the known-copies codec; resolveRole's rows, K3's among them; mayCreate; forkPlan;
-//  echoIndex; holdsList; playNextPlan with mixed entries. The Router's call logs are JLPlayRouterTests.cpp's.
+//  echoIndex; holdsList; playNextPlan with mixed entries. The switch's key is jl.browsing.enabled (SimPlaylist's D276,
+//  p9-design N16): a store holding only the old key at 1 is off, the new key at 1 on. The Router's call logs are
+//  JLPlayRouterTests.cpp's.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
 #include "../../../shared/JLPlayRouterCore.h"
+#include "FakeRouterHost.h"
 #include "TestHarness.h"
 
 #include <cctype>
@@ -61,7 +64,7 @@ Origin fullOrigin() {
 
 void testKeysAndNames() {
     g_context = "keys and names";
-    CHECK_STR(kModeKey, "jl.browsing.mode", "the switch (D210)");
+    CHECK_STR(kModeKey, "jl.browsing.enabled", "the switch (D210), renamed before any release (D276)");
     CHECK_STR(kOwnerBrowserKey, "jl.browsing.owner.browser", "Browser's owner key (D211)");
     CHECK_STR(kOwnerNowPlayingKey, "jl.browsing.owner.nowplaying", "Now Playing's owner key");
     CHECK_STR(kOwnerCopiesKey, "jl.browsing.owner.copies", "the copies key");
@@ -76,6 +79,33 @@ void testKeysAndNames() {
     CHECK_STR(ownerKey(Role::Browser), kOwnerBrowserKey, "Browser's key");
     CHECK_STR(ownerKey(Role::NowPlaying), kOwnerNowPlayingKey, "Now Playing's key");
     CHECK(ownerKey(Role::None) == nullptr, "None has no key");
+}
+
+// N16: the switch was renamed, and the old key no longer counts. The key a tester's profile may still hold at 1.
+void testRenamedSwitch() {
+    g_context = "the renamed switch";
+    const char *const oldKey = "jl.browsing.mode";
+    CHECK(std::strcmp(kModeKey, oldKey) != 0, "a new name");
+    {
+        jl_router_test::FakeRouterHost host;
+        host.ints[oldKey] = 1;
+        Router<jl_router_test::FakeRouterHost> router(host);
+        CHECK(!router.browsingOn(), "only the old key at 1: off");
+        CHECK_EQ(host.modeReads, 1, "one read of the switch, by its new name");
+    }
+    {
+        jl_router_test::FakeRouterHost host;
+        host.ints[kModeKey] = 1;
+        Router<jl_router_test::FakeRouterHost> router(host);
+        CHECK(router.browsingOn(), "the new key at 1: on");
+    }
+    {
+        jl_router_test::FakeRouterHost host;
+        host.ints[oldKey] = 1;
+        host.ints[kModeKey] = 0;
+        Router<jl_router_test::FakeRouterHost> router(host);
+        CHECK(!router.browsingOn(), "the new key at 0 beside the old at 1: off");
+    }
 }
 
 void testIds() {
@@ -564,6 +594,7 @@ void testPlayNextPlan() {
 
 int main() {
     testKeysAndNames();
+    testRenamedSwitch();
     testIds();
     testRoleTags();
     testTrackKeys();

@@ -8,7 +8,8 @@
 //
 //  - Before the router has applied the mode (its start hop, a hop after on_init, D230) the panel waits, empty, with an
 //    empty band: it doesn't know the mode yet. The router's event then comes (K4) and the panel asks again.
-//  - Browsing off (mode 0): "Browsing is off" over an empty list, and nothing is made or read (D226, 3.12).
+//  - Browsing off (mode 0): "Browsing is off" over an empty list, and nothing is made or read (D226, 3.12); while Browsing
+//    isn't offered (D250) the band says "Browsing isn't available yet" instead, and every install is in this state.
 //  - Browsing on with the role's playlist found: that playlist, under "Browser" or "Now Playing", and for Now Playing while
 //    it is the playlist playing "Playing from" (W17, D224). [Save] while the playlist has tracks.
 //  - Browsing on with none found and no owner ever recorded: the panel's open is a need (D211), so the router makes it;

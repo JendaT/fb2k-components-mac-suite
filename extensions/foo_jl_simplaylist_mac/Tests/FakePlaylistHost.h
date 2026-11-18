@@ -653,7 +653,7 @@ public:
 
     // --- The edit host's record, and what a test sets ---
 
-    bool browsing = false;                // browsingOn(): jl.browsing.mode 1, as the router applied it
+    bool browsing = false;                // browsingOn(): jl.browsing.enabled 1, as the router applied it
     bool playbackActive = false;          // isPlaying(), with nothing set by setPlaying
     // The router's resolved roles, which roleOf answers in mode 1.
     std::vector<std::pair<simplaylist::PlaylistRef, simplaylist::PlaylistRole>> roles;
