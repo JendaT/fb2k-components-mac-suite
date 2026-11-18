@@ -18,7 +18,7 @@ t_ns	event	thread	a	b	c
 # welcome_keys	3700000000	index=0 welcome_seen=1 jl_browsing_mode=1 display_style=- display_size=1 grid_tile_size=-
 # welcome_role	3900000000	index=0 settle=ok waited_ms=230 playlists_before=4 playlists_after=6 tagged_browser=1 tagged_np=1 browser=e1e1e1e1e1e1e1e1 nowplaying=e2e2e2e2e2e2e2e2 panel_browser=e1e1e1e1e1e1e1e1 panel_nowplaying=e2e2e2e2e2e2e2e2 role_panels=2 locks=1 lock_browser=1 lock_np=0 props=2 playing=0 guard_stops=0
 # trial_end	4000000000	index=0 kind=welcome status=ok elapsed_ms=2000 guard_stops=0
-# welcome_shown	2900000000	kind=auto host=classic panels=2 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size
+# welcome_shown	2900000000	kind=auto host=classic panels=1 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size
 # welcome_end	3650000000	outcome=done via=key writes=jl.browsing.mode,welcome_seen readback=ok
 # welcome_writes	3650000000	keys=jl.browsing.mode,welcome_seen
 # census_pl	9000000001	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0

@@ -3378,11 +3378,16 @@ all three again from a fresh copy (the two-attempt rule). The runs, and what lau
 | skip | base's | - | Escape | welcome_seen |
 | classic | base's | - | Return, nothing changed | welcome_seen |
 | browsing | base's | jl.browsing.mode | the other playing choice, a click on Done; then Browsing pinned on (`browsing_on_after`) | jl.browsing.mode, welcome_seen |
-| browsing-role | role-pair.txt | jl.browsing.mode | the other playing choice, Return; what that makes recorded (`role`, L2) | jl.browsing.mode, welcome_seen |
+| browsing-role | welcome-role.txt | jl.browsing.mode | the other playing choice, Return; what that makes recorded (`role`, L2) | jl.browsing.mode, welcome_seen |
 | style | base's | display_style, display_size | another style and row size, Return; the panel applies them (`applied`) | display_style, display_size, welcome_seen |
 | quit | base's | - | another style, then the quit with the sheet up | none |
 | pair | welcome-pair.txt | - | two panels, one sheet, Escape | welcome_seen |
 | browsing-preset | base's | (jl.browsing.mode pinned to 1) | a click on Skip | welcome_seen |
+
+`Scripts/layouts/welcome-role.txt` is role-pair.txt's two role panels beside a plain one. With Browsing off a role panel
+resolves nothing (`findRole`), so `PlaylistViewportSession::open` returns before `landed()`, and only a landing starts the
+coordinator: on role-pair alone launch 0 notes no check and launch 1 no sheet. The plain panel brings the sheet; Done then
+turns Browsing on and the role panels make what L2 records.
 
 L1 cut the `new` run (no install kind in 2.0). On base (a profile from before 2.0: no mode, List, Normal rows) "the other"
 playing choice is Browsing and the other look is Rows with Large rows, the design's runs; on another clone the trial chooses

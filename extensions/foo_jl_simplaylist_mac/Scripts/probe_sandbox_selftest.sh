@@ -470,7 +470,7 @@ if plan.get("background_builder"):
 # later, preselected from what the pins and the run copy's config.sqlite hold. A welcome trial answers it as the probe's
 # does, writing what the coordinator writes into config.sqlite, each read back through the pin; a sheet still up at the
 # quit ends closed. welcome_extra_write: the plan's welcome_fault. The role run's Done makes two playlists, owner keys and
-# our lock on the Browser, as the router does with role-pair.txt's panels.
+# our lock on the Browser, as the router does with welcome-role.txt's role panels.
 welcome_plan = plan.get("matrix") == "welcome"
 welcome_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
 welcome_state = {"up": False, "lock_gh": None}
@@ -509,17 +509,24 @@ if welcome_plan:
     db.commit()
     db.close()
     seen = welcome_read("welcome_seen", 0)
-    now += 1000000
-    lines.append("# welcome_check\t%d\treason=%s" % (now, "answered" if seen >= 1 else "scheduled"))
-    if seen < 1:
+    # Only a panel's landing starts the coordinator, and a role panel with Browsing off resolves nothing and never lands
+    # (findRole, PlaylistViewportSession::open): with no other panel, no check and no sheet. The panels the sheet counts
+    # are those landed by its check.
+    layout = os.path.join(home, "Library/foobar2000-v2/UI-Layout.txt")
+    layout_panels = ([l.strip() for l in open(layout).read().splitlines() if l.strip().startswith("simplaylist")]
+                     if os.path.exists(layout) else ["simplaylist"])
+    browsing_on = welcome_read("jl.browsing.mode", 0) == 1
+    panels = sum(1 for l in layout_panels if browsing_on or "jl_bind=role:" not in l)
+    if panels:
+        now += 1000000
+        lines.append("# welcome_check\t%d\treason=%s" % (now, "answered" if seen >= 1 else "scheduled"))
+    if panels and seen < 1:
         style = welcome_read("display_style", 0)
         style = style if style in (0, 1, 2) else 0
         row = welcome_read("display_size", 1)
         row = row if row in (0, 1, 2) else 1
         tile = min(max(welcome_read("grid_tile_size", 1), 0), 2)
-        layout = os.path.join(home, "Library/foobar2000-v2/UI-Layout.txt")
-        panels = sum(1 for l in open(layout).read().splitlines() if l.strip().startswith("simplaylist")) if os.path.exists(layout) else 1
-        welcome_state.update(up=True, browsing=1 if welcome_read("jl.browsing.mode", 0) == 1 else 0, style=style, row=row,
+        welcome_state.update(up=True, browsing=1 if browsing_on else 0, style=style, row=row,
                              tile=tile, seen=seen)
         now += 1000000
         lines.append("# welcome_shown\t%d\tkind=auto host=classic panels=%d chosen=0 pre_browsing=%d pre_style=%d pre_size=%d size_key=%s"
@@ -4307,6 +4314,9 @@ expect_measure "a fault on another run" 1 -- --welcome classic --welcome-fault p
 output_has "says why" "--welcome-fault goes with --welcome skip, whose verdict it must fail"
 expect_measure "a fault it hasn't got" 1 -- --welcome skip --welcome-fault crash --label w0
 same "welcome-pair.txt: two plain panels" "$(grep -c '^ simplaylist$' "$PL/welcome-pair.txt") $(grep -c '^ [^ ]' "$PL/welcome-pair.txt")" "2 2"
+same "welcome-role.txt: a plain panel and role-pair's two" \
+    "$(grep -c '^ simplaylist$' "$PL/welcome-role.txt") $(grep -c '^ [^ ]' "$PL/welcome-role.txt") $(grep '^ simplaylist jl_bind=' "$PL/welcome-role.txt" | tr '\n' '|')" \
+    "1 3 $(grep '^ simplaylist jl_bind=' "$PL/role-pair.txt" | tr '\n' '|')"
 expect_measure "a dry run" 0 -- --welcome skip --label wdry --dry-run
 output_has "three launches" "The welcome run skip: three launches on one fresh run copy"
 output_has "launch 0 primes it" "wdry.welcome.r0.app.a1: welcome, launch 0: smoke, the sheet pinned answered (L3)"
@@ -4318,8 +4328,8 @@ output_has "the verdict to come" "probe_report.py --welcome-verdict"
 same "it writes nothing" "$(launch_folders wdry)" "0"
 expect_measure "a dry run with a layout" 0 -- --welcome pair --label wdry --dry-run
 output_has "welcome-pair.txt before launch 0" "probe_sandbox.sh prepare-run --layout $PL/welcome-pair.txt"
-expect_measure "browsing-role takes role-pair.txt and skips launch 2's smoke-check" 0 -- --welcome browsing-role --label wdry --dry-run
-output_has "role-pair.txt" "probe_sandbox.sh prepare-run --layout $PL/role-pair.txt"
+expect_measure "browsing-role takes welcome-role.txt and skips launch 2's smoke-check" 0 -- --welcome browsing-role --label wdry --dry-run
+output_has "welcome-role.txt" "probe_sandbox.sh prepare-run --layout $PL/welcome-role.txt"
 same "one smoke-check, launch 0's" "$(printf '%s\n' "$OUTPUT" | grep -c 'smoke-check')" "1"
 
 expect_measure "skip" 0 -- --welcome skip --label wsk
@@ -4348,7 +4358,19 @@ same "the mode unpinned too" "$(welcome_plan_of wbr.welcome.r1.app.a1)" \
 same "the copy holds Browsing" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 jl.browsing.mode=1 "
 expect_measure "browsing-role" 0 -- --welcome browsing-role --label wro
 output_has "its verdict" "Welcome (browsing-role): pass"
-same "the run copy's layout is role-pair.txt's" "$(grep -c 'jl_bind=role:' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "2"
+same_file "the run copy's layout is welcome-role.txt" "$PL/welcome-role.txt" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt"
+# role-pair.txt alone in its place: with Browsing off neither role panel lands, so no check and no sheet, and it fails.
+ROLE_ONLY="$FAKE/scripts-role-only"
+/bin/cp -R "$(dirname "$DRIVER")" "$ROLE_ONLY"
+/bin/cp "$PL/role-pair.txt" "$ROLE_ONLY/layouts/welcome-role.txt"
+/bin/rm -rf "${ROOT:?}/run"
+SAVED_MEASURE="$MEASURE"
+MEASURE="$ROLE_ONLY/measure_open_path.sh"
+expect_measure "browsing-role with role-pair.txt alone fails" 2 -- --welcome browsing-role --label wrp
+MEASURE="$SAVED_MEASURE"
+output_has "no sheet: launch 0 noted no check, launch 1 none" "Welcome (browsing-role): fail: Launch 0 primed the copy with the sheet pinned answered: no sheet (L3); The welcome trial ran to its end; Exactly one sheet"
+same "launch 1 noted no check" "$(cat "$ROOT/out/wrp.welcome.r1.app.a1"/events-*.tsv | grep -c '^# welcome_check')" "0"
+/bin/rm -rf "${ROLE_ONLY:?}"
 expect_measure "style" 0 -- --welcome style --label wst
 output_has "its verdict" "Welcome (style): pass"
 same "Rows and Large, then the answer" "$(welcome_db)" "foo_simplaylist_mac.display_size=2 foo_simplaylist_mac.display_style=1 foo_simplaylist_mac.welcome_seen=1 "

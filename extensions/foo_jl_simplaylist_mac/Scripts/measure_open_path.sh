@@ -251,8 +251,9 @@
 #                    browsing         the other playing choice, a click on Done: jl.browsing.mode and welcome_seen; then
 #                                     Browsing pinned on with the default layout makes nothing (no playlist, property,
 #                                     lock or owner key)
-#                    browsing-role    role-pair.txt, the other playing choice, Return: jl.browsing.mode and welcome_seen,
-#                                     and what that makes, recorded: the Browser and Now Playing, our lock on the Browser
+#                    browsing-role    welcome-role.txt (a plain panel, whose landing brings the sheet, beside role-pair's
+#                                     two), the other playing choice, Return: jl.browsing.mode and welcome_seen, and what
+#                                     that makes, recorded: the Browser and Now Playing, our lock on the Browser
 #                    style            another style and row size (Rows and Large on base), Return: display_style,
 #                                     display_size and welcome_seen, applied with no detection job
 #                    quit             another style, then the quit with the sheet up: nothing; launch 2 shows it again
@@ -2337,11 +2338,13 @@ welcome_run_plan() {
             WELCOME_TEXT="the other playing choice (Browsing on base), a click on Done; then Browsing pinned on with the default layout"
             ;;
         browsing-role)
-            WELCOME_LAYOUT="$SCRIPT_DIR/layouts/role-pair.txt"
+            # role-pair's two panels beside a plain one: with Browsing off a role panel resolves nothing and never lands, and
+            # only a landing starts the coordinator, so with role-pair alone no sheet would come (L2's role-pair, amended).
+            WELCOME_LAYOUT="$SCRIPT_DIR/layouts/welcome-role.txt"
             WELCOME_PIN="$WELCOME_PIN_BROWSING"
             fields='"action": "done", "via": "key", "browsing": "other", "role": 1'
             expect='"writes": ["jl.browsing.mode", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
-            WELCOME_TEXT="role-pair.txt, the other playing choice (Browsing on base), Return: what Done with Browsing makes (L2)"
+            WELCOME_TEXT="welcome-role.txt, the other playing choice (Browsing on base), Return: what Done with Browsing makes (L2)"
             # Its copy has the role playlists Done made, so smoke's playlist count isn't base's.
             WELCOME_RETURN_SMOKE_CHECK=0
             ;;

@@ -5323,3 +5323,26 @@ L8 (quit's launch 2 runs smoke; listops is held against p4-base in skip and clas
 - **Not verified in the host**: everything. The orchestrator's runs and negative controls are in the commit's
   orchestratorNeeds; `census_spl_allow.txt` is still empty, so a SimPlaylist write at a second launch's quit (anchors) would
   fail launch 1's census until Z1's controls fill it.
+
+## 2026-11-18: browsing-role's welcome run gets a plain panel beside the role pair (Z6 review)
+
+Review finding on Z6. The browsing-role run used `role-pair.txt`, whose only panels are `jl_bind=role:browser` and
+`jl_bind=role:nowplaying`. With Browsing off (launch 0's pin; launch 1 reads the copy's absent mode as 0) `findRole` returns
+none, so `PlaylistViewportSession::open` returns before `landed()`, and `SimPlaylistPanelSide::landed()` is the only caller of
+`welcomeNoteLanded`: no `welcome_check` in launch 0, no sheet in launch 1 (`no_sheet` after 10 s), and Done with Browsing,
+what L2 has the run record, never ran. Measured: `p7-bc-rp-off.panels.r1` (role-pair, mode 0) has no `sel_sync` or `playing`
+span and two `groups_complete` a=6 (`complete_empty`), panels `ref=none band=browsing_off`. The synthetic `welcomerole`
+fixtures and the self-test's fake app noted a check whatever the layout, so neither caught it.
+
+- **Fix**: new `Scripts/layouts/welcome-role.txt`, a plain panel beside role-pair's two; browsing-role takes it. The plain
+  panel lands on base's active playlist and brings the sheet; Done turns Browsing on and the role panels make the Browser
+  and Now Playing as before. A deviation from L2's wording ("on role-pair"), not its intent: the run still records what Done
+  with Browsing makes with role panels in the layout. role-pair.txt is unchanged for `--panels`, `--router` and `--roles`.
+- **Tooling**: the fake app notes `welcome_check` only when a panel lands (a plain one, or a role one with Browsing on) and
+  counts the sheet's `panels=` from those; the `welcomerole` fixture's `welcome_shown` says `panels=1`, as the coordinator
+  counts the panels landed by its check. Self-test: the layout's panels, the dry run and the run copy's layout, and the run
+  with role-pair.txt in welcome-role.txt's place (a copy of `Scripts/` in the fake tree) failing on launch 0's check, the
+  trial's end and the sheet, with no `welcome_check` in launch 1.
+- **Not verified in the host**: the run itself. Side note, not changed here: an Active panel on an empty playlist also
+  returns before `landed()` (`itemCount == 0`), so a profile whose only visible panel shows an empty playlist gets no sheet
+  until a panel lands.
