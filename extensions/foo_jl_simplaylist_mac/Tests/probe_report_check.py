@@ -4525,6 +4525,27 @@ check("browser: the active playlist moved", browser_case(browser_show_field(14, 
 check("browser: the 200k list not four times the 50k", browser_case(browser_show_field(14, "distinct", "60000")),
       "fail: " + B_SCRATCH)
 check("browser: the 200k list's repeats unsaid", browser_case(browser_show_field(14, "repeats", "1")), "fail: " + B_SCRATCH)
+# The real 50k fixture holds a few tracks twice (a source listing them in two ranges): its distinct is under its count, and
+# the 200k list's is the same, so the 200k is four times the 50k Show's count, not four times its own distinct.
+B_DUPLICATED = tuple(browser_show_field(step, "distinct", "49996") for step in (10, 13, 14))
+check("browser: the 50k fixture holding four tracks twice, the 200k four times it", browser_case(both(*B_DUPLICATED)), "pass")
+dup_launch = browser_launch()
+for record in dup_launch.browser_shows:
+    if record.get("step") in ("10", "13", "14"):
+        record["distinct"] = "49996"
+check("browser: the 200k's duplicates stated against the 50k Show",
+      next(evidence for what, _, evidence in report.browser_checks(dup_launch) if what == B_SCRATCH),
+      "count=200000 distinct=49996 repeats=4; the 50k Show's expected=50000 distinct=49996: 150004 duplicates")
+check("browser: a 200k list four times its own distinct but not four times the 50k Show", browser_case(both(
+    *B_DUPLICATED, *(browser_show_field(14, field, "199984") for field in ("count", "expected", "panel_count")))),
+    "fail: " + B_SCRATCH)
+check("browser: the 200k's distinct not the 50k Show's", browser_case(browser_show_field(13, "distinct", "49996")),
+      "fail: " + B_SCRATCH)
+check("browser: no 50k Show record, the cold Show's taken", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("# browser_show") and " step=13 " in l)])), "fail: " + B_SHOWS)
+check("browser: neither 50k Show recorded", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("# browser_show") and (" step=13 " in l or " step=10 " in l))])),
+    "fail: " + "; ".join((B_SHOWS, B_SCRATCH)))
 check("browser: a probe from before W18", browser_case(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not l.startswith("# browser_show")])),
     "fail: " + "; ".join((B_SHOWS, B_PANEL, B_SCRATCH)))

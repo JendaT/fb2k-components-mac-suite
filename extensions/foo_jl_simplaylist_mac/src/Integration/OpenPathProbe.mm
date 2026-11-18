@@ -8151,7 +8151,8 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //                    old groups up until validation has read the list (p7-design section 6 item 2; reported)
 //   show_50k         the 50k fixture over that 10k list (X1's 10k-to-50k, judged): a count change opens the list again where
 //                    it lands, whichever 10k it held
-//   show_200k        the 50k fixture's handles four times over: the scratch 200k Browser, 150,000 of its tracks duplicates
+//   show_200k        the 50k fixture's handles four times over: the scratch 200k Browser, its distinct tracks the 50k
+//                    fixture's, which can be under 50,000 where the sources list a track twice
 // Only playlists the router makes are written: the Browser, which the panel's open makes (D211), and Now Playing, which the
 // fork makes; the browser trial removes both. Nothing starts playback.
 

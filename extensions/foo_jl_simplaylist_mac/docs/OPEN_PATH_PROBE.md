@@ -3185,7 +3185,7 @@ changes nothing and brings no flush, so its step ends at once, as timed out. The
 | 11 | show the 10k over the 50k | the 10k fixture | 50,000 to 10,000 | X1's rule |
 | 12 | show as many tracks | the 50k fixture's first tracks, as many as the Browser holds: another 10k (the 50k fixture starts with `p1`, the 10k with `p2`) | 10,000 to 10,000 | reported |
 | 13 | show the 50k over a 10k | the 50k fixture | 10,000 to 50,000 | X1's rule |
-| 14 | show the 200k | the 50k fixture's handles four times over: the scratch 200k Browser, 150,000 of its tracks duplicates (promote-fixtures takes no 200k fixture) | 50,000 to 200,000 | its blocks on main |
+| 14 | show the 200k | the 50k fixture's handles four times over: the scratch 200k Browser, its distinct tracks the 50k fixture's (promote-fixtures takes no 200k fixture) | 50,000 to 200,000 | its blocks on main |
 
 The cold Show covers both fixtures (the 10k fixture's sources, `p2` and the start of `p4`, are in the 50k one too: "Fixtures"), so
 the two judged Shows read warm tags, as X1's do. Step 13 starts from step 12's 10k, not the 10k fixture: a count change opens the list again where it lands, at its
@@ -3204,7 +3204,8 @@ After each step, and once before the first (step 0):
 has an undo point. `panel_ref` is what the panel shows by class (`browser`, `f10k`, `f50k`, `other`, `none`, as the bound
 steps name them), `panel_count` its rows. `active` is the active playlist by class, `active_same` whether it's the one at the
 start, `browser_active` whether the Browser is. `distinct` is the list's different tracks, by handle, and `repeats` 4 for the
-200k list.
+200k list. The 50k fixture's `distinct` can be under its count: a track its sources list twice, in two ranges, is one
+handle, and the fixture copies the sources as they are.
 
 **The flick** with `"browser": 1` scrolls the panel's playlist, the 200k Browser the Shows left, from its top: Flick's 40
 steps of 400 pt every 16 ms. Its target is the panel's playlist (`resolved_by=panel`), and its `active_ok` says whether the
@@ -3241,7 +3242,8 @@ the Show is the router's and the host's, and the draws are the flick's target.
   active (K12);
 - steps 11 and 13 held X1's rule (D11): grouped in view under 50 ms from the Show, nothing in view moving after, the whole list
   grouped;
-- the 200k list is four times its distinct tracks and says so;
+- the 200k list's count is four times the 50k Show's (step 13's record, else step 10's), its distinct tracks are that Show's,
+  and it says so: its duplicates are its count less those, 150,000 only when the fixture holds no track twice;
 - section 6 item 3: every block of the panel's work on main after the 200k Show under 16 ms;
 - section 6 item 4: the flick on the Browser settled on it with its longest draw under 16.7 ms;
 - the fork at 200k as above, and the cleanup;

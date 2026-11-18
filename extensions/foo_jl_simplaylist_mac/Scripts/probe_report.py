@@ -6519,13 +6519,20 @@ def browser_checks(launch):
                    "no browser_show line: a probe build from before W18"))
     checks.append(browser_x1_check(trial, EDIT_SHOW_10K, "Show 50k to 10k held X1's rule (D11)"))
     checks.append(browser_x1_check(trial, EDIT_SHOW_50K, "Show 10k to 50k held X1's rule (D11)"))
+    # Against the 50k Show's own record, step 13's or else step 10's, both the 50k fixture as it is: the fixture may hold a
+    # track twice (a source listing it in two ranges), so its distinct can be under its count, and the 200k's is that.
     record = browser_record(launch, EDIT_SHOW_200K)
+    base = browser_record(launch, EDIT_SHOW_50K) or browser_record(launch, EDIT_SHOW_COLD)
     count, distinct = to_int((record or {}).get("count")), to_int((record or {}).get("distinct"))
-    scratch = (record is not None and record.get("repeats") == str(BROWSER_REPEATS) and count is not None and distinct is not None
-               and distinct > 0 and count == BROWSER_REPEATS * distinct and record.get("count") == record.get("expected"))
+    base_count, base_distinct = to_int((base or {}).get("expected")), to_int((base or {}).get("distinct"))
+    scratch = (record is not None and base is not None and record.get("repeats") == str(BROWSER_REPEATS) and count is not None
+               and distinct is not None and base_count is not None and distinct > 0 and count == BROWSER_REPEATS * base_count
+               and distinct == base_distinct and record.get("count") == record.get("expected"))
     checks.append(("The scratch 200k Browser: the 50k fixture's tracks four times over, duplicates stated", scratch,
-                   "no record" if record is None else "count=%s distinct=%s repeats=%s: %s duplicates" % (
+                   "no record" if record is None else "count=%s distinct=%s repeats=%s; the 50k Show's %s: %s duplicates" % (
                        record.get("count", "-"), record.get("distinct", "-"), record.get("repeats", "-"),
+                       "no record" if base is None else "expected=%s distinct=%s" % (base.get("expected", "-"),
+                                                                                     base.get("distinct", "-")),
                        count - distinct if count is not None and distinct is not None else "-")))
     step = browser_step(trial, EDIT_SHOW_200K)
     longest = step.get("main_longest") if step else None
