@@ -672,8 +672,11 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     if (shownIndex != NSNotFound) {
         [newLayout removeObjectIdenticalTo:_columns[shownIndex]];
     } else {
-        // Add the column (at end)
-        [newLayout addObject:[colTemplate copy]];
+        // Add the column (at end). A catalogue entry's fields from a later version stay in the catalogue: the layout's
+        // entry starts with none (ColumnDefinition.h, storedFields).
+        ColumnDefinition *added = [colTemplate copy];
+        added.storedFields = nil;
+        [newLayout addObject:added];
     }
 
     [self applyColumns:newLayout reason:"panel column layout" persist:YES];

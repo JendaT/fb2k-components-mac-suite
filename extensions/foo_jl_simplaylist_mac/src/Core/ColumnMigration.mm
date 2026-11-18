@@ -327,6 +327,9 @@ bool confirmedWrite(const ColumnMigrationIO &io, ColumnMigrationSlot slot, NSStr
 struct StoredDocument {
     ConfigRead read = ConfigRead::Missing;
     std::string json;
+    // The same as text, for a save to go over, so its fields from a later version stay. Nil if
+    // nothing was read, or it isn't UTF-8.
+    NSString *_Nullable text = nil;
     // What can be used of it. Nil if there's nothing stored or nothing usable.
     NSArray<ColumnDefinition *> *_Nullable parsed = nil;
     // Rewriting it from parsed would lose nothing.
@@ -338,8 +341,8 @@ StoredDocument readDocument(const ColumnMigrationIO &io, ColumnMigrationSlot slo
     document.read = io.read(slot, document.json);
     if (document.read == ConfigRead::Value) {
         NSUInteger skipped = 0;
-        NSString *string = [NSString stringWithUTF8String:document.json.c_str()];
-        document.parsed = [ColumnDefinition parseColumnsJSON:string skippedEntries:&skipped];
+        document.text = [NSString stringWithUTF8String:document.json.c_str()];
+        document.parsed = [ColumnDefinition parseColumnsJSON:document.text skippedEntries:&skipped];
         document.whole = (document.parsed != nil && skipped == 0);
     }
     return document;
@@ -476,7 +479,8 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     BOOL wrote = NO;
     NSArray<ColumnDefinition *> *withIds = catalogueWithIds(catalogue, visible, io.newUUID);
     if (withIds) {
-        if (!confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds])) {
+        if (!confirmedWrite(io, ColumnMigrationSlotCatalogue,
+                            [ColumnDefinition columnsToJSON:withIds overJSON:catalogueDocument.text])) {
             return ColumnMigrationStoppedCatalogueWrite;
         }
         catalogue = withIds;
@@ -497,7 +501,7 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     }
     if (resolution.columns.count == 0) return ColumnMigrationStoppedWouldEmpty;
 
-    NSString *resolvedJSON = [ColumnDefinition columnsToJSON:resolution.columns];
+    NSString *resolvedJSON = [ColumnDefinition columnsToJSON:resolution.columns overJSON:visibleDocument.text];
     if (!resolvedJSON) return ColumnMigrationStoppedVisibleWrite;
 
     if (backupRead == ConfigRead::Missing && !confirmedWrite(io, ColumnMigrationSlotBackup, visibleDocument.json)) {
@@ -541,16 +545,17 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
                               withIO:(const ColumnMigrationIO &)io {
     if ([ColumnDefinition shownColumns:columns].count == 0) return ColumnMigrationStoppedWouldEmpty;
 
-    NSString *json = [ColumnDefinition columnsToJSON:columns];
-    // The store takes an empty value as a delete, and a failed serialisation isn't one.
-    if (json.length == 0) return ColumnMigrationStoppedVisibleWrite;
-
     std::string backup;
     const ConfigRead backupRead = io.read(ColumnMigrationSlotBackup, backup);
     if (backupRead == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
 
     const StoredDocument stored = readDocument(io, ColumnMigrationSlotVisible);
     if (stored.read == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
+
+    // Over what's stored, and before any write.
+    NSString *json = [ColumnDefinition columnsToJSON:columns overJSON:stored.text];
+    // The store takes an empty value as a delete, and a failed serialisation isn't one.
+    if (json.length == 0) return ColumnMigrationStoppedVisibleWrite;
 
     // Only a document that parses is what the backup is for. A malformed one has its own slot,
     // and the loader's "persistable" says it's in there.
@@ -582,7 +587,13 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
                     break;
                 }
             }
-            if (!listed) [result addObject:[column copy]];
+            if (!listed) {
+                // The layout entry's fields from a later version are the layout's: the catalogue
+                // entry made from it starts with none.
+                ColumnDefinition *fromLayout = [column copy];
+                fromLayout.storedFields = nil;
+                [result addObject:fromLayout];
+            }
         }
     }
 
@@ -609,7 +620,7 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
 
     NSArray<ColumnDefinition *> *visible = readDocument(io, ColumnMigrationSlotVisible).parsed;
     NSArray<ColumnDefinition *> *withIds = catalogueWithIds(edit.columns, visible, io.newUUID) ?: edit.columns;
-    if (!confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds])) {
+    if (!confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds overJSON:stored.text])) {
         return ColumnMigrationStoppedCatalogueWrite;
     }
     // Same entries in the same order, and these are what the next edit changes.

@@ -265,6 +265,51 @@ static NSArray<ColumnDefinition *> *fromJSON(const std::string &json) {
     return [ColumnDefinition parseColumnsJSON:@(json.c_str())];
 }
 
+// A stored document's root, nil if it isn't an object.
+static NSDictionary *_Nullable rootOf(const std::string &json) {
+    NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
+    id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    return [root isKindOfClass:[NSDictionary class]] ? root : nil;
+}
+
+static std::string jsonText(id object) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:object options:0 error:nil];
+    return std::string((const char *)data.bytes, data.length);
+}
+
+static NSDictionary *entryAt(const std::string &json, NSUInteger index) {
+    return rootOf(json)[@"columns"][index];
+}
+
+// What 1.6.2 reads of a column, and so what "the same" means for it.
+static void checkSame162Impl(FrozenColumn162 *got, FrozenColumn162 *want, const char *what, const char *file, int line) {
+    g_checks++;
+    if (![got.name isEqualToString:want.name] || ![got.pattern isEqualToString:want.pattern] ||
+        fabs(got.width - want.width) > 0.0001 || got.alignment != want.alignment || got.autoResize != want.autoResize ||
+        got.clickable != want.clickable) {
+        FAIL_AT(file, line, "%s: got %s %s %.2f %d %d %d, expected %s %s %.2f %d %d %d", what, got.name.UTF8String,
+                got.pattern.UTF8String, got.width, (int)got.alignment, got.autoResize, got.clickable, want.name.UTF8String,
+                want.pattern.UTF8String, want.width, (int)want.alignment, want.autoResize, want.clickable);
+    }
+}
+#define checkSame162(...) checkSame162Impl(__VA_ARGS__, __FILE__, __LINE__)
+
+// A layout a later version wrote: its own schema, a field at the root, and fields per entry this build doesn't know,
+// beside 1.6.x's clickable, which this build no longer reads. Mine has no id yet, so a launch migrates it.
+static std::string laterLayout(void) {
+    return jsonText(@{
+        @"schema": @2,
+        @"later_root": @{@"a": @[@1, @2]},
+        @"columns": @[
+            @{@"id": @"builtin.title", @"name": @"Title", @"pattern": @"%title%", @"width": @200, @"alignment": @"left",
+              @"auto_resize": @YES, @"later_entry": @"kept", @"clickable": @YES},
+            @{@"name": @"Mine", @"pattern": @"%mine%", @"width": @180, @"alignment": @"center", @"later_entry": @[@3]},
+            @{@"id": @"builtin.duration", @"name": @"Duration", @"pattern": @"%length%", @"width": @50,
+              @"alignment": @"right"},
+        ],
+    });
+}
+
 #pragma mark - The real profile
 
 // The real profile's eleven visible columns, and a catalogue whose Date differs from the
@@ -2091,6 +2136,177 @@ int main(void) {
         CHECK(store.values[CatAside] == "not json at all", "byte for byte");
     }
 
+    // ------------------------------------------- fields from a later version (Z2)
+    {
+        g_context = "z2-resolve-keeps-each-entry's-fields";
+        // Every row: the resolved column keeps the layout entry's stored fields, never the catalogue's or a provider's.
+        auto stored = [](NSDictionary *fields, ColumnDefinition *column) {
+            column.storedFields = fields;
+            return column;
+        };
+        ColumnDefinition *mineEntry = withId(@"custom.a", entry(@"Mine", @"%mine%"));
+        mineEntry.storedFields = @{@"catalogue_field": @9};
+        ColumnDefinition *otherEntry = withId(@"custom.b", entry(@"Other", @"%other%", 100, ColumnAlignmentRight));
+        otherEntry.storedFields = @{@"catalogue_field": @8};
+        ColumnDefinition *provider = withId(@"sdk.AAAA", entry(@"Rating", @"%rating%"));
+        provider.storedFields = @{@"provider_field": @7};
+        NSArray<ColumnDefinition *> *input = @[
+            stored(@{@"later": @1}, entry(@"Title", @"%title%")),                          // built-in, exact
+            stored(@{@"later": @2}, entry(@"Mine", @"%mine%")),                            // catalogue, exact
+            stored(@{@"later": @3}, withId(@"custom.b", entry(@"Old name", @"%old%"))),   // catalogue, by id
+            stored(@{@"later": @4}, entry(@"Rating", @"%rating%")),                        // provider, exact
+            stored(@{@"later": @5}, withId(@"sdk.GONE", entry(@"Lost", @"%lost%"))),       // provider away
+            stored(@{@"later": @6}, entry(@"Nobody", @"%nobody%")),                        // unknown
+            stored(@{@"later": @7}, entry(@"Playing", @"$if(%isplaying%,>,)")),            // legacy Playing
+            stored(@{@"later": @8}, withId(@"later.kind", entry(@"Later", @"%later%"))),   // a later version's id
+            stored(@{@"later": @9}, entry(@"Date", @"%date% edited")),                     // built-in name, other pattern
+        ];
+        ColumnResolution *r = resolve(input, @[provider], @[mineEntry, otherEntry]);
+        CHECK_EQ(r.columns.count, input.count, "every entry stays");
+        checkArray(idsOf(r.columns), (@[@"builtin.title", @"custom.a", @"custom.b", @"sdk.AAAA", @"sdk.GONE",
+                                        @"legacy.Nobody", @"builtin.playing", @"later.kind", @"legacy.Date"]),
+                   "the rows as before");
+        for (NSUInteger i = 0; i < r.columns.count; i++) {
+            CHECK([r.columns[i].storedFields isEqualToDictionary:input[i].storedFields], r.columns[i].identifier.UTF8String);
+        }
+        CHECK([r.columns[2].name isEqualToString:@"Other"], "the catalogue's name, with the layout's fields");
+    }
+    {
+        g_context = "z2-a-launch-with-nothing-to-change-writes-nothing";
+        // What 2.0 before Z2 wrote: ids and no schema. Nothing to migrate, so nothing is written to add one.
+        FakeStore store;
+        store.values[Cat] = jsonText(@{@"columns": @[@{@"id": @"custom.a", @"name": @"Mine", @"pattern": @"%mine%",
+                                                       @"width": @100, @"alignment": @"left"}]});
+        store.values[Vis] = jsonText(@{@"columns": @[@{@"id": @"builtin.title", @"name": @"Title", @"pattern": @"%title%",
+                                                       @"width": @200, @"alignment": @"left"},
+                                                     @{@"id": @"custom.a", @"name": @"Mine", @"pattern": @"%mine%",
+                                                       @"width": @90, @"alignment": @"left"}]});
+        const std::string catalogue = store.values[Cat], visible = store.values[Vis];
+        CHECK_EQ(store.launch(), ColumnMigrationNothingToDo, "nothing to do");
+        CHECK(store.writes.empty(), "no write");
+        ColumnLayoutLoad *load = store.load();
+        CHECK(!load.needsPersist, "no repair owed");
+        CHECK(store.writes.empty(), "the load writes nothing");
+        CHECK(store.values[Cat] == catalogue && store.values[Vis] == visible, "both documents as they were");
+    }
+    {
+        g_context = "z2-migration-keeps-later-fields";
+        FakeStore store;
+        store.values[Cat] = jsonText(@{@"later_root": @"catalogue",
+                                       @"columns": @[@{@"name": @"Mine", @"pattern": @"%mine%", @"width": @100,
+                                                       @"alignment": @"center", @"later_entry": @{@"x": @1}}]});
+        store.values[Vis] = laterLayout();
+        const std::string catalogue = store.values[Cat], visible = store.values[Vis];
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "migrated");
+        CHECK(store.writes == slots({Cat, Bak, Vis}), "the order as before");
+
+        CHECK([entryAt(store.values[Cat], 0)[@"id"] isEqualToString:@"custom.uuid-1"], "the catalogue entry has its id");
+        CHECK([entryAt(store.values[Cat], 0)[@"later_entry"] isEqual:entryAt(catalogue, 0)[@"later_entry"]],
+              "and its later field");
+        CHECK([rootOf(store.values[Cat])[@"later_root"] isEqualToString:@"catalogue"], "the catalogue's root field");
+        CHECK([rootOf(store.values[Cat])[@"schema"] isEqual:@1], "this build's schema where none was");
+
+        checkArray(idsOf(fromJSON(store.values[Vis])), (@[@"builtin.title", @"custom.uuid-1", @"builtin.duration"]),
+                   "the layout's ids");
+        CHECK([rootOf(store.values[Vis])[@"later_root"] isEqual:rootOf(visible)[@"later_root"]], "the layout's root field");
+        CHECK([rootOf(store.values[Vis])[@"schema"] isEqual:@2], "its higher schema");
+        CHECK([entryAt(store.values[Vis], 0)[@"later_entry"] isEqualToString:@"kept"], "an entry's later field");
+        CHECK([entryAt(store.values[Vis], 0)[@"clickable"] isEqual:@YES], "1.6.x's clickable, kept as one");
+        CHECK([entryAt(store.values[Vis], 1)[@"later_entry"] isEqual:@[@3]], "on the migrated entry too");
+        CHECK(store.values[Bak] == visible, "pre_ids is the old document, byte for byte");
+    }
+    {
+        g_context = "z2-save-layout-keeps-later-fields";
+        FakeStore store;
+        store.values[Cat] = toJSON(@[]);
+        store.values[Vis] = jsonText(@{@"schema": @5, @"later_root": @1,
+                                       @"columns": @[@{@"id": @"builtin.title", @"name": @"Title", @"pattern": @"%title%",
+                                                       @"width": @200, @"alignment": @"left", @"later_entry": @2}]});
+        ColumnLayoutLoad *load = store.load();
+        load.columns[0].width = 321;
+        CHECK_EQ(store.saveLayout(load.columns), ColumnMigrationSaved, "saved");
+        CHECK(store.writes == slots({Vis}), "the layout only");
+        CHECK([rootOf(store.values[Vis])[@"later_root"] isEqual:@1], "the root field");
+        CHECK([rootOf(store.values[Vis])[@"schema"] isEqual:@5], "the higher schema");
+        CHECK([entryAt(store.values[Vis], 0)[@"later_entry"] isEqual:@2], "the entry's field");
+        CHECK([entryAt(store.values[Vis], 0)[@"width"] isEqual:@321], "and the new width");
+
+        // A column added from the menu, or made here, brings nothing of its own.
+        NSMutableArray<ColumnDefinition *> *more = [load.columns mutableCopy];
+        [more addObject:withId(@"builtin.duration", entry(@"Duration", @"%length%", 50, ColumnAlignmentRight))];
+        store.saveLayout(more);
+        CHECK([entryAt(store.values[Vis], 1) isEqualToDictionary:(@{@"id": @"builtin.duration", @"name": @"Duration",
+                                                                    @"pattern": @"%length%", @"width": @50,
+                                                                    @"alignment": @"right"})],
+              "known fields only");
+    }
+    {
+        g_context = "z2-save-layout-backup-of-a-later-document";
+        // The first write of ids into a document with an id-less entry backs it up first, byte for byte as before.
+        FakeStore store;
+        store.values[Vis] = laterLayout();
+        const std::string old = store.values[Vis];
+        ColumnLayoutLoad *load = store.load(nil);  // an incomplete enumeration: nothing resolved, nothing migrated
+        CHECK_EQ(store.saveLayout(load.columns), ColumnMigrationSaved, "saved");
+        CHECK(store.writes == slots({Bak, Vis}), "the backup first");
+        CHECK(store.values[Bak] == old, "pre_ids byte for byte");
+        CHECK([rootOf(store.values[Vis])[@"later_root"] isEqual:rootOf(old)[@"later_root"]], "the layout keeps its fields");
+    }
+    {
+        g_context = "z2-catalogue-edit-keeps-later-fields";
+        FakeStore store;
+        store.values[Cat] = jsonText(@{@"schema": @4, @"later_root": @[@"r"],
+                                       @"columns": @[@{@"id": @"custom.a", @"name": @"Mine", @"pattern": @"%mine%",
+                                                       @"width": @100, @"alignment": @"left", @"later_entry": @"e"}]});
+        ColumnCatalogueEdit *edit = store.editing();
+        CHECK(edit.saveable, "saveable");
+        edit.columns[0].pattern = @"%edited%";
+        [edit.columns addObject:withId(@"custom.new", entry(@"New Column", @"%field%"))];
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+        CHECK(store.writes == slots({Cat}), "the catalogue only");
+        CHECK([entryAt(store.values[Cat], 0)[@"pattern"] isEqualToString:@"%edited%"], "the edit");
+        CHECK([entryAt(store.values[Cat], 0)[@"later_entry"] isEqualToString:@"e"], "the entry's later field");
+        CHECK(entryAt(store.values[Cat], 1)[@"later_entry"] == nil, "none on the new entry");
+        CHECK([rootOf(store.values[Cat])[@"later_root"] isEqual:@[@"r"]], "the root field");
+        CHECK([rootOf(store.values[Cat])[@"schema"] isEqual:@4], "the higher schema");
+    }
+    {
+        g_context = "z2-a-catalogue-made-from-the-layout-takes-none-of-its-fields";
+        FakeStore store;
+        store.values[Vis] = jsonText(@{@"columns": @[@{@"id": @"custom.a", @"name": @"Mine", @"pattern": @"%mine%",
+                                                       @"width": @180, @"alignment": @"left", @"later_entry": @1}]});
+        const std::string visible = store.values[Vis];
+        ColumnCatalogueEdit *edit = store.editing();
+        checkArray(idsOf(edit.columns), @[@"custom.a"], "the layout's custom column");
+        CHECK(edit.columns[0].storedFields == nil, "with none of the layout entry's fields");
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+        CHECK(entryAt(store.values[Cat], 0)[@"later_entry"] == nil, "so the catalogue has none");
+        CHECK(store.values[Vis] == visible, "and the layout keeps its own");
+    }
+    {
+        g_context = "z2-corrupt-copies-unchanged";
+        // A document with an entry the parser skips: copied aside byte for byte, then the save keeps the root's later
+        // field and the copy stays as it was.
+        const std::string blob =
+            "{\"later_root\":1,\"columns\":[{\"id\":\"builtin.title\",\"name\":\"Title\",\"pattern\":\"%title%\","
+            "\"width\":321,\"later_entry\":2},{\"name\":3,\"pattern\":\"%lost%\"}]}";
+        FakeStore store;
+        store.values[Vis] = blob;
+        store.values[Cat] = blob;
+        ColumnLayoutLoad *load = store.load();
+        CHECK_EQ(load.visibleState, ColumnDocumentCopiedAside, "copied aside");
+        CHECK(store.values[VisAside] == blob && store.values[CatAside] == blob, "byte for byte");
+        CHECK_EQ(store.saveLayout(load.columns), ColumnMigrationSaved, "saved");
+        CHECK(store.writes == slots({Vis}), "no backup of a malformed document, and no second copy");
+        CHECK(store.values[VisAside] == blob, "the copy as it was");
+        CHECK([rootOf(store.values[Vis])[@"later_root"] isEqual:@1], "the root's field kept");
+        CHECK([entryAt(store.values[Vis], 0)[@"later_entry"] isEqual:@2], "the usable entry's too");
+
+        CHECK_EQ(store.saveCatalogue(@[withId(@"custom.new", entry(@"New Column", @"%field%"))]), ColumnMigrationSaved,
+                 "the catalogue saved");
+        CHECK(store.values[CatAside] == blob, "its copy as it was");
+    }
+
     // ---------------------------------------------------- rollback to 1.6.x
     {
         g_context = "rollback-1.6.2-reads-the-new-format";
@@ -2237,6 +2453,77 @@ int main(void) {
         Frozen162Load old = frozen162Load(@(store.values[Vis].c_str()), @(store.values[Cat].c_str()), @[]);
         CHECK(!old.fellBackToDefaults, "no fall back");
         CHECK_EQ(old.columns.count, defaultLayout().count, "the saved layout");
+    }
+
+    {
+        g_context = "rollback-1.6.2-reads-a-z2-document-the-same";
+        // The frozen parser reads what this build writes over a later document as it read that document.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%", 100, ColumnAlignmentCenter)]);
+        store.values[Vis] = laterLayout();
+        NSArray<FrozenColumn162 *> *before = [FrozenColumn162 columnsFromJSON:@(store.values[Vis].c_str())];
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "this build writes it");
+        CHECK(rootOf(store.values[Vis])[@"schema"] != nil && entryAt(store.values[Vis], 1)[@"id"] != nil,
+              "a Z2 document: schema and ids");
+
+        NSArray<FrozenColumn162 *> *after = [FrozenColumn162 columnsFromJSON:@(store.values[Vis].c_str())];
+        CHECK_EQ(after.count, before.count, "every column");
+        for (NSUInteger i = 0; i < MIN(after.count, before.count); i++) checkSame162(after[i], before[i], "the same column");
+        CHECK(after[0].clickable, "clickable read as before");
+
+        Frozen162Load load = frozen162Load(@(store.values[Vis].c_str()), @(store.values[Cat].c_str()), @[]);
+        CHECK(!load.fellBackToDefaults, "no fall back to defaults");
+        CHECK(!load.wouldPersist, "no write on load");
+        CHECK_EQ(load.columns.count, 3, "all three");
+        NSArray<FrozenColumn162 *> *customs = [FrozenColumn162 columnsFromJSON:@(store.values[Cat].c_str())];
+        CHECK_EQ(customs.count, 1, "the catalogue too");
+        CHECK([customs[0].pattern isEqualToString:@"%mine%"] && customs[0].alignment == ColumnAlignmentCenter, "the same");
+    }
+    {
+        g_context = "rollback-1.6.2-writer-output-migrated-again";
+        // 1.6.2 saves a Z2 document: schema, ids and the later fields go, clickable stays (it knows it). Back here, the
+        // same ids, the schema at that write, and clickable kept again as a field this build doesn't know.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%", 100, ColumnAlignmentCenter)]);
+        store.values[Vis] = laterLayout();
+        store.launch();
+        NSArray<NSString *> *ids = idsOf(fromJSON(store.values[Vis]));
+        const std::string catalogue = store.values[Cat];
+
+        NSArray<FrozenColumn162 *> *loaded = [FrozenColumn162 columnsFromJSON:@(store.values[Vis].c_str())];
+        loaded[2].width = 77;
+        store.values[Vis] = [FrozenColumn162 columnsToJSON:loaded].UTF8String;
+        CHECK(rootOf(store.values[Vis])[@"schema"] == nil && entryAt(store.values[Vis], 0)[@"id"] == nil &&
+                  entryAt(store.values[Vis], 0)[@"later_entry"] == nil,
+              "1.6.2 writes no schema, ids or later fields");
+        CHECK([entryAt(store.values[Vis], 0)[@"clickable"] isEqual:@YES], "but its own clickable");
+
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "migrates again");
+        CHECK(store.writes == slots({Vis}), "only the layout");
+        checkArray(idsOf(fromJSON(store.values[Vis])), ids, "the same ids");
+        CHECK([rootOf(store.values[Vis])[@"schema"] isEqual:@1], "the schema is back");
+        CHECK([entryAt(store.values[Vis], 0)[@"clickable"] isEqual:@YES], "clickable kept");
+        CHECK([entryAt(store.values[Vis], 2)[@"width"] isEqual:@77], "and what 1.6.2 saved");
+        CHECK(store.values[Cat] == catalogue, "the catalogue as it was");
+        CHECK([FrozenColumn162 columnsFromJSON:@(store.values[Vis].c_str())][0].clickable, "1.6.2 reads clickable again");
+    }
+    {
+        g_context = "rollback-1.6.2-catalogue-ids-reissued";
+        // A 1.6.2 catalogue save drops every id. An entry the layout holds gets its id back; one it doesn't gets a new
+        // one, which nothing stored refers to, so nothing notices.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%"), entry(@"Spare", @"%spare%")]);
+        store.values[Vis] = toJSON(@[entry(@"Title", @"%title%"), entry(@"Mine", @"%mine%", 180)]);
+        store.launch();
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.uuid-1", @"custom.uuid-2"]), "first ids");
+        const std::string visible = store.values[Vis];
+
+        store.values[Cat] = [FrozenColumn162 columnsToJSON:[FrozenColumn162 columnsFromJSON:@(store.values[Cat].c_str())]].UTF8String;
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "migrates again");
+        CHECK(store.writes == slots({Cat}), "the catalogue only");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.uuid-1", @"custom.uuid-3"]),
+                   "the layout's column keeps its id, the spare one is re-issued");
+        CHECK(store.values[Vis] == visible, "the layout isn't touched");
     }
 
     }

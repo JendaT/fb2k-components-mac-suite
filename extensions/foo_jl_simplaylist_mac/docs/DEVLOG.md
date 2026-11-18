@@ -5090,3 +5090,49 @@ puts on the pasteboard (one private type more) and nothing a drop does today.
   `build_probe.sh` BUILD SUCCEEDED, 76 PASS; `nm` on the normal binary 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`
   (every `jl_pb` symbol "non-external (was a private external)"); `probe_sandbox.sh --self-test` 2645 passed, 0 failed. No
   model, plan or drawing code changed: the benchmark and the shot identities weren't run.
+
+## 2026-11-18: column documents keep a schema and fields from a later version (Z2)
+
+p8-design Z2 (2.1-2.6, P8-8, L8). `columns` and `custom_columns` now work the way `group_presets` has since phase 3: a
+root `"schema": 1`, and fields this build doesn't know kept through a save, at the root and per entry.
+
+- **The encoder**: `+[ColumnDefinition columnsToJSON:overJSON:]`. Each entry starts from its column's `storedFields` (the
+  entry as parsed, kept by `-copy`), the root from the stored document's. The known fields always win: name, pattern, width
+  and alignment are written, `auto_resize` only when YES and `id` only when not empty, and either is taken out otherwise
+  even if the stored entry had it. `schema` is the higher of the stored number and 1. A stored root that doesn't parse or
+  isn't an object keeps nothing; a `schema` that isn't a number counts as absent. Keys are written sorted, so the same
+  columns over the same document give the same bytes however either was put together (without that, a dictionary
+  copied from a parsed entry can serialise its keys in another order than a fresh one). `+columnsToJSON:` is the same
+  over nothing.
+- **The four writes** go over the document read just before them: the catalogue and layout writes of the id migration,
+  `+saveLayout:` (which now encodes after its reads, still before any write) and `+saveCatalogueEdit:`.
+- **Each entry's fields stay in their own document.** `resolveStored:` keeps the layout entry's fields on the resolved
+  column whatever row it takes (a column resolved from the catalogue takes the catalogue's name and pattern, not its
+  fields). A catalogue rebuilt from the layout's custom columns, and a column the column menu adds to the layout, start
+  with none: a later version must read entries an older one wrote anyway, while fields copied into the other document
+  would make an entry no version wrote.
+- **`clickable`**: 1.6.x's, out of the model since stable ids (A9), is now a field this build doesn't know, so it survives
+  a 2.0 save and 1.6.2 reads it back as before.
+- **No write for the schema alone.** The migration persists only when an entry's id, name, pattern or alignment changes,
+  so a profile whose documents already have ids writes nothing at launch; `schema` arrives with the next save.
+- **After a 1.6.x save** the schema, the ids and every field 1.6.x doesn't know are gone from that document (it keeps its
+  own `clickable`). The next launch gives the ids back: the same for built-ins and for custom columns the layout holds;
+  a catalogue entry the layout doesn't hold gets a new id, which nothing stored refers to. The later fields can't come
+  back.
+- **Byte comparisons, audited**: the read-back after each write compares the bytes just written; the `.corrupt` copies
+  and `columns.pre_ids` are the stored bytes, compared with the stored bytes, and never encoded here; the backup's
+  "about to change" is the field comparison above, and `+saveLayout:`'s is "an entry without an id". Nothing compares an
+  encoding with what's stored to skip a write: the codec's only other callers parse (`probeStoredWidthAt`, the fitter
+  test). The census hashes what's stored, so a launch with no save is unchanged and a save now changes the bytes.
+- **Tests**: `ColumnDefinitionTests` (412 checks): the schema; each entry's fields from the parser; a later document
+  round-trips field for field (`clickable` among them); known fields win over stored ones and over stored junk;
+  `auto_resize` true, false, true; `schema` higher, equal, lower and not a number; roots that aren't objects; stored fields
+  that aren't a dictionary; the same bytes from two key orders; copy keeps the fields. `ColumnMigrationTests` (1180):
+  every resolution row keeps the layout entry's fields; a launch with nothing to change writes nothing; the migration,
+  `saveLayout`, a backup owed and a catalogue edit keep later fields, with `columns.pre_ids` byte for byte; a catalogue
+  rebuilt from the layout takes none of its fields; the `.corrupt` copies unchanged by the saves; the frozen 1.6.2
+  parser reads a Z2 document as it read the one before; 1.6.2's save of it, migrated again, gives the same ids and keeps
+  `clickable`; the spare catalogue id re-issued. Mutations, each in a scratch copy, each failing a suite: no copy of the
+  fields, none from the parser, `auto_resize` or `id` left in, unsorted keys, no max, no stored root, stored over known,
+  each of the four writes over nothing, the rebuilt catalogue keeping the layout's fields.
+- **Not checked here**: in the app. The round trip 2.0 to 1.6.2 to 2.0 on a real profile is a hands-on item (L6).

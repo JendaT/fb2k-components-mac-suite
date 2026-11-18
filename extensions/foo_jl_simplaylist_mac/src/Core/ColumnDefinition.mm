@@ -16,6 +16,19 @@ NSString *const ColumnIdPrefixLegacy = @"legacy.";
 
 static NSString *const kQueuePositionPattern = @"__queue_position__";
 
+// What this build writes at the root of a column document as "schema". 1.6.x wrote none, and
+// ignores the field. The gate for any later migration of these documents (p8-design 2.2): a 1.6.x
+// save drops it, along with the ids.
+static const NSInteger kColumnDocumentSchema = 1;
+
+// A stored object with the known fields put over it. Anything else stored starts as nothing.
+static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *known) {
+    NSMutableDictionary *merged = [stored isKindOfClass:[NSDictionary class]] ? [(NSDictionary *)stored mutableCopy]
+                                                                              : [NSMutableDictionary dictionary];
+    [merged addEntriesFromDictionary:known];
+    return merged;
+}
+
 @implementation ColumnDefinition
 
 - (instancetype)init {
@@ -39,6 +52,7 @@ static NSString *const kQueuePositionPattern = @"__queue_position__";
     copy.alignment = self.alignment;
     copy.autoResize = self.autoResize;
     copy.hidden = self.hidden;
+    copy.storedFields = self.storedFields;
     return copy;
 }
 
@@ -322,6 +336,7 @@ static BOOL hasOwnId(ColumnDefinition *col) {
         col.width = MIN(10000.0, width);
         col.alignment = alignmentStr ? [self alignmentFromString:alignmentStr] : ColumnAlignmentLeft;
         col.autoResize = autoResizeNum ? [autoResizeNum boolValue] : NO;
+        col.storedFields = colDict;
 
         [result addObject:col];
     }
@@ -336,33 +351,58 @@ static BOOL hasOwnId(ColumnDefinition *col) {
 }
 
 + (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns {
-    NSMutableArray *columnsArray = [NSMutableArray array];
+    return [self columnsToJSON:columns overJSON:nil];
+}
+
++ (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns
+                            overJSON:(nullable NSString *)storedJSON {
+    NSMutableArray *columnsArray = [NSMutableArray arrayWithCapacity:columns.count];
 
     for (ColumnDefinition *col in columns) {
-        NSMutableDictionary *colDict = [NSMutableDictionary dictionary];
-        // One more field beside what 1.6.x reads, and that build ignores it. Array order
-        // is the order, and hidden and kind are worked out at load: neither is stored.
-        if (col.identifier.length > 0) {
-            colDict[@"id"] = col.identifier;
-        }
-        // nil field would crash the dictionary literal-style assignment
-        colDict[@"name"] = col.name ?: @"";
-        colDict[@"pattern"] = col.pattern ?: @"";
         // A NaN or infinite width makes +dataWithJSONObject: *raise*
         // NSInvalidArgumentException rather than set `error`, so the guard
         // below would never see it. Clamp to the same fallback the read path
         // applies — which exists because such widths are known to occur.
         double width = col.width;
         if (!isfinite(width) || width <= 0) width = 100;
-        colDict[@"width"] = @(width);
-        colDict[@"alignment"] = [self stringFromAlignment:col.alignment];
+        // What 1.6.x reads, plus id, over whatever else the stored entry had. Array order is the
+        // order, and hidden and kind are worked out at load: neither is stored.
+        NSMutableDictionary *colDict = mergedOverStored(col.storedFields, @{
+            // nil field would crash the dictionary literal
+            @"name": col.name ?: @"",
+            @"pattern": col.pattern ?: @"",
+            @"width": @(width),
+            @"alignment": [self stringFromAlignment:col.alignment],
+        });
+        // The optional two win as well: a stored value of either can't outlive the column's own.
+        if (col.identifier.length > 0) {
+            colDict[@"id"] = col.identifier;
+        } else {
+            [colDict removeObjectForKey:@"id"];
+        }
         if (col.autoResize) {
             colDict[@"auto_resize"] = @YES;
+        } else {
+            [colDict removeObjectForKey:@"auto_resize"];
         }
         [columnsArray addObject:colDict];
     }
 
-    NSDictionary *json = @{@"columns": columnsArray};
+    NSDictionary *storedRoot = nil;
+    NSData *storedData = [storedJSON dataUsingEncoding:NSUTF8StringEncoding];
+    if (storedData) {
+        id parsed = [NSJSONSerialization JSONObjectWithData:storedData options:0 error:nil];
+        if ([parsed isKindOfClass:[NSDictionary class]]) storedRoot = parsed;
+    }
+    NSNumber *storedSchema = storedRoot[@"schema"];
+    const NSInteger schema = [storedSchema isKindOfClass:[NSNumber class]]
+                                 ? MAX(storedSchema.integerValue, kColumnDocumentSchema)
+                                 : kColumnDocumentSchema;
+
+    NSDictionary *json = mergedOverStored(storedRoot, @{
+        @"schema": @(schema),
+        @"columns": columnsArray,
+    });
     // Belt and braces after the width clamp above: anything else unserialisable
     // would raise out of dataWithJSONObject: instead of reporting an error.
     if (![NSJSONSerialization isValidJSONObject:json]) {
@@ -370,7 +410,7 @@ static BOOL hasOwnId(ColumnDefinition *col) {
     }
     NSError *error = nil;
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:json
-                                                       options:NSJSONWritingPrettyPrinted
+                                                       options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
                                                          error:&error];
     if (error || !jsonData) {
         return nil;

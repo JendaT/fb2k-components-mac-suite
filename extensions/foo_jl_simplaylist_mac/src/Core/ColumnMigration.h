@@ -9,6 +9,11 @@
 //  relied on, such as a failed read, is never taken for an empty one. And nothing is
 //  written on the strength of one.
 //
+//  Every write of a catalogue or a layout goes over the document it replaces, as read just
+//  before (+[ColumnDefinition columnsToJSON:overJSON:]): fields a later version wrote, at the
+//  root and per entry, stay, and so does a higher schema. The backup and the .corrupt copies
+//  are the stored bytes as they were, never encoded here.
+//
 //  Pure: reads, writes and the SDK's answers come in as parameters, so every failure has
 //  a table test, in Tests/ColumnMigrationTests.mm.
 //
@@ -139,6 +144,7 @@ struct ColumnMigrationIO {
 //
 // "Catalogue" and "provider" mean their name and pattern, plus the catalogue's alignment.
 // Width and stretch always stay with the layout, and so does a provider column's alignment.
+// So do the entry's fields from a later version (storedFields), whatever row it took.
 //
 // An entry with an id:
 //   builtin.*                keeps its stored fields, so a template change can't move anyone's pixels

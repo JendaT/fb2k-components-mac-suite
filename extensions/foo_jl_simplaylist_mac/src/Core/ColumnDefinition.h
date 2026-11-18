@@ -62,6 +62,12 @@ extern NSString *const ColumnIdPrefixLegacy;
 // at load and never stored.
 @property (nonatomic, assign) BOOL hidden;
 
+// The stored entry as it was read, so fields this build doesn't know survive a save (1.6.x's
+// clickable among them). Set by the parser, kept by a copy, and read only by the encoder, where
+// the known fields win. A column made here has none, and so does one going into the other
+// document: a catalogue entry's fields stay in the catalogue, a layout entry's in the layout.
+@property (nonatomic, copy, nullable) NSDictionary *storedFields;
+
 // Factory methods
 + (instancetype)columnWithName:(NSString *)name
                        pattern:(NSString *)pattern
@@ -136,7 +142,7 @@ extern NSString *const ColumnIdPrefixLegacy;
 // Parse columns from JSON string. Nil on corrupt or unusable input, including a document
 // with entries and none of them usable. @[] for a real empty list. Individual entries
 // with wrong types are skipped, and *outSkipped says how many: rewriting the document
-// from the result loses them.
+// from the result loses them. Each column's storedFields is its entry.
 + (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString
                                             skippedEntries:(nullable NSUInteger *)outSkipped;
 + (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString;
@@ -145,7 +151,8 @@ extern NSString *const ColumnIdPrefixLegacy;
 // writes nothing as a result. Anything else needs to tell corrupt from empty.
 + (NSArray<ColumnDefinition *> *)columnsFromJSON:(NSString *)jsonString;
 
-// Serialize columns to JSON string, or nil on failure.
+// Serialize columns to JSON string, or nil on failure. The same as over nothing stored: the
+// root holds "columns" and this build's "schema".
 //
 // Nil rather than @"" deliberately: ConfigHelper documents that storing an
 // empty string is the config store's DELETE idiom, so a caller that wrote the
@@ -153,6 +160,21 @@ extern NSString *const ColumnIdPrefixLegacy;
 // layout. This now matches +[GroupPreset presetsToJSON:activeIndex:], which
 // the two functions previously disagreed about despite being mirror images.
 + (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns;
+
+// The same, over the stored document, so a later version's fields survive this build's save,
+// as group_presets' do (+[GroupPreset presetsToJSON:activeIndex:overJSON:]):
+//   - Each entry starts from its column's storedFields, and the known fields always win: name,
+//     pattern, width and alignment are written; auto_resize only when YES and id only when not
+//     empty, and either is taken out when not, even if the stored entry had it.
+//   - The root starts from storedJSON's, and "columns" is this build's. "schema" is the higher
+//     of the stored one and this build's, so a later version's number stays.
+//   - A stored root that doesn't parse or isn't an object keeps nothing, and a "schema" that
+//     isn't a number counts as absent.
+// Keys are written sorted, so the same columns over the same document give the same bytes
+// however either was put together. 1.6.x reads "columns" and each entry's named fields only
+// (Tests/ColumnMigrationTests.mm's frozen copy), so it reads what this writes the same.
++ (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns
+                            overJSON:(nullable NSString *)storedJSON;
 
 @end
 

@@ -84,6 +84,32 @@ static NSArray<ColumnDefinition *> *roundTrip(NSArray<ColumnDefinition *> *colum
     return [ColumnDefinition columnsFromJSON:json];
 }
 
+// A JSON document's root, or nil if it isn't an object.
+static NSDictionary *_Nullable rootOf(NSString *_Nullable json) {
+    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
+    id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    return [root isKindOfClass:[NSDictionary class]] ? root : nil;
+}
+
+static NSString *jsonText(id object) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:object options:0 error:nil];
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+// What a later version might have written: a schema, a field at the root, and per entry a field
+// this build doesn't know beside 1.6.x's clickable, which this build no longer reads either.
+static NSString *laterDocument(void) {
+    return jsonText(@{
+        @"schema": @3,
+        @"later_root": @{@"a": @[@1, @2], @"b": @"text"},
+        @"columns": @[
+            @{@"id": @"builtin.title", @"name": @"Title", @"pattern": @"%title%", @"width": @200,
+              @"alignment": @"left", @"auto_resize": @YES, @"later_entry": @[@"x", [NSNull null]], @"clickable": @YES},
+            @{@"name": @"Mine", @"pattern": @"%mine%", @"width": @80, @"alignment": @"right"},
+        ],
+    });
+}
+
 int main(void) {
     @autoreleasepool {
 
@@ -118,6 +144,12 @@ int main(void) {
         CHECK(copy.autoResize, "copy carries autoResize");
         CHECK([copy.identifier isEqualToString:@"custom.a"], "copy carries id");
         CHECK(copy.hidden, "copy carries hidden");
+        CHECK(copy.storedFields == nil, "nothing stored, nothing carried");
+
+        c.storedFields = @{@"later_entry": @7, @"name": @"Old"};
+        ColumnDefinition *withStored = [c copy];
+        CHECK([withStored.storedFields isEqualToDictionary:(@{@"later_entry": @7, @"name": @"Old"})],
+              "copy carries the stored entry");
 
         // Mutating the copy must not reach back into the original — the rename
         // transform relies on this to avoid editing a layout a panel is using.
@@ -384,6 +416,147 @@ int main(void) {
         CHECK_EQ(out.count, 1, "entry round trips");
         CHECK([out[0].name isEqualToString:@""], "nil name becomes empty");
         CHECK([out[0].pattern isEqualToString:@""], "nil pattern becomes empty");
+    }
+
+    // ----------------------------------- JSON: a schema, and fields from a later version
+    {
+        g_context = "toJSON-schema";
+        NSDictionary *root = rootOf([ColumnDefinition columnsToJSON:@[col(@"Title", @"%title%", 250)]]);
+        CHECK([[NSSet setWithArray:root.allKeys] isEqualToSet:([NSSet setWithArray:@[@"columns", @"schema"]])],
+              "columns and a schema at the root, nothing else");
+        CHECK([root[@"schema"] isEqual:@1], "this build's schema");
+        CHECK([rootOf([ColumnDefinition columnsToJSON:@[] overJSON:nil])[@"schema"] isEqual:@1], "over nothing: the same");
+    }
+    {
+        g_context = "parse-keeps-each-entry";
+        NSString *stored = laterDocument();
+        NSArray<ColumnDefinition *> *parsed = [ColumnDefinition parseColumnsJSON:stored];
+        CHECK_EQ(parsed.count, 2, "both entries");
+        CHECK([parsed[0].storedFields isEqualToDictionary:rootOf(stored)[@"columns"][0]], "the first entry as stored");
+        CHECK([parsed[1].storedFields isEqualToDictionary:rootOf(stored)[@"columns"][1]], "the second, with no extra field");
+        CHECK(parsed[0].autoResize && [parsed[0].identifier isEqualToString:@"builtin.title"], "known fields read as before");
+        CHECK(col(@"New", @"%new%", 10).storedFields == nil, "a column made here has none");
+    }
+    {
+        g_context = "toJSON-over-keeps-unknown-fields";
+        NSString *stored = laterDocument();
+        NSArray<ColumnDefinition *> *parsed = [ColumnDefinition parseColumnsJSON:stored];
+        NSDictionary *root = rootOf([ColumnDefinition columnsToJSON:parsed overJSON:stored]);
+        CHECK([root[@"later_root"] isEqual:rootOf(stored)[@"later_root"]], "the root's unknown field");
+        CHECK([root[@"schema"] isEqual:@3], "a higher schema stays");
+        NSDictionary *first = root[@"columns"][0];
+        CHECK([first isEqualToDictionary:rootOf(stored)[@"columns"][0]], "the first entry, every field as it was");
+        CHECK([first[@"clickable"] isEqual:@YES], "1.6.x's clickable among them");
+        CHECK([root[@"columns"][1] isEqualToDictionary:rootOf(stored)[@"columns"][1]], "the second entry as it was");
+
+        NSArray<ColumnDefinition *> *again = [ColumnDefinition parseColumnsJSON:[ColumnDefinition columnsToJSON:parsed overJSON:stored]];
+        CHECK_EQ(again.count, 2, "reads back");
+        CHECK([again[0].name isEqualToString:@"Title"] && again[0].autoResize && fabs(again[0].width - 200) < 0.001 &&
+                  again[1].alignment == ColumnAlignmentRight,
+              "with the same known fields");
+    }
+    {
+        g_context = "toJSON-over-known-fields-win";
+        // The stored entry says one thing, the column another: the column's is written.
+        NSString *stored = jsonText(@{@"columns": @[@{@"id": @"builtin.title", @"name": @"Old", @"pattern": @"%old%",
+                                                      @"width": @50, @"alignment": @"right", @"auto_resize": @YES,
+                                                      @"later_entry": @1},
+                                                    @{@"name": @"Gone", @"pattern": @"%gone%"}]});
+        ColumnDefinition *c = [ColumnDefinition parseColumnsJSON:stored][0];
+        c.identifier = nil;
+        c.name = @"New";
+        c.pattern = @"%new%";
+        c.width = 70;
+        c.alignment = ColumnAlignmentCenter;
+        c.autoResize = NO;
+        NSDictionary *root = rootOf([ColumnDefinition columnsToJSON:@[c] overJSON:stored]);
+        NSArray *entries = root[@"columns"];
+        CHECK_EQ(entries.count, 1, "the columns are this build's, not the stored list");
+        CHECK([entries[0] isEqualToDictionary:(@{@"name": @"New", @"pattern": @"%new%", @"width": @70,
+                                                 @"alignment": @"center", @"later_entry": @1})],
+              "known fields win; no id when empty and no auto_resize when NO, though both were stored");
+        CHECK([root[@"schema"] isEqual:@1], "no stored schema: this build's");
+    }
+    {
+        g_context = "toJSON-over-wrong-typed-known-fields";
+        // A known field the parser couldn't use is the parser's value at the save, never the stored junk.
+        NSString *stored = jsonText(@{@"columns": @[@{@"id": @5, @"name": @"Mine", @"pattern": @"%mine%",
+                                                      @"width": @"wide", @"alignment": @7, @"auto_resize": @"yes"}]});
+        NSArray<ColumnDefinition *> *parsed = [ColumnDefinition parseColumnsJSON:stored];
+        NSDictionary *entry = rootOf([ColumnDefinition columnsToJSON:parsed overJSON:stored])[@"columns"][0];
+        CHECK([entry isEqualToDictionary:(@{@"name": @"Mine", @"pattern": @"%mine%", @"width": @100, @"alignment": @"left"})],
+              "the parser's values, and the junk id and auto_resize gone");
+    }
+    {
+        g_context = "toJSON-auto-resize-true-then-false";
+        ColumnDefinition *c = col(@"Title", @"%title%", 250);
+        c.autoResize = YES;
+        NSString *first = [ColumnDefinition columnsToJSON:@[c]];
+        CHECK([rootOf(first)[@"columns"][0][@"auto_resize"] isEqual:@YES], "written when YES");
+        ColumnDefinition *read = [ColumnDefinition parseColumnsJSON:first][0];
+        read.autoResize = NO;
+        NSDictionary *entry = rootOf([ColumnDefinition columnsToJSON:@[read] overJSON:first])[@"columns"][0];
+        CHECK(entry[@"auto_resize"] == nil, "taken out when NO, though the stored entry had it");
+        read.autoResize = YES;
+        entry = rootOf([ColumnDefinition columnsToJSON:@[read] overJSON:first])[@"columns"][0];
+        CHECK([entry[@"auto_resize"] isEqual:@YES], "and back");
+    }
+    {
+        g_context = "toJSON-over-schema";
+        struct Case {
+            const char *what;
+            NSString *stored;
+            NSInteger schema;
+        };
+        const Case cases[] = {
+            {"higher kept", @"{\"schema\":7,\"columns\":[]}", 7},
+            {"equal", @"{\"schema\":1,\"columns\":[]}", 1},
+            {"lower raised", @"{\"schema\":0,\"columns\":[]}", 1},
+            {"negative raised", @"{\"schema\":-4,\"columns\":[]}", 1},
+            {"a string counts as absent", @"{\"schema\":\"9\",\"columns\":[]}", 1},
+            {"null counts as absent", @"{\"schema\":null,\"columns\":[]}", 1},
+            {"an object counts as absent", @"{\"schema\":{\"v\":9},\"columns\":[]}", 1},
+            {"absent", @"{\"columns\":[]}", 1},
+        };
+        for (const Case &c : cases) {
+            NSDictionary *root = rootOf([ColumnDefinition columnsToJSON:@[col(@"A", @"%a%", 10)] overJSON:c.stored]);
+            CHECK([root[@"schema"] isEqual:@(c.schema)], c.what);
+        }
+    }
+    {
+        g_context = "toJSON-over-a-root-that-isn't-an-object";
+        // Nothing to keep: the root is columns and this build's schema, as over nothing.
+        unichar lone = 0xD800;
+        NSString *const roots[] = {
+            @"[1,2,3]", @"\"text\"", @"7", @"null", @"not json at all", @"{", @"",
+            [NSString stringWithCharacters:&lone length:1],  // no UTF-8 for it
+        };
+        NSString *plain = [ColumnDefinition columnsToJSON:@[col(@"A", @"%a%", 10)]];
+        for (NSString *stored : roots) {
+            CHECK([[ColumnDefinition columnsToJSON:@[col(@"A", @"%a%", 10)] overJSON:stored] isEqualToString:plain],
+                  stored.UTF8String ?: "lone surrogate");
+        }
+    }
+    {
+        g_context = "toJSON-over-stored-fields-that-aren't-an-object";
+        // The property says NSDictionary; nothing stops a caller. The encoder starts that entry from nothing.
+        ColumnDefinition *c = col(@"A", @"%a%", 10);
+        c.storedFields = (NSDictionary *)(id)@"junk";
+        NSDictionary *entry = rootOf([ColumnDefinition columnsToJSON:@[c]])[@"columns"][0];
+        CHECK([entry isEqualToDictionary:(@{@"name": @"A", @"pattern": @"%a%", @"width": @10, @"alignment": @"left"})],
+              "known fields only");
+    }
+    {
+        g_context = "toJSON-same-bytes";
+        // Sorted keys: the same columns over the same document give the same bytes, whatever order the stored keys
+        // came in or however the dictionaries were put together.
+        NSString *a = @"{\"later\":1,\"schema\":1,\"columns\":[{\"z\":1,\"name\":\"A\",\"pattern\":\"%a%\",\"width\":10,\"alignment\":\"left\"}]}";
+        NSString *b = @"{\"columns\":[{\"alignment\":\"left\",\"width\":10,\"pattern\":\"%a%\",\"name\":\"A\",\"z\":1}],\"schema\":1,\"later\":1}";
+        NSString *fromA = [ColumnDefinition columnsToJSON:[ColumnDefinition parseColumnsJSON:a] overJSON:a];
+        NSString *fromB = [ColumnDefinition columnsToJSON:[ColumnDefinition parseColumnsJSON:b] overJSON:b];
+        CHECK([fromA isEqualToString:fromB], "the same bytes");
+        CHECK([[ColumnDefinition columnsToJSON:[ColumnDefinition parseColumnsJSON:fromA] overJSON:fromA] isEqualToString:fromA],
+              "and a save over its own output changes nothing");
     }
 
     // ------------------------------------------------------- hidden columns
