@@ -1,1 +1,0 @@
-{"matrix": "welcome", "label": "welcomerole", "row": "welcome", "rep": 2, "phase": "app", "reuse_run": false, "launch": 3, "pin_settings": {"welcome_seen": null, "jl.browsing.enabled": null}, "trials": [{"kind": "smoke"}], "then": "quit"}

@@ -48,8 +48,9 @@ bool browsingOn();
 // know the mode and waits (Core/RolePanelPlan.h). Any thread; set on main.
 bool routerApplied();
 
-// The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; so does
-// whatever writes the mode in process.
+// The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; in a probe
+// build, so does a trial that pins the mode. Nothing in this component writes the switch (P9-2 took the welcome sheet's
+// write out, D250).
 void browsingChanged();
 
 // The switch as the router reads it (P9-D2, N11): in a probe build the probe's value for jl_router::kModeKey when it has one
@@ -59,13 +60,6 @@ void browsingChanged();
 // offered. So a normal build reads 0 and never reads the store. The router's readInt hook answers this for kModeKey, and
 // the probe's lines log it. Any thread.
 int64_t browsingModeRead();
-
-// The one writer of the switch in this component (p8-design 3.2, L2): the welcome sheet's Done stores the mode here. It
-// writes mode to jl.browsing.enabled through simplaylist_config's shared write (the probe's overlay and pin included),
-// reads it back, then calls browsingChanged(), whatever the read says. True when the key reads back as mode. Makes no
-// playlist call itself: the router's hop, one later, may (D211, K4, K17). While Browsing isn't offered the router reads 0
-// whatever this writes (browsingModeRead). Main.
-bool storeBrowsingMode(int64_t mode);
 
 // The role playlist p is (K15: the role's resolved owner, never the bare tag), None in mode 0 with nothing read. Main.
 jl_router::Role roleOfIndex(size_t playlist);

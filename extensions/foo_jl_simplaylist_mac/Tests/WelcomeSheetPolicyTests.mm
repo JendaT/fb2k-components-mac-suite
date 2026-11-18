@@ -2,26 +2,27 @@
 //  WelcomeSheetPolicyTests.mm
 //  foo_simplaylist_mac
 //
-//  The welcome sheet's rules (Core/WelcomeSheetPolicy.h, p8-design Z3, 4.1-4.7, with L1 and L8). The step: each reason to
-//  wait, in its order, the panel chosen (the key window's first, else the first visible), and one sheet at a time, again
-//  after a Closed this session. The preselection, the same for every install (L1): Browsing at mode 1 only, as Preferences'
-//  Browsing box and the router read it, with the mode absent, 0, 1, 7 and others; the style, row size and tile size as the
-//  panels read them. The writes: Skip, Done unchanged, each single change, all changes, Closed, reopened from Preferences
-//  (welcome_seen already 1, or a later 2); welcome_seen last and at most once; the mode never written when unchanged; only
-//  the size key the chosen style shows; against the show-time snapshot (L8). Then a sweep over snapshots, choices, answers
-//  and welcome_seen: what Done writes, applied to the snapshot, preselects the choice, and nothing is written that wasn't
-//  changed. The size pop-up per style, with Preferences' titles and values, and the texts of 4.2, one wording. From Z5,
-//  what Done says in the console: each write's words, "kept as it was", and a word for every choice a Done can write.
-//  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  The welcome sheet's rules (Core/WelcomeSheetPolicy.h, p8-design Z3, 4.1-4.7, with L1 and L8; p9-design P9-2: the look
+//  only). The step: each reason to wait, in its order, the panel chosen (the key window's first, else the first visible),
+//  and one sheet at a time, again after a Closed this session. The preselection, the same for every install (L1): the
+//  style, row size and tile size as the panels read them. The writes: Skip, Done unchanged, each single change, all
+//  changes, Closed, reopened from Preferences (welcome_seen already 1, or a later 2); welcome_seen last and at most once;
+//  only the size key the chosen style shows; against the show-time snapshot (L8). With the Browsing switch stored at 1
+//  (or 0, 7, absent), no answer writes it or any other key the sheet has no control for (P9-2). Then a sweep over
+//  snapshots, choices, answers and welcome_seen: what Done writes, applied to the snapshot, preselects the choice, and
+//  nothing is written that wasn't changed. The size pop-up per style, with Preferences' titles and values, and the texts
+//  of 4.2, one wording, with nothing left of the Double-click choice. From Z5, what Done says in the console: each write's
+//  words, "kept as it was", and a word for every choice a Done can write. Compiled standalone (no SDK); gating phase of
+//  Scripts/build.sh.
 //
 
-#include "../src/Core/BrowsingPrefs.h"
 #include "../src/Core/WelcomeSheetPolicy.h"
 #import "TestHarness.h"
 
 #include <climits>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -40,10 +41,9 @@ namespace {
         }                                                                        \
     } while (0)
 
+// The config key each write goes to, as the coordinator's configKeyOf names it.
 const char *keyName(WelcomeKey key) {
     switch (key) {
-        case WelcomeKey::BrowsingMode:
-            return "jl.browsing.enabled";
         case WelcomeKey::DisplayStyle:
             return "display_style";
         case WelcomeKey::DisplaySize:
@@ -124,18 +124,16 @@ WelcomeSituation situation(std::vector<WelcomePanel> panels) {
     return s;
 }
 
-WelcomeStored stored(int64_t mode, int64_t style, int64_t size, int64_t tile) {
+WelcomeStored stored(int64_t style, int64_t size, int64_t tile) {
     WelcomeStored s;
-    s.browsingMode = mode;
     s.displayStyle = style;
     s.displaySize = size;
     s.gridTileSize = tile;
     return s;
 }
 
-WelcomeValues values(bool browsing, long style, long rowSize, long tileSize) {
+WelcomeValues values(long style, long rowSize, long tileSize) {
     WelcomeValues v;
-    v.browsing = browsing;
     v.style = style;
     v.rowSize = rowSize;
     v.tileSize = tileSize;
@@ -146,9 +144,6 @@ WelcomeValues values(bool browsing, long style, long rowSize, long tileSize) {
 WelcomeStored applied(WelcomeStored s, const WelcomeWritePlan &plan, int64_t *welcomeSeen) {
     for (const WelcomeWrite &write : plan.writes) {
         switch (write.key) {
-            case WelcomeKey::BrowsingMode:
-                s.browsingMode = write.value;
-                break;
             case WelcomeKey::DisplayStyle:
                 s.displayStyle = write.value;
                 break;
@@ -335,33 +330,10 @@ int main() {
 
     // --- The preselection (P8-5, L1) ---
 
-    g_context = "preselection: the mode";
-    {
-        struct Row {
-            int64_t mode;
-            bool browsing;
-            const char *what;
-        };
-        const Row rows[] = {
-            {0, false, "absent (read as 0): Classic"},
-            {1, true, "1: Browsing"},
-            {7, false, "7: Classic, as the router reads it off"},
-            {2, false, "2: Classic"},
-            {-1, false, "-1: Classic"},
-            {INT64_MAX, false, "the highest value: Classic"},
-            {INT64_MIN, false, "the lowest value: Classic"},
-        };
-        for (const Row &row : rows) {
-            const WelcomeValues v = welcomePreselection(stored(row.mode, 0, 1, 1));
-            CHECK(v.browsing == row.browsing, row.what);
-            CHECK(v.browsing == browsingBoxChecked(row.mode), "as Preferences' Browsing box shows it");
-        }
-    }
-
     g_context = "preselection: the look";
     {
-        CHECK(welcomePreselection(WelcomeStored{}) == values(false, kDisplayStyleList, 1, 1),
-              "nothing stored: Classic, List, Normal rows, Medium tiles");
+        CHECK(welcomePreselection(WelcomeStored{}) == values(kDisplayStyleList, 1, 1),
+              "nothing stored: List, Normal rows, Medium tiles");
         struct Row {
             int64_t style, size, tile;
             long expectedStyle, expectedSize, expectedTile;
@@ -377,7 +349,7 @@ int main() {
             {INT64_MIN, INT64_MAX, INT64_MIN, kDisplayStyleList, 1, 0, "the extremes"},
         };
         for (const Row &row : rows) {
-            const WelcomeValues v = welcomePreselection(stored(0, row.style, row.size, row.tile));
+            const WelcomeValues v = welcomePreselection(stored(row.style, row.size, row.tile));
             CHECK_EQ(v.style, row.expectedStyle, row.what);
             CHECK_EQ(v.rowSize, row.expectedSize, row.what);
             CHECK_EQ(v.tileSize, row.expectedTile, row.what);
@@ -420,14 +392,13 @@ int main() {
             CHECK(write && write->key == DisplayStyleKey::GridTileSize && write->value == item,
                   "item i stores grid_tile_size i, as Preferences' Grid pop-up does");
         }
-        CHECK_EQ(welcomeSizeValue(values(false, kDisplayStyleList, 0, 2)), 0, "List shows the row size");
-        CHECK_EQ(welcomeSizeValue(values(false, kDisplayStyleRows, 2, 0)), 2, "Rows shows the row size");
-        CHECK_EQ(welcomeSizeValue(values(false, kDisplayStyleGrid, 0, 2)), 2, "Grid shows the tile size");
+        CHECK_EQ(welcomeSizeValue(values(kDisplayStyleList, 0, 2)), 0, "List shows the row size");
+        CHECK_EQ(welcomeSizeValue(values(kDisplayStyleRows, 2, 0)), 2, "Rows shows the row size");
+        CHECK_EQ(welcomeSizeValue(values(kDisplayStyleGrid, 0, 2)), 2, "Grid shows the tile size");
         CHECK(welcomeDisplayStyleKey(WelcomeKey::DisplayStyle) == DisplayStyleKey::DisplayStyle,
               "display_style through storeDisplayStyleKeyWrite");
         CHECK(welcomeDisplayStyleKey(WelcomeKey::GridTileSize) == DisplayStyleKey::GridTileSize,
               "grid_tile_size through storeDisplayStyleKeyWrite");
-        CHECK(!welcomeDisplayStyleKey(WelcomeKey::BrowsingMode), "the mode not");
         CHECK(!welcomeDisplayStyleKey(WelcomeKey::DisplaySize), "display_size not");
         CHECK(!welcomeDisplayStyleKey(WelcomeKey::WelcomeSeen), "welcome_seen not");
         // The Style pop-up is Preferences': three items, item i being style i.
@@ -443,7 +414,7 @@ int main() {
 
     g_context = "writes: the table";
     {
-        const WelcomeStored base = stored(0, kDisplayStyleList, 1, 1);
+        const WelcomeStored base = stored(kDisplayStyleList, 1, 1);
         const WelcomeValues unchanged = welcomePreselection(base);
         struct Row {
             WelcomeOutcome outcome;
@@ -451,72 +422,105 @@ int main() {
             WelcomeStored snapshot;
             int64_t welcomeSeen;
             const char *expected;
-            bool browsingChanged, postSettingsChanged;
+            bool postSettingsChanged;
             const char *what;
         };
         const WelcomeOutcome done = WelcomeOutcome::Done, skip = WelcomeOutcome::Skip, closed = WelcomeOutcome::Closed;
         const long list = kDisplayStyleList, rowsStyle = kDisplayStyleRows, grid = kDisplayStyleGrid;
         const Row rows[] = {
-            {skip, unchanged, base, 0, "welcome_seen=1", false, false, "Skip"},
-            {skip, values(true, grid, 2, 2), base, 0, "welcome_seen=1", false, false,
-             "Skip after moving every control: only welcome_seen"},
-            {done, unchanged, base, 0, "welcome_seen=1", false, false, "Done, nothing changed"},
-            {done, values(true, list, 1, 1), base, 0, "jl.browsing.enabled=1 welcome_seen=1", true, false,
-             "Done, Browsing"},
-            {done, values(true, list, 1, 1), stored(7, 0, 1, 1), 0, "jl.browsing.enabled=1 welcome_seen=1", true, false,
-             "Done, Browsing over a stray 7"},
-            {done, values(false, list, 1, 1), stored(1, 0, 1, 1), 0, "jl.browsing.enabled=0 welcome_seen=1", true, false,
-             "Done, Classic with the mode stored at 1"},
-            {done, values(true, list, 1, 1), stored(1, 0, 1, 1), 0, "welcome_seen=1", false, false,
-             "Done, Browsing kept: the mode not written"},
-            {done, values(false, list, 1, 1), stored(7, 0, 1, 1), 0, "welcome_seen=1", false, false,
-             "Done, Classic over a stray 7: the mode not written"},
-            {done, values(false, rowsStyle, 1, 1), base, 0, "display_style=1 welcome_seen=1", false, true,
-             "Done, style changed"},
-            {done, values(false, list, 2, 1), base, 0, "display_size=2 welcome_seen=1", false, true,
-             "Done, row size changed"},
-            {done, values(false, rowsStyle, 2, 1), stored(0, 1, 1, 1), 0, "display_size=2 welcome_seen=1", false, true,
+            {skip, unchanged, base, 0, "welcome_seen=1", false, "Skip"},
+            {skip, values(grid, 2, 2), base, 0, "welcome_seen=1", false, "Skip after moving every control: only welcome_seen"},
+            {done, unchanged, base, 0, "welcome_seen=1", false, "Done, nothing changed"},
+            {done, values(rowsStyle, 1, 1), base, 0, "display_style=1 welcome_seen=1", true, "Done, style changed"},
+            {done, values(list, 2, 1), base, 0, "display_size=2 welcome_seen=1", true, "Done, row size changed"},
+            {done, values(rowsStyle, 2, 1), stored(1, 1, 1), 0, "display_size=2 welcome_seen=1", true,
              "Done, row size changed in Rows"},
-            {done, values(false, grid, 1, 0), stored(0, 2, 1, 1), 0, "grid_tile_size=0 welcome_seen=1", false, true,
+            {done, values(grid, 1, 0), stored(2, 1, 1), 0, "grid_tile_size=0 welcome_seen=1", true,
              "Done, tile size changed in Grid"},
-            {done, values(true, rowsStyle, 0, 1), base, 0,
-             "jl.browsing.enabled=1 display_style=1 display_size=0 welcome_seen=1", true, true,
+            {done, values(rowsStyle, 0, 1), base, 0, "display_style=1 display_size=0 welcome_seen=1", true,
              "Done, all changes (Rows)"},
-            {done, values(true, grid, 1, 2), base, 0,
-             "jl.browsing.enabled=1 display_style=2 grid_tile_size=2 welcome_seen=1", true, true,
+            {done, values(grid, 1, 2), base, 0, "display_style=2 grid_tile_size=2 welcome_seen=1", true,
              "Done, all changes (Grid)"},
-            {done, values(false, list, 0, 2), stored(1, 2, 1, 1), 0,
-             "jl.browsing.enabled=0 display_style=0 display_size=0 welcome_seen=1", true, true,
-             "Done, all changes back to Classic and List"},
+            {done, values(list, 0, 2), stored(2, 1, 1), 0, "display_style=0 display_size=0 welcome_seen=1", true,
+             "Done, all changes back to List"},
             // Only the size key the chosen style shows.
-            {done, values(false, grid, 2, 1), base, 0, "display_style=2 welcome_seen=1", false, true,
+            {done, values(grid, 2, 1), base, 0, "display_style=2 welcome_seen=1", true,
              "Grid chosen with the row size moved first: the row size hidden, not written"},
-            {done, values(false, list, 1, 0), stored(0, 2, 1, 1), 0, "display_style=0 welcome_seen=1", false, true,
+            {done, values(list, 1, 0), stored(2, 1, 1), 0, "display_style=0 welcome_seen=1", true,
              "List chosen with the tile size moved first: not written"},
-            {done, values(false, grid, 1, 1), base, 0, "display_style=2 welcome_seen=1", false, true,
+            {done, values(grid, 1, 1), base, 0, "display_style=2 welcome_seen=1", true,
              "Grid chosen, tile size as stored: only the style"},
             // Closed writes nothing, whatever was chosen.
-            {closed, unchanged, base, 0, "", false, false, "Closed"},
-            {closed, values(true, grid, 2, 2), base, 0, "", false, false, "Closed after moving every control"},
+            {closed, unchanged, base, 0, "", false, "Closed"},
+            {closed, values(grid, 2, 2), base, 0, "", false, "Closed after moving every control"},
             // Reopened from Preferences: welcome_seen is already 1.
-            {skip, unchanged, base, 1, "", false, false, "reopened, Skip: nothing"},
-            {done, unchanged, base, 1, "", false, false, "reopened, Done unchanged: nothing"},
-            {done, values(true, list, 1, 1), base, 1, "jl.browsing.enabled=1", true, false,
-             "reopened, Browsing: only the mode"},
-            {done, values(false, rowsStyle, 2, 1), base, 1, "display_style=1 display_size=2", false, true,
+            {skip, unchanged, base, 1, "", false, "reopened, Skip: nothing"},
+            {done, unchanged, base, 1, "", false, "reopened, Done unchanged: nothing"},
+            {done, values(rowsStyle, 2, 1), base, 1, "display_style=1 display_size=2", true,
              "reopened, look changed: only the differences"},
-            {closed, values(true, rowsStyle, 2, 1), base, 1, "", false, false, "reopened, Closed"},
-            {skip, unchanged, base, 2, "", false, false, "a later sheet's answer: never lowered"},
-            {done, values(true, list, 1, 1), base, 2, "jl.browsing.enabled=1", true, false,
-             "a later sheet's answer, Done: not lowered"},
-            {skip, unchanged, base, -4, "welcome_seen=1", false, false, "a negative welcome_seen: answered now"},
+            {closed, values(rowsStyle, 2, 1), base, 1, "", false, "reopened, Closed"},
+            {skip, unchanged, base, 2, "", false, "a later sheet's answer: never lowered"},
+            {done, values(list, 2, 1), base, 2, "display_size=2", true, "a later sheet's answer, Done: not lowered"},
+            {skip, unchanged, base, -4, "welcome_seen=1", false, "a negative welcome_seen: answered now"},
         };
         for (const Row &row : rows) {
             const WelcomeWritePlan plan = welcomeWrites(row.outcome, row.chosen, row.snapshot, row.welcomeSeen);
             CHECK_STR(describe(plan), row.expected, row.what);
-            CHECK(plan.browsingChanged == row.browsingChanged, row.what);
             CHECK(plan.postSettingsChanged == row.postSettingsChanged, row.what);
         }
+    }
+
+    g_context = "writes: the Browsing switch stored at 1 (P9-2)";
+    {
+        // A profile from testing holds jl.browsing.enabled at 1 (D250). The sheet has no control for it and reads none, so
+        // neither Skip nor Done writes it. A store holding the switch at 1 (and, as other profiles may, at 0 or a stray 7)
+        // beside the look's keys gets each plan's writes by their config keys, as the coordinator makes them: every write
+        // goes to one of the sheet's four keys, and the switch reads as it was after each answer.
+        using Store = std::map<std::string, int64_t>;
+        auto answered = [](Store store, const WelcomeWritePlan &plan, bool *foreign) {
+            for (const WelcomeWrite &write : plan.writes) {
+                const std::string name = keyName(write.key);
+                if (name != "display_style" && name != "display_size" && name != "grid_tile_size" &&
+                    name != "welcome_seen") {
+                    *foreign = true;
+                }
+                store[name] = write.value;
+            }
+            return store;
+        };
+        const Store daily = {{"jl.browsing.enabled", 1}, {"display_style", 0}, {"display_size", 1}, {"grid_tile_size", 1}};
+        bool foreign = false;
+        Store after = answered(daily, welcomeWrites(WelcomeOutcome::Skip, values(kDisplayStyleRows, 2, 1),
+                                                    stored(kDisplayStyleList, 1, 1), 0),
+                               &foreign);
+        CHECK(!foreign && after == Store({{"jl.browsing.enabled", 1}, {"display_style", 0}, {"display_size", 1},
+                                          {"grid_tile_size", 1}, {"welcome_seen", 1}}),
+              "stored mode 1, Skip with the look moved: welcome_seen only, the switch still 1");
+        after = answered(daily, welcomeWrites(WelcomeOutcome::Done, values(kDisplayStyleRows, 1, 1),
+                                              stored(kDisplayStyleList, 1, 1), 0),
+                         &foreign);
+        CHECK(!foreign && after == Store({{"jl.browsing.enabled", 1}, {"display_style", 1}, {"display_size", 1},
+                                          {"grid_tile_size", 1}, {"welcome_seen", 1}}),
+              "stored mode 1, Done with a style change: display_style and welcome_seen, the switch still 1");
+        long answers = 0;
+        bool switchOk = true;
+        for (int64_t mode : {int64_t(1), int64_t(0), int64_t(7)})
+        for (WelcomeOutcome outcome : {WelcomeOutcome::Skip, WelcomeOutcome::Done})
+        for (int64_t style : {int64_t(0), int64_t(1), int64_t(2)})
+        for (long cs = 0; cs < 3; cs++)
+        for (long cr = 0; cr < 3; cr++)
+        for (long ct = 0; ct < 3; ct++)
+        for (int64_t seen : {int64_t(0), int64_t(1)}) {
+            const Store before = {
+                {"jl.browsing.enabled", mode}, {"display_style", style}, {"display_size", 1}, {"grid_tile_size", 1}};
+            const Store result =
+                answered(before, welcomeWrites(outcome, values(cs, cr, ct), stored(style, 1, 1), seen), &foreign);
+            if (result.at("jl.browsing.enabled") != mode) switchOk = false;
+            answers++;
+        }
+        CHECK(answers == 3L * 2 * 3 * 3 * 3 * 3 * 2, "every combination ran");
+        CHECK(!foreign, "every write is display_style, a size key or welcome_seen");
+        CHECK(switchOk, "the switch reads as it was stored after every Skip and Done");
     }
 
     g_context = "writes: against the snapshot (L8)";
@@ -527,13 +531,12 @@ int main() {
             const char *what;
         };
         const Row rows[] = {
-            {stored(7, 0, 1, 1), "a stray mode"},
-            {stored(0, 5, 1, 1), "a later build's style, shown as List"},
-            {stored(0, 0, 9, 1), "a display_size no build wrote, shown as Normal"},
-            {stored(0, 1, -2, 1), "a negative display_size in Rows, shown as Normal"},
-            {stored(0, 2, 1, 5), "a tile size above Large, shown as Large"},
-            {stored(0, 2, 1, -1), "a negative tile size, shown as Small"},
-            {stored(3, 7, 9, 9), "all of them at once"},
+            {stored(5, 1, 1), "a later build's style, shown as List"},
+            {stored(0, 9, 1), "a display_size no build wrote, shown as Normal"},
+            {stored(1, -2, 1), "a negative display_size in Rows, shown as Normal"},
+            {stored(2, 1, 5), "a tile size above Large, shown as Large"},
+            {stored(2, 1, -1), "a negative tile size, shown as Small"},
+            {stored(7, 9, 9), "all of them at once"},
         };
         for (const Row &row : rows) {
             const WelcomeValues shown = welcomePreselection(row.snapshot);
@@ -542,59 +545,55 @@ int main() {
         }
         // The snapshot is what the sheet showed: a value changed elsewhere while the sheet was up (the store now holds
         // Grid) isn't undone by a Done that left its control alone.
-        const WelcomeStored atShow = stored(0, kDisplayStyleList, 1, 1);
-        const WelcomeValues chosen = values(false, kDisplayStyleList, 2, 1);
+        const WelcomeStored atShow = stored(kDisplayStyleList, 1, 1);
+        const WelcomeValues chosen = values(kDisplayStyleList, 2, 1);
         CHECK_STR(describe(welcomeWrites(WelcomeOutcome::Done, chosen, atShow, 0)), "display_size=2 welcome_seen=1",
                   "only the row size the user moved, not the style, which the store may hold differently by now");
         // A choice the controls can't hold (a caller's mistake) reads as the nearest they can.
-        CHECK_STR(describe(welcomeWrites(WelcomeOutcome::Done, values(false, 9, 7, 1), atShow, 0)), "welcome_seen=1",
+        CHECK_STR(describe(welcomeWrites(WelcomeOutcome::Done, values(9, 7, 1), atShow, 0)), "welcome_seen=1",
                   "a style read as List, a row size read as Normal: nothing changed");
-        CHECK_STR(describe(welcomeWrites(WelcomeOutcome::Done, values(false, kDisplayStyleGrid, 1, 8), atShow, 0)),
+        CHECK_STR(describe(welcomeWrites(WelcomeOutcome::Done, values(kDisplayStyleGrid, 1, 8), atShow, 0)),
                   "display_style=2 grid_tile_size=2 welcome_seen=1",
                   "a tile size clamped to Large, as the loader reads it");
     }
 
     g_context = "writes: the sweep";
     {
-        // Snapshots: the mode, style, row size and tile size over valid and stray values. Choices: every value the
-        // controls hold. Answers and welcome_seen: all of them.
-        const int64_t modes[] = {0, 1, 7, -1};
+        // Snapshots: the style, row size and tile size over valid and stray values. Choices: every value the controls
+        // hold. Answers and welcome_seen: all of them.
         const int64_t styles[] = {0, 1, 2, 5};
         const int64_t sizes[] = {0, 1, 2, 9};
         const int64_t tiles[] = {0, 1, 2, -1};
         const WelcomeOutcome outcomes[] = {WelcomeOutcome::Done, WelcomeOutcome::Skip, WelcomeOutcome::Closed};
         const int64_t seens[] = {0, 1, 2};
         long plans = 0;
-        bool orderOk = true, onceOk = true, seenOk = true, modeOk = true, flagsOk = true, roundTripOk = true;
+        bool orderOk = true, onceOk = true, seenOk = true, flagsOk = true, roundTripOk = true;
         bool hiddenOk = true, valuesOk = true, closedOk = true, skipOk = true, unchangedOk = true;
-        for (int64_t mode : modes)
         for (int64_t style : styles)
         for (int64_t size : sizes)
         for (int64_t tile : tiles) {
-            const WelcomeStored snapshot = stored(mode, style, size, tile);
+            const WelcomeStored snapshot = stored(style, size, tile);
             const WelcomeValues shown = welcomePreselection(snapshot);
-            for (int b = 0; b < 2; b++)
             for (long cs = 0; cs < 3; cs++)
             for (long cr = 0; cr < 3; cr++)
             for (long ct = 0; ct < 3; ct++)
             for (WelcomeOutcome outcome : outcomes)
             for (int64_t seen : seens) {
-                const WelcomeValues chosen = values(b == 1, cs, cr, ct);
+                const WelcomeValues chosen = values(cs, cr, ct);
                 const WelcomeWritePlan plan = welcomeWrites(outcome, chosen, snapshot, seen);
                 plans++;
 
-                // Each key at most once, in the order mode, display_style, size key, welcome_seen.
+                // Each key at most once, in the order display_style, size key, welcome_seen.
                 int lastRank = -1;
                 for (const WelcomeWrite &write : plan.writes) {
-                    const int rank = write.key == WelcomeKey::BrowsingMode   ? 0
-                                     : write.key == WelcomeKey::DisplayStyle ? 1
-                                     : write.key == WelcomeKey::WelcomeSeen  ? 3
-                                                                             : 2;
+                    const int rank = write.key == WelcomeKey::DisplayStyle  ? 1
+                                     : write.key == WelcomeKey::WelcomeSeen ? 3
+                                                                            : 2;
                     if (rank <= lastRank) orderOk = false;
                     lastRank = rank;
                 }
-                for (WelcomeKey key : {WelcomeKey::BrowsingMode, WelcomeKey::DisplayStyle, WelcomeKey::DisplaySize,
-                                       WelcomeKey::GridTileSize, WelcomeKey::WelcomeSeen}) {
+                for (WelcomeKey key : {WelcomeKey::DisplayStyle, WelcomeKey::DisplaySize, WelcomeKey::GridTileSize,
+                                       WelcomeKey::WelcomeSeen}) {
                     if (countKey(plan, key) > 1) onceOk = false;
                 }
                 const int sizeKeys = countKey(plan, WelcomeKey::DisplaySize) + countKey(plan, WelcomeKey::GridTileSize);
@@ -611,22 +610,12 @@ int main() {
                 if (outcome == WelcomeOutcome::Closed && !plan.writes.empty()) closedOk = false;
                 if (outcome != WelcomeOutcome::Done && plan.writes.size() != (wantSeen ? 1u : 0u)) skipOk = false;
 
-                // The mode: written exactly when Done moved the radio pair, as 1 or 0.
-                const bool wantMode = outcome == WelcomeOutcome::Done && chosen.browsing != shown.browsing;
-                if (countKey(plan, WelcomeKey::BrowsingMode) != (wantMode ? 1 : 0)) modeOk = false;
                 for (const WelcomeWrite &write : plan.writes) {
-                    if (write.key == WelcomeKey::BrowsingMode && write.value != browsingModeOfBox(chosen.browsing)) {
-                        modeOk = false;
-                    }
-                    if (write.key != WelcomeKey::WelcomeSeen && write.key != WelcomeKey::BrowsingMode &&
-                        (write.value < 0 || write.value > 2)) {
-                        valuesOk = false;
-                    }
+                    if (write.key != WelcomeKey::WelcomeSeen && (write.value < 0 || write.value > 2)) valuesOk = false;
                 }
 
-                // The flags say what's among the writes.
+                // The flag says whether a display key is among the writes.
                 const bool display = countKey(plan, WelcomeKey::DisplayStyle) + sizeKeys > 0;
-                if (plan.browsingChanged != (countKey(plan, WelcomeKey::BrowsingMode) == 1)) flagsOk = false;
                 if (plan.postSettingsChanged != display) flagsOk = false;
 
                 // The size key the chosen style hides is never written.
@@ -640,13 +629,12 @@ int main() {
                     unchangedOk = false;
                 }
 
-                // What Done writes, applied to the snapshot, preselects the choice: the mode, the style and the size the
-                // pop-up showed; the hidden size stays as it showed.
+                // What Done writes, applied to the snapshot, preselects the choice: the style and the size the pop-up
+                // showed; the hidden size stays as it showed.
                 if (outcome == WelcomeOutcome::Done) {
                     int64_t seenAfter = seen;
                     const WelcomeValues after = welcomePreselection(applied(snapshot, plan, &seenAfter));
-                    if (after.browsing != chosen.browsing || after.style != chosen.style ||
-                        welcomeSizeValue(after) != welcomeSizeValue(chosen)) {
+                    if (after.style != chosen.style || welcomeSizeValue(after) != welcomeSizeValue(chosen)) {
                         roundTripOk = false;
                     }
                     const bool tiles = cs == kDisplayStyleGrid;
@@ -664,15 +652,14 @@ int main() {
                 }
             }
         }
-        CHECK(plans == 4L * 4 * 4 * 4 * 2 * 3 * 3 * 3 * 3 * 3, "every combination ran");
-        CHECK(orderOk, "the order: mode, display_style, the size key, welcome_seen");
+        CHECK(plans == 4L * 4 * 4 * 3 * 3 * 3 * 3 * 3, "every combination ran");
+        CHECK(orderOk, "the order: display_style, the size key, welcome_seen");
         CHECK(onceOk, "each key at most once, one size key at most");
         CHECK(seenOk, "welcome_seen last and only when answered now");
         CHECK(closedOk, "Closed writes nothing");
         CHECK(skipOk, "Skip writes welcome_seen alone, or nothing when answered");
-        CHECK(modeOk, "the mode only when moved, as 1 or 0");
         CHECK(valuesOk, "display values the controls hold");
-        CHECK(flagsOk, "the flags match the writes");
+        CHECK(flagsOk, "the flag matches the writes");
         CHECK(hiddenOk, "a hidden size key never written");
         CHECK(unchangedOk, "Done unchanged writes at most welcome_seen");
         CHECK(roundTripOk, "Done's writes read back as the choice, and again write nothing more");
@@ -682,19 +669,13 @@ int main() {
 
     g_context = "texts";
     CHECK_STR(kWelcomeTitle, "SimPlaylist 2.0", "the title");
-    CHECK_STR(kWelcomeIntro,
-              "Two optional choices. Until you make them, your playlists, double-click and look stay as they were.",
-              "the intro");
-    CHECK_STR(kWelcomePlayingHeading, "Double-click", "the first heading");
-    CHECK_STR(kWelcomeClassicTitle, "Classic", "the first radio");
-    CHECK_STR(kWelcomeClassicNote, "Plays the track where it is, in its playlist.", "its note");
-    CHECK_STR(kWelcomeBrowsingTitle, "Browsing", "the second radio");
-    CHECK_STR(kWelcomeBrowsingNote,
-              "Show in Browser (\xE2\x8C\xA5\xE2\x86\xA9) fills a Browser playlist. A double-click there plays in a "
-              "Now Playing playlist, so your own playlists stay untouched. Both are added the first time they're "
-              "needed.",
-              "its note, with the Option and Return signs");
-    CHECK_STR(kWelcomeLookHeading, "Look", "the second heading");
+    CHECK_STR(kWelcomeIntro, "Choose how your playlists look. Until you do, everything stays as it was.",
+              "the subtitle (P9-2): the look only");
+    for (const char *text : {kWelcomeTitle, kWelcomeIntro, kWelcomeLookHeading, kWelcomeStyleLabel, kWelcomeFooter}) {
+        CHECK(std::strstr(text, "rowsing") == nullptr && std::strstr(text, "ouble-click") == nullptr,
+              "no text names Browsing or double-click (D250)");
+    }
+    CHECK_STR(kWelcomeLookHeading, "Look", "the heading");
     CHECK_STR(kWelcomeStyleLabel, "Style:", "the Style label");
     CHECK_STR(kWelcomeFooter, "Change anytime in Preferences \xE2\x80\xBA Display \xE2\x80\xBA SimPlaylist.",
               "the footer, with the path's separators");
@@ -713,21 +694,16 @@ int main() {
     g_context = "Done's console words";
     CHECK_STR(welcomeDoneSummary({}), "kept as it was", "no write");
     CHECK_STR(welcomeDoneSummary({{WelcomeKey::WelcomeSeen, 1}}), "kept as it was", "welcome_seen alone: nothing chosen");
-    CHECK_STR(welcomeDoneSummary({{WelcomeKey::BrowsingMode, 1},
-                                  {WelcomeKey::DisplayStyle, kDisplayStyleRows},
+    CHECK_STR(welcomeDoneSummary({{WelcomeKey::DisplayStyle, kDisplayStyleRows},
                                   {WelcomeKey::DisplaySize, 2},
                                   {WelcomeKey::WelcomeSeen, 1}}),
-              "set Browsing, Rows, Large rows", "4.3's example, in the writes' order");
-    CHECK_STR(welcomeDoneSummary({{WelcomeKey::BrowsingMode, 0}, {WelcomeKey::WelcomeSeen, 1}}), "set Classic",
-              "Classic chosen over a stored Browsing");
+              "set Rows, Large rows", "4.3's example without its Browsing, in the writes' order");
     CHECK_STR(welcomeDoneSummary({{WelcomeKey::DisplayStyle, kDisplayStyleGrid}, {WelcomeKey::GridTileSize, 0}}),
               "set Grid, Small tiles", "Grid with small tiles, reopened (no welcome_seen)");
     const struct {
         WelcomeWrite write;
         const char *word;
     } kWords[] = {
-        {{WelcomeKey::BrowsingMode, 1}, "Browsing"},
-        {{WelcomeKey::BrowsingMode, 0}, "Classic"},
         {{WelcomeKey::DisplayStyle, kDisplayStyleList}, "List"},
         {{WelcomeKey::DisplayStyle, kDisplayStyleRows}, "Rows"},
         {{WelcomeKey::DisplayStyle, kDisplayStyleGrid}, "Grid"},
@@ -744,15 +720,12 @@ int main() {
     }
     CHECK(welcomeChangeWord({WelcomeKey::WelcomeSeen, 1}) == nullptr, "welcome_seen has no word");
     // Every write any Done can make has a word but welcome_seen.
-    for (int browsing = 0; browsing < 2; browsing++) {
-        for (long style : {(long)kDisplayStyleList, (long)kDisplayStyleRows, (long)kDisplayStyleGrid}) {
-            for (long size = 0; size < 3; size++) {
-                const WelcomeWritePlan plan = welcomeWrites(WelcomeOutcome::Done, {browsing == 1, style, size, size},
-                                                            {browsing == 1 ? 0 : 1, 9, 9, 9}, 0);
-                for (const WelcomeWrite &write : plan.writes) {
-                    CHECK((welcomeChangeWord(write) == nullptr) == (write.key == WelcomeKey::WelcomeSeen),
-                          "a word for each choice written");
-                }
+    for (long style : {(long)kDisplayStyleList, (long)kDisplayStyleRows, (long)kDisplayStyleGrid}) {
+        for (long size = 0; size < 3; size++) {
+            const WelcomeWritePlan plan = welcomeWrites(WelcomeOutcome::Done, {style, size, size}, {9, 9, 9}, 0);
+            for (const WelcomeWrite &write : plan.writes) {
+                CHECK((welcomeChangeWord(write) == nullptr) == (write.key == WelcomeKey::WelcomeSeen),
+                      "a word for each choice written");
             }
         }
     }

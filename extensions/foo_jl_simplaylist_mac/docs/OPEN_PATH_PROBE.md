@@ -3303,6 +3303,8 @@ through `-probeScrollBy:` stands for a trackpad flick on a 200k list (as under F
 
 The welcome sheet on the first launch of 2.0 (Z5, `code-reviews/2026-11-05-v2/p8-design.md` sections 4 and 6 with L1, L2, L4
 and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 profile, so every run would otherwise see it.
+From P9-2 (`p9-design.md`, D250) it asks only about the look: no Double-click choice, and it neither reads nor writes
+Browsing's switch.
 
 - **The pin.** `pin_settings` pins `welcome_seen` to 1 (answered) in every armed launch unless the plan gives it, as it pins
   the style keys ("Settings: the config overlay", "Plan file"): no run sees the sheet by chance. A JSON `null` for any
@@ -3318,7 +3320,7 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
 
 ```
 # welcome_check  <t_ns>  reason=answered|scheduled|no_panel|hidden|busy|showing|quitting
-# welcome_shown  <t_ns>  kind=auto|prefs host=classic|shell|- panels=<n>|- chosen=<i>|- pre_browsing=0|1 pre_style=<n> pre_size=<n> size_key=display_size|grid_tile_size
+# welcome_shown  <t_ns>  kind=auto|prefs host=classic|shell|- panels=<n>|- chosen=<i>|- pre_style=<n> pre_size=<n> size_key=display_size|grid_tile_size
 # welcome_end    <t_ns>  outcome=done|skip|closed via=key|button|quit|window|exception writes=<keys>|- readback=ok|<key>|-
 ```
 
@@ -3329,12 +3331,12 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
   Preferences window with `host=- panels=- chosen=-`; no plan presses that button, so a `prefs` line in a run is a fault. For
   the automatic sheet `panels` is the panels remembered and alive, `chosen` the index of the one the sheet went on. `pre_*` are what the controls preselect from the values read when it
   showed (`pre_size` is the size pop-up's value: the tile size in Grid, the row size otherwise). `writes` names, in order,
-  the keys written (`jl.browsing.enabled`, `display_style`, `display_size`, `grid_tile_size`, `welcome_seen`), the unconfirmed
+  the keys written (`display_style`, `display_size`, `grid_tile_size`, `welcome_seen`; never a `jl.browsing` key), the unconfirmed
   one last; `readback` is `ok` or the first key that didn't read back, after which nothing was written.
 - **Every launch with a panel and the default pin** has exactly one `# welcome_check reason=answered` and no
   `# welcome_shown`. A launch with no panel has no `welcome_check`.
 - **The hook.** `simplaylist::probeWelcomeSheet()` is the sheet while it's up. Its `OpenPathProbe` category drives it:
-  `-probeChooseBrowsing:style:size:` sets the controls as clicks do, `-probePressReturn` and `-probePressEscape` send key-downs
+  `-probeChooseStyle:size:` sets the controls as clicks do, `-probePressReturn` and `-probePressEscape` send key-downs
   through the sheet's window, `-probeRenderPNG:` draws its content (fixed texts) into a PNG. Z6's `welcome` trial ("Welcome
   trial") uses them; no other plan does.
 - **The writes it saw** (Z6, p8-design L5): from a `welcome_shown` to the next `welcome_end`, the probe keeps every config
@@ -3357,12 +3359,12 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
 ## Welcome trial
 
 The welcome sheet driven in the sandbox, with no playback (Z6, `code-reviews/2026-11-05-v2/p8-design.md` section 6 with L1-L5
-and L8). Probe and scripts only: the normal binary has none of it.
+and L8; P9-2, the look only). Probe and scripts only: the normal binary has none of it.
 
 ```bash
 M=./Scripts/measure_open_path.sh
 $M --welcome skip --label z6-skip --dry-run
-$M --welcome skip --label z6-skip          # and classic, browsing, browsing-role, style, quit, pair, browsing-preset
+$M --welcome skip --label z6-skip          # and done, style, quit, pair, mode-one
 $M --welcome skip --welcome-fault pinned --label z6-np         # negative controls: each must exit 2
 $M --welcome skip --welcome-fault extra_write --label z6-xw
 ```
@@ -3371,16 +3373,16 @@ $M --welcome skip --welcome-fault extra_write --label z6-xw
 
 1. **Launch 0** primes the copy: `{"kind": "smoke"}`, the sheet pinned answered as in every run, so phases 2-7's first-launch
    migrations (the schema, column ids, `pre_ids`, anchors by GUID) come here and not in the launch the verdict judges (L3).
-   The driver runs `probe_sandbox.sh smoke-check` on it.
+   The driver runs `probe_sandbox.sh smoke-check` on it. In mode-one `prepare-run --seed-browsing 1` comes first, so the
+   copy holds `jl.browsing.enabled` at 1 from launch 0 on, as a tester's daily profile does (D250).
 2. `prepare-run --unanswered` takes `welcome_seen` out of the copy (L4), whatever the clone held.
 3. **Launch 1** has the welcome trial, with `welcome_seen` unpinned (`pin_settings` `null`), and every key the run expects
    written unpinned too: the sheet reads each write back through the pins (L8), so a pinned key's write counts as not taken.
-4. **Launch 2** keeps those pins, so the answer is read back as the next launch reads it (L6): smoke, and in skip and classic
+4. **Launch 2** keeps those pins, so the answer is read back as the next launch reads it (L6): smoke, and in skip and done
    listops first (`prepare-run --active` the 10k fixture, the host's switch, then listops), the runs whose listops the
    orchestrator holds against p4-base field for field (L8: `probe_report.py <out> --label <label> --compare p4-base`, which
    the driver prints). In quit, smoke and then a welcome trial that only waits for the sheet again and leaves it up. The
-   driver runs `smoke-check` on it, but in browsing-role, whose copy holds the two role playlists Done made, so smoke's
-   playlist count isn't base's.
+   driver runs `smoke-check` on it.
 
 The copy holds `welcome_seen` and what the sheet wrote, so it is the label's: no `--reuse-run` runs on it. A failed launch runs
 all three again from a fresh copy (the two-attempt rule). The runs, and what launch 1 must write:
@@ -3388,59 +3390,51 @@ all three again from a fresh copy (the two-attempt rule). The runs, and what lau
 | Run | Layout | Unpinned beside welcome_seen | The trial | expect.writes |
 |---|---|---|---|---|
 | skip | base's | - | Escape | welcome_seen |
-| classic | base's | - | Return, nothing changed | welcome_seen |
-| browsing | base's | jl.browsing.enabled | the other playing choice, a click on Done; then Browsing pinned on (`browsing_on_after`) | jl.browsing.enabled, welcome_seen |
-| browsing-role | welcome-role.txt | jl.browsing.enabled | the other playing choice, Return; what that makes recorded (`role`, L2) | jl.browsing.enabled, welcome_seen |
+| done | base's | - | Return, nothing changed | welcome_seen |
 | style | base's | display_style, display_size | another style and row size, Return; the panel applies them (`applied`) | display_style, display_size, welcome_seen |
 | quit | base's | - | another style, then the quit with the sheet up | none |
 | pair | welcome-pair.txt | - | two panels, one sheet, Escape | welcome_seen |
-| browsing-preset | base's | (jl.browsing.enabled pinned to 1) | a click on Skip | welcome_seen |
+| mode-one | base's, the switch seeded at 1 | display_style, jl.browsing.enabled | another style, Return; the store still holds the switch at 1 and the router reads it as off (`real_mode` 1) | display_style, welcome_seen |
 
-`Scripts/layouts/welcome-role.txt` is role-pair.txt's two role panels beside a plain one. With Browsing off a role panel
-resolves nothing (`findRole`), so `PlaylistViewportSession::open` returns before `landed()`, and only a landing starts the
-coordinator: on role-pair alone launch 0 notes no check and launch 1 no sheet. The plain panel brings the sheet; Done then
-turns Browsing on and the role panels make what L2 records.
-
-L1 cut the `new` run (no install kind in 2.0). On base (a profile from before 2.0: no mode, List, Normal rows) "the other"
-playing choice is Browsing and the other look is Rows with Large rows, the design's runs; on another clone the trial chooses
-relative to what the copy holds, and the verdict checks relative to that too (L4).
+L1 cut the `new` run (no install kind in 2.0). P9-2 took the browsing, browsing-role and browsing-preset runs out with the
+sheet's Double-click choice (and `Scripts/layouts/welcome-role.txt` with them), renamed classic to done and added mode-one.
+On base (a profile from before 2.0: List, Normal rows) the other look is Rows with Large rows, the design's runs; on another
+clone the trial chooses relative to what the copy holds, and the verdict checks relative to that too (L4).
 
 **The trial** (`OpenPathProbe.mm`, `runWelcomeTrial`):
 
 ```json
 {"kind": "welcome", "run": "style", "action": "skip|done|quit", "via": "key|button",
- "browsing": "keep|other", "style": "keep|other", "size": "keep|other",
- "browsing_on_after": 1, "role": 1, "applied": 1,
+ "style": "keep|other", "size": "keep|other", "applied": 1,
  "expect": {"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "skip|done|closed", "via": "key|button|quit",
-            "pre_browsing": 0, "pre_style": "real", "pre_size": "real", "router_marks": 0, "panels": 2, "sheet_again": 1}}
+            "pre_style": "real", "pre_size": "real", "router_marks": 0, "panels": 2, "sheet_again": 1, "real_mode": 1}}
 ```
 
-From the first draw it reads the real store, past the pins and the overlay (`welcome_seen`, the mode, the style and both
-sizes; two reads with defaults at the ends of the range, so a missing key reads `-`), and waits up to 10 s for the sheet
-(`simplaylist::probeWelcomeSheet`), else it ends `no_sheet`. Half a second after it shows, it draws its content into
-`welcome-<action>.png` in the launch's folder (fixed texts, no playlist data), sets the controls as clicks set them, each by
-its pick (`keep`, the field's default, or `other`: Browsing unless the real mode is 1, Rows unless the real style is Rows and
-then List, Large unless the real size of the key the chosen style shows is Large and then Compact; `welcomeTrialChoice`, with
-a table test), then answers: Return or Escape as key-downs through the sheet's window (`via` key), or a click on Done or
-Skip (`via` button). With action `quit` it leaves the sheet up, and the plan's quit ends it as Closed. Then up to 5 s for the
-end, the real store read again, and with `browsing_on_after` the mode pinned to 1 and `browsingChanged()`, 1 s, and what
-that made counted; with `role`, up to 10 s for the role panels to show their playlists and our lock to be on the Browser;
-with `applied`, up to 10 s for the panel to draw the chosen style and go quiet for 300 ms. A spec it can't read is a
-`# trial_error reason=bad_spec`, which stops the driver. Its lines, with the coordinator's own ("Welcome sheet"):
+From the first draw it reads the real store, past the pins and the overlay (`welcome_seen`, Browsing's switch
+`jl.browsing.enabled`, the style and both sizes; two reads with defaults at the ends of the range, so a missing key reads
+`-`), and waits up to 10 s for the sheet (`simplaylist::probeWelcomeSheet`), else it ends `no_sheet`. Half a second after it
+shows, it draws its content into `welcome-<action>.png` in the launch's folder (fixed texts, no playlist data), sets the
+controls as clicks set them, each by its pick (`keep`, the field's default, or `other`: Rows unless the real style is Rows
+and then List, Large unless the real size of the key the chosen style shows is Large and then Compact;
+`welcomeTrialChoice`, with a table test), then answers: Return or Escape as key-downs through the sheet's window (`via`
+key), or a click on Done or Skip (`via` button). With action `quit` it leaves the sheet up, and the plan's quit ends it as
+Closed. Then up to 5 s for the end, the real store read again (the switch with it, for the verdict) and the router's mode
+as it applied it (`router_on`, `simplaylist::browsingOn()`); with `applied`, up to 10 s for the panel to draw the chosen
+style and go quiet for 300 ms. A spec it can't read is a `# trial_error reason=bad_spec`, which stops the driver. Its lines,
+with the coordinator's own ("Welcome sheet"):
 
 ```
-# trial_begin         <t_ns>  index= kind=welcome action= via= browsing= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
+# trial_begin         <t_ns>  index= kind=welcome action= via= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
 # welcome_png         <t_ns>  status=ok file=welcome-<action>.png | status=failed reason=no_render
-# welcome_choice      <t_ns>  index= browsing= style= size= pre_browsing= pre_style= pre_row= pre_tile= set=0|1
-# welcome_keys        <t_ns>  index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size=
-# welcome_browsing_on <t_ns>  index= playlists_before= playlists_after= role_props= locks= owner_keys= tagged= playing= guard_stops=
-# welcome_role        <t_ns>  index= settle=ok|timeout waited_ms= playlists_before= playlists_after= tagged_browser= tagged_np= browser= nowplaying= panel_browser= panel_nowplaying= role_panels= locks= lock_browser= lock_np= props= playing= guard_stops=
+# welcome_choice      <t_ns>  index= style= size= pre_style= pre_row= pre_tile= set=0|1
+# welcome_keys        <t_ns>  index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size= router_on=0|1
 # welcome_applied     <t_ns>  index= settle=ok|timeout waited_ms= style= want_style= draws=
 # trial_end           <t_ns>  index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
 ```
 
-`size` in `welcome_choice` is the size pop-up's item for the chosen style (the tile size in Grid, the row size otherwise);
-`browser`, `nowplaying` and the panels' are the GUIDs' census hashes, the rest counts. Nothing is a name or a path.
+`real_mode` and `jl_browsing_mode` are `jl.browsing.enabled` as the store holds it (the field keeps its name from before
+P9-1's rename). `size` in `welcome_choice` is the size pop-up's item for the chosen style (the tile size in Grid, the row
+size otherwise); `playlists` is a count. Nothing is a name or a path.
 
 **The verdict**, `probe_report.py --welcome-verdict <launch 0> <launch 1> <launch 2>`, which the driver prints and exits 2 on
 when it fails, and the report's "Welcome sheet" section, check by check:
@@ -3454,17 +3448,17 @@ when it fails, and the report's "Welcome sheet" section, check by check:
 - `welcome_keys`: `welcome_seen=1` and each other written key the value chosen, every key not written what the store held at
   the start (none for quit, whose sheet stayed up);
 - launch 1's census judged exactly, with no migration allowance (L3; a census before with no schema key fails): the codes
-  each write must make (`spl:<key>`, `jl:enabled` for the mode, which may also move `jl_browsing` and `jl_browsing_live`), and
-  nothing else but the `*` lines and the plan's trial kinds' of the two allowances files. In browsing-role it may also hold
-  `added`, the owner keys and our lock, alone, on the Browser `welcome_role` names, mask 0x40;
-- `router_marks` 0 (skip, classic, style, quit, pair): Browsing pinned off, and no `router_lock` or `router_prop` mark (L2);
-- `browsing_on_after`: the count unchanged and no role property, lock, owner key or tagged playlist, nothing playing;
-- `role`: two playlists more, one tagged of each role, the role panels showing them, our lock on the Browser alone, the
-  census's two `added`, none removed;
+  each write must make (`spl:<key>`), and nothing else but the `*` lines and the plan's trial kinds' of the two allowances
+  files;
+- in every run (P9-2): `welcome_keys`' `jl_browsing_mode` equal to `trial_begin`'s `real_mode` (in quit, whose sheet stays
+  up and has no `welcome_keys`, the census alone says), and no `jl:` or `jl_browsing` census delta in launch 1 or 2;
+- `real_mode` (mode-one's 1): the store held the switch at that value at the trial's start, so the seed took;
+- `router_marks` 0 (every run): Browsing off, either pinned to 0 or, in mode-one, unpinned with `router_on=0`, and no
+  `router_lock` or `router_prop` mark (L2);
 - `applied`: the panel drew the chosen style, a `settings_applied` with classes between the end and `welcome_applied`, and
   no `job_compile_b` or `rebuild_b` there;
 - launch 2: its checks `answered`, no sheet, and its census untouched; in quit the sheet once more and its quit Closed with
-  nothing written; in browsing-role no playlist added or removed and no answer changed (the startup scan found them);
+  nothing written;
 - nothing played: no `# guard` line in any of the three, no Play recorded, each welcome trial's `guard_stops=0`.
 
 The report's Flags also hold, for every label, a launch with no welcome trial in its plan that showed the sheet or noted a
@@ -3477,9 +3471,8 @@ extra write reads back and `welcome_seen` follows (the verdict names both lists 
 with a wrong `expect.writes` is `probe_report_check.py`'s fixture.
 
 **Not verified in the host**: all of it. In particular: a quit with the sheet attached (`[NSApp terminate:nil]` with a
-window-modal sheet up, quit's two launches); key-downs sent through the sheet's window while it may not be key; what
-Done with Browsing makes beside the two role playlists (which owner keys); whether the census's `*` allowances hold
-SimPlaylist's own writes at a second launch's quit (`census_spl_allow.txt` is still empty: Z1's controls fill it).
+window-modal sheet up, quit's two launches); key-downs sent through the sheet's window while it may not be key; whether
+the census's `*` allowances hold SimPlaylist's own writes at a second launch's quit.
 
 ## Browsing hidden
 

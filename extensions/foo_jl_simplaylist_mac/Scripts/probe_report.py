@@ -6721,30 +6721,27 @@ def browser_flags(launches):
 
 
 # The welcome sheet driven in the sandbox (Z6, measure_open_path.sh --welcome, "Welcome trial" in docs/OPEN_PATH_PROBE.md;
-# p8-design section 6 with L1-L5 and L8). Three launches on one copy: launch 0 primes it with the sheet pinned answered
-# (L3), launch 1 has the welcome trial with welcome_seen unpinned on a copy prepare-run --unanswered made, launch 2 reads
-# the answer back. The verdict holds launch 1 to its plan's expect: one sheet, what its controls preselected, its end and
-# how it came, the writes the coordinator names (welcome_end writes=) and the writes the hooks saw from the sheet's show to
-# its end (welcome_writes, L5) each equal to expect.writes, the real store after it, and the census judged exactly, with no
-# migration allowance (L3): the deltas those writes make and nothing else beside the * allowances. Then what the run adds:
-# Browsing on making nothing, the role playlists Done with Browsing makes, the style applied with no detection job, the
-# router's marks at 0, the sheet again after a quit; launch 2 with no sheet and its census untouched; and nothing played.
-# A key the sheet writes: the census codes a write of it must make, and those it may make beside them (the jl.browsing row
-# count in config.sqlite and in the store at the plan's end).
+# p8-design section 6 with L1-L5 and L8; p9-design P9-2, the look only). Three launches on one copy: launch 0 primes it with
+# the sheet pinned answered (L3), launch 1 has the welcome trial with welcome_seen unpinned on a copy prepare-run
+# --unanswered made, launch 2 reads the answer back. The verdict holds launch 1 to its plan's expect: one sheet, what its
+# controls preselected, its end and how it came, the writes the coordinator names (welcome_end writes=) and the writes the
+# hooks saw from the sheet's show to its end (welcome_writes, L5) each equal to expect.writes, the real store after it, and
+# the census judged exactly, with no migration allowance (L3): the deltas those writes make and nothing else beside the *
+# allowances. In every run Browsing's switch stays as the store held it and no jl: census delta comes (P9-2). Then what the
+# run adds: the style applied with no detection job, Browsing off with none of the router's marks, the sheet again after a
+# quit; launch 2 with no sheet and its census untouched; and nothing played.
+# A key the sheet writes: the census codes a write of it must make, and those it may make beside them. Never a jl.browsing
+# key: the sheet has none (P9-2).
 WELCOME_KEY_CODES = {
     "welcome_seen": (("spl:welcome_seen",), ()),
     "display_style": (("spl:display_style",), ()),
     "display_size": (("spl:display_size",), ()),
     "grid_tile_size": (("spl:grid_tile_size",), ()),
-    "jl.browsing.enabled": (("jl:enabled",), ("jl_browsing", "jl_browsing_live")),
 }
-# How # welcome_keys names each key.
+# How # welcome_keys names each key, beside trial_begin's field for what the store held at the start.
 WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.browsing.enabled", "jl_browsing_mode", "real_mode"),
                        ("display_style", "display_style", "real_style"), ("display_size", "display_size", "real_size"),
                        ("grid_tile_size", "grid_tile_size", "real_tile"))
-# browsing-role (L2): what Done with Browsing may make beside its writes, all of it recorded: the Browser and Now Playing
-# (two added, checked on their own), their owner keys and the copies key. Our lock on the Browser is checked on its own.
-WELCOME_ROLE_CODES = ("added", "jl:owner.browser", "jl:owner.nowplaying", "jl:owner.copies", "jl_browsing", "jl_browsing_live")
 # Events that mean a detection job or an open of the list (the styles verdict's): none may come between the style run's
 # answer and the panel drawing it.
 WELCOME_DETECTION_EVENTS = ("job_compile_b", "rebuild_b")
@@ -6782,9 +6779,9 @@ def welcome_list(text):
 
 
 def welcome_real_pre(begin, style=None):
-    """What the controls preselect from trial_begin's real values, as welcomePreselection does: Browsing only at mode 1, a
-    style outside 0-2 as List, the size of the key that style shows (a tile size clamped to 0-2, a row size outside 0-2 as
-    Normal). A missing key ("-") is its default. style: the style the size goes by, when the plan's isn't the real one."""
+    """What the controls preselect from trial_begin's real values, as welcomePreselection does: a style outside 0-2 as List,
+    the size of the key that style shows (a tile size clamped to 0-2, a row size outside 0-2 as Normal). A missing key ("-")
+    is its default. style: the style the size goes by, when the plan's isn't the real one."""
     def value(key, default):
         number = to_int(begin.get(key))
         return default if number is None else number
@@ -6793,16 +6790,15 @@ def welcome_real_pre(begin, style=None):
     shown_style = real_style if style is None else style
     tile = min(max(value("real_tile", 1), 0), 2)
     row = value("real_size", 1)
-    return {"pre_browsing": 1 if value("real_mode", 0) == 1 else 0, "pre_style": real_style,
-            "pre_size": tile if shown_style == 2 else (row if row in (0, 1, 2) else 1)}
+    return {"pre_style": real_style, "pre_size": tile if shown_style == 2 else (row if row in (0, 1, 2) else 1)}
 
 
 def welcome_expected_pre(expect, begin):
-    """expect's pre_browsing, pre_style and pre_size as numbers, "real" read from trial_begin."""
+    """expect's pre_style and pre_size as numbers, "real" read from trial_begin."""
     wanted = {}
     style = expect.get("pre_style")
     real = welcome_real_pre(begin, None if style == "real" else to_int(style))
-    for key in ("pre_browsing", "pre_style", "pre_size"):
+    for key in ("pre_style", "pre_size"):
         given = expect.get(key)
         wanted[key] = real[key] if given == "real" else to_int(given)
     return wanted
@@ -6818,11 +6814,10 @@ def welcome_census_codes(writes):
     return required, permitted
 
 
-def welcome_census(launch, required, permitted=(), role_browser=None):
+def welcome_census(launch, required, permitted=()):
     """A launch's census judged exactly (L3): no migration allowance, only the host's and SimPlaylist's * lines and those
     of the plan's trial kinds. (passed, what it rests on, the deltas by code with their counts). required must each be
-    there; permitted may be; role_browser, the census hash of the Browser browsing-role made, lets through our lock on it
-    alone."""
+    there; permitted may be."""
     before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
     after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
     kinds = census_kinds(launch.plan, before) - {"migrating"}
@@ -6835,15 +6830,10 @@ def welcome_census(launch, required, permitted=(), role_browser=None):
     if before is not None and before["spl"].get("spl:schema", {}).get("vh") == "none":
         unread.append("the census before has no schema key, so the first-launch migrations come in this launch (L3)")
     counts = Counter(code for code, _ in out_deltas + in_deltas)
-    locked = [line for line in launch.census_pl if line.get("lock") == "1"]
-    role_lock_ok = (role_browser is not None and len(locked) == 1 and locked[0].get("gh") == role_browser and
-                    locked[0].get("mask") == "0x40")
     allowed = [kind_delta for kind_delta in entries + spl_entries if kind_delta[0] == "*" or kind_delta[0] in kinds]
     unexpected = []
     for code in counts:
         if code in required or code in permitted or any(code == delta for _, delta in allowed):
-            continue
-        if role_browser is not None and code.startswith("lock:") and role_lock_ok:
             continue
         unexpected.append(code)
     missing = [code for code in required if code not in counts]
@@ -6865,8 +6855,8 @@ def welcome_keys_problems(launch, writes, begin, choice):
     if keys is None:
         return ["no welcome_keys line"]
     chosen_size_key = "grid_tile_size" if to_int((choice or {}).get("style")) == 2 else "display_size"
-    chosen = {"welcome_seen": "1", "jl.browsing.enabled": (choice or {}).get("browsing", "-"),
-              "display_style": (choice or {}).get("style", "-"), chosen_size_key: (choice or {}).get("size", "-")}
+    chosen = {"welcome_seen": "1", "display_style": (choice or {}).get("style", "-"),
+              chosen_size_key: (choice or {}).get("size", "-")}
     problems = []
     for key, field, real in WELCOME_KEYS_FIELDS:
         want = chosen.get(key, "-") if key in writes else begin.get(real, "-")
@@ -6939,47 +6929,39 @@ def welcome_checks(l0, l1, l2):
     else:
         problems = welcome_keys_problems(l1, writes, begin, choice)
         checks.append(("The real store after the answer holds what it wrote and nothing else changed", not problems,
-                       "; ".join(problems) if problems else "as chosen: browsing=%s style=%s size=%s" % (
-                           (choice or {}).get("browsing", "-"), (choice or {}).get("style", "-"),
-                           (choice or {}).get("size", "-"))))
+                       "; ".join(problems) if problems else "as chosen: style=%s size=%s" % (
+                           (choice or {}).get("style", "-"), (choice or {}).get("size", "-"))))
     required, permitted = welcome_census_codes(writes)
-    role = to_int(spec.get("role")) == 1
-    role_line = (welcome_notes(l1, "welcome_role") or [{}])[0]
-    if role:
-        permitted = list(permitted) + list(WELCOME_ROLE_CODES)
-    passed, evidence, counts = welcome_census(l1, required, permitted, role_line.get("browser") if role else None)
+    passed, evidence, counts = welcome_census(l1, required, permitted)
     checks.append(("Launch 1's census: exactly those writes' deltas, with no migration allowance (L3)", passed, evidence))
+
+    # P9-2: the sheet has no Browsing choice. Its switch reads after the answer as the store held it at the trial's start
+    # (a quit's sheet stays up, so there the census alone says), and no jl: census delta in launch 1 or 2.
+    keys = (welcome_notes(l1, "welcome_keys") or [None])[0]
+    start_mode = begin.get("real_mode", "-")
+    before2 = read_census(os.path.join(l2.folder, CENSUS_BEFORE))
+    after2 = read_census(os.path.join(l2.folder, CENSUS_AFTER))
+    deltas2, unread2, _ = census_out_of_process(before2, after2, census_named(l2.plan))
+    jl_codes = sorted({code for code in list(counts) + [code for code, _ in deltas2] if code.startswith(("jl:", "jl_"))})
+    kept = (keys is None and closed) or (keys is not None and keys.get("jl_browsing_mode", "-") == start_mode)
+    checks.append(("Browsing's switch as the store held it, and no jl: census delta (P9-2)",
+                   trial is not None and kept and not jl_codes and not unread2,
+                   "jl.browsing.enabled %s at the start, %s after the answer; jl deltas: %s%s" % (
+                       start_mode, keys.get("jl_browsing_mode", "-") if keys is not None else "no answer (the sheet stayed up)",
+                       ", ".join(jl_codes) or "none", "; launch 2 not read: " + "; ".join(unread2) if unread2 else "")))
+    if expect.get("real_mode") is not None:
+        checks.append(("The store held jl.browsing.enabled=%s at the trial's start (the run's seed)" % expect.get("real_mode"),
+                       start_mode == str(expect.get("real_mode")), "real_mode=%s" % start_mode))
 
     if to_int(expect.get("router_marks")) == 0:
         marks = Counter(e.name for e in l1.events if e.name in ROUTER_WRITE_MARKS)
         mode = census_mode(l1)
-        checks.append(("Browsing pinned off, and none of the router's lock or property marks (K11, L2)",
-                       mode == "0" and not marks, "pinned jl.browsing.enabled=%s; %d router_lock, %d router_prop" % (
-                           mode if mode is not None else "-", marks["router_lock"], marks["router_prop"])))
-    if to_int(spec.get("browsing_on_after")) == 1:
-        on = (welcome_notes(l1, "welcome_browsing_on") or [None])[0]
-        good = on is not None and on.get("playlists_before") == on.get("playlists_after") and all(
-            on.get(key) == "0" for key in ("role_props", "locks", "owner_keys", "tagged", "playing", "guard_stops"))
-        checks.append(("Browsing then pinned on with the default layout made nothing: no playlist, property, lock or owner key",
-                       good, "no welcome_browsing_on line" if on is None else " ".join(
-                           "%s=%s" % (k, on.get(k, "-")) for k in ("playlists_before", "playlists_after", "role_props", "locks",
-                                                                   "owner_keys", "tagged", "playing"))))
-    if role:
-        before = to_int(role_line.get("playlists_before"))
-        after = to_int(role_line.get("playlists_after"))
-        made = (role_line.get("settle") == "ok" and before is not None and after == before + 2 and
-                role_line.get("tagged_browser") == "1" and role_line.get("tagged_np") == "1" and
-                role_line.get("browser", "-") != "-" and role_line.get("nowplaying", "-") != "-" and
-                (role_line.get("panel_browser"), role_line.get("panel_nowplaying")) == (role_line.get("browser"),
-                                                                                         role_line.get("nowplaying")) and
-                role_line.get("locks") == "1" and role_line.get("lock_browser") == "1" and role_line.get("lock_np") == "0" and
-                role_line.get("playing") == "0" and counts.get("added", 0) == 2 and counts.get("removed", 0) == 0)
-        checks.append(("Done with Browsing made the Browser and Now Playing, the role panels show them, our lock on the "
-                       "Browser alone (L2)", made, "no welcome_role line" if not role_line else
-                       "%s; census: %d added, %d removed" % (" ".join("%s=%s" % (k, role_line.get(k, "-")) for k in (
-                           "settle", "playlists_before", "playlists_after", "tagged_browser", "tagged_np", "browser",
-                           "nowplaying", "panel_browser", "panel_nowplaying", "locks", "lock_browser", "lock_np", "props")),
-                           counts.get("added", 0), counts.get("removed", 0))))
+        router_on = (keys or {}).get("router_on", "-")
+        off = mode == "0" or (mode == "real" and router_on == "0")
+        checks.append(("Browsing off (pinned to 0, or unpinned and read as off), and none of the router's lock or property "
+                       "marks (K11, L2)", off and not marks,
+                       "pinned jl.browsing.enabled=%s; router_on=%s; %d router_lock, %d router_prop" % (
+                           mode if mode is not None else "-", router_on, marks["router_lock"], marks["router_prop"])))
     if to_int(spec.get("applied")) == 1:
         applied = (welcome_notes(l1, "welcome_applied") or [None])[0]
         end_t = (welcome_times(l1, "welcome_end") or [None])[0]
@@ -7009,19 +6991,8 @@ def welcome_checks(l0, l1, l2):
         checks.append(("Launch 2 read the answer from the store: no sheet",
                        pin2 == "real" and reasons2 and set(reasons2) == {"answered"} and not shown2,
                        "pinned welcome_seen=%s; checks %s; %d sheets" % (pin2, ",".join(reasons2) or "none", len(shown2))))
-    if role:
-        before2 = read_census(os.path.join(l2.folder, CENSUS_BEFORE))
-        after2 = read_census(os.path.join(l2.folder, CENSUS_AFTER))
-        deltas2, unread2, _ = census_out_of_process(before2, after2, census_named(l2.plan))
-        codes2 = Counter(code for code, _ in deltas2)
-        written = [code for code in ("spl:welcome_seen", "jl:enabled") if code in codes2]
-        checks.append(("Launch 2 made no playlist and took none away, and changed no answer (the startup scan found them)",
-                       not unread2 and not codes2.get("added") and not codes2.get("removed") and not written,
-                       "; ".join(unread2) if unread2 else "%d added, %d removed%s" % (
-                           codes2.get("added", 0), codes2.get("removed", 0), "; changed " + ", ".join(written) if written else "")))
-    else:
-        census2 = census_verdict_of(l2, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
-        checks.append(("Launch 2's census: profile untouched", census2["word"] == "untouched", census2["text"]))
+    census2 = census_verdict_of(l2, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
+    checks.append(("Launch 2's census: profile untouched", census2["word"] == "untouched", census2["text"]))
     played = [l for l in (l0, l1, l2) if l.guard_stops or l.recorded]
     trial_stops = [t.end_fields.get("guard_stops") for l in (l1, l2) for t in l.trials if t.fields.get("kind") == "welcome"]
     checks.append(("Nothing played: no guard stop, no Play recorded (K2)", not played and all(s == "0" for s in trial_stops),

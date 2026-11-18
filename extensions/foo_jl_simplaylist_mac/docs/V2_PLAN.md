@@ -109,6 +109,10 @@ role panels say "Browsing isn't available yet"; Show in Browser and Option+Retur
 - It says "Change anytime in Preferences", is shown once and never touches playlists. Dismissing it keeps Classic.
 - New installs see the same sheet, with the master design's default (play in Now Playing) preselected.
 
+**Trimmed in P9-2 (D250).** While Browsing is hidden the sheet asks only about the look (display style, and row or tile
+size): no Classic or Browsing choice, and it never reads or writes `jl.browsing.enabled`, so question 4 below waits for
+Browsing to come back.
+
 ### 3.6 Playlist identity (settled 2026-11-05)
 
 Verified on foobar2000 2.26 preview (build 66) by the TIDAL worker's probe, and independently by the JL Shell census (40 of 40 GUIDs match `playlists-v2.0/index.txt`):

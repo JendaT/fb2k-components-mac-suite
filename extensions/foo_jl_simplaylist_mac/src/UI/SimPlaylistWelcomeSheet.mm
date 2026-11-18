@@ -18,7 +18,6 @@ namespace {
 
 constexpr CGFloat kSheetWidth = 480;
 constexpr CGFloat kMargin = 20;
-constexpr CGFloat kNoteIndent = 20;   // a radio's note under its title, past the button's circle
 constexpr CGFloat kLabelWidth = 76;   // "Style:", "Row size:", "Tile size:", right-aligned
 constexpr CGFloat kPopupWidth = 220;
 constexpr CGFloat kButtonMinWidth = 84;
@@ -149,7 +148,7 @@ struct KeyDepth {
     self = [super initWithWindow:window];
     if (self) {
         // As the controls can hold them.
-        _values = welcomePreselection({values.browsing ? 1 : 0, values.style, values.rowSize, values.tileSize});
+        _values = welcomePreselection({values.style, values.rowSize, values.tileSize});
         window.welcomeSheet = self;
         window.releasedWhenClosed = NO;
         // AppKit refuses -[NSApplication terminate:] while a window that prevents it is modal, a sheet included, and asks
@@ -188,30 +187,6 @@ struct KeyDepth {
     placeLabel(_titleLabel, kMargin, 6);
     _introLabel = wrappingLabel(kWelcomeIntro, body, [NSColor labelColor]);
     placeLabel(_introLabel, kMargin, 16);
-
-    _playingHeading = wrappingLabel(kWelcomePlayingHeading, bold, [NSColor labelColor]);
-    placeLabel(_playingHeading, kMargin, 6);
-
-    // The two radio buttons share their superview and action, so AppKit keeps one of them on and the arrow keys move
-    // between them. Each note is its button's accessibility help too (4.2).
-    auto placeRadio = [&](const char *title, const char *note, NSTextField *__strong *noteOut) {
-        NSButton *radio = [NSButton radioButtonWithTitle:@(title) target:self action:@selector(playingChanged:)];
-        [radio sizeToFit];
-        radio.frame = NSMakeRect(kMargin, y, std::max<CGFloat>(radio.frame.size.width, 120), radio.frame.size.height);
-        radio.accessibilityHelp = @(note);
-        [content addSubview:radio];
-        y += radio.frame.size.height + 2;
-        *noteOut = wrappingLabel(note, small, secondary);
-        placeLabel(*noteOut, kMargin + kNoteIndent, 10);
-        return radio;
-    };
-    NSTextField *classicNote = nil;
-    NSTextField *browsingNote = nil;
-    _classicRadio = placeRadio(kWelcomeClassicTitle, kWelcomeClassicNote, &classicNote);
-    _browsingRadio = placeRadio(kWelcomeBrowsingTitle, kWelcomeBrowsingNote, &browsingNote);
-    _classicNote = classicNote;
-    _browsingNote = browsingNote;
-    y += 6;
 
     _lookHeading = wrappingLabel(kWelcomeLookHeading, bold, [NSColor labelColor]);
     placeLabel(_lookHeading, kMargin, 8);
@@ -289,8 +264,6 @@ struct KeyDepth {
 }
 
 - (void)showValues {
-    _classicRadio.state = _values.browsing ? NSControlStateValueOff : NSControlStateValueOn;
-    _browsingRadio.state = _values.browsing ? NSControlStateValueOn : NSControlStateValueOff;
     [_stylePopup selectItemAtIndex:std::max<NSInteger>(styleItem(_values.style), 0)];
     [self showSizeControl];
 }
@@ -301,12 +274,6 @@ struct KeyDepth {
 
 - (BOOL)ended {
     return _ended;
-}
-
-- (void)playingChanged:(id)sender {
-    _values.browsing = sender == _browsingRadio;
-    _classicRadio.state = _values.browsing ? NSControlStateValueOff : NSControlStateValueOn;
-    _browsingRadio.state = _values.browsing ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)styleChanged:(id)sender {
@@ -333,7 +300,7 @@ struct KeyDepth {
     _begun = YES;
     _completion = [completion copy];
     _parent = parent;
-    self.window.initialFirstResponder = _values.browsing ? _browsingRadio : _classicRadio;
+    self.window.initialFirstResponder = _stylePopup;
     if (!parent) return;
     __weak SimPlaylistWelcomeSheet *weakSelf = self;
     [parent beginSheet:self.window
@@ -416,12 +383,9 @@ NSEvent *probeKeyDown(NSWindow *window, NSString *characters, unsigned short key
 
 @implementation SimPlaylistWelcomeSheet (OpenPathProbe)
 
-- (BOOL)probeChooseBrowsing:(BOOL)browsing style:(long)style size:(long)size {
+- (BOOL)probeChooseStyle:(long)style size:(long)size {
     const NSInteger item = styleItem(style);
     if (item < 0 || size < 0 || size > 2) return NO;
-    NSButton *radio = browsing ? self.browsingRadio : self.classicRadio;
-    radio.state = NSControlStateValueOn;
-    [radio sendAction:radio.action to:radio.target];
     [self.stylePopup selectItemAtIndex:item];
     [self.stylePopup sendAction:self.stylePopup.action to:self.stylePopup.target];
     [self.sizePopup selectItemAtIndex:(NSInteger)size];

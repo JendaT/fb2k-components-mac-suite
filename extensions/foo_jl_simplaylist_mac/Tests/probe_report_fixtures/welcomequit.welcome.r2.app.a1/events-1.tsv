@@ -11,11 +11,11 @@ t_ns	event	thread	a	b	c
 # trial	index=0 kind=smoke	loadavg=1.00 1.00 1.00
 # smoke	2000000000	playlists=4
 # trial	index=1 kind=welcome	loadavg=1.00 1.00 1.00
-# trial_begin	3000000000	index=1 kind=welcome action=quit via=key browsing=keep style=keep size=keep playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
+# trial_begin	3000000000	index=1 kind=welcome action=quit via=key style=keep size=keep playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
 # welcome_png	3100000000	status=ok file=welcome-quit.png
-# welcome_choice	3100000001	index=1 browsing=0 style=0 size=1 pre_browsing=0 pre_style=0 pre_row=1 pre_tile=1 set=1
+# welcome_choice	3100000001	index=1 style=0 size=1 pre_style=0 pre_row=1 pre_tile=1 set=1
 # trial_end	3200000000	index=1 kind=welcome status=ok elapsed_ms=200 guard_stops=0
-# welcome_shown	2600000000	kind=auto host=classic panels=1 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size
+# welcome_shown	2600000000	kind=auto host=classic panels=1 chosen=0 pre_style=0 pre_size=1 size_key=display_size
 # trial	quit	loadavg=0 0 0
 # welcome_end	9500000000	outcome=closed via=quit writes=- readback=-
 # welcome_writes	9500000000	keys=-

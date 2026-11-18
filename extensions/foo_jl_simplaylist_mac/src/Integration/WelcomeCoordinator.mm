@@ -14,7 +14,6 @@
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/WelcomeSheetPolicy.h"
-#include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SimPlaylistSettingsLoader.h"
 #if SIMPLAYLIST_PROBE
@@ -80,8 +79,6 @@ Coordinator &coordinator() {
 // The config key a write goes to, as the census and the probe's notes name it.
 const char *configKeyOf(WelcomeKey key) {
     switch (key) {
-        case WelcomeKey::BrowsingMode:
-            return jl_router::kModeKey;
         case WelcomeKey::DisplayStyle:
             return simplaylist_config::kDisplayStyle;
         case WelcomeKey::DisplaySize:
@@ -258,8 +255,7 @@ struct WriteRun {
 };
 
 // The plan's writes in one configStore transaction (L8), each read back through the same pin-aware read, stopping at the
-// first that doesn't read back. Then one SettingsChanged post if a display key was written. No playlist call: the mode
-// goes through storeBrowsingMode, whose browsingChanged() the router applies one hop later (L2).
+// first that doesn't read back. Then one SettingsChanged post if a display key was written. No playlist call.
 WriteRun runWrites(const WelcomeWritePlan &plan) {
     WriteRun run;
     {
@@ -275,9 +271,6 @@ WriteRun runWrites(const WelcomeWritePlan &plan) {
         for (const WelcomeWrite &write : plan.writes) {
             bool confirmed = false;
             switch (write.key) {
-                case WelcomeKey::BrowsingMode:
-                    confirmed = storeBrowsingMode(write.value);
-                    break;
                 case WelcomeKey::DisplayStyle:
                 case WelcomeKey::GridTileSize: {
                     const std::optional<DisplayStyleKey> key = welcomeDisplayStyleKey(write.key);
@@ -392,10 +385,10 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
     runDone(done);
 }
 
-// The values the sheet preselects from and its writes go by (L8), read now, pin-aware, as the panels read them.
+// The values the sheet preselects from and its writes go by (L8), read now, pin-aware, as the panels read them. No
+// Browsing switch (P9-2).
 WelcomeStored readStored() {
     WelcomeStored stored;
-    stored.browsingMode = simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
     stored.displayStyle =
         simplaylist_config::getConfigInt(simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle);
     stored.displaySize =
@@ -429,8 +422,7 @@ bool attach(NSWindow *parent, const WelcomeStored &stored, int64_t welcomeSeen, 
                                                                      }];
 #if SIMPLAYLIST_PROBE
     const WelcomeSizeControl size = welcomeSizeControl(preselected.style);
-    WELCOME_NOTE("welcome_shown", shownFields + " pre_browsing=" + (preselected.browsing ? "1" : "0") +
-                                      " pre_style=" + std::to_string(preselected.style) +
+    WELCOME_NOTE("welcome_shown", shownFields + " pre_style=" + std::to_string(preselected.style) +
                                       " pre_size=" + std::to_string(welcomeSizeValue(preselected)) +
                                       " size_key=" + configKeyOf(size.key));
 #endif

@@ -1217,9 +1217,9 @@ inline std::string pinSettingsFields(const std::vector<SettingPin> &pins) {
     return fields;
 }
 
-// --- The welcome trial (Z6, p8-design section 6 with L4 and L5) ---
+// --- The welcome trial (Z6, p8-design section 6 with L4 and L5; p9-design P9-2: the look only) ---
 
-// What the trial does with one of the sheet's controls, by the plan's "browsing", "style" or "size": leave it as the sheet
+// What the trial does with one of the sheet's controls, by the plan's "style" or "size": leave it as the sheet
 // preselected it (keep, or the field left out), or set a value other than the one the run copy's real store held at the
 // trial's start (other). L4: a plan reads the copy's real values and chooses ones that differ, so a write it expects is a
 // change whatever the clone held. Bad: anything else, which the trial refuses.
@@ -1237,37 +1237,33 @@ inline WelcomePick welcomePick(const char *text) {
 }
 
 // What the run copy's real store held at the trial's start, past the probe's pins, each as the loader reads it: a missing
-// key is its default.
+// key is its default. The Browsing switch isn't among them: the sheet has no control for it (P9-2); the trial logs it
+// (real_mode) only for the verdict, which wants it unchanged.
 struct WelcomeRealValues {
-    int64_t mode = 0;      // jl.browsing.enabled
     int64_t style = 0;     // display_style
     int64_t rowSize = 1;   // display_size
     int64_t tileSize = 1;  // grid_tile_size
 };
 
-// What the trial sets the controls to: the radio pair, the style, and the item of the size pop-up that style shows (the
-// tile size in Grid, the row size otherwise).
+// What the trial sets the controls to: the style, and the item of the size pop-up that style shows (the tile size in Grid,
+// the row size otherwise).
 struct WelcomeTrialChoice {
-    bool browsing = false;
     long style = 0;
     long size = 1;
 
     bool operator==(const WelcomeTrialChoice &) const = default;
 };
 
-// The choice from the picks, the real values and what the sheet preselected. Other: Browsing unless the real mode is 1 (the
-// router's rule, so a mode of 7 is off and Other turns it on); Rows unless the real style is Rows, else List; Large unless
-// the real size of the key the chosen style shows is Large, else Compact. A real value the controls can't hold reads as
-// the control would show it: a style outside 0-2 as List, a row size outside 0-2 as Normal, a tile size clamped to 0-2.
-// Other never picks Grid, so an Other size is a tile size only with the style kept in Grid.
-inline WelcomeTrialChoice welcomeTrialChoice(WelcomePick browsing, WelcomePick style, WelcomePick size,
-                                             const WelcomeRealValues &real, bool preBrowsing, long preStyle,
-                                             long preRowSize, long preTileSize) {
+// The choice from the picks, the real values and what the sheet preselected. Other: Rows unless the real style is Rows, else
+// List; Large unless the real size of the key the chosen style shows is Large, else Compact. A real value the controls
+// can't hold reads as the control would show it: a style outside 0-2 as List, a row size outside 0-2 as Normal, a tile size
+// clamped to 0-2. Other never picks Grid, so an Other size is a tile size only with the style kept in Grid.
+inline WelcomeTrialChoice welcomeTrialChoice(WelcomePick style, WelcomePick size, const WelcomeRealValues &real,
+                                             long preStyle, long preRowSize, long preTileSize) {
     const long realStyle = real.style >= 0 && real.style <= 2 ? (long)real.style : 0;
     const long realRow = real.rowSize >= 0 && real.rowSize <= 2 ? (long)real.rowSize : 1;
     const long realTile = (long)std::clamp<int64_t>(real.tileSize, 0, 2);
     WelcomeTrialChoice choice;
-    choice.browsing = browsing == WelcomePick::Other ? real.mode != 1 : preBrowsing;
     choice.style = style == WelcomePick::Other ? (realStyle == 1 ? 0 : 1) : preStyle;
     const bool tiles = choice.style == 2;
     if (size == WelcomePick::Other) {

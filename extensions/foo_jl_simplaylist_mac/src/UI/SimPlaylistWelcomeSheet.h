@@ -2,16 +2,16 @@
 //  SimPlaylistWelcomeSheet.h
 //  foo_simplaylist_mac
 //
-//  The welcome sheet (p8-design 4.2, 4.4, Z5, with L1's one wording): two optional choices, how double-click plays
-//  (Classic or Browsing, one radio pair for jl.browsing.enabled, P8-2) and the look (the display style, and the row size, or
-//  the tile size in Grid), then Skip or Done. Built in code, frame-based, 480 pt wide, from Core/WelcomeSheetPolicy.h's
-//  texts and Core/DisplayStyleOptions.h's titles. It holds the values its controls show and says how it ended; it reads
-//  and writes no setting. Integration/WelcomeCoordinator.mm takes the snapshot, preselects from it, attaches the sheet and
+//  The welcome sheet (p8-design 4.2, 4.4, Z5, with L1's one wording; p9-design P9-2): one optional choice, the look (the
+//  display style, and the row size, or the tile size in Grid), then Skip or Done. Browsing is hidden (D250), so the sheet
+//  has no Double-click choice. Built in code, frame-based, 480 pt wide, from Core/WelcomeSheetPolicy.h's texts and
+//  Core/DisplayStyleOptions.h's titles. It holds the values its controls show and says how it ended; it reads and writes
+//  no setting. Integration/WelcomeCoordinator.mm takes the snapshot, preselects from it, attaches the sheet and
 //  writes what the answer calls for (Core/WelcomeSheetPolicy.h's welcomeWrites).
 //
 //  Keys (4.4): Return is Done, the default button. Escape and Command-period are Skip: the Skip button's Escape key
 //  equivalent, Command-period among the window's key equivalents, and cancelOperation:. The first responder starts on the
-//  selected radio button. A button's action knows whether a key sent it: the window counts the key events it is handling.
+//  Style pop-up. A button's action knows whether a key sent it: the window counts the key events it is handling.
 //
 //  No SDK (Scripts/check_sdk_free.sh). Tested offscreen, with no window server needed beyond NSApplication, by
 //  Tests/SimPlaylistWelcomeSheetTests.mm.
@@ -69,11 +69,6 @@ typedef void (^SimPlaylistWelcomeCompletion)(simplaylist::WelcomeOutcome outcome
 // (welcomeSizeControl).
 @property (nonatomic, readonly) NSTextField *titleLabel;
 @property (nonatomic, readonly) NSTextField *introLabel;
-@property (nonatomic, readonly) NSTextField *playingHeading;
-@property (nonatomic, readonly) NSButton *classicRadio;
-@property (nonatomic, readonly) NSTextField *classicNote;
-@property (nonatomic, readonly) NSButton *browsingRadio;
-@property (nonatomic, readonly) NSTextField *browsingNote;
 @property (nonatomic, readonly) NSTextField *lookHeading;
 @property (nonatomic, readonly) NSTextField *styleLabel;
 @property (nonatomic, readonly) NSPopUpButton *stylePopup;
@@ -88,9 +83,9 @@ typedef void (^SimPlaylistWelcomeCompletion)(simplaylist::WelcomeOutcome outcome
 #if SIMPLAYLIST_PROBE
 // What the probe's welcome trial (Z6) drives, and the only way it drives the sheet. Compiled out of normal builds.
 @interface SimPlaylistWelcomeSheet (OpenPathProbe)
-// The controls set as clicks set them, each control's action sent: the radio pair, the style, then item size of the size
-// pop-up the style shows. NO, with nothing changed, for a style the Style pop-up doesn't offer or a size outside 0-2.
-- (BOOL)probeChooseBrowsing:(BOOL)browsing style:(long)style size:(long)size;
+// The controls set as clicks set them, each control's action sent: the style, then item size of the size pop-up the style
+// shows. NO, with nothing changed, for a style the Style pop-up doesn't offer or a size outside 0-2.
+- (BOOL)probeChooseStyle:(long)style size:(long)size;
 // A key-down of Return or Escape sent through the sheet's window (-sendEvent:), as the keyboard's arrives there.
 - (void)probePressReturn;
 - (void)probePressEscape;

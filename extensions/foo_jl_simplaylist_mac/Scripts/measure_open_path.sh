@@ -244,26 +244,23 @@
 #                  0 primes it (smoke, the sheet pinned answered, so the first-launch migrations come before the judged
 #                  launch); prepare-run --unanswered takes welcome_seen out of it; launch 1 has the welcome trial with
 #                  welcome_seen unpinned, which waits for the sheet, draws it into welcome-<action>.png, sets its controls
-#                  relative to what the copy's real store holds (base: no mode, List, Normal) and answers it; launch 2 has
-#                  smoke with it still unpinned (plus listops in skip and classic). After launches 0 and 2 the driver runs
-#                  probe_sandbox.sh smoke-check (not launch 2 of browsing-role, whose copy has the two role playlists). The
-#                  run, and what launch 1 must write:
+#                  relative to what the copy's real store holds (base: List, Normal) and answers it; launch 2 has smoke
+#                  with it still unpinned (plus listops in skip and done). After launches 0 and 2 the driver runs
+#                  probe_sandbox.sh smoke-check. The sheet asks only about the look (P9-2): no run writes Browsing's
+#                  switch. The run, and what launch 1 must write:
 #                    skip             Escape: only welcome_seen
-#                    classic          Return with nothing changed: only welcome_seen
-#                    browsing         the other playing choice, a click on Done: jl.browsing.enabled and welcome_seen; then
-#                                     Browsing pinned on with the default layout makes nothing (no playlist, property,
-#                                     lock or owner key)
-#                    browsing-role    welcome-role.txt (a plain panel, whose landing brings the sheet, beside role-pair's
-#                                     two), the other playing choice, Return: jl.browsing.enabled and welcome_seen, and what
-#                                     that makes, recorded: the Browser and Now Playing, our lock on the Browser
+#                    done             Return with nothing changed: only welcome_seen
 #                    style            another style and row size (Rows and Large on base), Return: display_style,
 #                                     display_size and welcome_seen, applied with no detection job
 #                    quit             another style, then the quit with the sheet up: nothing; launch 2 shows it again
 #                                     and its quit closes it again
 #                    pair             welcome-pair.txt, two panels: one sheet, Escape: only welcome_seen
-#                    browsing-preset  Browsing pinned on: Browsing preselected, a click on Skip: only welcome_seen
-#                  The skip, classic, style, quit and pair runs keep Browsing pinned off, and their verdict holds the
-#                  router's lock and property marks at 0 (L2). The copy is the label's: no --reuse-run runs on it. The
+#                    mode-one         prepare-run --seed-browsing 1 before launch 0, the switch unpinned in launches 1 and
+#                                     2, another style, Return: display_style and welcome_seen, never the switch, which
+#                                     the store still holds at 1 and the router reads as off
+#                  Every run keeps Browsing off (pinned to 0, or in mode-one left to a store this build never reads), and its
+#                  verdict holds the router's lock and property marks at 0 (L2), jl.browsing.enabled as the store held it
+#                  at the trial's start, and no jl: census delta. The copy is the label's: no --reuse-run runs on it. The
 #                  verdict is probe_report.py --welcome-verdict on the three launches, and the driver exits 2 if it fails.
 #                  A label, --welcome-fault, --component, --dry-run and --no-daily-ok, nothing else. See "Welcome trial" in
 #                  docs/OPEN_PATH_PROBE.md.
@@ -2319,79 +2316,66 @@ run_browser() {
 # pinned answered as in every run, so the first-launch migrations are done before the welcome launch is judged (L3). Then
 # prepare-run --unanswered takes welcome_seen out of the copy (L4), and launch 1 has the welcome trial with welcome_seen
 # unpinned. Launch 2 has smoke with it still unpinned, so an answer is read back as the next launch reads it (L6): listops
-# too in skip and classic, the runs whose listops the orchestrator holds against p4-base (L8); in quit a welcome trial that
+# too in skip and done, the runs whose listops the orchestrator holds against p4-base (L8); in quit a welcome trial that
 # only waits for the sheet again and leaves it up. The copy holds welcome_seen and what the sheet wrote, so it is the
 # label's, and no --reuse-run runs on it.
 #
-# Each run: the layout, launch 1's and 2's pin_settings (null unpins; every key the run expects written is unpinned, as
-# the sheet reads each write back through the pins, L8), the welcome trial (what it sets, how it answers, and what the
-# verdict expects), and launch 2's trials. The trial chooses relative to the copy's real values (L4), so expect.writes
-# names keys, and pre_* "real" means what the real store held at the trial's start.
-readonly WELCOME_RUNS="skip classic browsing browsing-role style quit pair browsing-preset"
+# Each run: the layout, the switch prepare-run seeds, launch 1's and 2's pin_settings (null unpins; every key the run
+# expects written is unpinned, as the sheet reads each write back through the pins, L8), the welcome trial (what it sets,
+# how it answers, and what the verdict expects), and launch 2's trials. The trial chooses relative to the copy's real
+# values (L4), so expect.writes names keys, and pre_* "real" means what the real store held at the trial's start. P9-2: the
+# sheet asks only about the look, so no run writes Browsing's switch, and the verdict wants it as the store held it.
+readonly WELCOME_RUNS="skip done style quit pair mode-one"
 readonly WELCOME_PIN_WELCOME='{"welcome_seen": null}'
-readonly WELCOME_PIN_BROWSING='{"welcome_seen": null, "jl.browsing.enabled": null}'
 
-# WELCOME_LAYOUT, WELCOME_PIN, WELCOME_TRIAL, WELCOME_TEXT, WELCOME_RETURN (smoke, smoke-listops or smoke-sheet) and
-# WELCOME_RETURN_SMOKE_CHECK for the run, with --welcome-fault's changes.
+# WELCOME_LAYOUT, WELCOME_SEED, WELCOME_PIN, WELCOME_TRIAL, WELCOME_TEXT and WELCOME_RETURN (smoke, smoke-listops or
+# smoke-sheet) for the run, with --welcome-fault's changes.
 welcome_run_plan() {
     local run="$1" fields expect
     WELCOME_LAYOUT=""
+    WELCOME_SEED=""
     WELCOME_PIN="$WELCOME_PIN_WELCOME"
     WELCOME_RETURN=smoke
-    WELCOME_RETURN_SMOKE_CHECK=1
     case "$run" in
         skip)
             fields='"action": "skip", "via": "key"'
-            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0'
             WELCOME_TEXT="Escape on the sheet: Skip"
             WELCOME_RETURN=smoke-listops
             ;;
-        classic)
+        done)
             fields='"action": "done", "via": "key"'
-            expect='"writes": ["welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0'
-            WELCOME_TEXT="Return on the sheet with nothing changed: Done, Classic"
+            expect='"writes": ["welcome_seen"], "outcome": "done", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0'
+            WELCOME_TEXT="Return on the sheet with nothing changed: Done"
             WELCOME_RETURN=smoke-listops
-            ;;
-        browsing)
-            WELCOME_PIN="$WELCOME_PIN_BROWSING"
-            fields='"action": "done", "via": "button", "browsing": "other", "browsing_on_after": 1'
-            expect='"writes": ["jl.browsing.enabled", "welcome_seen"], "outcome": "done", "via": "button", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
-            WELCOME_TEXT="the other playing choice (Browsing on base), a click on Done; then Browsing pinned on with the default layout"
-            ;;
-        browsing-role)
-            # role-pair's two panels beside a plain one: with Browsing off a role panel resolves nothing and never lands, and
-            # only a landing starts the coordinator, so with role-pair alone no sheet would come (L2's role-pair, amended).
-            WELCOME_LAYOUT="$SCRIPT_DIR/layouts/welcome-role.txt"
-            WELCOME_PIN="$WELCOME_PIN_BROWSING"
-            fields='"action": "done", "via": "key", "browsing": "other", "role": 1'
-            expect='"writes": ["jl.browsing.enabled", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
-            WELCOME_TEXT="welcome-role.txt, the other playing choice (Browsing on base), Return: what Done with Browsing makes (L2)"
-            # Its copy has the role playlists Done made, so smoke's playlist count isn't base's.
-            WELCOME_RETURN_SMOKE_CHECK=0
             ;;
         style)
             WELCOME_PIN='{"welcome_seen": null, "display_style": null, "display_size": null}'
             fields='"action": "done", "via": "key", "style": "other", "size": "other", "applied": 1'
-            expect='"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": 0, "pre_style": "real", "pre_size": "real", "router_marks": 0'
+            expect='"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "done", "via": "key", "pre_style": "real", "pre_size": "real", "router_marks": 0'
             WELCOME_TEXT="another style and row size (Rows and Large on base), Return; the panel applies them with no detection job"
             ;;
         quit)
             fields='"action": "quit", "via": "key", "style": "other"'
-            expect='"writes": [], "outcome": "closed", "via": "quit", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0, "sheet_again": 1'
+            expect='"writes": [], "outcome": "closed", "via": "quit", "pre_style": 0, "pre_size": 1, "router_marks": 0, "sheet_again": 1'
             WELCOME_TEXT="another style chosen, then the quit with the sheet up: nothing written, and the sheet again in launch 2"
             WELCOME_RETURN=smoke-sheet
             ;;
         pair)
             WELCOME_LAYOUT="$SCRIPT_DIR/layouts/welcome-pair.txt"
             fields='"action": "skip", "via": "key"'
-            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0, "panels": 2'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0, "panels": 2'
             WELCOME_TEXT="welcome-pair.txt, two panels: one sheet, then Escape"
             ;;
-        browsing-preset)
-            WELCOME_PIN='{"welcome_seen": null, "jl.browsing.enabled": 1}'
-            fields='"action": "skip", "via": "button"'
-            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "button", "pre_browsing": 1, "pre_style": 0, "pre_size": 1'
-            WELCOME_TEXT="Browsing pinned on: Browsing preselected, a click on Skip"
+        mode-one)
+            # A profile from testing holds the switch at 1 (D250). Seeded before launch 0 and left unpinned in launches 1
+            # and 2, so the store holds 1 and the router reads it as off (P9-1); Done with another style writes the style
+            # and welcome_seen, never the switch.
+            WELCOME_SEED=1
+            WELCOME_PIN='{"welcome_seen": null, "display_style": null, "jl.browsing.enabled": null}'
+            fields='"action": "done", "via": "key", "style": "other"'
+            expect='"writes": ["display_style", "welcome_seen"], "outcome": "done", "via": "key", "pre_style": "real", "pre_size": "real", "router_marks": 0, "real_mode": 1'
+            WELCOME_TEXT="jl.browsing.enabled seeded at 1 and unpinned, another style (Rows on base), Return: the style and welcome_seen, never the switch"
             ;;
     esac
     case "$WELCOME_FAULT" in
@@ -2435,6 +2419,7 @@ welcome_attempt() {
     reset_run || return $?
     set_run_owner "$LABEL.welcome"
     [ -z "$WELCOME_LAYOUT" ] || prepare=(--layout "$WELCOME_LAYOUT")
+    [ -z "$WELCOME_SEED" ] || prepare+=(--seed-browsing "$WELCOME_SEED")
     if [ "${#prepare[@]}" -gt 0 ]; then
         sandbox prepare-run "${prepare[@]}" || return $?
     fi
@@ -2478,7 +2463,7 @@ welcome_attempt() {
     esac
     run_launch "$LABEL.welcome.r2.app" welcome 2 app || return $?
     QUIT_CHECK=0
-    [ "$WELCOME_RETURN_SMOKE_CHECK" = 0 ] || welcome_smoke_check "$LABEL.welcome.r2.app"
+    welcome_smoke_check "$LABEL.welcome.r2.app"
 }
 
 run_welcome() {
@@ -2493,7 +2478,7 @@ run_welcome() {
     if launch_done "$LABEL.welcome.r0.app" && launch_done "$LABEL.welcome.r1.app" && launch_done "$LABEL.welcome.r2.app"; then
         say "Nothing to run."
     else
-        say "The welcome run $WELCOME$([ -z "$WELCOME_FAULT" ] || printf ' with the fault %s' "$WELCOME_FAULT"): three launches on one fresh run copy$([ -z "$WELCOME_LAYOUT" ] || printf ' with %s' "$(basename "$WELCOME_LAYOUT")"). Estimate: about 1-2 min each, not measured yet."
+        say "The welcome run $WELCOME$([ -z "$WELCOME_FAULT" ] || printf ' with the fault %s' "$WELCOME_FAULT"): three launches on one fresh run copy$([ -z "$WELCOME_LAYOUT" ] || printf ' with %s' "$(basename "$WELCOME_LAYOUT")")$([ -z "$WELCOME_SEED" ] || printf ', jl.browsing.enabled seeded at %s' "$WELCOME_SEED"). Estimate: about 1-2 min each, not measured yet."
         with_retry welcome_attempt
     fi
     run_report

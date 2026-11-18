@@ -1,4 +1,0 @@
-splitter vertical style=thin
- simplaylist
- simplaylist jl_bind=role:browser
- simplaylist jl_bind=role:nowplaying

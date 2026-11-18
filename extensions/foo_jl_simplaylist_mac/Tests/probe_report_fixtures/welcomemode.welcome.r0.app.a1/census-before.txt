@@ -40,8 +40,8 @@ spl key=show_group_duration table=- vh=none
 spl key=finder_open_behavior table=- vh=none
 spl key=finder_open_target_playlist table=- vh=none
 spl key=last_sort_pattern table=- vh=none
-spl key=schema table=configInts vh=c8c6b7f539ee6b39f303d37cce9577dea927bedf536171d002ba5aceeaad1347
-spl key=welcome_seen table=configInts vh=5151515151515151515151515151515151515151515151515151515151515151
+spl key=schema table=- vh=none
+spl key=welcome_seen table=- vh=none
 spl key=subgroup_height table=- vh=none
 spl key=active_preset_index table=- vh=none
 spl family=anchors count=2 set=7697c23dd527b499c45471977018faa4225cc362d733d6a3a3545c3803bd15f1 values=43febf6f7913ad661236eeac1fd3e98effc05a4349755409c565554dfca61c6e

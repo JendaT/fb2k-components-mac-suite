@@ -1395,33 +1395,28 @@ void testWelcomeTrial() {
     const WelcomePick K = WelcomePick::Keep;
     const WelcomePick O = WelcomePick::Other;
     const struct {
-        WelcomePick browsing, style, size;
+        WelcomePick style, size;
         WelcomeRealValues real;
-        bool preBrowsing;
         long preStyle, preRow, preTile;
         WelcomeTrialChoice want;
         const char *what;
     } kRows[] = {
-        {K, K, K, {0, 0, 1, 1}, false, 0, 1, 1, {false, 0, 1}, "all kept: the sheet's own values"},
-        {K, K, K, {1, 2, 2, 0}, false, 0, 1, 1, {false, 0, 1}, "kept means preselected, whatever the store holds (a pin)"},
-        {K, K, K, {0, 2, 1, 0}, true, 2, 1, 0, {true, 2, 0}, "kept in Grid: the tile size"},
-        {O, K, K, {0, 0, 1, 1}, false, 0, 1, 1, {true, 0, 1}, "other browsing on a base with no mode: Browsing"},
-        {O, K, K, {1, 0, 1, 1}, true, 0, 1, 1, {false, 0, 1}, "other browsing with mode 1: Classic"},
-        {O, K, K, {7, 0, 1, 1}, false, 0, 1, 1, {true, 0, 1}, "mode 7 is off: Browsing"},
-        {K, O, O, {0, 0, 1, 1}, false, 0, 1, 1, {false, 1, 2}, "base's values: Rows and Large (the design's style run)"},
-        {K, O, O, {0, 1, 2, 1}, false, 1, 2, 1, {false, 0, 0}, "Rows and Large stored: List and Compact"},
-        {K, O, O, {0, 2, 1, 0}, false, 2, 1, 0, {false, 1, 2}, "Grid stored: Rows, and the row size, not the tile size"},
-        {K, O, O, {0, 9, 7, 1}, false, 0, 1, 1, {false, 1, 2}, "values no control holds: List and Normal, so Rows, Large"},
-        {K, K, O, {0, 2, 1, 2}, false, 2, 1, 2, {false, 2, 0}, "Grid kept, Large tiles stored: Small tiles"},
-        {K, K, O, {0, 2, 1, 9}, false, 2, 1, 2, {false, 2, 0}, "a tile size above 2 clamps to Large"},
-        {K, K, O, {0, 2, 1, -3}, false, 2, 1, 0, {false, 2, 2}, "a tile size below 0 clamps to Small"},
-        {K, O, K, {0, 0, 2, 1}, false, 0, 2, 1, {false, 1, 2}, "style changed, size kept: the row size preselected"},
-        {O, O, O, {0, 0, 1, 1}, false, 0, 1, 1, {true, 1, 2}, "everything other"},
+        {K, K, {0, 1, 1}, 0, 1, 1, {0, 1}, "all kept: the sheet's own values"},
+        {K, K, {2, 2, 0}, 0, 1, 1, {0, 1}, "kept means preselected, whatever the store holds (a pin)"},
+        {K, K, {2, 1, 0}, 2, 1, 0, {2, 0}, "kept in Grid: the tile size"},
+        {O, O, {0, 1, 1}, 0, 1, 1, {1, 2}, "base's values: Rows and Large (the design's style run)"},
+        {O, O, {1, 2, 1}, 1, 2, 1, {0, 0}, "Rows and Large stored: List and Compact"},
+        {O, O, {2, 1, 0}, 2, 1, 0, {1, 2}, "Grid stored: Rows, and the row size, not the tile size"},
+        {O, O, {9, 7, 1}, 0, 1, 1, {1, 2}, "values no control holds: List and Normal, so Rows, Large"},
+        {K, O, {2, 1, 2}, 2, 1, 2, {2, 0}, "Grid kept, Large tiles stored: Small tiles"},
+        {K, O, {2, 1, 9}, 2, 1, 2, {2, 0}, "a tile size above 2 clamps to Large"},
+        {K, O, {2, 1, -3}, 2, 1, 0, {2, 2}, "a tile size below 0 clamps to Small"},
+        {O, K, {0, 2, 1}, 0, 2, 1, {1, 2}, "style changed, size kept: the row size preselected"},
     };
     for (const auto &row : kRows) {
         g_context = std::string("welcome trial: ") + row.what;
-        const WelcomeTrialChoice got = welcomeTrialChoice(row.browsing, row.style, row.size, row.real, row.preBrowsing,
-                                                          row.preStyle, row.preRow, row.preTile);
+        const WelcomeTrialChoice got =
+            welcomeTrialChoice(row.style, row.size, row.real, row.preStyle, row.preRow, row.preTile);
         CHECK(got == row.want, "the choice");
         if (row.style == O) CHECK(got.style != 2, "other never picks Grid");
     }

@@ -26,7 +26,7 @@ spl key=header_accent_color table=- vh=none
 spl key=glass_background table=- vh=none
 spl key=group_header_spacing table=- vh=none
 spl key=inline_album_spacing table=- vh=none
-spl key=display_style table=- vh=none
+spl key=display_style table=configInts vh=6161616161616161616161616161616161616161616161616161616161616161
 spl key=rows_group_headers table=- vh=none
 spl key=grid_tile_size table=- vh=none
 spl key=debug_rendering table=- vh=none

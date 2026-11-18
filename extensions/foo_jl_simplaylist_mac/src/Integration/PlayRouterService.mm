@@ -222,12 +222,6 @@ int64_t browsingModeRead() {
     });
 }
 
-bool storeBrowsingMode(int64_t mode) {
-    const bool confirmed = simplaylist_config::setSharedConfigIntConfirmed(jl_router::kModeKey, mode);
-    browsingChanged();
-    return confirmed;
-}
-
 jl_router::Role roleOfIndex(size_t playlist) {
     if (!browsingOn()) return jl_router::Role::None;
     return instance().router().roleOf(playlist);

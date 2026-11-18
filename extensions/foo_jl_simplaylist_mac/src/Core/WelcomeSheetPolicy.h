@@ -2,20 +2,23 @@
 //  WelcomeSheetPolicy.h
 //  foo_simplaylist_mac
 //
-//  The welcome sheet's rules (p8-design 4.1-4.7, Z3, with corrections L1 and L8): its texts, when it may show, what it
-//  preselects, the size pop-up per style, what each answer writes, in order, and what Done says in the console. The sheet
-//  (UI/SimPlaylistWelcomeSheet.h) and its coordinator (Integration/WelcomeCoordinator.h, Z5) do what this header decides.
+//  The welcome sheet's rules (p8-design 4.1-4.7, Z3, with corrections L1 and L8; p9-design P9-2): its texts, when it may
+//  show, what it preselects, the size pop-up per style, what each answer writes, in order, and what Done says in the
+//  console. The sheet (UI/SimPlaylistWelcomeSheet.h) and its coordinator (Integration/WelcomeCoordinator.h, Z5) do what
+//  this header decides.
+//
+//  It asks only about the look (P9-2, D250): Browsing is built but hidden, so the sheet has no Double-click choice, reads
+//  no switch and writes none. jl.browsing.enabled is nowhere in it: whatever a profile holds there stays as it is.
 //
 //  One wording for every install (L1): the update text of 4.2, which also reads right for a new user. There is no
 //  new-install detection in 2.0, so nothing here tells a new install from an update.
 //
-//  The sheet reads four stored values when it shows, the snapshot (L8), preselects from it as the panels read those keys,
+//  The sheet reads three stored values when it shows, the snapshot (L8), preselects from it as the panels read those keys,
 //  and on Done writes only the keys whose control the user moved away from what it preselected. So a value changed
 //  elsewhere while the sheet is up, and a stored value outside what the controls offer, stay as they are unless that
 //  control was moved. welcome_seen comes last, so the coordinator, which writes in order and reads each value back, can
 //  stop at the first one that doesn't read back and leave the sheet unanswered, to show again (L8's checked writes). The
-//  writes make no playlist call; Done with Browsing hands the change to browsingChanged() through the Preferences box's path
-//  (L2).
+//  writes make no playlist call.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/WelcomeSheetPolicyTests.mm; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.
@@ -47,15 +50,7 @@ constexpr bool welcomeAnswered(int64_t welcomeSeen) {
 // The texts (4.2). The size pop-up's label and titles come from welcomeSizeControl, the Style pop-up's from
 // prefsItemTitle(DisplayStylePrefsControl::Style, item), as Preferences' Display Style box has them.
 inline constexpr const char *kWelcomeTitle = "SimPlaylist 2.0";
-inline constexpr const char *kWelcomeIntro =
-    "Two optional choices. Until you make them, your playlists, double-click and look stay as they were.";
-inline constexpr const char *kWelcomePlayingHeading = "Double-click";
-inline constexpr const char *kWelcomeClassicTitle = "Classic";
-inline constexpr const char *kWelcomeClassicNote = "Plays the track where it is, in its playlist.";
-inline constexpr const char *kWelcomeBrowsingTitle = "Browsing";
-inline constexpr const char *kWelcomeBrowsingNote =
-    "Show in Browser (⌥↩) fills a Browser playlist. A double-click there plays in a Now Playing playlist, so your own "
-    "playlists stay untouched. Both are added the first time they're needed.";
+inline constexpr const char *kWelcomeIntro = "Choose how your playlists look. Until you do, everything stays as it was.";
 inline constexpr const char *kWelcomeLookHeading = "Look";
 inline constexpr const char *kWelcomeStyleLabel = "Style:";
 inline constexpr const char *kWelcomeFooter = "Change anytime in Preferences › Display › SimPlaylist.";
@@ -136,16 +131,14 @@ inline WelcomeStepResult welcomeStep(const WelcomeSituation &situation) {
 
 // The stored values the sheet reads when it shows, raw: the snapshot both the preselection and the writes go by (L8).
 struct WelcomeStored {
-    int64_t browsingMode = 0;  // jl.browsing.enabled, 0 when absent
     int64_t displayStyle = simplaylist_config::kDefaultDisplayStyle;
     int64_t displaySize = simplaylist_config::kDefaultDisplaySize;
     int64_t gridTileSize = simplaylist_config::kDefaultGridTileSize;
 };
 
-// What the controls show: the mode as a radio pair, the style, and the two sizes. The size pop-up shows one of the two,
-// by the style (welcomeSizeControl); the sheet keeps both.
+// What the controls show: the style, and the two sizes. The size pop-up shows one of the two, by the style
+// (welcomeSizeControl); the sheet keeps both.
 struct WelcomeValues {
-    bool browsing = false;
     long style = kDisplayStyleList;
     long rowSize = simplaylist_config::kDefaultDisplaySize;
     long tileSize = simplaylist_config::kDefaultGridTileSize;
@@ -160,12 +153,10 @@ constexpr long welcomeRowSize(int64_t stored) {
     return stored >= 0 && stored <= 2 ? (long)stored : 1;
 }
 
-// The controls' values for the snapshot: Browsing only at mode 1, as the router reads the switch (JLPlayRouterCore.h's
-// browsingOn) and as Preferences' Browsing box shows it; the style and tile size as the loader reads them (DisplayStyle.h);
-// the row size as above. The same for every install (L1).
+// The controls' values for the snapshot: the style and tile size as the loader reads them (DisplayStyle.h); the row size as
+// above. The same for every install (L1).
 inline WelcomeValues welcomePreselection(const WelcomeStored &stored) {
     WelcomeValues values;
-    values.browsing = stored.browsingMode == 1;
     values.style = acceptedDisplayStyle(stored.displayStyle);
     values.rowSize = welcomeRowSize(stored.displaySize);
     values.tileSize = acceptedGridTileSize(stored.gridTileSize);
@@ -174,10 +165,9 @@ inline WelcomeValues welcomePreselection(const WelcomeStored &stored) {
 
 // --- The size pop-up (4.2) ---
 
-// A key the sheet writes. The coordinator maps each to its config key: the mode through storeBrowsingMode, display_style
-// and grid_tile_size through storeDisplayStyleKeyWrite (welcomeDisplayStyleKey), display_size and welcome_seen directly.
+// A key the sheet writes. The coordinator maps each to its config key: display_style and grid_tile_size through
+// storeDisplayStyleKeyWrite (welcomeDisplayStyleKey), display_size and welcome_seen directly. Never a jl.browsing key.
 enum class WelcomeKey {
-    BrowsingMode,  // jl.browsing.enabled
     DisplayStyle,  // display_style
     DisplaySize,   // display_size
     GridTileSize,  // grid_tile_size
@@ -234,17 +224,16 @@ struct WelcomeWrite {
 };
 
 struct WelcomeWritePlan {
-    std::vector<WelcomeWrite> writes;  // in order: the mode, display_style, the size key, welcome_seen last
-    bool browsingChanged = false;      // the mode is among them: storeBrowsingMode calls browsingChanged() after it
+    std::vector<WelcomeWrite> writes;  // in order: display_style, the size key, welcome_seen last
     bool postSettingsChanged = false;  // a display key is among them: one SettingsChanged post after the writes
 };
 
 // What an answer writes, against the snapshot taken when the sheet showed. Closed writes nothing. Skip writes only
-// welcome_seen. Done writes each value whose control differs from what the snapshot preselects, then welcome_seen: the mode
-// as 1 or 0, as Preferences' Browsing box does; display_style as Preferences' Style pop-up stores that style; and the size
-// key the pop-up shows for the chosen style, so a size changed under the other style and hidden by the style change isn't
-// written. welcome_seen is written only while the snapshot's isn't answered already, so a sheet reopened from Preferences
-// writes only the differences, and nothing at all on Skip.
+// welcome_seen. Done writes each value whose control differs from what the snapshot preselects, then welcome_seen:
+// display_style as Preferences' Style pop-up stores that style, and the size key the pop-up shows for the chosen style, so
+// a size changed under the other style and hidden by the style change isn't written. welcome_seen is written only while
+// the snapshot's isn't answered already, so a sheet reopened from Preferences writes only the differences, and nothing at
+// all on Skip.
 inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValues &chosen, const WelcomeStored &stored,
                                       int64_t welcomeSeen) {
     WelcomeWritePlan plan;
@@ -252,12 +241,7 @@ inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValue
     if (outcome == WelcomeOutcome::Done) {
         const WelcomeValues shown = welcomePreselection(stored);
         // The chosen values as the controls can hold them, should a caller pass one they don't offer.
-        const WelcomeValues picked = welcomePreselection({chosen.browsing ? 1 : 0, chosen.style, chosen.rowSize,
-                                                          chosen.tileSize});
-        if (picked.browsing != shown.browsing) {
-            plan.writes.push_back({WelcomeKey::BrowsingMode, picked.browsing ? 1 : 0});
-            plan.browsingChanged = true;
-        }
+        const WelcomeValues picked = welcomePreselection({chosen.style, chosen.rowSize, chosen.tileSize});
         if (picked.style != shown.style) {
             for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
                 if (kDisplayStylePrefsStyles[item] != picked.style) continue;
@@ -283,12 +267,10 @@ inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValue
 
 // --- What Done says (4.3, Z5) ---
 
-// One write in the console line's words: the mode as Browsing or Classic, the style by its name, a size with what it
-// sizes ("Large rows", "Small tiles"); null for welcome_seen, which isn't a choice.
+// One write in the console line's words: the style by its name, a size with what it sizes ("Large rows", "Small tiles");
+// null for welcome_seen, which isn't a choice.
 constexpr const char *welcomeChangeWord(const WelcomeWrite &write) {
     switch (write.key) {
-        case WelcomeKey::BrowsingMode:
-            return write.value == 1 ? "Browsing" : "Classic";
         case WelcomeKey::DisplayStyle:
             return write.value == kDisplayStyleRows ? "Rows" : write.value == kDisplayStyleGrid ? "Grid" : "List";
         case WelcomeKey::DisplaySize:
@@ -302,7 +284,7 @@ constexpr const char *welcomeChangeWord(const WelcomeWrite &write) {
 }
 
 // What "[SimPlaylist] Welcome: " goes on with after a Done, from the writes made: "set " and each choice's words in order
-// ("set Browsing, Rows, Large rows"), or "kept as it was" when they changed nothing but welcome_seen.
+// ("set Rows, Large rows"), or "kept as it was" when they changed nothing but welcome_seen.
 inline std::string welcomeDoneSummary(const std::vector<WelcomeWrite> &writes) {
     std::string words;
     for (const WelcomeWrite &write : writes) {

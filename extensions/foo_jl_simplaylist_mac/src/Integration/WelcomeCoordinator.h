@@ -2,9 +2,10 @@
 //  WelcomeCoordinator.h
 //  foo_simplaylist_mac
 //
-//  When the welcome sheet shows, on which window, and what its answer writes (p8-design 4.1, 4.3, Z5, with L2 and L8). The
-//  rules are Core/WelcomeSheetPolicy.h's; the sheet is UI/SimPlaylistWelcomeSheet.h. This side reads the stored values,
-//  attaches the sheet, writes, posts and notes.
+//  When the welcome sheet shows, on which window, and what its answer writes (p8-design 4.1, 4.3, Z5, with L2 and L8;
+//  p9-design P9-2). The rules are Core/WelcomeSheetPolicy.h's; the sheet is UI/SimPlaylistWelcomeSheet.h. This side reads
+//  the stored values, attaches the sheet, writes, posts and notes. It asks only about the look: no Browsing switch is read
+//  or written here, and nothing calls the play router (D250).
 //
 //  At the first landed() of any panel it reads welcome_seen once, pin-aware. Answered (or quitting): nothing more for
 //  the rest of the process, so an answered profile pays that one int read. Unanswered: it remembers each panel's view
@@ -17,8 +18,7 @@
 //  window (view.window, never the main or key window).
 //
 //  Done and Skip write, in one configStore transaction, what welcomeWrites says against the values read when the sheet
-//  showed (L8): the mode through storeBrowsingMode, which calls browsingChanged() (the Preferences box's path, L2), the
-//  display keys as Preferences stores them, welcome_seen last. Each write is read back; the first that doesn't read back
+//  showed (L8): the display keys as Preferences stores them, welcome_seen last. Each write is read back; the first that doesn't read back
 //  stops the rest, so welcome_seen isn't written and the sheet shows again next launch. One SettingsChanged post after a
 //  display key. The sheet's window closing with it up (NSWindowWillCloseNotification on that window) ends it as Closed,
 //  nothing written, and it may show again this session. Quitting with it up ends it as Closed, nothing written. Neither
@@ -56,7 +56,7 @@ namespace simplaylist {
 // From SimPlaylistPanelSide::landed(), last: a panel's open has landed. Main.
 void welcomeNoteLanded(SimPlaylistView *view);
 
-// From Preferences' Browsing box, its "Welcome Sheet..." button (Z7, p8-design 4.6): the sheet on parent, the Preferences
+// From Preferences' "Welcome Sheet..." button (Z7, p8-design 4.6): the sheet on parent, the Preferences
 // window, preselected from the values as they are now; done runs once it has ended, after its writes, so the page reloads
 // the controls of the keys it writes (Preferences isn't refreshed otherwise while open, D198). With a sheet already up, the
 // automatic one or an earlier one from here, no second one: that sheet's window comes to the front, and done runs at that

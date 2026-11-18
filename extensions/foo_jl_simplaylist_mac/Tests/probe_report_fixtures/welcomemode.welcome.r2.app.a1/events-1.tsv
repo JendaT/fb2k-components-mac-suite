@@ -5,7 +5,7 @@
 # main_thread	259
 # state	900000000	playlists=4	is_playing=0
 t_ns	event	thread	a	b	c
-# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=real display_size=1 welcome_seen=real
+# pin_settings	500000000	from=plan display_style=real rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=real display_size=1 welcome_seen=real
 1000000000	instantiate	259	0	0	0
 # welcome_check	1500000000	reason=answered
 # trial	index=0 kind=smoke	loadavg=1.00 1.00 1.00
@@ -14,7 +14,5 @@ t_ns	event	thread	a	b	c
 # census_pl	9000000002	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000003	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000004	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
-# census_pl	9000000005	i=4 gh=e1e1e1e1e1e1e1e1 lock=1 mask=0x40 lockname_hash=7a7a7a7a7a7a7a7a role=1 origin=0
-# census_pl	9000000006	i=5 gh=e2e2e2e2e2e2e2e2 lock=0 mask=0x0 lockname_hash=- role=1 origin=0
-# census_cfg	9000000020	jl_browsing=3 spl_keys=41 playlists=6 us=180
+# census_cfg	9000000020	jl_browsing=1 spl_keys=42 playlists=4 us=180
 # plan_done	9000000021	trials=1 then=quit

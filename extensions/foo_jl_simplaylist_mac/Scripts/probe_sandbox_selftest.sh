@@ -471,11 +471,11 @@ if plan.get("background_builder"):
 # welcome_seen through the pin: answered notes reason=answered; unanswered notes scheduled, and the sheet shows a second
 # later, preselected from what the pins and the run copy's config.sqlite hold. A welcome trial answers it as the probe's
 # does, writing what the coordinator writes into config.sqlite, each read back through the pin; a sheet still up at the
-# quit ends closed. welcome_extra_write: the plan's welcome_fault. The role run's Done makes two playlists, owner keys and
-# our lock on the Browser, as the router does with welcome-role.txt's role panels.
+# quit ends closed. welcome_extra_write: the plan's welcome_fault. P9-2: the sheet asks only about the look, so it reads
+# and writes no Browsing switch.
 welcome_plan = plan.get("matrix") == "welcome"
 welcome_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
-welcome_state = {"up": False, "lock_gh": None}
+welcome_state = {"up": False}
 SPL_PREFIX = "foo_simplaylist_mac."
 WELCOME_KEYS = {"welcome_seen": SPL_PREFIX + "welcome_seen", "jl.browsing.enabled": "jl.browsing.enabled",
                 "display_style": SPL_PREFIX + "display_style", "display_size": SPL_PREFIX + "display_size",
@@ -494,14 +494,15 @@ def welcome_read(key, default):
     value = welcome_real(key)
     return default if value is None else value
 
-def welcome_guid_hash(guid):
-    value = 0xcbf29ce484222325
-    for byte in guid.encode("ascii"):
-        value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
-    return "%016x" % value
-
 def welcome_text(value):
     return "-" if value is None else str(value)
+
+def welcome_router_on():
+    """Browsing as the router reads it from P9-1 (browsingModeRead): the probe's pin, else the store only with the plan's
+    browsing_offered, else off."""
+    if pinned.get("jl.browsing.enabled") is not None:
+        return pinned["jl.browsing.enabled"] == 1
+    return plan.get("browsing_offered") is True and welcome_real("jl.browsing.enabled") == 1
 
 if welcome_plan:
     # The first launch's migrations, as SimPlaylist 2.0 runs them at a panel's first open on a profile from before it: here
@@ -517,7 +518,7 @@ if welcome_plan:
     layout = os.path.join(home, "Library/foobar2000-v2/UI-Layout.txt")
     layout_panels = ([l.strip() for l in open(layout).read().splitlines() if l.strip().startswith("simplaylist")]
                      if os.path.exists(layout) else ["simplaylist"])
-    browsing_on = welcome_read("jl.browsing.enabled", 0) == 1
+    browsing_on = welcome_router_on()
     panels = sum(1 for l in layout_panels if browsing_on or "jl_bind=role:" not in l)
     if panels:
         now += 1000000
@@ -528,20 +529,18 @@ if welcome_plan:
         row = welcome_read("display_size", 1)
         row = row if row in (0, 1, 2) else 1
         tile = min(max(welcome_read("grid_tile_size", 1), 0), 2)
-        welcome_state.update(up=True, browsing=1 if browsing_on else 0, style=style, row=row,
-                             tile=tile, seen=seen)
+        welcome_state.update(up=True, style=style, row=row, tile=tile, seen=seen)
         now += 1000000
-        lines.append("# welcome_shown\t%d\tkind=auto host=classic panels=%d chosen=0 pre_browsing=%d pre_style=%d pre_size=%d size_key=%s"
-                     % (now, panels, welcome_state["browsing"], style, tile if style == 2 else row,
-                        "grid_tile_size" if style == 2 else "display_size"))
+        lines.append("# welcome_shown\t%d\tkind=auto host=classic panels=%d chosen=0 pre_style=%d pre_size=%d size_key=%s"
+                     % (now, panels, style, tile if style == 2 else row, "grid_tile_size" if style == 2 else "display_size"))
 
 def welcome_trial(index, trial):
     global now
     real = {key: welcome_real(key) for key in WELCOME_KEYS}
     index_lines = [l for l in open(os.path.join(lists, "index.txt"), "rb").read().splitlines() if l]
     now += 1000000
-    lines.append("# trial_begin\t%d\tindex=%d kind=welcome action=%s via=%s browsing=%s style=%s size=%s playlists=%d real_seen=%s real_mode=%s real_style=%s real_size=%s real_tile=%s"
-                 % (now, index, trial["action"], trial.get("via", "key"), trial.get("browsing", "keep"), trial.get("style", "keep"),
+    lines.append("# trial_begin\t%d\tindex=%d kind=welcome action=%s via=%s style=%s size=%s playlists=%d real_seen=%s real_mode=%s real_style=%s real_size=%s real_tile=%s"
+                 % (now, index, trial["action"], trial.get("via", "key"), trial.get("style", "keep"),
                     trial.get("size", "keep"), len(index_lines), welcome_text(real["welcome_seen"]),
                     welcome_text(real["jl.browsing.enabled"]), welcome_text(real["display_style"]),
                     welcome_text(real["display_size"]), welcome_text(real["grid_tile_size"])))
@@ -555,21 +554,18 @@ def welcome_trial(index, trial):
     r_style = real["display_style"] if real["display_style"] in (0, 1, 2) else 0
     r_row = real["display_size"] if real["display_size"] in (0, 1, 2) else 1
     r_tile = min(max(1 if real["grid_tile_size"] is None else real["grid_tile_size"], 0), 2)
-    browsing = (0 if real["jl.browsing.enabled"] == 1 else 1) if trial.get("browsing") == "other" else pre["browsing"]
     style = (0 if r_style == 1 else 1) if trial.get("style") == "other" else pre["style"]
     if trial.get("size") == "other":
         size = 0 if (r_tile if style == 2 else r_row) == 2 else 2
     else:
         size = pre["tile"] if style == 2 else pre["row"]
-    lines.append("# welcome_choice\t%d\tindex=%d browsing=%d style=%d size=%d pre_browsing=%d pre_style=%d pre_row=%d pre_tile=%d set=1"
-                 % (now, index, browsing, style, size, pre["browsing"], pre["style"], pre["row"], pre["tile"]))
+    lines.append("# welcome_choice\t%d\tindex=%d style=%d size=%d pre_style=%d pre_row=%d pre_tile=%d set=1"
+                 % (now, index, style, size, pre["style"], pre["row"], pre["tile"]))
     if trial["action"] == "quit":
         lines.append("# trial_end\t%d\tindex=%d kind=welcome status=ok elapsed_ms=600 guard_stops=0" % (now, index))
         return
     writes = []
     if trial["action"] == "done":
-        if browsing != pre["browsing"]:
-            writes.append(("jl.browsing.enabled", browsing))
         if style != pre["style"]:
             writes.append(("display_style", style))
         size_key = "grid_tile_size" if style == 2 else "display_size"
@@ -594,33 +590,10 @@ def welcome_trial(index, trial):
                                                                                 ",".join(made), readback))
     lines.append("# welcome_writes\t%d\tkeys=%s" % (now, ",".join(made)))
     after = {key: welcome_real(key) for key in WELCOME_KEYS}
-    lines.append("# welcome_keys\t%d\tindex=%d welcome_seen=%s jl_browsing_mode=%s display_style=%s display_size=%s grid_tile_size=%s"
+    lines.append("# welcome_keys\t%d\tindex=%d welcome_seen=%s jl_browsing_mode=%s display_style=%s display_size=%s grid_tile_size=%s router_on=%d"
                  % (now, index, welcome_text(after["welcome_seen"]), welcome_text(after["jl.browsing.enabled"]),
-                    welcome_text(after["display_style"]), welcome_text(after["display_size"]), welcome_text(after["grid_tile_size"])))
-    if trial.get("browsing_on_after") == 1:
-        lines.append("# welcome_browsing_on\t%d\tindex=%d playlists_before=%d playlists_after=%d role_props=0 locks=0 owner_keys=0 tagged=0 playing=0 guard_stops=0"
-                     % (now, index, len(index_lines), len(index_lines)))
-    if trial.get("role") == 1:
-        made_guids = ["FFFFFFFF-0000-0000-0000-00000000000B", "FFFFFFFF-0000-0000-0000-00000000000C"]
-        for number, guid in enumerate(made_guids):
-            with open(os.path.join(lists, "index.txt"), "ab") as f:
-                f.write(("%s:%s\r\n" % (guid, ("Browser", "Now Playing")[number])).encode())
-            props = sqlite3.connect(os.path.join(lists, "playlist-%s-props.sqlite" % guid))
-            props.execute("CREATE TABLE props (key TEXT UNIQUE PRIMARY KEY NOT NULL, data BLOB)")
-            props.commit()
-            props.close()
-        db = sqlite3.connect(welcome_db)
-        db.execute("INSERT OR REPLACE INTO configStrings VALUES ('jl.browsing.owner.browser', ?)", (made_guids[0],))
-        db.execute("INSERT OR REPLACE INTO configStrings VALUES ('jl.browsing.owner.nowplaying', ?)", (made_guids[1],))
-        db.commit()
-        db.close()
-        hashes = [welcome_guid_hash(guid) for guid in made_guids]
-        welcome_state["lock_gh"] = hashes[0]
-        ev("router_prop", 0, len(index_lines))
-        ev("router_prop", 0, len(index_lines) + 1)
-        ev("router_lock", 1, 1, len(index_lines))
-        lines.append("# welcome_role\t%d\tindex=%d settle=ok waited_ms=200 playlists_before=%d playlists_after=%d tagged_browser=1 tagged_np=1 browser=%s nowplaying=%s panel_browser=%s panel_nowplaying=%s role_panels=2 locks=1 lock_browser=1 lock_np=0 props=2 playing=0 guard_stops=0"
-                     % (now, index, len(index_lines), len(index_lines) + 2, hashes[0], hashes[1], hashes[0], hashes[1]))
+                    welcome_text(after["display_style"]), welcome_text(after["display_size"]), welcome_text(after["grid_tile_size"]),
+                    1 if welcome_router_on() else 0))
     if trial.get("applied") == 1:
         ev("settings_applied", 4)
         ev("draw_b")
@@ -1430,7 +1403,7 @@ def guid_hash(guid):
 
 if mode != "census_old" and not inflight_quit:
     for number, (guid, _) in enumerate(index_guids):
-        locked = (mode == "census_lock" and number == 0) or guid_hash(guid) == welcome_state["lock_gh"]
+        locked = mode == "census_lock" and number == 0
         lines.append("# census_pl\t%d\ti=%d gh=%s lock=%d mask=0x%x lockname_hash=%s"
                      % (now, number, guid_hash(guid), 1 if locked else 0, 0x40 if locked else 0, "5b3ff6d18de242a6" if locked else "-"))
     db = sqlite3.connect("file:%s?mode=ro" % config_db, uri=True)
@@ -4367,7 +4340,12 @@ print([x["kind"] for x in t], p.get("pin_settings"), p.get("welcome_fault"), w[0
 welcome_db() { /usr/bin/sqlite3 "$ROOT/run/Library/foobar2000-v2/config.sqlite" "SELECT name || '=' || value FROM configInts WHERE (name LIKE 'foo_simplaylist_mac.%' OR name LIKE 'jl.browsing.%') AND name != 'foo_simplaylist_mac.schema' ORDER BY name" | tr '\n' ' '; }
 expect_measure "it needs a run" 1 -- --welcome
 expect_measure "a run it hasn't got" 1 -- --welcome new --label w0
-output_has "says which" "--welcome takes one of: skip classic browsing browsing-role style quit pair browsing-preset. 'new' isn't one"
+output_has "says which" "--welcome takes one of: skip done style quit pair mode-one. 'new' isn't one"
+expect_measure "classic is done now (P9-2)" 1 -- --welcome classic --label w0
+output_has "says which" "--welcome takes one of: skip done style quit pair mode-one. 'classic' isn't one"
+for gone in browsing browsing-role browsing-preset; do
+    expect_measure "no $gone run: the sheet has no Browsing choice (P9-2)" 1 -- --welcome "$gone" --label w0
+done
 expect_measure "it needs a label" 1 -- --welcome skip
 expect_measure "not with a matrix" 1 -- --welcome skip --matrix hit --label w0
 output_has "says so" "--welcome takes a run, a label, --welcome-fault, --component, --dry-run and --no-daily-ok, and nothing else"
@@ -4377,13 +4355,11 @@ expect_measure "nor a reused copy" 1 -- --welcome skip --reuse-run --label w0
 expect_measure "nor a style" 1 -- --welcome skip --style grid --label w0
 expect_measure "a fault with no run" 1 -- --welcome-fault pinned --label w0
 output_has "says so" "--welcome-fault goes with --welcome skip"
-expect_measure "a fault on another run" 1 -- --welcome classic --welcome-fault pinned --label w0
+expect_measure "a fault on another run" 1 -- --welcome done --welcome-fault pinned --label w0
 output_has "says why" "--welcome-fault goes with --welcome skip, whose verdict it must fail"
 expect_measure "a fault it hasn't got" 1 -- --welcome skip --welcome-fault crash --label w0
 same "welcome-pair.txt: two plain panels" "$(grep -c '^ simplaylist$' "$PL/welcome-pair.txt") $(grep -c '^ [^ ]' "$PL/welcome-pair.txt")" "2 2"
-same "welcome-role.txt: a plain panel and role-pair's two" \
-    "$(grep -c '^ simplaylist$' "$PL/welcome-role.txt") $(grep -c '^ [^ ]' "$PL/welcome-role.txt") $(grep '^ simplaylist jl_bind=' "$PL/welcome-role.txt" | tr '\n' '|')" \
-    "1 3 $(grep '^ simplaylist jl_bind=' "$PL/role-pair.txt" | tr '\n' '|')"
+same "welcome-role.txt went with the browsing-role run (P9-2)" "$([ -e "$PL/welcome-role.txt" ] && echo kept || echo gone)" "gone"
 expect_measure "a dry run" 0 -- --welcome skip --label wdry --dry-run
 output_has "three launches" "The welcome run skip: three launches on one fresh run copy"
 output_has "launch 0 primes it" "wdry.welcome.r0.app.a1: welcome, launch 0: smoke, the sheet pinned answered (L3)"
@@ -4395,9 +4371,11 @@ output_has "the verdict to come" "probe_report.py --welcome-verdict"
 same "it writes nothing" "$(launch_folders wdry)" "0"
 expect_measure "a dry run with a layout" 0 -- --welcome pair --label wdry --dry-run
 output_has "welcome-pair.txt before launch 0" "probe_sandbox.sh prepare-run --layout $PL/welcome-pair.txt"
-expect_measure "browsing-role takes welcome-role.txt and skips launch 2's smoke-check" 0 -- --welcome browsing-role --label wdry --dry-run
-output_has "welcome-role.txt" "probe_sandbox.sh prepare-run --layout $PL/welcome-role.txt"
-same "one smoke-check, launch 0's" "$(printf '%s\n' "$OUTPUT" | grep -c 'smoke-check')" "1"
+expect_measure "mode-one seeds the switch before launch 0" 0 -- --welcome mode-one --label wdry --dry-run
+output_has "says so" "The welcome run mode-one: three launches on one fresh run copy, jl.browsing.enabled seeded at 1"
+output_has "the seed before launch 0" "probe_sandbox.sh prepare-run --seed-browsing 1"
+output_has "launch 1" "wdry.welcome.r1.app.a1: welcome, launch 1: jl.browsing.enabled seeded at 1 and unpinned"
+same "a smoke-check after launches 0 and 2" "$(printf '%s\n' "$OUTPUT" | grep -c 'smoke-check')" "2"
 
 expect_measure "skip" 0 -- --welcome skip --label wsk
 output_has "its verdict" "Welcome (skip): pass"
@@ -4415,29 +4393,11 @@ output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
 output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
-expect_measure "classic" 0 -- --welcome classic --label wcl
-output_has "its verdict" "Welcome (classic): pass"
-same "Return, nothing changed" "$(welcome_plan_of wcl.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None} None classic done key ['welcome_seen']"
-expect_measure "browsing" 0 -- --welcome browsing --label wbr
-output_has "its verdict" "Welcome (browsing): pass"
-same "the mode unpinned too" "$(welcome_plan_of wbr.welcome.r1.app.a1)" \
-    "['welcome'] {'welcome_seen': None, 'jl.browsing.enabled': None} None browsing done button ['jl.browsing.enabled', 'welcome_seen']"
-same "the copy holds Browsing" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 jl.browsing.enabled=1 "
-expect_measure "browsing-role" 0 -- --welcome browsing-role --label wro
-output_has "its verdict" "Welcome (browsing-role): pass"
-same_file "the run copy's layout is welcome-role.txt" "$PL/welcome-role.txt" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt"
-# role-pair.txt alone in its place: with Browsing off neither role panel lands, so no check and no sheet, and it fails.
-ROLE_ONLY="$FAKE/scripts-role-only"
-/bin/cp -R "$(dirname "$DRIVER")" "$ROLE_ONLY"
-/bin/cp "$PL/role-pair.txt" "$ROLE_ONLY/layouts/welcome-role.txt"
-/bin/rm -rf "${ROOT:?}/run"
-SAVED_MEASURE="$MEASURE"
-MEASURE="$ROLE_ONLY/measure_open_path.sh"
-expect_measure "browsing-role with role-pair.txt alone fails" 2 -- --welcome browsing-role --label wrp
-MEASURE="$SAVED_MEASURE"
-output_has "no sheet: launch 0 noted no check, launch 1 none" "Welcome (browsing-role): fail: Launch 0 primed the copy with the sheet pinned answered: no sheet (L3); The welcome trial ran to its end; Exactly one sheet"
-same "launch 1 noted no check" "$(cat "$ROOT/out/wrp.welcome.r1.app.a1"/events-*.tsv | grep -c '^# welcome_check')" "0"
-/bin/rm -rf "${ROLE_ONLY:?}"
+expect_measure "done" 0 -- --welcome done --label wdo
+output_has "its verdict" "Welcome (done): pass"
+output_has "the listops comparison to run" "--label wdo --compare p4-base"
+same "Return, nothing changed" "$(welcome_plan_of wdo.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None} None done done key ['welcome_seen']"
+same "only the answer written" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "style" 0 -- --welcome style --label wst
 output_has "its verdict" "Welcome (style): pass"
 same "Rows and Large, then the answer" "$(welcome_db)" "foo_simplaylist_mac.display_size=2 foo_simplaylist_mac.display_style=1 foo_simplaylist_mac.welcome_seen=1 "
@@ -4448,10 +4408,16 @@ same "nothing written" "$(welcome_db)" ""
 expect_measure "pair" 0 -- --welcome pair --label wpa
 output_has "its verdict" "Welcome (pair): pass"
 same "the run copy's layout is welcome-pair.txt's" "$(grep -c '^ simplaylist$' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "2"
-expect_measure "browsing-preset" 0 -- --welcome browsing-preset --label wbp
-output_has "its verdict" "Welcome (browsing-preset): pass"
-same "Browsing pinned on" "$(welcome_plan_of wbp.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None, 'jl.browsing.enabled': 1} None browsing-preset skip button ['welcome_seen']"
-same "only the answer written" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 "
+expect_measure "mode-one" 0 -- --welcome mode-one --label wmo
+output_has "its verdict" "Welcome (mode-one): pass"
+same "the switch unpinned, another style, Return" "$(welcome_plan_of wmo.welcome.r1.app.a1)" \
+    "['welcome'] {'welcome_seen': None, 'display_style': None, 'jl.browsing.enabled': None} None mode-one done key ['display_style', 'welcome_seen']"
+same "the style and the answer written, the switch still 1" "$(welcome_db)" \
+    "foo_simplaylist_mac.display_style=1 foo_simplaylist_mac.welcome_seen=1 jl.browsing.enabled=1 "
+same "the trial saw it at 1 before and after, and the router off" \
+    "$(grep -h -o -E 'real_mode=[^ ]+|jl_browsing_mode=[^ ]+|router_on=[^ ]+' "$ROOT/out/wmo.welcome.r1.app.a1"/events-*.tsv | tr '\n' ' ')" \
+    "real_mode=1 jl_browsing_mode=1 router_on=0 "
+same "the report's section" "$(report_of wmo | grep -c '^| Browsing.s switch as the store held it, and no jl: census delta (P9-2) | pass |')" "1"
 expect_measure "the default pin fails it (L5)" 2 -- --welcome skip --welcome-fault pinned --label wnp
 output_has "says which" "Welcome (skip): fail: Launch 1 read the real store for welcome_seen, on a copy with none (L4); The welcome trial ran to its end; Exactly one sheet"
 output_has "and exits" "a check of the welcome trial failed"
