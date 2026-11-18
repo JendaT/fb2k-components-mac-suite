@@ -12012,8 +12012,29 @@ void noteRecorded(const char *tag, const std::string &text) {
     note(tag, "%s", text.c_str());
 }
 
+namespace {
+
+// The welcome coordinator's lines, each kept with when it came and written by the next flush (Z5 review). The first comes
+// at a panel's first landed(), inside a cold trial's open and before its first draw, where nothing waits for a file
+// ("Timing trials"); the rest come as the coordinator checks, shows and ends the sheet. Main thread.
+struct HeldWelcomeNote {
+    std::string tag;
+    uint64_t t = 0;
+    std::string text;
+};
+std::vector<HeldWelcomeNote> g_heldWelcome;
+
+void writeWelcomeNotes() {
+    for (const HeldWelcomeNote &held : g_heldWelcome) noteAt(held.tag.c_str(), held.t, "%s", held.text.c_str());
+    g_heldWelcome.clear();
+}
+
+}  // namespace
+
 void noteWelcome(const char *tag, const std::string &text) {
-    note(tag, "%s", text.c_str());
+    dispatch_assert_queue(dispatch_get_main_queue());
+    if (!g_interlockPassed.load(std::memory_order_acquire)) return;
+    g_heldWelcome.push_back({tag, nowNs(), text});
 }
 
 // Answers a pinned key whether the overlay is on or not (ConfigOverlay, pinStyleSettings).
@@ -12163,6 +12184,7 @@ void flush(const char *trialHeader) {
     writeScreenNotes();
     writePreparedNote();
     writeSampleNote();
+    writeWelcomeNotes();
     drainDivertedWrites(g_events);
 }
 

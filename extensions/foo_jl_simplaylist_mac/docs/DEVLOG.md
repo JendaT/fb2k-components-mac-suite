@@ -5260,3 +5260,23 @@ unrelated playlist switch, key change, activation or the next launch. Nothing wa
   switch (the shell isn't on this branch). No trial selects a shell page yet: on an `--unanswered` copy with `welcome_seen`
   unpinned and SimPlaylist on a shell page other than the first, the launch should note `welcome_check reason=hidden`, then
   `welcome_shown` about 0.3 s after that page is selected; a hands-on check or a later trial.
+
+## 2026-11-18: the probe writes the welcome lines at the next flush (Z5 review)
+
+Review finding on Z5. `spl_probe::noteWelcome` wrote each line at once (`fprintf` and `fflush` on the main thread). With the
+default pin the first, `# welcome_check reason=answered`, comes from the first `landed()`, which `PlaylistViewportSession::open`
+calls before `m_sink.reload()` and the first draw, inside `load_view` and a cold trial's window. So from Z5 every armed launch
+did one file write between a cold trial's start and its first draw, against the probe's rule that a timing trial does no file
+work ("Timing trials"; a cold trial's begin line waits for the same reason). One small buffered write, no `fsync`: likely
+microseconds, never measured, as no run has a `welcome_check` line yet. Still, cold rows after Z5 carried a cost those before
+it didn't.
+
+- **Fix**: `noteWelcome` keeps the tag, its `t_ns` and the text in memory (main thread, once the interlock has passed, as
+  before), and `flush` writes them through `noteAt`, after the first-draw, screen, prepared and sample notes, as the start
+  screen note is written. Lines keep the time they came; a report matches by `t_ns`. SimPlaylist's last flush at quit comes
+  after `stopWelcome`, so a quit's `welcome_end` still reaches the file. The coordinator, the line names and their fields are
+  unchanged; no tooling reads them yet (Z6 adds the trial, which waits in process).
+- **Tests**: none added: the change is a buffer in the SDK-side probe, with no pure logic. `build_probe.sh` compiles it.
+- **The orchestrator's check** (any armed launch with a panel and the default pin): exactly one `# welcome_check
+  reason=answered` line, whose `t_ns` is before the first `draw_b` of the launch and whose place in the file is after the
+  launch's first flush (the cold trial's events), not among the startup lines.

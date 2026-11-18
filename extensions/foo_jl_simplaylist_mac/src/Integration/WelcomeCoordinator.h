@@ -28,8 +28,8 @@
 //  Tests/WelcomeSheetPolicyTests.mm and the sheet in Tests/SimPlaylistWelcomeSheetTests.mm.
 //
 //  In a probe build the probe pins welcome_seen to 1 unless the plan unpins it (docs/OPEN_PATH_PROBE.md, "Welcome sheet"),
-//  so no run sees the sheet by chance, and these notes are written: "# welcome_check reason=", "# welcome_shown" and
-//  "# welcome_end".
+//  so no run sees the sheet by chance, and these notes are kept for the probe's next flush, which writes them with the
+//  time each came: "# welcome_check reason=", "# welcome_shown" and "# welcome_end".
 //
 
 #pragma once

@@ -3293,7 +3293,11 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
   `welcome_seen` (on a copy made with `prepare-run --unanswered`), and any display key it expects written, as the sheet's
   writes are checked by reading them back through the same pin-aware read (L8): a key still pinned reads back as its pin,
   the write counts as not taken, and `welcome_seen` isn't written.
-- **What a launch notes**, from the coordinator, main thread, never a name or path:
+- **What a launch notes**, from the coordinator, main thread, never a name or path. Each line is kept in memory with its
+  `t_ns` and written by the next flush, as `# first_draw` and `# screen` are: the first comes at a panel's first `landed()`,
+  inside a cold trial's open and before its first draw, where nothing waits for a file ("Timing trials"). So a line's place
+  in the file says nothing; its `t_ns` does. SimPlaylist's last flush, at quit, comes after `stopWelcome`, so a quit's
+  `welcome_end` is written too. A trial that waits for a line (Z6) waits in process, not on the file. The lines:
 
 ```
 # welcome_check  <t_ns>  reason=answered|scheduled|no_panel|hidden|busy|showing|quitting
