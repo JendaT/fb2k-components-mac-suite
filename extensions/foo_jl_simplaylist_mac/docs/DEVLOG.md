@@ -5421,3 +5421,24 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   for `scroll_anchor.g`); that `acquireTransactionScope()` gives a scope (the SDK's example takes one unchecked; a host that
   gave none would keep the rows, read as b = 0 with a > 0 and "Removed 0 of N"). A launch past 30 s on a run copy answers both: `v1_cache_sweep` with b equal to the census before's
   `v1cache` count, and the census after's count 0.
+
+## 2026-11-18: census allowances from Z1's controls (P8 tip)
+
+- **Controls**: Z1's control set (listops, panels typed, chrome and tabs, styles, the hit matrix, bound pair and mixed, role
+  pair with Browsing off, smoke) ran once each on the P8 tip's archive (566f7659, the same probe binary as 670da404), not on
+  Z1's: Z2's schema and sorted keys and Z8's sweep change what gets written after Z1.
+- **What SimPlaylist wrote by itself**: the first launch on every fresh copy (the migrating scope) changed `spl:columns`
+  and `spl:custom_columns`, added `spl:columns.pre_ids` and `spl:schema`, and added the anchors by GUID (0 before, 27 to 31
+  after). Every later launch on the same copy (styles' 10k and 50k, the hit matrix's app launches) changed only
+  `spl:anchors` (the same names, other values). No mode-0 launch showed a `jl:` delta, `spl:other`, `spl:welcome_seen`,
+  `spl:v1anchors` or (in launches under 30 s) `spl:v1cache`. These became the `migrating` lines and `* spl:anchors` in
+  `census_spl_allow.txt`.
+- **Verdicts after the file**: every mode-0 label reads "Profile untouched" (listops 1 of 1, typed, chrome, tabs, pair,
+  mixed and role-off 1 of 1, styles 2 of 2, hit 9 of 9), the smoke census verdict is untouched, `--role-panels-verdict` on
+  the role-off launch passes, and `# pin_settings` carries `display_size=1` and `welcome_seen=1`. Listops is the same as
+  p4-base field for field; every launch had one `# welcome_check reason=answered` and no sheet; no `# guard` line.
+- **p8-design section 8 item 1**: the probe's `spl_keys` at the plan's end equals the census after's total of SimPlaylist
+  keys present (fixed names plus family counts: 142 and 142 for listops, 138 and 138 for typed), so `listDomainValues` on
+  the bare domain lists every key.
+- **Mounts**: the first launch mounted the music share's IP mount again (the daily profile's migration had dropped it; the
+  frozen base's fixtures still reach it through volume bookmarks), flagged `mounts=new`; every later launch read `same`.

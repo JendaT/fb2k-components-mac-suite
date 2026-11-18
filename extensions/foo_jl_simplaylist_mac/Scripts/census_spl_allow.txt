@@ -23,3 +23,8 @@
 # a copy that runs past the sweep's 30 s, first or later, and in no launch after it unless 1.6.x writes them again.
 
 * spl:v1cache  the sweep 30 s after the first open removes 1.6.x's group cache rows (Z8), in a launch that runs that long
+migrating spl:schema  the first 2.0 launch on a profile writes the schema version (Z1 controls, 566f7659)
+migrating spl:columns  the one-time column id migration rewrites the column document, now with schema and sorted keys (Z2)
+migrating spl:custom_columns  the same migration rewrites the custom columns document
+migrating spl:columns.pre_ids  the migration keeps the document as it was before ids, once
+* spl:anchors  scroll positions by playlist GUID, saved at quit; a first launch also copies 1.6.x's anchors to GUID keys
