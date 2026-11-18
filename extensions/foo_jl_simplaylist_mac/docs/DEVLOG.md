@@ -4966,3 +4966,63 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   `--roles`, bound-mixed and role-pair `--role-steps`: exit 0. No model or drawing code changed: the benchmark wasn't run,
   nor the shot identities (`capture_refshots.sh --identity` is the orchestrator's; no plan changed). Not run (the
   orchestrator's): any launch.
+
+## 2026-11-18: the drag contract, shared/jl_pasteboard.h (W9)
+
+p7-design W9 (3.10, D218, D219; K5, K16). A header-only drag contract in `shared/`, Objective-C++ with Foundation and
+AppKit only: the entity list a drag carries under `com.foobar2000.jl.entities`, its writer and its readers, and the legacy
+TIDAL rows' reader. No consumer yet: nothing in the component includes it, so the normal and probe binaries are as they
+were. W10 makes SimPlaylist write and read it.
+
+- **Hygiene (D218)**: the body is in `#pragma GCC visibility push(hidden)` and `jl_pb::v1` (inline); no mutable inline
+  variable, no static member, no Objective-C class. The two type strings are `inline NSPasteboardType const`: constant
+  initialized (they sit in `__DATA_CONST,__const`, no guard variable, no initializer; read with `nm -m` and `otool -l`).
+  `kPasteboardVersion` (1) is written as each entity's `v`.
+- **The format**: `[{v, drag, ord, src, kind, id?, loc?, sub?, locs?}]` as 3.10 has it. The reader takes any whole `v` of 1
+  or more and ignores keys it doesn't know (a later version may add keys; a change of meaning takes a new type string);
+  `drag`, `src` and `kind` must be strings (the writer writes nil as ""), `ord` a whole number from 0, `sub` one from 0 to
+  2^32-1 (absent is 0), `id` and `loc` strings, `locs` an array. The writer writes `sub` with a location, and without one
+  when it isn't 0.
+- **readEntities**: 3.10's four steps. Choices the design left open, the code is the record: a container (an entity with
+  `locs`) gives only its contents, so its own `loc` is unused and an empty `locs` gives nothing; a `public.url` fallback
+  that is a file URL becomes `file://` and the unescaped path, the form foobar2000 keeps (`PlaylistImport` passes native
+  paths as they are, `DragNativePath.h` strips `file://` as text), since `allLocal` sends such locations as exact paths;
+  nullopt only when no item declares the type, otherwise an `OrderedDrop` that may hold no location (the reader goes on to
+  its next type) with what it left out in `rejected`. The cap (`kMaxEntities`, 1,000,000) bounds one item's array, the
+  entities met and the locations once expanded; past it the whole drag is refused. Class allowlist: an entity is a
+  dictionary of strings and numbers, arrays and dictionaries at most three deep, no array over the cap.
+- **`legacyTidal`** (named in 3.10, meaning not given): item 0 also declares the legacy TIDAL type, read from the types
+  alone; a TIDAL build that writes both during the switch. Nothing reads it yet.
+- **readLegacyTidal**: `DragPayload.h`'s checks moved unchanged (`detail::validatedLegacyTidalURLs`, same cap), read from
+  item 0 only as D219 says. Measured in scratch: `-[NSPasteboard types]` is the union of every item's types, and
+  `-dataForType:` gives the first item that has the type, not item 0. So today's read (`pb.types` then `dataForType:`)
+  and item 0 only differ only on a pasteboard whose item 0 lacks the type while a later item has it, which no TIDAL build
+  writes (every TIDAL item carries the type with the whole list, `pasteboardWriterForRow:` and the album rows' provider).
+  `DragPayload.h` and its tests stay until W10 takes the reader over.
+- **Data providers** (measured in the suite): in one process a provider runs at the item's `dataForType:`, once, and
+  `types` runs none, so `hoverHasOrderedTypes(pb.types)` reads no data. readEntities reads `public.url` only for an entity
+  with neither `loc` nor `locs`, once per item. It asks every item for its types: a drag of N files has N+1 items (cost at
+  a large N not measured; W10's smoke).
+- **Tests**: `JLPasteboardTests` (145 checks, AppKit, unique pasteboards): one array on item 0 in the N+1 layout; an array
+  per item, sorted; the N+1 dedupe and the first of a repeated ordinal; two drag ids, the first kept (also when the first
+  entry is malformed); a container through a data provider (no provider call at the hover, one at the drop) expanded in
+  place, its bad entries, an empty one; the `public.url` fallback (as is, a file URL unescaped, a promised URL asked once
+  at the drop, none: left out); `allLocal`; the legacy TIDAL shape, wrong roots and elements, the cap through the
+  validator, item 0 only, beside entities; class, shape and scheme rejects with `isAllowedLocation` and `isLocalLocation`
+  tables; the hover; the cap at 3 through `detail::readEntities(pb, cap)`; no entities; the writer's keys and a round trip.
+  Each of 15 mutations of the header in a scratch copy fails it (no sort, no dedupe, no drag id check, no unescape,
+  today's any-item TIDAL read, the hover without the legacy type, no class check, no gather cap, no expansion cap, no TIDAL
+  cap, `allLocal` on nothing, a scheme dropped, the fallback over a `loc`, a container's `loc` over its contents, `v` 0
+  taken).
+- **K16, suite `shared_versions`**: `check_shared_versions.sh` now runs for both headers. The pasteboard side builds
+  `Tests/SharedVersionsPasteboardLib.mm` as Objective-C++ with ARC, Foundation and AppKit against versions 1 and 2, and
+  reports the version twice: the folded constant and the `v` that `entitiesPlist()` (an inline function, -O0) writes. Own
+  dylibs export no `jl_pb` symbol and keep their own version in both load orders; the control without the pragmas
+  exports 9 and the second reports the first's version. The loader takes a tag (`router`, `pasteboard`); both libraries
+  export `jl_shared_versions_constant` and `jl_shared_versions_name`.
+- **`check_sdk_free`**: a one-line file including the header, as Objective-C++, in both variants: 36 compiles (34 before:
+  VIEW_BOUNDARY's 32 had not counted W16's track menu; corrected there).
+- **Checked**: `build.sh` 77 suites PASS (`JLPasteboardTests` new), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm`
+  on the normal binary 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`. The header compiles clean with `-Wall -Wextra
+  -Wconversion -Wsign-conversion -Wcomma -Wshadow`. No model, plan or drawing code changed: the benchmark and the shot
+  sets weren't run. No changelog line: nothing a user sees changes until W10.

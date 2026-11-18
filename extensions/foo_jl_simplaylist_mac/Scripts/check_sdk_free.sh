@@ -3,7 +3,8 @@
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16) and the
 # controller's four headers; and the shared
-# play router core, shared/JLPlayRouterCore.h (W11), compiles as plain C++: no SDK, no Foundation, no Objective-C.
+# play router core, shared/JLPlayRouterCore.h (W11), compiles as plain C++: no SDK, no Foundation, no Objective-C; and the
+# shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation and AppKit alone.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -46,12 +47,14 @@ fi
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
 # CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h through it), CONTROLLER_STYLES_HEADER (the
 # display style glue's category) and CONTROLLER_BINDING_HEADER (the binding glue's, W7): one line each, written below as
-# the control is.
+# the control is. shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER: no file of the
+# component includes it yet.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
 CONTROLLER_BINDING_HEADER=build/tests/check_sdk_free_controller_binding_header.mm
 ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
+PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
@@ -69,6 +72,7 @@ FILES=(
     "$CONTROLLER_PRIVATE_HEADER"
     "$CONTROLLER_STYLES_HEADER"
     "$CONTROLLER_BINDING_HEADER"
+    "$PASTEBOARD_HEADER"
 )
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
@@ -91,6 +95,7 @@ printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DI
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
+printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"
 

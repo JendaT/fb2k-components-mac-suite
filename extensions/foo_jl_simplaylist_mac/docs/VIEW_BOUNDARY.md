@@ -295,12 +295,13 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   compiles `SimPlaylistView.mm`, `SimPlaylistView+Rows.mm` (phase 6, Y6: the Rows style's category, with
   `SimPlaylistView+ListParts.h` and `SimPlaylistViewDrawing.h`), `SimPlaylistView+Grid.mm` (Y9, with `GridLayout.h`),
   `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`, `SimPlaylistHeaderBar.mm`,
-  `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`), `ColumnFitter.mm`,
-  `PlaylistCommands.mm` and four one-line files importing `SimPlaylistController.h`, (since BX2)
-  `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since Y13) `SimPlaylistController+Styles.h` and
-  (since W7) `SimPlaylistController+Binding.h`, `-fsyntax-only` with no `-I` and no prefix header, plain and with
-  `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, compiled as C++
-  (`-x c++`) so Foundation fails it too: 32 compiles. First, in both variants, a negative
+  `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
+  `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `ColumnFitter.mm`, `PlaylistCommands.mm`, four one-line files
+  importing `SimPlaylistController.h`, (since BX2) `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since
+  Y13) `SimPlaylistController+Styles.h` and (since W7) `SimPlaylistController+Binding.h`, and (since W9) a one-line file
+  including `shared/jl_pasteboard.h` (Foundation and AppKit only), `-fsyntax-only` with no `-I` and no prefix header, plain
+  and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, compiled as C++
+  (`-x c++`) so Foundation fails it too: 36 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
