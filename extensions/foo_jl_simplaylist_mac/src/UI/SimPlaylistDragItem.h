@@ -48,12 +48,16 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 @property (atomic, readonly) double lastReadAt;
 @end
 
-// Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType.
+// Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType, and on a drag's one item the JL entity list.
 // NSURL's native writing is required for Finder to accept drops.
 // The custom type is needed for cross-playlist drops (Plorg, other SimPlaylist panels).
 @interface SimPlaylistDragItem : NSObject <NSPasteboardWriting>
 @property (nonatomic, copy, nullable) NSURL *fileURL;
 @property (nonatomic, copy, nullable) NSData *internalData;
+// The drag's ordered entity list (shared/jl_pasteboard.h's kEntities, p7-design 3.10, D219), on the drag's one item only.
+// Set, the item declares kEntities and gives this for it, never promised, so it's written with the item and reading it
+// asks nothing and doesn't count as a read of the promise (K5). nil: no such type.
+@property (nonatomic, copy, nullable) NSArray *entitiesPlist;
 // Writing a file URL to a pasteboard makes AppKit stat the file, on this thread, however it's
 // written. So one off the local volumes, with a symlink that may lead off them, or whose path is only
 // the host's text for its volume, is only promised, and that stat waits for something to read the URL,
@@ -72,21 +76,24 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 // Another writer of the same track on this drag, whose URL this one reads, so the track is asked about once.
 @property (nonatomic, strong, nullable) SimPlaylistDragItem *sameTrack;
 
-// The writer of a drag's one item, from each file's writer in the selection's order, the archived payload and what the
-// drag's promises share: a SimPlaylistDragItem for the first file, with the internal data, which for a promise reads the
-// promise's URL (sameTrack) and shares its reads; or the internal data alone when no file goes. nil if neither can go, as
-// the internal data didn't archive: then there's no drag.
+// The writer of a drag's one item, from each file's writer in the selection's order, the archived payload, the entity list
+// and what the drag's promises share: a SimPlaylistDragItem for the first file, with the internal data and the entities,
+// which for a promise reads the promise's URL (sameTrack) and shares its reads; or, when no file goes (remote tracks, or
+// files that are missing), an NSPasteboardItem with the internal data and the entities (K5). nil if neither can go, as the
+// internal data didn't archive: then there's no drag. A nil entity list leaves kEntities off either.
 + (nullable id<NSPasteboardWriting>)firstItemForWriters:(NSArray<id<NSPasteboardWriting>> *)writers
                                            internalData:(nullable NSData *)internalData
+                                          entitiesPlist:(nullable NSArray *)entitiesPlist
                                                   reads:(SimPlaylistDragReads *)reads;
 @end
 
 // What a drag of a panel's playlist indices carries, built on the delegate's side with no session or event
-// (Integration/DragSourceBuilder.h), for -[SimPlaylistView buildDragStart:] to wrap: the payload and its archive, each
-// file's writer, what the promises share, and the capture.
+// (Integration/DragSourceBuilder.h), for -[SimPlaylistView buildDragStart:] to wrap: the payload and its archive, the entity
+// list, each file's writer, what the promises share, and the capture.
 @interface SimPlaylistDragSource : NSObject
 - (instancetype)initWithDragData:(NSDictionary *)dragData
                     internalData:(nullable NSData *)internalData
+                   entitiesPlist:(nullable NSArray *)entitiesPlist
                      fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
                            reads:(SimPlaylistDragReads *)reads
                         promised:(BOOL)promised
@@ -96,6 +103,8 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 @property (nonatomic, readonly, strong) NSDictionary *dragData;
 // The payload archived for other readers, under SimPlaylistPasteboardType. nil if it didn't archive.
 @property (nonatomic, readonly, strong, nullable) NSData *internalData;
+// The tracks as the JL entity list (shared/jl_pasteboard.h), for the drag's one item. nil with no track.
+@property (nonatomic, readonly, strong, nullable) NSArray *entitiesPlist;
 // Each file's writer, a URL or a promise, in the selection's order.
 @property (nonatomic, readonly, strong) NSArray<id<NSPasteboardWriting>> *fileWriters;
 // What this drag's promises share, the one instance each of them has.
@@ -118,8 +127,8 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
                             reads:(SimPlaylistDragReads *)reads
                          promised:(BOOL)promised NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
-// The writer of the drag's one item: a SimPlaylistDragItem for the first file, with the internal data, or the internal
-// data alone when no file goes. nil if neither can go, as the internal data didn't archive: then there's no drag.
+// The writer of the drag's one item: a SimPlaylistDragItem for the first file, with the internal data and the entities, or
+// those two alone when no file goes. nil if neither can go, as the internal data didn't archive: then there's no drag.
 @property (nonatomic, readonly, strong, nullable) id<NSPasteboardWriting> firstItem;
 // Each file's writer, a URL or a promise, in the selection's order. All of them go on the pasteboard when there's more than one.
 @property (nonatomic, readonly, strong) NSArray<id<NSPasteboardWriting>> *fileWriters;

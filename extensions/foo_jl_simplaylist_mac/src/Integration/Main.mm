@@ -82,6 +82,10 @@ namespace {
     FB2K_SERVICE_FACTORY(simplaylist_ui_element);
 }
 
+std::string simplaylist::componentGuidText() {
+    return std::string(pfc::print_guid(g_guid_simplaylist).c_str());
+}
+
 // Initialization handler
 namespace {
 

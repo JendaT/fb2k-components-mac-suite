@@ -5026,3 +5026,67 @@ were. W10 makes SimPlaylist write and read it.
   on the normal binary 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`. The header compiles clean with `-Wall -Wextra
   -Wconversion -Wsign-conversion -Wcomma -Wshadow`. No model, plan or drawing code changed: the benchmark and the shot
   sets weren't run. No changelog line: nothing a user sees changes until W10.
+
+## 2026-11-18: drags write and read the JL entity list (W10)
+
+p7-design W10 (3.10, D219, D220, K5). SimPlaylist is the first consumer of `shared/jl_pasteboard.h`: its drags carry the
+JL entity list and its drops read one. Nothing else writes or reads the type yet, so in the app this changes what a drag
+puts on the pasteboard (one private type more) and nothing a drop does today.
+
+- **The writer**: `buildDragSource` (`DragSourceBuilder.mm`) walks the capture once for the paths, the host's stats and now
+  each track's subsong, and builds one `track` entity per path the payload has: `loc` the host's path (`get_path()`, the
+  same UTF-8 check), `sub` its subsong, `ord` from 0 in the capture's order, `src` the layout element's GUID as
+  `pfc::print_guid` writes it (`simplaylist::componentGuidText()`, declared in `ComponentInfo.h`, defined in `Main.mm` from
+  the one GUID there), one `newDragId()` per drag. No capture, no paths, no entities. The source carries the plist
+  (`SimPlaylistDragSource.entitiesPlist`), and `+firstItemForWriters:internalData:entitiesPlist:reads:` puts it on the
+  drag's one item only: `SimPlaylistDragItem.entitiesPlist`, declared in `writableTypesForPasteboard:` only when set, never
+  promised (`writingOptionsForType:` leaves it out with the internal type), returned before `noteRead` so it asks nothing
+  and doesn't keep a drag's promises on the pasteboard (K5). With no file writer (remote tracks, files that are missing) the
+  plain `NSPasteboardItem` carries it beside the internal data (K5). The N+1 layout, the file writers and the
+  `simplaylist.rows` keys are as they were; D220 stays in the payload, and the entities are written either way.
+- **The reader**: `+payloadFromPasteboard:` follows D219: the capture; the entity list (`jl_pb::readEntities`), as Locations
+  (path and subsong, `insertLocations:`, no sort) when every location is local, otherwise as OrderedURLs (`importURLs
+  keepOrder:YES`, each location through `URLWithString:`, as TIDAL's are); the source view's payload, else the archived
+  one; TIDAL's legacy rows from item 0 through `jl_pb::readLegacyTidal`; the rest as before. Nothing read from the entities
+  (none, or none a drop takes) goes on to the next type, with "Ignoring entity list drop with unexpected shape" when the
+  reader left something out; a read prints "Entity list drop: N tracks" (", M left out" when it did), never a location.
+  A declared type with no value counts as left out in the reader, so alone it's refused with that line, unlike the
+  internal type's silent nil. `registerForDraggedTypes:` adds the type and `-dragOperationForInfo:` offers Copy for it from
+  the types alone, after the SimPlaylist branch, before the location, URL and string ones.
+- **In-process drops are unchanged**: a SimPlaylist drag has entities only with a capture, and the capture goes first. A
+  TIDAL drag today has no entities and takes the legacy path: the same URLs in the same order and the same line, from item
+  0 (W9 measured that today's `dataForType:` read differs from item 0 only when item 0 lacks the type, which no TIDAL build
+  writes; a test pins TIDAL's own N-item shape). `src/Core/DragPayload.h` and `Tests/DragPayloadTests.mm` are gone: the
+  check lives on in `jl_pb::detail::validatedLegacyTidalURLs`, its cases in `JLPasteboardTests`.
+- **Not decided by the design, the code is the record**: a mixed drop (local and remote) goes as OrderedURLs, and a
+  `mac-volume://` location with a character `URLWithString:` escapes (a space) reaches the import escaped; no writer makes
+  such a list today (SimPlaylist's own drops take the capture). `legacyTidal` is still read by nothing.
+- **Tests**: `DragItemTests` (190 checks): kEntities declared only when set; not promised on a promise or a plain URL; the
+  value read with no ask and no promise read (`lastReadAt` stays 0); a promise item with entities and the list's writers
+  through a pasteboard: three items as before, the entities on item 0 only and read back in order, both URL reads still
+  hold, asked once; the plain item with no file carries both types and reads back the `tidal://` list (K5); no internal
+  data and no file is still no drag. `SimPlaylistDropPayloadTests` (225 checks): entities after a capture and before every
+  other type (the source view's payload too); local entities as Locations with their subsongs; remote and mixed as
+  OrderedURLs in order; some left out; one entity per item with the N+1 repeat; the fall-throughs (none readable, wrong
+  shapes on to TIDAL with both lines, an empty list silently, URLs that don't read); TIDAL's legacy rows as TIDAL writes
+  them (an item per row with its URL, the archive and the text) give the same URLs; rows on item 1 only aren't read.
+  Mutations, each in a scratch copy, each failing its suite: kEntities promised; returned after `noteRead`; left off the
+  plain item; left off the drag item; declared when not set; `allLocal` ignored; remote entities with no URL not falling
+  through; entities skipped beside the archived rows; TIDAL read from any item; the unexpected-shape line dropped.
+- **Probe**: listops prints `# drag_entities` for each drag begun, on its own line, so `--compare` against `p4-base` holds
+  `# listops_drag` field for field: the item's value read back through `readEntities` on a pasteboard of the probe's own
+  (no file URL written, no promise read), `n` against the tracks dragged and the capture's tracks place by place. The
+  report's sixth listops check (`listops_entities_check`) fails without the line (a label from before W10) or with any drag
+  start off. Smoke reads the sample's drag back the same way from the item `firstItemForWriters` makes
+  (`drag_entities=S of C the same, in order, R read back, first F, local L`) and K5's scratch list of three `tidal://`
+  handles in no playlist (`drag_entities_remote`, which also needs the plain item and `local 0`); `smoke-check` passes S = R
+  = C, with no result at 0 of 0. The fixtures `listopsok`, `listopssame` and `listopsdiff` gain the lines; the sandbox
+  self-test's fake writes them for listops and smoke, with failing cases.
+- **Not checked here** (the orchestrator's, in the sandbox, and by hand): the smoke and listops lines in a real launch, the
+  promise read-back staying 20 of 20, and a hands-on Finder drag with the extra type. Not measured: the cost of building
+  and writing the list eagerly for a very large drag (one dictionary per track on main at drag start, serialized when the
+  item is written).
+- **Checked**: `build.sh --regenerate` then `build.sh`: 76 suites PASS (77 at W9 less `DragPayloadTests`), BUILD SUCCEEDED;
+  `build_probe.sh` BUILD SUCCEEDED, 76 PASS; `nm` on the normal binary 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`
+  (every `jl_pb` symbol "non-external (was a private external)"); `probe_sandbox.sh --self-test` 2645 passed, 0 failed. No
+  model, plan or drawing code changed: the benchmark and the shot identities weren't run.

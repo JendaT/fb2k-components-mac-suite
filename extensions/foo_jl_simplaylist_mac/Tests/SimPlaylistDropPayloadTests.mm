@@ -8,16 +8,21 @@
 //  for word, a web URL's with its scheme only; TIDAL's order; the payload's hostile shapes. And the payload a drag
 //  carries: encoded, archived, read back and checked, its type string as the queue manager and plorg hard-code it, and
 //  the keys those readers read. A bound panel's drag off the active playlist (D220, W5): indices an empty array, the other
-//  keys kept, validated and read as its paths. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  keys kept, validated and read as its paths. The JL entity list (W10, D219): after the capture and before everything
+//  else, local entities as Locations with their subsongs, remote or mixed ones as OrderedURLs, in the list's order; what
+//  doesn't read falls through; TIDAL's legacy rows, as TIDAL writes them, as before. Compiled standalone (no SDK); gating
+//  phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <Cocoa/Cocoa.h>
 #import "../src/UI/SimPlaylistDropPayload.h"
+#include "../../../shared/jl_pasteboard.h"
 #import "TestHarness.h"
 
 #include <initializer_list>
+#include <vector>
 
 namespace {
 
@@ -39,6 +44,46 @@ NSPasteboard *boardWith(NSArray<NSPasteboardType> *types, NSArray *contents) {
         }
     }
     return board;
+}
+
+// A pasteboard of these items, in order, each a dictionary of its types and contents as boardWith takes them.
+NSPasteboard *boardOfItems(NSArray<NSDictionary<NSPasteboardType, id> *> *contents) {
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [g_boards addObject:board];
+    [board clearContents];
+    NSMutableArray<NSPasteboardItem *> *items = [NSMutableArray array];
+    for (NSDictionary<NSPasteboardType, id> *byType in contents) {
+        NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+        for (NSPasteboardType type in byType) {
+            id content = byType[type];
+            if ([content isKindOfClass:[NSData class]]) {
+                [item setData:content forType:type];
+            } else if ([content isKindOfClass:[NSString class]]) {
+                [item setString:content forType:type];
+            }
+        }
+        [items addObject:item];
+    }
+    [board writeObjects:items];
+    return board;
+}
+
+// The value of the JL entity list for these [location, subsong] pairs, in order, as SimPlaylist's drag source writes it.
+NSData *entityData(NSArray<NSArray *> *pairs) {
+    std::vector<jl_pb::Entity> entities;
+    for (NSUInteger at = 0; at < pairs.count; at++) {
+        jl_pb::Entity entity;
+        entity.source = @"writer";
+        entity.kind = @"track";
+        entity.location = pairs[at][0];
+        entity.subsong = [pairs[at][1] unsignedIntValue];
+        entity.ordinal = at;
+        entities.push_back(entity);
+    }
+    return [NSPropertyListSerialization dataWithPropertyList:jl_pb::entitiesPlist(@"drag", entities)
+                                                      format:NSPropertyListBinaryFormat_v1_0
+                                                     options:0
+                                                       error:nil];
 }
 
 SimPlaylistDropPayload *read(NSPasteboard *board) {
@@ -230,15 +275,15 @@ void testCapture() {
     g_context = "capture";
     NSObject *capture = [[NSObject alloc] init];
     // Everything else a drop reads, which a capture goes before.
-    NSPasteboard *board = boardWith(@[SimPlaylistPasteboardType, TidalBrowserPasteboardType, Fb2kLocationsPasteboardType,
-                                      NSPasteboardTypeFileURL],
-                                    @[internalData(0, @[@"/tmp/drop/x.flac"]), tidalData(@[@"tidal://track/1"]),
-                                      plist(@[@[@"/tmp/drop/l.flac", @0]]), kFileA]);
+    NSPasteboard *board = boardWith(@[SimPlaylistPasteboardType, jl_pb::kEntities, TidalBrowserPasteboardType,
+                                      Fb2kLocationsPasteboardType, NSPasteboardTypeFileURL],
+                                    @[internalData(0, @[@"/tmp/drop/x.flac"]), entityData(@[@[@"file:///tmp/drop/e.flac", @0]]),
+                                      tidalData(@[@"tidal://track/1"]), plist(@[@[@"/tmp/drop/l.flac", @0]]), kFileA]);
     SimPlaylistDropPayload *drop = [SimPlaylistDropPayload payloadFromPasteboard:board
                                                                     localCapture:capture
                                                                    localDragData:@{@"paths": @[@"/tmp/drop/y.flac"]}
                                                                       optionHeld:NO];
-    CHECK_EQ(drop.kind, SimPlaylistDropKindCapture, "a capture goes first");
+    CHECK_EQ(drop.kind, SimPlaylistDropKindCapture, "a capture goes first, the entity list's too: in-process drops as before");
     CHECK(drop.capture == capture, "the same object");
     CHECK(drop.move, "Option up: a move");
     checkArray(drop.notes, @[], "nothing printed");
@@ -335,10 +380,25 @@ void testPriority() {
     NSData *locations = plist(@[@[@"/tmp/drop/l.flac", @0]]);
     NSData *location = plist(@[@"/tmp/drop/one.flac", @3]);
 
+    NSData *entities = entityData(@[@[@"file:///tmp/drop/e.flac", @1]]);
+
     SimPlaylistDropPayload *drop = read(boardWith(@[NSPasteboardTypeString, NSPasteboardTypeURL, NSPasteboardTypeFileURL,
-                                                    Fb2kLocationsPasteboardType, TidalBrowserPasteboardType, SimPlaylistPasteboardType],
-                                                  @[@"https://example.com/s", kWebA, kFileA, locations, tidal, payload]));
-    CHECK_EQ(drop.kind, SimPlaylistDropKindPaths, "the payload before everything, whatever the declared order");
+                                                    Fb2kLocationsPasteboardType, TidalBrowserPasteboardType, SimPlaylistPasteboardType,
+                                                    jl_pb::kEntities],
+                                                  @[@"https://example.com/s", kWebA, kFileA, locations, tidal, payload, entities]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindLocations, "the entity list before everything but a capture, whatever the declared order");
+    checkArray(drop.paths, @[@"file:///tmp/drop/e.flac"], "its location");
+    checkArray(drop.subsongs, @[@1], "and subsong");
+    drop = [SimPlaylistDropPayload payloadFromPasteboard:boardWith(@[jl_pb::kEntities], @[entities])
+                                            localCapture:nil
+                                           localDragData:@{@"paths": @[@"/tmp/drop/local.flac"]}
+                                              optionHeld:NO];
+    CHECK_EQ(drop.kind, SimPlaylistDropKindLocations, "and before the source view's payload (D219)");
+
+    drop = read(boardWith(@[NSPasteboardTypeString, NSPasteboardTypeURL, NSPasteboardTypeFileURL,
+                            Fb2kLocationsPasteboardType, TidalBrowserPasteboardType, SimPlaylistPasteboardType],
+                          @[@"https://example.com/s", kWebA, kFileA, locations, tidal, payload]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindPaths, "then the payload, whatever the declared order");
     checkArray(drop.paths, @[@"/tmp/drop/p.flac"], "its paths");
 
     drop = read(boardWith(@[NSPasteboardTypeString, NSPasteboardTypeURL, NSPasteboardTypeFileURL, Fb2kLocationsPasteboardType,
@@ -420,6 +480,118 @@ void testFallThrough() {
     drop = read(boardWith(@[Fb2kLocationPasteboardType], @[plist(@[@"/tmp/drop/a.flac"])]));
     CHECK_EQ(drop.kind, SimPlaylistDropKindRefused, "alone: not taken");
     checkArray(drop.notes, @[@"[SimPlaylist] Ignoring fb2k locations drop with unexpected shape"], "with the line");
+}
+
+// W10 (D219): the JL entity list. All local: the locations as they are, with their subsongs. Otherwise imported as URLs in
+// the list's order. Each read prints its count, never a location.
+void testEntities() {
+    g_context = "entities, all local";
+    SimPlaylistDropPayload *drop = read(boardWith(@[jl_pb::kEntities],
+                                                  @[entityData(@[@[@"mac-volume://ab/b.cue", @2], @[@"file:///tmp/drop/a b.flac", @0],
+                                                                 @[@"mac-volume://ab/b.cue", @1]])]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindLocations, "Locations");
+    checkArray(drop.paths, @[@"mac-volume://ab/b.cue", @"file:///tmp/drop/a b.flac", @"mac-volume://ab/b.cue"],
+               "the locations as written, in the list's order");
+    checkArray(drop.subsongs, @[@2, @0, @1], "with their exact subsongs");
+    checkArray(drop.notes, @[@"[SimPlaylist] Entity list drop: 3 tracks"], "the line, with no location");
+    CHECK(drop.urls.count == 0 && drop.capture == nil, "and nothing else");
+
+    g_context = "entities, remote";
+    drop = read(boardWith(@[jl_pb::kEntities], @[entityData(@[@[@"tidal://track/3", @0], @[@"tidal://track/1", @0],
+                                                              @[@"https://example.com/a.flac?sig=secret", @0]])]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "ordered URLs");
+    checkArray(strings(drop.urls), @[@"tidal://track/3", @"tidal://track/1", @"https://example.com/a.flac?sig=secret"],
+               "in the list's order");
+    checkArray(drop.notes, @[@"[SimPlaylist] Entity list drop: 3 tracks"], "the line, with no URL");
+
+    g_context = "entities, mixed";
+    drop = read(boardWith(@[jl_pb::kEntities], @[entityData(@[@[@"file:///tmp/drop/a.flac", @0], @[@"tidal://track/1", @0]])]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "not all local: ordered URLs");
+    checkArray(strings(drop.urls), @[@"file:///tmp/drop/a.flac", @"tidal://track/1"], "in order");
+
+    g_context = "entities, some left out";
+    drop = read(boardWith(@[jl_pb::kEntities], @[entityData(@[@[@"ftp://example.com/x.flac", @0], @[@"file:///tmp/drop/a.flac", @4]])]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindLocations, "the rest");
+    checkArray(drop.paths, @[@"file:///tmp/drop/a.flac"], "the one a drop takes");
+    checkArray(drop.subsongs, @[@4], "with its subsong");
+    checkArray(drop.notes, @[@"[SimPlaylist] Entity list drop: 1 tracks, 1 left out"], "and the line says what was left out");
+
+    g_context = "entities, on several items";
+    // One entity per item, item 1's repeated on item 0, as a writer of SimPlaylist's N+1 layout might: one track each.
+    NSData *first = entityData(@[@[@"tidal://track/7", @0]]);
+    std::vector<jl_pb::Entity> second(1);
+    second[0].source = @"writer";
+    second[0].kind = @"track";
+    second[0].location = @"tidal://track/8";
+    second[0].ordinal = 1;
+    NSData *secondData = [NSPropertyListSerialization dataWithPropertyList:jl_pb::entitiesPlist(@"drag", second)
+                                                                    format:NSPropertyListBinaryFormat_v1_0
+                                                                   options:0
+                                                                     error:nil];
+    drop = read(boardOfItems(@[@{jl_pb::kEntities: first}, @{jl_pb::kEntities: first}, @{jl_pb::kEntities: secondData}]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "ordered URLs");
+    checkArray(strings(drop.urls), @[@"tidal://track/7", @"tidal://track/8"], "each once, in order");
+}
+
+void testEntitiesFallThrough() {
+    g_context = "fall-through: no entity reads";
+    NSData *none = entityData(@[@[@"ftp://example.com/x.flac", @0]]);
+    SimPlaylistDropPayload *drop = read(boardWith(@[jl_pb::kEntities, NSPasteboardTypeFileURL], @[none, kFileA]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindURLs, "on to the file URL");
+    checkArray(drop.notes, @[@"[SimPlaylist] Ignoring entity list drop with unexpected shape"], "with the line");
+    drop = read(boardWith(@[jl_pb::kEntities], @[none]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindRefused, "alone: not taken");
+    checkArray(drop.notes, @[@"[SimPlaylist] Ignoring entity list drop with unexpected shape"], "with the line");
+
+    g_context = "fall-through: entities of the wrong shape";
+    NSData *junk = [@"junk" dataUsingEncoding:NSUTF8StringEncoding];
+    for (NSData *bad : {plist(@{@"a": @1}), plist(@[@"tidal://track/1"]), junk}) {
+        drop = read(boardWith(@[jl_pb::kEntities, TidalBrowserPasteboardType], @[bad, tidalData(@[@"tidal://track/2"])]));
+        CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "on to TIDAL's rows");
+        checkArray(strings(drop.urls), @[@"tidal://track/2"], "TIDAL's");
+        checkArray(drop.notes, (@[@"[SimPlaylist] Ignoring entity list drop with unexpected shape",
+                                  @"[SimPlaylist] Tidal browser drop: 1 tracks"]),
+                   "both lines, in order");
+    }
+
+    g_context = "fall-through: an empty list";
+    drop = read(boardWith(@[jl_pb::kEntities, NSPasteboardTypeFileURL], @[plist(@[]), kFileA]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindURLs, "on to the file URL");
+    checkArray(drop.notes, @[], "nothing printed");
+    CHECK(read(boardWith(@[jl_pb::kEntities], @[plist(@[])])) == nil, "alone: not taken, nothing to say");
+    // The reader counts a declared type with no value as one left out (jl_pasteboard.h), so this one says so.
+    drop = read(boardWith(@[jl_pb::kEntities], @[[NSNull null]]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindRefused, "the type with nothing on it: not taken");
+    checkArray(drop.notes, @[@"[SimPlaylist] Ignoring entity list drop with unexpected shape"], "with the line");
+
+    g_context = "fall-through: entity URLs that don't read";
+    drop = read(boardWith(@[jl_pb::kEntities, NSPasteboardTypeFileURL], @[entityData(@[@[kUnreadableURL, @0]]), kFileA]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindURLs, "on to the file URL");
+    checkArray(drop.notes, @[@"[SimPlaylist] Entity list drop: 1 tracks"], "after the entity list's line, as TIDAL's does");
+}
+
+// TIDAL's legacy rows as the TIDAL browser writes them today (main's TidalBrowserController.mm, pasteboardWriterForRow:):
+// an item per row, each with its own row's URL, the archive of every row's, and every row's URL as text. The same URLs, in
+// its order, as before W10, from item 0.
+void testTidalAsTidalWritesIt() {
+    g_context = "TIDAL as it writes its rows";
+    NSArray<NSString *> *urls = @[@"tidal://track/30", @"tidal://track/10", @"tidal://track/20"];
+    NSData *archive = tidalData(urls);
+    NSString *text = [urls componentsJoinedByString:@"\n"];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSString *url in urls) {
+        [items addObject:@{NSPasteboardTypeURL: url, TidalBrowserPasteboardType: archive, NSPasteboardTypeString: text}];
+    }
+    SimPlaylistDropPayload *drop = read(boardOfItems(items));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "ordered URLs");
+    checkArray(strings(drop.urls), urls, "the same URLs, in the browser's order");
+    checkArray(drop.notes, @[@"[SimPlaylist] Tidal browser drop: 3 tracks"], "the line as before");
+
+    g_context = "TIDAL's rows, item 0 only";
+    drop = read(boardOfItems(@[@{NSPasteboardTypeURL: @"tidal://track/30"},
+                               @{NSPasteboardTypeURL: @"tidal://track/10", TidalBrowserPasteboardType: archive}]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindURLs, "rows on item 1 only aren't read (no TIDAL build writes that): its URLs");
+    checkArray(drop.notes, @[@"[SimPlaylist] received URL drop, scheme: tidal"], "with their line");
 }
 
 void testTakenWithNothing() {
@@ -522,6 +694,9 @@ int main(void) {
         testEachKind();
         testPriority();
         testFallThrough();
+        testEntities();
+        testEntitiesFallThrough();
+        testTidalAsTidalWritesIt();
         testTakenWithNothing();
         testNotTaken();
         testValidation();

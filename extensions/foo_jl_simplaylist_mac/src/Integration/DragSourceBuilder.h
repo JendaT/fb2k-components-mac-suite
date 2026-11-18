@@ -23,12 +23,13 @@ namespace simplaylist {
 
 // What a drag of these playlist indices carries. capture is what the panel's commands took for them
 // (-[PlaylistCommands captureIndices:]): nil when the gate failed or nothing was left, and the drag then still carries
-// the source playlist, its ref and the indices, with no paths and no capture. The payload: sourcePlaylist, the host's
-// number for the playlist on screen, or -1; sourceRef, its ref as text, or nil; indices, as given, unfiltered, or an
-// empty array with archivesIndices false (D220: a bound panel whose playlist isn't active,
+// the source playlist, its ref and the indices, with no paths, no entities and no capture. The payload: sourcePlaylist,
+// the host's number for the playlist on screen, or -1; sourceRef, its ref as text, or nil; indices, as given, unfiltered,
+// or an empty array with archivesIndices false (D220: a bound panel whose playlist isn't active,
 // -[PlaylistCommands dragIndicesNameActivePlaylist]); paths, the capture's tracks' that are valid UTF-8, with what the
-// host keeps for each one's file in the same order, for a promise read with no resolver answer. debugRendering prints the
-// drag's start.
+// host keeps for each one's file in the same order, for a promise read with no resolver answer. The entity list
+// (shared/jl_pasteboard.h, W10): those same tracks in that order, each with its path and subsong. debugRendering prints
+// the drag's start.
 SimPlaylistDragSource *buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *_Nullable capture,
                                        NSInteger sourcePlaylist, NSString *_Nullable sourceRef, bool archivesIndices,
                                        bool debugRendering);

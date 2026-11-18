@@ -5,6 +5,8 @@
 
 #import "SimPlaylistDragItem.h"
 
+#include "../../../../shared/jl_pasteboard.h"
+
 @interface SimPlaylistDragItem ()
 // What a read worked out: the URL, or NSNull for none. One object, so it can't be seen half set. Atomic: AppKit asks a
 // writer on the thread that reads. Two at once would at worst ask twice.
@@ -62,11 +64,15 @@
     if (_internalData) {
         [types addObject:SimPlaylistPasteboardType];
     }
+    if (_entitiesPlist) {
+        [types addObject:jl_pb::kEntities];
+    }
     return types;
 }
 
+// Only the URL types are promised: the internal data and the entities go with the item when it's written (K5).
 - (NSPasteboardWritingOptions)writingOptionsForType:(NSPasteboardType)type pasteboard:(NSPasteboard *)pasteboard {
-    if (_promisesFileURL && ![type isEqualToString:SimPlaylistPasteboardType]) {
+    if (_promisesFileURL && ![type isEqualToString:SimPlaylistPasteboardType] && ![type isEqualToString:jl_pb::kEntities]) {
         return NSPasteboardWritingPromised;
     }
     return 0;
@@ -94,6 +100,10 @@
     if ([type isEqualToString:SimPlaylistPasteboardType]) {
         return _internalData;
     }
+    // Before noteRead: the entities reach no file, so they don't keep the promises on the pasteboard any longer (K5).
+    if ([type isEqualToString:jl_pb::kEntities]) {
+        return _entitiesPlist;
+    }
     [_reads noteRead];
     return [[self urlForReading] pasteboardPropertyListForType:type];
 }
@@ -103,6 +113,7 @@
 // -[SimPlaylistView buildDragStart:] (B6a).
 + (id<NSPasteboardWriting>)firstItemForWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
                                   internalData:(NSData *)internalData
+                                 entitiesPlist:(NSArray *)entitiesPlist
                                          reads:(SimPlaylistDragReads *)dragReads {
     id<NSPasteboardWriting> firstItem = nil;
 
@@ -119,12 +130,14 @@
             writer.fileURL = (NSURL *)first;
         }
         writer.internalData = internalData;
+        writer.entitiesPlist = entitiesPlist;
         firstItem = writer;
     } else if (internalData) {
-        // No file URLs (cloud/non-local tracks): internal type only. If the archive failed
-        // there is nothing to put on the pasteboard, and no first item.
+        // No file URLs (cloud/non-local tracks, or files that are missing): the internal type and the entities (K5). If
+        // the archive failed there is nothing to put on the pasteboard, and no first item.
         NSPasteboardItem *pbItem = [[NSPasteboardItem alloc] init];
         [pbItem setData:internalData forType:SimPlaylistPasteboardType];
+        if (entitiesPlist) [pbItem setPropertyList:entitiesPlist forType:jl_pb::kEntities];
         firstItem = pbItem;
     }
 
@@ -138,6 +151,7 @@
 // Held as given, not copied: the view keeps the same payload and writers the delegate built.
 - (instancetype)initWithDragData:(NSDictionary *)dragData
                     internalData:(NSData *)internalData
+                   entitiesPlist:(NSArray *)entitiesPlist
                      fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
                            reads:(SimPlaylistDragReads *)reads
                         promised:(BOOL)promised
@@ -146,6 +160,7 @@
     if (self) {
         _dragData = dragData;
         _internalData = internalData;
+        _entitiesPlist = entitiesPlist;
         _fileWriters = fileWriters;
         _reads = reads;
         _promised = promised;

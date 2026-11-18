@@ -47,8 +47,8 @@ fi
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
 # CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h through it), CONTROLLER_STYLES_HEADER (the
 # display style glue's category) and CONTROLLER_BINDING_HEADER (the binding glue's, W7): one line each, written below as
-# the control is. shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER: no file of the
-# component includes it yet.
+# the control is. shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the
+# view, SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm

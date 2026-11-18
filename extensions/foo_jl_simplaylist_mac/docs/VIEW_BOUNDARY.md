@@ -223,11 +223,22 @@ Who reads what:
 - **The probe's** list-operations trial records the keys and their types, whether the archive reads back as the payload, whether
   `sourcePlaylist` and `indices` are what it expects, and the count of paths, never the paths.
 
-A drop reads, in this order (`+payloadFromPasteboard:localCapture:localDragData:optionHeld:`): the capture; the source view's
-payload, else the archived one; TIDAL's rows (`TidalBrowserPasteboardType`, in the order it chose); foobar2000 locations
-(`Fb2kLocationPasteboardType`, `Fb2kLocationsPasteboardType`, the album list's); file URLs; web URLs; a string. Its kind is one of
+Since W10 the drag's one item also carries the JL entity list (`shared/jl_pasteboard.h`'s `kEntities`,
+`com.foobar2000.jl.entities`, D219): the capture's tracks as `[{v, drag, ord, src, kind, loc, sub}]`, `kind` `track`, `loc` the
+host's path, `sub` its subsong, `ord` from 0 in the capture's order, `src` SimPlaylist's layout element GUID as text, one drag
+id. `DragSourceBuilder.mm` builds it with the payload, from the same walk of the capture; `SimPlaylistDragItem` declares it only
+when set, never promises it, and returns it before a promise's `noteRead`, so it neither asks the resolver nor keeps promises on
+the pasteboard (K5); with no file to offer, the plain `NSPasteboardItem` carries it beside the internal data. Only item 0 has
+it. No other component writes or reads it yet (p7-design section 7 says what each needs).
+
+A drop reads, in this order (`+payloadFromPasteboard:localCapture:localDragData:optionHeld:`, D219): the capture; the JL entity
+list (`jl_pb::readEntities`), as Locations, path and subsong, when every location is on this Mac (file, mac-volume), otherwise as
+OrderedURLs in its order, and on to the next with nothing read; the source view's payload, else the archived one; TIDAL's legacy
+rows (`TidalBrowserPasteboardType`, item 0's through `jl_pb::readLegacyTidal`, in the order it chose); foobar2000 locations
+(`Fb2kLocationPasteboardType`, `Fb2kLocationsPasteboardType`, the album list's); file URLs; web URLs; a string. A drag from a view
+in this process has entities only with a capture, which goes first, so in-process drops are as they were. Its kind is one of
 Nothing, Capture, Paths, OrderedURLs, URLs, Locations and Refused; its `notes` are the console lines the read made, which the
-delegate prints before it acts.
+delegate prints before it acts. The hover (`-dragOperationForInfo:`) offers Copy for the entity type from the types alone.
 
 ## The frame
 
@@ -299,7 +310,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `ColumnFitter.mm`, `PlaylistCommands.mm`, four one-line files
   importing `SimPlaylistController.h`, (since BX2) `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since
   Y13) `SimPlaylistController+Styles.h` and (since W7) `SimPlaylistController+Binding.h`, and (since W9) a one-line file
-  including `shared/jl_pasteboard.h` (Foundation and AppKit only), `-fsyntax-only` with no `-I` and no prefix header, plain
+  including `shared/jl_pasteboard.h` (Foundation and AppKit only; since W10 the view, `SimPlaylistDropPayload.mm` and
+  `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
   and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, compiled as C++
   (`-x c++`) so Foundation fails it too: 36 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++

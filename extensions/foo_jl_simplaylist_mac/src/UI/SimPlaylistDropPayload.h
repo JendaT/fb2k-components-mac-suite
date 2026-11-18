@@ -19,7 +19,8 @@ NS_ASSUME_NONNULL_BEGIN
 // A drag from a playlist view: the archived payload (+dragDataWithSourcePlaylist:...). The queue manager and plorg
 // hard-code this string.
 extern NSPasteboardType const SimPlaylistPasteboardType;
-// The TIDAL browser's rows: an archived dictionary whose "urls" are strings, in the order it chose.
+// The TIDAL browser's rows: an archived dictionary whose "urls" are strings, in the order it chose. Read from item 0 by
+// shared/jl_pasteboard.h's readLegacyTidal, until TIDAL writes the JL entity list (D219).
 extern NSPasteboardType const TidalBrowserPasteboardType;
 // foobar2000's native drag types (album list): one [path, subsong] pair, or an array of them.
 extern NSPasteboardType const Fb2kLocationPasteboardType;
@@ -33,11 +34,13 @@ typedef NS_ENUM(NSInteger, SimPlaylistDropKind) {
     SimPlaylistDropKindCapture,
     // A payload with no capture, another process's or one whose capture failed: its paths, copied.
     SimPlaylistDropKindPaths,
-    // The TIDAL browser's URLs, in the order it gave them.
+    // The TIDAL browser's URLs, in the order it gave them, or a JL entity list's locations, in its order, when not all of
+    // them are on this Mac.
     SimPlaylistDropKindOrderedURLs,
     // Files and folders from Finder or a library, web URLs, or the URLs of a string.
     SimPlaylistDropKindURLs,
-    // foobar2000 locations: paths, already in its form, and their subsongs.
+    // foobar2000 locations: paths, already in its form, and their subsongs: the album list's, or a JL entity list's in its
+    // order when every one is on this Mac (file or mac-volume).
     SimPlaylistDropKindLocations,
     // Not taken, with notes to print: what the pasteboard had couldn't be read, and nothing after it in the priority
     // order could be either. The view says it didn't take the drop, as it does for nil.
@@ -46,11 +49,13 @@ typedef NS_ENUM(NSInteger, SimPlaylistDropKind) {
 
 @interface SimPlaylistDropPayload : NSObject
 
-// What a drop brings, in this priority order: the capture; the source view's payload, else the archived payload on the
-// pasteboard; TIDAL's URLs (on to the next if none reads); foobar2000 locations (on to the next if their shape is
-// wrong); file URLs; web URLs; a string. localCapture and localDragData are the source view's, when the drag began in a
-// playlist view of this process: the capture, never archived, and the payload it built. optionHeld is read only with a
-// capture. nil when the pasteboard has none of these types and there's nothing to print: the view doesn't take the drop.
+// What a drop brings, in this priority order (D219): the capture; the JL entity list (shared/jl_pasteboard.h), as
+// Locations when every location is on this Mac, otherwise as OrderedURLs (on to the next if none reads); the source view's
+// payload, else the archived payload on the pasteboard; TIDAL's legacy rows, item 0's (on to the next if none reads);
+// foobar2000 locations (on to the next if their shape is wrong); file URLs; web URLs; a string. localCapture and
+// localDragData are the source view's, when the drag began in a playlist view of this process: the capture, never
+// archived, and the payload it built. optionHeld is read only with a capture. nil when the pasteboard has none of these
+// types and there's nothing to print: the view doesn't take the drop.
 + (nullable instancetype)payloadFromPasteboard:(NSPasteboard *)pasteboard
                                   localCapture:(nullable id)localCapture
                                  localDragData:(nullable NSDictionary *)localDragData

@@ -1983,6 +1983,26 @@ smoke_value() {
     awk -F'\t' -v key="$1=" '$1 == "# smoke" && index($3, key) == 1 { value = substr($3, length(key) + 1) } END { print value }' "$2"
 }
 
+# W10: one smoke line of a drag's entity list read back, "S of C the same, in order, R read back, first F, local L", with
+# what $3 has to hold besides. PASS when every one of the C captured tracks read back at its place (S = R = C), no result
+# with none captured, FAIL otherwise.
+entities_verdict() {
+    local label="$1" value="$2" want="$3" same captured read held=1
+    same="${value%% of *}"
+    captured="${value#* of }"
+    captured="${captured%% *}"
+    read="${value#*in order, }"
+    read="${read%% *}"
+    case "$value" in *"$want"*) ;; *) held=0 ;; esac
+    if [ "$captured" = 0 ]; then
+        info "$label: $value, so no result"
+    elif [ "$same" = "$captured" ] && [ "$read" = "$captured" ] && [ "$held" = 1 ]; then
+        pass "$label: $value"
+    else
+        fail "$label: $value"
+    fi
+}
+
 # on_quit's wait for workers, from its span. Empty with no such span: a build from before it, or a launch that never got
 # to its quit, as when a hung share holds the plan until the launch's wait kills it.
 quit_wait_text() {
@@ -2167,6 +2187,21 @@ cmd_smoke_check() {
         [ -z "$value" ] || info "the host's stats on the resolver's file: $value"
         value="$(smoke_value promise_stats_differ "$events")"
         [ -z "$value" ] || info "the first file without them: $value"
+
+        # W10: the drag's JL entity list, read back in process as another component's drop reads it (jl_pb::readEntities),
+        # from the drag's one item as a drag start builds it: the sample's drag, whose tracks are all on this Mac, and K5's
+        # scratch list of remote tracks, which have no file to offer, so the list goes on the plain item. Each read back is
+        # the capture's location and subsong at its place. The item's value is read, not written to a pasteboard as the
+        # item, so no promise is read and a pass doesn't say Finder takes the extra type: that's the hands-on drag.
+        no_entities="no record: a probe build from before W10"
+        value="$(smoke_value drag_entities "$events")"
+        if [ -z "$value" ]; then info "the drag's entity list: $no_entities"; else entities_verdict "the drag's entity list" "$value" "local 1"; fi
+        value="$(smoke_value drag_entities_remote "$events")"
+        if [ -z "$value" ]; then
+            info "the entity list with no file to offer (K5): $no_entities"
+        else
+            entities_verdict "the entity list with no file to offer (K5)" "$value" "first pasteboard_item, local 0"
+        fi
 
         # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right.
         text_paths="$(smoke_value drag_paths "$events")"

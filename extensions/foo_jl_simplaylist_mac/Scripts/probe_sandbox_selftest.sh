@@ -807,6 +807,9 @@ for index, trial in enumerate(plan["trials"]):
             if drag is not None:
                 lines.append("# listops_drag\t%d\tindex=%d step=%d name=%s tracks=%d writers=%d urls=0 promises=%d other=0 promised=1 first=item_promise internal=indices:array<number>,sourcePlaylist:number internal_same=1 snapshot=1 source_same=1 indices_same=1 paths=%d"
                              % (now, index, number, name, drag, drag, drag, drag))
+                # The drag's entity list read back, on its own line (W10).
+                lines.append("# drag_entities\t%d\tindex=%d step=%d name=%s n=%d tracks=%d captured=%d same=%d local=1 first=item_promise"
+                             % (now, index, number, name, drag, drag, drag, drag))
             parts = []
             for prefix, count in (("a", a), ("b", b), ("c", c)):
                 parts.append("%s_count=gone" % prefix if count is None else
@@ -1259,6 +1262,8 @@ touch "$HOME/Library/foobar2000-v2/new-file"
         [ ! -f "$SPL_FAKE/app_promise_read_back" ] || printf '# smoke\t1\tpromise_differs=/Volumes/a/x against /Volumes/a-1/x\n'
         printf "# smoke\t1\tpromise_stats=19 of 20 the resolver answered for have the host's stats, 0 with none from the host\n"
         printf "# smoke\t1\tpromise_stats_differ=size 100 against the host's 100, time +3600.000 s from the host's\n"
+        printf '# smoke\t1\tdrag_entities=%s\n' "$(cat "$SPL_FAKE/app_drag_entities" 2>/dev/null || echo '20 of 20 the same, in order, 20 read back, first item_promise, local 1')"
+        printf '# smoke\t1\tdrag_entities_remote=3 of 3 the same, in order, 3 read back, first pasteboard_item, local 0\n'
     fi
     printf '# window\t1\tfoobar2000-main\t5 6 7 8 0 0 9 9 \n'
     printf '# split\t1\tsplit-a\t0.000000, 0.000000, 11.000000, 21.000000;\n'
@@ -1338,7 +1343,8 @@ clear_flags() {
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
         "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime" \
-        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail" "$FAKE/app_guard" "$FAKE/app_drop_mount"
+        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail" "$FAKE/app_guard" "$FAKE/app_drop_mount" \
+        "$FAKE/app_drag_entities"
 }
 
 kill_fakes() {
@@ -1855,6 +1861,8 @@ output_has "smoke" "INFO  the first file without them: size 100 against the host
 output_has "smoke" "INFO  drag paths on mac-volume, text against resolver: 19 of 20 the same, 0 with no answer from the resolver"
 output_has "smoke" "INFO  the first that differs: /Volumes/a/x against /Volumes/a-1/x"
 output_has "smoke" "INFO  drag sample: 20 of 20 tracks read, the first track of 2 of 2 volumes"
+output_has "smoke" "PASS  the drag's entity list: 20 of 20 the same, in order, 20 read back, first item_promise, local 1"
+output_has "smoke" "PASS  the entity list with no file to offer (K5): 3 of 3 the same, in order, 3 read back, first pasteboard_item, local 0"
 if grep -q "the drag sample was cut" <<< "$OUTPUT"; then bad "a sample with nothing cut says it was"; else ok; fi
 same "the daily files are unchanged by the whole run" "$(daily_fingerprint)" "$FINGERPRINT"
 
@@ -1866,6 +1874,7 @@ echo 2 > "$FAKE/app_quit_left"
 echo '19 of 20' > "$FAKE/app_promise_read_back"
 echo 'stopped at its deadline, 19 tracks not read' > "$FAKE/app_drag_cut"
 echo '1 of 20 tracks read, the first track of 1 of 2 volumes' > "$FAKE/app_drag_sample"
+echo '19 of 20 the same, in order, 20 read back, first item_promise, local 1' > "$FAKE/app_drag_entities"
 touch "$FAKE/app_guard"
 expect "launch" 0 -- launch l2
 expect "wait" 0 -- wait l2 --timeout 30
@@ -1879,6 +1888,7 @@ output_has "a guard stop after the smoke line's count, from the launch's guard l
 output_has "who the wait at quit left" "INFO  wait at quit: 2.5 ms, 2 still in"
 output_has "a promise off the resolver" "FAIL  promise read back: 19 of 20 equal the resolver"
 output_has "a promise off the resolver" "INFO  the first promise that differs: /Volumes/a/x against /Volumes/a-1/x"
+output_has "an entity out of place (W10)" "FAIL  the drag's entity list: 19 of 20 the same, in order, 20 read back, first item_promise, local 1"
 output_has "a sample that was cut" "INFO  the drag sample was cut: stopped at its deadline, 19 tracks not read. A mount name that's out of date could be in what it left out"
 clear_flags
 prepare l3
@@ -1896,6 +1906,8 @@ output_has "and before the read back" "INFO  promise read back: $NO_SAMPLE"
 output_has "and before the drag source's line" "INFO  the drag source's promises: $NO_SAMPLE"
 output_has "and before the text's line" "INFO  drag paths on mac-volume, text against resolver: $NO_SAMPLE"
 output_has "and before the sample's line" "INFO  drag sample: $NO_SAMPLE"
+output_has "and before the entity list's line (W10)" "INFO  the drag's entity list: no record: a probe build from before W10"
+output_has "and before K5's" "INFO  the entity list with no file to offer (K5): no record: a probe build from before W10"
 clear_flags
 
 section "smoke-check: too few polls to say"
@@ -1974,6 +1986,29 @@ output_has "promises with another track's stats" "FAIL  the drag source's promis
 smoke_with_source 0 "0 of 0 $SOURCE_LINE, 0 with stats that aren't the track's"
 output_has "no track with a text path" "INFO  the drag source's promises: 0 of 0 $SOURCE_LINE, 0 with stats that aren't the track's, so no result"
 same "the drag source's words are the probe's" "$(grep -c "promise_source=%d of %d $SOURCE_LINE, %d with stats that aren't the track's" "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1"
+
+section "smoke-check: the drag's entity list (W10)"
+# On l3c's launch, each case adding its lines, as the last one of a key counts.
+smoke_with_entities() {
+    printf '# smoke\t1\tdrag_entities=%s\n# smoke\t1\tdrag_entities_remote=%s\n' "$2" "$3" >> "$ROOT/out/l3c/events-$(cat "$ROOT/out/l3c/launch.pid").tsv"
+    expect "smoke-check" "$1" -- smoke-check l3c
+}
+LOCAL_OK="20 of 20 the same, in order, 20 read back, first item_promise, local 1"
+REMOTE_OK="3 of 3 the same, in order, 3 read back, first pasteboard_item, local 0"
+smoke_with_entities 0 "$LOCAL_OK" "$REMOTE_OK"
+output_has "both read back" "PASS  the drag's entity list: $LOCAL_OK"
+output_has "both read back" "PASS  the entity list with no file to offer (K5): $REMOTE_OK"
+smoke_with_entities 2 "20 of 20 the same, in order, 21 read back, first item_promise, local 1" "$REMOTE_OK"
+output_has "more read back than captured" "FAIL  the drag's entity list: 20 of 20 the same, in order, 21 read back, first item_promise, local 1"
+smoke_with_entities 2 "20 of 20 the same, in order, 20 read back, first item_promise, local 0" "$REMOTE_OK"
+output_has "the sample's not all local" "FAIL  the drag's entity list: 20 of 20 the same, in order, 20 read back, first item_promise, local 0"
+smoke_with_entities 2 "$LOCAL_OK" "3 of 3 the same, in order, 3 read back, first none, local 0"
+output_has "no list on the plain item (K5)" "FAIL  the entity list with no file to offer (K5): 3 of 3 the same, in order, 3 read back, first none, local 0"
+smoke_with_entities 2 "$LOCAL_OK" "0 of 3 the same, in order, 0 read back, first pasteboard_item, local 0"
+output_has "none read back" "FAIL  the entity list with no file to offer (K5): 0 of 3 the same, in order, 0 read back, first pasteboard_item, local 0"
+smoke_with_entities 0 "0 of 0 the same, in order, 0 read back, first none, local 0" "$REMOTE_OK"
+output_has "no track sampled" "INFO  the drag's entity list: 0 of 0 the same, in order, 0 read back, first none, local 0, so no result"
+same "the entity list's words are the probe's" "$(grep -c '%s=%zu of %zu the same, in order, %zu read back, first %s, local %d' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4
@@ -3518,7 +3553,7 @@ if report_of l1 | grep -q '^## Profile census'; then ok; else bad "no census sec
 same "it waits out the host's switch, then works from the 10k fixture" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["name"])' "$ROOT/out/l1.listops.r1.app.a1/plan.json")" \
     "[('quiet', '10k'), ('listops', '10k')] probe 10k"
-output_has "its summary" "List operations: 33 steps, 33 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok"
+output_has "its summary" "List operations: 33 steps, 33 driven, 0 not driven; checks 6 of 6 pass; playlist_insert_items gave the first index: yes; ended ok"
 output_has "and how to hold it against another label" "--label l1 --compare <label>"
 if report_of l1 | grep -q '^## List operations'; then ok; else bad "no section in the report"; fi
 same "and the matrix line" "$(sed -n 3p "$ROOT/out/l1.report.md" | cut -d. -f1)" "Matrix: listops"

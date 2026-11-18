@@ -26,6 +26,7 @@
 #import "../Integration/OpenPathProbe.h"
 #endif
 #import "../../../../shared/UIStyles.h"
+#include "../../../../shared/jl_pasteboard.h"
 
 #include <vector>
 
@@ -248,6 +249,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // Register for drag & drop
     [self registerForDraggedTypes:@[
         SimPlaylistPasteboardType,
+        jl_pb::kEntities,       // The JL entity list (W10)
         TidalBrowserPasteboardType,
         Fb2kLocationPasteboardType,
         Fb2kLocationsPasteboardType,
@@ -1929,6 +1931,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     id<NSPasteboardWriting> firstItem = [SimPlaylistDragItem firstItemForWriters:source.fileWriters
                                                                     internalData:source.internalData
+                                                                   entitiesPlist:source.entitiesPlist
                                                                            reads:source.reads];
 
     return [[SimPlaylistDragStart alloc] initWithFirstItem:firstItem
@@ -2226,6 +2229,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         return optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
     } else if (isSimPlaylistSource || [pb.types containsObject:SimPlaylistPasteboardType]) {
         // No snapshot: such a drop can only copy
+        return NSDragOperationCopy;
+    } else if ([pb.types containsObject:jl_pb::kEntities]) {
+        // Another component's entity list, from its type alone: no data is read while the drag moves
         return NSDragOperationCopy;
     } else if ([pb.types containsObject:Fb2kLocationsPasteboardType] ||
                [pb.types containsObject:Fb2kLocationPasteboardType] ||

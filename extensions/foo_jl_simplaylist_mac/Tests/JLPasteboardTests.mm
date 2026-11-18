@@ -6,7 +6,7 @@
 //  unique name: one array on item 0 (SimPlaylist's N+1 item layout); an array per item; the N+1 dedupe and the first of
 //  a repeated ordinal; two drag ids, the first kept; a container through a data provider, expanded in place; an entity
 //  with no location taking its item's public.url (a file URL unescaped, a promised URL read only at the drop); allLocal;
-//  the legacy TIDAL shape, its cap and a wrong root (DragPayloadTests.mm's cases, which W10 retires with DragPayload.h),
+//  the legacy TIDAL shape, its cap and a wrong root (DragPayloadTests.mm's cases, which W10 retired with DragPayload.h),
 //  from item 0 only;
 //  class, shape and scheme rejects; a hover that reads no data; the cap at a small size; no entities at all; the
 //  writer's keys and a round trip. No SDK; run by Scripts/build.sh.

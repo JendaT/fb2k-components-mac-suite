@@ -1468,12 +1468,14 @@ LISTOPS_CHECKS = ("The source changed during the drag, so the Move into it copie
                   "A Move to another playlist took the tracks out of A, into B",
                   "Tabs moved mid-drag with C holding A's tracks: only A lost tracks",
                   "The source removed mid-drag: the Move only copied",
-                  "Back as it was: the three gone, the queue empty, the playlist from before active")
+                  "Back as it was: the three gone, the queue empty, the playlist from before active",
+                  "Each drag start carried the JL entity list: a track each, in order (W10)")
 listops_launches, listops_text = label_report("listopsok")
 listops_section = section_of(listops_text, "## List operations")
 listops_ok = report.listops_launch_of(listops_launches)
-check("every step's record, drag start and console line is read",
-      (len(listops_ok.listops_steps), len(listops_ok.listops_drags), len(listops_ok.listops_console)), (33, 7, 3))
+check("every step's record, drag start, entity line and console line is read",
+      (len(listops_ok.listops_steps), len(listops_ok.listops_drags), len(listops_ok.listops_entities), len(listops_ok.listops_console)),
+      (33, 7, 7, 3))
 check("a console line keeps its spaces and its own '='-free words",
       listops_ok.listops_console[0], (16, "[SimPlaylist] source changed during the drag; tracks copied, not moved"))
 records = report.listops_records(listops_ok)
@@ -1503,8 +1505,10 @@ check_true("what only A losing tracks rests on, the case first",
 check_true("no check fails", "FAIL" not in listops_section)
 check_true("nothing flagged", "## Flags\n\nNone." in listops_text)
 check_true("no comparison asked for, none made", "Compared with" not in listops_text)
+check_true("what the entity check rests on", "| %s | pass | 7 of 7 drag starts with n the tracks dragged, each the capture's in order |"
+           % LISTOPS_CHECKS[5] in listops_section)
 check("its summary", report.listops_summary(os.path.join(FIXTURES, "listopsok.listops.r1.app.a1")),
-      "33 steps, 33 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok")
+      "33 steps, 33 driven, 0 not driven; checks 6 of 6 pass; playlist_insert_items gave the first index: yes; ended ok")
 check("a launch with no such trial", report.listops_summary(os.path.join(FIXTURES, "knobok.knob.r1.app.a1")),
       "no list-operations trial in this launch")
 
@@ -1526,6 +1530,7 @@ check("and the other way round", report.listops_compare(listops_ok, listops_diff
 shorter = report.Launch("x", "", 0, "", 0, FIXTURES)
 shorter.trials, shorter.listops_steps = listops_ok.trials, listops_ok.listops_steps[:-1]
 shorter.listops_drags, shorter.listops_console = listops_ok.listops_drags, listops_ok.listops_console
+shorter.listops_entities = listops_ok.listops_entities
 check("a step only one of them has", report.listops_compare(shorter, listops_ok, "listopsok"), ["step 32 cleanup: only in listopsok"])
 check("a step the other hasn't", report.listops_compare(listops_ok, shorter, "shorter"), ["step 32 cleanup: not in shorter"])
 diff_section = section_of(listops_diff_text, "## List operations")
@@ -1535,7 +1540,7 @@ diff_flags = listops_diff_text.split("## Flags")[1]
 check_true("flagged: the check", "list operations, listops r1 app: %s" % LISTOPS_CHECKS[0] in diff_flags)
 check_true("flagged: the step not driven", "list operations, listops r1 app: not driven: undo: not_first_responder" in diff_flags)
 check("its summary says what wasn't driven and what failed", report.listops_summary(os.path.join(FIXTURES, "listopsdiff.listops.r1.app.a1")),
-      "33 steps, 32 driven, 1 not driven (undo: not_first_responder); checks 4 of 5 pass; playlist_insert_items gave the first index: yes; "
+      "33 steps, 32 driven, 1 not driven (undo: not_first_responder); checks 5 of 6 pass; playlist_insert_items gave the first index: yes; "
       "ended ok; failed: " + LISTOPS_CHECKS[0])
 
 compared_text, _, compared = report.make_report_compared(FIXTURES, "listopsdiff", "listopsok")
@@ -1573,6 +1578,7 @@ LISTOPS_M5 = "playlist_insert_items gave the first index it inserted at (M5's op
 def listops_variant(change):
     variant = report.Launch("x", "", 0, "", 0, FIXTURES)
     variant.trials, variant.listops_drags, variant.listops_console = listops_ok.trials, listops_ok.listops_drags, listops_ok.listops_console
+    variant.listops_entities = listops_ok.listops_entities
     variant.listops_steps = [dict(fields) for fields in listops_ok.listops_steps]
     change({fields["name"]: fields for fields in variant.listops_steps})
     return variant
@@ -1620,6 +1626,34 @@ check("and still after the tab move",
 check("the case held, C lost tracks instead of A: fails",
       listops_check(listops_variant(lambda steps: steps["tabs_move"].update(a_count="47", a_order="cd48d00bb9851eed", c_count="44")), TABS),
       ("FAIL", "C held A's tracks at the capture: yes; 3 tracks dragged; A +0, B +3, C changed"))
+
+# W10: each drag start's entity list on its own line, n the tracks dragged, each the capture's in order. --compare doesn't
+# hold it, so a label from before W10 still compares field for field; its own check fails there.
+ENTITIES = LISTOPS_CHECKS[5]
+
+
+def entities_variant(change):
+    """listopsok's record with its entity lines changed, by step: a line updated, or taken out."""
+    variant = listops_variant(lambda steps: None)
+    by_step = {int(fields["step"]): dict(fields) for fields in listops_ok.listops_entities}
+    change(by_step)
+    variant.listops_entities = list(by_step.values())
+    return variant
+
+
+before_w10 = entities_variant(lambda by_step: by_step.clear())
+check("a label from before W10: no line, so it fails", listops_check(before_w10, ENTITIES),
+      ("FAIL", "no drag_entities line: a probe build from before W10"))
+check("and compares field for field with one that has them", report.listops_compare(before_w10, listops_ok, "listopsok"), [])
+check("n short of the tracks dragged: fails, naming the first",
+      listops_check(entities_variant(lambda by_step: by_step[13].update(n="2", same="2", captured="2")), ENTITIES),
+      ("FAIL", "6 of 7 drag starts with n the tracks dragged, each the capture's in order; first off: step 13 option_copy, n 2 of 3 "
+               "tracks, 2 the same"))
+check("one out of place: fails", listops_check(entities_variant(lambda by_step: by_step[10].update(same="3")), ENTITIES)[0], "FAIL")
+check("a drag start with no entity line: fails",
+      listops_check(entities_variant(lambda by_step: by_step.pop(29)), ENTITIES)[1].split(";")[0],
+      "6 of 7 drag starts with n the tracks dragged, each the capture's in order")
+check_true("flagged with the rest", ENTITIES in report.listops_failures(before_w10))
 
 # Where detection reads through the service, the rows about it say what they hold. A label from before has no such line.
 _, drawn_text = label_report("drawn")

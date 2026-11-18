@@ -337,6 +337,15 @@ shared reads, so one track with no answer doesn't stop the rest asking:
   the resolver answers for has no promise, as a drag start leaves it out, so it counts against N here and can be the first file, named
   `no promise from the drag source`, though `the drag source's promises` leaves it out of its M: `promise read back` counts it instead,
   below M with no URL, and so does `drag paths`.
+- `the drag's entity list: S of C the same, in order, R read back, first F, local L` (W10): the JL entity list on the sampled
+  drag's one item, as `-[SimPlaylistView buildDragStart:]` makes it (`firstItemForWriters:internalData:entitiesPlist:reads:`),
+  read back as another component's drop reads it (`jl_pb::readEntities`, on the main thread, from a pasteboard of the probe's own
+  holding the item's value, so no promise is read): C the capture's tracks, R the locations read back, S those with the capture's
+  location and subsong at their place. S = R = C with `local 1` (the sample's tracks are all on this Mac) passes, 0 of 0 is no
+  result, anything else fails. `the entity list with no file to offer (K5)` is the same for a scratch list of three `tidal://`
+  handles in no playlist, whose drag has no file writer, so the list rides on the plain item: it also needs
+  `first pasteboard_item, local 0`. A probe build from before W10 has no record. Neither says Finder takes the extra type, nor
+  that a drop in another component reads it: that's the hands-on drag.
 - `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
   needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
@@ -350,7 +359,7 @@ What a pass doesn't say: the sample reads on a worker, where the resolver has up
 1 s and then the text path stands if its file has the track's stats, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
 it hears, not that a real drag on a slow volume hears it in time. It reads the drag source's writers, which `dragPromise` makes, not the
 capture a panel's commands take at a drag start (`--listops`' drag steps go through that, and record counts), and no gate here reaches the drag's one
-item, which is all a one-track drag has: `+[SimPlaylistDragItem firstItemForWriters:internalData:reads:]` wraps it, under
+item, which is all a one-track drag has: `+[SimPlaylistDragItem firstItemForWriters:internalData:entitiesPlist:reads:]` wraps it, under
 `Tests/DragItemTests.mm` with no host since B6a, and a real one-track drop is a hand check. A hung share can hold the sample past its 5 s,
 as a track already going has no limit, until the launch's `wait --timeout` kills it. These lines then say `no record`, as they do for a probe
 build from before them, and so does the wait at quit's, as the launch never got to its quit. `the plan didn't finish` is what tells the two apart.
@@ -1567,6 +1576,7 @@ the hands-on list.
                            queue= view_count= view_sel= view_focus= console=
 # listops_drag     <t_ns>  index= step= name= tracks= writers= urls= promises= other= promised=0|1 first=item_promise|item_url|pasteboard_item|none
                            internal=<key:type,...> internal_same=0|1 snapshot=0|1 source_same=0|1 indices_same=0|1 paths=
+# drag_entities    <t_ns>  index= step= name= n= tracks= captured= same= local=0|1 first=item_promise|item_url|pasteboard_item|none
 # listops_console  <t_ns>  index= step= line= text=<the line>
 # trial_end        <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
 ```
@@ -1588,6 +1598,12 @@ the hands-on list.
   there's a capture, whether `sourcePlaylist` is the host's number for the playlist on screen and `indices` the ones given, and
   how many paths, never the paths. URLs against promises goes by the volumes mounted, so two labels compare only with the music
   volume in the same state.
+- `# drag_entities` (W10), for each drag begun, on a line of its own so `--compare` holds `# listops_drag` field for field
+  against a label from before it: the JL entity list on the drag's one item, read back as another component's drop reads it
+  (`jl_pb::readEntities`, on a pasteboard of the probe's own holding the item's value, so no file URL is written and no promise
+  read). `n` locations read back, `tracks` dragged, `captured` the capture's tracks, `same` how many read back with the capture's
+  location and subsong at their place, `local` the reader's `allLocal`, `first` the item's kind. Not compared; the report checks
+  it (below).
 - `# listops_console`: each SimPlaylist line (`[SimPlaylist] ` at its start, not the probe's) printed on main during the step, from
   a `console_receiver` the constructor puts in the chain in an armed probe only. A word with a slash or a backslash, a path or a
   URL, is `<path>` (`listopsConsoleLine`, with a table test). Workers' lines aren't taken, so one can't land in one label's step
@@ -1617,6 +1633,7 @@ checks for what the design expects of the M5 steps, each with what it rests on:
 | Check | Goes by |
 |---|---|
 | The source changed during the drag, so the Move into it copied, and said so (M5) | A grew by the tracks dragged from `edited_capture` to `edited_move`, and the copy line in `edited_move` |
+| Each drag start carried the JL entity list: a track each, in order (W10) | Every drag start's `# drag_entities`: `n` the tracks dragged, and `captured` and `same` equal to it. No such line at all (a probe from before W10) fails |
 | A Move to another playlist took the tracks out of A, into B | From `cross_capture` to `cross_move`: A less and B more by the tracks dragged |
 | playlist_insert_items gave the first index it inserted at (M5's open question) | `cross_move`'s `readback_found` and `readback_missing`, the read-back's own mark: `yes` if it found the tracks where the insert said, `no` if it didn't, `not shown` with neither (a Move not driven, no read-back, or a build from before BT3f). The Move counting as driven isn't enough, as `performDragOperation:` takes any drop with a capture whatever the controller does with it. An answer, never a failure |
 | Tabs moved mid-drag with C holding A's tracks: only A lost tracks | The case first: at `tabs_select`, what the drag captured from, and at `tabs_capture`, after the tab move, C's count and order are A's. Then from `tabs_capture` to `tabs_move`: A less and B more by the tracks dragged, C's count and order the same. Without the case it fails |
@@ -2858,7 +2875,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```

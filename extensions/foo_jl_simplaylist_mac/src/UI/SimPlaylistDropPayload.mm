@@ -4,7 +4,7 @@
 //
 
 #import "SimPlaylistDropPayload.h"
-#include "../Core/DragPayload.h"
+#include "../../../../shared/jl_pasteboard.h"
 
 NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
 NSPasteboardType const TidalBrowserPasteboardType = @"com.foobar2000.tidal.browser.rows";
@@ -170,6 +170,39 @@ static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *path
 
     NSMutableArray<NSString *> *notes = [NSMutableArray array];
 
+    // The JL entity list (shared/jl_pasteboard.h, D219): another component's drag, in its order, each track's exact
+    // subsong. A drag from a view in this process has one only with a capture, which went first. All on this Mac: the
+    // locations as they are, as foobar2000's locations are; otherwise imported as URLs, in this order. Nothing read: on to
+    // the next type. No location is printed.
+    if (std::optional<jl_pb::OrderedDrop> entities = jl_pb::readEntities(pb)) {
+        if (entities->locations.count > 0) {
+            NSString *leftOut = entities->rejected > 0
+                                    ? [NSString stringWithFormat:@", %lu left out", (unsigned long)entities->rejected]
+                                    : @"";
+            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] Entity list drop: %lu tracks%@",
+                                                        (unsigned long)entities->locations.count, leftOut]];
+            if (entities->allLocal) {
+                SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindLocations notes:notes];
+                drop.paths = entities->locations;
+                drop.subsongs = entities->subsongs;
+                return drop;
+            }
+            NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithCapacity:entities->locations.count];
+            for (NSString *location in entities->locations) {
+                NSURL *url = [NSURL URLWithString:location];
+                if (url) [urls addObject:url];
+            }
+            if (urls.count > 0) {
+                SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindOrderedURLs notes:notes];
+                drop.urls = urls;
+                return drop;
+            }
+        } else if (entities->rejected > 0) {
+            [notes addObject:@"[SimPlaylist] Ignoring entity list drop with unexpected shape"];
+        }
+        // Fall through to other handlers if no entity could be read
+    }
+
     // No snapshot: another process's payload, or one whose capture failed. Copy only.
     NSDictionary *dragData = localDragData;
     if (!dragData && [pb.types containsObject:SimPlaylistPasteboardType]) {
@@ -200,34 +233,27 @@ static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *path
         return drop;
     }
 
-    // Tidal browser drop
+    // Tidal browser drop: its legacy rows, item 0's, until TIDAL writes the entity list (D219).
     if ([pb.types containsObject:TidalBrowserPasteboardType]) {
-        NSData *data = [pb dataForType:TidalBrowserPasteboardType];
-        if (data) {
-            id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:
-                             [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], nil]
-                                                                fromData:data
-                                                                   error:nil];
-            NSArray<NSString *> *urlStrings = simplaylist::validatedTidalDragURLs(unarchived);
-            if (urlStrings.count > 0) {
-                [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] Tidal browser drop: %lu tracks", (unsigned long)urlStrings.count]];
+        NSArray<NSString *> *urlStrings = jl_pb::readLegacyTidal(pb);
+        if (urlStrings.count > 0) {
+            [notes addObject:[NSString stringWithFormat:@"[SimPlaylist] Tidal browser drop: %lu tracks", (unsigned long)urlStrings.count]];
 
-                NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-                for (NSString *urlStr in urlStrings) {
-                    NSURL *url = [NSURL URLWithString:urlStr];
-                    if (url) {
-                        [urls addObject:url];
-                    }
+            NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+            for (NSString *urlStr in urlStrings) {
+                NSURL *url = [NSURL URLWithString:urlStr];
+                if (url) {
+                    [urls addObject:url];
                 }
+            }
 
-                // The browser already ordered these (albums in list order,
-                // a playlist in playlist order); a Finder-style sort by
-                // album artist and album would undo it.
-                if (urls.count > 0) {
-                    SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindOrderedURLs notes:notes];
-                    drop.urls = urls;
-                    return drop;
-                }
+            // The browser already ordered these (albums in list order,
+            // a playlist in playlist order); a Finder-style sort by
+            // album artist and album would undo it.
+            if (urls.count > 0) {
+                SimPlaylistDropPayload *drop = [[self alloc] initWithKind:SimPlaylistDropKindOrderedURLs notes:notes];
+                drop.urls = urls;
+                return drop;
             }
         }
         // Fall through to other handlers if Tidal data couldn't be read

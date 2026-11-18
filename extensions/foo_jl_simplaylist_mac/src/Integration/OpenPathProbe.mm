@@ -67,6 +67,7 @@
 #include "SdkPlaylistHost.h"
 #include "SimPlaylistSettingsLoader.h"
 #import "../../../../shared/jl_decorator_api.h"
+#include "../../../../shared/jl_pasteboard.h"
 
 #include <SDK/menu_helpers.h>
 
@@ -1405,7 +1406,7 @@ struct DragPathList {
     std::vector<std::string> paths;
     std::vector<uint32_t> subsongs;                 // each one's, for the drag source's capture
     std::vector<simplaylist::HostFileStats> stats;  // what the host keeps for each one's file, as a drag start takes it
-    // What the drag source built for these tracks, as one drag of them in this order (dragSourceWriters): each file's
+    // What the drag source built for these tracks, as one drag of them in this order (dragSourceOf): each file's
     // writer, a URL or a promise. Empty for none.
     NSArray<id<NSPasteboardWriting>> *sourceWriters = @[];
     size_t volumes = 0;
@@ -1468,25 +1469,106 @@ DragPathList dragPathsToSample() {
     return list;
 }
 
-// What the drag source the app builds a drag with (DragSourceBuilder.h) builds for the sampled tracks, as one drag of
-// them in the sample's order: the writers a drag start puts on its pasteboard. So the read back takes the promises the
-// app makes, with the path and stats the builder pairs for each track, not a pairing of the sample's own. The capture
-// holds the playlists' own handles, made again from the tracks' locations, as the metadb keeps one a location: a
+// What the drag source the app builds a drag with (DragSourceBuilder.h) builds for these tracks, as one drag of them in
+// this order: the writers a drag start puts on its pasteboard, the entity list and the capture. So the read back takes the
+// promises the app makes, with the path and stats the builder pairs for each track, not a pairing of the sample's own. The
+// capture holds the playlists' own handles, made again from the tracks' locations, as the metadb keeps one a location: a
 // panel's commands capture only from the playlist on screen while it's the active one, and the sample takes tracks
-// from every playlist. On main, as a drag start: nothing here reads a file, as a mac-volume path is always promised.
-// The capture's handles go with the source, on main.
-NSArray<id<NSPasteboardWriting>> *dragSourceWriters(const DragPathList &list) {
-    if (list.paths.empty()) return @[];
+// from every playlist. On main, as a drag start: nothing here reads a file, as a mac-volume path is always promised and
+// a remote one has no file. The capture's handles go with the source, on main. nil with no track.
+SimPlaylistDragSource *dragSourceOf(const std::vector<std::string> &paths, const std::vector<uint32_t> &subsongs) {
+    if (paths.empty()) return nil;
     simplaylist::SdkPlaylistHost host;
     simplaylist::DragCapture capture;
-    capture.tracks = host.tracksFromLocations(list.paths, list.subsongs);
-    if (!capture.tracks || capture.tracks->count() == 0) return @[];
+    capture.tracks = host.tracksFromLocations(paths, subsongs);
+    if (!capture.tracks || capture.tracks->count() == 0) return nil;
     const size_t count = capture.tracks->count();
     for (size_t i = 0; i < count; i++) capture.indices.push_back(i);
     SimPlaylistDragCapture *box = [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
     // No playlist and no ref: the payload's, which the sample doesn't read. No console line.
     return simplaylist::buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, count)], box, -1, nil, true,
-                                        false).fileWriters;
+                                        false);
+}
+
+// What readBackDragEntities found.
+struct DragEntitiesBack {
+    size_t captured = 0;     // the capture's tracks
+    size_t read = 0;         // locations read back
+    size_t same = 0;         // of those, the ones with the capture's location and subsong at their place
+    bool allLocal = false;   // the reader's allLocal
+    const char *first = "none";  // the item: item_promise, item_url, pasteboard_item or none
+};
+
+// W10 (D219, K5): what a drag's one item carries as the JL entity list, read back as another component's drop reads it:
+// the item's kEntities value (the writer's own pasteboardPropertyListForType:, or the plain item's), on a pasteboard of its
+// own through jl_pb::readEntities, against the capture's tracks, place by place. The value goes onto a fresh item rather
+// than the drag's item being written, so no file URL is written and no promise read: nothing here reaches a file. On main.
+DragEntitiesBack readBackDragEntities(id<NSPasteboardWriting> firstItem, id capture) {
+    DragEntitiesBack back;
+    id value = nil;
+    if ([(NSObject *)firstItem isKindOfClass:[SimPlaylistDragItem class]]) {
+        SimPlaylistDragItem *item = (SimPlaylistDragItem *)firstItem;
+        back.first = item.promisesFileURL ? "item_promise" : "item_url";
+        value = [item pasteboardPropertyListForType:jl_pb::kEntities];
+    } else if ([(NSObject *)firstItem isKindOfClass:[NSPasteboardItem class]]) {
+        back.first = "pasteboard_item";
+        value = [(NSPasteboardItem *)firstItem propertyListForType:jl_pb::kEntities];
+    }
+    std::vector<std::pair<std::string, uint32_t>> captured;
+    if ([capture isKindOfClass:[SimPlaylistDragCapture class]]) {
+        const simplaylist::DragCapture &held = [(SimPlaylistDragCapture *)capture capture];
+        if (held.tracks) {
+            const metadb_handle_list &handles = simplaylist::handlesOf(*held.tracks);
+            for (t_size i = 0; i < handles.get_count(); i++) {
+                captured.emplace_back(handles[i]->get_path(), handles[i]->get_subsong_index());
+            }
+        }
+    }
+    back.captured = captured.size();
+    if (!value) return back;
+    NSPasteboardItem *fresh = [[NSPasteboardItem alloc] init];
+    if (![fresh setPropertyList:value forType:jl_pb::kEntities]) return back;
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    if ([board writeObjects:@[fresh]]) {
+        const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(board);
+        if (drop) {
+            back.read = drop->locations.count;
+            back.allLocal = drop->allLocal;
+            for (size_t i = 0; i < back.read && i < captured.size(); i++) {
+                const char *location = drop->locations[i].UTF8String;
+                if (location && captured[i].first == location && captured[i].second == drop->subsongs[i].unsignedIntValue) {
+                    back.same++;
+                }
+            }
+        }
+    }
+    [board releaseGlobally];
+    return back;
+}
+
+// The smoke line for a drag source's entity list, read back in process (readBackDragEntities) from the drag's one item as
+// -[SimPlaylistView buildDragStart:] makes it. With no source, nothing captured.
+void noteDragEntities(const char *key, SimPlaylistDragSource *source) {
+    DragEntitiesBack back;
+    if (source) {
+        id<NSPasteboardWriting> first = [SimPlaylistDragItem firstItemForWriters:source.fileWriters
+                                                                    internalData:source.internalData
+                                                                   entitiesPlist:source.entitiesPlist
+                                                                           reads:source.reads];
+        back = readBackDragEntities(first, source.capture);
+    }
+    note("smoke", "%s=%zu of %zu the same, in order, %zu read back, first %s, local %d", key, back.same, back.captured, back.read,
+         back.first, back.allLocal ? 1 : 0);
+}
+
+// K5's scratch list: remote tracks, whose drag has no file to offer, so the entity list goes on the plain item. Handles
+// made from these locations alone, in no playlist; nothing is looked up for them.
+const char *const kDragRemoteLocations[] = {"tidal://track/3", "tidal://track/1", "tidal://track/2"};
+
+SimPlaylistDragSource *remoteDragSource() {
+    const std::vector<std::string> remote(std::begin(kDragRemoteLocations), std::end(kDragRemoteLocations));
+    return dragSourceOf(remote, std::vector<uint32_t>(remote.size(), 0));
 }
 
 struct DragPathSample {
@@ -1631,7 +1713,7 @@ void noteDragSample(const DragPathSample &sample) {
     if (!cut.empty()) note("smoke", "drag_sample_cut=%s", cut.c_str());
     note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample.same, sample.checked, sample.unresolved);
     if (!sample.firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample.firstDifference.c_str());
-    // The promises read back are the drag source's (dragSourceWriters).
+    // The promises read back are the drag source's (dragSourceOf).
     note("smoke", "promise_source=%d of %d tracks with a text path have one from the drag source, %d with stats that aren't the track's",
          sample.sourcePromised, sample.sourceDue, sample.sourceStatsOff);
     note("smoke", "promise_read_back=%d of %d", sample.promisesSame, sample.promises);
@@ -1649,7 +1731,11 @@ void noteDragPaths(dispatch_block_t next) {
     DragPathList list;
     try {
         list = dragPathsToSample();
-        list.sourceWriters = dragSourceWriters(list);
+        SimPlaylistDragSource *source = dragSourceOf(list.paths, list.subsongs);
+        list.sourceWriters = source ? source.fileWriters : @[];
+        // The sample's drag and K5's scratch list, each read back as another component's drop reads its entities (W10).
+        noteDragEntities("drag_entities", source);
+        noteDragEntities("drag_entities_remote", remoteDragSource());
     } catch (const std::exception &e) {
         note("smoke", "drag_paths_error=%s", e.what());
     }
@@ -10562,6 +10648,13 @@ void listopsNoteDrag(const ListopsRun &run, NSIndexSet *indices, SimPlaylistDrag
          (unsigned long)start.fileWriters.count, urls, promises, others, start.promised ? 1 : 0, firstKind, types.c_str(),
          [unarchived isEqual:payload] ? 1 : 0, start.snapshot ? 1 : 0, sourceSame ? 1 : 0, [payload[@"indices"] isEqual:given] ? 1 : 0,
          [paths isKindOfClass:[NSArray class]] ? (unsigned long)[(NSArray *)paths count] : 0UL);
+    // The JL entity list on the drag's one item (W10), read back as another component's drop reads it, on its own line so
+    // the record above compares field for field with a label from before it: n read back, against the tracks dragged and
+    // the capture's tracks, place by place.
+    const DragEntitiesBack back = readBackDragEntities(start.firstItem, start.snapshot);
+    note("drag_entities", "index=%lu step=%lu name=%s n=%zu tracks=%lu captured=%zu same=%zu local=%d first=%s",
+         (unsigned long)run.trial.index, (unsigned long)run.step, run.steps[run.step].name, back.read,
+         (unsigned long)indices.count, back.captured, back.same, back.allLocal ? 1 : 0, back.first);
 }
 
 // A drag of what's selected in the view, begun as -mouseDragged: begins one, with no session.

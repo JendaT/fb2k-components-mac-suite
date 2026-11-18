@@ -33,7 +33,8 @@ on another try. --estimated-verdict is the same for the estimated trial's checks
 The list-operations trial (BT3) records state, not time. --compare holds the label's record against
 another label's, field for field, adds what differs to the report and prints it, and exits 2 if
 anything does: 0 when every field of every step is the same. --listops-summary prints one launch's
-steps and checks in a line, for the driver.
+steps and checks in a line, for the driver. From W10 each drag start's entity list, read back in process, is a
+"# drag_entities" line of its own, which --compare doesn't hold, and a check says n is the tracks dragged.
 
 The panels trial (measure_open_path.sh --panels) records each panel at each of its steps, as a table with
 no verdict: what the numbers have to be is the phase's to say. --panels-summary prints one launch's in a
@@ -474,6 +475,7 @@ class Launch:
         self.knob_looks = {}          # each "# knob_look", by its when: held, released, settled
         self.listops_steps = []       # the fields of each "# listops_step", in order (BT3)
         self.listops_drags = []       # of each "# listops_drag"
+        self.listops_entities = []    # of each "# drag_entities": the drag's entity list read back (W10)
         self.listops_console = []     # each "# listops_console" as (step, its text)
         self.panel_lines = []         # the fields of each "# panel", in order
         self.panels_steps = []        # of each "# panels_step"
@@ -664,6 +666,8 @@ def read_events(launch):
                     launch.listops_steps.append(key_values(parts[2]))
                 elif tag == "listops_drag" and len(parts) > 2:
                     launch.listops_drags.append(key_values(parts[2]))
+                elif tag == "drag_entities" and len(parts) > 2:
+                    launch.listops_entities.append(key_values(parts[2]))
                 elif tag == "listops_console" and len(parts) > 2:
                     head, _, text = parts[2].partition(" text=")
                     launch.listops_console.append((to_int(key_values(head).get("step"), -1), text))
@@ -4989,8 +4993,10 @@ def listops_launch_of(launches):
 
 
 def listops_records(launch):
-    """Each step's record in order: its number, name, fields, what its drag start built (or None) and its console lines."""
+    """Each step's record in order: its number, name, fields, what its drag start built (or None), its console lines and
+    its drag's entity list as read back (or None; W10, on a line of its own, so --compare doesn't hold it)."""
     drags = {to_int(d.get("step"), -1): d for d in launch.listops_drags}
+    entities = {to_int(e.get("step"), -1): e for e in launch.listops_entities}
     console = defaultdict(list)
     for step, text in launch.listops_console:
         console[step].append(text)
@@ -4998,8 +5004,30 @@ def listops_records(launch):
     for fields in launch.listops_steps:
         step = to_int(fields.get("step"), -1)
         records.append({"step": step, "name": fields.get("name", "-"), "fields": fields, "drag": drags.get(step),
-                        "console": console.get(step, [])})
+                        "console": console.get(step, []), "entities": entities.get(step)})
     return records
+
+
+def listops_entities_check(launch, records):
+    """W10: every drag start's one item carried the JL entity list, read back as another component's drop reads it: n
+    locations, one per track dragged, each the capture's location and subsong at its place. (what, result, rests on)."""
+    what = "Each drag start carried the JL entity list: a track each, in order (W10)"
+    dragged = [r for r in records if r["drag"]]
+    if not launch.listops_entities:
+        return (what, "FAIL", "no drag_entities line: a probe build from before W10")
+
+    def good(record):
+        entities = record["entities"] or {}
+        n = to_int(entities.get("n"), -1)
+        return (n == to_int(record["drag"].get("tracks"), -2) and to_int(entities.get("captured"), -2) == n
+                and to_int(entities.get("same"), -2) == n)
+    off = [r for r in dragged if not good(r)]
+    rests = "%d of %d drag starts with n the tracks dragged, each the capture's in order" % (len(dragged) - len(off), len(dragged))
+    if off:
+        entities = off[0]["entities"] or {}
+        rests += "; first off: step %d %s, n %s of %s tracks, %s the same" % (
+            off[0]["step"], off[0]["name"], entities.get("n", "-"), off[0]["drag"].get("tracks", "-"), entities.get("same", "-"))
+    return (what, "pass" if dragged and not off else "FAIL", rests)
 
 
 def listops_by_name(records):
@@ -5117,6 +5145,7 @@ def listops_checks(launch):
                    "A %s, B %s, C %s; queue %s; active %s" % (fields.get("a_count", "-"), fields.get("b_count", "-"),
                                                             fields.get("c_count", "-"), fields.get("queue", "-"),
                                                             fields.get("active", "-"))))
+    checks.append(listops_entities_check(launch, listops_records(launch)))
     return checks
 
 

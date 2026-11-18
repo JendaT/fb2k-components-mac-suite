@@ -7,14 +7,18 @@
 //  of the internal type doesn't ask. One drag's promises stop asking after a slow answer or none. With
 //  no answer, the text path goes only if it names the track's file, and otherwise the track has no URL.
 //  The resolver and that check are injected, so no host; the check a drag start makes is tested on a real file, past
-//  the scope of the stats it was made from. A drag's one item, wrapped from its first file's writer and the archived
-//  payload, and the source the delegate gives a drag start. Run by Scripts/build.sh.
+//  the scope of the stats it was made from. A drag's one item, wrapped from its first file's writer, the archived
+//  payload and the JL entity list (W10: kEntities only when set, never promised, read with no ask and no promise read,
+//  on the plain item too when no file goes, K5), and the source the delegate gives a drag start. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/UI/SimPlaylistDragItem.h"
+#include "../../../shared/jl_pasteboard.h"
 #import "TestHarness.h"
+
+#include <vector>
 
 namespace {
 
@@ -474,6 +478,21 @@ void testTheTextCheckKeepsItsOwnStats() {
     [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
 }
 
+// A drag's entity list as the drag source writes it (DragSourceBuilder.mm): one track per location, in order, from 0.
+NSArray *entitiesFor(NSArray<NSString *> *locations, NSArray<NSNumber *> *subsongs) {
+    std::vector<jl_pb::Entity> entities;
+    for (NSUInteger at = 0; at < locations.count; at++) {
+        jl_pb::Entity entity;
+        entity.source = @"writer";
+        entity.kind = @"track";
+        entity.location = locations[at];
+        entity.subsong = subsongs[at].unsignedIntValue;
+        entity.ordinal = at;
+        entities.push_back(entity);
+    }
+    return jl_pb::entitiesPlist(@"drag", entities);
+}
+
 // A payload as a drag start archives it (SimPlaylistDropPayload), and what a reader of the internal type gets back.
 NSDictionary *aDragData() {
     return [SimPlaylistDropPayload dragDataWithSourcePlaylist:2
@@ -496,7 +515,7 @@ void testTheFirstItemFromAURL() {
     SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
     NSURL *first = urlOf(@"/Volumes/name/3.flac");
     NSArray *writers = @[first, urlOf(@"/Volumes/name/4.flac")];
-    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:writers internalData:internal reads:reads];
+    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:writers internalData:internal entitiesPlist:nil reads:reads];
     CHECK([(NSObject *)made isKindOfClass:[SimPlaylistDragItem class]], "a drag item");
     SimPlaylistDragItem *item = (SimPlaylistDragItem *)made;
     CHECK([item.fileURL isEqual:first], "with the first file's URL");
@@ -524,7 +543,7 @@ void testTheFirstItemFromAPromise() {
         return kRealPath;
     });
     NSArray *writers = @[promise, urlOf(@"/Volumes/name/4.flac")];
-    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:writers internalData:internal reads:reads];
+    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:writers internalData:internal entitiesPlist:nil reads:reads];
     CHECK([(NSObject *)made isKindOfClass:[SimPlaylistDragItem class]], "a drag item");
     SimPlaylistDragItem *item = (SimPlaylistDragItem *)made;
     CHECK(item != promise, "of its own, beside the list's writer");
@@ -555,21 +574,150 @@ void testTheFirstItemWithNoFile() {
     NSDictionary *dragData = aDragData();
     NSData *internal = [SimPlaylistDropPayload internalDataForDragData:dragData error:nil];
     SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
-    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:@[] internalData:internal reads:reads];
+    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:@[] internalData:internal entitiesPlist:nil reads:reads];
     CHECK([(NSObject *)made isKindOfClass:[NSPasteboardItem class]], "the internal data alone");
     CHECK([[(NSPasteboardItem *)made dataForType:SimPlaylistPasteboardType] isEqual:internal], "under the internal type");
     CHECK([payloadIn([(NSPasteboardItem *)made dataForType:SimPlaylistPasteboardType]) isEqual:dragData], "reading back as the payload");
     CHECK_EQ((int)[(NSPasteboardItem *)made types].count, 1, "and nothing else");
 
-    CHECK([SimPlaylistDragItem firstItemForWriters:@[] internalData:nil reads:reads] == nil,
+    CHECK([SimPlaylistDragItem firstItemForWriters:@[] internalData:nil entitiesPlist:nil reads:reads] == nil,
           "nothing when the payload didn't archive either: no drag");
 
     g_context = "a drag's one item, with no internal data";
     NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
-    id<NSPasteboardWriting> bare = [SimPlaylistDragItem firstItemForWriters:@[urlOf(kRealPath)] internalData:nil reads:reads];
+    id<NSPasteboardWriting> bare = [SimPlaylistDragItem firstItemForWriters:@[urlOf(kRealPath)] internalData:nil entitiesPlist:nil reads:reads];
     CHECK([(NSObject *)bare isKindOfClass:[SimPlaylistDragItem class]], "a file still goes");
     CHECK(![[bare writableTypesForPasteboard:board] containsObject:SimPlaylistPasteboardType], "with no internal type");
     [board releaseGlobally];
+}
+
+// W10 (D219, K5): the entity list on a drag's one item. Declared only when set, never promised, and read without asking
+// the resolver or counting as a read of the promise, so it doesn't keep the promises on the pasteboard any longer.
+void testEntitiesOnAnItem() {
+    g_context = "the entity list on an item";
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    Asks asks;
+    SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
+    SimPlaylistDragItem *item = promiseAnswering(kRealPath, &asks);
+    item.reads = reads;
+    item.internalData = [@"rows" dataUsingEncoding:NSUTF8StringEncoding];
+    CHECK(![[item writableTypesForPasteboard:board] containsObject:jl_pb::kEntities], "not declared when not set");
+    CHECK([item pasteboardPropertyListForType:jl_pb::kEntities] == nil, "nothing for it when not set");
+    CHECK_EQ(asks.count, 0, "and nothing asked");
+
+    Asks fresh;
+    item = promiseAnswering(kRealPath, &fresh);
+    item.reads = reads;
+    item.internalData = [@"rows" dataUsingEncoding:NSUTF8StringEncoding];
+    NSArray *entities = entitiesFor(@[@"mac-volume://ab/1.flac", @"mac-volume://ab/2.cue"], @[@0, @2]);
+    item.entitiesPlist = entities;
+    NSArray *types = [item writableTypesForPasteboard:board];
+    CHECK([types containsObject:jl_pb::kEntities], "declared when set");
+    CHECK([types containsObject:NSPasteboardTypeFileURL] && [types containsObject:SimPlaylistPasteboardType],
+          "beside the URL and the internal type, as before");
+    CHECK([item writingOptionsForType:jl_pb::kEntities pasteboard:board] == 0, "not promised on a promise");
+    CHECK([item writingOptionsForType:NSPasteboardTypeFileURL pasteboard:board] == NSPasteboardWritingPromised,
+          "while the URL still is");
+    CHECK([[item pasteboardPropertyListForType:jl_pb::kEntities] isEqual:entities], "the list, as set");
+    drainMainQueue();
+    CHECK_EQ(fresh.count, 0, "with nothing asked");
+    CHECK_DOUBLE_EQ(reads.lastReadAt, 0.0, "and no read of the promise counted (K5)");
+
+    SimPlaylistDragItem *plain = [[SimPlaylistDragItem alloc] init];
+    plain.fileURL = urlOf(kTextPath);
+    plain.entitiesPlist = entities;
+    CHECK([plain writingOptionsForType:jl_pb::kEntities pasteboard:board] == 0, "nor on a URL written as it is");
+    [board releaseGlobally];
+}
+
+// The drag's one item from a promise with the entities, through a pasteboard with the list's writers after it, as a drag
+// of several tracks writes them: the item count is what it was, both URL reads hold, and the entities read back in order.
+void testTheFirstItemWithEntities() {
+    g_context = "a drag's one item with the entity list, from a promise";
+    NSData *internal = [SimPlaylistDropPayload internalDataForDragData:aDragData() error:nil];
+    __block int asked = 0;
+    SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
+    SimPlaylistDragItem *promise = promiseFrom(reads, kTextPath, ^NSString * {
+        asked++;
+        return kRealPath;
+    });
+    NSURL *second = urlOf(@"/Volumes/name/4.flac");
+    NSArray *writers = @[promise, second];
+    NSArray *entities = entitiesFor(@[@"mac-volume://ab/3.flac", @"file:///Volumes/name/4.flac"], @[@0, @1]);
+    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:writers
+                                                               internalData:internal
+                                                              entitiesPlist:entities
+                                                                      reads:reads];
+    CHECK([(NSObject *)made isKindOfClass:[SimPlaylistDragItem class]], "a drag item");
+    SimPlaylistDragItem *item = (SimPlaylistDragItem *)made;
+    CHECK([item.entitiesPlist isEqual:entities], "with the entities");
+    CHECK(item.sameTrack == promise && item.promisesFileURL && [item.internalData isEqual:internal], "and the rest as before");
+    CHECK(promise.entitiesPlist == nil, "on the drag's item only, not the list's writer");
+
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    CHECK([board writeObjects:@[item]], "the drag's item written");
+    CHECK([board writeObjects:writers], "then the list's");
+    CHECK_EQ((int)board.pasteboardItems.count, 3, "the item count unchanged: the drag's item and one per file");
+    CHECK([board.pasteboardItems[0].types containsObject:jl_pb::kEntities], "the entities on item 0");
+    CHECK(![board.pasteboardItems[1].types containsObject:jl_pb::kEntities] &&
+              ![board.pasteboardItems[2].types containsObject:jl_pb::kEntities],
+          "and on no other");
+    const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(board);
+    CHECK(drop.has_value(), "a reader finds them");
+    if (drop) {
+        checkArray(drop->locations, @[@"mac-volume://ab/3.flac", @"file:///Volumes/name/4.flac"], "the locations, in order");
+        checkArray(drop->subsongs, @[@0, @1], "with their subsongs");
+        CHECK(drop->allLocal && drop->rejected == 0, "all local, none left out");
+    }
+    CHECK_EQ(asked, 0, "reading them asks nothing");
+    drainMainQueue();
+    CHECK_DOUBLE_EQ(reads.lastReadAt, 0.0, "nor counts as a read of the promise");
+    NSArray *read = [board readObjectsForClasses:@[[NSURL class]] options:nil];
+    CHECK_EQ((int)read.count, 3, "both URL reads still hold: three entries");
+    if (read.count == 3) {
+        CHECK([[read[0] path] isEqualToString:kRealPath], "the drag's item has the promise's path");
+        CHECK([[read[1] path] isEqualToString:kRealPath], "and so does the list's promise");
+        CHECK([[read[2] path] isEqualToString:second.path], "and the URL its own");
+    }
+    CHECK_EQ(asked, 1, "asked once between them");
+    CHECK([payloadIn([board dataForType:SimPlaylistPasteboardType]) isEqual:aDragData()], "the internal type as before");
+    [board releaseGlobally];
+
+    g_context = "a drag's one item with the entity list, from a URL";
+    made = [SimPlaylistDragItem firstItemForWriters:@[second] internalData:internal entitiesPlist:entities reads:reads];
+    CHECK([(NSObject *)made isKindOfClass:[SimPlaylistDragItem class]] &&
+              [((SimPlaylistDragItem *)made).entitiesPlist isEqual:entities] && !((SimPlaylistDragItem *)made).promisesFileURL,
+          "a drag item written as it is, with the entities");
+}
+
+// K5: a selection with no file to offer (remote tracks, or files that are missing) still carries the entity list, on the
+// plain item with the internal data.
+void testTheFirstItemWithNoFileHasTheEntities() {
+    g_context = "a drag's one item with no file, with the entity list (K5)";
+    NSData *internal = [SimPlaylistDropPayload internalDataForDragData:aDragData() error:nil];
+    SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
+    NSArray *entities = entitiesFor(@[@"tidal://track/3", @"tidal://track/1", @"tidal://track/2"], @[@0, @0, @0]);
+    id<NSPasteboardWriting> made = [SimPlaylistDragItem firstItemForWriters:@[] internalData:internal entitiesPlist:entities reads:reads];
+    CHECK([(NSObject *)made isKindOfClass:[NSPasteboardItem class]], "the plain item");
+    NSPasteboardItem *item = (NSPasteboardItem *)made;
+    CHECK_EQ((int)item.types.count, 2, "two types");
+    CHECK([[item dataForType:SimPlaylistPasteboardType] isEqual:internal], "the internal data");
+    CHECK([[item propertyListForType:jl_pb::kEntities] isEqual:entities], "and the entities");
+
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    CHECK([board writeObjects:@[item]], "written");
+    const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(board);
+    CHECK(drop.has_value(), "a reader finds them");
+    if (drop) {
+        checkArray(drop->locations, @[@"tidal://track/3", @"tidal://track/1", @"tidal://track/2"], "in the drag's order");
+        CHECK(!drop->allLocal, "not local");
+    }
+    [board releaseGlobally];
+
+    CHECK([SimPlaylistDragItem firstItemForWriters:@[] internalData:nil entitiesPlist:entities reads:reads] == nil,
+          "no internal data and no file: still no drag");
 }
 
 void testADragSource() {
@@ -579,14 +727,17 @@ void testADragSource() {
     SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
     NSArray *writers = @[urlOf(kRealPath)];
     NSObject *capture = [[NSObject alloc] init];
+    NSArray *entities = entitiesFor(@[@"mac-volume://ab/3.flac"], @[@0]);
     SimPlaylistDragSource *source = [[SimPlaylistDragSource alloc] initWithDragData:dragData
                                                                        internalData:internal
+                                                                      entitiesPlist:entities
                                                                         fileWriters:writers
                                                                               reads:reads
                                                                            promised:YES
                                                                             capture:capture];
     CHECK(source.dragData == dragData, "the payload, as given");
     CHECK(source.internalData == internal, "its archive");
+    CHECK(source.entitiesPlist == entities, "the entity list");
     CHECK(source.fileWriters == writers, "the writers");
     CHECK(source.reads == reads, "the reads");
     CHECK(source.promised, "promised");
@@ -594,11 +745,13 @@ void testADragSource() {
 
     SimPlaylistDragSource *none = [[SimPlaylistDragSource alloc] initWithDragData:dragData
                                                                      internalData:nil
+                                                                    entitiesPlist:nil
                                                                       fileWriters:@[]
                                                                             reads:reads
                                                                          promised:NO
                                                                           capture:nil];
-    CHECK(none.internalData == nil && none.capture == nil && !none.promised, "and with none of the optional parts");
+    CHECK(none.internalData == nil && none.entitiesPlist == nil && none.capture == nil && !none.promised,
+          "and with none of the optional parts");
 }
 
 }  // namespace
@@ -623,6 +776,9 @@ int main() {
         testTheFirstItemFromAURL();
         testTheFirstItemFromAPromise();
         testTheFirstItemWithNoFile();
+        testEntitiesOnAnItem();
+        testTheFirstItemWithEntities();
+        testTheFirstItemWithNoFileHasTheEntities();
         testADragSource();
     }
     TEST_MAIN_END();
