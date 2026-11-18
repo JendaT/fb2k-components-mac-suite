@@ -25,6 +25,7 @@
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --roles --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --browser --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -224,6 +225,17 @@
 #                  three launches, with the census between the first two, and the driver exits 2 if it fails. A failed
 #                  launch of the pair runs both again; a failed launch 3 runs again on its own. A label,
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Roles" in docs/OPEN_PATH_PROBE.md.
+#   --browser      The Browser's replace and a 200k Browser, measured (W18), with no playback: three launches, each on a
+#                  fresh run copy with Scripts/layouts/roles-browser.txt (one role:browser panel) and the 10k fixture
+#                  active, jl.browsing.mode pinned to 1. Each makes the same Shows through the play router into the
+#                  Browser, timed as X1's full replace: the 50k fixture with its tags unread (cold, reported), the 10k over
+#                  it and the 50k over a 10k (each judged as X1, D11's 50 ms), a same-count Show (reported), and the 50k
+#                  fixture's tracks four times over, the scratch 200k Browser; then the flick trial on that Browser, the fork
+#                  at 200k through the router's lock (the start a recorder), and the cleanup. The run copy keeps the owner
+#                  keys, so it is this label's and no --reuse-run runs on it. The verdict is probe_report.py
+#                  --browser-verdict on each launch, against p7-design section 6's targets, and the driver exits 2 if one
+#                  fails. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Browser replace and the
+#                  200k Browser" in docs/OPEN_PATH_PROBE.md.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
 #                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
@@ -388,6 +400,10 @@ BOUND_EDITS=0
 ROUTER=0
 # --roles (W13).
 ROLES=0
+# --browser (W18).
+BROWSER=0
+# Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
+readonly BROWSER_SAMPLES=3
 STYLES=0
 FIRST_VISIT=0
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
@@ -522,7 +538,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router or --roles): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles or --browser): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1122,12 +1138,12 @@ set_run_owner() {
 }
 
 # A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
-# one --router (W12) or --roles (W13) had holds the router's owner keys.
+# one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k|*.router|*.roles) return 0 ;;
+        *.panels|*.bound-10k|*.router|*.roles|*.browser) return 0 ;;
     esac
     return 1
 }
@@ -2175,6 +2191,68 @@ run_roles() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the roles trial failed. See the report's \"Roles\"."
 }
 
+# ---------------------------------------------------------------------------------- the browser
+
+# W18: the Browser's replace and a 200k Browser, with no playback. Each launch on a fresh copy with roles-browser.txt, its one
+# role:browser panel making the Browser at its open, and the 10k fixture active; the plan pins jl.browsing.mode to 1
+# (D230). Three trials: the edits trial's browser variant (the Shows, each timed as X1's replace), the flick on the 200k
+# Browser it leaves, and the browser trial (the fork at 200k through the router's lock, then the cleanup). Owned at once:
+# the router writes its owner keys into the copy.
+browser_attempt() {
+    local rep="$1" index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/roles-browser.txt" --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.browser"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    TRIALS_JSON="{\"kind\": \"edits\", \"label\": \"browser\", \"anchor\": \"top\", \"visit\": \"edits\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}, {\"kind\": \"flick\", \"label\": \"browser-200k\", \"anchor\": \"top\", \"visit\": \"flick\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"steps\": 40, \"step_ms\": 16, \"step_points\": 400}, {\"kind\": \"browser\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+    TRIALS_TEXT="browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k; the flick on the 200k Browser; the fork at 200k, cleanup"
+    # Five Shows at their 60 s timeouts, the flick's and the fork's, beyond a launch's usual wait.
+    LAUNCH_EXTRA_WAIT=480
+    run_launch "$LABEL.browser.r$rep.app" browser "$rep" app
+}
+
+# The newest finished attempt's verdict of one browser launch into BROWSER_VERDICT, empty for none. Not in a command
+# substitution, so a report that can't read a folder stops the driver.
+browser_launch_verdict() {
+    local dir
+    BROWSER_VERDICT=""
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        BROWSER_VERDICT="$("$REPORT" --browser-verdict "${dir%/}")" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+run_browser() {
+    local rep failed=""
+    preflight
+    LAUNCHES_LEFT="$BROWSER_SAMPLES"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    for rep in $(seq 1 "$BROWSER_SAMPLES"); do
+        if launch_done "$LABEL.browser.r$rep.app"; then
+            say "Launch $rep: nothing to run."
+        else
+            say "Launch $rep of $BROWSER_SAMPLES on a fresh run copy with roles-browser.txt, the 10k fixture active and Browsing pinned on. Estimate: about 4 min, not measured yet."
+            with_retry browser_attempt "$rep"
+        fi
+    done
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --browser-verdict $OUTS/$LABEL.browser.r<n>.app.a<n>, for each launch"
+        return 0
+    fi
+    for rep in $(seq 1 "$BROWSER_SAMPLES"); do
+        browser_launch_verdict "$LABEL.browser.r$rep.app"
+        say "Browser r$rep: ${BROWSER_VERDICT:-fail: no finished launch}"
+        [ "${BROWSER_VERDICT%%:*}" = pass ] || failed=1
+    done
+    [ -z "$failed" ] || fail_exit "a check of the browser trial failed. See the report's \"Browser replace and the 200k Browser\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -2465,6 +2543,7 @@ main() {
             --bound) BOUND_EDITS=1 ;;
             --router) ROUTER=1 ;;
             --roles) ROLES=1 ;;
+            --browser) BROWSER=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -2498,6 +2577,23 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --browser (W18) is a mode of its own: a label and nothing else.
+    if [ "$BROWSER" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--browser takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=browser
+        run_browser
+        return
+    fi
     # --roles (W13) is a mode of its own: a label and nothing else.
     if [ "$ROLES" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

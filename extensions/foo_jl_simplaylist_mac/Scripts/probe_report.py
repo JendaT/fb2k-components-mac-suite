@@ -15,6 +15,7 @@ Usage:
     probe_report.py --roles-verdict <part 1's folder> <part 2's folder> <launch 3's folder>
     probe_report.py --role-panels-verdict <a launch's folder>
     probe_report.py --styles-pinned-verdict <a launch's folder>
+    probe_report.py --browser-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -90,8 +91,16 @@ panels step, global_rows, that writes display_style 1 through the overlay. --sty
 fail and which: the pinned panel shows Grid, its column header hidden, at every step; the plain one List with its header (the
 run-wide pin, D183) until global_rows and Rows from it. The report's "Pinned style" section holds the checks.
 
+The Browser's replace and the 200k Browser (W18, measure_open_path.sh --browser): the edits trial's browser variant makes its
+Shows through the play router into the Browser, which a role:browser panel shows, each timed as X1's full replace (edit_b's
+a 10-14), then a flick on the 200k Browser and the fork at 200k. --browser-verdict prints one launch's, pass or fail and
+which: X1's rule on the two judged Shows, the 200k Show's longest block of the panel's work on main under 16 ms, the
+flick's longest draw under 16.7 ms, and the Shows, the panel, the fork and the cleanup as they must be. The report's "Browser
+replace and the 200k Browser" section holds the checks and p7-design section 6's targets over the label's launches, the
+same-count Show's old groups, the cold-tags Show and the fork's time reported there and not gated.
+
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
-style) fails a launch with a
+style, browser) fails a launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
 launch with one before its verdict, and the report flags it.
 
@@ -147,12 +156,21 @@ EDIT_STEPS = {
     7: "put it back",
     8: "replace through playlist_update_content",
     9: "replace with as many tracks",
+    10: "show, cold tags",
+    11: "show the 10k over the 50k",
+    12: "show as many tracks",
+    13: "show the 50k over a 10k",
+    14: "show the 200k",
 }
-# The full replace and its put back (X1), and from W2 the bound edits' two other replaces (--edits --bound): each reads the
-# whole list by design, so that's never flagged for them. Only the full replace is judged.
+# The full replace and its put back (X1), from W2 the bound edits' two other replaces (--edits --bound), and from W18 the
+# Browser's Shows (--browser): each reads the whole list by design, so that's never flagged for them. The full replace is
+# judged, and the two Shows that go between the fixtures, as X1's two directions.
 EDIT_REPLACE, EDIT_PUT_BACK, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT = 6, 7, 8, 9
-FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT)
+EDIT_SHOW_COLD, EDIT_SHOW_10K, EDIT_SHOW_SAME, EDIT_SHOW_50K, EDIT_SHOW_200K = 10, 11, 12, 13, 14
+BROWSER_SHOWS = (EDIT_SHOW_COLD, EDIT_SHOW_10K, EDIT_SHOW_SAME, EDIT_SHOW_50K, EDIT_SHOW_200K)
+FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT) + BROWSER_SHOWS
 REPLACES = (EDIT_REPLACE, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT)
+JUDGED_REPLACES = (EDIT_REPLACE, EDIT_SHOW_10K, EDIT_SHOW_50K)
 # D11: the visible region replaced and regrouped in under this, from the edit; the whole list follows with no movement.
 REPLACE_TARGET_MS = 50
 
@@ -498,6 +516,9 @@ class Launch:
         self.role_steps = []          # of each "# role_step", in order (W14)
         self.first_state = None       # of the first "# state", written at on_init: the playlists the host had loaded then
         self.recorded = []            # each recorder's line, (tag, its fields): router_start, default_action, play_pause (K2)
+        self.browser_shows = []       # the fields of each "# browser_show", in order, step 0 first (W18)
+        self.browser_fork = None      # of "# browser_fork", None with none (W18)
+        self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -648,6 +669,12 @@ def read_events(launch):
                     launch.bound_steps.append(key_values(parts[2]))
                 elif tag == "role_step" and len(parts) > 2:
                     launch.role_steps.append(key_values(parts[2]))
+                elif tag == "browser_show" and len(parts) > 2:
+                    launch.browser_shows.append(key_values(parts[2]))
+                elif tag == "browser_fork" and len(parts) > 2:
+                    launch.browser_fork = key_values(parts[2])
+                elif tag == "browser_cleanup" and len(parts) > 2:
+                    launch.browser_cleanup = key_values(parts[2])
                 elif tag == "builder_at_switch" and len(parts) > 2:
                     fields = key_values(parts[2])
                     trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
@@ -1492,8 +1519,10 @@ def analyse_edits(launch, trial, events):
             step["count_after"] = end.c if end is not None else None
             if flush is not None:
                 analyse_replace(launch, step, window, begin, flush)
-            if begin.a == EDIT_REPLACE:
+            if begin.a in JUDGED_REPLACES:
                 trial.flags.extend("%s: %s" % (name, problem) for problem in replace_problems(step))
+        if begin.a in BROWSER_SHOWS:
+            step.update(main_blocks(launch, window, begin.t))
         if not step["settled"]:
             trial.flags.append("%s: %s" % (name, "timed out" if end is not None else "no edit_e"))
         if flush is None:
@@ -1570,6 +1599,31 @@ def replace_path(window, flush, step):
     if "completion" in step:
         parts.append("then the whole list (%s)" % step["completion"])
     return ", ".join(parts) if parts else "-"
+
+
+# What the panel does on main for a Show (W18), span by span: the flush's delta and the open inside it, and each later hop's
+# answer and its commit, merged where they nest or overlap, each merged run a block. p7-design section 6 item 3 holds every
+# such block of the 200k Show to 16 ms. The Show itself (the router's undo point, clear, add and origin, with the host's
+# callbacks) is "# browser_show"'s show_us, and the draws are the flick's (item 4): neither is in them.
+MAIN_WORK_SPANS = ("delta", "rebuild", "sync", "cont_hop", "val_main", "span_hop", "find_hop", "async_hop", "bld_hop",
+                   "job_compile", "restore_deferred", "apply", "reload", "dur_walk", "out_save", "frame_cb")
+BROWSER_MAIN_TARGET_MS = 16.0
+FLICK_DRAW_TARGET_MS = 16.7
+FORK_TARGET_MS = 50.0
+
+
+def main_blocks(launch, window, low):
+    """The panel's work on main from low on, as merged blocks of MAIN_WORK_SPANS: the longest in ms, how many, their sum."""
+    intervals = []
+    for name in MAIN_WORK_SPANS:
+        for begin, end in spans_of(window, name):
+            if begin.thread == launch.main_thread and end.thread == launch.main_thread and begin.t >= low:
+                intervals.append((begin.t, end.t))
+    blocks = merged_intervals(intervals, low, float("inf"))
+    if not blocks:
+        return {}
+    lengths = [stop - start for start, stop in blocks]
+    return {"main_longest": max(lengths) / 1e6, "main_blocks": len(blocks), "main_sum": sum(lengths) / 1e6}
 
 
 def replace_problems(step):
@@ -2262,8 +2316,9 @@ def edits_lines(launches):
 
 def finder_lines(rows):
     """The Finder-open policy's marks in each step (BT1), a row per target, step and what it did, or nothing with no full
-    replace."""
-    if not any(step in FULL_REPLACE_STEPS for _, step in rows):
+    replace. The Browser's Shows (W18) don't count: the Browser is never the active playlist (K12), so their clear never
+    reaches the detector, which only a clear of the active playlist does."""
+    if not any(step in FULL_REPLACE_STEPS and step not in BROWSER_SHOWS for _, step in rows):
         return []
     keys = sorted((k for k in rows if any("finder" in s for s in rows[k])), key=lambda k: (order_key(k[0], TARGET_ORDER), k[1]))
     if not keys:
@@ -2310,10 +2365,10 @@ def replace_lines(rows, launches):
         landed = sorted({s["landed"] for s in steps if "landed" in s})
         moved = [s for s in steps if "moved_rows" in s]
         moved_cell = "%d / %.2f" % (max(s["moved_rows"] for s in moved), max(s["moved_px"] for s in moved)) if moved else "-"
-        if moved and any(s["moved_rows"] or s["moved_px"] > ANCHOR_TOLERANCE_PX for s in moved) and step == EDIT_REPLACE:
+        if moved and any(s["moved_rows"] or s["moved_px"] > ANCHOR_TOLERANCE_PX for s in moved) and step in JUDGED_REPLACES:
             moved_cell += " FLAG"
         paths = Counter(s.get("replace_path", "-") for s in steps)
-        if step == EDIT_REPLACE:
+        if step in JUDGED_REPLACES:
             under = sum(1 for s in steps if s.get("to_grouped", float("inf")) < REPLACE_TARGET_MS)
             verdict = "%d of %d%s" % (under, len(steps), "" if under == len(steps) else " FLAG")
         else:
@@ -2327,6 +2382,11 @@ def replace_lines(rows, launches):
         lines.extend(["", "The bound edits (W2, --edits --bound) add two replaces on the playlist a bound panel shows while "
                       "another is active, each put back: through playlist_update_content, the host's own diff, and with as "
                       "many of the other list's tracks as it has, the count kept. Shown, not judged."])
+    if any(k[1] in BROWSER_SHOWS for k in keys):
+        lines.extend(["", "The Browser's Shows (W18, --browser) are the play router's Show into the Browser, which a role:browser "
+                      "panel shows: its undo point, clear, add and origin in one block on main. The 10k over the 50k and the "
+                      "50k over a 10k are X1's two directions and judged; the cold-tags Show, the same-count one and the 200k "
+                      "are shown, and \"Browser replace and the 200k Browser\" holds them to p7-design section 6."])
     if trials:
         def all_put_back(t, field):
             put_backs = t.put_backs or ([t.put_back] if t.put_back else [])
@@ -6330,6 +6390,305 @@ def role_panels_flags(launches):
     return flags
 
 
+# The Browser's replace and the 200k Browser (W18, measure_open_path.sh --browser, "Browser replace and the 200k Browser" in
+# docs/OPEN_PATH_PROBE.md): each launch on a fresh copy with roles-browser.txt and Browsing pinned on. The edits trial's
+# browser variant makes five Shows into the Browser, each timed as X1's replace and recorded in "# browser_show"; then the
+# flick trial on the 200k Browser ("browser": 1 in its plan), and the browser trial: the fork at 200k through the router's
+# lock and the cleanup. p7-design section 6's targets: X1's 50 ms on the two Shows between the fixtures (item 1, gated), the
+# same-count Show's old groups up until validation (item 2, reported), each block of the panel's work on main at 200k
+# under 16 ms (item 3, gated: W18b on a miss), the 200k flick's longest draw under 16.7 ms (item 4, gated), the fork at 200k
+# under 50 ms (item 5, reported: a phase C item).
+BROWSER_REPEATS = 4
+BROWSER_STEP_TEXT = {
+    EDIT_SHOW_COLD: "the 50k fixture, tags unread (cold)",
+    EDIT_SHOW_10K: "the 10k fixture over the 50k",
+    EDIT_SHOW_SAME: "as many of the 50k fixture's tracks (same count)",
+    EDIT_SHOW_50K: "the 50k fixture over a 10k",
+    EDIT_SHOW_200K: "the 50k fixture four times over (200k)",
+}
+BROWSER_SHOW_COLUMNS = ("step", "result", "show_us", "count", "expected", "same", "holds", "undo", "panel_ref", "panel_count",
+                        "panel_opens", "active", "active_same", "browser_active", "distinct", "repeats")
+# The old layout kept and checked, as replace_path says it: what a same-count Show does until validation has read the list.
+OLD_LAYOUT_KEPT = "the old layout kept and checked"
+
+
+def browser_trial_of(launch):
+    """The edits trial whose plan says browser (W18), or None."""
+    return next((t for t in launch.trials if t.fields.get("kind") == "edits" and plan_trial(launch, t).get("browser") == 1), None)
+
+
+def browser_flick_of(launch):
+    """The flick trial on the panel's Browser (W18), or None."""
+    return next((t for t in launch.trials if t.fields.get("kind") == "flick" and plan_trial(launch, t).get("browser") == 1), None)
+
+
+def browser_end_of(launch):
+    """The browser trial: the fork at 200k and the cleanup (W18), or None."""
+    return next((t for t in launch.trials if t.fields.get("kind") == "browser"), None)
+
+
+def browser_step(trial, number):
+    """An edits step of the browser trial by its EditStep, or None."""
+    if trial is None:
+        return None
+    return next((step for step in trial.edit_steps if step["step"] == number), None)
+
+
+def browser_record(launch, number):
+    """The "# browser_show" record of a step, the last of a number kept, or None."""
+    found = None
+    for record in launch.browser_shows:
+        if to_int(record.get("step")) == number:
+            found = record
+    return found
+
+
+def browser_stale_ms(step):
+    """How long a Show kept the old groups up (p7-design section 6 item 2): to the whole list's groups_complete when the panel
+    kept the old layout and checked it, 0.0 when it put up a window instead, None with no word of either."""
+    if step is None or "replace_path" not in step:
+        return None
+    if OLD_LAYOUT_KEPT in step["replace_path"]:
+        return step.get("to_whole")
+    return 0.0
+
+
+def browser_fork_ms(launch):
+    """The fork at 200k on main, in ms: its router_fork span, else the record's fork_us, else None."""
+    trial = browser_end_of(launch)
+    if trial is not None and trial.begin_t is not None:
+        high = trial.end_t if trial.end_t is not None else float("inf")
+        within = [e for e in launch.events if trial.begin_t <= e.t <= high]
+        spans = spans_of(within, "router_fork")
+        if spans:
+            return (spans[-1][1].t - spans[-1][0].t) / 1e6
+    fork_us = to_int((launch.browser_fork or {}).get("fork_us"))
+    return fork_us / 1e3 if fork_us is not None else None
+
+
+def browser_x1_check(trial, number, what):
+    step = browser_step(trial, number)
+    if step is None:
+        return (what, False, "no such step")
+    problems = replace_problems(step)
+    if "to_flush" not in step:
+        problems.insert(0, "no flush took it")
+    return (what, not problems, "; ".join(problems) or
+            "grouped %.1f ms after the Show, nothing in view moved, the whole list grouped at %.1f ms" % (
+                step["to_grouped"], step["to_whole"]))
+
+
+def browser_checks(launch):
+    """One --browser launch's checks: (what, passed, what it rests on)."""
+    trial = browser_trial_of(launch)
+    if trial is None:
+        return [("The browser trial ran", False, "no edits trial with browser in its plan")]
+    checks = []
+    mode = census_mode(launch)
+    checks.append(("The plan pinned Browsing on (jl.browsing.mode 1)", mode == "1",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode: a probe build from before W12")))
+    status = trial.end_fields.get("status")
+    skipped = to_int(trial.end_fields.get("skipped"), 0)
+    missing = [EDIT_STEPS[n] for n in BROWSER_SHOWS if browser_step(trial, n) is None]
+    unsettled = [EDIT_STEPS[n] for n in BROWSER_SHOWS if browser_step(trial, n) is not None and not browser_step(trial, n)["settled"]]
+    checks.append(("The Shows ran to their end, every step settled", status == "settled" and not skipped and not missing
+                   and not unsettled,
+                   "ended %s, %s steps, %d skipped%s%s" % (status or "unfinished", trial.end_fields.get("steps", "-"), skipped,
+                                                         "; no %s" % ", ".join(missing) if missing else "",
+                                                         "; not settled: %s" % ", ".join(unsettled) if unsettled else "")))
+    wrong = []
+    for number in BROWSER_SHOWS:
+        record = browser_record(launch, number)
+        if record is None:
+            wrong.append("%s: no record" % EDIT_STEPS[number])
+        elif not (record.get("result") == "0" and record.get("same") == "1" and record.get("holds") == "1" and
+                  record.get("undo") == "1" and record.get("count") == record.get("expected")):
+            wrong.append("%s: result=%s count=%s expected=%s same=%s holds=%s undo=%s" % (
+                EDIT_STEPS[number], record.get("result", "-"), record.get("count", "-"), record.get("expected", "-"),
+                record.get("same", "-"), record.get("holds", "-"), record.get("undo", "-")))
+    checks.append(("Each Show put its list in the Browser: Done, the count and order shown, its origin holding it, an undo "
+                   "point (K18)", not wrong, "; ".join(wrong[:3]) if wrong else "%d Shows" % len(BROWSER_SHOWS)))
+    off = ["step %s: the panel showed %s, %s rows of %s; active %s, the one at the start %s, the Browser active %s" % (
+        r.get("step", "-"), r.get("panel_ref", "-"), r.get("panel_count", "-"), r.get("count", "-"), r.get("active", "-"),
+        r.get("active_same", "-"), r.get("browser_active", "-")) for r in launch.browser_shows
+        if r.get("panel_ref") != "browser" or r.get("panel_count") != r.get("count") or r.get("active_same") != "1"
+        or r.get("browser_active") != "0"]
+    checks.append(("The role:browser panel showed the Browser, all of it, at every step, the playlist active at the start "
+                   "still active and the Browser never (K12)", bool(launch.browser_shows) and not off,
+                   "; ".join(off[:3]) if off else "%d records" % len(launch.browser_shows) if launch.browser_shows else
+                   "no browser_show line: a probe build from before W18"))
+    checks.append(browser_x1_check(trial, EDIT_SHOW_10K, "Show 50k to 10k held X1's rule (D11)"))
+    checks.append(browser_x1_check(trial, EDIT_SHOW_50K, "Show 10k to 50k held X1's rule (D11)"))
+    record = browser_record(launch, EDIT_SHOW_200K)
+    count, distinct = to_int((record or {}).get("count")), to_int((record or {}).get("distinct"))
+    scratch = (record is not None and record.get("repeats") == str(BROWSER_REPEATS) and count is not None and distinct is not None
+               and distinct > 0 and count == BROWSER_REPEATS * distinct and record.get("count") == record.get("expected"))
+    checks.append(("The scratch 200k Browser: the 50k fixture's tracks four times over, duplicates stated", scratch,
+                   "no record" if record is None else "count=%s distinct=%s repeats=%s: %s duplicates" % (
+                       record.get("count", "-"), record.get("distinct", "-"), record.get("repeats", "-"),
+                       count - distinct if count is not None and distinct is not None else "-")))
+    step = browser_step(trial, EDIT_SHOW_200K)
+    longest = step.get("main_longest") if step else None
+    checks.append(("200k: each block of the panel's work on main under %g ms (p7-design section 6 item 3)" % BROWSER_MAIN_TARGET_MS,
+                   longest is not None and longest < BROWSER_MAIN_TARGET_MS,
+                   "no step" if step is None else "no span on main after the Show" if longest is None else
+                   "longest block %.1f ms, of %d blocks, %.1f ms in all" % (longest, step["main_blocks"], step["main_sum"])))
+    flick = browser_flick_of(launch)
+    if flick is None:
+        checks.append(("The flick on the 200k Browser: settled on it, longest draw under %g ms (section 6 item 4)" % FLICK_DRAW_TARGET_MS,
+                       False, "no flick trial with browser in its plan"))
+    else:
+        draw = flick.metrics.get("flick_draw_longest")
+        settled = flick.end_fields.get("status") == "settled" and flick.end_fields.get("active_ok") == "1"
+        checks.append(("The flick on the 200k Browser: settled on it, longest draw under %g ms (section 6 item 4)" % FLICK_DRAW_TARGET_MS,
+                       settled and draw is not None and draw < FLICK_DRAW_TARGET_MS,
+                       "ended %s, on the Browser %s, longest draw %s, items %s" % (
+                           flick.end_fields.get("status", "unfinished"), flick.end_fields.get("active_ok", "-"),
+                           "%.1f ms" % draw if draw is not None else "none", flick.fields.get("items", "-"))))
+    fork = launch.browser_fork
+    checks.append(("The fork at 200k: the lock forked once, recorded at Now Playing, which holds the Browser's list",
+                   fork is not None and fork.get("ok") == "1" and fork.get("np_count") == fork.get("browser_count"),
+                   "no browser_fork line" if fork is None else " ".join("%s=%s" % (k, fork.get(k, "-")) for k in (
+                       "why", "took", "came", "lock_reached", "result", "start", "browser_count", "np_count", "np_same",
+                       "browser_same"))))
+    cleanup = launch.browser_cleanup
+    checks.append(("Cleanup removed the Browser and Now Playing and made the playlist active at the start active again",
+                   cleanup is not None and cleanup.get("ok") == "1",
+                   "no browser_cleanup line" if cleanup is None else " ".join("%s=%s" % (k, cleanup.get(k, "-")) for k in (
+                       "why", "removed", "browser_gone", "np_gone", "active_back"))))
+    end = browser_end_of(launch)
+    playing = (fork or {}).get("playing", "0") != "0" or (fork or {}).get("guard_stops", "0") != "0"
+    checks.append(("Nothing played: no guard stop, nothing playing (K2)",
+                   launch.guard_stops == 0 and not playing and end is not None and end.end_fields.get("guard_stops") == "0",
+                   "%d guard stops%s%s" % (launch.guard_stops, "; playing at the fork" if playing else "",
+                                           "" if end is not None else "; no browser trial")))
+    starts = [fields for tag, fields in launch.recorded if tag == "router_start"]
+    host = [tag for tag, _ in launch.recorded if tag != "router_start"]
+    elsewhere = [fields.get("playlist", "-") for fields in starts if fields.get("playlist") != "nowplaying"]
+    checks.append(("The one Play, the fork's, recorded at Now Playing; no default action or play/pause reached the host",
+                   len(starts) == 1 and not elsewhere and not host,
+                   "%d router_start lines%s; %s" % (len(starts), "; at %s" % ", ".join(elsewhere) if elsewhere else "",
+                                                     "%d recorded besides" % len(host) if host else "nothing else recorded")))
+    return checks
+
+
+def browser_verdict(folder):
+    """One --browser launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    analyse_launch(launch)
+    failed = [what for what, passed, _ in browser_checks(launch) if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def fmt_high(values):
+    """Median / highest, in ms, or -."""
+    if not values:
+        return "-"
+    return "%.1f / %.1f" % (statistics.median(values), max(values))
+
+
+def browser_target_rows(launches):
+    """p7-design section 6's targets over the label's --browser launches: (item, what, measured, target, result)."""
+    trials = [(l, browser_trial_of(l)) for l in launches]
+    rows = []
+    for number, direction in ((EDIT_SHOW_10K, "50k to 10k"), (EDIT_SHOW_50K, "10k to 50k")):
+        steps = [browser_step(t, number) for _, t in trials]
+        steps = [s for s in steps if s is not None]
+        grouped = [s["to_grouped"] for s in steps if "to_grouped" in s]
+        good = sum(1 for s in steps if not replace_problems(s))
+        rows.append(("1", "Show %s: edit to grouped draw, nothing moving after, the whole list grouped" % direction,
+                     "%s; %d of %d held X1's rule" % (fmt_high(grouped), good, len(steps)), "under %d ms in each launch" % REPLACE_TARGET_MS,
+                     "met" if steps and good == len(steps) else "MISSED: section 6 item 1"))
+    stale = [browser_stale_ms(browser_step(t, EDIT_SHOW_SAME)) for _, t in trials]
+    stale = [v for v in stale if v is not None]
+    rows.append(("2", "Same-count Show: the old groups up until validation", fmt_high(stale),
+                 "under %d ms (reported)" % REPLACE_TARGET_MS,
+                 "-" if not stale else "met" if max(stale) < REPLACE_TARGET_MS else "over: section 6 item 2"))
+    blocks = [browser_step(t, EDIT_SHOW_200K) for _, t in trials]
+    blocks = [s["main_longest"] for s in blocks if s is not None and "main_longest" in s]
+    rows.append(("3", "200k Show: the longest block of the panel's work on main", fmt_high(blocks),
+                 "under %g ms" % BROWSER_MAIN_TARGET_MS,
+                 "-" if not blocks else "met" if max(blocks) < BROWSER_MAIN_TARGET_MS else "MISSED: section 6 item 3 (W18b)"))
+    draws = [f.metrics["flick_draw_longest"] for f in (browser_flick_of(l) for l in launches)
+             if f is not None and "flick_draw_longest" in f.metrics]
+    rows.append(("4", "200k flick: the longest draw", fmt_high(draws), "under %g ms" % FLICK_DRAW_TARGET_MS,
+                 "-" if not draws else "met" if max(draws) < FLICK_DRAW_TARGET_MS else "MISSED: section 6 item 4"))
+    forks = [v for v in (browser_fork_ms(l) for l in launches) if v is not None]
+    rows.append(("5", "Fork at 200k on main (router_fork)", fmt_high(forks), "under %g ms (reported)" % FORK_TARGET_MS,
+                 "-" if not forks else "met" if max(forks) < FORK_TARGET_MS else "over: section 6 item 5, a phase C item"))
+    cold = [browser_step(t, EDIT_SHOW_COLD) for _, t in trials]
+    cold = [s for s in cold if s is not None]
+    rows.append(("-", "Cold-tags Show: edit to grouped draw; to the whole list grouped",
+                 "%s; %s" % (fmt_high([s["to_grouped"] for s in cold if "to_grouped" in s]),
+                             fmt_high([s["to_whole"] for s in cold if "to_whole" in s])), "reported", "-"))
+    calls = []
+    for launch in launches:
+        record = browser_record(launch, EDIT_SHOW_200K)
+        value = to_int((record or {}).get("show_us"))
+        if value is not None:
+            calls.append(value / 1e3)
+    rows.append(("-", "200k Show call on main: the router's undo point, clear, add and origin, the host's callbacks in it",
+                 fmt_high(calls), "reported", "-"))
+    return rows
+
+
+def browser_lines(launches):
+    """The --browser launches (W18): section 6's targets over them, then each launch's checks and records."""
+    browsed = [l for l in launches if browser_trial_of(l) is not None]
+    if not browsed:
+        return []
+    lines = ["## Browser replace and the 200k Browser", "",
+             "The play router's Show into the Browser, which roles-browser.txt's one role:browser panel shows, with Browsing "
+             "pinned on and no playback (W18, \"Browser replace and the 200k Browser\" in docs/OPEN_PATH_PROBE.md). Five Shows a "
+             "launch, each timed as X1's full replace (\"Edits on a large list\", under browser): the 50k fixture with its tags "
+             "unread in the process (cold), the 10k over it, as many of the 50k fixture's tracks as the Browser holds (the "
+             "count kept), the 50k over that 10k, and the 50k fixture's tracks four times over, the scratch 200k Browser, "
+             "whose duplicates the checks state. Then the flick on the 200k Browser (\"Flick\", under browser-200k) and the "
+             "fork at 200k through the router's lock, the start a recorder (K2).", "",
+             "p7-design section 6's targets over the label's %d launches, median / highest in ms. Items 2 and 5 and the last "
+             "two rows are reported and not gated; a miss of 1, 3 or 4 fails the launch's verdict, and item 3's is W18b." % len(browsed), "",
+             "| Item | What | Measured | Target | Result |", "|---|---|---|---|---|"]
+    for row in browser_target_rows(browsed):
+        lines.append("| %s |" % " | ".join(row))
+    lines.append("")
+    for launch in browsed:
+        checks = browser_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed] + guard_failures(launch)
+        lines.extend(["### %s" % launch.describe(), "", "The browser verdict: %s." % ("FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.extend(["", "| %s |" % " | ".join(BROWSER_SHOW_COLUMNS), "|%s" % ("---|" * len(BROWSER_SHOW_COLUMNS))])
+        for record in launch.browser_shows:
+            lines.append("| %s |" % " | ".join(record.get(column, "-") for column in BROWSER_SHOW_COLUMNS))
+        lines.append("")
+        trial = browser_trial_of(launch)
+        parts = []
+        for number in BROWSER_SHOWS:
+            step = browser_step(trial, number)
+            if step is not None and "main_longest" in step:
+                parts.append("%s %.1f ms (%d blocks, %.1f in all)" % (EDIT_STEPS[number], step["main_longest"],
+                                                                       step["main_blocks"], step["main_sum"]))
+        if parts:
+            lines.extend(["The panel's work on main, the longest block: %s." % "; ".join(parts), ""])
+        fork = browser_fork_ms(launch)
+        if fork is not None:
+            lines.extend(["The fork at 200k on main: %.1f ms." % fork, ""])
+    return lines
+
+
+def browser_flags(launches):
+    """A --browser launch whose verdict fails."""
+    flags = []
+    for launch in launches:
+        if browser_trial_of(launch) is None:
+            continue
+        failed = [what for what, passed, _ in browser_checks(launch) if not passed]
+        if failed:
+            flags.append("%s: the browser verdict fails: %s" % (launch.describe(), "; ".join(failed)))
+    return flags
+
+
 # The profile census (W1): what the run copy held before a launch and after it (probe_sandbox.sh census), and what the
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
@@ -6800,12 +7159,14 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(router_lines(launches))
     lines.extend(roles_lines(launches))
     lines.extend(role_panels_lines(launches))
+    lines.extend(browser_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
+             browser_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -6891,6 +7252,8 @@ def main():
                         "(W14): pass, or fail and which")
     parser.add_argument("--styles-pinned-verdict", metavar="FOLDER", help="prints what one styles-pinned panels launch came "
                         "to (W8): pass, or fail and which")
+    parser.add_argument("--browser-verdict", metavar="FOLDER", help="prints what one --browser launch came to (W18): pass, or "
+                        "fail and which")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
@@ -6972,6 +7335,11 @@ def main():
         if not os.path.isdir(args.styles_pinned_verdict):
             sys.exit("no such folder: " + args.styles_pinned_verdict)
         print(styles_pinned_verdict(args.styles_pinned_verdict))
+        return
+    if args.browser_verdict:
+        if not os.path.isdir(args.browser_verdict):
+            sys.exit("no such folder: " + args.browser_verdict)
+        print(browser_verdict(args.browser_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

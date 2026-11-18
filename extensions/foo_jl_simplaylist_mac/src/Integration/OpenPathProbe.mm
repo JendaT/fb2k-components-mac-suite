@@ -2105,6 +2105,9 @@ struct TimedTrial {
     NSInteger anchorIndex = -2;  // -1: no saved position. -2: not known.
     double anchorOffset = 0;
     std::string resolvedBy = "none";
+    // W18's flick on the Browser (the spec's "browser": 1): the target is the playlist the panel shows, which is never the
+    // active one (K12), so active_ok says whether the panel still shows it.
+    bool panelTarget = false;
 };
 
 NSString *stringField(NSDictionary *fields, NSString *key) {
@@ -2651,9 +2654,13 @@ constexpr NSInteger kFlickSteps = 40;
 constexpr NSInteger kFlickStepMs = 16;
 constexpr NSInteger kFlickStepPoints = 400;
 
+// Below, with the bound steps' GUID helpers.
+size_t panelPlaylist(SimPlaylistController *panel);
+
 void endFlick(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_block_t next) {
     const uint64_t endNs = nowNs();
-    const bool activeOk = trial->target == playlist_manager::get()->get_active_playlist();
+    const bool activeOk = trial->panelTarget ? (trial->target != SIZE_MAX && panelPlaylist(g_controller) == trial->target)
+                                             : trial->target == playlist_manager::get()->get_active_playlist();
     flush(nullptr);
     noteAt("trial_end", endNs, "index=%lu kind=flick status=%s elapsed_ms=%llu draws=%llu art_pending=%lu active_ok=%d",
            (unsigned long)trial->index, status, (endNs - trial->startNs) / NSEC_PER_MSEC, g_drawCount - trial->drawsAtStart,
@@ -2699,7 +2706,10 @@ void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
             auto trial = std::make_shared<TimedTrial>();
             trial->index = index;
             trial->spec = spec;
-            trial->target = playlist_manager::get()->get_active_playlist();
+            NSInteger onPanel = 0;
+            trial->panelTarget = integerField(spec, @"browser", &onPanel) && onPanel == 1;
+            trial->target = trial->panelTarget ? panelPlaylist(g_controller) : playlist_manager::get()->get_active_playlist();
+            if (trial->panelTarget) trial->resolvedBy = "panel";
             if (!g_controller || trial->target == SIZE_MAX) {
                 note("trial_error", "index=%lu reason=nothing_to_scroll", (unsigned long)index);
                 next();
@@ -2755,6 +2765,13 @@ bool sameGuidText(const std::string &a, const std::string &b) {
     return !a.empty() && a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;
 }
 
+// Where the playlist the panel shows is now, by the GUID it reports: SIZE_MAX for no panel, none shown, or one gone.
+size_t panelPlaylist(SimPlaylistController *panel) {
+    if (!panel) return SIZE_MAX;
+    NSString *current = [panel probePanelSummary][@"current"];
+    return [current isKindOfClass:[NSString class]] ? playlistIndexOfGuidText(current.UTF8String ?: "") : SIZE_MAX;
+}
+
 // What a playlist is to the bound steps: f10k, f50k, S (scratch), another one, or none. From W14 browser and nowplaying,
 // the play router's role playlists by its resolved owner (K15): a tagged copy reads other, and in mode 0 every playlist
 // does, with nothing read.
@@ -2802,14 +2819,27 @@ const EditStep kEditSteps[] = {edit_add_end, edit_remove_end, edit_add_middle, e
 // and with as many tracks as the list has, each put back. docs/OPEN_PATH_PROBE.md, "Bound panels".
 const EditStep kBoundEditSteps[] = {edit_replace_all, edit_put_back, edit_update_content, edit_put_back, edit_same_count,
                                     edit_put_back};
+// W18's browser variant (the spec's "browser": 1, measure_open_path.sh --browser): each step a Show through the play router
+// into the Browser, which the layout's one role:browser panel shows, with the spec's fixtures for the tracks. The playlist
+// active when it starts stays active and the Browser never is (K12). No put back: the next Show is the next step, and the
+// browser trial after the flick removes what the run made. docs/OPEN_PATH_PROBE.md, "Browser replace and the 200k Browser".
+const EditStep kBrowserEditSteps[] = {edit_show_cold, edit_show_10k, edit_show_same_count, edit_show_50k, edit_show_200k};
 
 struct EditsTrial {
     TimedTrial timed;
     // The bound variant: the target and the playlist that stays active, by GUID, as indices can move.
     bool bound = false;
     GUID targetGuid = {};
-    GUID activeGuid = {};
-    BoundRefs refs;  // f10k the target, f50k the active one, for "# edits_bound"
+    GUID activeGuid = {};  // the bound variant's playlist that stays active; the browser variant's too
+    BoundRefs refs;  // f10k the target, f50k the active one, for "# edits_bound"; the browser variant's fixtures
+    // The browser variant (W18): the Browser, as the panel showed it at the start, and the fixtures the Shows take from.
+    bool browser = false;
+    GUID browserGuid = {};
+    GUID f10kGuid = {};
+    GUID f50kGuid = {};
+    metadb_handle_list shown;  // the step's list, as Show was given it
+    int showResult = -1;       // its jl_router::Result
+    uint64_t showNs = 0;       // the Show on main: its undo point, clear, add and origin, the host's callbacks in it
     size_t step = 0;
     size_t added = SIZE_MAX;  // where the last copy went, and only that is removed
     uint64_t stepNs = 0;
@@ -2832,13 +2862,25 @@ struct EditsTrial {
 };
 
 void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next);
+// The browser variant's parts that use the router trial's helpers, after them in this file (W18).
+void startBrowserEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next);
+void browserShowItems(const EditsTrial &trial, EditStep step, size_t count, metadb_handle_list &out);
+void browserShow(EditsTrial &trial);
+void noteBrowserShow(const EditsTrial &trial, int step);
 
 size_t editStepCount(const EditsTrial &trial) {
+    if (trial.browser) return sizeof(kBrowserEditSteps) / sizeof(kBrowserEditSteps[0]);
     return trial.bound ? sizeof(kBoundEditSteps) / sizeof(kBoundEditSteps[0]) : sizeof(kEditSteps) / sizeof(kEditSteps[0]);
 }
 
 EditStep editStepAt(const EditsTrial &trial, size_t step) {
+    if (trial.browser) return kBrowserEditSteps[step];
     return trial.bound ? kBoundEditSteps[step] : kEditSteps[step];
+}
+
+bool isBrowserShow(EditStep step) {
+    return step == edit_show_cold || step == edit_show_10k || step == edit_show_same_count || step == edit_show_50k ||
+           step == edit_show_200k;
 }
 
 size_t playlistByGuid(const GUID &guid) {
@@ -2846,9 +2888,9 @@ size_t playlistByGuid(const GUID &guid) {
     return playlist_manager_v5::tryGet(manager) ? manager->find_playlist_by_guid(guid) : SIZE_MAX;
 }
 
-// The bound variant's playlist that stays active, or for the rest the target.
+// The bound and browser variants' playlist that stays active, or for the rest the target.
 size_t editsActiveWanted(const EditsTrial &trial) {
-    return trial.bound ? playlistByGuid(trial.activeGuid) : trial.timed.target;
+    return (trial.bound || trial.browser) ? playlistByGuid(trial.activeGuid) : trial.timed.target;
 }
 
 // "# edits_bound", the bound variant's: what the panel showed after each step (step 0 before the first), and what was
@@ -3014,6 +3056,7 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
             const auto count = (int32_t)playlist_manager::get()->playlist_get_item_count(trial->timed.target);
             SPL_MARK(edit_e, (int32_t)step, settled ? 1 : 0, count);
             if (trial->bound) noteEditsBound(*trial, (int)step);
+            if (trial->browser) noteBrowserShow(*trial, (int)step);
             trial->step++;
             afterMs(kBetweenTrialsMs, ^{
                 if (step == edit_put_back) {
@@ -3042,13 +3085,16 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
         }
         auto manager = playlist_manager::get();
         if (trial->bound) trial->timed.target = playlistByGuid(trial->targetGuid);
+        if (trial->browser) trial->timed.target = playlistByGuid(trial->browserGuid);
         const size_t playlist = trial->timed.target;
-        // The bound variant's target is never the active one: the panel bound to it shows it whatever is.
+        // The bound variant's target is never the active one: the panel bound to it shows it whatever is. Nor is the
+        // browser variant's Browser (K12).
         const size_t wanted = editsActiveWanted(*trial);
         if (manager->get_active_playlist() != wanted || playlist == SIZE_MAX || wanted == SIZE_MAX ||
-            (trial->bound && wanted == playlist)) {
+            ((trial->bound || trial->browser) && wanted == playlist)) {
             note("trial_error", "index=%lu reason=%s step=%lu", (unsigned long)trial->timed.index,
-                 trial->bound ? "bound_active_moved" : "target_not_active", (unsigned long)trial->step);
+                 trial->browser ? "browser_active_moved" : trial->bound ? "bound_active_moved" : "target_not_active",
+                 (unsigned long)trial->step);
             putBackIfReplaced(trial);
             endEdits(trial, next);
             return;
@@ -3109,6 +3155,15 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
             case edit_put_back:
                 if (trial->replaced && trial->before.get_count() > 0) index = trial->before.get_count();
                 break;
+            case edit_show_cold:
+            case edit_show_10k:
+            case edit_show_same_count:
+            case edit_show_50k:
+            case edit_show_200k:
+                // The step's tracks from the fixtures, and none if a fixture is gone or the same count can't be had.
+                browserShowItems(*trial, step, count, trial->shown);
+                if (trial->shown.get_count() > 0) index = trial->shown.get_count();
+                break;
         }
         if (index == SIZE_MAX) {
             trial->skipped++;
@@ -3152,6 +3207,25 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
             case edit_put_back:
                 putListBack(*trial);
                 break;
+            case edit_show_cold:
+            case edit_show_10k:
+            case edit_show_same_count:
+            case edit_show_50k:
+            case edit_show_200k:
+                // The router's Show: an undo point, the clear and the add, and the origin, in this one block (K18).
+                browserShow(*trial);
+                break;
+        }
+        // A Show the router refused changed nothing, so no flush would come: the step ends now, not at the timeout.
+        if (isBrowserShow(step) && trial->showResult != (int)jl_router::Result::Done) {
+            trial->timeouts++;
+            SPL_MARK(edit_e, (int32_t)step, 0, (int32_t)manager->playlist_get_item_count(playlist));
+            noteBrowserShow(*trial, (int)step);
+            trial->step++;
+            afterMs(kBetweenTrialsMs, ^{
+                runEditStep(trial, next);
+            });
+            return;
         }
         waitForEditStep(trial, step, next);
     } catch (const std::exception &e) {
@@ -3169,6 +3243,7 @@ void beginEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
         trial->timed.startNs = nowNs();
         writeTrialBegin(trial->timed, trial->timed.startNs, load);
         if (trial->bound) noteEditsBound(*trial, 0);
+        if (trial->browser) noteBrowserShow(*trial, 0);
         runEditStep(trial, next);
     } catch (const std::exception &e) {
         note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
@@ -3184,6 +3259,12 @@ void runEditsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
             trial->timed.spec = spec;
             NSInteger bound = 0;
             trial->bound = integerField(spec, @"bound", &bound) && bound == 1;
+            NSInteger browser = 0;
+            trial->browser = !trial->bound && integerField(spec, @"browser", &browser) && browser == 1;
+            if (trial->browser) {
+                startBrowserEdits(trial, next);
+                return;
+            }
             if (!trial->bound) {
                 trial->timed.target = playlist_manager::get()->get_active_playlist();
                 if (!g_controller || trial->timed.target == SIZE_MAX) {
@@ -8045,6 +8126,334 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     });
 }
 
+// --- W18: the browser variant's Shows (an edits trial with "browser": 1), and trial kind "browser". ---
+//
+// docs/OPEN_PATH_PROBE.md, "Browser replace and the 200k Browser". measure_open_path.sh --browser: three launches, each on a
+// fresh run copy with Scripts/layouts/roles-browser.txt (one role:browser panel) and the 10k fixture active, each plan
+// pinning jl.browsing.mode to 1 (pin_settings, D230). Each plan has three trials:
+//   edits    "browser": 1. The Shows below as timed steps, edit_b just before each and edit_e once it has settled
+//            (isEditStepSettled), so the report reads them as X1's full replace. After each, "# browser_show": what Show
+//            answered and what it took on main (show_us: the router's undo point, clear, add and origin, the host's
+//            callbacks inside), the Browser's count against what was shown and whether it holds that list in order (same),
+//            with an origin that holds it (holds) and an undo point (undo); what the panel shows, by class (browser when
+//            it is the router's resolved Browser, K15), and how many rows; the active playlist by class, whether it is the
+//            one at the start (active_same) and whether the Browser is active (browser_active, never: K12); and the
+//            distinct tracks in the list shown, with how many times over (the 200k's duplicates). Step 0 is before the
+//            first Show
+//   flick    "browser": 1, on the playlist the panel shows, the 200k Browser: 40 steps of 400 pt every 16 ms from its top
+//   browser  the fork at 200k through the installed lock (K2: never the core's default action, the start a recorder),
+//            then the cleanup
+// The Shows, in order (OpenPathTimers.h, EditStep):
+//   show_cold        the 50k fixture into the Browser as the panel made it (empty on a fresh copy): its tracks' tags read by
+//                    a panel for the first time in this process, on a run copy that is a fresh clone (reported)
+//   show_10k         the 10k fixture over the 50k list (X1's 50k-to-10k, judged)
+//   show_same_count  the 50k fixture's first tracks, as many as the Browser holds: the count kept, so the panel keeps the
+//                    old groups up until validation has read the list (p7-design section 6 item 2; reported)
+//   show_50k         the 50k fixture over that 10k list (X1's 10k-to-50k, judged): a count change opens the list again where
+//                    it lands, whichever 10k it held
+//   show_200k        the 50k fixture's handles four times over: the scratch 200k Browser, 150,000 of its tracks duplicates
+// Only playlists the router makes are written: the Browser, which the panel's open makes (D211), and Now Playing, which the
+// fork makes; the browser trial removes both. Nothing starts playback.
+
+constexpr int kBrowserScratchRepeats = 4;
+constexpr size_t kBrowserForkItem = 37;
+constexpr uint64_t kBrowserQuietWaitNs = 10 * NSEC_PER_SEC;
+const char *const kBrowserShowLabel = "probe browser show";
+
+void browserShowItems(const EditsTrial &trial, EditStep step, size_t count, metadb_handle_list &out) {
+    out.remove_all();
+    const metadb_handle_list f50k = routerFixtureItems(trial.f50kGuid);
+    switch (step) {
+        case edit_show_cold:
+        case edit_show_50k:
+            out = f50k;
+            break;
+        case edit_show_10k:
+            out = routerFixtureItems(trial.f10kGuid);
+            break;
+        case edit_show_same_count:
+            // Another list of as many tracks: the 50k fixture starts with p1, the 10k fixture with p2.
+            if (count > 0 && f50k.get_count() >= count) out = routerFirst(f50k, 0, count);
+            break;
+        case edit_show_200k:
+            out.prealloc(f50k.get_count() * kBrowserScratchRepeats);
+            for (int i = 0; i < kBrowserScratchRepeats; i++) out.add_items(f50k);
+            break;
+        default:
+            break;
+    }
+}
+
+void browserShow(EditsTrial &trial) {
+    const uint64_t began = nowNs();
+    const jl_router::Result result =
+        simplaylist::routerProbeInstance().router().show(trial.shown, routerShowOrigin(kBrowserShowLabel));
+    trial.showNs = nowNs() - began;
+    trial.showResult = (int)result;
+}
+
+// How many different tracks a list holds: a location has one handle, so by the handle.
+size_t distinctTracks(const metadb_handle_list &items) {
+    std::set<const metadb_handle *> seen;
+    for (size_t i = 0; i < items.get_count(); i++) seen.insert(items[i].get_ptr());
+    return seen.size();
+}
+
+void noteBrowserShow(const EditsTrial &trial, int step) {
+    auto manager = playlist_manager::get();
+    const size_t browser = playlistByGuid(trial.browserGuid);
+    const RouterList held = routerList(browser);
+    SimPlaylistController *controller = g_controller;
+    NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
+    const std::string current = [summary[@"current"] UTF8String] ?: "";
+    const char *panelRef = controller ? boundRefClass(trial.refs, current) : "none";
+    const long panelCount = controller ? (long)controller.playlistView.itemCount : -1L;
+    const long opens = (long)[summary[@"opens"] integerValue];
+    const size_t active = manager->get_active_playlist();
+    const bool activeSame = active != SIZE_MAX && active == playlistByGuid(trial.activeGuid);
+    const bool browserActive = browser != SIZE_MAX && active == browser;
+    if (step == 0) {
+        note("browser_show",
+             "index=%lu step=0 result=- show_us=- count=%zu expected=- same=- holds=- undo=- panel_ref=%s panel_count=%ld "
+             "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=- repeats=-",
+             (unsigned long)trial.timed.index, held.count, panelRef, panelCount, opens, boundRefClassOf(trial.refs, active),
+             activeSame ? 1 : 0, browserActive ? 1 : 0);
+        return;
+    }
+    const RouterList shown = routerListOf(trial.shown);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser);
+    const bool same = sameList(held, shown);
+    note("browser_show",
+         "index=%lu step=%d result=%d show_us=%llu count=%zu expected=%zu same=%d holds=%d undo=%d panel_ref=%s panel_count=%ld "
+         "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=%zu repeats=%d",
+         (unsigned long)trial.timed.index, step, trial.showResult, (unsigned long long)(trial.showNs / NSEC_PER_USEC), held.count,
+         shown.count, same ? 1 : 0, routerHolds(origin, held) ? 1 : 0, undo ? 1 : 0, panelRef, panelCount, opens,
+         boundRefClassOf(trial.refs, active), activeSame ? 1 : 0, browserActive ? 1 : 0, distinctTracks(trial.shown),
+         step == edit_show_200k ? kBrowserScratchRepeats : 1);
+}
+
+// Before the first Show: nothing of the panel's still out and no draw for the usual quiet, or kBrowserQuietWaitNs. The
+// Browser the panel made is empty, so there's nothing to settle but its own open.
+void waitForBrowserQuiet(std::shared_ptr<EditsTrial> trial, uint64_t sinceNs, dispatch_block_t next) {
+    const uint64_t now = nowNs();
+    const bool quiet = ![g_controller probeEditWorkPending] && !g_detectionOpen.load(std::memory_order_relaxed) &&
+                       now - g_lastDrawNs >= kSettledQuietNs;
+    if (quiet || now - sinceNs >= kBrowserQuietWaitNs) {
+        trial->timed.target = playlistByGuid(trial->browserGuid);
+        beginEdits(trial, next);
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForBrowserQuiet(trial, sinceNs, next);
+    });
+}
+
+// The role:browser panel shows the router's Browser once its open has made it (D211's PanelOpen, one hop after the router's
+// start event, K17): waits up to kRouterPanelWaitNs for that, then for the panel to go quiet.
+void waitForBrowserPanel(std::shared_ptr<EditsTrial> trial, uint64_t sinceNs, dispatch_block_t next) {
+    try {
+        const size_t shown = panelPlaylist(g_controller);
+        if (shown == SIZE_MAX || simplaylist::roleOfIndex(shown) != jl_router::Role::Browser) {
+            if (nowNs() - sinceNs >= kRouterPanelWaitNs) {
+                note("trial_error", "index=%lu reason=no_browser_panel", (unsigned long)trial->timed.index);
+                next();
+                return;
+            }
+            afterMs(kRouterPollMs, ^{
+                waitForBrowserPanel(trial, sinceNs, next);
+            });
+            return;
+        }
+        playlist_manager_v5::ptr manager5 = playlist_manager_v5::get();
+        const size_t active = manager5->get_active_playlist();
+        if (active == SIZE_MAX || active == shown) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index,
+                 active == SIZE_MAX ? "no_active_playlist" : "browser_active");
+            next();
+            return;
+        }
+        trial->browserGuid = manager5->playlist_get_guid(shown);
+        trial->activeGuid = manager5->playlist_get_guid(active);
+        waitForBrowserQuiet(trial, nowNs(), next);
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        next();
+    }
+}
+
+void startBrowserEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
+    NSDictionary *spec = trial->timed.spec;
+    std::string resolvedBy;
+    const id f10kSpec = spec[@"f10k"];
+    const id f50kSpec = spec[@"f50k"];
+    const size_t f10k = [f10kSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kSpec, &resolvedBy) : SIZE_MAX;
+    const size_t f50k = [f50kSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f50kSpec, &resolvedBy) : SIZE_MAX;
+    playlist_manager_v5::ptr manager5;
+    if (!g_controller || f10k == SIZE_MAX || f50k == SIZE_MAX || !playlist_manager_v5::tryGet(manager5) ||
+        !simplaylist::browsingOn()) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index,
+             simplaylist::browsingOn() ? "browser_nothing_to_show" : "browsing_off");
+        next();
+        return;
+    }
+    trial->f10kGuid = manager5->playlist_get_guid(f10k);
+    trial->f50kGuid = manager5->playlist_get_guid(f50k);
+    trial->refs.f10k = playlistGuidText(f10k);
+    trial->refs.f50k = playlistGuidText(f50k);
+    trial->timed.resolvedBy = "role";
+    waitForBrowserPanel(trial, nowNs(), next);
+}
+
+// Trial kind "browser": after the flick, the fork at 200k and the cleanup. Each step writes its record:
+//   # browser_fork     the lock's execute_default_action(37) through the Instance's pointer (K2), and its hop: the lock
+//                      said it forks (took), the hop ran (came), the router's counts say the lock was reached and forked
+//                      once, the fork's result, the recorder's call as <role>:<item>, the Browser's count, Now Playing's
+//                      count and whether it holds the Browser's list in order, the Browser as it was, and the fork's
+//                      time on main (fork_us, RouterProbeCounts::lastForkNs; the router_fork span times it too). ok when
+//                      all of that holds with the recorder at (nowplaying, 37) and nothing playing
+//   # browser_cleanup  mode 0 pinned and browsingChanged, the playlist active at the start active again, the Browser and
+//                      Now Playing removed by GUID, the queue flushed: ok when both are gone, 2 removed, the active back
+// Then "# trial_end kind=browser" with how many steps passed and the guard's stops.
+struct BrowserRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    size_t steps = 0;
+    unsigned passed = 0;
+    GUID activeAtStart = {};
+    bool hadActive = false;
+};
+using BrowserRunPtr = std::shared_ptr<BrowserRun>;
+
+// The router's resolved playlist for a role (K15), or SIZE_MAX: none in mode 0.
+size_t rolePlaylist(jl_router::Role role) {
+    auto manager = playlist_manager::get();
+    for (size_t i = 0; i < manager->get_playlist_count(); i++) {
+        if (simplaylist::roleOfIndex(i) == role) return i;
+    }
+    return SIZE_MAX;
+}
+
+void browserFinish(const BrowserRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=browser status=%s elapsed_ms=%llu steps=%zu passed=%u guard_stops=%u",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->steps, run->passed, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void browserStepCleanup(BrowserRunPtr run) {
+    // Found while Browsing is on: mode 0 reads no role.
+    playlist_manager_v5::ptr manager5 = playlist_manager_v5::get();
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    const GUID browserGuid = browser != SIZE_MAX ? manager5->playlist_get_guid(browser) : GUID{};
+    const GUID nowPlayingGuid = nowPlaying != SIZE_MAX ? manager5->playlist_get_guid(nowPlaying) : GUID{};
+    configOverlay().pinInt(jl_router::kModeKey, 0);
+    simplaylist::browsingChanged();
+    auto manager = playlist_manager::get();
+    if (run->hadActive) {
+        const size_t active = playlistByGuid(run->activeAtStart);
+        if (active != SIZE_MAX) manager->set_active_playlist(active);
+    }
+    const size_t count = manager->get_playlist_count();
+    pfc::bit_array_bittable mask(count);
+    size_t removing = 0;
+    for (size_t at : {browser != SIZE_MAX ? playlistByGuid(browserGuid) : SIZE_MAX,
+                      nowPlaying != SIZE_MAX ? playlistByGuid(nowPlayingGuid) : SIZE_MAX}) {
+        if (at != SIZE_MAX && at < count && !mask.get(at)) {
+            mask.set(at, true);
+            removing++;
+        }
+    }
+    if (removing > 0) manager->remove_playlists(mask);
+    manager->queue_flush();
+    const bool browserGone = browser == SIZE_MAX || playlistByGuid(browserGuid) == SIZE_MAX;
+    const bool nowPlayingGone = nowPlaying == SIZE_MAX || playlistByGuid(nowPlayingGuid) == SIZE_MAX;
+    const bool activeBack = !run->hadActive || manager->get_active_playlist() == playlistByGuid(run->activeAtStart);
+    const bool ok = removing == 2 && browserGone && nowPlayingGone && activeBack;
+    note("browser_cleanup", "index=%lu ok=%d why=%s removed=%zu browser_gone=%d np_gone=%d active_back=%d playlists=%zu queue=%zu",
+         (unsigned long)run->index, ok ? 1 : 0, removing == 2 ? "-" : "not_both_found", removing, browserGone ? 1 : 0,
+         nowPlayingGone ? 1 : 0, activeBack ? 1 : 0, manager->get_playlist_count(), manager->queue_get_count());
+    if (ok) run->passed++;
+    run->steps++;
+    browserFinish(run, "done");
+}
+
+void browserStepFork(BrowserRunPtr run) {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const RouterList before = routerList(browser);
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    // routerLockCall's wait takes a router run for its own recursion, and reads nothing of it.
+    auto lockRun = std::make_shared<RouterRun>();
+    routerLockCall(lockRun, kBrowserForkItem, ^(bool took, bool came) {
+        try {
+            const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+            const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+            const size_t browserNow = rolePlaylist(jl_router::Role::Browser);
+            const RouterList np = routerList(nowPlaying);
+            const RouterList after = routerList(browserNow);
+            const bool reached = counts.lockReached == at.lockReached + 1 && counts.lockForked == at.lockForked + 1;
+            std::string start = "none";
+            if (counts.starts > at.starts) {
+                const size_t where = counts.lastStartPlaylist;
+                start = formatted("%s:%zu", where == nowPlaying ? "nowplaying" : where == browserNow ? "browser" : "other",
+                                  counts.lastStartItem);
+            }
+            const bool startOk = counts.starts == at.starts + 1 && start == formatted("nowplaying:%zu", kBrowserForkItem);
+            const bool ok = took && came && reached && counts.lastForkResult == (int)jl_router::Result::Done && startOk &&
+                            before.found && before.count > 0 && sameList(np, after) && sameList(after, before) &&
+                            !routerPlaying() && g_guardStops == 0;
+            const char *why = !before.found ? "no_browser" : !took ? "lock_said_no" : !came ? "no_hop" : "-";
+            note("browser_fork",
+                 "index=%lu ok=%d why=%s took=%d came=%d lock_reached=%d result=%d start=%s browser_count=%zu np_count=%zu "
+                 "np_same=%d browser_same=%d fork_us=%llu playing=%d guard_stops=%u",
+                 (unsigned long)run->index, ok ? 1 : 0, why, took ? 1 : 0, came ? 1 : 0, reached ? 1 : 0, counts.lastForkResult,
+                 start.c_str(), before.count, np.count, sameList(np, after) ? 1 : 0, sameList(after, before) ? 1 : 0,
+                 (unsigned long long)(counts.lastForkNs / NSEC_PER_USEC), routerPlaying() ? 1 : 0, g_guardStops);
+            if (ok) run->passed++;
+            run->steps++;
+            afterMs(kBetweenTrialsMs, ^{
+                try {
+                    browserStepCleanup(run);
+                } catch (const std::exception &) {
+                    note("browser_cleanup", "index=%lu ok=0 why=exception", (unsigned long)run->index);
+                    browserFinish(run, "exception");
+                }
+            });
+        } catch (const std::exception &) {
+            note("browser_fork", "index=%lu ok=0 why=exception", (unsigned long)run->index);
+            browserFinish(run, "exception");
+        }
+    });
+}
+
+void runBrowserTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    (void)spec;
+    waitForFirstDraw(^{
+        auto run = std::make_shared<BrowserRun>();
+        run->index = index;
+        run->next = next;
+        run->startNs = nowNs();
+        try {
+            auto manager = playlist_manager::get();
+            playlist_manager_v5::ptr manager5;
+            const bool guids = playlist_manager_v5::tryGet(manager5);
+            const size_t active = manager->get_active_playlist();
+            run->hadActive = guids && active != SIZE_MAX;
+            if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
+            note("trial_begin", "index=%lu kind=browser playlists=%zu mode=%lld browser=%d", (unsigned long)index,
+                 manager->get_playlist_count(), (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0),
+                 rolePlaylist(jl_router::Role::Browser) != SIZE_MAX ? 1 : 0);
+            browserStepFork(run);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            browserFinish(run, "exception");
+        }
+    });
+}
+
 // --- Trial kind "roles" (W13): the role playlists across a restart, K3's copies and K15's Finder rule, with no playback. ---
 //
 // docs/OPEN_PATH_PROBE.md, "Roles". measure_open_path.sh --roles: two launches on one run copy, the first on a fresh one,
@@ -11189,6 +11598,8 @@ void runNextTrial() {
         runRouterTrial(index, trial, next);
     } else if ([name isEqualToString:@"roles"]) {
         runRolesTrial(index, trial, next);
+    } else if ([name isEqualToString:@"browser"]) {
+        runBrowserTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

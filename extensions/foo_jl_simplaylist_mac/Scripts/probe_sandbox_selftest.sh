@@ -694,6 +694,78 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# trial_end\t%d\tindex=%d kind=roles part=%d status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
                      % (now, index, part, len(steps), passed))
         continue
+    if kind == "edits" and trial.get("browser") == 1:
+        # W18's browser variant: five Shows into the Browser, which roles-browser.txt's role:browser panel shows, each a
+        # flush on the bound callback (b_edits) that opens the list again: a window then the whole list, or with the count
+        # kept the old layout up and validated. The fixtures have 100 and 200 tracks, so the scratch Browser has 800, each
+        # track four times. browser_bad: the 10k Show's first grouped draw comes 60 ms late, over X1's 50.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=edits label=%s anchor=%s visit=%s expect=%s expect_art=any target=8 items=0 resolved_by=role\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        record = ("# browser_show\t%d\tindex=%d step=%s result=%s show_us=%s count=%d expected=%s same=%s holds=%s undo=%s "
+                  "panel_ref=browser panel_count=%d panel_opens=1 active=f10k active_same=1 browser_active=0 distinct=%s repeats=%s")
+        lines.append(record % (now, index, "0", "-", "-", 0, "-", "-", "-", "-", 0, "-", "-"))
+        for step, before, after, distinct in ((10, 0, 200, 200), (11, 200, 100, 100), (12, 100, 100, 100), (13, 100, 200, 200),
+                                              (14, 200, 800, 200)):
+            kept = step == 12
+            ev("edit_b", step, after, before)
+            ev("b_edits", 2)
+            ev("delta_b")
+            ev("delta_plan_b")
+            ev("delta_plan_e", 0)
+            ev("rebuild_b")
+            ev("val_handles_b" if kept else "sync_b")
+            if kept:
+                ev("val_handles_e")
+            else:
+                ev("sync_e", 40, 4, after)
+            ev("rebuild_e")
+            ev("delta_e", 1, 0, after)
+            if mode == "browser_bad" and step == 11:
+                now += 60000000
+            ev("draw_b")
+            ev("draw_e")
+            ev("draw_r1", 0, 30, 4)
+            ev("draw_r2", 0, 0, 40)
+            ev("draw_r3", 0, 3, 8192)
+            ev("val_main_b" if kept else "cont_hop_b")
+            ev("val_main_e" if kept else "cont_hop_e", 1 if kept else 0)
+            ev("groups_complete", 3 if kept else 1)
+            ev("edit_e", step, 1, after)
+            lines.append(record % (now, index, step, "0", "1000", after, after, "1", "1", "1", after, distinct, 4 if step == 14 else 1))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
+        continue
+    if kind == "flick" and trial.get("browser") == 1:
+        # W18's flick on the 200k Browser the Shows left, the panel's playlist: three strips and the final screen.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=flick label=%s anchor=%s visit=%s expect=%s expect_art=any target=8 items=800 resolved_by=panel\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        ev("flick_b", trial["steps"], trial["step_ms"], trial["step_points"])
+        for strip in range(4):
+            if strip == 3:
+                ev("flick_e")
+            ev("draw_b")
+            ev("draw_e")
+            ev("draw_r1", 20 * strip, 20 * strip + 30, 3)
+            ev("draw_r2", 20 * strip, 0, 800)
+            ev("draw_r3", 0, 2 if strip < 3 else 3, 8194)
+            ev("draw_r4", 4, 4, 4)
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=flick status=settled elapsed_ms=1 draws=4 art_pending=0 active_ok=1" % (now, index))
+        continue
+    if kind == "browser":
+        # W18's browser trial: the fork at 200k through the router's lock, the start recorded at Now Playing, then the
+        # cleanup.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=browser playlists=8 mode=%d browser=1" % (now, index, pinned["jl.browsing.mode"]))
+        ev("router_fork_b")
+        lines.append("# router_start\t%d\tplaylist=nowplaying item=37" % now)
+        ev("router_fork_e", 0, 37)
+        lines.append("# browser_fork\t%d\tindex=%d ok=1 why=- took=1 came=1 lock_reached=1 result=0 start=nowplaying:37 browser_count=800 np_count=800 np_same=1 browser_same=1 fork_us=2000 playing=0 guard_stops=0" % (now, index))
+        lines.append("# browser_cleanup\t%d\tindex=%d ok=1 why=- removed=2 browser_gone=1 np_gone=1 active_back=1 playlists=6 queue=0" % (now, index))
+        lines.append("# trial_end\t%d\tindex=%d kind=browser status=done elapsed_ms=1 steps=2 passed=2 guard_stops=0" % (now, index))
+        continue
     if kind == "edits" and trial.get("bound") == 1:
         # W2's bound edits: the full replace, through playlist_update_content and with as many tracks, each put back, on
         # the 10k fixture with the 50k fixture active. bound_follow: the panel shows the 50k fixture, and no flush comes.
@@ -3793,7 +3865,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router or --roles)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles or --browser)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -3835,7 +3907,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--router or --roles): no timing runs on its layout or with its keys"
+output_has "says so" "--roles or --browser): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -3899,6 +3971,48 @@ output_has "and exits" "a check of the roles trial failed"
 echo role_band_bad > "$FAKE/app_mode"
 expect_measure "a role panel in launch 3 that isn't the placeholder fails it (W14)" 2 -- --roles --label rl3
 output_has "says which" "Launch 3: At each of the four steps both role panels say Browsing is off over an empty list (D226)"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the Browser's replace and a 200k Browser (W18)"
+expect_measure "not with a matrix" 1 -- --browser --matrix hit --label br0
+output_has "says so" "--browser takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the router" 1 -- --browser --router --label br0
+expect_measure "nor the roles trial" 1 -- --browser --roles --label br0
+expect_measure "nor the edits" 1 -- --browser --edits --label br0
+expect_measure "nor the panels" 1 -- --browser --panels --layout "$PL/roles-browser.txt" --label br0
+expect_measure "nor a reused copy" 1 -- --browser --reuse-run --label br0
+expect_measure "nor a style" 1 -- --browser --style grid --label br0
+expect_measure "it needs a label" 1 -- --browser
+same "roles-browser.txt: one panel, the Browser's" "$(grep -c '^ [^ ]' "$PL/roles-browser.txt") $(grep -c '^ simplaylist jl_bind=role:browser$' "$PL/roles-browser.txt")" "1 1"
+expect_measure "a dry run" 0 -- --browser --label brdry --dry-run
+output_has "three launches" "Launch 3 of 3 on a fresh run copy with roles-browser.txt, the 10k fixture active and Browsing pinned on"
+output_has "roles-browser.txt and the 10k fixture active" "probe_sandbox.sh prepare-run --layout $PL/roles-browser.txt --active"
+same "its layout in each" "$(printf '%s\n' "$OUTPUT" | grep -c "prepare-run --layout $PL/roles-browser.txt")" "3"
+if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor'; then bad "no anchor for the browser trial"; else ok; fi
+output_has "the launch" "brdry.browser.r1.app.a1: browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k"
+output_has "the verdict to come" "probe_report.py --browser-verdict"
+same "it writes nothing" "$(launch_folders brdry)" "0"
+expect_measure "the launches" 0 -- --browser --label br1
+same "the plan: the Shows, the flick on the Browser and the fork, Browsing pinned on and nothing else pinned" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["browser"], t[1]["browser"], t[0]["f10k"], t[0]["f50k"], t[1]["steps"], t[1]["step_ms"], t[1]["step_points"], p["pin_settings"], p["matrix"])' "$ROOT/out/br1.browser.r1.app.a1/plan.json")" \
+    "['edits', 'flick', 'browser'] 1 1 {'name': 'probe 10k'} {'name': 'probe 50k'} 40 16 400 {'jl.browsing.mode': 1} browser"
+output_has "each launch's verdict" "Browser r1: pass"
+output_has "the third's" "Browser r3: pass"
+same "the three verdicts in the report" "$(report_of br1 | grep -c '^The browser verdict: pass\.$')" "3"
+same "section 6's targets over the three" "$(report_of br1 | grep -c "^p7-design section 6's targets over the label's 3 launches")" "1"
+same "the 200k flick met" "$(report_of br1 | grep -c '^| 4 | 200k flick: the longest draw | 1.0 / 1.0 | under 16.7 ms | met |$')" "1"
+same "the run copy's layout is roles-browser.txt's" "$(grep -c 'jl_bind=role:browser' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "1"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "br1.browser"
+expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
+same "no fourth launch" "$(launch_folders br1)" "3"
+expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
+output_has "says so" "--roles or --browser): no timing runs on its layout or with its keys"
+echo browser_bad > "$FAKE/app_mode"
+expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
+output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
+output_has "and exits" "a check of the browser trial failed"
+if report_of br2 | grep -q '^- browser r1 app: the browser verdict fails: '; then ok; else bad "the report doesn't flag the failed verdict"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

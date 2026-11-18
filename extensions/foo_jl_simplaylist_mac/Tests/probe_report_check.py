@@ -4431,6 +4431,159 @@ check("census: none, nothing beside the locks", report.census_verdict_of(router_
 check("census: a census from before W12 says nothing of roles", report.census_roles(
     report.verdict_launch(os.path.join(FIXTURES, CENSUS_OK))), None)
 
+# The Browser's replace and the 200k Browser (W18, measure_open_path.sh --browser): browserok passes every check, its numbers
+# made up so each can be worked out by hand. Each failing case breaks one thing in a copy of it or in its analysed launch.
+BROWSER_OK = "browserok.browser.r1.app.a1"
+B_SHOWS = "Each Show put its list in the Browser: Done, the count and order shown, its origin holding it, an undo point (K18)"
+B_PANEL = ("The role:browser panel showed the Browser, all of it, at every step, the playlist active at the start still active "
+           "and the Browser never (K12)")
+B_X1_10K = "Show 50k to 10k held X1's rule (D11)"
+B_X1_50K = "Show 10k to 50k held X1's rule (D11)"
+B_SCRATCH = "The scratch 200k Browser: the 50k fixture's tracks four times over, duplicates stated"
+B_MAIN = "200k: each block of the panel's work on main under 16 ms (p7-design section 6 item 3)"
+B_FLICK = "The flick on the 200k Browser: settled on it, longest draw under 16.7 ms (section 6 item 4)"
+B_FORK = "The fork at 200k: the lock forked once, recorded at Now Playing, which holds the Browser's list"
+B_CLEANUP = "Cleanup removed the Browser and Now Playing and made the playlist active at the start active again"
+B_PLAYED = "Nothing played: no guard stop, nothing playing (K2)"
+B_PLAY = "The one Play, the fork's, recorded at Now Playing; no default action or play/pause reached the host"
+B_RAN = "The Shows ran to their end, every step settled"
+
+
+def browser_launch():
+    launch = report.verdict_launch(os.path.join(FIXTURES, BROWSER_OK))
+    report.analyse_launch(launch)
+    return launch
+
+
+def browser_failing(change):
+    """The checks that fail once change(launch) has run on browserok, analysed."""
+    launch = browser_launch()
+    change(launch)
+    return [what for what, passed, _ in report.browser_checks(launch) if not passed]
+
+
+def browser_case(change):
+    """The browser verdict of a copy of browserok after change(folder)."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, BROWSER_OK)
+        shutil.copytree(os.path.join(FIXTURES, BROWSER_OK), copied)
+        change(copied)
+        return report.browser_verdict(copied)
+
+
+def browser_show_field(step, field, value):
+    """browserok with field= set to value on that step's "# browser_show"."""
+    def edit(lines):
+        return [" ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+                if line.startswith("# browser_show") and (" step=%d " % step) in line else line for line in lines]
+    return edit_file("events-1.tsv", edit)
+
+
+def browser_step_of(launch, number):
+    return report.browser_step(report.browser_trial_of(launch), number)
+
+
+check("browser: the verdict", report.browser_verdict(os.path.join(FIXTURES, BROWSER_OK)), "pass")
+check("browser: nothing failing", browser_failing(lambda launch: None), [])
+check("browser: the Shows' step names", [report.EDIT_STEPS[n] for n in report.BROWSER_SHOWS],
+      ["show, cold tags", "show the 10k over the 50k", "show as many tracks", "show the 50k over a 10k", "show the 200k"])
+check_true("browser: two Shows judged as X1, the rest shown", report.JUDGED_REPLACES == (6, 11, 13) and
+           all(n in report.FULL_REPLACE_STEPS for n in report.BROWSER_SHOWS) and not set(report.BROWSER_SHOWS) & set(report.REPLACES))
+ok_launch = browser_launch()
+check("browser: the 200k Show's blocks on main, the delta and the continuation's hop",
+      (round(browser_step_of(ok_launch, 14)["main_longest"], 1), browser_step_of(ok_launch, 14)["main_blocks"],
+       round(browser_step_of(ok_launch, 14)["main_sum"], 1)), (11.9, 2, 17.8))
+check("browser: the same-count Show kept the old groups until validation", report.browser_stale_ms(browser_step_of(ok_launch, 12)),
+      141.0)
+check("browser: a Show that put up a window kept none", report.browser_stale_ms(browser_step_of(ok_launch, 11)), 0.0)
+check("browser: the fork's time from its span", report.browser_fork_ms(ok_launch), 31.0)
+check("browser: the 10k Show grouped too late", browser_failing(lambda l: browser_step_of(l, 11).update(to_grouped=60.0)), [B_X1_10K])
+check("browser: the 50k Show with a row moving after", browser_failing(lambda l: browser_step_of(l, 13).update(moved_rows=3)),
+      [B_X1_50K])
+check("browser: no flush took the 50k Show", browser_failing(lambda l: [browser_step_of(l, 13).pop(k) for k in
+                                                                      ("to_flush", "to_grouped", "to_whole")]), [B_X1_50K])
+check("browser: the cold Show grouped late isn't judged", browser_failing(lambda l: browser_step_of(l, 10).update(to_grouped=900.0)),
+      [])
+check("browser: a 200k block over 16 ms", browser_failing(lambda l: browser_step_of(l, 14).update(main_longest=16.0)), [B_MAIN])
+check("browser: no span on main after the 200k Show", browser_failing(lambda l: [browser_step_of(l, 14).pop(k) for k in
+                                                                               ("main_longest", "main_blocks", "main_sum")]),
+      [B_MAIN])
+check("browser: the flick's longest draw over 16.7 ms", browser_failing(
+    lambda l: report.browser_flick_of(l).metrics.update(flick_draw_longest=16.7)), [B_FLICK])
+check("browser: the flick off the Browser", browser_failing(lambda l: report.browser_flick_of(l).end_fields.update(active_ok="0")),
+      [B_FLICK])
+check("browser: no flick", browser_failing(lambda l: l.trials.remove(report.browser_flick_of(l))), [B_FLICK])
+check("browser: a step that timed out", browser_failing(lambda l: report.browser_trial_of(l).end_fields.update(status="timeout")),
+      [B_RAN])
+check("browser: a Show the router refused", browser_case(browser_show_field(12, "result", "1")), "fail: " + B_SHOWS)
+check("browser: a Browser not holding what was shown", browser_case(browser_show_field(13, "same", "0")), "fail: " + B_SHOWS)
+check("browser: a Show with no undo point (K18)", browser_case(browser_show_field(11, "undo", "0")), "fail: " + B_SHOWS)
+check("browser: the panel showing another playlist", browser_case(browser_show_field(11, "panel_ref", "f10k")), "fail: " + B_PANEL)
+check("browser: the panel behind the Browser", browser_case(browser_show_field(13, "panel_count", "10000")), "fail: " + B_PANEL)
+check("browser: the Browser made active (K12)", browser_case(browser_show_field(0, "browser_active", "1")), "fail: " + B_PANEL)
+check("browser: the active playlist moved", browser_case(browser_show_field(14, "active_same", "0")), "fail: " + B_PANEL)
+check("browser: the 200k list not four times the 50k", browser_case(browser_show_field(14, "distinct", "60000")),
+      "fail: " + B_SCRATCH)
+check("browser: the 200k list's repeats unsaid", browser_case(browser_show_field(14, "repeats", "1")), "fail: " + B_SCRATCH)
+check("browser: a probe from before W18", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not l.startswith("# browser_show")])),
+    "fail: " + "; ".join((B_SHOWS, B_PANEL, B_SCRATCH)))
+check("browser: a fork that didn't", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("ok=1 why=- took=1", "ok=0 why=lock_said_no took=0") for l in lines])), "fail: " + B_FORK)
+check("browser: Now Playing short of the Browser", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("np_count=200000", "np_count=50000") for l in lines])), "fail: " + B_FORK)
+check("browser: a cleanup that left one", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("ok=1 why=- removed=2", "ok=0 why=not_both_found removed=1") for l in lines])), "fail: " + B_CLEANUP)
+check("browser: playing at the fork", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("fork_us=31000 playing=0", "fork_us=31000 playing=1") for l in lines])), "fail: " + B_PLAYED)
+check("browser: a guard stop", browser_case(edit_file("events-1.tsv", lambda lines: lines + ["# guard\t9900000000\tstopped=1"])),
+      "fail: %s; the playback guard stopped playback 1 times (K2)" % B_PLAYED)
+check("browser: a default action reaching the host", browser_case(edit_file("events-1.tsv", lambda lines: lines + [
+    "# default_action\t9900000000\tplaylist=browser item=37"])), "fail: " + B_PLAY)
+check("browser: a second Play", browser_case(edit_file("events-1.tsv", lambda lines: lines + [
+    "# router_start\t9900000000\tplaylist=nowplaying item=3"])), "fail: " + B_PLAY)
+check("browser: Browsing not pinned on", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("jl.browsing.mode=1", "jl.browsing.mode=0") for l in lines])), "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
+check("browser: none in a launch", report.browser_checks(report.verdict_launch(os.path.join(FIXTURES, ROUTER_OK)))[0][:2],
+      ("The browser trial ran", False))
+browser_launches, browser_text = label_report("browserok")
+check_true("browser: the section and its verdict", "## Browser replace and the 200k Browser" in browser_text and
+           "The browser verdict: pass." in browser_text)
+for row in ("| 1 | Show 50k to 10k: edit to grouped draw, nothing moving after, the whole list grouped | 11.0 / 11.0; 1 of 1 held "
+            "X1's rule | under 50 ms in each launch | met |",
+            "| 1 | Show 10k to 50k: edit to grouped draw, nothing moving after, the whole list grouped | 15.0 / 15.0; 1 of 1 held "
+            "X1's rule | under 50 ms in each launch | met |",
+            "| 2 | Same-count Show: the old groups up until validation | 141.0 / 141.0 | under 50 ms (reported) | over: section 6 "
+            "item 2 |",
+            "| 3 | 200k Show: the longest block of the panel's work on main | 11.9 / 11.9 | under 16 ms | met |",
+            "| 4 | 200k flick: the longest draw | 6.2 / 6.2 | under 16.7 ms | met |",
+            "| 5 | Fork at 200k on main (router_fork) | 31.0 / 31.0 | under 50 ms (reported) | met |",
+            "| - | Cold-tags Show: edit to grouped draw; to the whole list grouped | 36.0 / 36.0; 1100.0 / 1100.0 | reported | - |"):
+    check_true("browser: the targets' row %s" % row[:40], row in browser_text)
+check_true("browser: the judged Shows in X1's table", any(
+    line.startswith("| browser | show the 10k over the 50k | 1 | 50000 to 10000 |") and line.endswith("| 1 of 1 |")
+    for line in browser_text.splitlines()) and any(
+    line.startswith("| browser | show the 50k over a 10k | 1 | 10000 to 50000 |") and line.endswith("| 1 of 1 |")
+    for line in browser_text.splitlines()))
+check_true("browser: the same-count Show shown, its old layout kept", any(
+    line.startswith("| browser | show as many tracks | 1 | 10000 to 10000 |") and "the old layout kept and checked" in line
+    and line.endswith("| not judged |") for line in browser_text.splitlines()))
+check_true("browser: the flick on the Browser in Flick's table", "| browser-200k | 1 | " in browser_text)
+check_true("browser: no Finder-open note, as the Browser is never active", "Finder-open policy" not in browser_text)
+check_true("browser: nothing flagged", "## Flags\n\nNone." in browser_text)
+over = browser_launch()
+browser_step_of(over, 14)["main_longest"] = 20.0
+over_text = report.build_report("browserok", [over], 0)
+check_true("browser: a 200k miss says W18b", "| 3 | 200k Show: the longest block of the panel's work on main | 20.0 / 20.0 | under 16 ms | "
+           "MISSED: section 6 item 3 (W18b) |" in over_text and "the browser verdict fails: " + B_MAIN in over_text)
+for arguments, wanted in ((["--browser-verdict", os.path.join(FIXTURES, BROWSER_OK)], (0, "pass")),
+                          (["--browser-verdict", os.path.join(FIXTURES, ROUTER_OK)], (0, "fail: The browser trial ran")),
+                          (["--browser-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[1][-24:]),
+          (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

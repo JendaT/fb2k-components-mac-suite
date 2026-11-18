@@ -74,7 +74,8 @@
 //   bld_done           the pass is over. a = files queued, b = playlists skipped, c = BuildStop
 //   gate_closed        on_quit has closed the shutdown gate
 //   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
-//                      edits, c = the list's count before it. A full replace and its put back: b = the count it puts in
+//                      edits, c = the list's count before it. A full replace and its put back, and from W18 a Show
+//                      into the Browser: b = the count it puts in
 //   edit_e             that step has settled, or timed out. a = EditStep, b = 1 settled, 0 timed out, c = the count
 //   finder_arm         a clear of the active playlist reached the Finder-open detector (FinderOpenPolicy.mm, BT1).
 //                      a = 1 if it armed: the override is on and redo was off before the clear; 0 if not (the
@@ -302,7 +303,14 @@ enum EditStep : int32_t {
     edit_replace_all = 6,   // from X1: the whole list for another's tracks, emptied and filled in one block on main
     edit_put_back = 7,      // the list as it was, the same way, with its selection
     edit_update_content = 8,  // from W2, --edits --bound only: playlist_update_content with another's tracks, no undo point
-    edit_same_count = 9       // and the list for as many of another's tracks as it has, emptied and filled in one block
+    edit_same_count = 9,      // and the list for as many of another's tracks as it has, emptied and filled in one block
+    // From W18, --browser only: the play router's Show into the Browser, which a role:browser panel shows (its undo point,
+    // clear, add and origin in one block on main, so one flush on the panel's bound callback). In this order:
+    edit_show_cold = 10,        // the launch's first Show: the 50k fixture, whose tags no panel has read in this process
+    edit_show_10k = 11,         // the 10k fixture over the 50k list: X1's 50k-to-10k direction, judged
+    edit_show_same_count = 12,  // as many of the 50k fixture's tracks as the Browser holds, from its first: the count kept
+    edit_show_50k = 13,         // the 50k fixture over that 10k list: X1's 10k-to-50k direction, judged
+    edit_show_200k = 14         // the 50k fixture's handles four times over: the scratch 200k Browser
 };
 
 // Which way applyFinderOpenOverride went, on finder_exit's a (BT1). Each return is one, and so is a throw.

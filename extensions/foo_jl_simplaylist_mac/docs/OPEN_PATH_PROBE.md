@@ -2762,8 +2762,9 @@ config reads ask for it (`simplaylist_config::getSharedConfigInt`): the sandbox 
 holds, a run is in mode 0. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size= jl.browsing.mode=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
-`measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router` writes
-`{"jl.browsing.mode": 1}` into its one plan ("Router"); nothing else does.
+`measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
+`--roles` and `--browser` write `{"jl.browsing.mode": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
+Browser"); nothing else does.
 `sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
@@ -2773,7 +2774,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels` or `styles`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles` or `browser`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -2791,10 +2792,14 @@ Kinds:
   `occlusionState` and whether there's a modal window.
 - `probes`: the table above.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
-- `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
+- `flick`: under "Flick". `measure_open_path.sh --flick` writes it. With `"browser": 1` (W18) it scrolls the playlist the panel
+  shows, not the active one.
+- `browser`: under "Browser replace and the 200k Browser". `measure_open_path.sh --browser` writes it, last: the fork at 200k
+  and the cleanup.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
   With `"bound": 1` (W2, `--edits --bound`) its target is the playlist the spec names, by GUID from the trial's start, while
-  the spec's `active` stays active: "Bound panels".
+  the spec's `active` stays active: "Bound panels". With `"browser": 1` (W18, `--browser`) its steps are Shows into the
+  Browser a role:browser panel shows, from the spec's `f10k` and `f50k`: "Browser replace and the 200k Browser".
 - `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
 - `shadow`: under "Shadow check". `measure_open_path.sh --shadow` writes it.
 - `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
@@ -2842,7 +2847,7 @@ and one for a guard that couldn't check or stop:
   rule could retry it, so a second attempt that doesn't repeat the start can't hide the first one's stop (`guard_gate` in
   both scripts).
 - Each pass-or-fail verdict of `probe_report.py` (`--estimated-verdict`, `--knob-verdict`, `--menu-preview-verdict`,
-  `--bound-verdict`, `--mixed-verdict`, `--bound-edits-verdict`, `--styles-verdict`) adds `the playback guard stopped
+  `--bound-verdict`, `--mixed-verdict`, `--bound-edits-verdict`, `--styles-verdict`, `--browser-verdict`) adds `the playback guard stopped
   playback N times (K2)` to its failures for a folder read on its own; `--router-verdict` has its own check, which also
   reads `playing` and `guard_stops` at each step.
 - `smoke-check` FAILs on one.
@@ -2875,7 +2880,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -2883,6 +2888,7 @@ begin line:
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=edits status=settled|timeout elapsed_ms= steps= timeouts= skipped= active_ok=
+# trial_end    <t_ns>  index= kind=browser status=done|exception elapsed_ms= steps= passed= guard_stops=
 # edits_put_back <t_ns> index= same=0|1 count= focus_same=0|1 top= offset= top_before= offset_before= at_start=0|1 timed=0|1
 # trial_end    <t_ns>  index= kind=return status=settled|timeout away_status=settled|timeout elapsed_ms= draws= draws_back= rects= covers= no_art= stale= unanswered= rects_at_r= held_at_r= landed= landed_no_art= no_answer= back_ok= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=inflight status=quit_requested elapsed_ms= query=
@@ -3138,6 +3144,132 @@ count). The report's "Roles" section holds the checks and those two notes; a fai
 recycler restore before the router's refresh, which the `restore` step needs; whether a duplicate made with
 `create_playlist_ex` gets an undo point (`copy_undo`).
 
+## Browser replace and the 200k Browser
+
+What a Show into the Browser costs the panel that shows it, at 10k, 50k and 200k, with no playback (W18,
+`code-reviews/2026-11-05-v2/p7-design.md` section 4 W18 and section 6). Probe only: nothing in the product changed for it.
+
+```bash
+./Scripts/measure_open_path.sh --browser --label <name> [--component <archived .component>] [--dry-run]
+```
+
+Three launches, `<label>.browser.r1.app` to `r3`, each on a fresh run copy: `prepare-run --layout
+Scripts/layouts/roles-browser.txt --active` the 10k fixture, and `pin_settings` `{"jl.browsing.mode": 1}`. The layout has one
+panel, `simplaylist jl_bind=role:browser`, so the draw records are that panel's, and its open makes the Browser (D211's
+PanelOpen, one hop after the router's start event, K17). Three runs give X1's "3 of 3" (section 5's exit item 4). The run copy
+keeps the router's owner keys, so it is this label's: no `--reuse-run` runs on it, and its census reads `changed`
+(`jl_browsing`), which is the trial's own. Only playlists the router makes are written: the Browser and Now Playing, which
+the fork makes; the plan's last trial removes both. Nothing starts playback.
+
+Each plan has three trials:
+
+```json
+{"kind": "edits", "label": "browser", "anchor": "top", "visit": "edits", "expect": "any", "expect_art": "any",
+ "browser": 1, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}},
+{"kind": "flick", "label": "browser-200k", "anchor": "top", "visit": "flick", "expect": "any", "expect_art": "any",
+ "browser": 1, "steps": 40, "step_ms": 16, "step_points": 400},
+{"kind": "browser", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}
+```
+
+**The edits trial's browser variant** waits (up to 20 s) for the panel to show the router's resolved Browser (K15), records
+the playlist active then, which must stay active while the Browser never is (K12), waits for the panel to go quiet, and makes
+five Shows through `Router::show`: an undo point, the clear, the add and the origin in one block on main (K18), so one flush
+on the panel's bound callback (`b_edits`). Each is a timed step as X1's full replace is: `edit_b` just before the call (`a`
+the step, `b` the count it puts in, `c` the count before), `edit_e` once `isEditStepSettled` holds. A Show the router refuses
+changes nothing and brings no flush, so its step ends at once, as timed out. The steps, `edit_b`'s `a` (OpenPathTimers.h,
+`EditStep`):
+
+| a | Step | What it shows | Before to after | Judged |
+|---|---|---|---|---|
+| 10 | show, cold tags | the 50k fixture into the Browser the panel made, empty on a fresh copy: the first time a panel reads those tracks' tags in the process, on a run copy that is a fresh clone (cold to the OS cache, as "OS-cold hit" says) | 0 to 50,000 | reported |
+| 11 | show the 10k over the 50k | the 10k fixture | 50,000 to 10,000 | X1's rule |
+| 12 | show as many tracks | the 50k fixture's first tracks, as many as the Browser holds: another 10k (the 50k fixture starts with `p1`, the 10k with `p2`) | 10,000 to 10,000 | reported |
+| 13 | show the 50k over a 10k | the 50k fixture | 10,000 to 50,000 | X1's rule |
+| 14 | show the 200k | the 50k fixture's handles four times over: the scratch 200k Browser, 150,000 of its tracks duplicates (promote-fixtures takes no 200k fixture) | 50,000 to 200,000 | its blocks on main |
+
+The cold Show covers both fixtures (the 10k fixture's sources, `p2` and the start of `p4`, are in the 50k one too: "Fixtures"), so
+the two judged Shows read warm tags, as X1's do. Step 13 starts from step 12's 10k, not the 10k fixture: a count change opens the list again where it lands, at its
+top, whichever 10k it held (`PlaylistViewportSession::open`, `openWindow`). Step 12 keeps the count, so the panel keeps the old
+groups up until validation has read the list (`showsFullLayout`): the grouped-draw rule can't see those stale groups, so the
+report holds the time to the whole list's `groups_complete` instead when the path says the old layout was kept.
+
+After each step, and once before the first (step 0):
+
+```
+# browser_show  <t_ns>  index= step= result=<jl_router::Result>|- show_us=|- count= expected=|- same=0|1|- holds=0|1|- undo=0|1|- panel_ref= panel_count= panel_opens= active= active_same=0|1 browser_active=0|1 distinct=|- repeats=|-
+```
+
+`show_us` is the Show call on main, the host's callbacks inside it. `count` is the Browser's, `expected` the list's shown,
+`same` whether the Browser holds that list in order, `holds` whether its origin records it (`holdsList`), `undo` whether it
+has an undo point. `panel_ref` is what the panel shows by class (`browser`, `f10k`, `f50k`, `other`, `none`, as the bound
+steps name them), `panel_count` its rows. `active` is the active playlist by class, `active_same` whether it's the one at the
+start, `browser_active` whether the Browser is. `distinct` is the list's different tracks, by handle, and `repeats` 4 for the
+200k list.
+
+**The flick** with `"browser": 1` scrolls the panel's playlist, the 200k Browser the Shows left, from its top: Flick's 40
+steps of 400 pt every 16 ms. Its target is the panel's playlist (`resolved_by=panel`), and its `active_ok` says whether the
+panel still shows it, as the Browser is never the active one. Its row in the report's Flick table is `browser-200k`.
+
+**The browser trial** forks the 200k Browser into Now Playing through the installed lock's `execute_default_action(37)`,
+called through the `Instance`'s pointer (K2, as the router trial's `fork1`), then cleans up:
+
+```
+# trial_begin      <t_ns>  index= kind=browser playlists= mode= browser=0|1
+# browser_fork     <t_ns>  index= ok=0|1 why= took=0|1 came=0|1 lock_reached=0|1 result= start=<role>:<item>|none browser_count= np_count= np_same=0|1 browser_same=0|1 fork_us= playing=0|1 guard_stops=
+# browser_cleanup  <t_ns>  index= ok=0|1 why= removed= browser_gone=0|1 np_gone=0|1 active_back=0|1 playlists= queue=
+# trial_end        <t_ns>  index= kind=browser status=done|exception elapsed_ms= steps= passed= guard_stops=
+```
+
+The fork is ok when the lock said it forks, its hop ran, the router's counts say the lock was reached and forked once with
+result 0, the recorder has one call at `nowplaying:37`, Now Playing holds the Browser's list in order, the Browser as it was,
+and nothing plays. `fork_us` is `RouterProbeCounts::lastForkNs`; the `router_fork` span times the same call, and the report
+takes the span. The cleanup pins mode 0 and calls `browsingChanged`, makes the playlist active at the start active again,
+removes the Browser and Now Playing by GUID (found while Browsing was on) and flushes the queue: ok when both are gone.
+
+**The panel's work on main** for a Show is the merged blocks of its spans on the main thread from the Show on: `delta` (the
+flush, with the open inside it), `rebuild`, `sync`, `cont_hop`, `val_main`, `span_hop`, `find_hop`, `async_hop`, `bld_hop`,
+`job_compile`, `restore_deferred`, `apply`, `reload`, `dur_walk`, `out_save` and `frame_cb`, merged where they nest or overlap.
+The longest block, how many and their sum go in the report per Show. The Show call (`show_us`) and the draws aren't in it:
+the Show is the router's and the host's, and the draws are the flick's target.
+
+**The verdict**, `probe_report.py --browser-verdict <launch folder>`, pass or fail and which:
+
+- the plan pinned mode 1;
+- the five Shows ran and settled, none skipped;
+- each Show put its list in the Browser (result 0, `same`, `holds`, `undo`, `count` equal to `expected`);
+- the panel showed the Browser, all of it, at every record, the active playlist the one at the start and the Browser never
+  active (K12);
+- steps 11 and 13 held X1's rule (D11): grouped in view under 50 ms from the Show, nothing in view moving after, the whole list
+  grouped;
+- the 200k list is four times its distinct tracks and says so;
+- section 6 item 3: every block of the panel's work on main after the 200k Show under 16 ms;
+- section 6 item 4: the flick on the Browser settled on it with its longest draw under 16.7 ms;
+- the fork at 200k as above, and the cleanup;
+- nothing played (no `# guard`, `playing=0 guard_stops=0` at the fork and at the trial's end), and the one recorded Play is
+  the fork's, at Now Playing, with no `# default_action` or `# play_pause`.
+
+The report's "Browser replace and the 200k Browser" holds each launch's checks and records, and section 6's targets over the
+label's launches, median / highest:
+
+| Item | What | Target | |
+|---|---|---|---|
+| 1 | the two judged Shows: edit to grouped draw, how many held X1's rule | under 50 ms in each launch | gated |
+| 2 | the same-count Show: the old groups up until validation | under 50 ms | reported; over it, section 6's item 2 (a `startOver` delta as Redetect at equal count, in role playlists only) |
+| 3 | the 200k Show: the panel's longest block on main | under 16 ms | gated; a miss is W18b, the Browser list policy, as its own logged decision |
+| 4 | the 200k flick: the longest draw | under 16.7 ms | gated (phase 7's exit item 5) |
+| 5 | the fork at 200k on main | under 50 ms | reported; over it, a phase C item (StartOnly covers repeats) |
+| - | the cold-tags Show: edit to grouped draw, and to the whole list grouped | - | reported |
+| - | the 200k Show call on main | - | reported |
+
+The Shows' times are also in "Edits on a large list" under `browser`, where 11 and 13 are judged and the rest shown, and the
+flick's in "Flick". A failing launch is flagged. The driver prints `Browser r<n>: pass|fail: ...` for each launch and exits 2
+if one fails.
+
+**Not verified in the host** (W18: nothing here has run in the app yet): whether the host's metadb still holds the 50k
+fixture's info at the cold Show though no panel read it (the cold Show is the first read by a panel, not a guaranteed read
+from disk); how long the host's own add of 200k items takes inside the Show (`show_us` says, unsplit); whether a scroll
+through `-probeScrollBy:` stands for a trackpad flick on a 200k list (as under Flick).
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
@@ -3374,6 +3506,9 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
 - **On a bound panel's playlist** (W2): `--edits --bound` runs the full replace and its put back on the 10k fixture while one
   panel bound to it shows it and the 50k fixture is active, then two more replaces, `edit_update_content` (8) and
   `edit_same_count` (9), each put back, shown in these tables and not judged: "Bound panels".
+- **The Browser's Shows** (W18): `--browser` runs this trial's browser variant, each step a Show through the play router into
+  the Browser a role:browser panel shows, `edit_b`'s `a` 10 to 14, in these tables under `browser`, 11 and 13 judged as X1:
+  "Browser replace and the 200k Browser".
 - **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 480 s longer for such a
   launch, seven steps and the put back at their 60 s timeout. A `prime` launch has none.
 
