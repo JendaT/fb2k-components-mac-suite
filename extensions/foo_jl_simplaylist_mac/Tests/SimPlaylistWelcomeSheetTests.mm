@@ -10,8 +10,13 @@
 //  answers after an end; choosing Grid swaps the size pop-up's label, titles and value, and a size chosen there moves the
 //  tile size only; nothing is empty: every text, title and item has words, every control lies inside the content, no
 //  wrapped label is cut short, no two controls overlap, Return and Escape are the buttons' keys, and the sheet renders
-//  to a PNG. Compiled with the probe's methods (TEST_CFLAGS), which add methods and change nothing else. Not here: the sheet
-//  on a real window, the arrow keys between the radio buttons, VoiceOver (hands-on). Run by Scripts/build.sh.
+//  to a PNG. The Preferences entry (Z7, p8-design 4.6 and L8): the sheet preselected from the values as they are now, as
+//  the coordinator reads them, shows them, and its answer, written against those values with the sheet answered already,
+//  writes only what was moved (nothing for Skip, Closed or Return unchanged, a stored value no control holds left as it
+//  is), welcome_seen too while it isn't answered, and a second opening preselects what the first one wrote. Compiled with
+//  the probe's methods (TEST_CFLAGS), which add methods and change nothing else. Not here: the sheet on a real window, the
+//  Preferences button and the page's reload, the arrow keys between the radio buttons, VoiceOver (hands-on). Run by
+//  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistWelcomeSheet.mm
 // TEST_CFLAGS: -DSIMPLAYLIST_PROBE=1
@@ -306,6 +311,157 @@ void testGridSwapsSize() {
     CHECK(endings.empty(), "no choice ends it");
 }
 
+// What a plan writes, in order, as "key=value" items joined by commas, under the config keys' names.
+std::string writesText(const WelcomeWritePlan &plan) {
+    std::string out;
+    for (const WelcomeWrite &write : plan.writes) {
+        const char *name = "-";
+        switch (write.key) {
+            case WelcomeKey::BrowsingMode:
+                name = "jl.browsing.mode";
+                break;
+            case WelcomeKey::DisplayStyle:
+                name = "display_style";
+                break;
+            case WelcomeKey::DisplaySize:
+                name = "display_size";
+                break;
+            case WelcomeKey::GridTileSize:
+                name = "grid_tile_size";
+                break;
+            case WelcomeKey::WelcomeSeen:
+                name = "welcome_seen";
+                break;
+        }
+        out += (out.empty() ? "" : ",") + std::string(name) + "=" + std::to_string(write.value);
+    }
+    return out;
+}
+
+// The stored values once a plan's writes are made: what the next opening reads.
+WelcomeStored afterWrites(WelcomeStored stored, const WelcomeWritePlan &plan) {
+    for (const WelcomeWrite &write : plan.writes) {
+        switch (write.key) {
+            case WelcomeKey::BrowsingMode:
+                stored.browsingMode = write.value;
+                break;
+            case WelcomeKey::DisplayStyle:
+                stored.displayStyle = write.value;
+                break;
+            case WelcomeKey::DisplaySize:
+                stored.displaySize = write.value;
+                break;
+            case WelcomeKey::GridTileSize:
+                stored.gridTileSize = write.value;
+                break;
+            case WelcomeKey::WelcomeSeen:
+                break;
+        }
+    }
+    return stored;
+}
+
+// The sheet as Preferences opens it (WelcomeCoordinator.mm's showWelcomeFromPreferences): preselected from the values read
+// then, its answer recorded into endings.
+SimPlaylistWelcomeSheet *preferencesSheet(const WelcomeStored &current, std::vector<Ending> *endings) {
+    return begunSheet(welcomePreselection(current), endings);
+}
+
+void testPreferencesEntry() {
+    const struct {
+        WelcomeStored current;  // the values as they are when the button is pressed
+        int64_t welcomeSeen;
+        WelcomeValues shown;
+        void (^answer)(SimPlaylistWelcomeSheet *);
+        WelcomeOutcome outcome;
+        const char *writes;
+        const char *what;
+    } kRows[] = {
+        {{1, kDisplayStyleRows, 2, 0}, 1, {true, kDisplayStyleRows, 2, 0},
+         ^(SimPlaylistWelcomeSheet *s) { [s probePressReturn]; }, WelcomeOutcome::Done, "",
+         "Browsing on, Rows, Large rows: shown as they are, and Return writes nothing"},
+        {{0, kDisplayStyleGrid, 0, 2}, 1, {false, kDisplayStyleGrid, 0, 2},
+         ^(SimPlaylistWelcomeSheet *s) { [s probePressEscape]; }, WelcomeOutcome::Skip, "",
+         "Grid with large tiles: the tile size shows, and Escape writes nothing"},
+        {{7, 9, 5, -1}, 1, {false, kDisplayStyleList, 1, 0},
+         ^(SimPlaylistWelcomeSheet *s) { [s probePressReturn]; }, WelcomeOutcome::Done, "",
+         "values no control holds: shown as the panels read them, and left stored as they are"},
+        {{1, kDisplayStyleList, 1, 1}, 1, {true, kDisplayStyleList, 1, 1},
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s.classicRadio performClick:nil];
+             [s.doneButton performClick:nil];
+         },
+         WelcomeOutcome::Done, "jl.browsing.mode=0", "Browsing on, Classic clicked: only the mode, 0"},
+        {{0, kDisplayStyleGrid, 1, 1}, 1, {false, kDisplayStyleGrid, 1, 1},
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s probeChooseBrowsing:NO style:kDisplayStyleGrid size:2];
+             [s probePressReturn];
+         },
+         WelcomeOutcome::Done, "grid_tile_size=2", "Grid, Large tiles chosen: only the tile size"},
+        {{0, kDisplayStyleRows, 0, 1}, 1, {false, kDisplayStyleRows, 0, 1},
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s probeChooseBrowsing:NO style:kDisplayStyleList size:0];
+             [s probePressReturn];
+         },
+         WelcomeOutcome::Done, "display_style=0", "Rows to List with the row size kept: only the style"},
+        {{0, kDisplayStyleList, 1, 1}, 1, {false, kDisplayStyleList, 1, 1},
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s probeChooseBrowsing:YES style:kDisplayStyleRows size:2];
+             [s endClosedVia:SimPlaylistWelcomeViaWindow];
+         },
+         WelcomeOutcome::Closed, "", "Preferences closed with the sheet up: nothing, whatever was chosen"},
+        {{0, kDisplayStyleList, 1, 1}, 0, {false, kDisplayStyleList, 1, 1},
+         ^(SimPlaylistWelcomeSheet *s) { [s.skipButton performClick:nil]; }, WelcomeOutcome::Skip, "welcome_seen=1",
+         "before the automatic sheet was answered, Skip: welcome_seen only"},
+        {{0, kDisplayStyleList, 1, 1}, 0, {false, kDisplayStyleList, 1, 1},
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s probeChooseBrowsing:YES style:kDisplayStyleRows size:2];
+             [s probePressReturn];
+         },
+         WelcomeOutcome::Done, "jl.browsing.mode=1,display_style=1,display_size=2,welcome_seen=1",
+         "before the automatic sheet was answered, every choice: in order, welcome_seen last"},
+    };
+    for (const auto &row : kRows) {
+        g_context = std::string("the Preferences entry: ") + row.what;
+        std::vector<Ending> endings;
+        SimPlaylistWelcomeSheet *sheet = preferencesSheet(row.current, &endings);
+        CHECK_SHOWS(sheet, row.shown);
+        row.answer(sheet);
+        CHECK_EQ(endings.size(), 1, "one end");
+        if (endings.size() != 1) continue;
+        CHECK(endings[0].outcome == row.outcome, "the outcome");
+        const WelcomeWritePlan plan = welcomeWrites(endings[0].outcome, endings[0].values, row.current, row.welcomeSeen);
+        CHECK(writesText(plan) == row.writes, "what it writes against the values as they were");
+    }
+
+    g_context = "the Preferences entry: a second opening preselects what the first one wrote";
+    WelcomeStored current{0, kDisplayStyleList, 1, 1};
+    std::vector<Ending> endings;
+    SimPlaylistWelcomeSheet *first = preferencesSheet(current, &endings);
+    [first probeChooseBrowsing:YES style:kDisplayStyleRows size:0];
+    [first probePressReturn];
+    CHECK_EQ(endings.size(), 1, "the first one ends");
+    if (endings.size() == 1) {
+        const WelcomeWritePlan plan = welcomeWrites(endings[0].outcome, endings[0].values, current, 1);
+        CHECK(writesText(plan) == "jl.browsing.mode=1,display_style=1,display_size=0", "the first one's writes");
+        current = afterWrites(current, plan);
+    }
+    endings.clear();
+    SimPlaylistWelcomeSheet *second = preferencesSheet(current, &endings);
+    CHECK_SHOWS(second, (WelcomeValues{true, kDisplayStyleRows, 0, 1}));
+    [second probePressReturn];
+    CHECK(endings.size() == 1 && writesText(welcomeWrites(endings[0].outcome, endings[0].values, current, 1)).empty(),
+          "and Return there writes nothing");
+
+    g_context = "the Preferences entry: a value changed elsewhere since shows at the next opening";
+    current.displayStyle = kDisplayStyleGrid;  // a panel's Display Style menu, between the two
+    current.gridTileSize = 0;
+    endings.clear();
+    SimPlaylistWelcomeSheet *third = preferencesSheet(current, &endings);
+    CHECK_SHOWS(third, (WelcomeValues{true, kDisplayStyleGrid, 0, 0}));
+    CHECK(text(third.sizeLabel.stringValue) == "Tile size:", "with the tile size's pop-up");
+}
+
 void testNothingEmpty() {
     for (long style : {(long)kDisplayStyleList, (long)kDisplayStyleGrid}) {
         g_context = style == kDisplayStyleGrid ? "nothing empty, in Grid" : "nothing empty, in List";
@@ -389,6 +545,7 @@ int main() {
         testEscapeGivesSkip();
         testClosed();
         testGridSwapsSize();
+        testPreferencesEntry();
         testNothingEmpty();
     }
     TEST_MAIN_END();

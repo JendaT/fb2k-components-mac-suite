@@ -49,8 +49,9 @@ enum class Phase {
     Finished,   // answered, quitting, or answered with a write that didn't read back: nothing more this process
 };
 
-// What the coordinator holds while the sheet is unanswered. Made at the first landed() that finds it unanswered, never
-// freed (nothing of it runs at exit), and emptied once Finished.
+// What the coordinator holds while the sheet is unanswered, and while a sheet is up. Made at the first landed() that finds
+// it unanswered or at Preferences' first sheet (Z7), never freed (nothing of it runs at exit), and emptied of the watch
+// once Finished.
 struct Coordinator {
     std::vector<__weak SimPlaylistView *> panels;  // in the order they first landed
     // Entering or leaving full screen, each window with when its will-notification came.
@@ -58,10 +59,13 @@ struct Coordinator {
     NSMutableArray<id> *observers = [NSMutableArray array];
     uint64_t checkSerial = 0;  // a check queued under another serial does nothing
     bool checkPending = false;
-    SimPlaylistWelcomeSheet *sheet = nil;  // while Showing
-    id parentObserver = nil;               // its window's NSWindowWillCloseNotification, while Showing
+    SimPlaylistWelcomeSheet *sheet = nil;  // while Showing, or while Preferences' sheet is up (Z7)
+    bool fromPreferences = false;          // sheet is Preferences' (Z7)
+    id parentObserver = nil;               // its window's NSWindowWillCloseNotification, while sheet is up
     WelcomeStored snapshot;                // read when it showed (L8)
     int64_t snapshotWelcomeSeen = 0;
+    // Preferences' completions (Z7), run at sheet's end: its own, and one from each press of the button while it was up.
+    NSMutableArray<dispatch_block_t> *doneBlocks = [NSMutableArray array];
 };
 
 // Main thread, both.
@@ -304,8 +308,17 @@ WriteRun runWrites(const WelcomeWritePlan &plan) {
     return run;
 }
 
+// Preferences' completions (Z7), each guarded: the page's reload of its controls.
+void runDone(NSArray<dispatch_block_t> *blocks) {
+    for (dispatch_block_t block in blocks) {
+        runGuarded("Preferences after the welcome sheet", ^{
+            block();
+        });
+    }
+}
+
 // The sheet ended. Closed (or anything once quitting) writes nothing; Done and Skip write what welcomeWrites says against
-// the snapshot.
+// the snapshot. Then Preferences' completions, but at the quit.
 void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const WelcomeValues &values,
                 SimPlaylistWelcomeVia via) {
     if (!g_coordinator || !sheet || g_coordinator->sheet != sheet) return;
@@ -313,6 +326,10 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
     if (c.parentObserver) [[NSNotificationCenter defaultCenter] removeObserver:c.parentObserver];
     c.parentObserver = nil;
     c.sheet = nil;
+    const bool fromPreferences = c.fromPreferences;
+    c.fromPreferences = false;
+    NSArray<dispatch_block_t> *done = [c.doneBlocks copy];
+    [c.doneBlocks removeAllObjects];
     // The answer came from inside the sheet's own window (a key event, a button's action): the sheet and its window
     // outlive that event, and go a turn later.
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -327,9 +344,16 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
             finishForGood();
             return;
         }
-        // Its window went (L8): unanswered, and it may show again this session, on a window that's left.
-        g_phase = Phase::Waiting;
-        scheduleCheck(kFirstCheckDelay);
+        if (fromPreferences) {
+            // The Preferences window went (Z7): the automatic sheet's watch goes on as it was, and if it was waiting for
+            // this sheet to end, it checks again.
+            if (g_phase == Phase::Waiting) scheduleCheck(kFirstCheckDelay);
+        } else {
+            // Its window went (L8): unanswered, and it may show again this session, on a window that's left.
+            g_phase = Phase::Waiting;
+            scheduleCheck(kFirstCheckDelay);
+        }
+        runDone(done);
         return;
     }
 
@@ -347,6 +371,7 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
     const WelcomeWritePlan plan = welcomeWrites(outcome, values, c.snapshot, c.snapshotWelcomeSeen);
 #endif
     const WriteRun run = runWrites(plan);
+    // Answered, here or in Preferences (Z7): no automatic sheet for the rest of the process.
     finishForGood();
 
     if (outcome == WelcomeOutcome::Done) {
@@ -364,14 +389,11 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
                                     " via=" + viaWord(via) + " writes=" + (written.empty() ? "-" : written) +
                                     " readback=" + (run.unconfirmed ? configKeyOf(run.unconfirmed->key) : "ok"));
 #endif
+    runDone(done);
 }
 
-// Shows the sheet on view's window, preselected from the stored values read now: the snapshot its writes go by (L8).
-void show(SimPlaylistView *view, size_t chosen, size_t panelCount, int64_t welcomeSeen) {
-    Coordinator &c = coordinator();
-    NSWindow *parent = view.window;
-    // A nil object would watch every window's close.
-    if (!parent) return;
+// The values the sheet preselects from and its writes go by (L8), read now, pin-aware, as the panels read them.
+WelcomeStored readStored() {
     WelcomeStored stored;
     stored.browsingMode = simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
     stored.displayStyle =
@@ -380,11 +402,20 @@ void show(SimPlaylistView *view, size_t chosen, size_t panelCount, int64_t welco
         simplaylist_config::getConfigInt(simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize);
     stored.gridTileSize =
         simplaylist_config::getConfigInt(simplaylist_config::kGridTileSize, simplaylist_config::kDefaultGridTileSize);
+    return stored;
+}
+
+// Attaches a sheet to parent (not nil: a nil object would watch every window's close), preselected from stored, the
+// snapshot its writes go by with welcomeSeen (L8), and notes welcome_shown, shownFields first (probe builds). false, with
+// nothing kept up and welcome_end noted, when attaching threw: nothing written.
+bool attach(NSWindow *parent, const WelcomeStored &stored, int64_t welcomeSeen, bool fromPreferences,
+            const std::string &shownFields) {
+    Coordinator &c = coordinator();
     const WelcomeValues preselected = welcomePreselection(stored);
 
     SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:preselected];
-    g_phase = Phase::Showing;
     c.sheet = sheet;
+    c.fromPreferences = fromPreferences;
     c.snapshot = stored;
     c.snapshotWelcomeSeen = welcomeSeen;
     __weak SimPlaylistWelcomeSheet *weakSheet = sheet;
@@ -398,15 +429,12 @@ void show(SimPlaylistView *view, size_t chosen, size_t panelCount, int64_t welco
                                                                      }];
 #if SIMPLAYLIST_PROBE
     const WelcomeSizeControl size = welcomeSizeControl(preselected.style);
-    WELCOME_NOTE("welcome_shown",
-                 std::string("kind=auto host=") + hostOf(view) + " panels=" + std::to_string(panelCount) +
-                     " chosen=" + std::to_string(chosen) + " pre_browsing=" + (preselected.browsing ? "1" : "0") +
-                     " pre_style=" + std::to_string(preselected.style) +
-                     " pre_size=" + std::to_string(welcomeSizeValue(preselected)) + " size_key=" +
-                     configKeyOf(size.key));
+    WELCOME_NOTE("welcome_shown", shownFields + " pre_browsing=" + (preselected.browsing ? "1" : "0") +
+                                      " pre_style=" + std::to_string(preselected.style) +
+                                      " pre_size=" + std::to_string(welcomeSizeValue(preselected)) +
+                                      " size_key=" + configKeyOf(size.key));
 #endif
-    (void)chosen;
-    (void)panelCount;
+    (void)shownFields;
 
     const bool begun = runGuarded("Showing the welcome sheet", ^{
         [sheet beginOnWindow:parent
@@ -418,13 +446,31 @@ void show(SimPlaylistView *view, size_t chosen, size_t panelCount, int64_t welco
                   }];
     });
     if (!begun && c.sheet == sheet) {
-        // Nothing written; it tries again next launch (2.6).
         if (c.parentObserver) [[NSNotificationCenter defaultCenter] removeObserver:c.parentObserver];
         c.parentObserver = nil;
         c.sheet = nil;
+        c.fromPreferences = false;
         WELCOME_NOTE("welcome_end", std::string("outcome=closed via=exception writes=- readback=-"));
-        finishForGood();
+        return false;
     }
+    return true;
+}
+
+// Shows the sheet on view's window, preselected from the stored values read now: the snapshot its writes go by (L8).
+void show(SimPlaylistView *view, size_t chosen, size_t panelCount, int64_t welcomeSeen) {
+    NSWindow *parent = view.window;
+    if (!parent) return;
+    const WelcomeStored stored = readStored();
+    g_phase = Phase::Showing;
+    std::string shownFields;
+#if SIMPLAYLIST_PROBE
+    shownFields = std::string("kind=auto host=") + hostOf(view) + " panels=" + std::to_string(panelCount) +
+                  " chosen=" + std::to_string(chosen);
+#endif
+    (void)chosen;
+    (void)panelCount;
+    // Nothing written when attaching threw; it tries again next launch (2.6).
+    if (!attach(parent, stored, welcomeSeen, false, shownFields)) finishForGood();
 }
 
 // Whether the sheet shows now (Core/WelcomeSheetPolicy.h's welcomeStep), from the panels remembered and their windows.
@@ -529,8 +575,32 @@ void welcomeNoteLanded(SimPlaylistView *view) {
     });
 }
 
+void showWelcomeFromPreferences(NSWindow *parent, dispatch_block_t done) {
+    runGuarded("Showing the welcome sheet from Preferences", ^{
+        if (hostIsShuttingDown()) return;
+        Coordinator &c = coordinator();
+        if (c.sheet) {
+            // One sheet at a time (4.6): the one up comes to the front, and the page reloads at its end.
+            if (done) [c.doneBlocks addObject:[done copy]];
+            NSWindow *host = c.sheet.window.sheetParent;
+            if (host.isMiniaturized) [host deminiaturize:nil];
+            [host makeKeyAndOrderFront:nil];
+            return;
+        }
+        // Someone else's sheet on the Preferences window: AppKit would queue this one behind it.
+        if (!parent || parent.attachedSheet) return;
+        const WelcomeStored stored = readStored();
+        const int64_t welcomeSeen = simplaylist_config::getConfigInt(simplaylist_config::kWelcomeSeen, 0);
+        if (done) [c.doneBlocks addObject:[done copy]];
+        if (!attach(parent, stored, welcomeSeen, true, "kind=prefs host=- panels=- chosen=-")) {
+            [c.doneBlocks removeAllObjects];
+        }
+    });
+}
+
 void stopWelcome() {
-    if (g_phase == Phase::Finished) return;
+    // Preferences' sheet can be up once the automatic one's watch has finished (Z7).
+    if (g_phase == Phase::Finished && !(g_coordinator && g_coordinator->sheet)) return;
     runGuarded("Closing the welcome sheet", ^{
         SimPlaylistWelcomeSheet *sheet = g_coordinator ? g_coordinator->sheet : nil;
         if (sheet) [sheet endClosedVia:SimPlaylistWelcomeViaQuit];

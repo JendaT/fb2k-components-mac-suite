@@ -25,6 +25,7 @@
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
+#import "../Integration/WelcomeCoordinator.h"
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
 static const double kNoArtDrag = -1;
@@ -582,8 +583,8 @@ static const double kNoArtDrag = -1;
     // ==================== DISPLAY STYLE (side box, under the help text) ====================
     // The Display Style menu's options (p6-design Y15), one pop-up per key, from Core/DisplayStyleOptions.h. An option's
     // pop-up is enabled while its style is selected. Each stores its key and posts SettingsChanged, as Header Display does.
-    // Read from the keys when the page opens (-loadSettings); not refreshed while it's open, so a choice from a panel's
-    // Display Style menu shows here only after the page is opened again.
+    // Read from the keys when the page opens (-loadSettings) and after the welcome sheet shown from here (Z7); not refreshed
+    // otherwise while it's open, so a choice from a panel's Display Style menu shows here only after the page is opened again.
     {
         CGFloat styleX = leftMargin + 460 + 20;
         CGFloat styleW = 320;
@@ -671,14 +672,14 @@ static const double kNoArtDrag = -1;
         // W14 (p7-design 3.12, D210): the suite switch jl.browsing.mode, off unless the user turns it on here, and the
         // layout lines of the two role panels. Reads the key when the page opens (-loadSettings) and when the play router
         // applies a change (-browsingModeApplied:); writes it only on a click of the checkbox, so opening the page writes
-        // nothing. Texts from Core/BrowsingPrefs.h.
+        // nothing. Then Z7's button (p8-design 4.6), which shows the welcome sheet again. Texts from Core/BrowsingPrefs.h.
         CGFloat browsingBoxY = linesBoxY + 112 + 12;  // below the Layout Lines box
-        NSBox *browsingBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, browsingBoxY, styleW, 208)];
+        NSBox *browsingBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, browsingBoxY, styleW, 238)];
         browsingBox.title = @(simplaylist::kBrowsingBoxTitle);
         browsingBox.titlePosition = NSAtTop;
         [container addSubview:browsingBox];
 
-        NSView *browsingContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 188)];
+        NSView *browsingContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 218)];
         browsingBox.contentView = browsingContent;
 
         CGFloat by = 8;
@@ -710,6 +711,13 @@ static const double kNoArtDrag = -1;
                                                       action:@selector(copyNowPlayingPanelLine:)];
         copyNowPlaying.frame = NSMakeRect(sMargin, by, sW, 26);
         [browsingContent addSubview:copyNowPlaying];
+        by += 30;
+
+        NSButton *welcomeSheet = [NSButton buttonWithTitle:@(simplaylist::kWelcomeSheetButtonTitle)
+                                                    target:self
+                                                    action:@selector(showWelcomeSheet:)];
+        welcomeSheet.frame = NSMakeRect(sMargin, by, sW, 26);
+        [browsingContent addSubview:welcomeSheet];
     }
 
     // The play router's event (p7-design K4): the switch as it is now, whoever changed it.
@@ -881,15 +889,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kDefaultFinderOpenBehavior);
     selectClampedItem(_finderOpenBehaviorPopup, finderBehavior);
 
-    // Load the display style and its options as the panels read them (the loader accepts the style, clamps the options)
-    const simplaylist::SimPlaylistSettings styleSettings = simplaylist::loadSettings();
-    selectClampedItem(_displayStylePopup,
-                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::Style, styleSettings));
-    selectClampedItem(_rowsGroupHeadersPopup,
-                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, styleSettings));
-    selectClampedItem(_gridTileSizePopup,
-                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::GridTileSize, styleSettings));
-    [self updateDisplayStyleOptionsForStyle:styleSettings.displayStyle];
+    [self loadDisplayStyleControls];
 
     // Target playlist picker is currently disabled — see BACKLOG.md.
     // The config value is still respected by the override; just no UI to edit it.
@@ -902,6 +902,37 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     [self refreshPatternWarnings];
 
     [self reloadLayoutLinePlaylists];
+    [self refreshBrowsingCheckbox];
+}
+
+// The display style and its options as the panels read them (the loader accepts the style, clamps the options). Reads;
+// writes nothing.
+- (void)loadDisplayStyleControls {
+    const simplaylist::SimPlaylistSettings styleSettings = simplaylist::loadSettings();
+    selectClampedItem(_displayStylePopup,
+                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::Style, styleSettings));
+    selectClampedItem(_rowsGroupHeadersPopup,
+                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, styleSettings));
+    selectClampedItem(_gridTileSizePopup,
+                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::GridTileSize, styleSettings));
+    [self updateDisplayStyleOptionsForStyle:styleSettings.displayStyle];
+}
+
+// Z7 (p8-design 4.6): the welcome sheet on this page's window, preselected from the values as they are now. At its end the
+// controls of the keys it writes (the mode, the style, the row and tile sizes) are read again as -loadSettings reads them:
+// the page isn't refreshed otherwise while open (D198). Only those: a whole -loadSettings would put the stored group
+// presets back into the pattern fields, over an edit whose debounced save is still due.
+- (void)showWelcomeSheet:(id)sender {
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    simplaylist::showWelcomeFromPreferences(self.view.window, ^{
+        [weakSelf reloadWelcomeSheetControls];
+    });
+}
+
+- (void)reloadWelcomeSheetControls {
+    selectClampedItem(_displaySizePopup, simplaylist_config::getConfigInt(simplaylist_config::kDisplaySize,
+                                                                          simplaylist_config::kDefaultDisplaySize));
+    [self loadDisplayStyleControls];
     [self refreshBrowsingCheckbox];
 }
 

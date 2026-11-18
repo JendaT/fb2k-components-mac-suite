@@ -22,7 +22,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Grid (Prototype)**: Album tiles; a click opens the album's tracks under its row of tiles, a double-click plays it from its first track; untested in the app.
 - **Style preview**: Resting on a Display Style option shows it in the panel around the right-clicked track; leaving the menu puts the panel back; untested in the app.
 - **Preferences**: A Display Style box with the style and the Rows and Grid options; the empty-space menu in Rows and Grid offers the same; untested in the app.
-- **Welcome sheet**: The first 2.0 launch with a panel showing offers Classic or Browsing and the display style and row size; Skip leaves everything as it was, and it never changes a playlist; untested in the app.
+- **Welcome sheet**: The first 2.0 launch with a panel showing offers Classic or Browsing and the display style and row size; Skip leaves everything as it was, and it never changes a playlist; Preferences can show it again; untested in the app.
 
 ### Changed
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.

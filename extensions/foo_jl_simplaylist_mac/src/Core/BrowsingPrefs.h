@@ -2,8 +2,8 @@
 //  BrowsingPrefs.h
 //  foo_simplaylist_mac
 //
-//  Preferences' Browsing box (p7-design W14, 3.12, D210): the suite switch jl.browsing.mode as a checkbox, its note, and
-//  the two layout lines its buttons copy. UI/SimPlaylistPreferences.mm builds the box from these, reads the key when the
+//  Preferences' Browsing box (p7-design W14, 3.12, D210): the suite switch jl.browsing.mode as a checkbox, its note, the
+//  two layout lines its buttons copy, and the button that shows the welcome sheet again (p8-design Z7, 4.6). UI/SimPlaylistPreferences.mm builds the box from these, reads the key when the
 //  page opens and when the router applies a change (K4), and writes it only when the checkbox is clicked: opening the page
 //  writes nothing, so with the key absent it stays absent.
 //
@@ -31,6 +31,8 @@ inline constexpr const char *kBrowsingNote =
     "they support it.";
 inline constexpr const char *kCopyBrowserLineTitle = "Copy Browser Panel Line";
 inline constexpr const char *kCopyNowPlayingLineTitle = "Copy Now Playing Panel Line";
+// Z7 (p8-design 4.6): shows the welcome sheet again, on the Preferences window.
+inline constexpr const char *kWelcomeSheetButtonTitle = "Welcome Sheet…";
 
 // The checkbox for the key's value: checked at 1 only, as the router reads it.
 inline bool browsingBoxChecked(int64_t mode) {

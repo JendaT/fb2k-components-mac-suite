@@ -4,7 +4,8 @@
 //
 //  Preferences' Browsing box (Core/BrowsingPrefs.h, p7-design W14, 3.12, D210): the checkbox reflects jl.browsing.mode as
 //  the router reads it (checked at 1 only, absent reading as 0), a click writes 1 or 0 and nothing else, a round trip
-//  through the box keeps the mode, and the box's texts and its two layout lines are 3.12's. Pure C++, compiled standalone;
+//  through the box keeps the mode, and the box's texts and its two layout lines are 3.12's, its Welcome Sheet button's
+//  p8-design 4.6's. Pure C++, compiled standalone;
 //  run by Scripts/build.sh.
 //
 
@@ -69,6 +70,7 @@ int main() {
           "the note, with the command key sign");
     CHECK(std::string(kCopyBrowserLineTitle) == "Copy Browser Panel Line", "the first button");
     CHECK(std::string(kCopyNowPlayingLineTitle) == "Copy Now Playing Panel Line", "the second button");
+    CHECK(std::string(kWelcomeSheetButtonTitle) == "Welcome Sheet\xE2\x80\xA6", "the third button, with an ellipsis (Z7)");
 
     g_context = "the layout lines";
     CHECK(roleLayoutLine(PanelRole::Browser) == "simplaylist jl_bind=role:browser", "Browser");

@@ -5346,3 +5346,40 @@ fixtures and the self-test's fake app noted a check whatever the layout, so neit
 - **Not verified in the host**: the run itself. Side note, not changed here: an Active panel on an empty playlist also
   returns before `landed()` (`itemCount == 0`), so a profile whose only visible panel shows an empty playlist gets no sheet
   until a panel lands.
+
+## 2026-11-18: Preferences shows the welcome sheet again (Z7)
+
+p8-design Z7 and 4.6, with L1 (one wording) and L8 (a sheet test for the Preferences entry). R: Preferences only; opening
+the page reads and writes what it did before.
+
+- **The button**: "Welcome Sheet…" (`BrowsingPrefs.h`'s `kWelcomeSheetButtonTitle`) at the bottom of Preferences' Browsing
+  box, which grows by one row (238 pt; the side column still ends above the left one). A click calls
+  `simplaylist::showWelcomeFromPreferences(self.view.window, done)`.
+- **`showWelcomeFromPreferences`** (`WelcomeCoordinator.{h,mm}`): the same sheet on the Preferences window, preselected from
+  the values read then, pin-aware (`readStored`, shared with the automatic sheet), the snapshot its writes go by with the
+  `welcome_seen` read then. The automatic sheet's attach moved into `attach()`, shared; its notes are byte for byte as
+  before. Its answer goes through the same `sheetEnded`: Done writes only what was moved, Skip nothing, both in one
+  transaction with read-back, and `welcome_seen` only while it isn't answered (a sheet answered from Preferences before the
+  automatic one ever showed counts as answered, as `welcomeWrites` already decides from the snapshot's `welcome_seen`).
+  An answer there ends the automatic sheet's watch for the process (`finishForGood`, as the automatic sheet's own answer
+  does). The Preferences window closing with it up writes nothing and leaves that watch as it was; a waiting watch checks
+  again 1 s later, since the Preferences window isn't one it watches. While a sheet is up, the automatic one or an earlier
+  one from here, the button opens no second one: that sheet's window comes to the front (deminiaturized if it has to be)
+  and the page's completion waits for that sheet's end. Nothing once quitting, with no parent window, or while the
+  Preferences window has another sheet. `stopWelcome` now also ends a sheet up after the automatic watch has finished
+  (Preferences' sheet at the quit); with no sheet up it returns at once as before.
+- **The page's reload** (D198): at the sheet's end, after its writes and posts, but not at the quit, the page reads again the
+  controls of the keys the sheet writes: the Browsing checkbox, Display Style's three pop-ups and their enabled state
+  (`-loadDisplayStyleControls`, moved out of `-loadSettings` unchanged), and Display Size. Not the whole `-loadSettings`: it
+  would put the stored group presets back into the pattern fields over an edit whose debounced save is still due.
+- **Probe**: `# welcome_shown kind=prefs host=- panels=- chosen=-` for this sheet; no plan presses the button, so the
+  report's existing checks (one `kind=auto` sheet in a welcome run, none elsewhere) already treat such a line as a fault.
+  The timers and settled predicates are untouched.
+- **Tests**: `SimPlaylistWelcomeSheetTests` (648 checks) "the Preferences entry": the sheet preselected from nine sets of
+  current values shows them (Browsing on, Rows, Grid's tile size, values no control holds), and each answer, written
+  against those values, writes only what was moved: nothing for Return unchanged, Escape and Closed, the stray values left
+  stored as they are, one key for one change, `welcome_seen` too (last) while unanswered; a second opening preselects what
+  the first one wrote, and a value changed elsewhere in between. `BrowsingPrefsTests`: the button's title. The policy's
+  "reopened" rows are Z3's.
+- **Not checked here**: anything in the app: the button, the sheet on the Preferences window, the window closing with it up,
+  the front-bringing of the automatic sheet's window, and the page's reload. Hands-on item "Welcome Sheet… in Preferences".

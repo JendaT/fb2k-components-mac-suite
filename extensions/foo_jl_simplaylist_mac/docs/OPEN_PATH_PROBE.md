@@ -3307,15 +3307,16 @@ and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 pr
 
 ```
 # welcome_check  <t_ns>  reason=answered|scheduled|no_panel|hidden|busy|showing|quitting
-# welcome_shown  <t_ns>  kind=auto host=classic|shell panels=<n> chosen=<i> pre_browsing=0|1 pre_style=<n> pre_size=<n> size_key=display_size|grid_tile_size
+# welcome_shown  <t_ns>  kind=auto|prefs host=classic|shell|- panels=<n>|- chosen=<i>|- pre_browsing=0|1 pre_style=<n> pre_size=<n> size_key=display_size|grid_tile_size
 # welcome_end    <t_ns>  outcome=done|skip|closed via=key|button|quit|window|exception writes=<keys>|- readback=ok|<key>|-
 ```
 
   `welcome_check` comes at the first `landed()` of any panel (`answered` with the pin, then nothing more in that launch;
   `scheduled` when unanswered, the check due 1 s later) and at every check after that while unanswered (`no_panel`,
   `hidden`, `busy` wait for a trigger; `quitting` and `answered` end it for the process). `kind` is `auto` for the automatic
-  sheet (L1: no install kind; Z7's Preferences sheet will say `prefs`). `panels` is the panels remembered and alive,
-  `chosen` the index of the one the sheet went on. `pre_*` are what the controls preselect from the values read when it
+  sheet (L1: no install kind) and `prefs` for the one Preferences' Welcome Sheet button shows (Z7), which goes on the
+  Preferences window with `host=- panels=- chosen=-`; no plan presses that button, so a `prefs` line in a run is a fault. For
+  the automatic sheet `panels` is the panels remembered and alive, `chosen` the index of the one the sheet went on. `pre_*` are what the controls preselect from the values read when it
   showed (`pre_size` is the size pop-up's value: the tile size in Grid, the row size otherwise). `writes` names, in order,
   the keys written (`jl.browsing.mode`, `display_style`, `display_size`, `grid_tile_size`, `welcome_seen`), the unconfirmed
   one last; `readback` is `ok` or the first key that didn't read back, after which nothing was written.
