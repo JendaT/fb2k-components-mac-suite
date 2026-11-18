@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The welcome sheet's rules (p8-design 4.1-4.7, Z3, with corrections L1 and L8): its texts, when it may show, what it
-//  preselects, the size pop-up per style, and what each answer writes, in order. The sheet (UI) and its coordinator
-//  (Integration) come later and do what this header decides; nothing includes it yet.
+//  preselects, the size pop-up per style, what each answer writes, in order, and what Done says in the console. The sheet
+//  (UI/SimPlaylistWelcomeSheet.h) and its coordinator (Integration/WelcomeCoordinator.h, Z5) do what this header decides.
 //
 //  One wording for every install (L1): the update text of 4.2, which also reads right for a new user. There is no
 //  new-install detection in 2.0, so nothing here tells a new install from an update.
@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace simplaylist {
@@ -278,6 +279,39 @@ inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValue
     }
     if (!welcomeAnswered(welcomeSeen)) plan.writes.push_back({WelcomeKey::WelcomeSeen, kWelcomeSheetVersion});
     return plan;
+}
+
+// --- What Done says (4.3, Z5) ---
+
+// One write in the console line's words: the mode as Browsing or Classic, the style by its name, a size with what it
+// sizes ("Large rows", "Small tiles"); null for welcome_seen, which isn't a choice.
+constexpr const char *welcomeChangeWord(const WelcomeWrite &write) {
+    switch (write.key) {
+        case WelcomeKey::BrowsingMode:
+            return write.value == 1 ? "Browsing" : "Classic";
+        case WelcomeKey::DisplayStyle:
+            return write.value == kDisplayStyleRows ? "Rows" : write.value == kDisplayStyleGrid ? "Grid" : "List";
+        case WelcomeKey::DisplaySize:
+            return write.value == 0 ? "Compact rows" : write.value == 2 ? "Large rows" : "Normal rows";
+        case WelcomeKey::GridTileSize:
+            return write.value == 0 ? "Small tiles" : write.value == 2 ? "Large tiles" : "Medium tiles";
+        case WelcomeKey::WelcomeSeen:
+            break;
+    }
+    return nullptr;
+}
+
+// What "[SimPlaylist] Welcome: " goes on with after a Done, from the writes made: "set " and each choice's words in order
+// ("set Browsing, Rows, Large rows"), or "kept as it was" when they changed nothing but welcome_seen.
+inline std::string welcomeDoneSummary(const std::vector<WelcomeWrite> &writes) {
+    std::string words;
+    for (const WelcomeWrite &write : writes) {
+        const char *word = welcomeChangeWord(write);
+        if (!word) continue;
+        words += words.empty() ? "set " : ", ";
+        words += word;
+    }
+    return words.empty() ? std::string("kept as it was") : words;
 }
 
 }  // namespace simplaylist

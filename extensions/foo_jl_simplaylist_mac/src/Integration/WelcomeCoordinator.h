@@ -1,0 +1,56 @@
+//
+//  WelcomeCoordinator.h
+//  foo_simplaylist_mac
+//
+//  When the welcome sheet shows, on which window, and what its answer writes (p8-design 4.1, 4.3, Z5, with L2 and L8). The
+//  rules are Core/WelcomeSheetPolicy.h's; the sheet is UI/SimPlaylistWelcomeSheet.h. This side reads the stored values,
+//  attaches the sheet, writes, posts and notes.
+//
+//  At the first landed() of any panel it reads welcome_seen once, pin-aware. Answered (or quitting): nothing more for the
+//  rest of the process, so an answered profile pays that one int read. Unanswered: it remembers each panel's view as it
+//  lands (weak, in the order seen) and checks 1 s later, then again 0.3 s after another landed() (a newly visible panel's
+//  included: a tab revealed lands), a remembered window's key, deminiaturize or sheet end, the app's activation, or the
+//  end of a full-screen transition; a check takes the key window's first visible panel, else the first visible one, and
+//  waits while that window has a sheet or is entering or leaving full screen, or an app-modal session runs. One sheet,
+//  once per process, on that panel's window (view.window, never the main or key window).
+//
+//  Done and Skip write, in one configStore transaction, what welcomeWrites says against the values read when the sheet
+//  showed (L8): the mode through storeBrowsingMode, which calls browsingChanged() (the Preferences box's path, L2), the
+//  display keys as Preferences stores them, welcome_seen last. Each write is read back; the first that doesn't read back
+//  stops the rest, so welcome_seen isn't written and the sheet shows again next launch. One SettingsChanged post after a
+//  display key. The sheet's window closing with it up (NSWindowWillCloseNotification on that window) ends it as Closed,
+//  nothing written, and it may show again this session. Quitting with it up ends it as Closed, nothing written. Neither
+//  this nor the sheet makes a playlist_manager call.
+//
+//  Main thread. Uses the SDK (config, console), so it has no unit tests: the rules are tested in
+//  Tests/WelcomeSheetPolicyTests.mm and the sheet in Tests/SimPlaylistWelcomeSheetTests.mm.
+//
+//  In a probe build the probe pins welcome_seen to 1 unless the plan unpins it (docs/OPEN_PATH_PROBE.md, "Welcome sheet"),
+//  so no run sees the sheet by chance, and these notes are written: "# welcome_check reason=", "# welcome_shown" and
+//  "# welcome_end".
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+
+@class SimPlaylistView;
+#if SIMPLAYLIST_PROBE
+@class SimPlaylistWelcomeSheet;
+#endif
+
+namespace simplaylist {
+
+// From SimPlaylistPanelSide::landed(), last: a panel's open has landed. Main.
+void welcomeNoteLanded(SimPlaylistView *view);
+
+// From SimPlaylistCallbackManager::shutdownCallbacks, once the shutdown gate has closed: a sheet up ends as Closed, with
+// nothing written, and nothing more is checked or shown. Main.
+void stopWelcome();
+
+#if SIMPLAYLIST_PROBE
+// The sheet while it's up, nil otherwise: what the probe's welcome trial (Z6) drives. Main.
+SimPlaylistWelcomeSheet *probeWelcomeSheet();
+#endif
+
+}  // namespace simplaylist

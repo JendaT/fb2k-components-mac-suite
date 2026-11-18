@@ -49,6 +49,12 @@ bool routerApplied();
 // whatever writes the mode in process.
 void browsingChanged();
 
+// The one writer of the switch in this component (p8-design 3.2, L2): Preferences' Browsing box and the welcome sheet's Done
+// store the mode here. It writes mode to jl.browsing.mode through simplaylist_config's shared write (the probe's overlay and
+// pin included), reads it back, then calls browsingChanged(), whatever the read says, as the box always did. True when the
+// key reads back as mode. Makes no playlist call itself: the router's hop, one later, may (D211, K4, K17). Main.
+bool storeBrowsingMode(int64_t mode);
+
 // The role playlist p is (K15: the role's resolved owner, never the bare tag), None in mode 0 with nothing read. Main.
 jl_router::Role roleOfIndex(size_t playlist);
 

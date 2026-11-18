@@ -2660,7 +2660,8 @@ Settings come from the plan: numbers go in as ints and strings as strings, under
 timing trial and classic shot would run in that style. So the three style keys, `display_style`, `rows_group_headers` and
 `grid_tile_size`, are pinned for the whole run (and from Z1 `display_size`, Normal by default, p8-design L4: a row size
 changed in the daily profile would otherwise move listops and the timings after a new clone; base holds Normal): `ConfigOverlay::pinInt`, set by the plan's `pin_settings` before any panel
-reads its settings, List's values (0, 1, 1) by default. A pinned key answers its pinned value whether the overlay is on or
+reads its settings, List's values (0, 1, 1) by default (and from Z5 `welcome_seen`, 1 by default, "Welcome sheet"; a plan's
+`null` unpins a key, `ConfigOverlay::unpinInt`, and the table is `applyPinSetting`, tested in "pin settings"). A pinned key answers its pinned value whether the overlay is on or
 off, unless the overlay is on and holds the key itself, as a shot's or a styles step's settings do; a shot that drops the key
 gets the pin back, not the real store. Writes go where they went: with the overlay off, to the real store, which the pinned
 reads don't see. Table-tested in `OpenPathProbeCoreTests.cpp` ("config overlay pin"). `capture_refshots.sh`'s
@@ -2765,8 +2766,11 @@ which the probe pins to 0 (Browsing off) unless the plan gives it, by its full c
 config reads ask for it (`simplaylist_config::getSharedConfigInt`): the sandbox clones the daily profile, and whatever that
 holds, a run is in mode 0. From Z1 (p8-design L4) it also takes `display_size`, which the probe pins to Normal (1) unless
 the plan gives it, so a row size changed in the daily profile can't move listops or the timings after a new clone (base holds
-Normal, so nothing draws otherwise). The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size= jl.browsing.mode= display_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
+Normal, so nothing draws otherwise). From Z5 (p8-design P8-11) it also takes `welcome_seen`, which the probe pins to 1 (the
+welcome sheet answered) unless the plan gives it ("Welcome sheet"), and a JSON `null` for any of these keys unpins it, so that
+key reads the real store. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
+grid_tile_size= jl.browsing.mode= display_size= welcome_seen=` at the plan's start, in every armed launch, each a number, or
+`real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
 `--roles` and `--browser` write `{"jl.browsing.mode": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
@@ -2886,7 +2890,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -3278,6 +3282,41 @@ fixture's info at the cold Show though no panel read it (the cold Show is the fi
 from disk); how long the host's own add of 200k items takes inside the Show (`show_us` says, unsplit); whether a scroll
 through `-probeScrollBy:` stands for a trackpad flick on a 200k list (as under Flick).
 
+## Welcome sheet
+
+The welcome sheet on the first launch of 2.0 (Z5, `code-reviews/2026-11-05-v2/p8-design.md` sections 4 and 6 with L1, L2, L4
+and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 profile, so every run would otherwise see it.
+
+- **The pin.** `pin_settings` pins `welcome_seen` to 1 (answered) in every armed launch unless the plan gives it, as it pins
+  the style keys ("Settings: the config overlay", "Plan file"): no run sees the sheet by chance. A JSON `null` for any
+  pinnable key unpins it: that key's reads go to the real store, and `# pin_settings` says `key=real`. A welcome run unpins
+  `welcome_seen` (on a copy made with `prepare-run --unanswered`), and any display key it expects written, as the sheet's
+  writes are checked by reading them back through the same pin-aware read (L8): a key still pinned reads back as its pin,
+  the write counts as not taken, and `welcome_seen` isn't written.
+- **What a launch notes**, from the coordinator, main thread, never a name or path:
+
+```
+# welcome_check  <t_ns>  reason=answered|scheduled|no_panel|hidden|busy|showing|quitting
+# welcome_shown  <t_ns>  kind=auto host=classic|shell panels=<n> chosen=<i> pre_browsing=0|1 pre_style=<n> pre_size=<n> size_key=display_size|grid_tile_size
+# welcome_end    <t_ns>  outcome=done|skip|closed via=key|button|quit|window|exception writes=<keys>|- readback=ok|<key>|-
+```
+
+  `welcome_check` comes at the first `landed()` of any panel (`answered` with the pin, then nothing more in that launch;
+  `scheduled` when unanswered, the check due 1 s later) and at every check after that while unanswered (`no_panel`,
+  `hidden`, `busy` wait for a trigger; `quitting` and `answered` end it for the process). `kind` is `auto` for the automatic
+  sheet (L1: no install kind; Z7's Preferences sheet will say `prefs`). `panels` is the panels remembered and alive,
+  `chosen` the index of the one the sheet went on. `pre_*` are what the controls preselect from the values read when it
+  showed (`pre_size` is the size pop-up's value: the tile size in Grid, the row size otherwise). `writes` names, in order,
+  the keys written (`jl.browsing.mode`, `display_style`, `display_size`, `grid_tile_size`, `welcome_seen`), the unconfirmed
+  one last; `readback` is `ok` or the first key that didn't read back, after which nothing was written.
+- **Every launch with a panel and the default pin** has exactly one `# welcome_check reason=answered` and no
+  `# welcome_shown`. A launch with no panel has no `welcome_check`.
+- **The hook.** `simplaylist::probeWelcomeSheet()` is the sheet while it's up. Its `OpenPathProbe` category drives it:
+  `-probeChooseBrowsing:style:size:` sets the controls as clicks do, `-probePressReturn` and `-probePressEscape` send key-downs
+  through the sheet's window, `-probeRenderPNG:` draws its content (fixed texts) into a PNG. Z6's `welcome` trial uses them;
+  until then no plan does.
+- **Not measured yet**: everything above in the host. Z6 adds the trial, the verdict and the negative controls.
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
@@ -3311,7 +3350,8 @@ active  index=<n>|- gh=<FNV-1a 64>|- from=base|base_unread|no_row|bad_index|out_
 - **`spl` and `jl`** (Z1, census version 4): from the same read of `config.sqlite` as the `config` line, every row in the
   five config tables whose name starts `foo_simplaylist_mac.` or `jl.browsing.`, without that prefix. A **fixed name** has a
   line of its own: `probe_sandbox.sh`'s `SPL_CENSUS_KEYS` for SimPlaylist (every key `src/Core/ConfigHelper.h` names,
-  `probe_report_check.py` holds the two to one set, then `schema`, `welcome_seen` and the two retired keys 1.6.x left,
+  `probe_report_check.py` holds the two to one set, then `schema`, `welcome_seen` (which `ConfigHelper.h` names from Z5, kept
+  after `schema` so the lines keep their order) and the two retired keys 1.6.x left,
   `subgroup_height` and `active_preset_index`), and the four suite keys of `shared/JLPlayRouterCore.h` for jl. `table` is the
   tables it's in, `vh` the sha256 of its rows, each its table and value (Python's `repr`) and sorted, `none` with no row. A
   **family** is the rest, by counts and hashes only, never a name, as its names hold playlist GUIDs and names: `anchors`

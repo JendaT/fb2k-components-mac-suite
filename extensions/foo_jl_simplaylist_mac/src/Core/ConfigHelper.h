@@ -137,6 +137,10 @@ static const char* const kFinderOpenTargetPlaylist = "finder_open_target_playlis
 // Last pattern entered in the context menu's "Sort by..." prompt.
 static const char* const kLastSortPattern = "last_sort_pattern";
 
+// The welcome sheet answered (p8-design P8-3, Z5): the sheet version answered, kWelcomeSheetVersion (1 for 2.0), absent
+// until Skip or Done writes it (Core/WelcomeSheetPolicy.h, Integration/WelcomeCoordinator.mm).
+static const char* const kWelcomeSeen = "welcome_seen";
+
 // Helper functions
 inline std::string getFullKey(const char* key) {
     return std::string(kPrefix) + key;
@@ -174,6 +178,14 @@ inline void setConfigInt(const char* key, int64_t value) {
     } catch (...) {
         FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
     }
+}
+
+// setConfigInt, then the same read back, pin and overlay included in a probe build: true only if the key now reads as
+// value. A read that misses gives a default other than value, so a missing key never reads as written. For the writes
+// that stop at the first one that doesn't take (the welcome sheet's, p8-design L8).
+inline bool setConfigIntConfirmed(const char* key, int64_t value) {
+    setConfigInt(key, value);
+    return getConfigInt(key, value ^ 1) == value;
 }
 
 inline bool getConfigBool(const char* key, bool defaultValue) {
@@ -365,6 +377,12 @@ inline void setSharedConfigInt(const char* key, int64_t value) {
     } catch (...) {
         FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
     }
+}
+
+// setSharedConfigInt and its read back, as setConfigIntConfirmed: true only if the key now reads as value.
+inline bool setSharedConfigIntConfirmed(const char* key, int64_t value) {
+    setSharedConfigInt(key, value);
+    return getSharedConfigInt(key, value ^ 1) == value;
 }
 
 inline std::string getSharedConfigString(const char* key, const char* defaultValue) {

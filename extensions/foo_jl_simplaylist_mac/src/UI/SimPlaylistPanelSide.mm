@@ -21,6 +21,7 @@
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
+#import "../Integration/WelcomeCoordinator.h"
 
 #include <algorithm>
 
@@ -335,7 +336,8 @@ void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef>
 // An open has its rows and has landed: the host's selection, focus and playing row. An edit the session can't build on
 // lands here, not in editFinished: Cmd+Z (a clear, then the undo point's tracks added at 0) in a grouped list, which puts
 // back the point's selection. So a bound panel whose view is first responder sets its tracks again here too (D209); a
-// panel on the active playlist, whose holder tracks it, is told nothing.
+// panel on the active playlist, whose holder tracks it, is told nothing. Last, the welcome sheet hears that a panel has
+// landed (Z5): with the sheet answered, its first call reads one int and every later one returns at once.
 void SimPlaylistPanelSide::landed() {
     SPL_BEGIN(sel_sync);
     syncSelectionFromPlaylist();
@@ -349,6 +351,7 @@ void SimPlaylistPanelSide::landed() {
     updateEchoIndicator();
 
     followSelection(simplaylist::SelectionMoment::SelectionChanged);
+    simplaylist::welcomeNoteLanded(m_view);
 }
 
 void SimPlaylistPanelSide::restoreEnded() {

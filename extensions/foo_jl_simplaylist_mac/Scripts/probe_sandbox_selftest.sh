@@ -443,13 +443,14 @@ def run_shots(index, trial):
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
 # The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), from W12 the suite
-# switch jl.browsing.mode, 0 unless the plan pins it (D230), and from Z1 display_size, Normal unless it does (L4).
+# switch jl.browsing.mode, 0 unless the plan pins it (D230), from Z1 display_size, Normal unless it does (L4), and from Z5
+# welcome_seen, 1 (answered) unless it does; a null unpins a key, noted key=real (P8-11).
 pin = plan.get("pin_settings") if isinstance(plan.get("pin_settings"), dict) else None
-pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.mode": 0, "display_size": 1},
-              **(pin or {}))
-lines.append("# pin_settings\t1\tfrom=%s display_style=%d rows_group_headers=%d grid_tile_size=%d jl.browsing.mode=%d display_size=%d"
-             % ("plan" if pin else "default", pinned["display_style"], pinned["rows_group_headers"], pinned["grid_tile_size"],
-                pinned["jl.browsing.mode"], pinned["display_size"]))
+pin_keys = ("display_style", "rows_group_headers", "grid_tile_size", "jl.browsing.mode", "display_size", "welcome_seen")
+pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.mode": 0, "display_size": 1,
+               "welcome_seen": 1}, **(pin or {}))
+lines.append("# pin_settings\t1\tfrom=%s %s" % ("plan" if pin else "default",
+             " ".join("%s=%s" % (k, "real" if pinned[k] is None else "%d" % pinned[k]) for k in pin_keys)))
 
 # The screen, as the probe notes it from X1 (screen_mode: none for a probe from before, external for a 60 fps one).
 screen_mode = open(os.path.join(fake, "screen_mode")).read().strip() if os.path.exists(os.path.join(fake, "screen_mode")) else "built-in"

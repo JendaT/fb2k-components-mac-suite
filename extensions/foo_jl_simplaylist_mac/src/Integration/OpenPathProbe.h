@@ -58,6 +58,11 @@ void flush(const char *trialHeader);
 // thread.
 void noteRecorded(const char *tag, const std::string &text);
 
+// The welcome sheet's coordinator's lines (Integration/WelcomeCoordinator.mm, Z5): welcome_check, welcome_shown and
+// welcome_end, as "# <tag>\t<t_ns>\t<text>", written at once once the interlock has passed. text holds no name and no
+// path. Main thread.
+void noteWelcome(const char *tag, const std::string &text);
+
 }  // namespace spl_probe
 
 #endif  // SIMPLAYLIST_PROBE

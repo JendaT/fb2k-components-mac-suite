@@ -56,6 +56,7 @@
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/TitleFormatHelper.h"
+#include "../Core/WelcomeSheetPolicy.h"
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
@@ -11620,47 +11621,45 @@ void runNextTrial() {
 // simplaylist_config::getSharedConfigInt asks for it: whatever the daily profile holds, a run is in mode 0.
 // Z1 (p8-design L4): display_size too, Normal unless the plan pins it, so a row size changed in the daily profile can't move
 // listops or the timings after a new clone. Base holds Normal, so every run draws as it did before.
+// Z5 (p8-design P8-11): welcome_seen too, 1 (answered) unless the plan pins it, so no run sees the welcome sheet by chance.
+// A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
+// welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
-    struct Pin {
-        const char *key;
-        long long value;
-    };
-    Pin pins[] = {
+    std::vector<SettingPin> pins = {
         {simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle},
         {simplaylist_config::kRowsGroupHeaders, simplaylist_config::kDefaultRowsGroupHeaders},
         {simplaylist_config::kGridTileSize, simplaylist_config::kDefaultGridTileSize},
         {jl_router::kModeKey, 0},
         {simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize},
+        {simplaylist_config::kWelcomeSeen, simplaylist::kWelcomeSheetVersion},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");
     for (id key in given) {
-        Pin *pin = nullptr;
         std::string name = [key isKindOfClass:[NSString class]] ? ([(NSString *)key UTF8String] ?: "") : "";
-        for (Pin &candidate : pins) {
-            if (name == candidate.key) pin = &candidate;
+        id value = given[key];
+        NSNumber *number = [value isKindOfClass:[NSNumber class]] ? (NSNumber *)value : nil;
+        PinGiven kind = PinGiven::Other;
+        if ([value isKindOfClass:[NSNull class]]) {
+            kind = PinGiven::Null;
+        } else if (number && number.doubleValue == (double)number.longLongValue) {
+            kind = PinGiven::WholeNumber;
         }
+        const char *refused = applyPinSetting(pins, name, kind, number ? number.longLongValue : 0);
+        if (!refused) continue;
         for (char &c : name) {
             if (!isalnum((unsigned char)c) && c != '-' && c != '_' && c != '.') c = '_';
         }
-        if (!pin) {
-            note("pin_error", "reason=unknown_key key=%s", name.empty() ? "-" : name.c_str());
-            continue;
-        }
-        id value = given[key];
-        NSNumber *number = [value isKindOfClass:[NSNumber class]] ? (NSNumber *)value : nil;
-        if (!number || number.doubleValue != (double)number.longLongValue) {
-            note("pin_error", "reason=not_a_whole_number key=%s", pin->key);
-            continue;
-        }
-        pin->value = number.longLongValue;
+        note("pin_error", "reason=%s key=%s", refused, name.empty() ? "-" : name.c_str());
     }
-    std::string pinned;
-    for (const Pin &pin : pins) {
-        configOverlay().pinInt(pin.key, pin.value);
-        pinned += formatted(" %s=%lld", pin.key, pin.value);
+    for (const SettingPin &pin : pins) {
+        if (pin.pinned) {
+            configOverlay().pinInt(pin.key, pin.value);
+        } else {
+            configOverlay().unpinInt(pin.key);
+        }
     }
-    note("pin_settings", "from=%s%s", given ? "plan" : "default", pinned.c_str());
+    note("pin_settings", "from=%s%s", given ? "plan" : "default", pinSettingsFields(pins).c_str());
 }
 
 // A plan's art_slots (G1): {"loads": n, "background": m}, whole numbers with 1 <= m <= n <= kArtSlotsMax. What it refuses
@@ -12010,6 +12009,10 @@ void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *i
 }
 
 void noteRecorded(const char *tag, const std::string &text) {
+    note(tag, "%s", text.c_str());
+}
+
+void noteWelcome(const char *tag, const std::string &text) {
     note(tag, "%s", text.c_str());
 }
 

@@ -916,11 +916,11 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 }
 
 // A click: 1 or 0 into jl.browsing.mode, then the router applies it, one hop later (K4). configStore's notify for a write
-// in process isn't documented, so the router is told directly; it's idempotent.
+// in process isn't documented, so the router is told directly; it's idempotent. Through storeBrowsingMode, the path the
+// welcome sheet's Done takes too (p8-design 3.2, L2).
 - (void)browsingCheckboxChanged:(id)sender {
     const bool checked = _browsingCheckbox.state == NSControlStateValueOn;
-    simplaylist_config::setSharedConfigInt(jl_router::kModeKey, simplaylist::browsingModeOfBox(checked));
-    simplaylist::browsingChanged();
+    simplaylist::storeBrowsingMode(simplaylist::browsingModeOfBox(checked));
 }
 
 - (void)copyRoleLine:(simplaylist::PanelRole)role {

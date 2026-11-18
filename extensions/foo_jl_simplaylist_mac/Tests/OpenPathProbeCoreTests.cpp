@@ -1295,6 +1295,82 @@ void testConfigOverlayPin() {
     CHECK(!overlay.readInt("a", &number), "and nothing else");
 }
 
+// Z5 (p8-design P8-11): the run-wide pins' table, a plan's values over the probe's defaults, null unpinning a key.
+void testPinSettings() {
+    using spl_probe::applyPinSetting;
+    using spl_probe::PinGiven;
+    using spl_probe::pinSettingsFields;
+    using spl_probe::SettingPin;
+    // The probe's defaults (pinStyleSettings): List's style keys, Browsing off, Normal rows, the welcome sheet answered.
+    const std::vector<SettingPin> defaults = {
+        {"display_style", 0}, {"rows_group_headers", 1}, {"grid_tile_size", 1},
+        {"jl.browsing.mode", 0}, {"display_size", 1}, {"welcome_seen", 1},
+    };
+    const std::string defaultFields =
+        " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=1";
+    const struct {
+        const char *key;
+        PinGiven given;
+        int64_t value;
+        const char *refused;  // nullptr when taken
+        const char *fields;   // the line's fields after it
+        const char *what;
+    } kRows[] = {
+        {"welcome_seen", PinGiven::Null, 0, nullptr,
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=real",
+         "null unpins welcome_seen: it reads the real store"},
+        {"welcome_seen", PinGiven::WholeNumber, 0, nullptr,
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=0",
+         "an int pins that value"},
+        {"display_style", PinGiven::Null, 0, nullptr,
+         " display_style=real rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=1",
+         "null unpins any pinnable key"},
+        {"jl.browsing.mode", PinGiven::WholeNumber, 1, nullptr,
+         " display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=1 display_size=1 welcome_seen=1",
+         "the suite switch by its full name, as before"},
+        {"new_install", PinGiven::WholeNumber, 1, "unknown_key", defaultFields.c_str(),
+         "a key the table hasn't got (L1: no new_install): refused, nothing changed"},
+        {"welcome_seen", PinGiven::Other, 0, "not_a_whole_number", defaultFields.c_str(),
+         "a value that's neither a whole number nor null: refused, the default kept"},
+        {"", PinGiven::Null, 0, "unknown_key", defaultFields.c_str(), "no key"},
+    };
+    g_context = "pin settings: the defaults";
+    CHECK(pinSettingsFields(defaults) == defaultFields, "every key pinned to its default");
+    for (const auto &row : kRows) {
+        g_context = std::string("pin settings: ") + row.what;
+        std::vector<SettingPin> pins = defaults;
+        const char *refused = applyPinSetting(pins, row.key, row.given, row.value);
+        CHECK((refused == nullptr) == (row.refused == nullptr) &&
+                  (refused == nullptr || std::string(refused) == row.refused),
+              "taken or refused, for that reason");
+        CHECK(pinSettingsFields(pins) == row.fields, "the line's fields");
+    }
+
+    g_context = "pin settings: null, then an int, then null";
+    std::vector<SettingPin> pins = defaults;
+    CHECK(applyPinSetting(pins, "welcome_seen", PinGiven::Null, 0) == nullptr, "unpinned");
+    CHECK(!pins[5].pinned, "not pinned");
+    CHECK(applyPinSetting(pins, "welcome_seen", PinGiven::WholeNumber, 2) == nullptr, "pinned again");
+    CHECK(pins[5].pinned && pins[5].value == 2, "at the later value");
+    CHECK(applyPinSetting(pins, "welcome_seen", PinGiven::Null, 7) == nullptr, "and unpinned");
+    CHECK(!pins[5].pinned, "whatever value came with the null");
+
+    g_context = "pin settings: the overlay unpinned";
+    ConfigOverlay overlay;
+    int64_t number = 7;
+    overlay.pinInt("welcome_seen", 1);
+    CHECK(overlay.readInt("welcome_seen", &number) && number == 1, "pinned: the pin answers");
+    overlay.unpinInt("welcome_seen");
+    number = 7;
+    CHECK(!overlay.readInt("welcome_seen", &number) && number == 7, "unpinned: the real store's, untouched");
+    overlay.unpinInt("never pinned");
+    overlay.setOn(true);
+    CHECK(overlay.writeInt("welcome_seen", 3), "on: a trial's own setting");
+    CHECK(overlay.readInt("welcome_seen", &number) && number == 3, "is what's read");
+    overlay.remove("welcome_seen");
+    CHECK(!overlay.readInt("welcome_seen", &number), "taken out with no pin: the real store's");
+}
+
 void testDragSample() {
     const struct {
         DragSampleCounts counts;
@@ -1494,6 +1570,7 @@ int main() {
     testPixelsAreOneColour();
     testConfigOverlay();
     testConfigOverlayPin();
+    testPinSettings();
     testPanelsStepSettled();
     testRoleStepReady();
     testBindForm();

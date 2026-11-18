@@ -20,6 +20,7 @@
 #include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#import "WelcomeCoordinator.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -616,6 +617,8 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     auto &gate = simplaylist::hostShutdownGate();
     gate.beginShutdown();
     SPL_MARK(gate_closed);
+    // The welcome sheet, if it's up, ends as Closed with nothing written, and nothing more is shown (p8-design 4.1, Z5).
+    simplaylist::stopWelcome();
     [AlbumArtCache stopLoadsForHostShutdown];
     // Its build sees the flag at its next chunk, and nothing more is looked at.
     simplaylist::stopBackgroundBuilderForQuit();

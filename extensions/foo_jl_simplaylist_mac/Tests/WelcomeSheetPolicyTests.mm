@@ -10,7 +10,8 @@
 //  (welcome_seen already 1, or a later 2); welcome_seen last and at most once; the mode never written when unchanged; only
 //  the size key the chosen style shows; against the show-time snapshot (L8). Then a sweep over snapshots, choices, answers
 //  and welcome_seen: what Done writes, applied to the snapshot, preselects the choice, and nothing is written that wasn't
-//  changed. The size pop-up per style, with Preferences' titles and values, and the texts of 4.2, one wording.
+//  changed. The size pop-up per style, with Preferences' titles and values, and the texts of 4.2, one wording. From Z5,
+//  what Done says in the console: each write's words, "kept as it was", and a word for every choice a Done can write.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
@@ -706,6 +707,55 @@ int main() {
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 0), "List", "List");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 1), "Rows (Experimental)", "Rows");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 2), "Grid (Prototype)", "Grid");
+
+    // --- What Done says (4.3, Z5) ---
+
+    g_context = "Done's console words";
+    CHECK_STR(welcomeDoneSummary({}), "kept as it was", "no write");
+    CHECK_STR(welcomeDoneSummary({{WelcomeKey::WelcomeSeen, 1}}), "kept as it was", "welcome_seen alone: nothing chosen");
+    CHECK_STR(welcomeDoneSummary({{WelcomeKey::BrowsingMode, 1},
+                                  {WelcomeKey::DisplayStyle, kDisplayStyleRows},
+                                  {WelcomeKey::DisplaySize, 2},
+                                  {WelcomeKey::WelcomeSeen, 1}}),
+              "set Browsing, Rows, Large rows", "4.3's example, in the writes' order");
+    CHECK_STR(welcomeDoneSummary({{WelcomeKey::BrowsingMode, 0}, {WelcomeKey::WelcomeSeen, 1}}), "set Classic",
+              "Classic chosen over a stored Browsing");
+    CHECK_STR(welcomeDoneSummary({{WelcomeKey::DisplayStyle, kDisplayStyleGrid}, {WelcomeKey::GridTileSize, 0}}),
+              "set Grid, Small tiles", "Grid with small tiles, reopened (no welcome_seen)");
+    const struct {
+        WelcomeWrite write;
+        const char *word;
+    } kWords[] = {
+        {{WelcomeKey::BrowsingMode, 1}, "Browsing"},
+        {{WelcomeKey::BrowsingMode, 0}, "Classic"},
+        {{WelcomeKey::DisplayStyle, kDisplayStyleList}, "List"},
+        {{WelcomeKey::DisplayStyle, kDisplayStyleRows}, "Rows"},
+        {{WelcomeKey::DisplayStyle, kDisplayStyleGrid}, "Grid"},
+        {{WelcomeKey::DisplaySize, 0}, "Compact rows"},
+        {{WelcomeKey::DisplaySize, 1}, "Normal rows"},
+        {{WelcomeKey::DisplaySize, 2}, "Large rows"},
+        {{WelcomeKey::GridTileSize, 0}, "Small tiles"},
+        {{WelcomeKey::GridTileSize, 1}, "Medium tiles"},
+        {{WelcomeKey::GridTileSize, 2}, "Large tiles"},
+    };
+    for (const auto &row : kWords) {
+        const char *word = welcomeChangeWord(row.write);
+        CHECK_STR(word ? word : "(none)", row.word, "a write's word");
+    }
+    CHECK(welcomeChangeWord({WelcomeKey::WelcomeSeen, 1}) == nullptr, "welcome_seen has no word");
+    // Every write any Done can make has a word but welcome_seen.
+    for (int browsing = 0; browsing < 2; browsing++) {
+        for (long style : {(long)kDisplayStyleList, (long)kDisplayStyleRows, (long)kDisplayStyleGrid}) {
+            for (long size = 0; size < 3; size++) {
+                const WelcomeWritePlan plan = welcomeWrites(WelcomeOutcome::Done, {browsing == 1, style, size, size},
+                                                            {browsing == 1 ? 0 : 1, 9, 9, 9}, 0);
+                for (const WelcomeWrite &write : plan.writes) {
+                    CHECK((welcomeChangeWord(write) == nullptr) == (write.key == WelcomeKey::WelcomeSeen),
+                          "a word for each choice written");
+                }
+            }
+        }
+    }
 
     TEST_MAIN_END();
 }

@@ -1109,6 +1109,12 @@ public:
         m_pinned[key] = value;
     }
 
+    // The key's reads go back to the overlay or the real store, as for a key never pinned (a plan's null, Z5).
+    void unpinInt(const std::string &key) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pinned.erase(key);
+    }
+
     bool readInt(const std::string &key, int64_t *out) const {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (isOn()) {
@@ -1162,5 +1168,52 @@ private:
     std::map<std::string, std::string> m_strings;
     std::map<std::string, int64_t> m_pinned;
 };
+
+// The run-wide pins (D183, pinStyleSettings in Integration/OpenPathProbe.mm): one row per key a plan's pin_settings may
+// name, with the probe's default, and the plan's values over them.
+struct SettingPin {
+    std::string key;
+    int64_t value = 0;
+    bool pinned = true;  // false: the plan unpinned it, so the key reads the real store (Z5, p8-design P8-11)
+};
+
+// A pin_settings value, as the plan's JSON gives it.
+enum class PinGiven {
+    WholeNumber,  // pins that value
+    Null,         // unpins (Z5): the key reads the real store, as the welcome runs need for welcome_seen
+    Other,        // refused: a fraction, a string, a list, anything else
+};
+
+// One pin_settings entry over the table. nullptr when taken; otherwise the reason it was refused, "unknown_key" or
+// "not_a_whole_number", with the table as it was, so the key keeps its default.
+inline const char *applyPinSetting(std::vector<SettingPin> &pins, const std::string &key, PinGiven given, int64_t value) {
+    SettingPin *pin = nullptr;
+    for (SettingPin &candidate : pins) {
+        if (candidate.key == key) pin = &candidate;
+    }
+    if (!pin) return "unknown_key";
+    switch (given) {
+        case PinGiven::WholeNumber:
+            pin->value = value;
+            pin->pinned = true;
+            return nullptr;
+        case PinGiven::Null:
+            pin->pinned = false;
+            return nullptr;
+        case PinGiven::Other:
+            break;
+    }
+    return "not_a_whole_number";
+}
+
+// The "# pin_settings" fields after from=, in the table's order: " key=value" for a pinned key, " key=real" for one the
+// plan unpinned.
+inline std::string pinSettingsFields(const std::vector<SettingPin> &pins) {
+    std::string fields;
+    for (const SettingPin &pin : pins) {
+        fields += " " + pin.key + "=" + (pin.pinned ? std::to_string(pin.value) : std::string("real"));
+    }
+    return fields;
+}
 
 }  // namespace spl_probe

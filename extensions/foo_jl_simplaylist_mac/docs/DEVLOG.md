@@ -5175,3 +5175,60 @@ what it decides.
   copies each fail it.
 - **`check_sdk_free`**: the header compiles as plain C++ through a one-line file, like the router core: 38 compiles.
 - **Not checked here**: in the app; nothing calls it yet.
+
+## 2026-11-18: a welcome sheet on the first launch of 2.0 (Z5)
+
+p8-design Z5 (4.1-4.7), with L1 (one wording, no install kind), L2 (no `playlist_manager` call; Done with Browsing goes
+through the Preferences box's path), L4 (`display_size` already in the run-wide pin since Z1) and L8 (one transaction,
+checked writes against the show-time snapshot, the window's close, full-screen transitions, a newly visible panel's
+`landed()`). R: one int read at the first `landed()` of an answered profile.
+
+- **`src/UI/SimPlaylistWelcomeSheet.{h,mm}`**, no SDK: an `NSWindowController` built in code, frame-based, 480 pt wide, from
+  `WelcomeSheetPolicy.h`'s texts. The Double-click radio pair (each note also its button's `accessibilityHelp`), Style and
+  the size pop-up (Row size, or Tile size in Grid, with Preferences' titles), the footer, Skip and Done. Return is Done (the
+  default button), Escape and Command-period are Skip (the button's Escape key, Command-period among the window's key
+  equivalents, `cancelOperation:`); the window counts the key events it's handling, so an answer says whether a key or a
+  click sent it. `-beginOnWindow:completion:` (a nil parent attaches nothing, for the tests), `-endClosedVia:`; the
+  completion runs once. Its window's own close with the sheet up (AppKit ending it) reads as Closed via window. Probe
+  category: `-probeChooseBrowsing:style:size:`, `-probePressReturn`, `-probePressEscape` (key-downs through the sheet's
+  window), `-probeRenderPNG:` (on the window's background colour).
+- **`src/Integration/WelcomeCoordinator.{h,mm}`**: `welcomeNoteLanded` (last in `SimPlaylistPanelSide::landed()`), `stopWelcome`
+  (in `shutdownCallbacks`, after the gate closes and its mark), `probeWelcomeSheet`. The first `landed()` reads `welcome_seen`
+  once: answered or quitting ends it for the process. Unanswered: views remembered weakly in the order they land, a check
+  1 s later, then 0.3 s after another `landed()`, a remembered window's key, deminiaturize or sheet end, the app's
+  activation, or a full-screen transition's end. `welcomeStep` decides; the sheet goes on the chosen view's window.
+  Full-screen transitions are tracked from the will-notifications to the did-notifications; a failed transition has no
+  notification (only a delegate method, so the design's "or its failure" can't be observed), so one lapses after 5 s with
+  a check.
+- **Writes** (4.3, L8): `welcomeWrites` against the snapshot read at show time, in one `acquireTransactionScope()`, each read
+  back through the same pin-aware read; the first that doesn't read back stops the rest, so `welcome_seen` isn't written and
+  the sheet shows again next launch (a console line names the key). The mode through `storeBrowsingMode`, the display keys
+  as Preferences stores them, one `SettingsChanged` post after a display key. Done prints `[SimPlaylist] Welcome: kept as it
+  was` or `… set Browsing, Rows, Large rows` (`welcomeDoneSummary`, added to the policy header with tests). Closed for the
+  window: nothing written, and a check 1 s later may show it again this session. Closed for the quit, or any answer once
+  quitting: nothing written. An exception while attaching: nothing written, tried again next launch (2.6). The sheet and
+  its window are let go a turn after the answer, so the key event or button action that ended it never runs on a freed
+  window.
+- **`storeBrowsingMode(int64_t)`** (3.2) in `PlayRouterService`: the shared write, its read back, then `browsingChanged()`.
+  Preferences' Browsing box uses it; its behaviour is the same (write, then `browsingChanged()`), plus one read.
+- **`ConfigHelper.h`**: `kWelcomeSeen`, `setConfigIntConfirmed`, `setSharedConfigIntConfirmed` (a read back whose miss
+  default differs from the value written).
+- **Probe**: `pin_settings` pins `welcome_seen` to 1 unless the plan gives it; a JSON `null` unpins any pinnable key, logged
+  `key=real` (`OpenPathProbeCore.h`'s `SettingPin`, `applyPinSetting`, `pinSettingsFields`, `ConfigOverlay::unpinInt`). Notes
+  `welcome_check`, `welcome_shown`, `welcome_end` (docs/OPEN_PATH_PROBE.md, "Welcome sheet"). `kind=auto` stands where 4.7's
+  install kind stood (L1); `via` adds `window` (L8) and `exception`; `welcome_end` adds `readback=`.
+- **Tooling**: the self-test's fake probe notes `welcome_seen` in its `pin_settings` line (and `real` for a null);
+  `probe_report_check.py`'s census extras drop `welcome_seen`, which `ConfigHelper.h` now names (the census's fixed names and
+  their order are unchanged).
+- **Tests**: `SimPlaylistWelcomeSheetTests` (540 checks), offscreen with no parent window: preselection over several
+  snapshots and values the controls can't hold; Return through the window and through the probe gives Done with the chosen
+  values, once; Escape, Command-period, `cancelOperation:` give Skip via key, clicks via button; Closed for the quit and for
+  the window, nothing after an end, begun once; Grid swaps the size label, titles and value, and each size moves only its
+  key; nothing empty (texts, titles, items, frames inside the content, no label cut short, no overlap, the keys, the default
+  button, a PNG as large as the content). 7 of 8 scratch mutations of the sheet fail it; the 8th, the second end guard in
+  `-finish:`, is backed by the delivered flag. `OpenPathProbeCoreTests` "pin settings": null and int rows, refusals, null then int
+  then null, the overlay unpinned. `WelcomeSheetPolicyTests` (499 checks): Done's words.
+- **`check_sdk_free`**: `SimPlaylistWelcomeSheet.mm` in both variants: 40 compiles.
+- **Not checked here**: anything in the app, the sheet on a real window, the arrow keys between the radios, VoiceOver,
+  full screen, the window closing with it up, the key-equivalent paths through `NSApp` (the tests send through the
+  sheet's window). The sandbox notes need an orchestrator launch; Z6 adds the trial.

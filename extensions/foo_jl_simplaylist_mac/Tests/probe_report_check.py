@@ -3510,7 +3510,8 @@ with open(os.path.join(HERE, "..", "Scripts", "probe_sandbox.sh"), encoding="utf
 with open(os.path.join(HERE, "..", "src", "Core", "ConfigHelper.h"), encoding="utf-8") as f:
     HELPER_KEYS = [value for name, value in re.findall(r'static const char\* const (k\w+) = "([^"]+)";', f.read())
                    if name != "kPrefix"]
-CENSUS_EXTRAS = {"schema", "welcome_seen", "subgroup_height", "active_preset_index"}
+# welcome_seen is ConfigHelper.h's since Z5; the census lists it after schema, where Z1 put it, so its lines keep their order.
+CENSUS_EXTRAS = {"schema", "subgroup_height", "active_preset_index"}
 check_true("ConfigHelper.h names keys", len(HELPER_KEYS) >= 30)
 check("every key ConfigHelper.h names is a fixed name of the census", [k for k in HELPER_KEYS if k not in CENSUS_KEYS], [])
 check("and the census names no other but its extras", [k for k in CENSUS_KEYS if k not in HELPER_KEYS and k not in CENSUS_EXTRAS], [])
