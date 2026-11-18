@@ -5,9 +5,11 @@ Run by Scripts/run_tests.sh. Every number in the fixtures is made up, and picked
 below can be worked out by hand. expected-report.md is the whole report as it should come out.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -3054,8 +3056,9 @@ check("the fixture launches have no census", [l.name for l in launches if report
 check_true("so their report has no census section", "Profile census" not in text)
 
 
-def census_case(change=None, deltas="", source=CENSUS_OK):
-    """The census verdict of a copy of a census launch after change(folder), with a host deltas file holding deltas."""
+def census_case(change=None, deltas="", source=CENSUS_OK, spl=""):
+    """The census verdict of a copy of a census launch after change(folder), with a host deltas file holding deltas and a
+    SimPlaylist allowances file holding spl (Z1), so what the repo's files come to hold changes none."""
     with tempfile.TemporaryDirectory() as folder:
         copied = os.path.join(folder, source)
         shutil.copytree(os.path.join(FIXTURES, source), copied)
@@ -3064,7 +3067,10 @@ def census_case(change=None, deltas="", source=CENSUS_OK):
         deltas_file = os.path.join(folder, "deltas.txt")
         with open(deltas_file, "w", encoding="utf-8") as f:
             f.write(deltas)
-        return report.census_verdict(copied, deltas_file)
+        spl_file = os.path.join(folder, "spl.txt")
+        with open(spl_file, "w", encoding="utf-8") as f:
+            f.write(spl)
+        return report.census_verdict(copied, deltas_file, spl_file)
 
 
 def edit_file(name, edit):
@@ -3199,12 +3205,15 @@ check("a journal beside a props file", census_case(edit_after(lambda lines: set_
       "incomplete: a user playlist's props file: read before, journal after")
 check("config.sqlite unread", census_case(edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "journal"))),
       "incomplete: config.sqlite's jl.browsing rows: 0 before, journal after")
-check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "4"))),
-      "incomplete: the census after is version 4, not 3")
+check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "5"))),
+      "incomplete: the census after is version 5, not 4")
 check("W1's census, before K11's playlist files", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "1"))),
-      "incomplete: the census after is version 1, not 3")
+      "incomplete: the census after is version 1, not 4")
 check("W2's census, before W2d's active line", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "2"))),
-      "incomplete: the census after is version 2, not 3")
+      "incomplete: the census after is version 2, not 4")
+check("W2d's census, before Z1's spl and jl lines", census_case(edit_file("census-before.txt", lambda lines: set_field(
+    [l for l in lines if not l.startswith(("spl ", "jl "))], "census", "version", "3"))),
+      "incomplete: the census before is version 3, not 4")
 # K11 (W2): each playlist's playlist file, for those the plan doesn't name. censusok's plan names neither a GUID nor a fixture.
 check("a user playlist's playlist file changed", census_case(edit_after(lambda lines: set_field(lines, USER_2, "content", "0" * 64))),
       "changed: content:user on 1 playlist")
@@ -3374,21 +3383,162 @@ check("what census_kinds gives", [sorted(report.census_kinds(plan)) for plan in 
 check("what census_active reads", report.census_active(report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt"))),
       ("1111111111111111", ""))
 
+# Z1: SimPlaylist's own keys and the jl.browsing keys (census version 4). censusok's spl and jl lines are the same before
+# and after, with schema there; each case changes the census after's (or before's), and holds it against an allowances file
+# of its own, so what census_spl_allow.txt comes to hold changes none.
+NEW_HASH = "f" * 64
+
+
+def report_sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def key_is(word, name, table, vh, when="after"):
+    """censusok with one fixed name's line in the census after (or before) set to table and vh."""
+    return edit_file("census-%s.txt" % when, lambda lines: [
+        "%s key=%s table=%s vh=%s" % (word, name, table, vh) if line.startswith("%s key=%s " % (word, name)) else line
+        for line in lines])
+
+
+def family_is(word, family, **fields):
+    """censusok with one family's line in the census after changed in fields."""
+    def edit(lines):
+        for field, value in fields.items():
+            lines = set_field(lines, "%s family=%s " % (word, family), field, value)
+        return lines
+    return edit_after(edit)
+
+
+STYLE_ADDED = key_is("spl", "display_style", "configInts", NEW_HASH)
+check("an unallowed spl:display_style write reads changed", census_case(STYLE_ADDED), "changed: spl:display_style (added)")
+check("a key there before, with another value", census_case(key_is("spl", "columns", "configStrings", NEW_HASH)),
+      "changed: spl:columns (changed)")
+check("one taken away", census_case(key_is("spl", "display_size", "-", "none")), "changed: spl:display_size (removed)")
+check("the same value in another table", census_case(key_is("spl", "display_size", "configStrings",
+                                                            hashlib.sha256(b"fixture display_size").hexdigest())),
+      "changed: spl:display_size (changed)")
+check("allowed by SimPlaylist's allowances file", census_case(STYLE_ADDED, spl="* spl:display_style  the trial's own\n"),
+      "untouched (SimPlaylist's own writes allowed: spl:display_style (added))")
+check("for the plan's trial kind", census_case(STYLE_ADDED, spl="listops spl:display_style\n"),
+      "untouched (SimPlaylist's own writes allowed: spl:display_style (added))")
+check("not for another kind", census_case(STYLE_ADDED, spl="panels spl:display_style\n"), "changed: spl:display_style (added)")
+check("nor by another key's line", census_case(STYLE_ADDED, spl="* spl:display_size\n* spl:anchors\n"),
+      "changed: spl:display_style (added)")
+check("the host deltas file can't allow one", census_case(STYLE_ADDED, deltas="* spl:display_style\n"),
+      "changed: spl:display_style (added); not read: the host deltas file's line 1: spl:display_style isn't a delta a "
+      "control may allow")
+check("beside a host delta, each named by its file", census_case(lambda folder: (STYLE_ADDED(folder), MARKERS(folder)),
+                                                                 "* markers:fixture\n", spl="* spl:display_style\n"),
+      "untouched (host deltas allowed: markers:fixture on 1 playlist) (SimPlaylist's own writes allowed: "
+      "spl:display_style (added))")
+check("a family's count", census_case(family_is("spl", "anchors", count="3", set=NEW_HASH, values=NEW_HASH)),
+      "changed: spl:anchors (count 2 before, 3 after)")
+check("its names, the same count", census_case(family_is("spl", "anchors", set=NEW_HASH, values=NEW_HASH)),
+      "changed: spl:anchors (other names, the same count)")
+check("its values, the same names", census_case(family_is("spl", "anchors", values=NEW_HASH)),
+      "changed: spl:anchors (the same names, other values)")
+check("the anchors at quit, allowed", census_case(family_is("spl", "anchors", values=NEW_HASH), spl="* spl:anchors\n"),
+      "untouched (SimPlaylist's own writes allowed: spl:anchors (the same names, other values))")
+check("1.6.x's group cache", census_case(family_is("spl", "v1cache", count="0", set=report_sha(""), values=report_sha(""))),
+      "changed: spl:v1cache (count 4 before, 0 after)")
+check("a key nothing names", census_case(family_is("spl", "other", count="1", set=NEW_HASH, values=NEW_HASH)),
+      "changed: spl:other (count 0 before, 1 after)")
+JL_MODE = lambda folder: (key_is("jl", "mode", "configInts", NEW_HASH)(folder),
+                          edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "1"))(folder))
+check("jl.browsing.mode written", census_case(JL_MODE),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added)")
+check("no file may allow it", census_case(JL_MODE, spl="* jl:mode\n"),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); not read: the SimPlaylist "
+      "allowances file's line 1: jl:mode is a jl.browsing key, which nothing may write with Browsing off")
+check("nor the host deltas file", census_case(JL_MODE, deltas="* jl:mode\n"),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); not read: the host deltas file's "
+      "line 1: jl:mode isn't a delta a control may allow")
+check("an owner key", census_case(key_is("jl", "owner.browser", "configStrings", NEW_HASH)), "changed: jl:owner.browser (added)")
+check("a jl.browsing key not on the list", census_case(family_is("jl", "other", count="1", set=NEW_HASH, values=NEW_HASH)),
+      "changed: jl:other (count 0 before, 1 after)")
+for line, why in (("* markers:fixture\n", "line 1: markers:fixture isn't one of SimPlaylist's own keys, spl:<name> or spl:<family>"),
+                  ("* spl:\n", "line 1: spl: isn't one of SimPlaylist's own keys, spl:<name> or spl:<family>"),
+                  ("* spl:Display_Style\n", "line 1: spl:Display_Style isn't one of SimPlaylist's own keys, spl:<name> or spl:<family>"),
+                  ("spl:anchors\n", "line 1 isn't <trial kind or *> <delta>")):
+    check("a line the allowances file may not hold keeps it short of untouched: " + line.strip(), census_case(spl=line),
+          "incomplete: the SimPlaylist allowances file's " + why)
+check("what it reads", report.read_spl_allow(None), ([], []))
+# What leaves it incomplete.
+check("a census after with no spl lines", census_case(edit_after(lambda lines: [l for l in lines if not l.startswith("spl ")])),
+      "incomplete: the census after has no spl lines")
+check("one with no jl lines", census_case(edit_after(lambda lines: [l for l in lines if not l.startswith("jl ")])),
+      "incomplete: the census after has no jl lines")
+check("a fixed name's line in one census only", census_case(edit_after(
+    lambda lines: [l for l in lines if not l.startswith("spl key=display_style ")])),
+      "incomplete: the census after has no line for spl:display_style")
+check("which an unread doesn't hide", census_case(lambda folder: (edit_after(
+    lambda lines: [l for l in lines if not l.startswith("spl key=display_style ")])(folder), STYLE_ADDED(folder),
+    key_is("spl", "columns", "configStrings", NEW_HASH)(folder))),
+      "changed: spl:columns (changed); not read: the census after has no line for spl:display_style")
+check("config.sqlite unread: no spl comparison, only that", census_case(lambda folder: (
+    edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "error"))(folder), STYLE_ADDED(folder))),
+      "incomplete: config.sqlite's jl.browsing rows: 0 before, error after")
+# The migrating scope: a launch whose census before has no schema key, 2.0's first on that profile.
+FIRST_LAUNCH = key_is("spl", "schema", "-", "none", when="before")
+COLUMNS_IDS = key_is("spl", "columns", "configStrings", NEW_HASH)
+check("the first launch's migration, unallowed", census_case(lambda folder: (FIRST_LAUNCH(folder), COLUMNS_IDS(folder))),
+      "changed: spl:columns (changed); spl:schema (added)")
+check("allowed on a first launch", census_case(lambda folder: (FIRST_LAUNCH(folder), COLUMNS_IDS(folder)),
+                                               spl="migrating spl:schema\nmigrating spl:columns\n"),
+      "untouched (SimPlaylist's own writes allowed: spl:columns (changed); spl:schema (added))")
+check("not on a later one, with schema there before", census_case(COLUMNS_IDS, spl="migrating spl:schema\nmigrating spl:columns\n"),
+      "changed: spl:columns (changed)")
+check("what census_kinds gives with a census before",
+      [sorted(report.census_kinds({"trials": [{"kind": "smoke"}]}, before)) for before in (
+          None, report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt")),
+          dict(report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt")),
+               spl={"spl:schema": {"key": "schema", "table": "-", "vh": "none"}}),
+          dict(report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt")), spl={}))],
+      [["smoke"], ["smoke"], ["migrating", "smoke"], ["smoke"]])
+check("SimPlaylist's keys a census saw", [report.census_spl_keys(c) for c in (
+    report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt")), None,
+    dict(report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt")), spl={}))], ["14", "-", "-"])
+check("the read of a census line by its code", report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt"))["spl"]["spl:anchors"]["count"], "2")
+# The repo's file: only lines it may hold, every one SimPlaylist's own, none a jl.browsing key.
+SPL_ALLOW_ENTRIES, SPL_ALLOW_PROBLEMS = report.read_spl_allow(report.DEFAULT_SPL_ALLOW)
+check("the repo's SimPlaylist allowances file has no line it may not hold", SPL_ALLOW_PROBLEMS, [])
+check("and every entry is an spl: code", [delta for _, delta in SPL_ALLOW_ENTRIES if not delta.startswith("spl:")], [])
+# The census's fixed names (probe_sandbox.sh's SPL_CENSUS_KEYS) are every key ConfigHelper.h names, and the few others it
+# says, so a key added there and not here reads as the "other" family, never unseen: this check fails first.
+with open(os.path.join(HERE, "..", "Scripts", "probe_sandbox.sh"), encoding="utf-8") as f:
+    CENSUS_KEYS = re.search(r'readonly SPL_CENSUS_KEYS="([^"]*)"', f.read()).group(1).split()
+with open(os.path.join(HERE, "..", "src", "Core", "ConfigHelper.h"), encoding="utf-8") as f:
+    HELPER_KEYS = [value for name, value in re.findall(r'static const char\* const (k\w+) = "([^"]+)";', f.read())
+                   if name != "kPrefix"]
+CENSUS_EXTRAS = {"schema", "welcome_seen", "subgroup_height", "active_preset_index"}
+check_true("ConfigHelper.h names keys", len(HELPER_KEYS) >= 30)
+check("every key ConfigHelper.h names is a fixed name of the census", [k for k in HELPER_KEYS if k not in CENSUS_KEYS], [])
+check("and the census names no other but its extras", [k for k in CENSUS_KEYS if k not in HELPER_KEYS and k not in CENSUS_EXTRAS], [])
+check("each once", len(CENSUS_KEYS), len(set(CENSUS_KEYS)))
+check_true("no fixed name falls in a family", not any(k.startswith(("scroll_anchor.", "group_cache.")) for k in CENSUS_KEYS))
+
 # In the report: a section and, for anything but untouched, a flag.
 census_ok_launches, census_ok_text = label_report("censusok")
 check_true("the census section", "## Profile census" in census_ok_text)
 check_true("untouched, in a line", "Profile untouched: 1 of 1 launch." in census_ok_text)
-check_true("its row", "| listops r1 app | 4 | 4 | 1 | 0 | untouched |" in census_ok_text)
+check_true("its row, with SimPlaylist's keys before, at the plan's end and after (Z1)",
+           "| listops r1 app | 4 | 4 | 1 | 0 | 14, 14, 14 | untouched |" in census_ok_text)
+check_true("the allowances it read", "SimPlaylist's own writes allowed, from census_spl_allow.txt:" in census_ok_text)
 check_true("nothing flagged", "## Flags\n\nNone." in census_ok_text)
 census_bad_launches, census_bad_text = label_report("censusbad")
-check_true("the bad one's row", "| listops r1 app | 4 | 4 | 0 | 0 | changed: keys:user on 1 playlist |" in census_bad_text)
+check_true("the bad one's row, from a probe build with no spl_keys", "| listops r1 app | 4 | 4 | 0 | 0 | 14, -, 14 | changed: keys:user on 1 playlist |" in census_bad_text)
 check_true("and its flag", "- listops r1 app: profile census changed: keys:user on 1 playlist" in census_bad_text.split("## Flags")[1])
 check_true("no GUID hash in the report", "2222222222222222" not in census_bad_text and "aaaaaaaaaaaaaaaa" not in census_ok_text)
 for arguments, wanted in ((["--census-verdict", os.path.join(FIXTURES, CENSUS_OK)], (0, "untouched")),
                           (["--census-verdict", os.path.join(FIXTURES, CENSUS_BAD)], (0, "changed: keys:user on 1 playlist")),
                           (["--census-verdict", os.path.join(FIXTURES, "nothing-here")], (1, "")),
                           (["--census-verdict", os.path.join(FIXTURES, CENSUS_OK), "--host-deltas",
-                            os.path.join(FIXTURES, "no-such-file")], (1, ""))):
+                            os.path.join(FIXTURES, "no-such-file")], (1, "")),
+                          (["--census-verdict", os.path.join(FIXTURES, CENSUS_OK), "--spl-allow",
+                            os.path.join(FIXTURES, "no-such-file")], (1, "")),
+                          (["--census-verdict", os.path.join(FIXTURES, CENSUS_OK), "--spl-allow",
+                            os.path.join(FIXTURES, CENSUS_OK, "plan.json")], (0, "incomplete: the SimPlaylist allowances "
+                                                                               "file's line 1 isn't <trial kind or *> <delta>"))):
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
     check("the command line: " + " ".join(a[-24:] for a in arguments), (done.returncode, done.stdout.strip()), wanted)

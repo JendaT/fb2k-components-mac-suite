@@ -9364,8 +9364,8 @@ void runRolesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 
 // --- The profile census in process (W1): docs/OPEN_PATH_PROBE.md, "Census". ---
 //
-// Each playlist's lock, whether it carries the play router's role and origin properties (W12), and the store's jl.browsing
-// keys, read and nothing written: the playlist manager's lock and property queries and configStore's listDomainValues. At the plan's end, before any quit, as a lock lasts only while its owner keeps it and an
+// Each playlist's lock, whether it carries the play router's role and origin properties (W12), the store's jl.browsing
+// keys, and from Z1 how many keys SimPlaylist's own domain lists, read and nothing written: the playlist manager's lock and property queries and configStore's listDomainValues. At the plan's end, before any quit, as a lock lasts only while its owner keeps it and an
 // owner lets go at on_quit: endPlan, and quit_held's quit, which times nothing between its quit_requested and the gate.
 // Not the in-flight trial's quit: from its quit_requested to the gate is what that trial measures, with the query still
 // out, and a playlist walk, the lines' writes and listDomainValues on main would sit in it. That launch has no in-process
@@ -9404,16 +9404,21 @@ void noteCensus() {
         note("census_error", "reason=playlists_threw");
     }
     std::string browsing = "-";
+    std::string splKeys = "-";
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
             fb2k::arrayRef listed = store->listDomainValues("jl.browsing", true);
             browsing = std::to_string(listed.is_valid() ? listed->count() : 0);
+            // Z1: SimPlaylist's own keys, the domain without kPrefix's trailing dot as listConfigKeys passes one (the SDK
+            // lists "foo" as foo.*). A count, as the census before and after give the keys by name and value.
+            fb2k::arrayRef own = store->listDomainValues("foo_simplaylist_mac", true);
+            splKeys = std::to_string(own.is_valid() ? own->count() : 0);
         }
     } catch (const std::exception &) {
         note("census_error", "reason=store_threw");
     }
-    note("census_cfg", "jl_browsing=%s playlists=%zu us=%llu", browsing.c_str(), playlists,
+    note("census_cfg", "jl_browsing=%s spl_keys=%s playlists=%zu us=%llu", browsing.c_str(), splKeys.c_str(), playlists,
          (unsigned long long)((nowNs() - startNs) / NSEC_PER_USEC));
 }
 
@@ -11613,6 +11618,8 @@ void runNextTrial() {
 // number, is refused and logged, and that key keeps its default.
 // D230 (W12): the suite switch jl.browsing.mode too, 0 (Browsing off) unless the plan pins it, under its full name as
 // simplaylist_config::getSharedConfigInt asks for it: whatever the daily profile holds, a run is in mode 0.
+// Z1 (p8-design L4): display_size too, Normal unless the plan pins it, so a row size changed in the daily profile can't move
+// listops or the timings after a new clone. Base holds Normal, so every run draws as it did before.
 void pinStyleSettings(id field) {
     struct Pin {
         const char *key;
@@ -11623,6 +11630,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kRowsGroupHeaders, simplaylist_config::kDefaultRowsGroupHeaders},
         {simplaylist_config::kGridTileSize, simplaylist_config::kDefaultGridTileSize},
         {jl_router::kModeKey, 0},
+        {simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");

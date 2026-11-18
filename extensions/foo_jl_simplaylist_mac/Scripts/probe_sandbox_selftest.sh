@@ -442,13 +442,14 @@ def run_shots(index, trial):
                      % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style, 0 if "grid_open" in shot else -1))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
-# The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), and from W12 the suite
-# switch jl.browsing.mode, 0 unless the plan pins it (D230).
+# The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), from W12 the suite
+# switch jl.browsing.mode, 0 unless the plan pins it (D230), and from Z1 display_size, Normal unless it does (L4).
 pin = plan.get("pin_settings") if isinstance(plan.get("pin_settings"), dict) else None
-pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.mode": 0}, **(pin or {}))
-lines.append("# pin_settings\t1\tfrom=%s display_style=%d rows_group_headers=%d grid_tile_size=%d jl.browsing.mode=%d"
+pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.mode": 0, "display_size": 1},
+              **(pin or {}))
+lines.append("# pin_settings\t1\tfrom=%s display_style=%d rows_group_headers=%d grid_tile_size=%d jl.browsing.mode=%d display_size=%d"
              % ("plan" if pin else "default", pinned["display_style"], pinned["rows_group_headers"], pinned["grid_tile_size"],
-                pinned["jl.browsing.mode"]))
+                pinned["jl.browsing.mode"], pinned["display_size"]))
 
 # The screen, as the probe notes it from X1 (screen_mode: none for a probe from before, external for a 60 fps one).
 screen_mode = open(os.path.join(fake, "screen_mode")).read().strip() if os.path.exists(os.path.join(fake, "screen_mode")) else "built-in"
@@ -1222,8 +1223,11 @@ if mode != "census_old" and not inflight_quit:
                      % (now, number, guid_hash(guid), 1 if locked else 0, 0x40 if locked else 0, "5b3ff6d18de242a6" if locked else "-"))
     db = sqlite3.connect("file:%s?mode=ro" % config_db, uri=True)
     browsing = db.execute("SELECT count(*) FROM configInts WHERE substr(name, 1, 12) = 'jl.browsing.'").fetchone()[0]
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    spl_keys = sum(db.execute("SELECT count(*) FROM %s WHERE substr(name, 1, 20) = 'foo_simplaylist_mac.'" % table).fetchone()[0]
+                   for table in ("configInts", "configStrings", "configBlobs", "configReals", "config") if table in tables)
     db.close()
-    lines.append("# census_cfg\t%d\tjl_browsing=%d playlists=%d us=1" % (now, browsing, len(index_guids)))
+    lines.append("# census_cfg\t%d\tjl_browsing=%d spl_keys=%d playlists=%d us=1" % (now, browsing, spl_keys, len(index_guids)))
 lines.append("# plan_done\t%d\ttrials=%d then=quit" % (now, len(plan["trials"])))
 with open(events_path, "w") as f:
     f.write("\n".join(lines) + "\n")
@@ -1453,6 +1457,7 @@ section "help"
 expect "--help" 0 -- --help
 output_has "--help" "Usage:"
 output_has "--help" "[--add-component <name>] [--layout <file>]"
+output_has "--help" "[--unanswered]"
 output_has "--help" "census <name> before|after"
 
 section "mode guards"
@@ -2374,6 +2379,37 @@ output_has "says so" "base has no volume bookmark rows"
 /bin/cp -p "$FAKE/base-config.saved" "$BASE_DB"
 expect "the run copy, for what follows" 0 -- prepare-run --active 5 --anchor "$GUID_10K" 2249 0.0
 
+# L4 (Z1): --unanswered takes the welcome sheet's answer out of the run copy alone, in every config table that has it.
+WELCOME="foo_simplaylist_mac.welcome_seen"
+welcome_rows() { /usr/bin/sqlite3 -readonly "$1" "SELECT (SELECT count(*) FROM configInts WHERE name='$WELCOME') + (SELECT count(*) FROM configStrings WHERE name='$WELCOME');"; }
+cp -p "$BASE_DB" "$FAKE/base-config.saved"
+/usr/bin/sqlite3 "$BASE_DB" "INSERT INTO configInts VALUES ('$WELCOME', 1);"
+BASE_SUM="$(shasum "$BASE_DB")"
+/usr/bin/sqlite3 "$RUN_DB" "INSERT INTO configInts VALUES ('$WELCOME', 1); INSERT INTO configStrings VALUES ('$WELCOME', '1');
+    INSERT INTO configInts VALUES ('foo_simplaylist_mac.welcome_seen_not', 1);"
+same "the sheet answered in the run copy, in two tables" "$(welcome_rows "$RUN_DB")" "2"
+expect "unanswered" 0 -- prepare-run --unanswered
+output_has "says how many" "welcome_seen taken out: 2 rows, so the welcome sheet is unanswered in the run copy"
+same "gone from both tables" "$(welcome_rows "$RUN_DB")" "0"
+same "a key that only starts the same stays" "$(config_count configInts 'foo_simplaylist_mac.welcome_seen_not')" "1"
+same "the rest as it was" "$(config_int) $(config_string "g.$GUID_10K")" '5 {"index":2249,"offset":0.0}'
+same "base keeps its answer" "$(shasum "$BASE_DB")" "$BASE_SUM"
+absent "no journal left" "$RUN_DB-journal"
+expect "with none there" 0 -- prepare-run --unanswered
+output_has "says none" "welcome_seen taken out: 0 rows"
+/usr/bin/sqlite3 "$RUN_DB" "INSERT INTO configInts VALUES ('$WELCOME', 1);"
+expect "as part of a seed" 0 -- prepare-run --active 4 --unanswered
+same "the seed took, the answer gone" "$(config_int) $(welcome_rows "$RUN_DB")" "4 0"
+cp -p "$RUN_DB" "$FAKE/run-config.saved"
+/usr/bin/sqlite3 "$RUN_DB" "DROP TABLE configInts; DROP TABLE configStrings; DROP TABLE configBlobs;"
+expect "a config.sqlite with none of the host's config tables" 2 -- prepare-run --unanswered
+output_has "says so" "none of the host's config tables"
+/bin/cp -p "$FAKE/run-config.saved" "$RUN_DB"
+/usr/bin/sqlite3 "$RUN_DB" "DELETE FROM configInts WHERE name = 'foo_simplaylist_mac.welcome_seen_not';"
+/bin/cp -p "$FAKE/base-config.saved" "$BASE_DB"
+BASE_SUM="$(shasum "$BASE_DB")"
+expect "the run copy, for what follows, again" 0 -- prepare-run --active 5
+
 BEFORE="$(shasum "$RUN_DB")"
 expect "nothing to do" 1 -- prepare-run
 expect "an unknown option" 1 -- prepare-run --nope
@@ -2390,6 +2426,7 @@ echo "$$" > "$FAKE/run_holder"
 expect "the run copy in use" 1 -- prepare-run --active 1
 output_has "held" "holds the run copy's lock"
 expect "the run copy in use, for a cut" 1 -- prepare-run --no-volume-bookmarks
+expect "the run copy in use, unanswered" 1 -- prepare-run --unanswered
 clear_flags
 same "the refused edits changed nothing" "$(shasum "$RUN_DB")" "$BEFORE"
 
@@ -2407,6 +2444,7 @@ reset_outside
 expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --active 1
 output_has "outside" "outside"
 expect "refuses a cut of a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --no-volume-bookmarks
+expect "and taking the answer out of one" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --unanswered
 canary_check "prepare-run"
 
 section "prepare-run: a shell run copy"
@@ -2756,8 +2794,20 @@ census_launch() {
         printf '# plan_done\t1\ttrials=1 then=quit\n'
     } > "$folder/events-$pid.tsv"
 }
-census_verdict() { python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/$1" --host-deltas "$FAKE/no_deltas"; }
+census_verdict() { python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/$1" --host-deltas "$FAKE/no_deltas" --spl-allow "$FAKE/no_deltas"; }
 : > "$FAKE/no_deltas"
+# Z1: SimPlaylist's own keys in the run copy, as a profile from before 2.0 has them: two fixed names, a scroll anchor by GUID,
+# a v1 anchor and a group cache row under a playlist's name, and a key nothing names.
+RUN_CONFIG="$ROOT/run/Library/foobar2000-v2/config.sqlite"
+SPL_ANCHOR="foo_simplaylist_mac.scroll_anchor.g.11111111-0000-0000-0000-000000000001"
+/usr/bin/sqlite3 "$RUN_CONFIG" "INSERT INTO configInts VALUES ('foo_simplaylist_mac.display_size', 1);
+    INSERT INTO configStrings VALUES ('foo_simplaylist_mac.columns', '{\"columns\":[]}');
+    INSERT INTO configStrings VALUES ('$SPL_ANCHOR', '{\"index\":3,\"offset\":0.0}');
+    INSERT INTO configStrings VALUES ('foo_simplaylist_mac.scroll_anchor.three', '{\"index\":1,\"offset\":0.0}');
+    INSERT INTO configStrings VALUES ('foo_simplaylist_mac.group_cache.four', 'x');
+    INSERT INTO configInts VALUES ('foo_simplaylist_mac.nobody_names_me', 7);"
+SPL_FIXED="$(sed -n '/^readonly SPL_CENSUS_KEYS="/,/"$/p' "$DRIVER" | tr -d '"' | sed 's/^readonly SPL_CENSUS_KEYS=//' | wc -w | tr -d ' ')"
+vh_of() { printf '%s' "$1" | /usr/bin/shasum -a 256 | cut -d' ' -f1; }
 
 expect "no when" 1 -- census cn1
 expect "a when it doesn't know" 1 -- census cn1 during
@@ -2767,7 +2817,7 @@ expect "after with none before" 1 -- census cn1 after
 output_has "says so" "no census before"
 RUN_FILES="$(run_files)"
 expect "before" 0 -- census cn1 before
-output_has "says what it read" "census before: 8 playlists, 2 props files, jl.browsing rows 0"
+output_has "says what it read" "census before: 8 playlists, 2 props files, jl.browsing rows 0, SimPlaylist keys 6,"
 same "the run copy as it was, times and all, and nothing new in it" "$(run_files)" "$RUN_FILES"
 CENSUS="$ROOT/out/cn1/census-before.txt"
 same "a line per playlist" "$(grep -c '^pl ' "$CENSUS")" "8"
@@ -2779,6 +2829,23 @@ same "no GUID and no name in it" "$(grep -ciE '[0-9a-f]{8}-[0-9a-f]{4}-|probe 10
 same "the config's rows" "$(grep '^config ' "$CENSUS")" "config jl_browsing=0 configInts=0 configStrings=0 configBlobs=0 configReals=- config=-"
 # W2d: the playlist active at launch, base's: the one at base's index 0, USER_1.
 same "the playlist active at launch, base's" "$(grep '^active ' "$CENSUS")" "active index=0 gh=88892aa2cc21bd66 from=base base=0 config=0"
+# Z1: version 4, a line per fixed name, the families by counts and hashes, the jl.browsing keys by name.
+same "version 4" "$(head -1 "$CENSUS")" "census version=4 when=before"
+same "a line per fixed name" "$(grep -c '^spl key=' "$CENSUS")" "$SPL_FIXED"
+same "with its table and the hash of its row" "$(grep '^spl key=display_size ' "$CENSUS")" \
+    "spl key=display_size table=configInts vh=$(vh_of "$(printf 'configInts\t1')")"
+same "a string's" "$(grep '^spl key=columns ' "$CENSUS")" \
+    "spl key=columns table=configStrings vh=$(vh_of "$(printf 'configStrings\t%s' "'{\"columns\":[]}'")")"
+same "one that isn't there" "$(grep '^spl key=display_style ' "$CENSUS")" "spl key=display_style table=- vh=none"
+same "the welcome sheet's key is one" "$(grep -c '^spl key=welcome_seen table=- vh=none$' "$CENSUS")" "1"
+same "the families, by count" "$(grep '^spl family=' "$CENSUS" | awk '{ print $2, $3 }' | xargs)" \
+    "family=anchors count=1 family=v1anchors count=1 family=v1cache count=1 family=other count=1"
+same "an empty family's hashes" "$(grep '^jl family=other ' "$CENSUS")" "jl family=other count=0 set=$(vh_of "") values=$(vh_of "")"
+same "the anchors' names by hash" "$(grep '^spl family=anchors ' "$CENSUS" | sed 's/.* set=\([0-9a-f]*\) .*/\1/')" \
+    "$(vh_of "scroll_anchor.g.11111111-0000-0000-0000-000000000001")"
+same "the jl.browsing keys by name, none there" "$(grep '^jl key=' "$CENSUS" | awk '{ print $2, $4 }' | xargs)" \
+    "key=mode vh=none key=owner.browser vh=none key=owner.nowplaying vh=none key=owner.copies vh=none"
+same "no family's name in it" "$(grep -ciE 'three|four|nobody_names_me|scroll_anchor|group_cache' "$CENSUS")" "0"
 output_has "says which" "active at launch index 0 from base"
 expect "not twice" 1 -- census cn1 before
 mkdir -p "$ROOT/out/cn1y"
@@ -2820,8 +2887,30 @@ same "a property added to a user playlist" "$(census_verdict cn2)" "changed: key
 census_after_change cn3 "/usr/bin/sqlite3 '$USER_PROPS' \"UPDATE markers SET value = 4;\""
 same "the focus moved in it, the playlist active at launch here (W2d)" "$(census_verdict cn3)" "changed: markers:active on 1 playlist"
 census_after_change cn4 "/usr/bin/sqlite3 '$ROOT/run/Library/foobar2000-v2/config.sqlite' \"INSERT INTO configInts VALUES ('jl.browsing.mode', 1);\""
-same "a jl.browsing row" "$(census_verdict cn4)" "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after)"
+same "a jl.browsing row" "$(census_verdict cn4)" "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added)"
+census_verdict_spl() { python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/$1" --host-deltas "$FAKE/no_deltas" --spl-allow "$2"; }
+printf '* jl:mode\n' > "$FAKE/spl_jl"
+same "which no allowance lets through" "$(census_verdict_spl cn4 "$FAKE/spl_jl")" \
+    "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); not read: the SimPlaylist allowances file's line 1: jl:mode is a jl.browsing key, which nothing may write with Browsing off"
 /usr/bin/sqlite3 "$ROOT/run/Library/foobar2000-v2/config.sqlite" "DELETE FROM configInts WHERE name = 'jl.browsing.mode';"
+# Z1: SimPlaylist's own keys, each a delta of its own, and what census_spl_allow.txt's form lets through.
+census_after_change cn27 "/usr/bin/sqlite3 '$RUN_CONFIG' \"INSERT INTO configInts VALUES ('foo_simplaylist_mac.display_style', 1);\""
+same "an unallowed display_style write" "$(census_verdict cn27)" "changed: spl:display_style (added)"
+printf '* spl:display_style  the test writes it\n' > "$FAKE/spl_style"
+same "allowed by its line" "$(census_verdict_spl cn27 "$FAKE/spl_style")" "untouched (SimPlaylist's own writes allowed: spl:display_style (added))"
+same "the repo's file doesn't, as it stands" "$(grep -c '^[^#]*spl:display_style' "$(dirname "$DRIVER")/census_spl_allow.txt")" "0"
+census_after_change cn28 "/usr/bin/sqlite3 '$RUN_CONFIG' \"UPDATE configInts SET value = 2 WHERE name = 'foo_simplaylist_mac.display_style';\""
+same "its value changed" "$(census_verdict cn28)" "changed: spl:display_style (changed)"
+census_after_change cn29 "/usr/bin/sqlite3 '$RUN_CONFIG' \"UPDATE configStrings SET value = 'moved' WHERE name = '$SPL_ANCHOR';\""
+same "a scroll anchor moved" "$(census_verdict cn29)" "changed: spl:anchors (the same names, other values)"
+census_after_change cn30 "/usr/bin/sqlite3 '$RUN_CONFIG' \"DELETE FROM configStrings WHERE name = 'foo_simplaylist_mac.group_cache.four';\""
+same "1.6.x's group cache row gone" "$(census_verdict cn30)" "changed: spl:v1cache (count 1 before, 0 after)"
+/usr/bin/sqlite3 "$RUN_CONFIG" "DELETE FROM configInts WHERE name = 'foo_simplaylist_mac.display_style';"
+: > "$RUN_CONFIG-journal"
+expect "census before, a journal beside the run copy's config.sqlite" 0 -- census cn31 before
+output_has "says so" "jl.browsing rows journal, SimPlaylist keys unread,"
+same "and has no spl or jl line" "$(grep -cE '^(spl|jl) ' "$ROOT/out/cn31/census-before.txt")" "0"
+/bin/rm -f "$RUN_CONFIG-journal"
 census_after_change cn5 "printf '%s:a new one\r\n' 'CCCCCCCC-0000-0000-0000-000000000001' >> '$RUN_LISTS/index.txt'"
 same "a new playlist" "$(census_verdict cn5)" "changed: added: 1 playlist"
 census_after_change cn6 "echo fplite > '$RUN_LISTS/playlist-CCCCCCCC-0000-0000-0000-000000000009.fplite'"
@@ -3674,7 +3763,7 @@ output_has "and its line, with what" "census: changed: keys:user on 1 playlist"
 if report_of cs1 | grep -qF -- '- listops r1 app: profile census changed: keys:user on 1 playlist'; then ok; else bad "the report doesn't flag the census"; fi
 echo census_browsing > "$FAKE/app_mode"
 expect_measure "a jl.browsing key" 0 -- --listops --label cs2
-output_has "says what" "census: changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl_browsing_live (keys in the store at the plan's end 1, rows before 0)"
+output_has "says what" "census: changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl:mode (added); jl_browsing_live (keys in the store at the plan's end 1, rows before 0)"
 echo census_lock > "$FAKE/app_mode"
 expect_measure "a lock at the plan's end" 0 -- --listops --label cs3
 output_has "says what" "census: changed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist)"

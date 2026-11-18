@@ -1,4 +1,4 @@
-census version=3 when=after
+census version=4 when=after
 index guids=6 set=7777777777777777777777777777777777777777777777777777777777777777 order=8888888888888888888888888888888888888888888888888888888888888888 bad_lines=0 duplicates=0
 pl i=0 gh=1111111111111111 fixture=0 dump=1111111111111111111111111111111111111111111111111111111111111111 props=2222222222222222222222222222222222222222222222222222222222222222 keys=3333333333333333333333333333333333333333333333333333333333333333 nkeys=2 markers=4444444444444444444444444444444444444444444444444444444444444444 rest=5555555555555555555555555555555555555555555555555555555555555555 size=20480 mtime=1794800000000000000 content=c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1
 pl i=1 gh=2222222222222222 fixture=0 dump=6666666666666666666666666666666666666666666666666666666666666666 props=7777777777777777777777777777777777777777777777777777777777777777 keys=8888888888888888888888888888888888888888888888888888888888888888 nkeys=1 markers=9999999999999999999999999999999999999999999999999999999999999999 rest=5555555555555555555555555555555555555555555555555555555555555555 size=20480 mtime=1794800000000000001 content=c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2
@@ -8,4 +8,51 @@ pl i=4 gh=e1e1e1e1e1e1e1e1 fixture=0 dump=e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3
 pl i=5 gh=e2e2e2e2e2e2e2e2 fixture=0 dump=e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8e8 props=e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9 keys=eaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaeaea nkeys=1 markers=ebebebebebebebebebebebebebebebebebebebebebebebebebebebebebebebeb rest=5555555555555555555555555555555555555555555555555555555555555555 size=20480 mtime=1794800000000000005 content=ecececececececececececececececececececececececececececececececec
 orphans count=0 set=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 config jl_browsing=0 configInts=0 configStrings=0 configBlobs=0 configReals=0 config=0
+spl key=group_presets table=configStrings vh=99107b4d9dc6f610048c9b30c7fbbe2fcd42ad585ff0bc1f12c6b0b8f63fa7a9
+spl key=group_presets.corrupt table=- vh=none
+spl key=columns table=configStrings vh=1edf532853da3993f1f21656c47433c9284e3659bc6bd9be788094fb822144ff
+spl key=custom_columns table=configStrings vh=31ebf1d43791fcf253730790beb96a21c08a895f706b43cb33c88792d4de8943
+spl key=columns.pre_ids table=- vh=none
+spl key=columns.corrupt table=- vh=none
+spl key=custom_columns.corrupt table=- vh=none
+spl key=group_column_width table=- vh=none
+spl key=album_art_size table=- vh=none
+spl key=now_playing_shading table=- vh=none
+spl key=header_display_style table=- vh=none
+spl key=show_first_subgroup_header table=- vh=none
+spl key=dim_parentheses table=- vh=none
+spl key=hide_single_subgroup table=- vh=none
+spl key=display_size table=configInts vh=bc457dd6fd92470b5af01dc7517f45ee3c9ac6e7ec46f3c14f1ff31ba9f3dfaf
+spl key=column_header_size table=- vh=none
+spl key=header_accent_color table=- vh=none
+spl key=glass_background table=- vh=none
+spl key=group_header_spacing table=- vh=none
+spl key=inline_album_spacing table=- vh=none
+spl key=display_style table=- vh=none
+spl key=rows_group_headers table=- vh=none
+spl key=grid_tile_size table=- vh=none
+spl key=debug_rendering table=- vh=none
+spl key=drag_to_finder_move table=- vh=none
+spl key=queue_display_style table=- vh=none
+spl key=doubleclick_preserves_queue table=- vh=none
+spl key=keep_playing_playlist table=- vh=none
+spl key=sort_library_selection table=- vh=none
+spl key=library_selection_sort_pattern table=- vh=none
+spl key=show_group_duration table=- vh=none
+spl key=finder_open_behavior table=- vh=none
+spl key=finder_open_target_playlist table=- vh=none
+spl key=last_sort_pattern table=- vh=none
+spl key=schema table=configInts vh=c8c6b7f539ee6b39f303d37cce9577dea927bedf536171d002ba5aceeaad1347
+spl key=welcome_seen table=- vh=none
+spl key=subgroup_height table=- vh=none
+spl key=active_preset_index table=- vh=none
+spl family=anchors count=2 set=7697c23dd527b499c45471977018faa4225cc362d733d6a3a3545c3803bd15f1 values=43febf6f7913ad661236eeac1fd3e98effc05a4349755409c565554dfca61c6e
+spl family=v1anchors count=3 set=68602d2762c00cfd96c3223cc1b22090c5e404bb0ea877b42e81e39364abed8c values=0f631338c01855eb9f7425204fa9b6a3324c02249d65515434c178c44706fbb2
+spl family=v1cache count=4 set=e504b682f86608a678600596e551b3e46b4bab57f399836b0d64a3a7c6bc2f6c values=86f90c2c3ac857bebd2eaed2339a2ad2bf13a0b7b6ca009fa5eaa372c28fc2af
+spl family=other count=0 set=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 values=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+jl key=mode table=- vh=none
+jl key=owner.browser table=- vh=none
+jl key=owner.nowplaying table=- vh=none
+jl key=owner.copies table=- vh=none
+jl family=other count=0 set=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 values=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 active index=0 gh=1111111111111111 from=base base=0 config=0

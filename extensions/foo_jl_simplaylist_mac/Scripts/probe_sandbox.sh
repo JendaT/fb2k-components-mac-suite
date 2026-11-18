@@ -21,7 +21,7 @@
 #   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
 #               [--no-volume-bookmarks] [--no-art-store] [--no-layouts]
-#               [--add-component <name>] [--layout <file>]
+#               [--add-component <name>] [--layout <file>] [--unanswered]
 #                           Edit the run copy's config.sqlite, with its process down: which
 #                           playlist opens, and the saved scroll position by playlist GUID. The
 #                           v1 options do the row 1.6.x has under a sanitized name, which a run
@@ -44,7 +44,10 @@
 #                           their place, written to run/.layout.txt first, and is refused for a base
 #                           without the fixtures or for any @...@ left after that ("Bound panels"). All
 #                           of it is checked before anything changes ("Shell run copy" in
-#                           docs/OPEN_PATH_PROBE.md). Other options can repeat; --layout and each
+#                           docs/OPEN_PATH_PROBE.md). --unanswered takes foo_simplaylist_mac.welcome_seen
+#                           out of every config table of the run copy's, in the edit's one transaction,
+#                           and reads it back as gone, so the welcome sheet is unanswered there (p8-design
+#                           L4); base keeps what it has. Other options can repeat; --layout and each
 #                           component come once.
 #   reclone                 Replace the run copy by a fresh clone of itself, with its process down,
 #                           keeping all that its launches saved in it: each file is then a new file
@@ -85,9 +88,10 @@
 #                           run copy's lock.
 #   census <name> before|after
 #                           The profile census (W1), with the run copy's process down: index.txt's GUIDs,
-#                           each playlist's props file and playlist file (K11), the config's jl.browsing.* rows and
+#                           each playlist's props file and playlist file (K11), the config's jl.browsing.* rows,
+#                           SimPlaylist's own keys by their fixed names and per-playlist families (Z1), and
 #                           the playlist active at launch, base's (W2d), as hashes and
-#                           counts with no name, into census-before.txt or census-after.txt in <name>'s
+#                           counts with no playlist's name, into census-before.txt or census-after.txt in <name>'s
 #                           folder. before comes after prepare-run and before launch, after once the
 #                           process has ended. It only reads, every database through SQLite's read-only
 #                           URI. probe_report.py holds the two against each other ("Census" in
@@ -145,6 +149,10 @@ readonly FIXTURE_NAMES="probe 10k:probe 50k"
 # The rows the host resolves a mac-volume:// path through, one per volume. Its .originalPath rows
 # stay: they only ever give display text ("Volume cut" in docs/OPEN_PATH_PROBE.md).
 readonly VOLUME_BOOKMARKS="name LIKE 'mac.volume.%.bookmark'"
+# The host's config tables, which the census reads too.
+readonly CONFIG_TABLE_NAMES="configInts configStrings configBlobs configReals config"
+# The welcome sheet's answer (p8-design Z5, L4): prepare-run --unanswered takes it out of the run copy.
+readonly WELCOME_KEY="foo_simplaylist_mac.welcome_seen"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
@@ -700,6 +708,36 @@ count_volume_bookmarks() {
     esac
 }
 
+# Sets CONFIG_TABLES_THERE: which of the host's five config tables (CONFIG_TABLE_NAMES) a config.sqlite has,
+# space-separated. 1 if it can't be read, or answers with a name that isn't one of them.
+list_config_tables() {
+    local table names=""
+    CONFIG_TABLES_THERE=""
+    for table in $CONFIG_TABLE_NAMES; do
+        names="${names:+$names, }'$table'"
+    done
+    sql_ro "$1" "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ($names) ORDER BY name;" || return 1
+    for table in $SQL_RESULT; do
+        case " $CONFIG_TABLE_NAMES " in *" $table "*) ;; *) return 1 ;; esac
+        CONFIG_TABLES_THERE="$CONFIG_TABLES_THERE $table"
+    done
+}
+
+# Sets WELCOME_COUNT: the rows of WELCOME_KEY across the tables in CONFIG_TABLES_THERE, or "unknown".
+count_welcome_rows() {
+    local table query=""
+    for table in $CONFIG_TABLES_THERE; do
+        query="${query:+$query + }(SELECT count(*) FROM $table WHERE name = '$WELCOME_KEY')"
+    done
+    WELCOME_COUNT=0
+    [ -n "$query" ] || return 0
+    sql_ro "$1" "SELECT $query;"
+    case "$SQL_RESULT" in
+        ""|*[!0-9]*) WELCOME_COUNT="unknown" ;;
+        *) WELCOME_COUNT="$SQL_RESULT" ;;
+    esac
+}
+
 # --- Run copy: a component of its own, and a layout ---
 
 # "<mtime> <size> <mode> <path relative to the tree>[ -> <link target>]" per file and link, sorted. Stat only.
@@ -893,7 +931,7 @@ write_layout() {
 # took for the host's tables isn't so, and no launch should follow it. Every refusal comes before the first change.
 cmd_prepare_run() {
     local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0 no_layouts=0 layout layouts_gone=0
-    local layout_file="" layout_in="" adds=" " name shell_coming=0
+    local layout_file="" layout_in="" adds=" " name shell_coming=0 unanswered=0 welcome_taken=0 table
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
@@ -944,6 +982,7 @@ cmd_prepare_run() {
                 sql="$sql DELETE FROM configBlobs WHERE $VOLUME_BOOKMARKS;"
                 ;;
             --no-art-store) no_art=1 ;;
+            --unanswered) unanswered=1 ;;
             --no-layouts) no_layouts=1 ;;
             --add-component)
                 [ $# -ge 2 ] || die "--add-component needs a component name"
@@ -978,6 +1017,19 @@ cmd_prepare_run() {
         esac
         count_volume_bookmarks "$db"
         taken="$BOOKMARK_COUNT"
+    fi
+
+    # L4: the welcome sheet's answer comes out of every config table the run copy has, in the edit's one transaction, and
+    # reads back as gone. Only the run copy: sql_run refuses any other file. Base keeps whatever it has.
+    if [ "$unanswered" = 1 ]; then
+        list_config_tables "$db" || fail_exit "can't tell which config tables the run copy has: $SQL_RESULT"
+        [ -n "$CONFIG_TABLES_THERE" ] || fail_exit "the run copy's config.sqlite has none of the host's config tables"
+        count_welcome_rows "$db"
+        [ "$WELCOME_COUNT" != unknown ] || fail_exit "can't count the run copy's welcome_seen rows: $SQL_RESULT"
+        welcome_taken="$WELCOME_COUNT"
+        for table in $CONFIG_TABLES_THERE; do
+            sql="$sql DELETE FROM $table WHERE name='$WELCOME_KEY';"
+        done
     fi
 
     # The last check: a bound layout's placeholders filled in, in a file of the run root's (Bound panels).
@@ -1023,6 +1075,11 @@ cmd_prepare_run() {
         count_volume_bookmarks "$db"
         [ "$BOOKMARK_COUNT" = 0 ] || fail_exit "$BOOKMARK_COUNT volume bookmark rows after taking them out"
         say "volume bookmarks taken out: $taken"
+    fi
+    if [ "$unanswered" = 1 ]; then
+        count_welcome_rows "$db"
+        [ "$WELCOME_COUNT" = 0 ] || fail_exit "welcome_seen reads $WELCOME_COUNT rows after taking it out"
+        say "welcome_seen taken out: $welcome_taken rows, so the welcome sheet is unanswered in the run copy"
     fi
     say "run copy prepared: $count edits"
 }
@@ -1157,16 +1214,31 @@ cmd_manifest_diff() {
 
 # --- Per launch: the profile census (W1) ---
 
+# SimPlaylist's own config keys, which the census prints by name (Z1, p8-design P8-12), without the foo_simplaylist_mac.
+# prefix: every key src/Core/ConfigHelper.h names, in its order (Tests/probe_report_check.py holds the two to the same set),
+# then schema (ConfigAnchorStore.mm), welcome_seen (the welcome sheet's, from Z5), and the two retired keys 1.6.x left behind
+# and nothing reads (subgroup_height, active_preset_index), so that the "other" family is only keys nobody names.
+readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_columns columns.pre_ids columns.corrupt
+    custom_columns.corrupt group_column_width album_art_size now_playing_shading header_display_style
+    show_first_subgroup_header dim_parentheses hide_single_subgroup display_size column_header_size header_accent_color
+    glass_background group_header_spacing inline_album_spacing display_style rows_group_headers grid_tile_size
+    debug_rendering drag_to_finder_move queue_display_style doubleclick_preserves_queue keep_playing_playlist
+    sort_library_selection library_selection_sort_pattern show_group_duration finder_open_behavior
+    finder_open_target_playlist last_sort_pattern
+    schema welcome_seen subgroup_height active_preset_index"
+
 # What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
-# GUIDs, each playlist's props file and the config's jl.browsing.* rows ("Census" in docs/OPEN_PATH_PROBE.md), and which
-# playlist is active at launch, from base's index.txt and config.sqlite (W2d). It only reads: every database through
-# SQLite's read-only URI, which writes no journal and makes no file, and no file that's a link or has a journal beside it is
-# opened. Names are read only to tell the fixtures, the probe's own, from the rest.
+# GUIDs, each playlist's props file, the config's jl.browsing.* rows and SimPlaylist's own keys (Z1) ("Census" in
+# docs/OPEN_PATH_PROBE.md), and which playlist is active at launch, from base's index.txt and config.sqlite (W2d). It only
+# reads: every database through SQLite's read-only URI, which writes no journal and makes no file, and no file that's a link
+# or has a journal beside it is opened. Names are read only to tell the fixtures, the probe's own, from the rest, and to sort
+# SimPlaylist's keys into the fixed names and the families; only the fixed names are printed.
 census_of() {
-    python3 -I - "$1" "$FIXTURE_NAMES" "$2" "$BASE/$PROFILE_REL" <<'PY'
+    python3 -I - "$1" "$FIXTURE_NAMES" "$2" "$BASE/$PROFILE_REL" "$SPL_CENSUS_KEYS" <<'PY'
 import hashlib, os, re, sqlite3, sys, urllib.parse
 
 profile, fixture_names, when, base = sys.argv[1], set(sys.argv[2].split(":")), sys.argv[3], sys.argv[4]
+spl_names = sys.argv[5].split()
 lists = os.path.join(profile, "playlists-v2.0")
 GUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
 LINE = re.compile(r"(%s):(.*)" % GUID)
@@ -1174,6 +1246,13 @@ PLAYLIST_FILE = re.compile(r"playlist-(%s)(-props\.sqlite|\.fplite)" % GUID)
 JOURNALS = ("-journal", "-wal", "-shm")
 CONFIG_TABLES = ("configInts", "configStrings", "configBlobs", "configReals", "config")
 BROWSING = "jl.browsing."
+SPL = "foo_simplaylist_mac."
+# The suite keys of jl.browsing. the census prints by name (shared/JLPlayRouterCore.h), without the prefix; any other is in
+# jl's other family.
+JL_NAMES = ("mode", "owner.browser", "owner.nowplaying", "owner.copies")
+# SimPlaylist's per-playlist families, by the start of the key without SPL: the scroll anchors by playlist GUID, the v1
+# anchors by sanitized playlist name, and 1.6.x's group cache by the same. A key in none, and not a fixed name, is "other".
+SPL_FAMILIES = (("anchors", "scroll_anchor.g."), ("v1anchors", "scroll_anchor."), ("v1cache", "group_cache."))
 ACTIVE_KEY = "core.activePlaylistIndex"
 UNREAD = dict(dump="-", props="-", keys="-", nkeys="-", markers="-", rest="-", size="-", mtime="-")
 
@@ -1314,7 +1393,7 @@ if listed_now is None:
     sys.exit("no index.txt to read, or not a plain file")
 guids, fixtures, bad = listed_now
 
-print("census version=3 when=%s" % when)
+print("census version=4 when=%s" % when)
 print("index guids=%d set=%s order=%s bad_lines=%d duplicates=%d"
       % (len(guids), sha("\n".join(sorted(guids))), sha("\n".join(guids)), bad, len(guids) - len(set(guids))))
 for number, guid in enumerate(guids):
@@ -1335,6 +1414,8 @@ print("orphans count=%d set=%s" % (len(orphans), sha("\n".join(orphans))))
 config_path = os.path.join(profile, "config.sqlite")
 counts = dict.fromkeys(CONFIG_TABLES, "-")
 total = "-"
+# Z1: SimPlaylist's rows and the jl.browsing rows, as (name without its prefix, table, value), from the same read.
+spl_rows, jl_rows = [], []
 if not plain_file(config_path):
     total = "error"
 elif journal_beside(config_path):
@@ -1351,11 +1432,52 @@ else:
                 counts[table] = db.execute("SELECT count(*) FROM %s WHERE substr(name, 1, %d) = ?"
                                            % (quoted(present[table.lower()]), len(BROWSING)), (BROWSING,)).fetchone()[0]
                 total += counts[table]
+                for prefix, into in ((SPL, spl_rows), (BROWSING, jl_rows)):
+                    for name, value in db.execute("SELECT name, value FROM %s WHERE substr(name, 1, %d) = ?"
+                                                  % (quoted(present[table.lower()]), len(prefix)), (prefix,)):
+                        if isinstance(name, str):
+                            into.append((name[len(prefix):], table, value))
         finally:
             db.close()
     except sqlite3.Error:
         total = "error"
+        spl_rows, jl_rows = [], []
 print("config jl_browsing=%s %s" % (total, " ".join("%s=%s" % (table, counts[table]) for table in CONFIG_TABLES)))
+
+
+# Z1: a fixed name's rows as table=, the tables it's in (none: -), and vh=, the sha256 of its rows, each its table and value
+# (repr) and sorted (none: "none"). A family's as count= (names), set= (the sha256 of the sorted names) and values= (of the
+# sorted rows, each its name, table and value): never a name, as a family's are playlist GUIDs and names.
+def fixed_line(word, name, rows):
+    mine = sorted("%s\t%r" % (table, value) for key, table, value in rows if key == name)
+    tables = sorted({line.split("\t", 1)[0] for line in mine})
+    return "%s key=%s table=%s vh=%s" % (word, name, ",".join(tables) or "-", sha("\n".join(mine)) if mine else "none")
+
+
+def family_line(word, family, rows):
+    names = sorted({key for key, _, _ in rows})
+    return "%s family=%s count=%d set=%s values=%s" % (
+        word, family, len(names), sha("\n".join(names)), sha("\n".join(sorted("%s\t%s\t%r" % row for row in rows))))
+
+
+def spl_family(key):
+    if key in spl_names:
+        return None
+    for family, start in SPL_FAMILIES:
+        if key.startswith(start):
+            return family
+    return "other"
+
+
+# Only from a config.sqlite that could be read: with none, the config line says why and the report reads these as unread.
+if isinstance(total, int):
+    for name in spl_names:
+        print(fixed_line("spl", name, spl_rows))
+    for family in [family for family, _ in SPL_FAMILIES] + ["other"]:
+        print(family_line("spl", family, [row for row in spl_rows if spl_family(row[0]) == family]))
+    for name in JL_NAMES:
+        print(fixed_line("jl", name, jl_rows))
+    print(family_line("jl", "other", [row for row in jl_rows if row[0] not in JL_NAMES]))
 
 
 # W2d: the playlist active at launch, whose focus marker and playlist file the host saves at quit (K1). The host goes back
@@ -1428,8 +1550,9 @@ cmd_census() {
         $1 == "index" { split($2, g, "="); playlists = g[2] }
         $1 == "pl" { for (i = 2; i <= NF; i++) if ($i ~ /^dump=/ && $i != "dump=none") files++ }
         $1 == "config" { split($2, b, "="); browsing = b[2] }
+        $1 == "spl" { seen = 1; if ($2 ~ /^key=/ && $4 != "vh=none") spl++; if ($2 ~ /^family=/) { split($3, c, "="); spl += c[2] } }
         $1 == "active" { split($2, a, "="); split($3, g, "="); split($4, s, "="); active = (g[2] == "-" ? "unknown, " s[2] : "index " a[2] " from " s[2]) }
-        END { printf "%s playlists, %d props files, jl.browsing rows %s, active at launch %s", playlists, files, browsing, active }' "$target")"
+        END { printf "%s playlists, %d props files, jl.browsing rows %s, SimPlaylist keys %s, active at launch %s", playlists, files, browsing, (seen ? spl + 0 : "unread"), active }' "$target")"
 }
 
 cmd_prefs_before() {

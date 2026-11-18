@@ -10,7 +10,7 @@ Usage:
     probe_report.py --panels-summary <a launch's folder>
     probe_report.py --styles-verdict <a launch's folder>
     probe_report.py --menu-preview-verdict <a launch's folder>
-    probe_report.py --census-verdict <a launch's folder> [--host-deltas <file>]
+    probe_report.py --census-verdict <a launch's folder> [--host-deltas <file>] [--spl-allow <file>]
     probe_report.py --router-verdict <a launch's folder>
     probe_report.py --roles-verdict <part 1's folder> <part 2's folder> <launch 3's folder>
     probe_report.py --role-panels-verdict <a launch's folder>
@@ -65,6 +65,11 @@ untouched is flagged. --census-verdict prints one launch's, for the driver. A la
 before W1, has no such section. From W12 a launch whose probe pinned jl.browsing.mode to 0 (D230, every run but the router
 trial's) is changed if the play router installed a lock or wrote a playlist property in it (router_lock, router_prop: K11),
 whatever the files say; each playlist's census line says whether it carries the router's role and origin properties.
+From Z1 (census version 4) the census also holds SimPlaylist's own config keys, each fixed name by its value's hash and the
+per-playlist families by counts and hashes only, and the jl.browsing keys by name: a delta there is spl:<name>,
+spl:<family> or jl:<suffix>. SimPlaylist's own writes a control run showed are in census_spl_allow.txt (--spl-allow for
+another file), which may name only spl: codes; no file may allow a jl: one. The table adds SimPlaylist's key count before,
+at the plan's end (the probe's "# census_cfg" spl_keys) and after.
 
 The router trial (W12, measure_open_path.sh --router) checks the play router's steps with no playback: --router-verdict prints
 one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. From W13 its Finder step
@@ -6302,7 +6307,7 @@ def role_panels_checks(launch):
     checks.append(("At each of the four steps both role panels say Browsing is off over an empty list (D226)", not off,
                    "; ".join(off[:4]) if off else "%d lines" % (2 * len(PANELS_STEPS))))
     if not with_steps:
-        census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS))
+        census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
         checks.append(("The census: profile untouched, so nothing made, no property, no lock, no jl.browsing key (3.12)",
                        census["word"] == "untouched", census["text"]))
     else:
@@ -6700,9 +6705,15 @@ def browser_flags(launches):
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
 CENSUS_BEFORE, CENSUS_AFTER = "census-before.txt", "census-after.txt"
-# 2 from K11 (W2): each playlist's playlist file, content=. 3 from W2d: the playlist active at launch, the active line.
-CENSUS_VERSION = "3"
+# 2 from K11 (W2): each playlist's playlist file, content=. 3 from W2d: the playlist active at launch, the active line. 4 from
+# Z1: SimPlaylist's own keys and the jl.browsing keys, the spl and jl lines.
+CENSUS_VERSION = "4"
 DEFAULT_HOST_DELTAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "census_host_deltas.txt")
+# Z1: SimPlaylist's own writes a control run showed, which census_spl_allow.txt lists in the host deltas file's form: only
+# spl:<name> (a fixed name's key added, removed or changed) and spl:<family> (anchors, v1anchors, v1cache or other). Never a
+# jl:<suffix>: with Browsing off nothing writes a jl.browsing key, so no file can let one through.
+DEFAULT_SPL_ALLOW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "census_spl_allow.txt")
+CENSUS_SPL_CODE = re.compile(r"spl:[a-z][a-z0-9_]*(\.[a-z0-9_]+)*")
 # What a control may allow, per trial kind: the playlists' order, files index.txt doesn't name, and on a fixture or a user
 # playlist its property values (the same property GUIDs), its markers table, the rest of its props file (the schema,
 # another table, the file coming or going), or its playlist file's bytes (K11); the markers table and the playlist file
@@ -6761,22 +6772,28 @@ def census_named(plan):
 CENSUS_SCOPES = {"panels_bound": lambda trial: trial.get("kind") == "panels" and trial.get("bound_steps") == 1}
 
 
-def census_kinds(plan):
-    """What a host deltas line's first word may name for a launch: its plan's trial kinds, and each scope in CENSUS_SCOPES
-    one of its trials falls in."""
+def census_kinds(plan, before=None):
+    """What a host deltas line's first word may name for a launch: its plan's trial kinds, each scope in CENSUS_SCOPES
+    one of its trials falls in, and with the census before, "migrating" when it has no foo_simplaylist_mac.schema key (Z1):
+    SimPlaylist 2.0's first launch on that profile, which runs the one-time migrations (the schema, GUID anchors, column
+    ids and pre_ids) as any first launch on a fresh copy of base does, and no later launch on the copy."""
     trials = plan.get("trials") if isinstance(plan, dict) else None
     trials = [t for t in trials or [] if isinstance(t, dict)]
     kinds = {t.get("kind") for t in trials}
     kinds.update(scope for scope, falls_in in CENSUS_SCOPES.items() if any(falls_in(t) for t in trials))
+    if before and before["spl"].get("spl:schema", {}).get("vh") == "none":
+        kinds.add("migrating")
     return kinds
 
 
 def read_census(path):
     """A census file: "head", "index", "orphans", "config" and "active" as fields, "playlists" by GUID hash and "order" of
-    them, or None with no file."""
+    them, and from version 4 (Z1) "spl" and "jl", each line's fields by its code (spl:display_style, spl:anchors, jl:mode,
+    jl:other), or None with no file."""
     if not os.path.exists(path):
         return None
-    census = {"head": {}, "index": {}, "orphans": {}, "config": {}, "active": {}, "playlists": {}, "order": []}
+    census = {"head": {}, "index": {}, "orphans": {}, "config": {}, "active": {}, "playlists": {}, "order": [], "spl": {},
+              "jl": {}}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             word, _, rest = line.strip().partition(" ")
@@ -6787,12 +6804,29 @@ def read_census(path):
                 census["order"].append(gh)
             elif word in ("census", "index", "orphans", "config", "active"):
                 census["head" if word == "census" else word] = fields
+            elif word in ("spl", "jl") and (fields.get("key") or fields.get("family")):
+                census[word]["%s:%s" % (word, fields.get("key") or fields.get("family"))] = fields
     return census
 
 
-def read_host_deltas(path):
+def census_spl_keys(census):
+    """How many SimPlaylist keys a census saw (Z1): the fixed names it found and every family's count. "-" with no spl
+    lines: no census, one from before version 4, or a config.sqlite it couldn't read."""
+    if not census or not census["spl"]:
+        return "-"
+    total = 0
+    for fields in census["spl"].values():
+        if "key" in fields:
+            total += 0 if fields.get("vh", "none") == "none" else 1
+        else:
+            total += to_int(fields.get("count")) or 0
+    return str(total)
+
+
+def read_host_deltas(path, spl=False):
     """The host deltas a control run showed: (trial kind or *, delta) pairs, and the lines that aren't one. A line that
-    isn't one leaves every verdict that reads the file short of untouched, so a typo can't widen what's allowed."""
+    isn't one leaves every verdict that reads the file short of untouched, so a typo can't widen what's allowed. With spl,
+    census_spl_allow.txt's (Z1): the same form, and only SimPlaylist's own keys, spl:<name> or spl:<family>."""
     entries, problems = [], []
     if not path or not os.path.exists(path):
         return entries, problems
@@ -6803,11 +6837,20 @@ def read_host_deltas(path):
                 continue
             if len(words) < 2 or not re.fullmatch(r"\*|[a-z0-9_]+", words[0]):
                 problems.append("line %d isn't <trial kind or *> <delta>" % number)
-            elif words[1] not in CENSUS_ALLOWABLE and not CENSUS_LOCK.fullmatch(words[1]):
+            elif spl and words[1].startswith("jl:"):
+                problems.append("line %d: %s is a jl.browsing key, which nothing may write with Browsing off" % (number, words[1]))
+            elif spl and not CENSUS_SPL_CODE.fullmatch(words[1]):
+                problems.append("line %d: %s isn't one of SimPlaylist's own keys, spl:<name> or spl:<family>" % (number, words[1]))
+            elif not spl and words[1] not in CENSUS_ALLOWABLE and not CENSUS_LOCK.fullmatch(words[1]):
                 problems.append("line %d: %s isn't a delta a control may allow" % (number, words[1]))
             else:
                 entries.append((words[0], words[1]))
     return entries, problems
+
+
+def read_spl_allow(path):
+    """census_spl_allow.txt's entries and the lines that aren't one (Z1): SimPlaylist's own writes a control run showed."""
+    return read_host_deltas(path, spl=True)
 
 
 def census_taken(launch):
@@ -6892,9 +6935,42 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
     was_rows, now_rows = before["config"].get("jl_browsing", "-"), after["config"].get("jl_browsing", "-")
     if not was_rows.isdigit() or not now_rows.isdigit():
         unread.append("config.sqlite's jl.browsing rows: %s before, %s after" % (was_rows, now_rows))
-    elif was_rows != now_rows:
+        return deltas, unread, rewritten
+    if was_rows != now_rows:
         deltas.append(("jl_browsing", "rows in config.sqlite, %s before, %s after" % (was_rows, now_rows)))
-    return deltas, unread, rewritten
+    keyed, keyed_unread = census_keys_delta(before, after)
+    return deltas + keyed, unread + keyed_unread, rewritten
+
+
+def census_keys_delta(before, after):
+    """Z1: SimPlaylist's own keys and the jl.browsing keys, after against before, as (code, note): spl:<name> and jl:<suffix>
+    added, removed or changed; spl:<family> and jl:other with how. What one census has a line for and the other hasn't is
+    unread. Both from a config.sqlite that was read: the caller has checked the config line."""
+    deltas, unread = [], []
+    for word in ("spl", "jl"):
+        was, now = before[word], after[word]
+        if not was or not now:
+            unread.append("the census %s has no %s lines" % ("before" if not was else "after", word))
+            continue
+        for code in list(was) + [code for code in now if code not in was]:
+            if code not in was or code not in now:
+                unread.append("the census %s has no line for %s" % ("before" if code not in was else "after", code))
+                continue
+            old, new = was[code], now[code]
+            if "key" in old:
+                if (old.get("table"), old.get("vh")) == (new.get("table"), new.get("vh")):
+                    continue
+                note = ("added" if old.get("vh") == "none" else "removed" if new.get("vh") == "none" else "changed")
+            elif old.get("count") != new.get("count"):
+                note = "count %s before, %s after" % (old.get("count", "-"), new.get("count", "-"))
+            elif old.get("set") != new.get("set"):
+                note = "other names, the same count"
+            elif old.get("values") != new.get("values"):
+                note = "the same names, other values"
+            else:
+                continue
+            deltas.append((code, note))
+    return deltas, unread
 
 
 def census_in_process(launch, before, kinds=frozenset()):
@@ -6974,23 +7050,27 @@ def census_text(code, count, notes):
     return code + said
 
 
-def census_verdict_of(launch, host_deltas):
+def census_verdict_of(launch, host_deltas, spl_allow=([], [])):
     """A launch's census: its word (untouched, changed or incomplete), the verdict's text, the playlists before and after,
-    the props files written again with the same content, and the locks at the plan's end."""
+    the props files written again with the same content, the locks at the plan's end, and SimPlaylist's keys before, at
+    the plan's end and after (Z1). host_deltas and spl_allow are read_host_deltas' and read_spl_allow's: what the host
+    changes by itself, and SimPlaylist's own writes, each as a control run showed."""
     entries, problems = host_deltas
+    spl_entries, spl_problems = spl_allow
     before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
     after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
-    kinds = census_kinds(launch.plan)
+    kinds = census_kinds(launch.plan, before)
     out_deltas, unread, rewritten = census_out_of_process(before, after, census_named(launch.plan))
     in_deltas, in_unread, locks = census_in_process(launch, before, kinds)
     in_deltas += census_router_marks(launch)
     unread += in_unread + ["the host deltas file's " + problem for problem in problems]
+    unread += ["the SimPlaylist allowances file's " + problem for problem in spl_problems]
     grouped, order = defaultdict(list), []
     for code, note in out_deltas + in_deltas:
         if code not in grouped:
             order.append(code)
         grouped[code].append(note)
-    changed, allowed = [], []
+    changed, allowed, ours = [], [], []
     for code in order:
         notes = []
         for note in grouped[code]:
@@ -6999,6 +7079,8 @@ def census_verdict_of(launch, host_deltas):
         text = census_text(code, len(grouped[code]), notes)
         if any(code == delta and (kind == "*" or kind in kinds) for kind, delta in entries):
             allowed.append(text)
+        elif any(code == delta and (kind == "*" or kind in kinds) for kind, delta in spl_entries):
+            ours.append(text)
         else:
             changed.append(text)
     word = "changed" if changed else "incomplete" if unread else "untouched"
@@ -7008,6 +7090,8 @@ def census_verdict_of(launch, host_deltas):
     text = word + (": " + "; ".join(parts) if parts else "")
     if allowed:
         text += " (host deltas allowed: %s)" % "; ".join(allowed)
+    if ours:
+        text += " (SimPlaylist's own writes allowed: %s)" % "; ".join(ours)
     recorded = launch.census_cfg is not None or bool(launch.census_pl)
     roles = census_roles(launch)
     locks_text = None
@@ -7015,12 +7099,14 @@ def census_verdict_of(launch, host_deltas):
         locks_text = str(locks)
         if roles and any(roles):
             locks_text += " (role tags %d, origins %d)" % roles
-    return {"word": word, "text": text, "rewritten": rewritten, "locks": locks_text,
+    spl_keys = "%s, %s, %s" % (census_spl_keys(before), (launch.census_cfg or {}).get("spl_keys", "-"),
+                               census_spl_keys(after))
+    return {"word": word, "text": text, "rewritten": rewritten, "locks": locks_text, "spl_keys": spl_keys,
             "before": before["index"].get("guids", "-") if before else "-",
             "after": after["index"].get("guids", "-") if after else "-"}
 
 
-def census_verdict(folder, host_deltas_path=DEFAULT_HOST_DELTAS):
+def census_verdict(folder, host_deltas_path=DEFAULT_HOST_DELTAS, spl_allow_path=DEFAULT_SPL_ALLOW):
     """One launch's census verdict, for the driver: untouched, changed or incomplete, and what."""
     launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
     plan_path = os.path.join(folder, "plan.json")
@@ -7031,42 +7117,49 @@ def census_verdict(folder, host_deltas_path=DEFAULT_HOST_DELTAS):
         except ValueError:
             launch.plan = {}
     read_events(launch)
-    return census_verdict_of(launch, read_host_deltas(host_deltas_path))["text"]
+    return census_verdict_of(launch, read_host_deltas(host_deltas_path), read_spl_allow(spl_allow_path))["text"]
 
 
-def census_lines(launches, host_deltas_path):
+def census_lines(launches, host_deltas_path, spl_allow_path=DEFAULT_SPL_ALLOW):
     """The census of each launch, or nothing for a label with none, as every label from before W1."""
     taken = [l for l in launches if census_taken(l)]
     if not taken:
         return []
     host_deltas = read_host_deltas(host_deltas_path)
-    verdicts = [(l, census_verdict_of(l, host_deltas)) for l in launches]
+    spl_allow = read_spl_allow(spl_allow_path)
+    verdicts = [(l, census_verdict_of(l, host_deltas, spl_allow)) for l in launches]
     lines = ["## Profile census", ""]
     lines.append("What the run copy held before each launch and after it, and what the probe read at the plan's end "
-                 "(\"Census\" in docs/OPEN_PATH_PROBE.md). Host deltas allowed, from %s: %s." % (
-                     os.path.basename(host_deltas_path or "none"), plural(len(host_deltas[0]), "entry", "entries")))
+                 "(\"Census\" in docs/OPEN_PATH_PROBE.md). Host deltas allowed, from %s: %s. SimPlaylist's own writes "
+                 "allowed, from %s: %s." % (
+                     os.path.basename(host_deltas_path or "none"), plural(len(host_deltas[0]), "entry", "entries"),
+                     os.path.basename(spl_allow_path or "none"), plural(len(spl_allow[0]), "entry", "entries")))
     lines.append("Profile untouched: %d of %s." % (sum(1 for _, v in verdicts if v["word"] == "untouched"),
                                                    fmt_launches(len(verdicts))))
     lines.append("")
-    lines.append("| Launch | Playlists before | After | Props files written again, same content | Locks at the plan's end | Verdict |")
-    lines.append("|---|---|---|---|---|---|")
+    lines.append("| Launch | Playlists before | After | Props files written again, same content | Locks at the plan's end | "
+                 "SimPlaylist keys: before, plan's end, after | Verdict |")
+    lines.append("|---|---|---|---|---|---|---|")
     for launch, verdict in verdicts:
-        lines.append("| %s | %s | %s | %d | %s | %s |" % (launch.describe(), verdict["before"], verdict["after"], verdict["rewritten"],
-                                                       "-" if verdict["locks"] is None else verdict["locks"], verdict["text"]))
+        lines.append("| %s | %s | %s | %d | %s | %s | %s |" % (
+            launch.describe(), verdict["before"], verdict["after"], verdict["rewritten"],
+            "-" if verdict["locks"] is None else verdict["locks"], verdict["spl_keys"], verdict["text"]))
     lines.append("")
     return lines
 
 
-def census_flags(launches, host_deltas_path):
+def census_flags(launches, host_deltas_path, spl_allow_path=DEFAULT_SPL_ALLOW):
     """A launch whose profile census isn't untouched, in a label that has one."""
     if not any(census_taken(l) for l in launches):
         return []
     host_deltas = read_host_deltas(host_deltas_path)
+    spl_allow = read_spl_allow(spl_allow_path)
     return ["%s: profile census %s" % (l.describe(), v["text"])
-            for l, v in ((l, census_verdict_of(l, host_deltas)) for l in launches) if v["word"] != "untouched"]
+            for l, v in ((l, census_verdict_of(l, host_deltas, spl_allow)) for l in launches) if v["word"] != "untouched"]
 
 
-def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAULT_HOST_DELTAS, left_out_mounts=()):
+def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAULT_HOST_DELTAS, left_out_mounts=(),
+                 spl_allow=DEFAULT_SPL_ALLOW):
     launches = [l for l in all_launches if not l.sampled]
     sampled = [l for l in all_launches if l.sampled]
     all_cut = launches and all(l.done.get("volume_bookmarks") == "0" for l in launches)
@@ -7167,7 +7260,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(roles_lines(launches))
     lines.extend(role_panels_lines(launches))
     lines.extend(browser_lines(launches))
-    lines.extend(census_lines(all_launches, host_deltas))
+    lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
@@ -7181,7 +7274,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
                      % (cut_count, len(launches) - cut_count))
     flags.extend(screen_flags(launches))
     flags.extend(build_flags(launches))
-    flags.extend(census_flags(all_launches, host_deltas))
+    flags.extend(census_flags(all_launches, host_deltas, spl_allow))
     flags.extend(mount_flags(all_launches))
     flags.extend(left_out_mounts)
     for launch in all_launches:
@@ -7224,13 +7317,14 @@ def make_report(out, label):
     return report, count
 
 
-def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS):
+def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS, spl_allow=DEFAULT_SPL_ALLOW):
     """The report, how many launches it used, and with a label to compare with, what listops_comparison found."""
     launches, left_out = load_launches(out, label)
     for launch in launches:
         analyse_launch(launch)
     compared = listops_comparison(launches, out, compare) if compare else None
-    return (build_report(label, launches, left_out, compared, host_deltas, left_out_mount_flags(out, label, launches)),
+    return (build_report(label, launches, left_out, compared, host_deltas, left_out_mount_flags(out, label, launches),
+                         spl_allow),
             len(launches), compared)
 
 
@@ -7263,16 +7357,21 @@ def main():
                         "fail and which")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
+    parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
+                        help="SimPlaylist's own writes a control run showed (default: census_spl_allow.txt beside this "
+                        "script)")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
                         "what differs goes in the report and to the output, and the exit is 2 if anything does")
     args = parser.parse_args()
 
     if args.host_deltas != DEFAULT_HOST_DELTAS and not os.path.isfile(args.host_deltas):
         sys.exit("no such file: " + args.host_deltas)
+    if args.spl_allow != DEFAULT_SPL_ALLOW and not os.path.isfile(args.spl_allow):
+        sys.exit("no such file: " + args.spl_allow)
     if args.census_verdict:
         if not os.path.isdir(args.census_verdict):
             sys.exit("no such folder: " + args.census_verdict)
-        print(census_verdict(args.census_verdict, args.host_deltas))
+        print(census_verdict(args.census_verdict, args.host_deltas, args.spl_allow))
         return
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):
@@ -7352,7 +7451,7 @@ def main():
         parser.error("an out folder and --label are required")
     if not os.path.isdir(args.out):
         sys.exit("no such folder: " + args.out)
-    report, count, compared = make_report_compared(args.out, args.label, args.compare, args.host_deltas)
+    report, count, compared = make_report_compared(args.out, args.label, args.compare, args.host_deltas, args.spl_allow)
     if count == 0:
         sys.exit("no finished launches for the label '%s'" % args.label)
     if compared is not None and compared["differences"] is None:

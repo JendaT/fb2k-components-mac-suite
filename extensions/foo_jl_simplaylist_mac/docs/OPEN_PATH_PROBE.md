@@ -199,7 +199,10 @@ domain during a run.
   `--no-volume-bookmarks` takes the host's volume rows out of the run copy only, and exits 2 if
   base has none, because a cut would then change nothing ("Volume cut"). `--no-art-store` and `--no-layouts`
   only remove from the run copy's `simplaylist_layout/`. `--add-component` and `--layout` write only into the run
-  copy, and refuse before anything changes ("Shell run copy").
+  copy, and refuse before anything changes ("Shell run copy"). `--unanswered` (Z1, p8-design L4) takes
+  `foo_simplaylist_mac.welcome_seen` out of every config table the run copy has, in the same transaction through the
+  one SQL write path, which refuses any file but the run copy's, and exits 2 unless it then reads as gone: the welcome
+  sheet is then unanswered in that copy alone, whatever base holds. It says how many rows it took out.
 - `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
   run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
 - `reclone` replaces the run copy by a clone of itself, with no process holding it: the same `cp -c` and
@@ -2655,7 +2658,8 @@ Settings come from the plan: numbers go in as ints and strings as strings, under
 
 **The style pin** (D183, from Y3). The sandbox clones the daily profile, so once the display style is tried there every
 timing trial and classic shot would run in that style. So the three style keys, `display_style`, `rows_group_headers` and
-`grid_tile_size`, are pinned for the whole run: `ConfigOverlay::pinInt`, set by the plan's `pin_settings` before any panel
+`grid_tile_size`, are pinned for the whole run (and from Z1 `display_size`, Normal by default, p8-design L4: a row size
+changed in the daily profile would otherwise move listops and the timings after a new clone; base holds Normal): `ConfigOverlay::pinInt`, set by the plan's `pin_settings` before any panel
 reads its settings, List's values (0, 1, 1) by default. A pinned key answers its pinned value whether the overlay is on or
 off, unless the overlay is on and holds the key itself, as a shot's or a styles step's settings do; a shot that drops the key
 gets the pin back, not the real store. Writes go where they went: with the overlay off, to the real store, which the pinned
@@ -2759,8 +2763,10 @@ kept; the report flags that. `pin_settings` is optional, a dictionary of
 pin): any key it leaves out keeps List's value. From W12 (D230) it also takes `jl.browsing.mode`, the suite's Browsing switch,
 which the probe pins to 0 (Browsing off) unless the plan gives it, by its full configStore name as SimPlaylist's shared
 config reads ask for it (`simplaylist_config::getSharedConfigInt`): the sandbox clones the daily profile, and whatever that
-holds, a run is in mode 0. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size= jl.browsing.mode=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
+holds, a run is in mode 0. From Z1 (p8-design L4) it also takes `display_size`, which the probe pins to Normal (1) unless
+the plan gives it, so a row size changed in the daily profile can't move listops or the timings after a new clone (base holds
+Normal, so nothing draws otherwise). The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
+grid_tile_size= jl.browsing.mode= display_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
 `--roles` and `--browser` write `{"jl.browsing.mode": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
@@ -3276,7 +3282,9 @@ through `-probeScrollBy:` stands for a trackpad flick on a 200k list (as under F
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
 Browsing is off for every install, and off it creates nothing and writes nothing: no playlist, no playlist property, no lock,
-no `jl.browsing.*` key. The census is what shows it, from W1 on, on every kind of launch.
+no `jl.browsing.*` key. The census is what shows it, from W1 on, on every kind of launch. From Z1 (census version 4,
+p8-design P8-12) it also reads SimPlaylist's own config keys, so a launch shows exactly which of them it wrote: the classic
+rule for 2.0 is that nothing beyond what a control run shows SimPlaylist writing by itself changes until the user opts in.
 
 **Out of process**, `probe_sandbox.sh census <name> before|after`, with the run copy's process down: `before` once
 `prepare-run` is done and before `launch`, `after` once the process has ended. It refuses with the run copy's lock held, with
@@ -3288,13 +3296,30 @@ no file. A file that's a link, or has a journal beside it, isn't opened and read
 tell the fixtures (`FIXTURE_NAMES`) from the rest; none is written. Into `census-<when>.txt` in the launch's folder:
 
 ```
-census  version=3 when=before|after
+census  version=4 when=before|after
 index   guids= set=<sha256 of the sorted GUIDs> order=<sha256 in index order> bad_lines= duplicates=
 pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime= content=
 orphans count= set=<sha256>
 config  jl_browsing=<total> configInts= configStrings= configBlobs= configReals= config=
+spl     key=<fixed name> table=<tables>|- vh=<sha256>|none                       (one per SPL_CENSUS_KEYS name)
+spl     family=anchors|v1anchors|v1cache|other count= set=<sha256> values=<sha256>
+jl      key=mode|owner.browser|owner.nowplaying|owner.copies table=<tables>|- vh=<sha256>|none
+jl      family=other count= set=<sha256> values=<sha256>
 active  index=<n>|- gh=<FNV-1a 64>|- from=base|base_unread|no_row|bad_index|out_of_range|not_listed base=<n>|- config=<n>|-
 ```
+
+- **`spl` and `jl`** (Z1, census version 4): from the same read of `config.sqlite` as the `config` line, every row in the
+  five config tables whose name starts `foo_simplaylist_mac.` or `jl.browsing.`, without that prefix. A **fixed name** has a
+  line of its own: `probe_sandbox.sh`'s `SPL_CENSUS_KEYS` for SimPlaylist (every key `src/Core/ConfigHelper.h` names,
+  `probe_report_check.py` holds the two to one set, then `schema`, `welcome_seen` and the two retired keys 1.6.x left,
+  `subgroup_height` and `active_preset_index`), and the four suite keys of `shared/JLPlayRouterCore.h` for jl. `table` is the
+  tables it's in, `vh` the sha256 of its rows, each its table and value (Python's `repr`) and sorted, `none` with no row. A
+  **family** is the rest, by counts and hashes only, never a name, as its names hold playlist GUIDs and names: `anchors`
+  (`scroll_anchor.g.<GUID>`), `v1anchors` (`scroll_anchor.<sanitized name>`, 1.6.x's), `v1cache` (`group_cache.<sanitized
+  name>`, 1.6.x's) and `other` (a SimPlaylist key nothing names), and jl's `other` (a `jl.browsing.` key not on its list).
+  `count` is its names, `set` the sha256 of the sorted names, `values` the sha256 of its sorted rows, each name, table and
+  value. With a `config.sqlite` that can't be read (the `config` line says `error` or `journal`) there are none. The line
+  `census` prints adds `SimPlaylist keys <n>`: the fixed names there plus every family's count.
 
 - **`active`** (W2d, census version 3): the playlist active at launch, whose focus marker and playlist file the host saves
   at quit in every K1 control. It's base's: the host goes back at launch to the playlist it remembers, by identity (D46,
@@ -3314,7 +3339,8 @@ active  index=<n>|- gh=<FNV-1a 64>|- from=base|base_unread|no_row|bad_index|out_
   tracks in it, read as bytes; `none` with no file, `error` for one that's a link or can't be read. The report holds it for
   each playlist the launch's plan doesn't name: not a user playlist whose GUID is anywhere in the plan (a `"guid"` field), and
   not the fixtures when the plan names one (a `"name"` of `probe 10k` or `probe 50k`), as a trial edits and puts back what it
-  names. W1's census is version 1 and W2's version 2 (no `active`), which the report reads as incomplete.
+  names. W1's census is version 1, W2's version 2 (no `active`) and W2d's version 3 (no `spl` or `jl`), which the report
+  reads as incomplete.
 
 - **`pl`**, one per index.txt line. The props file in parts, each the sha256 of its rows sorted: `dump` all of it; `props`
   the `props` table (`key`, `data`), `keys` its keys, the property GUIDs, `nkeys` how many; `markers` the `markers` table,
@@ -3341,11 +3367,14 @@ so a pin (D183, D230) never shows here:
 
 ```
 # census_pl   <t_ns>  i= gh= lock=0|1 mask=0x<filter mask> lockname_hash=<FNV-1a 64 of the lock's name>|- role=0|1 origin=0|1
-# census_cfg  <t_ns>  jl_browsing=<listDomainValues("jl.browsing") count>|- playlists= us=
+# census_cfg  <t_ns>  jl_browsing=<listDomainValues("jl.browsing") count>|- spl_keys=<listDomainValues("foo_simplaylist_mac") count>|- playlists= us=
 # census_error <t_ns> reason=playlists_threw|store_threw
 ```
 
-`us` is what the census took on main.
+`us` is what the census took on main. `spl_keys` (Z1) is how many keys SimPlaylist's own domain lists at the plan's end,
+the domain without its trailing dot as `listConfigKeys` passes one; the report shows it beside the census before's and
+after's counts and holds nothing to it, as the files give every key by name and value (whether the bare domain lists every
+key is p8-design section 8's item 1, and the numbers side by side answer it).
 
 **The verdict**, `probe_report.py`, launch by launch: the census after against the census before, and the plan's end against
 the census before. One word and what:
@@ -3357,15 +3386,16 @@ the census before. One word and what:
   file, K11), `orphans`, `jl_browsing` (rows in
   config.sqlite), `jl_browsing_live` (keys in the store at the plan's end against the rows before), and
   `lock:<lockname_hash>:<mask>` (a lock at the plan's end, on a user playlist, a fixture, or one the census before hasn't
-  got). `<class>` is `fixture` or `user`, and for `markers` and `content` also `active`: the playlist active at launch
+  got); from Z1 `spl:<name>` (a fixed name's key `added`, `removed` or `changed`), `spl:<family>` (its count, its names or
+  its values, which the text says), `jl:<suffix>` (`jl:mode`, `jl:owner.browser`, ...) and `jl:other`. `<class>` is `fixture` or `user`, and for `markers` and `content` also `active`: the playlist active at launch
   (W2d), fixture or user. Its other parts stay `fixture` or `user`. From W12, `router_marks` (K11): in a launch whose
   `# pin_settings` says `jl.browsing.mode=0`, every run but the router trial's, any `router_lock` or `router_prop` mark,
   the play router installing a lock or writing a playlist property with Browsing off, whatever the files say. No control
   can allow it. A launch from before W12, whose pin line has no `jl.browsing.mode`, isn't held to it.
 - **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
   version, a props file or config.sqlite read as `error` or `journal`, a playlist file read as `error`, `# census_error`, the
-  store unread, a line in the host
-  deltas file that isn't one a control may write, or no in-process census at all: a probe build from before W1, or a launch
+  store unread, a census with no `spl` or `jl` lines or a line one census has and the other hasn't (Z1), a line in the host
+  deltas file or the SimPlaylist allowances file that isn't one it may hold, or no in-process census at all: a probe build from before W1, or a launch
   with an in-flight trial, whose quit takes none (above), which the text names. And the playlist active at launch not
   known (`gh=-`, no `active` line, or a hash the census before hasn't got): then nothing is the `active` class, its markers
   and playlist file read as `user` or `fixture`, which no `active` line allows, and with nothing else the verdict is
@@ -3376,6 +3406,17 @@ puts it on the launch's line, and the whole verdict under it when it isn't untou
 "Profile census" has a row per launch (playlists before and after, props files written again with the same content, locks
 at the plan's end, with from W12 how many playlists carried the router's role tag and origin there when any did, the verdict) and flags every launch that isn't untouched. A label with no census, as every label from
 before W1, has no such section. `probe_report.py --census-verdict <launch folder> [--host-deltas <file>]` prints one launch's.
+
+**SimPlaylist's own writes** (Z1). `Scripts/census_spl_allow.txt`, in the host deltas file's form (below): what a control
+run shows SimPlaylist writing in its own keys by itself, as the scroll anchors at quit. It may name only `spl:<name>` and
+`spl:<family>`; a `jl:` line, or one of another form, keeps every verdict short of untouched, and the host deltas file can't
+name an `spl:` code either. The verdict names what it let through as `(SimPlaylist's own writes allowed: ...)`, after the
+host's. Beside the trial kinds and `panels_bound`, a line's first word may be `migrating`: a launch whose census before has no
+`foo_simplaylist_mac.schema` key, SimPlaylist 2.0's first launch on that profile, which runs the one-time migrations (the
+schema, the anchors by GUID, column ids and `columns.pre_ids`), as the first launch on every fresh copy of base does (base is
+a clone of a profile from before 2.0) and no later launch on the copy. Its `*` lines come from the second launch on a copy
+(p8-design L3), its `migrating` lines from a first. `--spl-allow <file>` takes another file. It ships with no line: the
+controls fill it.
 
 **Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a
 trial of that kind may differ that way, and the verdict says it did. Beside the trial kinds, the first word may be a scope
@@ -3423,6 +3464,14 @@ hasn't got. With the seed's playlist as `active` instead, listops and `--edits -
 `markers:user` and `content:user`, which is why the census doesn't take the active playlist at `on_init`: there the host
 still has the seed's (D46). And with the index config.sqlite held before the seed, which W2d's first version took on a
 used copy, styles' second and third launches come out the same `changed`.
+
+**Z1's controls** (orchestrator; agents never launch), on Z1's archive: the census of smoke, listops, panels (the three
+layouts), styles, a matrix run and the bound runs. Each run's first launch on a fresh copy gives the `migrating` lines; the
+launches after it on the same copy give the `*` lines: styles' second and third, and a matrix run's app launches after its
+first visiting one (listops and panels launches are each the first on their copy, and take no `--reuse-run`). What each
+shows goes into `census_spl_allow.txt` by hand, with why, and the outcome into `docs/DEVLOG.md`. Expected, unverified:
+`spl:anchors` at quit on a later launch, if any; `spl:schema`, `spl:anchors`, `spl:columns`, `spl:custom_columns` and
+`spl:columns.pre_ids` on a first.
 
 **Not verified in the host:** whether a configStore write reaches config.sqlite before quit; where the host keeps the
 playlist it goes back to (D46), so whether any launch could move it off base's: none of K1's did, on a fresh copy or a

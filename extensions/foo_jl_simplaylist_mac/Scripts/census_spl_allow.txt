@@ -1,0 +1,21 @@
+# What SimPlaylist writes in its own config keys by itself, from a control run (docs/OPEN_PATH_PROBE.md, "Census", Z1).
+# probe_report.py's census verdict lets these through and names each one it did, apart from the host's deltas
+# (census_host_deltas.txt); anything else that differs is "changed". Empty, it lets nothing through.
+#
+# One per line, the host deltas file's form: <trial kind, or * for any> <delta> [why, in a few words]. A trial kind applies
+# to a launch whose plan has a trial of that kind, and the scopes census_host_deltas.txt names (panels_bound) work here too.
+# One more scope, migrating: a launch whose census before has no foo_simplaylist_mac.schema key, SimPlaylist 2.0's first
+# launch on that profile, which runs the one-time migrations (as the first launch on any fresh copy of base does), and no
+# later launch on the same copy.
+#
+# The deltas this file may allow, and nothing else:
+#   spl:<name>         a fixed name's key (probe_sandbox.sh's SPL_CENSUS_KEYS, without foo_simplaylist_mac.) added,
+#                      removed or changed: spl:schema, spl:display_style, ...
+#   spl:<family>       a per-playlist family's names or values: spl:anchors (scroll_anchor.g.<GUID>), spl:v1anchors
+#                      (scroll_anchor.<name>), spl:v1cache (group_cache.<name>), spl:other (a key nothing names)
+#
+# Never a jl:<suffix>, a jl.browsing key: with Browsing off nothing writes one, so a line naming one, or a line of another
+# form, keeps every verdict short of untouched.
+#
+# The * lines come from the second launch on a copy (p8-design L3), so the first-launch migrations (schema, column ids,
+# pre_ids, anchors by GUID) aren't among them; those go in migrating lines, from a first launch on a fresh copy.
