@@ -4756,6 +4756,233 @@ for arguments, wanted in ((["--browser-verdict", os.path.join(FIXTURES, BROWSER_
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]),
           (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
 
+# The welcome trial (Z6, measure_open_path.sh --welcome): five runs of three launches, welcomeok (skip), welcomestyle (style),
+# welcomequit (quit), welcomerole (browsing-role) and welcomeon (browsing), each passing. Each failing case is a copy with
+# one thing broken, as the negative controls the orchestrator runs (p8-design L5): the default pin (no sheet), the probe's
+# welcome_fault extra_write, and a plan with a wrong expect.writes; then a same-value rewrite only the hooks can see.
+W_OK, W_STYLE, W_QUIT, W_ROLE, W_ON = "welcomeok", "welcomestyle", "welcomequit", "welcomerole", "welcomeon"
+W_PRIMED = "Launch 0 primed the copy with the sheet pinned answered: no sheet (L3)"
+W_REAL = "Launch 1 read the real store for welcome_seen, on a copy with none (L4)"
+W_RAN = "The welcome trial ran to its end"
+W_ONE = "Exactly one sheet, kind auto"
+W_PRE = "The controls preselected what the plan expects"
+W_STORE = "The real store after the answer holds what it wrote and nothing else changed"
+W_CENSUS = "Launch 1's census: exactly those writes' deltas, with no migration allowance (L3)"
+W_MARKS = "Browsing pinned off, and none of the router's lock or property marks (K11, L2)"
+W_SEEN = "The writes the hooks saw from the show to the end are the same (L5)"
+W_BACK = "Launch 2 read the answer from the store: no sheet"
+W_BACK_CENSUS = "Launch 2's census: profile untouched"
+W_PLAYED = "Nothing played: no guard stop, no Play recorded (K2)"
+W_ROLE_MADE = ("Done with Browsing made the Browser and Now Playing, the role panels show them, our lock on the Browser alone "
+               "(L2)")
+W_APPLIED = "The panel drew the chosen style, its settings applied, with no detection job or open"
+W_BROWSING_ON = "Browsing then pinned on with the default layout made nothing: no playlist, property, lock or owner key"
+W_AGAIN = "Launch 2 showed the sheet again, and its quit closed it with nothing written"
+
+
+def welcome_folders(label):
+    return [os.path.join(FIXTURES, "%s.welcome.r%d.app.a1" % (label, rep)) for rep in (0, 1, 2)]
+
+
+def welcome_case(label, rep=1, *changes):
+    """The welcome verdict of copies of the label's three launches, with each change made to launch rep's."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = []
+        for number, source in enumerate(welcome_folders(label)):
+            target = os.path.join(folder, os.path.basename(source))
+            shutil.copytree(source, target)
+            if number == rep:
+                for change in changes:
+                    change(target)
+            copied.append(target)
+        return report.welcome_verdict(*copied)
+
+
+def welcome_plan(edit):
+    """Launch 1's plan with its welcome trial's spec changed in place."""
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        edit(plan["trials"][0])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+def welcome_line(tag, old, new):
+    """A launch's "# <tag>" lines with old replaced by new."""
+    return edit_file("events-1.tsv", lambda lines: [l.replace(old, new) if l.startswith("# %s\t" % tag) else l for l in lines])
+
+
+def welcome_fail(*whats):
+    return "fail: " + "; ".join(whats)
+
+
+for label in (W_OK, W_STYLE, W_QUIT, W_ROLE, W_ON):
+    check("welcome: %s passes" % label, report.welcome_verdict(*welcome_folders(label)), "pass")
+ok_launches = [report.verdict_launch(folder) for folder in welcome_folders(W_OK)]
+check("welcome: skip's checks", [what for what, _, _ in report.welcome_checks(*ok_launches)],
+      [W_PRIMED, W_REAL, W_RAN, W_ONE, W_PRE, "It ended skip via key", "Its writes, as the coordinator names them, are welcome_seen",
+       W_SEEN, W_STORE, W_CENSUS, W_MARKS, W_BACK, W_BACK_CENSUS, W_PLAYED])
+check("welcome: the coordinator's lines read by time, not by their place in the file",
+      [tag for tag, _, _ in sorted(ok_launches[1].welcome_lines, key=lambda line: line[1])],
+      ["welcome_check", "welcome_shown", "welcome_png", "welcome_choice", "welcome_end", "welcome_writes", "welcome_keys"])
+role_launches = [report.verdict_launch(folder) for folder in welcome_folders(W_ROLE)]
+check("welcome: browsing-role's checks hold what Done made, not the router's marks",
+      [what for what, _, _ in report.welcome_checks(*role_launches)][10:],
+      [W_ROLE_MADE, W_BACK, "Launch 2 made no playlist and took none away, and changed no answer (the startup scan found them)",
+       W_PLAYED])
+
+# The negative controls (L5). The default pin: launch 1 never sees a sheet, and writes nothing.
+check("welcome: the default pin fails it (L5)", welcome_case(
+    W_OK, 1, welcome_line("pin_settings", "welcome_seen=real", "welcome_seen=1"),
+    welcome_line("welcome_check", "reason=scheduled", "reason=answered"),
+    edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith(
+        ("# welcome_shown", "# welcome_end", "# welcome_writes", "# welcome_png", "# welcome_choice", "# welcome_keys"))]),
+    welcome_line("trial_end", "status=ok", "status=no_sheet"),
+    edit_after(lambda lines: [l.replace("vh=" + "51" * 32, "vh=none").replace("key=welcome_seen table=configInts",
+                                                                                "key=welcome_seen table=-") for l in lines])),
+    welcome_fail(W_REAL, W_RAN, W_ONE, W_PRE, "It ended skip via key",
+                 "Its writes, as the coordinator names them, are welcome_seen", W_SEEN, W_STORE, W_CENSUS))
+# welcome_fault extra_write: Skip writes display_size too.
+check("welcome: the probe's welcome_fault extra_write fails it (L5)", welcome_case(
+    W_OK, 1, welcome_line("welcome_end", "writes=welcome_seen", "writes=display_size,welcome_seen"),
+    welcome_line("welcome_writes", "keys=welcome_seen", "keys=display_size,welcome_seen"),
+    welcome_line("welcome_keys", "display_size=1", "display_size=2"),
+    edit_after(lambda lines: set_field(lines, "spl key=display_size ", "vh", "62" * 32))),
+    welcome_fail("Its writes, as the coordinator names them, are welcome_seen", W_SEEN, W_STORE, W_CENSUS))
+with tempfile.TemporaryDirectory() as folder:
+    faulted = []
+    for number, source in enumerate(welcome_folders(W_OK)):
+        faulted.append(os.path.join(folder, os.path.basename(source)))
+        shutil.copytree(source, faulted[-1])
+    edit_file("events-1.tsv", lambda lines: lines[:7] + ["# welcome_fault\t500000001\textra_write"] + lines[7:])(faulted[1])
+    fault_checks = report.welcome_checks(*(report.verdict_launch(f) for f in faulted))
+    check_true("welcome: the fault's line is shown beside the store's start",
+               "the probe's welcome_fault extra_write" in next(e for w, _, e in fault_checks if w == W_REAL))
+# A plan with a wrong expect.writes.
+check("welcome: a wrong expect.writes fails it (L5)", welcome_case(
+    W_OK, 1, welcome_plan(lambda spec: spec["expect"].update(writes=["display_size", "welcome_seen"]))),
+    welcome_fail("Its writes, as the coordinator names them, are display_size, welcome_seen", W_SEEN, W_CENSUS))
+check("welcome: an expect.writes out of order fails it", welcome_case(
+    W_STYLE, 1, welcome_plan(lambda spec: spec["expect"].update(writes=["display_size", "display_style", "welcome_seen"]))),
+    welcome_fail("Its writes, as the coordinator names them, are display_size, display_style, welcome_seen", W_SEEN))
+# A write of the value already stored: the census can't see it, the hooks can (L5).
+check("welcome: a same-value rewrite only the hooks saw fails it", welcome_case(
+    W_OK, 1, welcome_line("welcome_writes", "keys=welcome_seen", "keys=display_size,welcome_seen")), welcome_fail(W_SEEN))
+check("welcome: a write's family name, never the key", welcome_case(
+    W_OK, 1, welcome_line("welcome_writes", "keys=welcome_seen", "keys=welcome_seen,anchors")), welcome_fail(W_SEEN))
+
+# The rest, one thing broken at a time.
+check("welcome: launch 0 saw the sheet", welcome_case(W_OK, 0, edit_file("events-1.tsv", lambda lines: lines + [
+    "# welcome_shown\t3000000000\tkind=auto host=classic panels=1 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size"])),
+    welcome_fail(W_PRIMED))
+check("welcome: launch 0 unpinned", welcome_case(W_OK, 0, welcome_line("pin_settings", "welcome_seen=1", "welcome_seen=real")),
+      welcome_fail(W_PRIMED))
+check("welcome: a copy that held welcome_seen at the start", welcome_case(
+    W_OK, 1, welcome_line("trial_begin", "real_seen=-", "real_seen=1")), welcome_fail(W_REAL))
+check("welcome: two sheets", welcome_case(W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + [
+    "# welcome_shown\t3100000000\tkind=auto host=classic panels=1 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size"])),
+    welcome_fail(W_ONE))
+check("welcome: another kind", welcome_case(W_OK, 1, welcome_line("welcome_shown", "kind=auto", "kind=prefs")), welcome_fail(W_ONE))
+check("welcome: Browsing preselected with the mode pinned off", welcome_case(
+    W_OK, 1, welcome_line("welcome_shown", "pre_browsing=0", "pre_browsing=1")), welcome_fail(W_PRE))
+check("welcome: real preselection read from the trial's start", welcome_case(
+    W_STYLE, 1, welcome_line("trial_begin", "real_style=-", "real_style=2")), welcome_fail(W_PRE))
+check("welcome: the answer came by button, not the key", welcome_case(
+    W_OK, 1, welcome_line("welcome_end", "via=key", "via=button")), welcome_fail("It ended skip via key"))
+check("welcome: a write that didn't read back", welcome_case(
+    W_OK, 1, welcome_line("welcome_end", "readback=ok", "readback=welcome_seen")), welcome_fail("It ended skip via key"))
+check("welcome: the store not holding the answer", welcome_case(
+    W_OK, 1, welcome_line("welcome_keys", "welcome_seen=1", "welcome_seen=-")), welcome_fail(W_STORE))
+check("welcome: a migration in the welcome launch (L3)", welcome_case(
+    W_OK, 1, edit_file("census-before.txt", lambda lines: set_field(lines, "spl key=schema ", "vh", "none")))[:len(
+        "fail: " + W_CENSUS)], "fail: " + W_CENSUS)
+check("welcome: another key changed", welcome_case(
+    W_OK, 1, edit_after(lambda lines: set_field(lines, "spl key=columns ", "vh", "77" * 32))), welcome_fail(W_CENSUS))
+W_NEW_PL = ("pl i=9 gh=9999999999999999 fixture=0 dump=%s props=%s keys=%s nkeys=0 markers=%s rest=%s size=20480 "
+            "mtime=1794800000000000009 content=%s" % tuple(c * 64 for c in "abcdef"))
+
+
+def welcome_added(lines):
+    """A census with one playlist more, before its orphans line."""
+    at = next(i for i, l in enumerate(lines) if l.startswith("orphans "))
+    return lines[:at] + [W_NEW_PL] + lines[at:]
+
+
+check("welcome: a playlist made", welcome_case(W_OK, 1, edit_after(welcome_added)), welcome_fail(W_CENSUS))
+check("welcome: a router mark with Browsing off (L2)", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + ["3660000000\trouter_prop\t259\t0\t4\t0"])), welcome_fail(W_MARKS))
+check("welcome: launch 2 saw the sheet", welcome_case(W_OK, 2, welcome_line("welcome_check", "reason=answered", "reason=scheduled"),
+                                                     edit_file("events-1.tsv", lambda lines: lines + [
+    "# welcome_shown\t3000000000\tkind=auto host=classic panels=1 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size"])),
+    welcome_fail(W_BACK))
+check("welcome: launch 2's census changed", welcome_case(
+    W_OK, 2, edit_after(lambda lines: set_field(lines, "spl key=display_size ", "vh", "62" * 32))), welcome_fail(W_BACK_CENSUS))
+check("welcome: a guard line in any launch (K2)", welcome_case(
+    W_OK, 2, edit_file("events-1.tsv", lambda lines: lines + ["# guard\t8000000000\tstop why=starting"])), welcome_fail(W_PLAYED))
+check("welcome: a Play recorded (K2)", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + ["# router_start\t8000000000\tplaylist=nowplaying item=3"])),
+    welcome_fail(W_PLAYED))
+check("welcome: style's detection job after the answer", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3800000000\tjob_compile_b\t259\t0\t0\t0"])), welcome_fail(W_APPLIED))
+check("welcome: style not drawn", welcome_case(
+    W_STYLE, 1, welcome_line("welcome_applied", "settle=ok waited_ms=340 style=1", "settle=timeout waited_ms=10000 style=0")),
+    welcome_fail(W_APPLIED))
+check("welcome: style's settings never applied", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if "\tsettings_applied\t" not in l])), welcome_fail(W_APPLIED))
+check("welcome: browsing's Browsing on made a property", welcome_case(
+    W_ON, 1, welcome_line("welcome_browsing_on", "role_props=0", "role_props=1")), welcome_fail(W_BROWSING_ON))
+check("welcome: browsing's Browsing on made a playlist", welcome_case(
+    W_ON, 1, welcome_line("welcome_browsing_on", "playlists_after=4", "playlists_after=5")), welcome_fail(W_BROWSING_ON))
+check("welcome: browsing-role made a third playlist", welcome_case(
+    W_ROLE, 1, welcome_line("welcome_role", "playlists_after=6", "playlists_after=7")), welcome_fail(W_ROLE_MADE))
+check("welcome: browsing-role's lock on Now Playing instead", welcome_case(
+    W_ROLE, 1, edit_file("events-1.tsv", lambda lines: [
+        l.replace("gh=e1e1e1e1e1e1e1e1 lock=1 mask=0x40 lockname_hash=7a7a7a7a7a7a7a7a",
+                  "gh=e1e1e1e1e1e1e1e1 lock=0 mask=0x0 lockname_hash=-")
+         .replace("gh=e2e2e2e2e2e2e2e2 lock=0 mask=0x0 lockname_hash=-",
+                  "gh=e2e2e2e2e2e2e2e2 lock=1 mask=0x40 lockname_hash=7a7a7a7a7a7a7a7a") for l in lines])),
+    welcome_fail(W_CENSUS))
+check("welcome: browsing-role's panels showing nothing", welcome_case(
+    W_ROLE, 1, welcome_line("welcome_role", "panel_nowplaying=e2e2e2e2e2e2e2e2", "panel_nowplaying=-")), welcome_fail(W_ROLE_MADE))
+check("welcome: browsing-role's launch 2 made another Browser", welcome_case(W_ROLE, 2, edit_after(welcome_added)), welcome_fail(
+    "Launch 2 made no playlist and took none away, and changed no answer (the startup scan found them)"))
+check("welcome: browsing-role made a third playlist, by the census", welcome_case(W_ROLE, 1, edit_after(welcome_added)),
+      welcome_fail(W_ROLE_MADE))
+check("welcome: quit wrote at the quit", welcome_case(
+    W_QUIT, 1, welcome_line("welcome_end", "writes=-", "writes=welcome_seen"), welcome_line("welcome_writes", "keys=-",
+                                                                                           "keys=welcome_seen")),
+    welcome_fail("Its writes, as the coordinator names them, are none", W_SEEN))
+check("welcome: quit's launch 2 with no sheet", welcome_case(
+    W_QUIT, 2, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith(("# welcome_shown", "# welcome_end"))])),
+    welcome_fail(W_AGAIN))
+check("welcome: no welcome trial in launch 1", report.welcome_verdict(
+    welcome_folders(W_OK)[0], welcome_folders(W_OK)[0], welcome_folders(W_OK)[2]), "fail: no welcome trial in launch 1")
+
+# The report: the section, and the flags of every other launch (the classic set's "no welcome_shown", P8-B tip).
+welcome_launches, welcome_text = label_report(W_OK)
+check_true("welcome: the report's section", "## Welcome sheet" in welcome_text and "Run skip: pass." in welcome_text)
+check("welcome: no flag for a passing run", report.welcome_flags(welcome_launches), [])
+role_flag_launches, role_flag_text = label_report(W_STYLE)
+check_true("welcome: no style mix flag for a welcome run, which times nothing", "medians mix them" not in role_flag_text)
+stray = report.verdict_launch(os.path.join(FIXTURES, ROLE_OFF))
+stray.welcome_lines = [("welcome_check", 1500000000, {"reason": "scheduled"}),
+                       ("welcome_shown", 2500000000, {"kind": "auto"})]
+check("welcome: a sheet in a launch with no welcome trial is flagged", report.welcome_flags([stray]), [
+    stray.describe() + ": the welcome sheet showed 1 times in a launch with no welcome trial",
+    stray.describe() + ": a welcome check found the sheet not answered: scheduled"])
+stray.welcome_lines = [("welcome_check", 1500000000, {"reason": "answered"})]
+check("welcome: one answered check in another launch flags nothing", report.welcome_flags([stray]), [])
+for arguments, wanted in ((["--welcome-verdict"] + welcome_folders(W_OK), (0, "pass")),
+                          (["--welcome-verdict"] + welcome_folders(W_OK)[:2], (2, "")),
+                          (["--welcome-verdict"] + welcome_folders(W_OK)[:2] + [os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: --welcome-verdict with %d folders" % (len(arguments) - 1),
+          (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

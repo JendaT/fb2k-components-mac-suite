@@ -1371,6 +1371,87 @@ void testPinSettings() {
     CHECK(!overlay.readInt("welcome_seen", &number), "taken out with no pin: the real store's");
 }
 
+void testWelcomeTrial() {
+    using spl_probe::welcomePick;
+    using spl_probe::WelcomePick;
+    using spl_probe::WelcomeRealValues;
+    using spl_probe::welcomeTrialChoice;
+    using spl_probe::WelcomeTrialChoice;
+    using spl_probe::welcomeWriteName;
+
+    g_context = "welcome trial: the picks";
+    CHECK(welcomePick(nullptr) == WelcomePick::Keep, "a field left out keeps");
+    CHECK(welcomePick("keep") == WelcomePick::Keep, "keep");
+    CHECK(welcomePick("other") == WelcomePick::Other, "other");
+    CHECK(welcomePick("") == WelcomePick::Bad, "an empty string is refused");
+    CHECK(welcomePick("Other") == WelcomePick::Bad, "case matters");
+    CHECK(welcomePick("1") == WelcomePick::Bad, "a number is refused");
+
+    const WelcomePick K = WelcomePick::Keep;
+    const WelcomePick O = WelcomePick::Other;
+    const struct {
+        WelcomePick browsing, style, size;
+        WelcomeRealValues real;
+        bool preBrowsing;
+        long preStyle, preRow, preTile;
+        WelcomeTrialChoice want;
+        const char *what;
+    } kRows[] = {
+        {K, K, K, {0, 0, 1, 1}, false, 0, 1, 1, {false, 0, 1}, "all kept: the sheet's own values"},
+        {K, K, K, {1, 2, 2, 0}, false, 0, 1, 1, {false, 0, 1}, "kept means preselected, whatever the store holds (a pin)"},
+        {K, K, K, {0, 2, 1, 0}, true, 2, 1, 0, {true, 2, 0}, "kept in Grid: the tile size"},
+        {O, K, K, {0, 0, 1, 1}, false, 0, 1, 1, {true, 0, 1}, "other browsing on a base with no mode: Browsing"},
+        {O, K, K, {1, 0, 1, 1}, true, 0, 1, 1, {false, 0, 1}, "other browsing with mode 1: Classic"},
+        {O, K, K, {7, 0, 1, 1}, false, 0, 1, 1, {true, 0, 1}, "mode 7 is off: Browsing"},
+        {K, O, O, {0, 0, 1, 1}, false, 0, 1, 1, {false, 1, 2}, "base's values: Rows and Large (the design's style run)"},
+        {K, O, O, {0, 1, 2, 1}, false, 1, 2, 1, {false, 0, 0}, "Rows and Large stored: List and Compact"},
+        {K, O, O, {0, 2, 1, 0}, false, 2, 1, 0, {false, 1, 2}, "Grid stored: Rows, and the row size, not the tile size"},
+        {K, O, O, {0, 9, 7, 1}, false, 0, 1, 1, {false, 1, 2}, "values no control holds: List and Normal, so Rows, Large"},
+        {K, K, O, {0, 2, 1, 2}, false, 2, 1, 2, {false, 2, 0}, "Grid kept, Large tiles stored: Small tiles"},
+        {K, K, O, {0, 2, 1, 9}, false, 2, 1, 2, {false, 2, 0}, "a tile size above 2 clamps to Large"},
+        {K, K, O, {0, 2, 1, -3}, false, 2, 1, 0, {false, 2, 2}, "a tile size below 0 clamps to Small"},
+        {K, O, K, {0, 0, 2, 1}, false, 0, 2, 1, {false, 1, 2}, "style changed, size kept: the row size preselected"},
+        {O, O, O, {0, 0, 1, 1}, false, 0, 1, 1, {true, 1, 2}, "everything other"},
+    };
+    for (const auto &row : kRows) {
+        g_context = std::string("welcome trial: ") + row.what;
+        const WelcomeTrialChoice got = welcomeTrialChoice(row.browsing, row.style, row.size, row.real, row.preBrowsing,
+                                                          row.preStyle, row.preRow, row.preTile);
+        CHECK(got == row.want, "the choice");
+        if (row.style == O) CHECK(got.style != 2, "other never picks Grid");
+    }
+
+    const struct {
+        const char *key;
+        const char *name;
+    } kNames[] = {
+        {"welcome_seen", "welcome_seen"},
+        {"display_style", "display_style"},
+        {"display_size", "display_size"},
+        {"grid_tile_size", "grid_tile_size"},
+        {"jl.browsing.mode", "jl.browsing.mode"},
+        {"jl.browsing.owner.browser", "jl.browsing.owner.browser"},
+        {"jl.browsing.owner.nowplaying", "jl.browsing.owner.nowplaying"},
+        {"jl.browsing.owner.copies", "jl.browsing.owner.copies"},
+        {"jl.browsing.something", "jl_other"},
+        {"jl.browsing.mode.x", "jl_other"},
+        {"scroll_anchor.g.01234567-89AB-CDEF-0123-456789ABCDEF", "anchors"},
+        {"scroll_anchor.My Playlist", "v1anchors"},
+        {"group_cache.My Playlist", "v1cache"},
+        {"columns.pre_ids", "columns.pre_ids"},
+        {"group_presets.corrupt", "group_presets.corrupt"},
+        {"columns.other", "other"},
+        {"Columns", "other"},
+        {"", "other"},
+        {"a b", "other"},
+        {"finder_open_target_playlist", "finder_open_target_playlist"},
+    };
+    for (const auto &row : kNames) {
+        g_context = std::string("welcome trial: the write named for ") + row.key;
+        CHECK(welcomeWriteName(row.key) == row.name, "its name or family");
+    }
+}
+
 void testDragSample() {
     const struct {
         DragSampleCounts counts;
@@ -1571,6 +1652,7 @@ int main() {
     testConfigOverlay();
     testConfigOverlayPin();
     testPinSettings();
+    testWelcomeTrial();
     testPanelsStepSettled();
     testRoleStepReady();
     testBindForm();

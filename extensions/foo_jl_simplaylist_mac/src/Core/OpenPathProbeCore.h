@@ -1216,4 +1216,96 @@ inline std::string pinSettingsFields(const std::vector<SettingPin> &pins) {
     return fields;
 }
 
+// --- The welcome trial (Z6, p8-design section 6 with L4 and L5) ---
+
+// What the trial does with one of the sheet's controls, by the plan's "browsing", "style" or "size": leave it as the sheet
+// preselected it (keep, or the field left out), or set a value other than the one the run copy's real store held at the
+// trial's start (other). L4: a plan reads the copy's real values and chooses ones that differ, so a write it expects is a
+// change whatever the clone held. Bad: anything else, which the trial refuses.
+enum class WelcomePick {
+    Keep,
+    Other,
+    Bad,
+};
+
+// nullptr is a field left out.
+inline WelcomePick welcomePick(const char *text) {
+    if (!text || std::strcmp(text, "keep") == 0) return WelcomePick::Keep;
+    if (std::strcmp(text, "other") == 0) return WelcomePick::Other;
+    return WelcomePick::Bad;
+}
+
+// What the run copy's real store held at the trial's start, past the probe's pins, each as the loader reads it: a missing
+// key is its default.
+struct WelcomeRealValues {
+    int64_t mode = 0;      // jl.browsing.mode
+    int64_t style = 0;     // display_style
+    int64_t rowSize = 1;   // display_size
+    int64_t tileSize = 1;  // grid_tile_size
+};
+
+// What the trial sets the controls to: the radio pair, the style, and the item of the size pop-up that style shows (the
+// tile size in Grid, the row size otherwise).
+struct WelcomeTrialChoice {
+    bool browsing = false;
+    long style = 0;
+    long size = 1;
+
+    bool operator==(const WelcomeTrialChoice &) const = default;
+};
+
+// The choice from the picks, the real values and what the sheet preselected. Other: Browsing unless the real mode is 1 (the
+// router's rule, so a mode of 7 is off and Other turns it on); Rows unless the real style is Rows, else List; Large unless
+// the real size of the key the chosen style shows is Large, else Compact. A real value the controls can't hold reads as
+// the control would show it: a style outside 0-2 as List, a row size outside 0-2 as Normal, a tile size clamped to 0-2.
+// Other never picks Grid, so an Other size is a tile size only with the style kept in Grid.
+inline WelcomeTrialChoice welcomeTrialChoice(WelcomePick browsing, WelcomePick style, WelcomePick size,
+                                             const WelcomeRealValues &real, bool preBrowsing, long preStyle,
+                                             long preRowSize, long preTileSize) {
+    const long realStyle = real.style >= 0 && real.style <= 2 ? (long)real.style : 0;
+    const long realRow = real.rowSize >= 0 && real.rowSize <= 2 ? (long)real.rowSize : 1;
+    const long realTile = (long)std::clamp<int64_t>(real.tileSize, 0, 2);
+    WelcomeTrialChoice choice;
+    choice.browsing = browsing == WelcomePick::Other ? real.mode != 1 : preBrowsing;
+    choice.style = style == WelcomePick::Other ? (realStyle == 1 ? 0 : 1) : preStyle;
+    const bool tiles = choice.style == 2;
+    if (size == WelcomePick::Other) {
+        choice.size = (tiles ? realTile : realRow) == 2 ? 0 : 2;
+    } else {
+        choice.size = tiles ? preTileSize : preRowSize;
+    }
+    return choice;
+}
+
+// A config key the component wrote, as "# welcome_writes" names it (L5): SimPlaylist's fixed names (no dot, or a fixed
+// name's .pre_ids or .corrupt row) and the four jl.browsing keys as they are; a key that holds a playlist's GUID or name
+// only by its family, as the census names them: anchors (scroll_anchor.g.<GUID>), v1anchors (scroll_anchor.<name>), v1cache
+// (group_cache.<name>), jl_other (another jl.browsing key) and other (anything else). SimPlaylist's own keys come without
+// foo_simplaylist_mac., the suite's under their full names, as the overlay's write hooks get them.
+inline std::string welcomeWriteName(const std::string &key) {
+    static const char *const kJlKeys[] = {"jl.browsing.mode", "jl.browsing.owner.browser", "jl.browsing.owner.nowplaying",
+                                          "jl.browsing.owner.copies"};
+    auto plain = [](const std::string &text) {
+        return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        });
+    };
+    if (key.compare(0, 12, "jl.browsing.") == 0) {
+        for (const char *known : kJlKeys) {
+            if (key == known) return key;
+        }
+        return "jl_other";
+    }
+    if (key.compare(0, 16, "scroll_anchor.g.") == 0) return "anchors";
+    if (key.compare(0, 14, "scroll_anchor.") == 0) return "v1anchors";
+    if (key.compare(0, 12, "group_cache.") == 0) return "v1cache";
+    if (plain(key)) return key;
+    const size_t dot = key.find('.');
+    if (dot != std::string::npos && plain(key.substr(0, dot))) {
+        const std::string rest = key.substr(dot + 1);
+        if (rest == "pre_ids" || rest == "corrupt") return key;
+    }
+    return "other";
+}
+
 }  // namespace spl_probe

@@ -524,6 +524,7 @@ class Launch:
         self.browser_shows = []       # the fields of each "# browser_show", in order, step 0 first (W18)
         self.browser_fork = None      # of "# browser_fork", None with none (W18)
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
+        self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -680,6 +681,12 @@ def read_events(launch):
                     launch.browser_fork = key_values(parts[2])
                 elif tag == "browser_cleanup" and len(parts) > 2:
                     launch.browser_cleanup = key_values(parts[2])
+                elif tag == "welcome_fault_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
+                elif tag.startswith("welcome_") and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    fields["_text"] = parts[2]
+                    launch.welcome_lines.append((tag, to_int(parts[1]), fields))
                 elif tag == "builder_at_switch" and len(parts) > 2:
                     fields = key_values(parts[2])
                     trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
@@ -5651,8 +5658,10 @@ GRID_TILE_SIZES = {0: "small", 1: "medium", 2: "large"}
 
 
 def style_name(pin):
-    """A pin_settings dictionary's display style in words."""
+    """A pin_settings dictionary's display style in words. A null unpins it (Z5): the run copy's own."""
     style = pin.get("display_style", 0)
+    if style is None:
+        return "the run copy's own (unpinned)"
     name = STYLE_NAMES.get(style, "display_style %s" % style)
     if style == 1:
         name += ", light group headers" if pin.get("rows_group_headers", 1) == 1 else ", no group headers"
@@ -5697,7 +5706,8 @@ def style_flags(launches):
     of, or another, as a build from before Y3 runs in the run copy's own style. A plan with no pin_settings drew in List,
     as --style list's does (drawn_style), so a label of the two isn't flagged; style_lines still names which had no pin."""
     flags = []
-    if any(pinned_style(l) for l in launches):
+    # A welcome run (Z6) times nothing, and its style run unpins the style on purpose: no medians to mix.
+    if any(pinned_style(l) for l in launches) and not all(l.plan.get("matrix") == "welcome" for l in launches):
         names = {drawn_style(l) for l in launches}
         if len(names) > 1:
             flags.append("this label's launches drew in %d display styles, so its medians mix them: give each --style its "
@@ -6701,6 +6711,374 @@ def browser_flags(launches):
     return flags
 
 
+# The welcome sheet driven in the sandbox (Z6, measure_open_path.sh --welcome, "Welcome trial" in docs/OPEN_PATH_PROBE.md;
+# p8-design section 6 with L1-L5 and L8). Three launches on one copy: launch 0 primes it with the sheet pinned answered
+# (L3), launch 1 has the welcome trial with welcome_seen unpinned on a copy prepare-run --unanswered made, launch 2 reads
+# the answer back. The verdict holds launch 1 to its plan's expect: one sheet, what its controls preselected, its end and
+# how it came, the writes the coordinator names (welcome_end writes=) and the writes the hooks saw from the sheet's show to
+# its end (welcome_writes, L5) each equal to expect.writes, the real store after it, and the census judged exactly, with no
+# migration allowance (L3): the deltas those writes make and nothing else beside the * allowances. Then what the run adds:
+# Browsing on making nothing, the role playlists Done with Browsing makes, the style applied with no detection job, the
+# router's marks at 0, the sheet again after a quit; launch 2 with no sheet and its census untouched; and nothing played.
+# A key the sheet writes: the census codes a write of it must make, and those it may make beside them (the jl.browsing row
+# count in config.sqlite and in the store at the plan's end).
+WELCOME_KEY_CODES = {
+    "welcome_seen": (("spl:welcome_seen",), ()),
+    "display_style": (("spl:display_style",), ()),
+    "display_size": (("spl:display_size",), ()),
+    "grid_tile_size": (("spl:grid_tile_size",), ()),
+    "jl.browsing.mode": (("jl:mode",), ("jl_browsing", "jl_browsing_live")),
+}
+# How # welcome_keys names each key.
+WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.browsing.mode", "jl_browsing_mode", "real_mode"),
+                       ("display_style", "display_style", "real_style"), ("display_size", "display_size", "real_size"),
+                       ("grid_tile_size", "grid_tile_size", "real_tile"))
+# browsing-role (L2): what Done with Browsing may make beside its writes, all of it recorded: the Browser and Now Playing
+# (two added, checked on their own), their owner keys and the copies key. Our lock on the Browser is checked on its own.
+WELCOME_ROLE_CODES = ("added", "jl:owner.browser", "jl:owner.nowplaying", "jl:owner.copies", "jl_browsing", "jl_browsing_live")
+# Events that mean a detection job or an open of the list (the styles verdict's): none may come between the style run's
+# answer and the panel drawing it.
+WELCOME_DETECTION_EVENTS = ("job_compile_b", "rebuild_b")
+
+
+def welcome_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "welcome"), None)
+
+
+def welcome_spec(launch):
+    """The plan's spec of the launch's welcome trial, or an empty one."""
+    trial = welcome_trial_of(launch)
+    return plan_trial(launch, trial) if trial is not None else {}
+
+
+def welcome_plan_has_trial(launch):
+    trials = launch.plan.get("trials") if isinstance(launch.plan, dict) else None
+    return any(isinstance(t, dict) and t.get("kind") == "welcome" for t in trials or [])
+
+
+def welcome_notes(launch, tag):
+    """A welcome line's fields, each time it came, in time order: the coordinator's lines come at the next flush, so their
+    place in the file says nothing (Z5 review)."""
+    return [fields for _, fields in sorted(((t or 0, f) for name, t, f in launch.welcome_lines if name == tag),
+                                           key=lambda pair: pair[0])]
+
+
+def welcome_times(launch, tag):
+    return sorted(t or 0 for name, t, _ in launch.welcome_lines if name == tag)
+
+
+def welcome_list(text):
+    """welcome_end's writes= and welcome_writes' keys= as a list: "-" is none."""
+    return [] if text in (None, "", "-") else text.split(",")
+
+
+def welcome_real_pre(begin, style=None):
+    """What the controls preselect from trial_begin's real values, as welcomePreselection does: Browsing only at mode 1, a
+    style outside 0-2 as List, the size of the key that style shows (a tile size clamped to 0-2, a row size outside 0-2 as
+    Normal). A missing key ("-") is its default. style: the style the size goes by, when the plan's isn't the real one."""
+    def value(key, default):
+        number = to_int(begin.get(key))
+        return default if number is None else number
+    real_style = value("real_style", 0)
+    real_style = real_style if real_style in (0, 1, 2) else 0
+    shown_style = real_style if style is None else style
+    tile = min(max(value("real_tile", 1), 0), 2)
+    row = value("real_size", 1)
+    return {"pre_browsing": 1 if value("real_mode", 0) == 1 else 0, "pre_style": real_style,
+            "pre_size": tile if shown_style == 2 else (row if row in (0, 1, 2) else 1)}
+
+
+def welcome_expected_pre(expect, begin):
+    """expect's pre_browsing, pre_style and pre_size as numbers, "real" read from trial_begin."""
+    wanted = {}
+    style = expect.get("pre_style")
+    real = welcome_real_pre(begin, None if style == "real" else to_int(style))
+    for key in ("pre_browsing", "pre_style", "pre_size"):
+        given = expect.get(key)
+        wanted[key] = real[key] if given == "real" else to_int(given)
+    return wanted
+
+
+def welcome_census_codes(writes):
+    """The census codes expect.writes must make, and those they may make beside them."""
+    required, permitted = [], []
+    for key in writes:
+        must, may = WELCOME_KEY_CODES.get(key, (("spl:" + key,), ()))
+        required.extend(must)
+        permitted.extend(may)
+    return required, permitted
+
+
+def welcome_census(launch, required, permitted=(), role_browser=None):
+    """A launch's census judged exactly (L3): no migration allowance, only the host's and SimPlaylist's * lines and those
+    of the plan's trial kinds. (passed, what it rests on, the deltas by code with their counts). required must each be
+    there; permitted may be; role_browser, the census hash of the Browser browsing-role made, lets through our lock on it
+    alone."""
+    before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
+    after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
+    kinds = census_kinds(launch.plan, before) - {"migrating"}
+    out_deltas, unread, _ = census_out_of_process(before, after, census_named(launch.plan))
+    in_deltas, in_unread, _ = census_in_process(launch, before, kinds)
+    entries, problems = read_host_deltas(DEFAULT_HOST_DELTAS)
+    spl_entries, spl_problems = read_spl_allow(DEFAULT_SPL_ALLOW)
+    unread += in_unread + ["the host deltas file's " + p for p in problems] + ["the SimPlaylist allowances file's " + p
+                                                                             for p in spl_problems]
+    if before is not None and before["spl"].get("spl:schema", {}).get("vh") == "none":
+        unread.append("the census before has no schema key, so the first-launch migrations come in this launch (L3)")
+    counts = Counter(code for code, _ in out_deltas + in_deltas)
+    locked = [line for line in launch.census_pl if line.get("lock") == "1"]
+    role_lock_ok = (role_browser is not None and len(locked) == 1 and locked[0].get("gh") == role_browser and
+                    locked[0].get("mask") == "0x40")
+    allowed = [kind_delta for kind_delta in entries + spl_entries if kind_delta[0] == "*" or kind_delta[0] in kinds]
+    unexpected = []
+    for code in counts:
+        if code in required or code in permitted or any(code == delta for _, delta in allowed):
+            continue
+        if role_browser is not None and code.startswith("lock:") and role_lock_ok:
+            continue
+        unexpected.append(code)
+    missing = [code for code in required if code not in counts]
+    deltas = ", ".join("%s%s" % (code, "" if counts[code] == 1 else " x%d" % counts[code]) for code in counts) or "none"
+    parts = ["deltas: " + deltas]
+    if unexpected:
+        parts.append("not expected: " + ", ".join(unexpected))
+    if missing:
+        parts.append("missing: " + ", ".join(missing))
+    if unread:
+        parts.append("not read: " + "; ".join(unread))
+    return not unexpected and not missing and not unread, "; ".join(parts), counts
+
+
+def welcome_keys_problems(launch, writes, begin, choice):
+    """What # welcome_keys holds against what the answer wrote: welcome_seen 1 if written; each other written key the value
+    the trial chose; every key not written what the real store held at the start."""
+    keys = (welcome_notes(launch, "welcome_keys") or [None])[0]
+    if keys is None:
+        return ["no welcome_keys line"]
+    chosen_size_key = "grid_tile_size" if to_int((choice or {}).get("style")) == 2 else "display_size"
+    chosen = {"welcome_seen": "1", "jl.browsing.mode": (choice or {}).get("browsing", "-"),
+              "display_style": (choice or {}).get("style", "-"), chosen_size_key: (choice or {}).get("size", "-")}
+    problems = []
+    for key, field, real in WELCOME_KEYS_FIELDS:
+        want = chosen.get(key, "-") if key in writes else begin.get(real, "-")
+        if keys.get(field, "-") != want:
+            problems.append("%s=%s, not %s" % (field, keys.get(field, "-"), want))
+    return problems
+
+
+def welcome_checks(l0, l1, l2):
+    """The three launches of a welcome run: (what, passed, what it rests on)."""
+    checks = []
+    spec = welcome_spec(l1)
+    expect = spec.get("expect") if isinstance(spec.get("expect"), dict) else {}
+    writes = [w for w in expect.get("writes", []) if isinstance(w, str)] if isinstance(expect.get("writes"), list) else []
+    closed = expect.get("outcome") == "closed"
+    trial = welcome_trial_of(l1)
+    begin = trial.fields if trial is not None else {}
+
+    reasons0 = [f.get("reason", "-") for f in welcome_notes(l0, "welcome_check")]
+    pin0 = (l0.pin_note or {}).get("welcome_seen", "-")
+    checks.append(("Launch 0 primed the copy with the sheet pinned answered: no sheet (L3)",
+                   pin0 == "1" and reasons0 and set(reasons0) == {"answered"} and not welcome_notes(l0, "welcome_shown"),
+                   "pinned welcome_seen=%s; checks %s; %d sheets" % (pin0, ",".join(reasons0) or "none",
+                                                                     len(welcome_notes(l0, "welcome_shown")))))
+    pin1 = (l1.pin_note or {}).get("welcome_seen", "-")
+    checks.append(("Launch 1 read the real store for welcome_seen, on a copy with none (L4)",
+                   pin1 == "real" and begin.get("real_seen") == "-",
+                   "pinned welcome_seen=%s; the store held %s at the trial's start%s" % (
+                       pin1, begin.get("real_seen", "no trial_begin"),
+                       "; the probe's welcome_fault " + ",".join(f.get("_text", "") for f in welcome_notes(l1, "welcome_fault"))
+                       if welcome_notes(l1, "welcome_fault") else "")))
+    status = trial.end_fields.get("status") if trial is not None else None
+    checks.append(("The welcome trial ran to its end", status == "ok",
+                   "no welcome trial in launch 1" if trial is None else "ended %s" % (status or "unfinished")))
+    shown = welcome_notes(l1, "welcome_shown")
+    first = shown[0] if shown else {}
+    panels_wanted = to_int(expect.get("panels"))
+    panels_ok = panels_wanted is None or (to_int(first.get("panels")) or 0) >= panels_wanted
+    reasons1 = [f.get("reason", "-") for f in welcome_notes(l1, "welcome_check")]
+    checks.append(("Exactly one sheet, kind auto%s" % (" on a window with %d panels" % panels_wanted if panels_wanted else ""),
+                   len(shown) == 1 and first.get("kind") == "auto" and panels_ok,
+                   "%d sheets%s; checks %s" % (len(shown), "; kind=%s panels=%s chosen=%s host=%s" % (
+                       first.get("kind", "-"), first.get("panels", "-"), first.get("chosen", "-"), first.get("host", "-"))
+                       if shown else "", ",".join(reasons1) or "none")))
+    wanted = welcome_expected_pre(expect, begin)
+    got = {key: to_int(first.get(key)) for key in wanted}
+    checks.append(("The controls preselected what the plan expects", bool(shown) and got == wanted,
+                   "shown %s, expected %s" % (" ".join("%s=%s" % (k, first.get(k, "-")) for k in wanted),
+                                              " ".join("%s=%s" % (k, v) for k, v in wanted.items()))))
+    ends = welcome_notes(l1, "welcome_end")
+    end = ends[0] if ends else {}
+    readback = "-" if closed else "ok"
+    checks.append(("It ended %s via %s" % (expect.get("outcome", "-"), expect.get("via", "-")),
+                   len(ends) == 1 and end.get("outcome") == expect.get("outcome") and end.get("via") == expect.get("via") and
+                   end.get("readback") == readback,
+                   "%d ends%s" % (len(ends), "; outcome=%s via=%s readback=%s" % (end.get("outcome", "-"), end.get("via", "-"),
+                                                                              end.get("readback", "-")) if ends else "")))
+    named = welcome_list(end.get("writes"))
+    checks.append(("Its writes, as the coordinator names them, are %s" % (", ".join(writes) or "none"),
+                   bool(ends) and named == writes, "writes=%s" % (end.get("writes", "-") if ends else "no welcome_end")))
+    seen_lines = welcome_notes(l1, "welcome_writes")
+    seen = welcome_list(seen_lines[0].get("keys")) if seen_lines else None
+    checks.append(("The writes the hooks saw from the show to the end are the same (L5)", seen == writes,
+                   "keys=%s" % (seen_lines[0].get("keys", "-") if seen_lines else "no welcome_writes line")))
+    choice = (welcome_notes(l1, "welcome_choice") or [None])[0]
+    if closed:
+        keys_lines = welcome_notes(l1, "welcome_keys")
+        checks.append(("No answer to read back: the sheet stayed up for the quit", not keys_lines,
+                       "%d welcome_keys lines" % len(keys_lines)))
+    else:
+        problems = welcome_keys_problems(l1, writes, begin, choice)
+        checks.append(("The real store after the answer holds what it wrote and nothing else changed", not problems,
+                       "; ".join(problems) if problems else "as chosen: browsing=%s style=%s size=%s" % (
+                           (choice or {}).get("browsing", "-"), (choice or {}).get("style", "-"),
+                           (choice or {}).get("size", "-"))))
+    required, permitted = welcome_census_codes(writes)
+    role = to_int(spec.get("role")) == 1
+    role_line = (welcome_notes(l1, "welcome_role") or [{}])[0]
+    if role:
+        permitted = list(permitted) + list(WELCOME_ROLE_CODES)
+    passed, evidence, counts = welcome_census(l1, required, permitted, role_line.get("browser") if role else None)
+    checks.append(("Launch 1's census: exactly those writes' deltas, with no migration allowance (L3)", passed, evidence))
+
+    if to_int(expect.get("router_marks")) == 0:
+        marks = Counter(e.name for e in l1.events if e.name in ROUTER_WRITE_MARKS)
+        mode = census_mode(l1)
+        checks.append(("Browsing pinned off, and none of the router's lock or property marks (K11, L2)",
+                       mode == "0" and not marks, "pinned jl.browsing.mode=%s; %d router_lock, %d router_prop" % (
+                           mode if mode is not None else "-", marks["router_lock"], marks["router_prop"])))
+    if to_int(spec.get("browsing_on_after")) == 1:
+        on = (welcome_notes(l1, "welcome_browsing_on") or [None])[0]
+        good = on is not None and on.get("playlists_before") == on.get("playlists_after") and all(
+            on.get(key) == "0" for key in ("role_props", "locks", "owner_keys", "tagged", "playing", "guard_stops"))
+        checks.append(("Browsing then pinned on with the default layout made nothing: no playlist, property, lock or owner key",
+                       good, "no welcome_browsing_on line" if on is None else " ".join(
+                           "%s=%s" % (k, on.get(k, "-")) for k in ("playlists_before", "playlists_after", "role_props", "locks",
+                                                                   "owner_keys", "tagged", "playing"))))
+    if role:
+        before = to_int(role_line.get("playlists_before"))
+        after = to_int(role_line.get("playlists_after"))
+        made = (role_line.get("settle") == "ok" and before is not None and after == before + 2 and
+                role_line.get("tagged_browser") == "1" and role_line.get("tagged_np") == "1" and
+                role_line.get("browser", "-") != "-" and role_line.get("nowplaying", "-") != "-" and
+                (role_line.get("panel_browser"), role_line.get("panel_nowplaying")) == (role_line.get("browser"),
+                                                                                         role_line.get("nowplaying")) and
+                role_line.get("locks") == "1" and role_line.get("lock_browser") == "1" and role_line.get("lock_np") == "0" and
+                role_line.get("playing") == "0" and counts.get("added", 0) == 2 and counts.get("removed", 0) == 0)
+        checks.append(("Done with Browsing made the Browser and Now Playing, the role panels show them, our lock on the "
+                       "Browser alone (L2)", made, "no welcome_role line" if not role_line else
+                       "%s; census: %d added, %d removed" % (" ".join("%s=%s" % (k, role_line.get(k, "-")) for k in (
+                           "settle", "playlists_before", "playlists_after", "tagged_browser", "tagged_np", "browser",
+                           "nowplaying", "panel_browser", "panel_nowplaying", "locks", "lock_browser", "lock_np", "props")),
+                           counts.get("added", 0), counts.get("removed", 0))))
+    if to_int(spec.get("applied")) == 1:
+        applied = (welcome_notes(l1, "welcome_applied") or [None])[0]
+        end_t = (welcome_times(l1, "welcome_end") or [None])[0]
+        applied_t = (welcome_times(l1, "welcome_applied") or [None])[0]
+        window = [e for e in l1.events if end_t is not None and applied_t is not None and end_t <= e.t <= applied_t]
+        jobs = Counter(e.name for e in window if e.name in WELCOME_DETECTION_EVENTS)
+        settings = sum(1 for e in window if e.name == "settings_applied" and e.a != 0)
+        good = (applied is not None and applied.get("settle") == "ok" and applied.get("style") == applied.get("want_style")
+                and not jobs and settings >= 1)
+        checks.append(("The panel drew the chosen style, its settings applied, with no detection job or open", good,
+                       "no welcome_applied line" if applied is None else "settle=%s style=%s want_style=%s; %d settings_applied, %s" % (
+                           applied.get("settle", "-"), applied.get("style", "-"), applied.get("want_style", "-"), settings,
+                           ", ".join("%d %s" % (jobs[name], name) for name in WELCOME_DETECTION_EVENTS))))
+
+    shown2 = welcome_notes(l2, "welcome_shown")
+    reasons2 = [f.get("reason", "-") for f in welcome_notes(l2, "welcome_check")]
+    pin2 = (l2.pin_note or {}).get("welcome_seen", "-")
+    if to_int(expect.get("sheet_again")) == 1:
+        ends2 = welcome_notes(l2, "welcome_end")
+        end2 = ends2[0] if ends2 else {}
+        checks.append(("Launch 2 showed the sheet again, and its quit closed it with nothing written",
+                       pin2 == "real" and len(shown2) == 1 and len(ends2) == 1 and end2.get("outcome") == "closed" and
+                       end2.get("via") == "quit" and end2.get("writes") == "-",
+                       "pinned welcome_seen=%s; %d sheets, %d ends%s" % (pin2, len(shown2), len(ends2), "; outcome=%s via=%s writes=%s" % (
+                           end2.get("outcome", "-"), end2.get("via", "-"), end2.get("writes", "-")) if ends2 else "")))
+    else:
+        checks.append(("Launch 2 read the answer from the store: no sheet",
+                       pin2 == "real" and reasons2 and set(reasons2) == {"answered"} and not shown2,
+                       "pinned welcome_seen=%s; checks %s; %d sheets" % (pin2, ",".join(reasons2) or "none", len(shown2))))
+    if role:
+        before2 = read_census(os.path.join(l2.folder, CENSUS_BEFORE))
+        after2 = read_census(os.path.join(l2.folder, CENSUS_AFTER))
+        deltas2, unread2, _ = census_out_of_process(before2, after2, census_named(l2.plan))
+        codes2 = Counter(code for code, _ in deltas2)
+        written = [code for code in ("spl:welcome_seen", "jl:mode") if code in codes2]
+        checks.append(("Launch 2 made no playlist and took none away, and changed no answer (the startup scan found them)",
+                       not unread2 and not codes2.get("added") and not codes2.get("removed") and not written,
+                       "; ".join(unread2) if unread2 else "%d added, %d removed%s" % (
+                           codes2.get("added", 0), codes2.get("removed", 0), "; changed " + ", ".join(written) if written else "")))
+    else:
+        census2 = census_verdict_of(l2, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
+        checks.append(("Launch 2's census: profile untouched", census2["word"] == "untouched", census2["text"]))
+    played = [l for l in (l0, l1, l2) if l.guard_stops or l.recorded]
+    trial_stops = [t.end_fields.get("guard_stops") for l in (l1, l2) for t in l.trials if t.fields.get("kind") == "welcome"]
+    checks.append(("Nothing played: no guard stop, no Play recorded (K2)", not played and all(s == "0" for s in trial_stops),
+                   "%d guard stops, %d recorded" % (sum(l.guard_stops for l in (l0, l1, l2)),
+                                                   sum(len(l.recorded) for l in (l0, l1, l2)))))
+    return checks
+
+
+def welcome_failures(l0, l1, l2):
+    return [what for what, passed, _ in welcome_checks(l0, l1, l2) if not passed]
+
+
+def welcome_verdict(first_folder, second_folder, third_folder):
+    """A welcome run's three launches, 0, 1 and 2: pass, or fail and which checks."""
+    l0, l1, l2 = (verdict_launch(folder) for folder in (first_folder, second_folder, third_folder))
+    if welcome_trial_of(l1) is None and not welcome_plan_has_trial(l1):
+        return "fail: no welcome trial in launch 1"
+    failed = welcome_failures(l0, l1, l2)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def welcome_sets(launches):
+    """The label's welcome runs as (launch 0, 1, 2), each the newest finished attempt (load_launches keeps those)."""
+    by_rep = {l.rep: l for l in launches if l.row == "welcome"}
+    return [(by_rep[0], by_rep[1], by_rep[2])] if all(rep in by_rep for rep in (0, 1, 2)) else []
+
+
+def welcome_lines(launches):
+    """The welcome run's checks, or nothing for a label with none."""
+    sets = welcome_sets(launches)
+    if not sets:
+        return []
+    l0, l1, l2 = sets[0]
+    spec = welcome_spec(l1)
+    checks = welcome_checks(l0, l1, l2)
+    failed = [what for what, passed, _ in checks if not passed]
+    lines = ["## Welcome sheet", "",
+             "The welcome trial (Z6, \"Welcome trial\" in docs/OPEN_PATH_PROBE.md): launch 0 primes the copy with the sheet "
+             "pinned answered, launch 1 answers the sheet on a copy with welcome_seen taken out, launch 2 reads the answer "
+             "back. Run %s: %s." % (spec.get("run", "-"), "FAIL" if failed else "pass"), "",
+             "| Check | Result | What it rests on |", "|---|---|---|"]
+    for what, passed, evidence in checks:
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    lines.append("")
+    return lines
+
+
+def welcome_flags(launches):
+    """A failing welcome run's checks, and in every other launch (a plan with no welcome trial) a sheet, or a check that
+    didn't find the sheet answered: with the default pin, every launch with a panel notes one welcome_check, answered."""
+    flags = []
+    for l0, l1, l2 in welcome_sets(launches):
+        flags.extend("the welcome run: %s" % what for what in welcome_failures(l0, l1, l2))
+    for launch in launches:
+        if welcome_plan_has_trial(launch):
+            continue
+        shown = welcome_notes(launch, "welcome_shown")
+        if shown:
+            flags.append("%s: the welcome sheet showed %d times in a launch with no welcome trial" % (launch.describe(),
+                                                                                                     len(shown)))
+        others = [f.get("reason", "-") for f in welcome_notes(launch, "welcome_check") if f.get("reason") != "answered"]
+        if others:
+            flags.append("%s: a welcome check found the sheet not answered: %s" % (launch.describe(), ", ".join(others)))
+    return flags
+
+
 # The profile census (W1): what the run copy held before a launch and after it (probe_sandbox.sh census), and what the
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
@@ -7260,13 +7638,14 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(roles_lines(launches))
     lines.extend(role_panels_lines(launches))
     lines.extend(browser_lines(launches))
+    lines.extend(welcome_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
-             browser_flags(launches) +
+             browser_flags(launches) + welcome_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -7355,6 +7734,8 @@ def main():
                         "to (W8): pass, or fail and which")
     parser.add_argument("--browser-verdict", metavar="FOLDER", help="prints what one --browser launch came to (W18): pass, or "
                         "fail and which")
+    parser.add_argument("--welcome-verdict", metavar="FOLDER", nargs=3, help="prints what a --welcome run's three launches came "
+                        "to (Z6), launch 0's folder, launch 1's and launch 2's: pass, or fail and which checks")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -7446,6 +7827,12 @@ def main():
         if not os.path.isdir(args.browser_verdict):
             sys.exit("no such folder: " + args.browser_verdict)
         print(browser_verdict(args.browser_verdict))
+        return
+    if args.welcome_verdict:
+        for folder in args.welcome_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print(welcome_verdict(*args.welcome_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

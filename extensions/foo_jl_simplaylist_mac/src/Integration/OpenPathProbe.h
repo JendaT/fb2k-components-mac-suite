@@ -61,8 +61,14 @@ void noteRecorded(const char *tag, const std::string &text);
 // The welcome sheet's coordinator's lines (Integration/WelcomeCoordinator.mm, Z5): welcome_check, welcome_shown and
 // welcome_end, as "# <tag>\t<t_ns>\t<text>", once the interlock has passed. Kept in memory with their time and written
 // by the next flush: the first comes inside a cold trial's open, where nothing waits for a file. text holds no name and
-// no path. Main thread.
+// no path. Main thread. From Z6, every config write the component makes from a welcome_shown to the next welcome_end is
+// kept too (the overlay's write hooks, by name or family), and that welcome_end adds "# welcome_writes keys=" with them.
 void noteWelcome(const char *tag, const std::string &text);
+
+// Z6's negative control (p8-design L5): the plan's "welcome_fault": "extra_write". The welcome coordinator then makes Skip
+// write display_size too, a value other than the one read when the sheet showed, before welcome_seen, so the welcome
+// trial's verdict must fail on it. Main thread.
+bool welcomeFaultExtraWrite();
 
 }  // namespace spl_probe
 

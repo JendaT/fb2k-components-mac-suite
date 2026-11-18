@@ -29,7 +29,9 @@
 //
 //  In a probe build the probe pins welcome_seen to 1 unless the plan unpins it (docs/OPEN_PATH_PROBE.md, "Welcome sheet"),
 //  so no run sees the sheet by chance, and these notes are kept for the probe's next flush, which writes them with the
-//  time each came: "# welcome_check reason=", "# welcome_shown" and "# welcome_end".
+//  time each came: "# welcome_check reason=", "# welcome_shown" and "# welcome_end" (after which the probe adds the writes
+//  it saw in between, "# welcome_writes"). Z6's welcome trial drives the sheet through probeWelcomeSheet; with the plan's
+//  welcome_fault, Skip also writes display_size, the trial's negative control (spl_probe::welcomeFaultExtraWrite).
 //
 
 #pragma once

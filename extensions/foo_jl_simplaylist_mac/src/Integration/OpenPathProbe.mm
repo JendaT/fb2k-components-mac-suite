@@ -45,6 +45,7 @@
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistView.h"
+#import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/PlaylistCommands.h"
@@ -67,6 +68,7 @@
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #include "SimPlaylistSettingsLoader.h"
+#import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
 #include "../../../../shared/jl_pasteboard.h"
 
@@ -5713,8 +5715,20 @@ std::vector<std::string> g_configWriteKeys;  // under the mutex
 bool g_recordStyleMenu = false;
 std::string g_styleMenuOrder;
 
+// Z6 (p8-design L5): from a "# welcome_shown" to the next "# welcome_end", every write that reaches the hooks, by name or
+// family (welcomeWriteName), so the welcome trial's verdict can hold the writes the sheet made to the ones its welcome_end
+// names: a write of the value already stored changes no file, so the census can't see it.
+std::atomic<bool> g_welcomeRecording{false};
+std::vector<std::string> g_welcomeWrites;  // under g_configWriteKeysMutex
+// Z6's negative control (L5): the plan's "welcome_fault": "extra_write" (startPlan). Main thread.
+bool g_welcomeFaultExtraWrite = false;
+
 void noteConfigWrite(const char *key) {
     g_componentConfigWrites.fetch_add(1, std::memory_order_relaxed);
+    if (g_welcomeRecording.load(std::memory_order_relaxed)) {
+        std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+        g_welcomeWrites.push_back(welcomeWriteName(key ? key : ""));
+    }
     if (!g_recordConfigWrites.load(std::memory_order_relaxed)) return;
     std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
     g_configWriteKeys.push_back(key ? key : "");
@@ -11529,6 +11543,374 @@ void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
     });
 }
 
+// --- Trial kind "welcome" (Z6): the welcome sheet driven in the sandbox, with no playback. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Welcome trial"; p8-design section 6 Z6 with L1-L5 and L8. The plan unpins welcome_seen on a copy
+// prepare-run --unanswered made, so the coordinator shows the sheet 1 s after the first panel lands. From the first draw:
+//   1. the real store read past the pins and the overlay (welcome_seen, the mode, the style and both sizes), then up to
+//      10 s for the sheet (simplaylist::probeWelcomeSheet), else the end with no_sheet;
+//   2. half a second for it to settle, then its content drawn into welcome-<action>.png in the launch's folder (fixed texts,
+//      no playlist data);
+//   3. the controls set as clicks set them, each by its pick (keep, or a value other than the real one, L4), then the
+//      answer: Return or Escape as key-downs through the sheet's window (via key), or a click on Done or Skip (via button).
+//      With action quit it stays up, and the plan's quit ends it as Closed;
+//   4. up to 5 s for its end, then the real store read again;
+//   5. with browsing_on_after, the mode pinned to 1 and browsingChanged, 1 s, and what that made counted; with role, up to
+//      10 s for the role panels to show their playlists and our lock to be on the Browser, then what they show; with
+//      applied, up to 10 s for the panel to draw the chosen style and go quiet for 300 ms.
+// The coordinator's own lines (welcome_check, welcome_shown, welcome_end, welcome_writes) come at the next flush with their
+// times, and probe_report.py --welcome-verdict matches them by t_ns. Nothing here starts playback or makes a playlist call
+// beyond the counts below; the sheet's answer writes what the coordinator writes. The trial's lines:
+//
+//   # trial_begin         index= kind=welcome action= via= browsing= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
+//   # welcome_png         status=ok file=welcome-<action>.png | status=failed reason=no_render
+//   # welcome_choice      index= browsing= style= size= pre_browsing= pre_style= pre_row= pre_tile= set=0|1
+//   # welcome_keys        index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size=
+//   # welcome_browsing_on index= playlists_before= playlists_after= role_props= locks= owner_keys= tagged= playing= guard_stops=
+//   # welcome_role        index= settle=ok|timeout waited_ms= playlists_before= playlists_after= tagged_browser= tagged_np= browser= nowplaying= panel_browser= panel_nowplaying= role_panels= locks= lock_browser= lock_np= props= playing= guard_stops=
+//   # welcome_applied     index= settle=ok|timeout waited_ms= style= want_style= draws=
+//   # trial_end           index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
+//
+// A real value is "-" for a missing key. playlists are counts, browser and nowplaying their GUIDs' census hashes.
+
+constexpr uint64_t kWelcomeSheetWaitNs = 10ull * NSEC_PER_SEC;
+constexpr int64_t kWelcomeShownSettleMs = 500;
+constexpr uint64_t kWelcomeEndWaitNs = 5ull * NSEC_PER_SEC;
+constexpr int64_t kWelcomeBrowsingOnMs = 1000;
+constexpr uint64_t kWelcomeSettleWaitNs = 10ull * NSEC_PER_SEC;
+constexpr uint64_t kWelcomeQuietNs = 300ull * NSEC_PER_MSEC;
+constexpr int64_t kWelcomePollMs = 50;
+
+struct WelcomeRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string action;  // skip, done or quit
+    std::string via;     // key or button
+    WelcomePick browsing = WelcomePick::Keep;
+    WelcomePick style = WelcomePick::Keep;
+    WelcomePick size = WelcomePick::Keep;
+    bool browsingOnAfter = false;
+    bool role = false;
+    bool applied = false;
+    WelcomeRealValues real;
+    size_t playlistsAtStart = 0;
+    unsigned propsAtStart = 0;  // the router's property writes so far
+    SimPlaylistWelcomeSheet *sheet = nil;
+    WelcomeTrialChoice choice;
+    uint64_t endedNs = 0;
+    uint64_t drawsAtEnd = 0;
+};
+using WelcomeRunPtr = std::shared_ptr<WelcomeRun>;
+
+// A config int as the run copy's store holds it, past the probe's pins and overlay: two reads whose defaults are the ends of
+// the range, so a missing key reads as none. Reads only.
+std::optional<int64_t> welcomeRealInt(const std::string &fullKey) {
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return std::nullopt;
+        const int64_t low = store->getConfigInt(fullKey.c_str(), INT64_MIN);
+        const int64_t high = store->getConfigInt(fullKey.c_str(), INT64_MAX);
+        if (low == INT64_MIN && high == INT64_MAX) return std::nullopt;
+        return low == INT64_MIN ? high : low;
+    } catch (const std::exception &) {
+        return std::nullopt;
+    }
+}
+
+std::string welcomeIntText(const std::optional<int64_t> &value) {
+    return value ? std::to_string(*value) : std::string("-");
+}
+
+std::optional<int64_t> welcomeRealSpl(const char *key) {
+    return welcomeRealInt(simplaylist_config::getFullKey(key));
+}
+
+// The suite's owner keys in the real store (jl.browsing.owner.*), by configStore's own list.
+size_t welcomeOwnerKeys() {
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return 0;
+        fb2k::arrayRef listed = store->listDomainValues("jl.browsing.owner", true);
+        return listed.is_valid() ? listed->count() : 0;
+    } catch (const std::exception &) {
+        return 0;
+    }
+}
+
+// The playlists carrying either of the router's properties, whatever the mode.
+size_t welcomeRoleProps() {
+    auto manager = playlist_manager::get();
+    auto manager2 = playlist_manager_v2::get();
+    size_t carrying = 0;
+    for (size_t i = 0; i < manager->get_playlist_count(); i++) {
+        if (manager2->playlist_have_property(i, jl_router::kRoleProperty) ||
+            manager2->playlist_have_property(i, jl_router::kOriginProperty)) {
+            carrying++;
+        }
+    }
+    return carrying;
+}
+
+// The panel the style is read from: the first to draw, if it's shown, else the first shown.
+SimPlaylistController *welcomePanel() {
+    SimPlaylistController *known = g_controller;
+    if (known && !panelHidden(known)) return known;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (!panelHidden(controller)) return controller;
+    }
+    return nil;
+}
+
+void welcomeFinish(const WelcomeRunPtr &run, const char *status) {
+    run->sheet = nil;
+    note("trial_end", "index=%lu kind=welcome status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index, status,
+         (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    // The coordinator's held lines, now rather than at the next trial's flush.
+    flush(nullptr);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void welcomeError(const WelcomeRunPtr &run, const char *reason) {
+    note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, reason);
+    welcomeFinish(run, "error");
+}
+
+void welcomeBrowsingOn(WelcomeRunPtr run) {
+    try {
+        configOverlay().pinInt(jl_router::kModeKey, 1);
+        simplaylist::browsingChanged();
+    } catch (const std::exception &) {
+        welcomeError(run, "browsing_on_threw");
+        return;
+    }
+    afterMs(kWelcomeBrowsingOnMs, ^{
+        try {
+            const RoleTagged tagged = roleTagged();
+            note("welcome_browsing_on",
+                 "index=%lu playlists_before=%zu playlists_after=%zu role_props=%zu locks=%zu owner_keys=%zu tagged=%zu "
+                 "playing=%d guard_stops=%u",
+                 (unsigned long)run->index, run->playlistsAtStart, playlist_manager::get()->get_playlist_count(),
+                 welcomeRoleProps(), rolesOurLocks(), welcomeOwnerKeys(), tagged.browsers + tagged.nowPlayings,
+                 routerPlaying() ? 1 : 0, g_guardStops);
+            welcomeFinish(run, "ok");
+        } catch (const std::exception &) {
+            welcomeError(run, "browsing_on_threw");
+        }
+    });
+}
+
+void welcomeRoleWait(WelcomeRunPtr run) {
+    try {
+        const RolePanelsSeen seen = rolePanelsSeen();
+        const RoleTagged tagged = roleTagged();
+        const size_t locks = rolesOurLocks();
+        const bool ready = seen.showing == 2 && tagged.browsers == 1 && tagged.nowPlayings == 1 && locks == 1;
+        const uint64_t waited = nowNs() - run->endedNs;
+        if (!ready && waited < kWelcomeSettleWaitNs) {
+            afterMs(kWelcomePollMs, ^{
+                welcomeRoleWait(run);
+            });
+            return;
+        }
+        const size_t browser = rolesIndex(tagged.browser);
+        const size_t nowPlaying = rolesIndex(tagged.nowPlaying);
+        note("welcome_role",
+             "index=%lu settle=%s waited_ms=%llu playlists_before=%zu playlists_after=%zu tagged_browser=%zu tagged_np=%zu "
+             "browser=%s nowplaying=%s panel_browser=%s panel_nowplaying=%s role_panels=%llu locks=%zu lock_browser=%d "
+             "lock_np=%d props=%u playing=%d guard_stops=%u",
+             (unsigned long)run->index, ready ? "ok" : "timeout", waited / NSEC_PER_MSEC, run->playlistsAtStart,
+             playlist_manager::get()->get_playlist_count(), tagged.browsers, tagged.nowPlayings,
+             rolesHash(tagged.browser).c_str(), rolesHash(tagged.nowPlaying).c_str(), rolesHash(seen.browser).c_str(),
+             rolesHash(seen.nowPlaying).c_str(), (unsigned long long)seen.rolePanels, locks,
+             browser != SIZE_MAX && rolesOurLockOn(browser) ? 1 : 0, nowPlaying != SIZE_MAX && rolesOurLockOn(nowPlaying) ? 1 : 0,
+             simplaylist::routerProbeCounts().propertyWrites - run->propsAtStart, routerPlaying() ? 1 : 0, g_guardStops);
+        welcomeFinish(run, "ok");
+    } catch (const std::exception &) {
+        welcomeError(run, "role_threw");
+    }
+}
+
+void welcomeAppliedWait(WelcomeRunPtr run) {
+    SimPlaylistController *controller = welcomePanel();
+    SimPlaylistView *view = controller.playlistView;
+    const long style = view ? (long)[view probeDisplayStyle] : -1;
+    const uint64_t now = nowNs();
+    const bool quiet = g_lastDrawNs > run->endedNs && now - g_lastDrawNs >= kWelcomeQuietNs;
+    const bool ready = style == run->choice.style && quiet;
+    const uint64_t waited = now - run->endedNs;
+    if (!ready && waited < kWelcomeSettleWaitNs) {
+        afterMs(kWelcomePollMs, ^{
+            welcomeAppliedWait(run);
+        });
+        return;
+    }
+    note("welcome_applied", "index=%lu settle=%s waited_ms=%llu style=%ld want_style=%ld draws=%llu", (unsigned long)run->index,
+         ready ? "ok" : "timeout", waited / NSEC_PER_MSEC, style, run->choice.style,
+         (unsigned long long)(g_drawCount - run->drawsAtEnd));
+    welcomeFinish(run, "ok");
+}
+
+void welcomeEnded(WelcomeRunPtr run) {
+    run->endedNs = nowNs();
+    run->drawsAtEnd = g_drawCount;
+    run->sheet = nil;
+    note("welcome_keys", "index=%lu welcome_seen=%s jl_browsing_mode=%s display_style=%s display_size=%s grid_tile_size=%s",
+         (unsigned long)run->index, welcomeIntText(welcomeRealSpl(simplaylist_config::kWelcomeSeen)).c_str(),
+         welcomeIntText(welcomeRealInt(jl_router::kModeKey)).c_str(),
+         welcomeIntText(welcomeRealSpl(simplaylist_config::kDisplayStyle)).c_str(),
+         welcomeIntText(welcomeRealSpl(simplaylist_config::kDisplaySize)).c_str(),
+         welcomeIntText(welcomeRealSpl(simplaylist_config::kGridTileSize)).c_str());
+    if (run->browsingOnAfter) {
+        welcomeBrowsingOn(run);
+    } else if (run->role) {
+        welcomeRoleWait(run);
+    } else if (run->applied) {
+        welcomeAppliedWait(run);
+    } else {
+        welcomeFinish(run, "ok");
+    }
+}
+
+void welcomeWaitEnd(WelcomeRunPtr run, uint64_t sinceNs) {
+    if (run->sheet.ended && simplaylist::probeWelcomeSheet() != run->sheet) {
+        welcomeEnded(run);
+        return;
+    }
+    if (nowNs() - sinceNs >= kWelcomeEndWaitNs) {
+        welcomeFinish(run, "timeout");
+        return;
+    }
+    afterMs(kWelcomePollMs, ^{
+        welcomeWaitEnd(run, sinceNs);
+    });
+}
+
+void welcomeDrive(WelcomeRunPtr run) {
+    SimPlaylistWelcomeSheet *sheet = run->sheet;
+    if (sheet.ended || simplaylist::probeWelcomeSheet() != sheet) {
+        welcomeFinish(run, "ended_early");
+        return;
+    }
+    const std::string png = "welcome-" + run->action + ".png";
+    if ([sheet probeRenderPNG:@((directoryOf(g_planPath) + "/" + png).c_str())]) {
+        note("welcome_png", "status=ok file=%s", png.c_str());
+    } else {
+        note("welcome_png", "status=failed reason=no_render");
+    }
+    const simplaylist::WelcomeValues pre = sheet.values;
+    run->choice = welcomeTrialChoice(run->browsing, run->style, run->size, run->real, pre.browsing, pre.style, pre.rowSize,
+                                     pre.tileSize);
+    const BOOL set = [sheet probeChooseBrowsing:run->choice.browsing style:run->choice.style size:run->choice.size];
+    note("welcome_choice", "index=%lu browsing=%d style=%ld size=%ld pre_browsing=%d pre_style=%ld pre_row=%ld pre_tile=%ld set=%d",
+         (unsigned long)run->index, run->choice.browsing ? 1 : 0, run->choice.style, run->choice.size, pre.browsing ? 1 : 0,
+         pre.style, pre.rowSize, pre.tileSize, set ? 1 : 0);
+    if (run->action == "quit") {
+        welcomeFinish(run, "ok");
+        return;
+    }
+    const uint64_t answeredNs = nowNs();
+    if (run->action == "done") {
+        if (run->via == "key") {
+            [sheet probePressReturn];
+        } else {
+            [sheet.doneButton performClick:nil];
+        }
+    } else if (run->via == "key") {
+        [sheet probePressEscape];
+    } else {
+        [sheet.skipButton performClick:nil];
+    }
+    welcomeWaitEnd(run, answeredNs);
+}
+
+void welcomeWaitSheet(WelcomeRunPtr run) {
+    SimPlaylistWelcomeSheet *sheet = simplaylist::probeWelcomeSheet();
+    if (sheet) {
+        run->sheet = sheet;
+        afterMs(kWelcomeShownSettleMs, ^{
+            welcomeDrive(run);
+        });
+        return;
+    }
+    if (nowNs() - run->startNs >= kWelcomeSheetWaitNs) {
+        welcomeFinish(run, "no_sheet");
+        return;
+    }
+    afterMs(kWelcomePollMs, ^{
+        welcomeWaitSheet(run);
+    });
+}
+
+// A pick from the plan: absent keeps, a string goes by welcomePick, anything else is refused.
+WelcomePick welcomePickField(NSDictionary *spec, NSString *key) {
+    id value = spec[key];
+    if (!value) return WelcomePick::Keep;
+    return [value isKindOfClass:[NSString class]] ? welcomePick([(NSString *)value UTF8String]) : WelcomePick::Bad;
+}
+
+void startWelcome(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<WelcomeRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    NSString *action = stringField(spec, @"action");
+    NSString *via = stringField(spec, @"via");
+    run->action = action.UTF8String ?: "";
+    run->via = via.UTF8String ?: (run->action == "quit" ? "key" : "");
+    run->browsing = welcomePickField(spec, @"browsing");
+    run->style = welcomePickField(spec, @"style");
+    run->size = welcomePickField(spec, @"size");
+    NSInteger flag = 0;
+    run->browsingOnAfter = integerField(spec, @"browsing_on_after", &flag) && flag == 1;
+    run->role = integerField(spec, @"role", &flag) && flag == 1;
+    run->applied = integerField(spec, @"applied", &flag) && flag == 1;
+    const std::optional<int64_t> seen = welcomeRealSpl(simplaylist_config::kWelcomeSeen);
+    const std::optional<int64_t> mode = welcomeRealInt(jl_router::kModeKey);
+    const std::optional<int64_t> style = welcomeRealSpl(simplaylist_config::kDisplayStyle);
+    const std::optional<int64_t> rowSize = welcomeRealSpl(simplaylist_config::kDisplaySize);
+    const std::optional<int64_t> tileSize = welcomeRealSpl(simplaylist_config::kGridTileSize);
+    run->real.mode = mode.value_or(0);
+    run->real.style = style.value_or(simplaylist_config::kDefaultDisplayStyle);
+    run->real.rowSize = rowSize.value_or(simplaylist_config::kDefaultDisplaySize);
+    run->real.tileSize = tileSize.value_or(simplaylist_config::kDefaultGridTileSize);
+    run->playlistsAtStart = playlist_manager::get()->get_playlist_count();
+    run->propsAtStart = simplaylist::routerProbeCounts().propertyWrites;
+    auto pickWord = [](WelcomePick pick) {
+        return pick == WelcomePick::Keep ? "keep" : pick == WelcomePick::Other ? "other" : "bad";
+    };
+    // Plans hold words, not names; tokenField keeps a bad one from breaking the line. quit's via defaults to key.
+    const std::string viaText = via ? tokenField(spec, @"via") : run->via.empty() ? std::string("-") : run->via;
+    note("trial_begin",
+         "index=%lu kind=welcome action=%s via=%s browsing=%s style=%s size=%s playlists=%zu real_seen=%s real_mode=%s "
+         "real_style=%s real_size=%s real_tile=%s",
+         (unsigned long)index, tokenField(spec, @"action").c_str(), viaText.c_str(), pickWord(run->browsing),
+         pickWord(run->style), pickWord(run->size), run->playlistsAtStart,
+         welcomeIntText(seen).c_str(), welcomeIntText(mode).c_str(), welcomeIntText(style).c_str(),
+         welcomeIntText(rowSize).c_str(), welcomeIntText(tileSize).c_str());
+    const bool actionOk = run->action == "skip" || run->action == "done" || run->action == "quit";
+    const bool viaOk = run->via == "key" || run->via == "button";
+    if (!actionOk || !viaOk || run->browsing == WelcomePick::Bad || run->style == WelcomePick::Bad ||
+        run->size == WelcomePick::Bad) {
+        welcomeError(run, "bad_spec");
+        return;
+    }
+    welcomeWaitSheet(run);
+}
+
+void runWelcomeTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startWelcome(index, spec, next);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -11607,6 +11989,8 @@ void runNextTrial() {
         runRolesTrial(index, trial, next);
     } else if ([name isEqualToString:@"browser"]) {
         runBrowserTrial(index, trial, next);
+    } else if ([name isEqualToString:@"welcome"]) {
+        runWelcomeTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -11719,6 +12103,14 @@ void startPlan() {
         note("art_fault", "%s", [[artFault description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "].UTF8String ?: "");
     }
     applyArtSlots(plan[@"art_slots"]);
+    // Z6's negative control (p8-design L5): Skip writes display_size too. Before any panel lands, so before any sheet.
+    id welcomeFault = plan[@"welcome_fault"];
+    if ([welcomeFault isEqual:@"extra_write"]) {
+        g_welcomeFaultExtraWrite = true;
+        note("welcome_fault", "extra_write");
+    } else if (welcomeFault) {
+        note("welcome_fault_error", "reason=unknown_fault");
+    }
     // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
     // get in first.
     id firstTrial = g_trials.firstObject;
@@ -12034,7 +12426,30 @@ void writeWelcomeNotes() {
 void noteWelcome(const char *tag, const std::string &text) {
     dispatch_assert_queue(dispatch_get_main_queue());
     if (!g_interlockPassed.load(std::memory_order_acquire)) return;
-    g_heldWelcome.push_back({tag, nowNs(), text});
+    const uint64_t t = nowNs();
+    const std::string name = tag ? tag : "";
+    // Z6 (L5): the writes from the sheet's show to its end. The coordinator notes welcome_shown before it attaches the sheet
+    // and welcome_end after its writes, on main, so every write the answer makes falls between the two.
+    if (name == "welcome_shown") {
+        std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+        g_welcomeWrites.clear();
+        g_welcomeRecording.store(true, std::memory_order_relaxed);
+    }
+    g_heldWelcome.push_back({name, t, text});
+    if (name == "welcome_end") {
+        std::string keys;
+        {
+            std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+            g_welcomeRecording.store(false, std::memory_order_relaxed);
+            for (const std::string &key : g_welcomeWrites) keys += (keys.empty() ? "" : ",") + key;
+            g_welcomeWrites.clear();
+        }
+        g_heldWelcome.push_back({"welcome_writes", t, "keys=" + (keys.empty() ? std::string("-") : keys)});
+    }
+}
+
+bool welcomeFaultExtraWrite() {
+    return g_welcomeFaultExtraWrite;
 }
 
 // Answers a pinned key whether the overlay is on or not (ConfigOverlay, pinStyleSettings).

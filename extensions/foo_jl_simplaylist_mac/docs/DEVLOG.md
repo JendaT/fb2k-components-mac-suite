@@ -5280,3 +5280,46 @@ it didn't.
 - **The orchestrator's check** (any armed launch with a panel and the default pin): exactly one `# welcome_check
   reason=answered` line, whose `t_ns` is before the first `draw_b` of the launch and whose place in the file is after the
   launch's first flush (the cold trial's events), not among the startup lines.
+
+## 2026-11-18: a welcome trial drives the sheet in the sandbox (Z6)
+
+p8-design Z6, with L1 (no `new` run), L2 (a browsing-role run on role-pair.txt; skip, classic and style hold K11's marks at
+0), L3 (a priming launch 0 before each welcome launch, judged exactly), L4 (`--unanswered`; the trial chooses relative to the
+copy's real values), L5 (the probe-only `welcome_fault`, and the writes seen between `welcome_shown` and `welcome_end`) and
+L8 (quit's launch 2 runs smoke; listops is held against p4-base in skip and classic only). Probe and scripts only.
+
+- **The trial** (`OpenPathProbe.mm`, kind `welcome`): from the first draw it reads the real store past the pins and the
+  overlay, waits up to 10 s for the sheet, draws it into `welcome-<action>.png`, sets its controls (`keep`, or `other` than
+  the real value: `OpenPathProbeCore.h`'s `welcomeTrialChoice`) and answers it, Return or Escape as key-downs through the
+  sheet's window or a click on Done or Skip; action `quit` leaves it up for the plan's quit. Then the real store again, and
+  per run: Browsing pinned on with the default layout (`browsing_on_after`), the role panels' playlists (`role`), the style
+  drawn (`applied`). Lines in docs/OPEN_PATH_PROBE.md, "Welcome trial".
+- **The writes seen** (L5): `noteWelcome` starts keeping the overlay hooks' writes at `welcome_shown` and stops at
+  `welcome_end`, which adds `# welcome_writes keys=`, by name or family (`welcomeWriteName`), so no playlist's name or GUID is
+  written. A same-value rewrite changes no file; the census can't see it, this line can.
+- **The fault** (L5): the plan's `"welcome_fault": "extra_write"` makes Skip write `display_size` too, a size other than the
+  snapshot's, before `welcome_seen` (`WelcomeCoordinator.mm`, under `SIMPLAYLIST_PROBE`). The normal binary's `__text` is the
+  same before and after (sha256 of `otool -t` per arch, first 16: arm64 dcf27d43ffdd4628, x86_64 7ccd67dcd7787faf).
+- **`measure_open_path.sh --welcome <run>`**, runs skip, classic, browsing, browsing-role, style, quit, pair (new
+  `Scripts/layouts/welcome-pair.txt`, two plain panels) and browsing-preset; `--welcome-fault pinned|extra_write` with skip.
+  Three launches on one fresh copy: launch 0 smoke with the default pin, `prepare-run --unanswered`, launch 1 the trial,
+  launch 2 smoke (listops first in skip and classic; in quit a welcome trial that waits for the sheet again). `smoke-check`
+  after launches 0 and 2 (not browsing-role's launch 2: its copy holds the role playlists). The copy is the label's.
+- **`probe_report.py --welcome-verdict`** and the report's "Welcome sheet": the checks listed in OPEN_PATH_PROBE.md, the
+  census of launch 1 judged with no `migrating` allowance. Flags: a launch with no welcome trial that showed the sheet or
+  noted a check other than `answered`. A welcome label no longer gets the "display styles mix" flag (no medians; the style
+  run unpins the style on purpose).
+- **Tests**: `OpenPathProbeCoreTests` (the picks, 15 choice rows, 20 write names); `probe_report_check.py` with five
+  synthetic runs (`welcomeok` skip, `welcomestyle`, `welcomequit`, `welcomerole`, `welcomeon` browsing), each passing, and
+  copies with one thing broken: the three negative controls (default pin, `extra_write`, a wrong `expect.writes`), a
+  same-value rewrite only the hooks saw, a migration in launch 1, a router mark, a second sheet, a sheet in launch 2, a guard
+  line, a Play recorded, style's detection job, browsing-role's lock on Now Playing, and more; the self-test's fake app
+  answers the sheet as the coordinator does, and a `--welcome` section runs every run and both faults through the driver.
+- **Deviations**: launch 2 runs smoke alone in browsing, browsing-role, style, pair and browsing-preset, where L8 holds no
+  listops to p4-base (with role-pair.txt there is no Active panel for listops at all); quit's launch 2 adds a welcome trial
+  that only waits for the sheet, so a quick smoke can't quit before the sheet's 1 s check; the trial's choices are `keep` or
+  `other` (L4) rather than the design's numbers; the probe-only fault is a hook in `WelcomeCoordinator.mm`, compiled out of
+  normal builds.
+- **Not verified in the host**: everything. The orchestrator's runs and negative controls are in the commit's
+  orchestratorNeeds; `census_spl_allow.txt` is still empty, so a SimPlaylist write at a second launch's quit (anchors) would
+  fail launch 1's census until Z1's controls fill it.

@@ -23,6 +23,7 @@
 #import "PlaylistCallbacks.h"
 #endif
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -332,7 +333,19 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
         return;
     }
 
+#if SIMPLAYLIST_PROBE
+    WelcomeWritePlan plan = welcomeWrites(outcome, values, c.snapshot, c.snapshotWelcomeSeen);
+    // Z6's negative control (p8-design L5), only with the plan's welcome_fault: Skip writes display_size too, a size other
+    // than the snapshot's, before welcome_seen. The welcome trial's verdict must fail on it.
+    if (outcome == WelcomeOutcome::Skip && spl_probe::welcomeFaultExtraWrite()) {
+        const WelcomeWrite extra{WelcomeKey::DisplaySize, (welcomeRowSize(c.snapshot.displaySize) + 1) % 3};
+        const auto seen = std::find_if(plan.writes.begin(), plan.writes.end(),
+                                       [](const WelcomeWrite &write) { return write.key == WelcomeKey::WelcomeSeen; });
+        plan.writes.insert(seen, extra);
+    }
+#else
     const WelcomeWritePlan plan = welcomeWrites(outcome, values, c.snapshot, c.snapshotWelcomeSeen);
+#endif
     const WriteRun run = runWrites(plan);
     finishForGood();
 

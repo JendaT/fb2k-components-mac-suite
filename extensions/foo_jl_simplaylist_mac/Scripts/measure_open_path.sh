@@ -26,6 +26,8 @@
 #   ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --roles --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --browser --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --welcome <run> --label <name> [--welcome-fault pinned|extra_write]
+#       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -236,6 +238,36 @@
 #                  --browser-verdict on each launch, against p7-design section 6's targets, and the driver exits 2 if one
 #                  fails. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Browser replace and the
 #                  200k Browser" in docs/OPEN_PATH_PROBE.md.
+#   --welcome      The welcome sheet driven in the sandbox (Z6), with no playback: three launches on one fresh run copy. Launch
+#                  0 primes it (smoke, the sheet pinned answered, so the first-launch migrations come before the judged
+#                  launch); prepare-run --unanswered takes welcome_seen out of it; launch 1 has the welcome trial with
+#                  welcome_seen unpinned, which waits for the sheet, draws it into welcome-<action>.png, sets its controls
+#                  relative to what the copy's real store holds (base: no mode, List, Normal) and answers it; launch 2 has
+#                  smoke with it still unpinned (plus listops in skip and classic). After launches 0 and 2 the driver runs
+#                  probe_sandbox.sh smoke-check (not launch 2 of browsing-role, whose copy has the two role playlists). The
+#                  run, and what launch 1 must write:
+#                    skip             Escape: only welcome_seen
+#                    classic          Return with nothing changed: only welcome_seen
+#                    browsing         the other playing choice, a click on Done: jl.browsing.mode and welcome_seen; then
+#                                     Browsing pinned on with the default layout makes nothing (no playlist, property,
+#                                     lock or owner key)
+#                    browsing-role    role-pair.txt, the other playing choice, Return: jl.browsing.mode and welcome_seen,
+#                                     and what that makes, recorded: the Browser and Now Playing, our lock on the Browser
+#                    style            another style and row size (Rows and Large on base), Return: display_style,
+#                                     display_size and welcome_seen, applied with no detection job
+#                    quit             another style, then the quit with the sheet up: nothing; launch 2 shows it again
+#                                     and its quit closes it again
+#                    pair             welcome-pair.txt, two panels: one sheet, Escape: only welcome_seen
+#                    browsing-preset  Browsing pinned on: Browsing preselected, a click on Skip: only welcome_seen
+#                  The skip, classic, style, quit and pair runs keep Browsing pinned off, and their verdict holds the
+#                  router's lock and property marks at 0 (L2). The copy is the label's: no --reuse-run runs on it. The
+#                  verdict is probe_report.py --welcome-verdict on the three launches, and the driver exits 2 if it fails.
+#                  A label, --welcome-fault, --component, --dry-run and --no-daily-ok, nothing else. See "Welcome trial" in
+#                  docs/OPEN_PATH_PROBE.md.
+#   --welcome-fault
+#                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
+#                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
+#                  Skip writes display_size too (unpinned, so it reads back and welcome_seen follows).
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
 #                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
@@ -402,6 +434,10 @@ ROUTER=0
 ROLES=0
 # --browser (W18).
 BROWSER=0
+# --welcome (Z6): the run, and --welcome-fault's negative control; the plan's welcome_fault for the next launch.
+WELCOME=""
+WELCOME_FAULT=""
+WELCOME_PLAN_FAULT=""
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -538,7 +574,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles or --browser): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser or --welcome): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1016,7 +1052,7 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
@@ -1138,12 +1174,13 @@ set_run_owner() {
 }
 
 # A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
-# one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both.
+# one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both; one --welcome had
+# (Z6), welcome_seen and what the sheet wrote.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k|*.router|*.roles|*.browser) return 0 ;;
+        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome) return 0 ;;
     esac
     return 1
 }
@@ -2253,6 +2290,205 @@ run_browser() {
     [ -z "$failed" ] || fail_exit "a check of the browser trial failed. See the report's \"Browser replace and the 200k Browser\"."
 }
 
+# ---------------------------------------------------------------------------------- the welcome sheet
+
+# Z6 (p8-design section 6, with L1-L5 and L8): the welcome sheet driven in the sandbox, with no playback. A run is three
+# launches on one fresh copy, with base's layout unless the run names one. Launch 0 primes the copy: smoke, with the sheet
+# pinned answered as in every run, so the first-launch migrations are done before the welcome launch is judged (L3). Then
+# prepare-run --unanswered takes welcome_seen out of the copy (L4), and launch 1 has the welcome trial with welcome_seen
+# unpinned. Launch 2 has smoke with it still unpinned, so an answer is read back as the next launch reads it (L6): listops
+# too in skip and classic, the runs whose listops the orchestrator holds against p4-base (L8); in quit a welcome trial that
+# only waits for the sheet again and leaves it up. The copy holds welcome_seen and what the sheet wrote, so it is the
+# label's, and no --reuse-run runs on it.
+#
+# Each run: the layout, launch 1's and 2's pin_settings (null unpins; every key the run expects written is unpinned, as
+# the sheet reads each write back through the pins, L8), the welcome trial (what it sets, how it answers, and what the
+# verdict expects), and launch 2's trials. The trial chooses relative to the copy's real values (L4), so expect.writes
+# names keys, and pre_* "real" means what the real store held at the trial's start.
+readonly WELCOME_RUNS="skip classic browsing browsing-role style quit pair browsing-preset"
+readonly WELCOME_PIN_WELCOME='{"welcome_seen": null}'
+readonly WELCOME_PIN_BROWSING='{"welcome_seen": null, "jl.browsing.mode": null}'
+
+# WELCOME_LAYOUT, WELCOME_PIN, WELCOME_TRIAL, WELCOME_TEXT, WELCOME_RETURN (smoke, smoke-listops or smoke-sheet) and
+# WELCOME_RETURN_SMOKE_CHECK for the run, with --welcome-fault's changes.
+welcome_run_plan() {
+    local run="$1" fields expect
+    WELCOME_LAYOUT=""
+    WELCOME_PIN="$WELCOME_PIN_WELCOME"
+    WELCOME_RETURN=smoke
+    WELCOME_RETURN_SMOKE_CHECK=1
+    case "$run" in
+        skip)
+            fields='"action": "skip", "via": "key"'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0'
+            WELCOME_TEXT="Escape on the sheet: Skip"
+            WELCOME_RETURN=smoke-listops
+            ;;
+        classic)
+            fields='"action": "done", "via": "key"'
+            expect='"writes": ["welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0'
+            WELCOME_TEXT="Return on the sheet with nothing changed: Done, Classic"
+            WELCOME_RETURN=smoke-listops
+            ;;
+        browsing)
+            WELCOME_PIN="$WELCOME_PIN_BROWSING"
+            fields='"action": "done", "via": "button", "browsing": "other", "browsing_on_after": 1'
+            expect='"writes": ["jl.browsing.mode", "welcome_seen"], "outcome": "done", "via": "button", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
+            WELCOME_TEXT="the other playing choice (Browsing on base), a click on Done; then Browsing pinned on with the default layout"
+            ;;
+        browsing-role)
+            WELCOME_LAYOUT="$SCRIPT_DIR/layouts/role-pair.txt"
+            WELCOME_PIN="$WELCOME_PIN_BROWSING"
+            fields='"action": "done", "via": "key", "browsing": "other", "role": 1'
+            expect='"writes": ["jl.browsing.mode", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": "real", "pre_style": 0, "pre_size": 1'
+            WELCOME_TEXT="role-pair.txt, the other playing choice (Browsing on base), Return: what Done with Browsing makes (L2)"
+            # Its copy has the role playlists Done made, so smoke's playlist count isn't base's.
+            WELCOME_RETURN_SMOKE_CHECK=0
+            ;;
+        style)
+            WELCOME_PIN='{"welcome_seen": null, "display_style": null, "display_size": null}'
+            fields='"action": "done", "via": "key", "style": "other", "size": "other", "applied": 1'
+            expect='"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "done", "via": "key", "pre_browsing": 0, "pre_style": "real", "pre_size": "real", "router_marks": 0'
+            WELCOME_TEXT="another style and row size (Rows and Large on base), Return; the panel applies them with no detection job"
+            ;;
+        quit)
+            fields='"action": "quit", "via": "key", "style": "other"'
+            expect='"writes": [], "outcome": "closed", "via": "quit", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0, "sheet_again": 1'
+            WELCOME_TEXT="another style chosen, then the quit with the sheet up: nothing written, and the sheet again in launch 2"
+            WELCOME_RETURN=smoke-sheet
+            ;;
+        pair)
+            WELCOME_LAYOUT="$SCRIPT_DIR/layouts/welcome-pair.txt"
+            fields='"action": "skip", "via": "key"'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_browsing": 0, "pre_style": 0, "pre_size": 1, "router_marks": 0, "panels": 2'
+            WELCOME_TEXT="welcome-pair.txt, two panels: one sheet, then Escape"
+            ;;
+        browsing-preset)
+            WELCOME_PIN='{"welcome_seen": null, "jl.browsing.mode": 1}'
+            fields='"action": "skip", "via": "button"'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "button", "pre_browsing": 1, "pre_style": 0, "pre_size": 1'
+            WELCOME_TEXT="Browsing pinned on: Browsing preselected, a click on Skip"
+            ;;
+    esac
+    case "$WELCOME_FAULT" in
+        pinned)
+            # The negative control (L5): launch 1 keeps the default pin, so the sheet reads as answered and never shows.
+            WELCOME_PIN1=""
+            WELCOME_TEXT="$WELCOME_TEXT; the negative control: welcome_seen left pinned answered"
+            ;;
+        extra_write)
+            # The negative control (L5): Skip writes display_size too, unpinned here so the write reads back and
+            # welcome_seen follows; the census and the writes seen must fail the verdict.
+            WELCOME_PIN="${WELCOME_PIN%\}}, \"display_size\": null}"
+            WELCOME_PIN1="$WELCOME_PIN"
+            WELCOME_TEXT="$WELCOME_TEXT; the negative control: the probe's welcome_fault extra_write"
+            ;;
+        *) WELCOME_PIN1="$WELCOME_PIN" ;;
+    esac
+    WELCOME_TRIAL="{\"kind\": \"welcome\", \"run\": \"$run\", $fields, \"expect\": {$expect}}"
+}
+
+# The smoke-check of a finished launch (probe_sandbox.sh smoke-check), its output in the log: 0, or 2 for a failure, which
+# the two-attempt rule takes as a failed attempt.
+welcome_smoke_check() {
+    local name
+    if [ "$DRY_RUN" = 1 ]; then
+        sandbox smoke-check "$1.a<n>"
+        return 0
+    fi
+    name="$(roles_latest "$1")"
+    [ -n "$name" ] || return "$EXIT_FAILED"
+    sandbox smoke-check "$(basename "$name")" && return 0
+    say "  $(basename "$name"): smoke-check failed. See $LOG"
+    return "$EXIT_FAILED"
+}
+
+# The three launches, the first on a fresh copy, owned at once: each reads what the one before left in it, so a failed
+# launch runs all three again from a fresh copy.
+welcome_attempt() {
+    local index
+    local -a prepare=()
+    reset_run || return $?
+    set_run_owner "$LABEL.welcome"
+    [ -z "$WELCOME_LAYOUT" ] || prepare=(--layout "$WELCOME_LAYOUT")
+    if [ "${#prepare[@]}" -gt 0 ]; then
+        sandbox prepare-run "${prepare[@]}" || return $?
+    fi
+    ART_EXPECT=any
+    LAUNCH_EXTRA_WAIT=0
+    QUIT_CHECK=0
+    WELCOME_PLAN_FAULT=""
+    STYLE_PIN_JSON=""
+    TRIALS_JSON='{"kind": "smoke"}'
+    TRIALS_TEXT="welcome, launch 0: smoke, the sheet pinned answered (L3)"
+    run_launch "$LABEL.welcome.r0.app" welcome 0 app || return $?
+    welcome_smoke_check "$LABEL.welcome.r0.app" || return $?
+
+    sandbox prepare-run --unanswered || return $?
+    STYLE_PIN_JSON="$WELCOME_PIN1"
+    [ "$WELCOME_FAULT" != extra_write ] || WELCOME_PLAN_FAULT=extra_write
+    TRIALS_JSON="$WELCOME_TRIAL"
+    TRIALS_TEXT="welcome, launch 1: $WELCOME_TEXT"
+    [ "$WELCOME" != quit ] || QUIT_CHECK=1
+    run_launch "$LABEL.welcome.r1.app" welcome 1 app || return $?
+
+    WELCOME_PLAN_FAULT=""
+    STYLE_PIN_JSON="$WELCOME_PIN"
+    case "$WELCOME_RETURN" in
+        smoke-listops)
+            index="$(target_index 10k)"
+            sandbox prepare-run --active "${index:-0}" || return $?
+            # As --listops runs it, the host's own switch first (quiet), then smoke, once listops has put back what it made.
+            build_listops_trials
+            TRIALS_JSON="$TRIALS_JSON, {\"kind\": \"smoke\"}"
+            TRIALS_TEXT="welcome, launch 2: $TRIALS_TEXT, then smoke, the answer read back"
+            ;;
+        smoke-sheet)
+            TRIALS_JSON='{"kind": "smoke"}, {"kind": "welcome", "run": "quit", "action": "quit", "via": "key", "expect": {"writes": []}}'
+            TRIALS_TEXT="welcome, launch 2: smoke, then the sheet again, left up for the quit"
+            ;;
+        *)
+            TRIALS_JSON='{"kind": "smoke"}'
+            TRIALS_TEXT="welcome, launch 2: smoke, the answer read back"
+            ;;
+    esac
+    run_launch "$LABEL.welcome.r2.app" welcome 2 app || return $?
+    QUIT_CHECK=0
+    [ "$WELCOME_RETURN_SMOKE_CHECK" = 0 ] || welcome_smoke_check "$LABEL.welcome.r2.app"
+}
+
+run_welcome() {
+    local first second third verdict
+    preflight
+    LAUNCHES_LEFT=3
+    welcome_run_plan "$WELCOME"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.welcome.r0.app" && launch_done "$LABEL.welcome.r1.app" && launch_done "$LABEL.welcome.r2.app"; then
+        say "Nothing to run."
+    else
+        say "The welcome run $WELCOME$([ -z "$WELCOME_FAULT" ] || printf ' with the fault %s' "$WELCOME_FAULT"): three launches on one fresh run copy$([ -z "$WELCOME_LAYOUT" ] || printf ' with %s' "$(basename "$WELCOME_LAYOUT")"). Estimate: about 1-2 min each, not measured yet."
+        with_retry welcome_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --welcome-verdict $OUTS/$LABEL.welcome.r0.app.a<n> $OUTS/$LABEL.welcome.r1.app.a<n> $OUTS/$LABEL.welcome.r2.app.a<n>"
+        return 0
+    fi
+    first="$(roles_latest "$LABEL.welcome.r0.app")"
+    second="$(roles_latest "$LABEL.welcome.r1.app")"
+    third="$(roles_latest "$LABEL.welcome.r2.app")"
+    [ -n "$first" ] && [ -n "$second" ] && [ -n "$third" ] || fail_exit "no finished set of three welcome launches for $LABEL"
+    verdict="$("$REPORT" --welcome-verdict "$first" "$second" "$third")" || fail_exit "the report couldn't read $first, $second and $third"
+    say "Welcome ($WELCOME): $verdict"
+    if [ "$WELCOME_RETURN" = smoke-listops ]; then
+        say "Launch 2's listops against p4-base: $REPORT $OUTS --label $LABEL --compare p4-base"
+    fi
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the welcome trial failed. See the report's \"Welcome sheet\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -2544,6 +2780,8 @@ main() {
             --router) ROUTER=1 ;;
             --roles) ROLES=1 ;;
             --browser) BROWSER=1 ;;
+            --welcome) [ $# -ge 2 ] || die "--welcome needs a run: $WELCOME_RUNS"; WELCOME="$2"; shift ;;
+            --welcome-fault) [ $# -ge 2 ] || die "--welcome-fault needs pinned or extra_write"; WELCOME_FAULT="$2"; shift ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -2577,6 +2815,33 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --welcome (Z6) is a mode of its own: a run, a label, and --welcome-fault with skip.
+    if [ -n "$WELCOME$WELCOME_FAULT" ]; then
+        [ -n "$WELCOME" ] || die "--welcome-fault goes with --welcome skip"
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--welcome takes a run, a label, --welcome-fault, --component, --dry-run and --no-daily-ok, and nothing else"
+        case " $WELCOME_RUNS " in
+            *" $WELCOME "*) ;;
+            *) die "--welcome takes one of: $WELCOME_RUNS. '$WELCOME' isn't one" ;;
+        esac
+        case "$WELCOME_FAULT" in
+            ""|pinned|extra_write) ;;
+            *) die "--welcome-fault is pinned or extra_write: '$WELCOME_FAULT'" ;;
+        esac
+        [ -z "$WELCOME_FAULT" ] || [ "$WELCOME" = skip ] || die "--welcome-fault goes with --welcome skip, whose verdict it must fail"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=welcome
+        run_welcome
+        return
+    fi
     # --browser (W18) is a mode of its own: a label and nothing else.
     if [ "$BROWSER" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

@@ -1,0 +1,27 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0 display_size=1 welcome_seen=real
+1000000000	instantiate	259	0	0	0
+# welcome_check	1500000000	reason=scheduled
+# trial	index=0 kind=smoke	loadavg=1.00 1.00 1.00
+# smoke	2000000000	playlists=4
+# trial	index=1 kind=welcome	loadavg=1.00 1.00 1.00
+# trial_begin	3000000000	index=1 kind=welcome action=quit via=key browsing=keep style=keep size=keep playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
+# welcome_png	3100000000	status=ok file=welcome-quit.png
+# welcome_choice	3100000001	index=1 browsing=0 style=0 size=1 pre_browsing=0 pre_style=0 pre_row=1 pre_tile=1 set=1
+# trial_end	3200000000	index=1 kind=welcome status=ok elapsed_ms=200 guard_stops=0
+# welcome_shown	2600000000	kind=auto host=classic panels=1 chosen=0 pre_browsing=0 pre_style=0 pre_size=1 size_key=display_size
+# trial	quit	loadavg=0 0 0
+# welcome_end	9500000000	outcome=closed via=quit writes=- readback=-
+# welcome_writes	9500000000	keys=-
+# census_pl	9000000001	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000002	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000003	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000004	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	9000000020	jl_browsing=0 spl_keys=40 playlists=4 us=180
+# plan_done	9000000021	trials=1 then=quit

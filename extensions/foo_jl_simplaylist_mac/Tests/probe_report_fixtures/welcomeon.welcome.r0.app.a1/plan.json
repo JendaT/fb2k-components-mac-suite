@@ -1,0 +1,1 @@
+{"matrix": "welcome", "label": "welcomeon", "row": "welcome", "rep": 0, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "smoke"}], "then": "quit"}
