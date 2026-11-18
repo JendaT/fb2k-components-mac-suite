@@ -140,6 +140,14 @@ bool windowRemembered(NSWindow *window) {
     return false;
 }
 
+bool viewRemembered(id object) {
+    if (!object || !g_coordinator) return false;
+    for (SimPlaylistView *view : g_coordinator->panels) {
+        if (view && view == object) return true;
+    }
+    return false;
+}
+
 void remember(SimPlaylistView *view) {
     Coordinator &c = coordinator();
     for (SimPlaylistView *known : c.panels) {
@@ -186,6 +194,14 @@ void startObserving() {
                                                 queue:main
                                            usingBlock:^(NSNotification *) {
                                                scheduleCheck(kRecheckDelay);
+                                           }]];
+    // A remembered panel shown again (L8): a hidden page selected or a tab put back. Neither opens a playlist, so neither
+    // lands, and nothing above fires for it in a window that's already key.
+    [c.observers addObject:[center addObserverForName:SimPlaylistViewRevealedNotification
+                                               object:nil
+                                                queue:main
+                                           usingBlock:^(NSNotification *note) {
+                                               if (viewRemembered(note.object)) scheduleCheck(kRecheckDelay);
                                            }]];
     // A full-screen transition, from its will to its did: busy meanwhile (L8), and a check at its end. A failed transition
     // has no notification (only a delegate method), so a will with no did lapses after kTransitionLapse, with a check.

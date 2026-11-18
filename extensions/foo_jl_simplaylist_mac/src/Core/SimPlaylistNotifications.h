@@ -39,6 +39,13 @@
 //                       its start hop, a hop after on_init, and every change since.
 //                       Posted on main by Integration/PlayRouterService.mm; role
 //                       panels (W14) re-resolve their playlist and band.
+//    ViewRevealed     — a panel's view can be seen where it couldn't: a hidden
+//                       ancestor shown again (a shell page selected, which only
+//                       toggles hidden) or the view put back into a window (a tab
+//                       view's tab selected). Neither opens a playlist, so neither
+//                       lands. Posted on main by UI/SimPlaylistView.mm, object: the
+//                       view. The welcome sheet's coordinator re-checks on it while
+//                       the sheet is unanswered (p8-design L8).
 //
 
 #import <Foundation/Foundation.h>
@@ -51,5 +58,6 @@ extern NSString *const SimPlaylistColumnsChangedNotification;
 extern NSString *const SimPlaylistArtChangedNotification;
 extern NSString *const SimPlaylistArtChangedKey;
 extern NSString *const SimPlaylistBrowsingChangedNotification;
+extern NSString *const SimPlaylistViewRevealedNotification;
 
 NS_ASSUME_NONNULL_END

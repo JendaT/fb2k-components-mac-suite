@@ -5232,3 +5232,31 @@ checked writes against the show-time snapshot, the window's close, full-screen t
 - **Not checked here**: anything in the app, the sheet on a real window, the arrow keys between the radios, VoiceOver,
   full screen, the window closing with it up, the key-equivalent paths through `NSApp` (the tests send through the
   sheet's window). The sandbox notes need an orchestrator launch; Z6 adds the trial.
+
+## 2026-11-18: the welcome sheet re-checks when a hidden panel is shown (Z5 review)
+
+Review finding on Z5. L8 asks for a re-check on a tab reveal and names the mechanism as "`landed()` of a newly visible panel";
+the Z5 commit and `WelcomeCoordinator.h` said a revealed tab lands. It doesn't: `landed()` comes only at the end of an open,
+the panel opens in `-loadView` whether it's visible or not, and nothing in SimPlaylist ran on a reveal. The JL shell switches
+pages by toggling `hidden` alone (every page made up front, hidden), and a tab view puts the selected tab's view back into the
+window. So with SimPlaylist on a shell page that isn't selected at launch, the 1 s check noted `reason=hidden`, and a click on
+that page in a window that's already key, in an active app, fired none of the coordinator's triggers: the sheet waited for an
+unrelated playlist switch, key change, activation or the next launch. Nothing was written meanwhile.
+
+- **Fix**: the view posts `SimPlaylistViewRevealedNotification` (new in `Core/SimPlaylistNotifications.h`, object: the view)
+  from `viewDidUnhide`, which AppKit sends to every descendant when a hidden ancestor is shown, and from
+  `viewDidMoveToWindow`, each only with a window and nothing above it hidden. The coordinator observes it with its other
+  triggers (registered at the first unanswered `landed()`, removed when finished) and schedules a check 0.3 s later for a
+  remembered view. The intent of L8 holds; its parenthetical's mechanism is replaced, since a reveal never lands. The view
+  stays SDK-free and writes no frame for it; nothing else observes the post, so the controller, the delegate and classic are
+  as they were. An answered profile has no observer.
+- **Tests**: `SimPlaylistViewFrameTests` (359 checks), in a borderless window never ordered in: a page hidden, put in the
+  window and shown posts once with the view as object, a hide posts nothing, the content shown under a page still hidden
+  posts nothing, the view's own hide and show posts once; a tab view posts when its tab is selected and not for another tab;
+  nothing with no window. Five scratch mutations of the hook (no `viewDidUnhide`, no `viewDidMoveToWindow`, no hidden guard,
+  no window guard, a nil object) each fail it. AppKit's descendant `viewDidUnhide` was checked first in a standalone program.
+  Nine suites that link `SimPlaylistView.mm` add `src/Core/SimPlaylistNotifications.mm` to `TEST_DEPS`.
+- **Not checked here**: the coordinator's observer in the app (it uses the SDK, so no unit test) and the shell's own page
+  switch (the shell isn't on this branch). No trial selects a shell page yet: on an `--unanswered` copy with `welcome_seen`
+  unpinned and SimPlaylist on a shell page other than the first, the launch should note `welcome_check reason=hidden`, then
+  `welcome_shown` about 0.3 s after that page is selected; a hands-on check or a later trial.

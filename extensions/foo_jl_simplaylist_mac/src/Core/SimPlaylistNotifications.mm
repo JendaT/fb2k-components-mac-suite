@@ -13,3 +13,4 @@ NSString *const SimPlaylistColumnsChangedNotification = @"SimPlaylistCustomColum
 NSString *const SimPlaylistArtChangedNotification = @"SimPlaylistArtChanged";
 NSString *const SimPlaylistArtChangedKey = @"key";
 NSString *const SimPlaylistBrowsingChangedNotification = @"SimPlaylistBrowsingChanged";
+NSString *const SimPlaylistViewRevealedNotification = @"SimPlaylistViewRevealed";

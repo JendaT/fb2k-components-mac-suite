@@ -87,6 +87,13 @@ What the protocols leave out, on purpose (design section 1, correction 6):
 method left out of any of them, or added to a protocol without them, fails the build. The view calls each method with no
 `respondsToSelector:`; a nil data source or delegate is the only optional case.
 
+**One notification, beside the delegate.** The view posts `SimPlaylistViewRevealedNotification` (`Core/SimPlaylistNotifications.h`),
+with itself as the object, when it can be seen where it couldn't: from `viewDidUnhide` (a hidden ancestor shown again, as a
+shell page is) and from `viewDidMoveToWindow` (put back into a window, as a tab view's tab is), each only with a window and
+nothing above it hidden. Neither opens a playlist, so neither reaches the panel's `landed()`. The welcome sheet's coordinator
+observes it while the sheet is unanswered (p8-design L8); nothing else does, so the controller and the delegate are as they
+were. Every suite that links `SimPlaylistView.mm` lists `src/Core/SimPlaylistNotifications.mm` in its `TEST_DEPS`.
+
 **State the controller writes into the view:** `-applyDisplayLayout:` (the rows, once per push), `-applySettings:`, `columns` and
 `groupColumnWidth` (the columns controller is their one writer), `-applySelection:` and `focusIndex` from the host,
 `playingIndex`, `echoIndex` (W17: the Browser's row Now Playing plays, -1 for none), `playlistToken` (the playlist's ref as text,
@@ -332,7 +339,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `isEqual:`, and so is the scroll view background `configureScrollViewForGlass` sets, glass off and on. The playing row's fill,
   derived from a catalog colour, is pinned by what it resolves to in light and dark.
 - **`SimPlaylistViewFrameTests`**: the frame above (sizing, the clip watch, the redraw on a size change, the width to the delegate
-  before the sizing and never for height alone) and the viewport API.
+  before the sizing and never for height alone), the viewport API, and the reveal post, in a borderless window never ordered
+  in: a hidden page shown, a tab view's tab selected, and none with no window, under a page still hidden, or for a hide.
 - **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A
   view with no window is never first responder, so the modifier rules behind that gate aren't reached. In Rows (Y6), List's
   key code at Rows' metrics: Down moves one track and PageDown the visible height over 48 points. `-becomeFirstResponder`

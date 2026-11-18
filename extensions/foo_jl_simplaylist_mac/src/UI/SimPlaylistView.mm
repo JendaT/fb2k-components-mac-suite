@@ -21,6 +21,7 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SimPlaylistSettings.h"
+#import "../Core/SimPlaylistNotifications.h"
 #include "../Core/WheelRoute.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -493,6 +494,27 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     SPL_BEGIN(frame);
     [self reloadData];
     SPL_END(frame);
+}
+
+#pragma mark - Shown again
+
+// The view can be seen where it couldn't: a hidden ancestor shown again, which reaches every descendant's viewDidUnhide (a
+// shell page selected, which only toggles hidden), or the view put back into a window while nothing above it is hidden (a
+// tab view's tab selected). Neither opens a playlist, so neither lands, and the welcome sheet's coordinator, waiting on a
+// hidden panel, hears it here (SimPlaylistNotifications.h, p8-design L8). Nothing in the view changes.
+static void postRevealedIfShown(SimPlaylistView *view) {
+    if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistViewRevealedNotification object:view];
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    postRevealedIfShown(self);
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    postRevealedIfShown(self);
 }
 
 #pragma mark - Layout Calculations

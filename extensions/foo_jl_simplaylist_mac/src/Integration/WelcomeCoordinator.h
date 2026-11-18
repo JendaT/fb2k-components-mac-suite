@@ -6,13 +6,15 @@
 //  rules are Core/WelcomeSheetPolicy.h's; the sheet is UI/SimPlaylistWelcomeSheet.h. This side reads the stored values,
 //  attaches the sheet, writes, posts and notes.
 //
-//  At the first landed() of any panel it reads welcome_seen once, pin-aware. Answered (or quitting): nothing more for the
-//  rest of the process, so an answered profile pays that one int read. Unanswered: it remembers each panel's view as it
-//  lands (weak, in the order seen) and checks 1 s later, then again 0.3 s after another landed() (a newly visible panel's
-//  included: a tab revealed lands), a remembered window's key, deminiaturize or sheet end, the app's activation, or the
-//  end of a full-screen transition; a check takes the key window's first visible panel, else the first visible one, and
-//  waits while that window has a sheet or is entering or leaving full screen, or an app-modal session runs. One sheet,
-//  once per process, on that panel's window (view.window, never the main or key window).
+//  At the first landed() of any panel it reads welcome_seen once, pin-aware. Answered (or quitting): nothing more for
+//  the rest of the process, so an answered profile pays that one int read. Unanswered: it remembers each panel's view
+//  as it lands (weak, in the order seen) and checks 1 s later, then again 0.3 s after another landed() (a panel added
+//  mid-session), a remembered panel's view shown again (SimPlaylistViewRevealedNotification: a hidden shell page
+//  selected, or a tab put back into its window, neither of which opens a playlist, so neither lands), a remembered
+//  window's key, deminiaturize or sheet end, the app's activation, or the end of a full-screen transition; a check
+//  takes the key window's first visible panel, else the first visible one, and waits while that window has a sheet or
+//  is entering or leaving full screen, or an app-modal session runs. One sheet, once per process, on that panel's
+//  window (view.window, never the main or key window).
 //
 //  Done and Skip write, in one configStore transaction, what welcomeWrites says against the values read when the sheet
 //  showed (L8): the mode through storeBrowsingMode, which calls browsingChanged() (the Preferences box's path, L2), the

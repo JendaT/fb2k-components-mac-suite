@@ -24,6 +24,10 @@
 //  the top at the header's height, the header under it and the scroll view below, kept so by the autoresizing masks
 //  through a host's resize. The band's button: hidden with no title, at the right end with one, its click calling its
 //  action.
+//  Shown again (p8-design L8, the welcome sheet's re-check on a shown tab): SimPlaylistViewRevealedNotification, with the
+//  view, once each time a hidden ancestor is shown in a window or a tab view puts the view back into one; never with no
+//  window, under a page still hidden, or for a hide or a removal. The one test here with a window: borderless, deferred,
+//  never ordered in.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
@@ -32,11 +36,13 @@
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
 // TEST_DEPS: src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/Core/ColumnFitter.h"
+#import "../src/Core/SimPlaylistNotifications.h"
 #import "../src/UI/SimPlaylistHeaderBar.h"
 #import "../src/UI/SimPlaylistRoleBand.h"
 #include "../src/Core/DisplayStyle.h"
@@ -876,6 +882,92 @@ void testRoleBandButton() {
     CHECK(band.button.hidden, "an empty title too");
 }
 
+// What the posts of SimPlaylistViewRevealedNotification were, for one view, and for any other object.
+struct RevealCount {
+    int mine = 0;
+    int others = 0;
+};
+
+// The view says when it can be seen where it couldn't (SimPlaylistNotifications.h; the welcome sheet's re-check on a
+// shown tab, p8-design L8): a hidden ancestor shown again in a window (a shell page, which only toggles hidden), or the
+// view put back into a window with nothing above it hidden (a tab view's tab). Never with no window, never while
+// anything above it is still hidden, never for a hide or a removal. A borderless window, never ordered in.
+void testRevealedWhenShownInAWindow() {
+    HostedView host = hostedView(kVisible);
+    __block RevealCount count;
+    CountingPlaylistView *mine = host.view;
+    id token = [[NSNotificationCenter defaultCenter] addObserverForName:SimPlaylistViewRevealedNotification
+                                                                 object:nil
+                                                                  queue:nil
+                                                             usingBlock:^(NSNotification *note) {
+                                                                 if (note.object == mine) {
+                                                                     count.mine++;
+                                                                 } else {
+                                                                     count.others++;
+                                                                 }
+                                                             }];
+    NSView *page = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kVisible.width, kVisible.height)];
+    [page addSubview:host.scrollView];
+
+    g_context = "reveal: no window";
+    page.hidden = YES;
+    page.hidden = NO;
+    host.view.hidden = YES;
+    host.view.hidden = NO;
+    CHECK_EQ(count.mine, 0, "a page hidden and shown with no window: no post");
+
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 400)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:YES];
+    window.releasedWhenClosed = NO;
+
+    g_context = "reveal: a shell page";
+    page.hidden = YES;
+    [window.contentView addSubview:page];
+    CHECK(host.view.window == window, "the view is in the window");
+    CHECK_EQ(count.mine, 0, "put into the window under a hidden page: no post");
+    page.hidden = NO;
+    CHECK_EQ(count.mine, 1, "the page shown: one post, the view as its object");
+    page.hidden = YES;
+    CHECK_EQ(count.mine, 1, "the page hidden: none");
+    page.hidden = NO;
+    CHECK_EQ(count.mine, 2, "shown again: one more");
+    window.contentView.hidden = YES;
+    page.hidden = YES;
+    window.contentView.hidden = NO;
+    CHECK_EQ(count.mine, 2, "the window's content shown with the page still hidden: none");
+    page.hidden = NO;
+    CHECK_EQ(count.mine, 3, "then the page shown: one");
+    host.view.hidden = YES;
+    host.view.hidden = NO;
+    CHECK_EQ(count.mine, 4, "the view itself hidden and shown: one");
+
+    g_context = "reveal: a tab view";
+    [page removeFromSuperview];
+    CHECK_EQ(count.mine, 4, "taken out of the window: none");
+    NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 500, 400)];
+    NSTabViewItem *other = [[NSTabViewItem alloc] initWithIdentifier:@"other"];
+    other.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 400)];
+    NSTabViewItem *panel = [[NSTabViewItem alloc] initWithIdentifier:@"panel"];
+    panel.view = page;
+    [tabs addTabViewItem:other];
+    [tabs addTabViewItem:panel];
+    [window.contentView addSubview:tabs];
+    CHECK_EQ(count.mine, 4, "the tab view in the window, another tab selected: none");
+    [tabs selectTabViewItem:panel];
+    CHECK_EQ(count.mine, 5, "its tab selected: one");
+    [tabs selectTabViewItem:other];
+    CHECK_EQ(count.mine, 5, "another tab selected: none");
+    [tabs selectTabViewItem:panel];
+    CHECK_EQ(count.mine, 6, "its tab again: one");
+    CHECK_EQ(count.others, 0, "nothing else posts it");
+
+    [[NSNotificationCenter defaultCenter] removeObserver:token];
+    [tabs removeFromSuperview];
+    [window close];
+}
+
 }  // namespace
 
 int main() {
@@ -900,6 +992,7 @@ int main() {
         testForcedFillDocumentIsClipWidth();
         testRowsDocumentHeight();
         testWindowPointsPerTrackIsRowHeight();
+        testRevealedWhenShownInAWindow();
     }
     TEST_MAIN_END();
 }
