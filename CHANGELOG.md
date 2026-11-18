@@ -112,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dropped files and URLs**: They go in where the list is when the import finishes, at the end if the drop place is past it by then, and the first added track gets focus, also when appended, instead of focus being cleared; if the playlist is locked against adding by then, nothing goes in and the console says so; untested in the app.
 - **Horizontal scrollbar going away**: With scroll bars always shown, a list shorter than the panel now grows into the room the horizontal scrollbar leaves when it hides, instead of keeping a strip at the bottom that took no clicks or drops until the next edit or panel resize; untested in the app.
 - **Saved columns**: Fields from a newer version survive a save, as presets already do.
+- **Config database**: 1.6.x's group cache rows, unused since layouts moved to files, are removed; a reinstalled 1.6.x groups each playlist again on first open.
 
 ### [1.6.2] - 2026-11-05
 

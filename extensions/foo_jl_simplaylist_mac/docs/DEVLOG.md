@@ -5383,3 +5383,41 @@ the page reads and writes what it did before.
   "reopened" rows are Z3's.
 - **Not checked here**: anything in the app: the button, the sheet on the Preferences window, the window closing with it up,
   the front-bringing of the automatic sheet's window, and the page's reload. Hands-on item "Welcome Sheet… in Preferences".
+
+## 2026-11-18: The sweep removes 1.6.x's group cache rows (Z8)
+
+p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed list). R: config only; nothing drawn moves.
+
+- **What goes**: every `foo_simplaylist_mac.group_cache.<sanitized name>` row, the JSON layout cache 1.6.x keeps per playlist
+  name, read and written by nothing since layouts moved to files (D4, 2026-11-06). `sweepV1GroupCaches` (`SchemaRunner.{h,mm}`,
+  pure, beside `sweepScrollAnchors`) lists the domain `group_cache` and deletes only keys that begin with exactly
+  `group_cache.`, whatever the list holds: `group_presets`, `group_presets.corrupt`, the bare `group_cache`, `group_caches.*`
+  and `group_cache_*` stay. 1.6.x's empty playlist name gives `group_cache.`, which goes. It runs in `runOrphanSweep`
+  (`LayoutCache.mm`), right after the anchor sweep, 30 s after the first open, once a session, whatever playlists the host
+  lists (the rows are abandoned whichever playlists exist, so the anchor sweep's "no playlists listed" guard doesn't apply).
+- **Failure**: a list that fails (no store, or a throw: `listConfigKeysChecked`, new in `ConfigHelper.h`; `listConfigKeys`
+  is now it with an empty list for a failure, as before) deletes nothing, and so does an empty one. The deletes go in one
+  `configStore::acquireTransactionScope()`; if none opens, nothing goes this session. A delete that fails isn't counted and
+  comes round next session, as do rows a reinstalled 1.6.x writes again. One console line with the count when there was
+  anything to delete (inside the sweep's `SPL_CONSOLE_ASIDE`, so no listops step takes it).
+- **Probe**: a new point, `v1_cache_sweep`: a = keys the list gave (`listed=`, -1 for a failed list), b = rows erased
+  (`erased=`), c = microseconds for the list and the transaction (`us=`). L8 names it `v1_cache_sweep listed= erased= us=`;
+  it's a TSV mark rather than a `#` note because the Perturbed list (`PERTURBING` in `probe_report.py`) is of marks. It joins
+  `PERTURBING` beside `orphan_sweep` (new `SWEEPS`), and like it stays out of `REDRAWS_WHOLE_VIEW`, as it draws nothing. In a
+  probe build with the config overlay on (the reference shots), the deletes go to the overlay as every write there does, so
+  the real store keeps its rows.
+- **Census**: `census_spl_allow.txt`'s first line, `* spl:v1cache`, from the design, not a control: the removal comes in the
+  first launch on a copy that runs past 30 s and no launch after it. `probe_report_check.py` holds the repo's file to letting
+  `spl:v1cache` through and nothing beside it; the self-test does the same on its fake profile's row.
+- **Tests**: `SchemaRunnerTests` "v1 cache sweep": only `group_cache.*` goes, with `group_presets`, `group_presets.corrupt`,
+  `scroll_anchor.*` (both kinds), the bare domain name and look-alike names present in a list that holds every row; one
+  transaction with every delete inside it; nothing, and no transaction, on a failed list, an empty one, or one with no cache;
+  nothing on a refused transaction; a failed delete not counted and taken the next session; the counts. Five mutations in a
+  scratch copy (the prefix without its dot, deletes outside the transaction, counting failed deletes, a transaction for
+  nothing, a failed list read as empty) each fail the suite. `probe_report_check.py`: the mark perturbs a switch trial after
+  `switch_req` and not before it, beside `orphan_sweep` with both named, with a failed list's -1 too, and not a return trial.
+- **Not verified in the host**: the delete of a real 1.6.x row through `deleteConfigString` and the transaction's commit; that
+  `listDomainValues` on `foo_simplaylist_mac.group_cache` lists exactly those rows (the anchor sweep's reading of the SDK, as
+  for `scroll_anchor.g`); that `acquireTransactionScope()` gives a scope (the SDK's example takes one unchecked; a host that
+  gave none would keep the rows, read as b = 0 with a > 0 and "Removed 0 of N"). A launch past 30 s on a run copy answers both: `v1_cache_sweep` with b equal to the census before's
+  `v1cache` count, and the census after's count 0.

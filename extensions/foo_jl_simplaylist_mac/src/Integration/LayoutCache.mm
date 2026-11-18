@@ -16,6 +16,10 @@
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <functional>
+#include <time.h>
 #include <utility>
 #include <vector>
 
@@ -50,6 +54,48 @@ std::vector<PlaylistRef> livePlaylists() {
     return live;
 }
 
+// 1.6.x's group cache rows (Core/SchemaRunner.h, sweepV1GroupCaches; p8-design 2.3, Z8): all of them, in one configStore
+// transaction. A transaction that can't be opened (no store, a throw, or no scope given) deletes nothing, and the next
+// session tries again.
+void runV1CacheSweep() {
+#if SIMPLAYLIST_PROBE
+    const uint64_t beganNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
+    V1CacheSweepIO io;
+    io.listKeys = [] { return simplaylist_config::listConfigKeysChecked(kV1GroupCacheDomain); };
+    io.inTransaction = [](const std::function<void()> &body) {
+        fb2k::objRef scope;
+        try {
+            auto store = fb2k::configStore::get();
+            if (store.is_valid()) scope = store->acquireTransactionScope();
+        } catch (const std::exception &e) {
+            FB2K_console_formatter() << "[SimPlaylist] 1.6.x group cache rows kept: no config transaction: " << e.what();
+            return false;
+        } catch (...) {
+            FB2K_console_formatter() << "[SimPlaylist] 1.6.x group cache rows kept: no config transaction";
+            return false;
+        }
+        if (!scope.is_valid()) return false;
+        body();
+        return true;  // scope goes at the return, which saves the deletes together
+    };
+    io.erase = [](const std::string &key) { return simplaylist_config::deleteConfigString(key.c_str()); };
+    const V1CacheSweepResult result = sweepV1GroupCaches(io);
+#if SIMPLAYLIST_PROBE
+    const uint64_t tookUs = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - beganNs) / NSEC_PER_USEC;
+#endif
+    SPL_MARK(v1_cache_sweep, result.listFailed ? -1 : (int32_t)result.listed, (int32_t)result.erased,
+             (int32_t)std::min<uint64_t>(tookUs, INT32_MAX));
+    if (result.matched == 0) return;
+    if (result.erased == result.matched) {
+        FB2K_console_formatter() << "[SimPlaylist] Removed " << (unsigned)result.erased
+                                 << " group cache row(s) left by SimPlaylist 1.6.x";
+    } else {
+        FB2K_console_formatter() << "[SimPlaylist] Removed " << (unsigned)result.erased << " of " << (unsigned)result.matched
+                                 << " group cache row(s) left by SimPlaylist 1.6.x; the next session tries the rest";
+    }
+}
+
 void runOrphanSweep() {
     const std::vector<PlaylistRef> live = livePlaylists();
 
@@ -65,6 +111,8 @@ void runOrphanSweep() {
         FB2K_console_formatter() << "[SimPlaylist] Removed " << (unsigned)result.erased
                                  << " saved position(s) of playlists that no longer exist";
     }
+
+    runV1CacheSweep();
 
     layoutCacheStore().sweep(live);
     [AlbumArtCache sweepArtStore];

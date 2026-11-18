@@ -509,6 +509,11 @@ swept = sorted(red_launch.events + [report.Event(back_t + 1, "orphan_sweep", 259
 _, swept_trial = edited_return(swept)
 check("the orphan sweep draws nothing, so it can't", swept_trial.perturbed, False)
 check("and leaves the flags as they were", swept_trial.flags, red.flags)
+v1_swept_return = sorted(red_launch.events + [report.Event(back_t + 1, "orphan_sweep", 259, 29, 0, 1),
+                                              report.Event(back_t + 2, "v1_cache_sweep", 259, 4, 4, 1500)], key=lambda e: e.t)
+_, v1_swept_trial = edited_return(v1_swept_return)
+check("nor the 1.6.x cache sweep after it (Z8)", v1_swept_trial.perturbed, False)
+check("and the flags stay as they were with it", v1_swept_trial.flags, red.flags)
 _, cut_short = edited_return([e for e in red_launch.events if e.name != "ret_back"])
 check_true("no ret_back", "no ret_b, ret_left or ret_back" in cut_short.flags)
 # A return can draw and show every cover, and still not ask for what was withdrawn.
@@ -1807,6 +1812,16 @@ waited = revisit_launch(1, 7, [(-20000000, "orphan_sweep", 259, 3, 0, 1)], begin
 check("a sweep between trial_begin and switch_req doesn't perturb it", waited.perturbed, False)
 swept = revisit_launch(1, 7, [(2000000, "orphan_sweep", 259, 3, 0, 1)], begin=-50000000)
 check("one after switch_req does", swept.flags, ["perturbed: orphan_sweep 1"])
+# Z8 (p8-design L8): the 1.6.x group cache sweep's mark, right after the orphan sweep's, perturbs a trial the same way.
+v1_waited = revisit_launch(1, 7, [(-20000000, "v1_cache_sweep", 259, 4, 4, 1500)], begin=-50000000)
+check("the 1.6.x cache sweep before switch_req doesn't", v1_waited.perturbed, False)
+v1_swept = revisit_launch(1, 7, [(2000000, "v1_cache_sweep", 259, 4, 4, 1500)], begin=-50000000)
+check("after it, it does", v1_swept.flags, ["perturbed: v1_cache_sweep 1"])
+both_swept = revisit_launch(1, 7, [(2000000, "orphan_sweep", 259, 3, 0, 1), (2000100, "v1_cache_sweep", 259, 4, 4, 1500)],
+                            begin=-50000000)
+check("the two sweeps, each named", both_swept.flags, ["perturbed: orphan_sweep 1, v1_cache_sweep 1"])
+v1_failed = revisit_launch(1, 7, [(2000000, "v1_cache_sweep", 259, -1, 0, 20)], begin=-50000000)
+check("a failed list's mark too, as it took the store's time", v1_failed.flags, ["perturbed: v1_cache_sweep 1"])
 check("a clean hit's completion", clean.completion, "clean")
 check("its entry", clean.freshness, "clean")
 check("no list copied", clean.metrics.get("handle_copy"), 0.0)
@@ -3503,6 +3518,17 @@ check("the read of a census line by its code", report.read_census(os.path.join(F
 SPL_ALLOW_ENTRIES, SPL_ALLOW_PROBLEMS = report.read_spl_allow(report.DEFAULT_SPL_ALLOW)
 check("the repo's SimPlaylist allowances file has no line it may not hold", SPL_ALLOW_PROBLEMS, [])
 check("and every entry is an spl: code", [delta for _, delta in SPL_ALLOW_ENTRIES if not delta.startswith("spl:")], [])
+# Z8: the sweep's removal of 1.6.x's group cache rows is SimPlaylist's own write in any launch past 30 s, and the repo's file
+# lets it through, and nothing else beside it.
+with open(report.DEFAULT_SPL_ALLOW, encoding="utf-8") as f:
+    REPO_SPL_ALLOW = f.read()
+check_true("the repo's file allows spl:v1cache for any trial kind", ("*", "spl:v1cache") in SPL_ALLOW_ENTRIES)
+V1CACHE_SWEPT = family_is("spl", "v1cache", count="0", set=report_sha(""), values=report_sha(""))
+check("so the sweep's removal reads untouched under it", census_case(V1CACHE_SWEPT, spl=REPO_SPL_ALLOW),
+      "untouched (SimPlaylist's own writes allowed: spl:v1cache (count 4 before, 0 after))")
+check("and a display_style write beside it still changed", census_case(lambda folder: (V1CACHE_SWEPT(folder), STYLE_ADDED(folder)),
+                                                                       spl=REPO_SPL_ALLOW),
+      "changed: spl:display_style (added) (SimPlaylist's own writes allowed: spl:v1cache (count 4 before, 0 after))")
 # The census's fixed names (probe_sandbox.sh's SPL_CENSUS_KEYS) are every key ConfigHelper.h names, and the few others it
 # says, so a key added there and not here reads as the "other" family, never unseen: this check fails first.
 with open(os.path.join(HERE, "..", "Scripts", "probe_sandbox.sh"), encoding="utf-8") as f:

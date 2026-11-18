@@ -18,4 +18,8 @@
 # form, keeps every verdict short of untouched.
 #
 # The * lines come from the second launch on a copy (p8-design L3), so the first-launch migrations (schema, column ids,
-# pre_ids, anchors by GUID) aren't among them; those go in migrating lines, from a first launch on a fresh copy.
+# pre_ids, anchors by GUID) aren't among them; those go in migrating lines, from a first launch on a fresh copy. One comes
+# from the design instead (p8-design Z8): spl:v1cache, the sweep's removal of 1.6.x's group cache rows, in the first launch on
+# a copy that runs past the sweep's 30 s, first or later, and in no launch after it unless 1.6.x writes them again.
+
+* spl:v1cache  the sweep 30 s after the first open removes 1.6.x's group cache rows (Z8), in a launch that runs that long

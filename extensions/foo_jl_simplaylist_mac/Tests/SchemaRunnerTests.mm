@@ -12,6 +12,8 @@
 #include "../src/Core/SchemaRunner.h"
 #include "../src/Core/ScrollAnchorCodec.h"
 
+#include <cstring>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -362,6 +364,134 @@ int main() {
         io.erase = [](const std::string &) { return false; };
         CHECK_EQ(sweepScrollAnchors(live, io).erased, 0, "not counted");
         CHECK(rows.count(goneRow) == 1, "still there");
+    }
+
+    // 1.6.x's group caches (Z8). Every group_cache.<name> goes, in one transaction; nothing else, whatever the list holds;
+    // nothing at all on a list that failed or came back empty.
+    {
+        g_context = "v1 cache sweep";
+        std::map<std::string, std::string> rows;
+        // 1.6.x's own shapes: a sanitized name, one with its dashes and underscores, and the empty name's.
+        const std::vector<std::string> caches = {"group_cache.Rock", "group_cache.Jazz_-_Fusion", "group_cache.",
+                                                 // Not a shape 1.6.x writes, but under the prefix: it goes too.
+                                                 std::string("group_cache.g.") + kGuidA};
+        for (const std::string &key : caches) rows[key] = "{\"version\":1}";
+        // What must stay: the presets and their copy, the bare domain name, names that only start alike, anchors of
+        // both kinds, a fixed name.
+        const std::vector<std::string> kept = {"group_presets", "group_presets.corrupt", "group_cache", "group_caches.Rock",
+                                               "group_cache_Rock", "scroll_anchor.Rock", scrollAnchorKey(ref(kGuidA)),
+                                               "columns"};
+        for (const std::string &key : kept) rows[key] = "{}";
+
+        bool listFails = false;
+        bool refuseTransaction = false;
+        std::set<std::string> failErase;
+        int transactions = 0;
+        bool inside = false;
+        int erasesOutside = 0;
+        std::vector<std::string> erased;
+        V1CacheSweepIO io;
+        // A list that holds every row, as if the domain gave more than it says: the prefix decides alone.
+        io.listKeys = [&]() -> std::optional<std::vector<std::string>> {
+            if (listFails) return std::nullopt;
+            std::vector<std::string> keys;
+            for (const auto &row : rows) keys.push_back(row.first);
+            return keys;
+        };
+        io.inTransaction = [&](const std::function<void()> &body) {
+            if (refuseTransaction) return false;
+            transactions++;
+            inside = true;
+            body();
+            inside = false;
+            return true;
+        };
+        io.erase = [&](const std::string &key) {
+            if (!inside) erasesOutside++;
+            erased.push_back(key);
+            if (failErase.count(key)) return false;
+            rows.erase(key);
+            return true;
+        };
+        auto reset = [&] {
+            transactions = 0;
+            erasesOutside = 0;
+            erased.clear();
+        };
+
+        // A list that failed: nothing listed, nothing erased, no transaction opened.
+        listFails = true;
+        V1CacheSweepResult result = sweepV1GroupCaches(io);
+        CHECK(result.listFailed, "a failed list says so");
+        CHECK_EQ(result.listed, 0, "failed: nothing listed");
+        CHECK_EQ(result.matched, 0, "failed: nothing matched");
+        CHECK_EQ(result.erased, 0, "failed: nothing erased");
+        CHECK(erased.empty(), "failed: no delete asked");
+        CHECK_EQ(transactions, 0, "failed: no transaction");
+        CHECK_EQ(rows.size(), caches.size() + kept.size(), "failed: every row there");
+        listFails = false;
+
+        // No transaction to be had: nothing goes this session.
+        reset();
+        refuseTransaction = true;
+        result = sweepV1GroupCaches(io);
+        CHECK(!result.listFailed, "refused: the list answered");
+        CHECK_EQ(result.matched, caches.size(), "refused: the caches matched");
+        CHECK_EQ(result.erased, 0, "refused: nothing erased");
+        CHECK(erased.empty(), "refused: no delete asked");
+        CHECK_EQ(rows.size(), caches.size() + kept.size(), "refused: every row there");
+        refuseTransaction = false;
+
+        // A delete that fails isn't counted, and its row stays for the next session.
+        reset();
+        failErase = {"group_cache.Rock"};
+        result = sweepV1GroupCaches(io);
+        CHECK(!result.listFailed, "the list answered");
+        CHECK_EQ(result.listed, caches.size() + kept.size(), "saw every row");
+        CHECK_EQ(result.matched, caches.size(), "matched the caches, and only them");
+        CHECK_EQ(result.erased, caches.size() - 1, "the failed delete isn't counted");
+        CHECK_EQ(transactions, 1, "one transaction");
+        CHECK_EQ(erasesOutside, 0, "every delete inside it");
+        CHECK_EQ(erased.size(), caches.size(), "a delete asked for each cache, once");
+        for (const std::string &key : erased) {
+            CHECK(key.compare(0, std::strlen(kV1GroupCachePrefix), kV1GroupCachePrefix) == 0, "only a cache is asked for");
+        }
+        CHECK(rows.count("group_cache.Rock") == 1, "the failed one stays");
+        for (const std::string &key : caches) {
+            if (key != "group_cache.Rock") CHECK(rows.count(key) == 0, "a cache goes");
+        }
+        for (const std::string &key : kept) CHECK(rows.count(key) == 1, "what isn't a cache stays");
+
+        // The next session takes the one left.
+        reset();
+        failErase.clear();
+        result = sweepV1GroupCaches(io);
+        CHECK_EQ(result.listed, kept.size() + 1, "next session: what's left");
+        CHECK_EQ(result.matched, 1, "next session: the one cache");
+        CHECK_EQ(result.erased, 1, "next session: erased");
+        CHECK_EQ(transactions, 1, "next session: one transaction");
+        CHECK(rows.count("group_cache.Rock") == 0, "next session: gone");
+        CHECK_EQ(rows.size(), kept.size(), "next session: only what isn't a cache");
+
+        // Then nothing to do: a list with no cache in it opens no transaction and asks for no delete.
+        reset();
+        result = sweepV1GroupCaches(io);
+        CHECK(!result.listFailed, "no cache: the list answered");
+        CHECK_EQ(result.listed, kept.size(), "no cache: listed");
+        CHECK_EQ(result.matched, 0, "no cache: nothing matched");
+        CHECK_EQ(result.erased, 0, "no cache: nothing erased");
+        CHECK_EQ(transactions, 0, "no cache: no transaction");
+        CHECK(erased.empty(), "no cache: no delete asked");
+        for (const std::string &key : kept) CHECK(rows.count(key) == 1, "no cache: every row stays");
+
+        // An empty list: the same.
+        rows.clear();
+        reset();
+        result = sweepV1GroupCaches(io);
+        CHECK(!result.listFailed, "empty: not a failure");
+        CHECK_EQ(result.listed, 0, "empty: nothing listed");
+        CHECK_EQ(result.erased, 0, "empty: nothing erased");
+        CHECK_EQ(transactions, 0, "empty: no transaction");
     }
 
     TEST_MAIN_END();

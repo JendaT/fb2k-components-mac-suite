@@ -23,6 +23,9 @@
 //   init_stage         a = the stage id from init_stages
 //   schema_run         a = SchemaOutcome
 //   orphan_sweep       a = anchor rows listed, b = erased, c = 1 if it ran. Marks a cold or switch trial perturbed
+//   v1_cache_sweep     right after it, 1.6.x's group cache rows (Z8): a = keys the list gave (listed=), -1 if it failed,
+//                      b = rows erased (erased=), c = how long the list and the deletes' transaction took, in us (us=).
+//                      Marks a cold or switch trial perturbed, as orphan_sweep does
 //   h_added, h_removed, h_reordered, h_modified
 //                      a flush of the item callbacks took events of that kind, before any panel's refresh
 //                      for it. Once a flush, not per panel. a = events of that kind it took. h_modified
@@ -129,7 +132,7 @@
 //                      c = the playlist. Never in mode 0, nor with no entry by handle in the queue
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
-    X(schema_run) X(orphan_sweep)                                                  \
+    X(schema_run) X(orphan_sweep) X(v1_cache_sweep)                                \
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered) X(h_focus)    \
     X(b_edits)                                                                     \

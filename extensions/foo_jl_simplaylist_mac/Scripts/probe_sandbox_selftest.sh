@@ -3089,6 +3089,9 @@ census_after_change cn29 "/usr/bin/sqlite3 '$RUN_CONFIG' \"UPDATE configStrings 
 same "a scroll anchor moved" "$(census_verdict cn29)" "changed: spl:anchors (the same names, other values)"
 census_after_change cn30 "/usr/bin/sqlite3 '$RUN_CONFIG' \"DELETE FROM configStrings WHERE name = 'foo_simplaylist_mac.group_cache.four';\""
 same "1.6.x's group cache row gone" "$(census_verdict cn30)" "changed: spl:v1cache (count 1 before, 0 after)"
+same "which the repo's file lets through, the sweep's own (Z8)" \
+    "$(census_verdict_spl cn30 "$(dirname "$DRIVER")/census_spl_allow.txt")" \
+    "untouched (SimPlaylist's own writes allowed: spl:v1cache (count 1 before, 0 after))"
 /usr/bin/sqlite3 "$RUN_CONFIG" "DELETE FROM configInts WHERE name = 'foo_simplaylist_mac.display_style';"
 : > "$RUN_CONFIG-journal"
 expect "census before, a journal beside the run copy's config.sqlite" 0 -- census cn31 before

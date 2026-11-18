@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -83,5 +84,33 @@ struct AnchorSweepResult {
 };
 
 AnchorSweepResult sweepScrollAnchors(const std::vector<PlaylistRef> &live, const AnchorSweepIO &io);
+
+// 1.6.x's group caches, group_cache.<sanitized name>: one JSON row per playlist name, read and written by nothing since
+// layouts moved to files (D4). Every one goes, whatever playlists the host lists, so this runs with none listed too. The
+// domain to list; of what the list gives, only keys that begin with exactly kV1GroupCachePrefix are touched, so
+// group_presets, its .corrupt copy and anything else that turns up stay, whatever the list holds.
+//
+// A list that fails deletes nothing, and so does an empty one. The deletes go in one transaction (io.inTransaction), so
+// they're saved together or not at all; if none can be opened, nothing goes this session. A delete that fails isn't
+// counted, and comes round again next session, as a row a reinstalled 1.6.x writes again does.
+constexpr char kV1GroupCacheDomain[] = "group_cache";
+constexpr char kV1GroupCachePrefix[] = "group_cache.";
+
+struct V1CacheSweepIO {
+    // The keys under kV1GroupCacheDomain, as listConfigKeys gives them. nullopt when the store couldn't answer.
+    std::function<std::optional<std::vector<std::string>>()> listKeys;
+    // Runs body inside one configStore transaction and says true, or says false without running it when none opens.
+    std::function<bool(const std::function<void()> &body)> inTransaction;
+    std::function<bool(const std::string &key)> erase;
+};
+
+struct V1CacheSweepResult {
+    bool listFailed = false;
+    size_t listed = 0;   // what the list gave, any shape
+    size_t matched = 0;  // of those, the keys under kV1GroupCachePrefix
+    size_t erased = 0;   // of those, the deletes the store took
+};
+
+V1CacheSweepResult sweepV1GroupCaches(const V1CacheSweepIO &io);
 
 }  // namespace simplaylist

@@ -13,6 +13,7 @@
 #include <exception>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if SIMPLAYLIST_PROBE
@@ -317,13 +318,15 @@ inline bool deleteConfigString(const char* key) {
     return false;
 }
 
-// The keys under a domain, without kPrefix, as the accessors above take them. Empty if the store
-// can't answer. The SDK says the list holds the full names, and anything else is left out.
-inline std::vector<std::string> listConfigKeys(const char* domain) {
+// The keys under a domain, without kPrefix, as the accessors above take them. nullopt if the store
+// can't answer: no store, or a throw. A list the host doesn't give is taken as empty, as the SDK
+// doesn't say it means a failure. The SDK says the list holds the full names, and anything else is
+// left out.
+inline std::optional<std::vector<std::string>> listConfigKeysChecked(const char* domain) {
     std::vector<std::string> keys;
     try {
         auto store = fb2k::configStore::get();
-        if (!store.is_valid()) return keys;
+        if (!store.is_valid()) return std::nullopt;
         fb2k::arrayRef listed = store->listDomainValues(getFullKey(domain).c_str(), true);
         if (!listed.is_valid()) return keys;
         const size_t prefixLength = std::strlen(kPrefix);
@@ -336,12 +339,18 @@ inline std::vector<std::string> listConfigKeys(const char* domain) {
         }
     } catch (const std::exception& e) {
         FB2K_console_formatter() << "[SimPlaylist] Config list error for domain: " << domain << ": " << e.what();
-        keys.clear();
+        return std::nullopt;
     } catch (...) {
         FB2K_console_formatter() << "[SimPlaylist] Config list error for domain: " << domain;
-        keys.clear();
+        return std::nullopt;
     }
     return keys;
+}
+
+// listConfigKeysChecked, empty if the store can't answer.
+inline std::vector<std::string> listConfigKeys(const char* domain) {
+    std::optional<std::vector<std::string>> keys = listConfigKeysChecked(domain);
+    return keys ? std::move(*keys) : std::vector<std::string>();
 }
 
 // Suite keys every JL component shares (p7-design D210, 3.7: jl.browsing.mode and the play router's owner record), under

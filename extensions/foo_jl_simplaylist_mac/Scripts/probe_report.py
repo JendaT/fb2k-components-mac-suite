@@ -265,12 +265,16 @@ RECORDERS = ("router_start", "default_action", "play_pause")
 # The play router's marks that every mode-0 run gates at 0 (K11, W12): its lock's install or uninstall, a property written.
 ROUTER_WRITE_MARKS = ("router_lock", "router_prop")
 
-# Anything here in a trial's window marks it perturbed (design, Points).
-PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "b_edits", "orphan_sweep")
+# The once-a-session sweep, 30 s after the first open: the anchor rows and layout files of gone playlists, then from Z8
+# 1.6.x's group cache rows, in one config transaction, right after (v1_cache_sweep: a listed, b erased, c us).
+SWEEPS = ("orphan_sweep", "v1_cache_sweep")
 
-# What redraws the whole view, and in a return's window would pass for a return's draw. The orphan sweep isn't
-# one: it can move a timed row's numbers, and marks no view.
-REDRAWS_WHOLE_VIEW = tuple(name for name in PERTURBING if name != "orphan_sweep") + ("rebuild_b",)
+# Anything here in a trial's window marks it perturbed (design, Points).
+PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "b_edits") + SWEEPS
+
+# What redraws the whole view, and in a return's window would pass for a return's draw. The sweeps aren't: they can
+# move a timed row's numbers, and mark no view.
+REDRAWS_WHOLE_VIEW = tuple(name for name in PERTURBING if name not in SWEEPS) + ("rebuild_b",)
 
 # A cache span may return early, and then it ends where cache ends.
 ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")

@@ -85,6 +85,33 @@ AnchorSweepResult sweepScrollAnchors(const std::vector<PlaylistRef> &live, const
     return result;
 }
 
+V1CacheSweepResult sweepV1GroupCaches(const V1CacheSweepIO &io) {
+    V1CacheSweepResult result;
+    const std::optional<std::vector<std::string>> keys = io.listKeys();
+    if (!keys) {
+        result.listFailed = true;
+        return result;
+    }
+    result.listed = keys->size();
+
+    static const std::string prefix(kV1GroupCachePrefix);
+    std::vector<std::string> doomed;
+    for (const std::string &key : *keys) {
+        if (key.compare(0, prefix.size(), prefix) == 0) doomed.push_back(key);
+    }
+    result.matched = doomed.size();
+    if (doomed.empty()) return result;
+
+    size_t erased = 0;
+    io.inTransaction([&] {
+        for (const std::string &key : doomed) {
+            if (io.erase(key)) erased++;
+        }
+    });
+    result.erased = erased;
+    return result;
+}
+
 const char *describeSchemaOutcome(SchemaOutcome outcome) {
     switch (outcome) {
         case SchemaOutcome::UpToDate: return "up to date";

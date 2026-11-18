@@ -970,7 +970,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `b_edits` (W4: a bound panel's playlist's flush, none in classic), `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. Only from `switch_req` (or `load_view_b`) on since FX4, as a switch during a build writes `trial_begin` before it waits for the builder's chunk; in every other trial nothing comes between the two. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `b_edits` (W4: a bound panel's playlist's flush, none in classic), `orphan_sweep`, `v1_cache_sweep` (Z8: right after it, 1.6.x's group cache rows deleted in one config transaction; a = keys listed, -1 for a failed list, b = erased, c = us) or a second rebuild in the window, which for a cold trial ends at the host's switch. Only from `switch_req` (or `load_view_b`) on since FX4, as a switch during a build writes `trial_begin` before it waits for the builder's chunk; in every other trial nothing comes between the two. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
 
 What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
 show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it
@@ -1228,7 +1228,8 @@ to all art by Visible art's rule, the longest draw, and `FLAG` or `all shown`. A
 was withdrawn: a green there rests on overscan for the asking, and as R is fixed per row, a rerun reads the same. It flags R not being new, in memory or the store, a rebuild or a change in the window, as it redraws the whole
 view and would pass for a return's draw, a turn with loads still out, not landing on R exactly, and a plan after the return with nothing to
 ask for, which says nothing about what was withdrawn. The orphan sweep, 30 s after the
-first rebuild and often in this window, isn't flagged: it marks no view, and no row here is timed against a target.
+first rebuild and often in this window, isn't flagged, nor from Z8 the 1.6.x group cache sweep right after it
+(`v1_cache_sweep`): they mark no view, and no row here is timed against a target.
 
 Once per launch, at the first scroll after a draw, the probe keeps `preparedContentRect` and the visible rect and writes them as
 `# prepared_content` at the next flush, and the report has one line on it. If AppKit paints past the view, a mark there is used up by that
@@ -1612,8 +1613,9 @@ the hands-on list.
   URL, is `<path>` (`listopsConsoleLine`, with a table test). Workers' lines aren't taken, so one can't land in one label's step
   and not another's. Nor is a line on main that no step causes, which comes when it comes (BT3f):
   - inside `SPL_CONSOLE_ASIDE()` (`OpenPathTimers.h`, nothing in a normal build), a scope on main the trial takes nothing in:
-    the orphan sweep 30 s after the first panel ("Removed N saved position(s) of playlists that no longer exist", its guard's
-    "Orphan sweep failed", a config error from its reads); the layout store's "layout cache isn't saving to disk", which a
+    the orphan sweep 30 s after the first panel ("Removed N saved position(s) of playlists that no longer exist", from Z8
+    "Removed N group cache row(s) left by SimPlaylist 1.6.x" and its "no config transaction", its guard's "Orphan sweep
+    failed", a config error from its reads, list or deletes); the layout store's "layout cache isn't saving to disk", which a
     write on its queue sets off and the next call on main says; the playing-playlist guard, a 2 s timer and a hop after any
     playlist's edit ("Kept playback in ...", "Playing-playlist guard check failed"); the library viewer's re-sort ("Library
     selection sort failed"); the background builder's looks and its answers' hops ("Background layout builder failed",
@@ -3608,8 +3610,10 @@ host's. Beside the trial kinds and `panels_bound`, a line's first word may be `m
 `foo_simplaylist_mac.schema` key, SimPlaylist 2.0's first launch on that profile, which runs the one-time migrations (the
 schema, the anchors by GUID, column ids and `columns.pre_ids`), as the first launch on every fresh copy of base does (base is
 a clone of a profile from before 2.0) and no later launch on the copy. Its `*` lines come from the second launch on a copy
-(p8-design L3), its `migrating` lines from a first. `--spl-allow <file>` takes another file. It ships with no line: the
-controls fill it.
+(p8-design L3), its `migrating` lines from a first. `--spl-allow <file>` takes another file. It ships with one line, from
+the design rather than a control (Z8): `* spl:v1cache`, the sweep's removal of 1.6.x's group cache rows, which comes in the
+first launch on a copy that runs past the sweep's 30 s, if base has such rows, first or later, and never again on that
+copy; `probe_report_check.py` and the self-test hold the file to letting it through. The controls fill the rest.
 
 **Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a
 trial of that kind may differ that way, and the verdict says it did. Beside the trial kinds, the first word may be a scope
