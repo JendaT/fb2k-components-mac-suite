@@ -14,6 +14,7 @@
 #include "../Core/MetadataCache.h"
 #include "../Core/ThumbnailCache.h"
 #include "../Services/StreamResolver.h"
+#import "../Services/CloudSearchService.h"
 #import "../UI/CloudPreferencesController.h"
 #import "../UI/CloudBrowserController.h"
 
@@ -79,6 +80,9 @@ public:
 
     void on_quit() override {
         using namespace cloud_streamer;
+
+        // First, so no search result is delivered or started during the rest of quit
+        [[CloudSearchService shared] shutdown];
 
         // Shutdown services
         StreamResolver::shared().shutdown();

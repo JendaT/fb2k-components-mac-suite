@@ -84,6 +84,10 @@ static const CGFloat kRowHeight = 44.0;
 // Debounce timer interval
 static const NSTimeInterval kSearchDebounceInterval = 0.5;
 
+// Search limits
+static const int kSearchMaxResults = 50;
+static const int kSearchTimeoutSeconds = 30;
+
 // User defaults keys
 static NSString* const kLastSearchKey = @"CloudBrowserLastSearch";
 static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
@@ -100,6 +104,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 @property (nonatomic) CloudBrowserState state;
 @property (nonatomic, strong) NSTimer* debounceTimer;
 @property (nonatomic, copy) NSString* lastError;
+// This panel's running search. Each panel owns its own, so panels never cancel each other.
+@property (nonatomic, strong, nullable) CloudSearchJob* searchJob;
 @end
 
 @implementation CloudBrowserController
@@ -115,6 +121,10 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
         _selectedService = (CloudServiceType)savedService;
     }
     return self;
+}
+
+- (void)dealloc {
+    [_searchJob cancel];
 }
 
 - (void)loadView {
@@ -402,24 +412,30 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
     // Save last search query
     [[NSUserDefaults standardUserDefaults] setObject:query forKey:kLastSearchKey];
 
-    // Cancel any existing search
-    [[CloudSearchService shared] cancelSearch];
+    // Cancel this panel's previous search
+    [_searchJob cancel];
+    _searchJob = nil;
 
     self.state = CloudBrowserStateSearching;
 
     __weak typeof(self) weakSelf = self;
-    [[CloudSearchService shared] searchTracks:query
-                                      service:_selectedService
-                                  bypassCache:NO
-                                   completion:^(NSArray<CloudTrack*>* tracks, NSError* error) {
+    _searchJob = [[CloudSearchService shared] startSearch:query
+                                                  service:_selectedService
+                                                   client:CloudSearchClientBrowser
+                                               maxResults:kSearchMaxResults
+                                           timeoutSeconds:kSearchTimeoutSeconds
+                                               completion:^(NSArray<CloudTrack*>* tracks, NSError* error) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
 
+        if (error.code == CloudSearchErrorCancelled) {
+            // Ignore cancelled searches (new search started)
+            return;
+        }
+        // Only the panel's current job can finish uncancelled.
+        strongSelf.searchJob = nil;
+
         if (error) {
-            if (error.code == CloudSearchErrorCancelled) {
-                // Ignore cancelled errors (new search started)
-                return;
-            }
             strongSelf.lastError = error.localizedDescription;
             strongSelf.state = CloudBrowserStateError;
         } else if (tracks.count == 0) {
@@ -435,7 +451,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 }
 
 - (void)cancelSearch {
-    [[CloudSearchService shared] cancelSearch];
+    [_searchJob cancel];
+    _searchJob = nil;
     if (_state == CloudBrowserStateSearching) {
         self.state = CloudBrowserStateEmpty;
     }

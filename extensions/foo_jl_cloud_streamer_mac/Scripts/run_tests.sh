@@ -48,11 +48,26 @@ clang++ "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/src/Core/MixcloudParser.mm" \
     -o "$TEST_BUILD_DIR/mixcloud_parser_tests"
 
+echo "==> Compiling unit tests (SearchJobCore)..."
+clang++ "${CXXFLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SearchJobCoreTests.mm" \
+    -o "$TEST_BUILD_DIR/search_job_core_tests"
+
+echo "==> Compiling unit tests (CloudSearchDispatcher)..."
+clang++ "${CXXFLAGS[@]}" \
+    "$PROJECT_DIR/Tests/CloudSearchDispatcherTests.mm" \
+    "$PROJECT_DIR/src/Services/CloudSearchDispatcher.mm" \
+    "$PROJECT_DIR/src/Core/CloudTrack.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    -o "$TEST_BUILD_DIR/search_dispatcher_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/url_tests"
 "$TEST_BUILD_DIR/cue_tests"
 "$TEST_BUILD_DIR/tagmapper_tests"
 "$TEST_BUILD_DIR/ytdlp_parser_tests"
 "$TEST_BUILD_DIR/mixcloud_parser_tests"
+"$TEST_BUILD_DIR/search_job_core_tests"
+"$TEST_BUILD_DIR/search_dispatcher_tests"
 
 echo "==> All unit tests passed."
