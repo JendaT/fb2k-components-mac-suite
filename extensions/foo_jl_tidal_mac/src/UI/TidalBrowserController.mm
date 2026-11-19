@@ -7,6 +7,7 @@
 
 #import "TidalBrowserController.h"
 #import "TidalAlbumArtCache.h"
+#import "TidalSyncRunner.h"
 #import "../Core/BrowserLogic.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalModels.h"
@@ -252,9 +253,6 @@ public:
 @property (nonatomic, assign) NSInteger currentOffset;
 @property (nonatomic, assign) BOOL hasMoreResults;
 @property (nonatomic, assign) BOOL isLoadingMore;
-/// True from the start of a sync preview until its apply has fully finished,
-/// imports included. Guards against a second sync overlapping the first.
-@property (nonatomic, assign) BOOL syncInProgress;
 
 // Result arrays (only one is active at a time based on browseMode)
 @property (nonatomic, strong) NSMutableArray<JLTidalTrack *> *trackResults;
@@ -309,6 +307,15 @@ public:
                                                  selector:@selector(authStateChanged:)
                                                      name:JLTidalAuthStateDidChangeNotification
                                                    object:nil];
+        // Pull/Push run in JLTidalSyncRunner, started here or from the
+        // Library > TIDAL menu.
+        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+        [nc addObserver:self selector:@selector(syncRunnerDidStart:)
+                   name:JLTidalSyncRunnerDidStartNotification object:nil];
+        [nc addObserver:self selector:@selector(syncRunnerStatus:)
+                   name:JLTidalSyncRunnerStatusNotification object:nil];
+        [nc addObserver:self selector:@selector(syncRunnerDidFinish:)
+                   name:JLTidalSyncRunnerDidFinishNotification object:nil];
     }
     return self;
 }
@@ -583,6 +590,10 @@ public:
         self.searchTypeControl.selectedSegment = self.searchType;
     }
     [self setupColumnsForCurrentMode];
+
+    // A panel created or shown while a sync runs (from the menu or another
+    // panel) starts with its buttons greyed, not only on the next event.
+    [self updateSyncButtonsEnabled];
 
     if (self.lastSearchQuery.length > 0) {
         self.searchField.stringValue = self.lastSearchQuery;
@@ -2756,168 +2767,51 @@ provideDataForType:(NSPasteboardType)type {
 #pragma mark - Playlist Sync
 
 - (void)syncPullClicked:(id)sender {
-    [self runSyncWithCheckingMessage:@"Checking TIDAL playlists..."
-                           direction:@"Pull from TIDAL"
-                        emptyMessage:@"Everything is up to date"
-                     applyingMessage:@"Syncing playlists..."
-                       successPrefix:@"Pull complete"
-                         errorPrefix:@"Sync error"
-                   includesDeletions:YES
-                             preview:^(JLTidalSyncPreviewCompletion completion) {
-        [[JLTidalPlaylistSync shared] previewPullFromTidalWithCompletion:completion];
-    }
-                               apply:^(JLTidalSyncReport *report, void (^completion)(BOOL, NSError *)) {
-        [[JLTidalPlaylistSync shared] applyPullWithReport:report completion:completion];
-    }];
+    NSString *refusal = [[JLTidalSyncRunner shared] startDirection:JLTidalSyncDirectionPull origin:self];
+    if (refusal) self.statusLabel.stringValue = refusal;
 }
 
 - (void)syncPushClicked:(id)sender {
-    [self runSyncWithCheckingMessage:@"Checking local playlists..."
-                           direction:@"Push to TIDAL"
-                        emptyMessage:@"Nothing to push"
-                     applyingMessage:@"Pushing to TIDAL..."
-                       successPrefix:@"Push complete"
-                         errorPrefix:@"Push error"
-                   includesDeletions:NO
-                             preview:^(JLTidalSyncPreviewCompletion completion) {
-        [[JLTidalPlaylistSync shared] previewPushToTidalWithCompletion:completion];
-    }
-                               apply:^(JLTidalSyncReport *report, void (^completion)(BOOL, NSError *)) {
-        [[JLTidalPlaylistSync shared] applyPushWithReport:report completion:completion];
-    }];
+    NSString *refusal = [[JLTidalSyncRunner shared] startDirection:JLTidalSyncDirectionPush origin:self];
+    if (refusal) self.statusLabel.stringValue = refusal;
 }
 
-// Shared driver for the pull/push sync buttons; the two flows differ only in
-// their preview/apply calls, user-facing strings, and whether deletions count
-// toward the "anything to do" check.
-- (void)runSyncWithCheckingMessage:(NSString *)checkingMessage
-                         direction:(NSString *)direction
-                      emptyMessage:(NSString *)emptyMessage
-                   applyingMessage:(NSString *)applyingMessage
-                     successPrefix:(NSString *)successPrefix
-                       errorPrefix:(NSString *)errorPrefix
-                 includesDeletions:(BOOL)includesDeletions
-                           preview:(void (^)(JLTidalSyncPreviewCompletion))preview
-                             apply:(void (^)(JLTidalSyncReport *report,
-                                             void (^completion)(BOOL, NSError *)))apply {
-    if (![[JLTidalAuthService shared] hasSession]) {
-        self.statusLabel.stringValue = @"Not signed in - configure in Preferences";
-        return;
-    }
-    if (self.syncInProgress) {
-        self.statusLabel.stringValue = @"A sync is already running";
-        return;
-    }
-
-    // Both buttons stay disabled from here until the apply has really
-    // finished. Re-arming them when the PREVIEW returned meant a second
-    // preview could be taken while the first apply's imports were still in
-    // flight: it saw the not-yet-populated playlists as empty, planned an
-    // Update, and when both imports landed every track was there twice --
-    // which the set-based planner then reported as Unchanged forever.
-    self.syncInProgress = YES;
-    self.syncPullButton.enabled = NO;
-    self.syncPushButton.enabled = NO;
-    self.statusLabel.stringValue = checkingMessage;
-    [self.loadingSpinner setHidden:NO];
-    [self.loadingSpinner startAnimation:nil];
-
-    __weak typeof(self) weakSelf = self;
-    void (^finish)(NSString *) = ^(NSString *message) {
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        [strongSelf.loadingSpinner setHidden:YES];
-        [strongSelf.loadingSpinner stopAnimation:nil];
-        strongSelf.syncInProgress = NO;
-        strongSelf.syncPullButton.enabled = YES;
-        strongSelf.syncPushButton.enabled = YES;
-        if (message) strongSelf.statusLabel.stringValue = message;
-    };
-
-    preview(^(JLTidalSyncReport *report, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            typeof(self) strongSelf = weakSelf;
-            if (!strongSelf) return;
-
-            if (error) {
-                finish([NSString stringWithFormat:@"Sync failed: %@", error.localizedDescription]);
-                return;
-            }
-
-            // Moves count: a pull that only moves playlists into their TIDAL
-            // folders still has to show its preview.
-            if (report.totalCreated == 0 && report.totalUpdated == 0 && report.totalRenamed == 0 &&
-                (!includesDeletions || report.totalDeleted == 0)) {
-                finish(emptyMessage);
-                return;
-            }
-
-            [strongSelf.loadingSpinner setHidden:YES];
-            [strongSelf.loadingSpinner stopAnimation:nil];
-
-            [strongSelf showSyncConfirmDialog:report direction:direction applyBlock:^{
-                typeof(self) innerSelf = weakSelf;
-                if (!innerSelf) return;
-                innerSelf.statusLabel.stringValue = applyingMessage;
-                [innerSelf.loadingSpinner setHidden:NO];
-                [innerSelf.loadingSpinner startAnimation:nil];
-
-                apply(report, ^(BOOL success, NSError *applyError) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        finish(success
-                            ? [NSString stringWithFormat:@"%@: %@", successPrefix, [report summary]]
-                            : [NSString stringWithFormat:@"%@: %@", errorPrefix,
-                               applyError.localizedDescription ?: @"unknown error"]);
-                    });
-                });
-            } cancelBlock:^{
-                finish(@"Sync cancelled");
-            }];
-        });
-    });
+- (void)updateSyncButtonsEnabled {
+    BOOL idle = ![JLTidalSyncRunner shared].running;
+    self.syncPullButton.enabled = idle;
+    self.syncPushButton.enabled = idle;
 }
 
-- (void)showSyncConfirmDialog:(JLTidalSyncReport *)report
-                    direction:(NSString *)direction
-                   applyBlock:(void (^)(void))applyBlock
-                  cancelBlock:(void (^)(void))cancelBlock {
-    NSMutableString *details = [NSMutableString string];
-    for (JLTidalSyncChange *change in report.changes) {
-        if (change.changeType == JLTidalSyncChangeTypeUnchanged) continue;
+- (BOOL)isOriginOfSync:(NSNotification *)note {
+    return note.userInfo[JLTidalSyncRunnerOriginKey] == self;
+}
 
-        NSString *action;
-        switch (change.changeType) {
-            case JLTidalSyncChangeTypeCreate: action = @"Create"; break;
-            case JLTidalSyncChangeTypeRename: action = @"Move"; break;
-            case JLTidalSyncChangeTypeUpdate: action = @"Update"; break;
-            case JLTidalSyncChangeTypeDelete: action = @"Remove"; break;
-            default: continue;
-        }
-        if (change.changeType == JLTidalSyncChangeTypeRename) {
-            [details appendFormat:@"%@: %@ -> %@", action, change.previousName, change.playlistName];
-        } else {
-            [details appendFormat:@"%@: %@", action, change.playlistName];
-        }
-        if (change.tracksAdded > 0) [details appendFormat:@" (+%ld)", (long)change.tracksAdded];
-        if (change.tracksRemoved > 0) [details appendFormat:@" (-%ld)", (long)change.tracksRemoved];
-        [details appendString:@"\n"];
+// Every panel greys its buttons while any sync runs; only the panel that
+// started it shows its progress and result, as before.
+- (void)syncRunnerDidStart:(NSNotification *)note {
+    [self updateSyncButtonsEnabled];
+}
+
+- (void)syncRunnerStatus:(NSNotification *)note {
+    if (![self isOriginOfSync:note]) return;
+    NSString *message = note.userInfo[JLTidalSyncRunnerMessageKey];
+    if (message) self.statusLabel.stringValue = message;
+    if ([note.userInfo[JLTidalSyncRunnerBusyKey] boolValue]) {
+        [self.loadingSpinner setHidden:NO];
+        [self.loadingSpinner startAnimation:nil];
+    } else {
+        [self.loadingSpinner setHidden:YES];
+        [self.loadingSpinner stopAnimation:nil];
     }
+}
 
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = direction;
-    alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@", [report summary], details];
-    [alert addButtonWithTitle:@"Apply"];
-    [alert addButtonWithTitle:@"Cancel"];
-    alert.alertStyle = NSAlertStyleInformational;
-
-    NSModalResponse response = [alert runModal];
-    if (response == NSAlertFirstButtonReturn) {
-        applyBlock();
-    } else if (cancelBlock) {
-        // Cancel must re-arm the buttons too, or a declined sync leaves the
-        // panel permanently unable to start another.
-        cancelBlock();
-    }
+- (void)syncRunnerDidFinish:(NSNotification *)note {
+    [self updateSyncButtonsEnabled];
+    if (![self isOriginOfSync:note]) return;
+    [self.loadingSpinner setHidden:YES];
+    [self.loadingSpinner stopAnimation:nil];
+    NSString *message = note.userInfo[JLTidalSyncRunnerMessageKey];
+    if (message) self.statusLabel.stringValue = message;
 }
 
 #pragma mark - Helpers
