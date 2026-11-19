@@ -15,6 +15,7 @@
 #import "SyncPlanner.h"
 #import "FolderTreeWalker.h"
 #import "URLUtils.h"
+#import "DownloadLink.h"
 #import "../API/TidalAPI.h"
 #import "../Integration/TidalPlaylistLock.h"
 #include "../fb2k_sdk.h"
@@ -22,6 +23,54 @@
 // JLTidalSyncChange / JLTidalSyncReport implementations live in
 // SyncPlanner.mm so the pure planner and its tests link without this
 // SDK-coupled orchestration file.
+
+#pragma mark - Downloaded files
+
+/// The TIDAL_TRACK_ID tag of a non-TIDAL entry (a file the saver
+/// downloaded), or nil. Info that is not loaded counts as no tag.
+static NSString *downloadedTrackTag(const metadb_handle_ptr &handle) {
+    metadb_info_container::ptr info;
+    if (!handle->get_info_ref(info)) return nil;
+    const char *value = info->info().meta_get("TIDAL_TRACK_ID", 0);
+    if (!value || !*value) return nil;
+    return [NSString stringWithUTF8String:value];
+}
+
+/// The TIDAL track an entry stands for: the id of a tidal:// track, else
+/// the TIDAL_TRACK_ID tag of a downloaded file. nil for anything else.
+static NSString *entryTrackID(const metadb_handle_ptr &handle) {
+    NSString *path = [NSString stringWithUTF8String:handle->get_path()];
+    NSString *tag = tidal::isTidalURL(handle->get_path()) ? nil : downloadedTrackTag(handle);
+    return [JLTidalDownloadLink trackIDForPath:path tagValue:tag];
+}
+
+/// Downloaded files in a synced playlist, captured before Update or Move
+/// clears it, so the re-added TIDAL tracks can be swapped back to them.
+struct LocalRows {
+    metadb_handle_list handles;
+    NSArray<NSString *> *trackIDs = @[];  // one per handle
+};
+
+/// Main thread. The playlist's non-TIDAL rows that carry a TIDAL track id,
+/// in playlist order.
+static LocalRows collectDownloadedRows(t_size playlistIdx) {
+    LocalRows rows;
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    auto pm = playlist_manager::get();
+    const t_size count = pm->playlist_get_item_count(playlistIdx);
+    for (t_size i = 0; i < count; i++) {
+        @autoreleasepool {
+            metadb_handle_ptr handle = pm->playlist_get_item_handle(playlistIdx, i);
+            if (handle.is_empty() || tidal::isTidalURL(handle->get_path())) continue;
+            NSString *trackID = [JLTidalDownloadLink trackIDForPath:nil tagValue:downloadedTrackTag(handle)];
+            if (!trackID) continue;
+            rows.handles.add_item(handle);
+            [ids addObject:trackID];
+        }
+    }
+    rows.trackIDs = [ids copy];
+    return rows;
+}
 
 #pragma mark - JLTidalPlaylistSync
 
@@ -380,12 +429,15 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                         pfc::string8 name([change.playlistName UTF8String]);
                         t_size idx = pm->find_playlist(name, name.length());
                         if (idx != SIZE_MAX) {
-                            // Clear and re-add all tracks (simple full sync)
+                            // Clear and re-add all tracks (simple full sync).
+                            // Downloaded files go back in place of theirs.
+                            LocalRows downloaded = collectDownloadedRows(idx);
                             pm->playlist_clear(idx);
                             NSArray<JLTidalTrack *> *tracks = self.cachedPlaylistTracks[change.tidalUUID];
                             if (tracks.count > 0) {
                                 [self addTracks:tracks toPlaylistIndex:idx
-                                    importGroup:importGroup failureCount:failureCount.get()];
+                                    importGroup:importGroup failureCount:failureCount.get()
+                                   keepingLocal:&downloaded];
                             }
                         }
                         break;
@@ -666,11 +718,13 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
     // Tracks differ: full re-sync, as Update does. Identical tracks: done.
     if (change.tracksAdded > 0 || change.tracksRemoved > 0) {
+        LocalRows downloaded = collectDownloadedRows(idx);
         pm->playlist_clear(idx);
         NSArray<JLTidalTrack *> *tracks = self.cachedPlaylistTracks[change.tidalUUID];
         if (tracks.count > 0) {
             [self addTracks:tracks toPlaylistIndex:idx
-                importGroup:importGroup failureCount:failureCount];
+                importGroup:importGroup failureCount:failureCount
+               keepingLocal:&downloaded];
         }
     }
 
@@ -728,6 +782,7 @@ public:
     pfc::string_list_impl m_paths;
     dispatch_group_t m_group;
     std::atomic<int> *m_failureCount;
+    LocalRows m_localRows;  // downloaded files that take their track's place
 
     TidalSyncImportNotify(GUID playlistGUID, t_size playlistIndex,
                           dispatch_group_t group, std::atomic<int> *failureCount)
@@ -741,7 +796,12 @@ public:
             if (idx < pm->get_playlist_count()) {
                 pm->playlist_undo_backup(idx);
                 pfc::bit_array_false noSelect;
-                pm->playlist_insert_items(idx, SIZE_MAX, items, noSelect);
+                if (m_localRows.trackIDs.count > 0) {
+                    metadb_handle_list merged = keepDownloadedFiles(items);
+                    pm->playlist_insert_items(idx, SIZE_MAX, merged, noSelect);
+                } else {
+                    pm->playlist_insert_items(idx, SIZE_MAX, items, noSelect);
+                }
             } else {
                 tidal::logError("Sync import: target playlist no longer exists, tracks dropped");
                 if (m_failureCount) m_failureCount->fetch_add(1);
@@ -761,6 +821,35 @@ public:
 
 private:
     std::atomic<bool> m_finished{false};
+
+    // TIDAL's order, with each downloaded file in place of its track.
+    metadb_handle_list keepDownloadedFiles(metadb_handle_list_cref items) {
+        NSMutableArray<NSString *> *importedIDs = [NSMutableArray arrayWithCapacity:items.get_count()];
+        for (t_size i = 0; i < items.get_count(); i++) {
+            NSString *trackID = [JLTidalDownloadLink trackIDForPath:
+                                 [NSString stringWithUTF8String:items[i]->get_path()] tagValue:nil];
+            [importedIDs addObject:trackID ?: @""];
+        }
+        NSArray<NSNumber *> *subst =
+            [JLTidalDownloadLink substitutionIndicesForImportedIDs:importedIDs localIDs:m_localRows.trackIDs];
+        metadb_handle_list merged;
+        size_t kept = 0;
+        for (t_size i = 0; i < items.get_count(); i++) {
+            NSUInteger k = i < subst.count ? subst[i].unsignedIntegerValue : NSNotFound;
+            if (k != NSNotFound && k < m_localRows.handles.get_count()) {
+                merged.add_item(m_localRows.handles[k]);
+                kept++;
+            } else {
+                merged.add_item(items[i]);
+            }
+        }
+        if (kept > 0) {
+            tidal::logInfo([[NSString stringWithFormat:@"Sync import: kept %zu downloaded file(s) in place of their TIDAL entries",
+                             kept] UTF8String]);
+        }
+        return merged;
+    }
+
     void finish() {
         if (m_group && !m_finished.exchange(true)) dispatch_group_leave(m_group);
     }
@@ -770,6 +859,17 @@ private:
   toPlaylistIndex:(t_size)playlistIdx
      importGroup:(dispatch_group_t)importGroup
     failureCount:(std::atomic<int> *)failureCount {
+    [self addTracks:tracks toPlaylistIndex:playlistIdx importGroup:importGroup
+       failureCount:failureCount keepingLocal:nullptr];
+}
+
+/// `localRows`: downloaded files that replace their track as it is added
+/// (Update and Move); nullptr for none.
+- (void)addTracks:(NSArray<JLTidalTrack *> *)tracks
+  toPlaylistIndex:(t_size)playlistIdx
+     importGroup:(dispatch_group_t)importGroup
+    failureCount:(std::atomic<int> *)failureCount
+    keepingLocal:(const LocalRows *)localRows {
     if (tracks.count == 0) return;
 
     // fb2k opens an info reader per imported location. Without this, a pull of
@@ -780,6 +880,7 @@ private:
     if (importGroup) dispatch_group_enter(importGroup);
     auto notify = new service_impl_t<TidalSyncImportNotify>(
         capturePlaylistGUID(playlistIdx), playlistIdx, importGroup, failureCount);
+    if (localRows) notify->m_localRows = *localRows;
     for (JLTidalTrack *track in tracks) {
         NSString *url = [NSString stringWithFormat:@"tidal://track/%@", track.trackID];
         notify->m_paths.add_item([url UTF8String]);
@@ -817,11 +918,11 @@ private:
         @autoreleasepool {
             metadb_handle_ptr handle = pm->playlist_get_item_handle(playlistIdx, i);
             if (handle.is_valid()) {
-                const char *path = handle->get_path();
-                auto parsed = tidal::parseURL(std::string(path));
-                if (parsed.has_value() && parsed->type == tidal::TidalContentType::Track) {
-                    [set addObject:[NSString stringWithUTF8String:parsed->id.c_str()]];
-                }
+                // A downloaded file with its TIDAL_TRACK_ID tag counts as
+                // that track, so a playlist whose entries were swapped to
+                // the saved files is not flagged for Update.
+                NSString *trackID = entryTrackID(handle);
+                if (trackID) [set addObject:trackID];
             }
         }
     }
@@ -870,6 +971,15 @@ private:
 
                 metadb_info_container::ptr info;
                 if (handle->get_info_ref(info)) {
+                    // A file the saver downloaded names its TIDAL track. Its
+                    // ISRC could resolve to another release of the song.
+                    const char *tagged = info->info().meta_get("TIDAL_TRACK_ID", 0);
+                    NSString *downloadedID = [JLTidalDownloadLink
+                        trackIDForPath:nil tagValue:(tagged ? [NSString stringWithUTF8String:tagged] : nil)];
+                    if (downloadedID) {
+                        resolvedIDs[resolvedIDs.count - 1] = downloadedID;
+                        continue;
+                    }
                     const char *isrc = info->info().meta_get("ISRC", 0);
                     if (isrc && strlen(isrc) > 0) {
                         NSString *isrcStr = [NSString stringWithUTF8String:isrc];

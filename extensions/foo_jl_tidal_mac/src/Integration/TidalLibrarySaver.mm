@@ -40,6 +40,9 @@ struct TrackResult {
     SaveOutcome outcome = SaveOutcome::Failed;
     NSString *reason = nil;
     NSString *path = nil;
+    // The file has no TIDAL_TRACK_ID tag: an .m4a (ffmpeg's mp4 muxer drops
+    // unknown tags) or a raw container saved without ffmpeg.
+    bool untagged = false;
 };
 
 enum class RemuxResult { OK, Failed, Interrupted };
@@ -260,7 +263,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     saverLog([NSString stringWithFormat:@"starting batch of %lu track(s) -> %@",
               (unsigned long)trackIDs.count, root]);
 
-    NSInteger saved = 0, skipped = 0, failed = 0, cancelled = 0;
+    NSInteger saved = 0, skipped = 0, failed = 0, cancelled = 0, untagged = 0;
     // Entries arrive as "<trackID>" or "<trackID>|<QUALITY>" (see the save menu).
     for (NSUInteger i = 0; i < trackIDs.count; i++) {
         if ([self shouldStopBatch:seq]) {
@@ -279,6 +282,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                        hasQuality:hasPin
                                            target:options.target
                                               seq:seq];
+        if (result.outcome == SaveOutcome::Saved && result.untagged) untagged++;
         switch (result.outcome) {
             case SaveOutcome::Saved: saved++; break;
             case SaveOutcome::Skipped: skipped++; break;
@@ -294,6 +298,15 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                          (long)saved, (long)skipped, (long)failed];
     if (cancelled > 0) summary = [summary stringByAppendingFormat:@", %ld cancelled", (long)cancelled];
     saverLog(summary);
+    if (untagged > 0) {
+        // Once per batch. Pull and Push recognise a saved file by its
+        // TIDAL_TRACK_ID tag; without it, a Pull that updates the playlist
+        // puts the tidal:// entry back in its place.
+        saverLog([NSString stringWithFormat:
+                  @"%ld saved file(s) have no TIDAL_TRACK_ID tag (.m4a, or saved without ffmpeg); "
+                  @"a Pull that updates their playlist replaces them with the tidal:// entries again",
+                  (long)untagged]);
+    }
 }
 
 // `target` Library: the music.hq layout under `root`. Folder and Intake:
@@ -469,7 +482,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     [self ensureCoverInAlbumDir:albumDir track:track seq:seq];
     saverLog([NSString stringWithFormat:@"saved (%@): %@",
               info.qualityDescription, [self relPath:finalPath root:root]]);
-    return makeResult(SaveOutcome::Saved, nil, finalPath);
+    TrackResult saved = makeResult(SaveOutcome::Saved, nil, finalPath);
+    saved.untagged = !wroteTagged || [finalPath.pathExtension.lowercaseString isEqualToString:@"m4a"];
+    return saved;
 }
 
 // Moves a complete ".part" file to its final name. The move fails rather
@@ -663,6 +678,10 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     if (track.isrc.length) tags[@"isrc"] = track.isrc;
     if (track.bpm > 0) tags[@"bpm"] = [NSString stringWithFormat:@"%lld", llround(track.bpm)];
     if (track.copyright.length) tags[@"copyright"] = track.copyright;
+    // Lets Pull and Push recognise the saved file as this TIDAL track (see
+    // JLTidalDownloadLink trackIDForPath:tagValue:). It survives intake's
+    // byte copy into the library. FLAC only: the mp4 muxer drops it.
+    if (track.trackID.length) tags[@"TIDAL_TRACK_ID"] = track.trackID;
     return tags;
 }
 
