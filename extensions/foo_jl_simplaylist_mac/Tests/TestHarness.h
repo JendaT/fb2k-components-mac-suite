@@ -20,6 +20,11 @@ inline int g_failures = 0;
 inline int g_checks = 0;
 inline std::string g_context;
 
+// stdout line-buffered, as on a terminal. run_tests.sh sends a suite's output to a log file, where stdout would be
+// block-buffered and come out at exit, after anything on stderr: the FAIL lines before a sanitizer's report would
+// print below it.
+inline const int g_stdoutLineBuffered = std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
 #define CHECK(cond, what)                                                        \
     do {                                                                         \
         g_checks++;                                                             \

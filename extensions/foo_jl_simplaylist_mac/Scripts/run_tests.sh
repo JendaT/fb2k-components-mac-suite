@@ -130,6 +130,8 @@ fail_suite() {
 RUNNING=()
 
 # run_job <name> <command...>: the command's output to $LOG_DIR/<name>.log, then its exit status to <name>.status.
+# Tests/TestHarness.h line-buffers a suite's stdout, so in the file its FAIL lines keep their place before a crash's
+# report on stderr, as on a terminal.
 run_job() {
     local name="$1" rc=0
     shift
@@ -199,9 +201,12 @@ wait_for_jobs() {
 }
 
 # A process and everything under it, read before any is killed: a killed parent's children go to launchd, and a script
-# whose clang is killed alone goes on to its next one.
+# whose clang is killed alone goes on to its next one. Each is stopped before its children are read: the walk takes a
+# second or two and the jobs ignore Ctrl-C, so a clang driver or a script read early would otherwise start its next
+# process meanwhile, and nothing would kill that one.
 process_tree() {
     local child
+    kill -STOP "$1" 2>/dev/null || return 0
     echo "$1"
     for child in $(pgrep -P "$1"); do
         process_tree "$child"
@@ -209,13 +214,16 @@ process_tree() {
 }
 
 # Kills what's left on the way out: nothing after a whole run, every job and what it started after an error or an
-# interrupt.
+# interrupt. Each is stopped, then sent TERM, which waits until the CONT after it.
 stop_jobs() {
     local job pids=()
     for job in $(jobs -p); do
         pids+=($(process_tree "$job"))
     done
-    [ "${#pids[@]}" -eq 0 ] || kill -TERM "${pids[@]}" 2>/dev/null || true
+    if [ "${#pids[@]}" -gt 0 ]; then
+        kill -TERM "${pids[@]}" 2>/dev/null || true
+        kill -CONT "${pids[@]}" 2>/dev/null || true
+    fi
 }
 trap stop_jobs EXIT
 
