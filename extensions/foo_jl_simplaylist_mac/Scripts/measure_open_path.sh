@@ -30,6 +30,7 @@
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --browsing-hidden <run> --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --prefs --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -280,6 +281,20 @@
 #                  button, no Show item, Option+Return played, nothing made, locked or marked, the census untouched, nothing
 #                  played. The copy is the label's: no --reuse-run runs on it. A run, a label, --component, --dry-run and
 #                  --no-daily-ok, nothing else. See "Browsing hidden" in docs/OPEN_PATH_PROBE.md.
+#   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run copy
+#                  with the 10k fixture active. The prefs trial opens SimPlaylist's page and the Custom Columns page in
+#                  borderless windows off screen, makes the header pattern field first responder and lets it go, and takes
+#                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png and
+#                  prefs-columns-light.png in the launch's folder: they show the clone's playlist names, so they stay there.
+#                  Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to another value
+#                  and back by its own action (all but sort_library_selection, which sorts the library selection playlist),
+#                  and Header display to Inline and back. The verdict is probe_report.py --prefs-verdict: opening wrote
+#                  nothing (the field's end of editing included) and the census reads untouched; both pages lay out with
+#                  no overlap, nothing outside a card or the page and no text cut; the renders are there; each control
+#                  wrote exactly its key (Album Art's size also group_column_width when the fit changed it); Inline showed
+#                  Album spacing and back Group header spacing; nothing played. The copy is the label's: no --reuse-run
+#                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Preferences" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -457,6 +472,8 @@ WELCOME_PLAN_FAULT=""
 # --browsing-hidden (P9-1): the run; and the plan's probe-only browsing_offered for the next launch (N11), 0 for none.
 BROWSING_HIDDEN=""
 BROWSING_OFFERED_PLAN=0
+# --prefs (P9-4).
+PREFS=0
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -593,7 +610,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome or --browsing-hidden): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1194,12 +1211,12 @@ set_run_owner() {
 
 # A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
 # one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both; one --welcome had
-# (Z6), welcome_seen and what the sheet wrote.
+# (Z6), welcome_seen and what the sheet wrote; one --prefs had (P9-4), the layout files of settings its drive tried.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden) return 0 ;;
+        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs) return 0 ;;
     esac
     return 1
 }
@@ -2567,6 +2584,50 @@ run_browsing_hidden() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the browsing_hidden trial failed. See the report's \"Browsing hidden\"."
 }
 
+# ---------------------------------------------------------------------------------- Preferences
+
+# P9-4: one launch on a fresh copy, owned at once, with the 10k fixture active so the pattern previews have a track.
+prefs_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.prefs"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    TRIALS_JSON='{"kind": "prefs", "drive": true}'
+    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, every control driven"
+    run_launch "$LABEL.prefs.r1.app" prefs 1 app
+}
+
+run_prefs() {
+    local verdict latest
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.prefs.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The prefs run: one launch on a fresh run copy with the 10k fixture active. Estimate: about 1 min, not measured yet."
+        with_retry prefs_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  The renders land in $OUTS/$LABEL.prefs.r1.app.a<n>/prefs-*.png"
+        say "  probe_report.py --prefs-verdict $OUTS/$LABEL.prefs.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.prefs.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished prefs launch for $LABEL"
+    verdict="$("$REPORT" --prefs-verdict "$latest")" || fail_exit "the report couldn't read $latest"
+    say "Preferences: $verdict"
+    say "The renders: $latest/prefs-*.png (they show the clone's playlist names: look, don't publish)"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the prefs trial failed. See the report's \"Preferences\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -2860,6 +2921,7 @@ main() {
             --browser) BROWSER=1 ;;
             --welcome) [ $# -ge 2 ] || die "--welcome needs a run: $WELCOME_RUNS"; WELCOME="$2"; shift ;;
             --welcome-fault) [ $# -ge 2 ] || die "--welcome-fault needs pinned or extra_write"; WELCOME_FAULT="$2"; shift ;;
+            --prefs) PREFS=1 ;;
             --browsing-hidden)
                 [ $# -ge 2 ] || die "--browsing-hidden needs a run: $BROWSING_HIDDEN_RUNS"
                 BROWSING_HIDDEN="$2"
@@ -2898,6 +2960,24 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --prefs (P9-4) is a mode of its own: a label and nothing else.
+    if [ "$PREFS" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--prefs takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=prefs
+        run_prefs
+        return
+    fi
     # --browsing-hidden (P9-1) is a mode of its own: a run and a label.
     if [ -n "$BROWSING_HIDDEN" ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

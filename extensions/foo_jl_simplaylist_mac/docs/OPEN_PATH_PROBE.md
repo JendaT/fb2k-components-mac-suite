@@ -3518,6 +3518,67 @@ plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`,
 
 **Not verified in the host**: all of it, until the orchestrator runs the four runs (three pass, `offered-new` fails).
 
+## Preferences
+
+P9-4 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D7, P9-D8, N14): the Preferences page in two columns of cards, laid
+out by the SDK-free `UI/SimPlaylistPrefsPage` with every control of `Core/PrefsControls.h` carrying its row's id as its
+identifier, and the Custom Columns page in the same frame. Opening the page writes nothing: loading only reads, and a
+pattern field's end of editing saves only text that differs from the preset as stored (the library sort field's saves and
+sorts again only when its pattern changed), so a field the window focuses by itself writes nothing as the window closes.
+
+`measure_open_path.sh --prefs --label <name>` shows it, with no playback: one launch on a fresh run copy with the 10k fixture
+active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the trial (`prefs`):
+
+1. With the overlay off and `g_recordConfigWrites` on, makes `SimPlaylistPreferencesController` and
+   `SimPlaylistCustomColumnsController`, each in a borderless window far off screen at its page's size (never ordered in),
+   makes the header pattern field first responder and lets it go (`makeFirstResponder:nil`), watching for its
+   `NSControlTextDidEndEditingNotification`. 1 s later (past the 0.5 s debounced save) it writes each page's layout report and
+   the renders `prefs-main-light.png`, `prefs-main-dark.png` and `prefs-columns-light.png` next to the plan, then lets both
+   controllers go and counts every config write the hooks saw since the first was made. The renders show the clone's
+   playlist names and a track preview: they stay in the probe's out folder and are never committed or quoted.
+2. With `"drive": true`, turns the overlay on (nothing reaches `config.sqlite`), makes a new SimPlaylist page, and for each row
+   finds the control by its id, sets another value (the next item, the other state, 40 px more) and sends its action, the
+   keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
+   `group_column_width` when the fit changed it); then sets it back the same way and takes its keys out of the overlay.
+   `sort_library_selection` isn't driven: its handler sorts the library selection playlist.
+3. Sets Header display to Inline and reads which spacing pair the slot shows, then sets it back.
+
+Then the overlay goes off and `SimPlaylistSettingsChangedNotification` is posted, so every panel reads the real settings
+again.
+
+```
+# trial_begin    <t_ns>  index= kind=prefs drive=0|1
+# prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
+# prefs_png      <t_ns>  status=ok file=<name> w= h=          (or status=failed reason= file=)
+# prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
+# prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
+# prefs_control  <t_ns>  index= id= kind= skipped=acts_beyond_config
+# prefs_rule     <t_ns>  index= header_display= spacing=album|group|both|none
+# prefs_drive    <t_ns>  index= rows= driven= skipped= ok=
+# trial_end      <t_ns>  index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
+```
+
+`prefs_layout` is `-layoutReport`: `overlaps` counts pairs of shown controls whose frames intersect and pairs of cards;
+`outside` views past the page's edges and controls in no card (the title row aside); `cut` labels, checkboxes and buttons
+whose text doesn't fit (a checkbox title too long for a card wraps onto a second line; a pattern's preview or typo line is
+limited to its two lines on purpose and not counted); `help_texts` the (?) buttons whose popover holds a text. In
+`prefs_open`, `writes` and `keys` are the open's config writes (`-` for none); `editor` says the field's editor took first
+responder and `ended` counts its end-of-editing notices, so a zero can't come from an end of editing that never ran.
+`back` is what setting the control back wrote, for reading only.
+
+`probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the open wrote nothing, with `field=1
+editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
+nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
+written; every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; Inline showed
+`album` and back `group`; nothing played. A plan whose trial doesn't drive fails it.
+
+The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, in every
+state of the spacing slot, and a report that fails on a control moved onto another, off the page, between the columns or
+narrowed past its title.
+
+**Not verified in the host**: all of it, until the orchestrator runs `--prefs`. Whether a borderless window that is never
+ordered in gives the field's editor first responder is what `editor` and `ended` show.
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's

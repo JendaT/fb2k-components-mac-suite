@@ -530,6 +530,12 @@ class Launch:
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
         self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6)
         self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
+        self.prefs_open = None        # of "# prefs_open", None with none (P9-4)
+        self.prefs_layouts = {}       # each "# prefs_layout" by its page: main, columns
+        self.prefs_pngs = []          # of each "# prefs_png"
+        self.prefs_controls = []      # of each "# prefs_control", in order
+        self.prefs_rules = []         # of each "# prefs_rule", in order
+        self.prefs_drive = None       # of "# prefs_drive", None with none
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -688,6 +694,19 @@ def read_events(launch):
                     launch.browser_cleanup = key_values(parts[2])
                 elif tag == "browsing_hidden" and len(parts) > 2:
                     launch.browsing_hidden = key_values(parts[2])
+                elif tag == "prefs_open" and len(parts) > 2:
+                    launch.prefs_open = key_values(parts[2])
+                elif tag == "prefs_layout" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    launch.prefs_layouts[fields.get("page", "-")] = fields
+                elif tag == "prefs_png" and len(parts) > 2:
+                    launch.prefs_pngs.append(key_values(parts[2]))
+                elif tag == "prefs_control" and len(parts) > 2:
+                    launch.prefs_controls.append(key_values(parts[2]))
+                elif tag == "prefs_rule" and len(parts) > 2:
+                    launch.prefs_rules.append(key_values(parts[2]))
+                elif tag == "prefs_drive" and len(parts) > 2:
+                    launch.prefs_drive = key_values(parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
@@ -7190,6 +7209,163 @@ def browsing_hidden_flags(launches):
     return flags
 
 
+# Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one launch
+# whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
+# field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
+# untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the three renders are
+# there; each driven control wrote exactly its key; Inline shows Album spacing in the slot and back Group header spacing;
+# nothing played.
+PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
+# The controls the drive leaves alone, as it says why: they act beyond their key.
+PREFS_NOT_DRIVEN = ("sort_library_selection",)
+
+
+def prefs_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "prefs"), None)
+
+
+def prefs_layout_problems(record, cards):
+    """What a page's layout line says is wrong: 660 wide, no overlap, nothing outside, nothing cut, the cards, a text for
+    every (?) button."""
+    if record is None:
+        return ["no layout line"]
+    problems = []
+    if record.get("page_w") != "660":
+        problems.append("page_w=%s" % record.get("page_w", "-"))
+    for key in ("overlaps", "outside", "cut"):
+        if record.get(key) != "0":
+            problems.append("%s=%s" % (key, record.get(key, "-")))
+    if cards is not None and record.get("cards") != str(cards):
+        problems.append("cards=%s, not %d" % (record.get("cards", "-"), cards))
+    if cards is None and to_int(record.get("cards"), 0) < 1:
+        problems.append("cards=%s" % record.get("cards", "-"))
+    if record.get("help") != record.get("help_texts"):
+        problems.append("help=%s help_texts=%s" % (record.get("help", "-"), record.get("help_texts", "-")))
+    return problems
+
+
+def prefs_drive_problems(launch):
+    """What the drive's lines say is wrong: every row driven but the ones that act beyond their key, each found and writing
+    exactly its key (ok=1), the counts adding up."""
+    drive = launch.prefs_drive
+    if drive is None:
+        return ["no prefs_drive line"]
+    rows, driven, skipped, ok = (to_int(drive.get(key), -1) for key in ("rows", "driven", "skipped", "ok"))
+    problems = []
+    if rows < 1 or driven + skipped != rows or len(launch.prefs_controls) != rows:
+        problems.append("rows=%s driven=%s skipped=%s, %d control lines" % (drive.get("rows", "-"), drive.get("driven", "-"),
+                                                                           drive.get("skipped", "-"),
+                                                                           len(launch.prefs_controls)))
+    if ok != driven:
+        problems.append("ok=%s of driven=%s" % (drive.get("ok", "-"), drive.get("driven", "-")))
+    for record in launch.prefs_controls:
+        if "skipped" in record:
+            if record.get("id") not in PREFS_NOT_DRIVEN:
+                problems.append("%s skipped" % record.get("id", "-"))
+        elif record.get("found") != "1" or record.get("ok") != "1":
+            problems.append("%s wrote %s, not %s" % (record.get("id", "-"), record.get("keys", "-"), record.get("expect", "-"))
+                            if record.get("found") == "1" else "%s not found" % record.get("id", "-"))
+    return problems
+
+
+def prefs_checks(launch):
+    """The prefs launch's checks: (what, passed, what it rests on)."""
+    trial = prefs_trial_of(launch)
+    if trial is None:
+        return [("The prefs trial ran", False, "no prefs trial in this launch")]
+    spec = plan_trial(launch, trial)
+    status = trial.end_fields.get("status")
+    checks = [("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished"))]
+    opened = launch.prefs_open or {}
+    def got(record, *keys):
+        return " ".join("%s=%s" % (key, (record or {}).get(key, "-")) for key in keys)
+    checks.append(("Opening both pages writes nothing, the header field's end of editing included (P9-D8)",
+                   launch.prefs_open is not None and opened.get("writes") == "0" and opened.get("keys") == "-" and
+                   opened.get("field") == "1" and opened.get("editor") == "1" and to_int(opened.get("ended"), 0) >= 1 and
+                   opened.get("columns") == "1",
+                   got(opened, "writes", "keys", "field", "editor", "ended", "columns") if launch.prefs_open is not None
+                   else "no prefs_open line"))
+    census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
+    checks.append(("The census: profile untouched", census["word"] == "untouched", census["text"]))
+    main = launch.prefs_layouts.get("main")
+    problems = prefs_layout_problems(main, None)
+    checks.append(("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) "
+                   "with its text", not problems,
+                   "; ".join(problems) if problems else got(main, "page_h", "cards", "help")))
+    columns = launch.prefs_layouts.get("columns")
+    problems = prefs_layout_problems(columns, 1)
+    checks.append(("Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut", not problems,
+                   "; ".join(problems) if problems else got(columns, "page_h", "cards")))
+    written = [r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"]
+    missing = [name for name in PREFS_PNGS if name not in written]
+    checks.append(("The renders: %s" % ", ".join(PREFS_PNGS), not missing,
+                   "missing " + ", ".join(missing) if missing else "%d written" % len(written)))
+    if spec.get("drive") is True:
+        problems = prefs_drive_problems(launch)
+        checks.append(("Each control driven wrote exactly its key, through the overlay (P9-D7)", not problems,
+                       "; ".join(problems[:4]) + ("; and %d more" % (len(problems) - 4) if len(problems) > 4 else "")
+                       if problems else got(launch.prefs_drive, "rows", "driven", "skipped", "ok")))
+        rules = [r.get("spacing", "-") for r in launch.prefs_rules]
+        inline = launch.prefs_rules[0].get("header_display") if launch.prefs_rules else "-"
+        checks.append(("Header display Inline shows Album spacing in the slot, and back Group header spacing",
+                       inline == "2" and rules == ["album", "group"],
+                       "; ".join("header_display=%s spacing=%s" % (r.get("header_display", "-"), r.get("spacing", "-"))
+                                 for r in launch.prefs_rules) or "no prefs_rule line"))
+    checks.append(("Nothing played: no guard stop (K2)",
+                   launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
+                   "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops,
+                                                                  trial.end_fields.get("guard_stops", "-"))))
+    return checks
+
+
+def prefs_failures(launch):
+    return [what for what, passed, _ in prefs_checks(launch) if not passed]
+
+
+def prefs_verdict(folder):
+    """One prefs launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if prefs_trial_of(launch) is None:
+        return "fail: no prefs trial in this launch"
+    spec = plan_trial(launch, prefs_trial_of(launch))
+    if spec.get("drive") is not True:
+        return "fail: the plan's prefs trial doesn't drive the controls"
+    failed = prefs_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def prefs_launches(launches):
+    return [l for l in launches if prefs_trial_of(l) is not None]
+
+
+def prefs_lines(launches):
+    """The prefs launches' checks, or nothing for a label with none."""
+    taken = prefs_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Preferences", "",
+             "The Preferences pages in cards (P9-4, \"Preferences\" in docs/OPEN_PATH_PROBE.md): opened offscreen, they write "
+             "nothing; laid out with no overlap, nothing outside, no text cut; each control writes exactly its key. The "
+             "renders are in each launch's folder and show the clone's playlist names: look, don't publish.", ""]
+    for launch in taken:
+        checks = prefs_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed]
+        lines.extend(["%s: %s." % (launch.describe(), "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def prefs_flags(launches):
+    """A failing prefs launch's checks."""
+    flags = []
+    for launch in prefs_launches(launches):
+        flags.extend("preferences, %s: %s" % (launch.describe(), what) for what in prefs_failures(launch))
+    return flags
+
+
 # The profile census (W1): what the run copy held before a launch and after it (probe_sandbox.sh census), and what the
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
@@ -7751,13 +7927,14 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(browser_lines(launches))
     lines.extend(welcome_lines(launches))
     lines.extend(browsing_hidden_lines(launches))
+    lines.extend(prefs_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
-             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) +
+             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -7850,6 +8027,8 @@ def main():
                         "to (Z6), launch 0's folder, launch 1's and launch 2's: pass, or fail and which checks")
     parser.add_argument("--browsing-hidden-verdict", metavar="FOLDER", help="prints what one --browsing-hidden launch came to "
                         "(P9-1): pass, or fail and which checks")
+    parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4): pass, or "
+                        "fail and which checks")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -7872,6 +8051,11 @@ def main():
         if not os.path.isdir(args.browsing_hidden_verdict):
             sys.exit("no such folder: " + args.browsing_hidden_verdict)
         print(browsing_hidden_verdict(args.browsing_hidden_verdict))
+        return
+    if args.prefs_verdict:
+        if not os.path.isdir(args.prefs_verdict):
+            sys.exit("no such folder: " + args.prefs_verdict)
+        print(prefs_verdict(args.prefs_verdict))
         return
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):

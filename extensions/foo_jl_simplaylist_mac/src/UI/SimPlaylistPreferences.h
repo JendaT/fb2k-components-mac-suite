@@ -11,7 +11,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class SimPlaylistPrefsControls;
+
 @interface SimPlaylistPreferencesController : NSViewController
+
+#if SIMPLAYLIST_PROBE
+// The page's controls as laid out (UI/SimPlaylistPrefsPage.h), for the probe's prefs trial: nil until the view loads.
+- (nullable SimPlaylistPrefsControls *)probeControls;
+#endif
 
 @end
 

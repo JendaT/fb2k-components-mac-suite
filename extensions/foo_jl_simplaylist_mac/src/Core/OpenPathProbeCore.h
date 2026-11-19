@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include "PrefsControls.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -1303,6 +1305,42 @@ inline std::string welcomeWriteName(const std::string &key) {
         if (rest == "pre_ids" || rest == "corrupt") return key;
     }
     return "other";
+}
+
+// --- The prefs trial (p9-design P9-4, docs/OPEN_PATH_PROBE.md "Preferences"). ---
+
+// Whether the trial's drive leaves a Preferences control alone: a row whose handler acts beyond its key (Immediate:
+// sort_library_selection sorts the library selection playlist at once).
+inline bool prefsDriveSkips(const simplaylist::PrefsControl &row) {
+    return row.notify == simplaylist::PrefsControl::Notify::Immediate;
+}
+
+// The keys a control's drive must write, joined by commas: its row's key; Album Art's size also group_column_width when
+// the art column's fit changed it (saveAlbumArtSize writes that key only then, N14).
+inline std::string prefsDriveExpectedKeys(const simplaylist::PrefsControl &row, bool groupColumnWidthChanged) {
+    std::string keys = row.key;
+    if (std::string(row.key) == "album_art_size" && groupColumnWidthChanged) keys += ",group_column_width";
+    return keys;
+}
+
+// Whether the keys a drive recorded (joined by commas, "-" for none) are exactly the expected ones, each once, in any
+// order.
+inline bool prefsDriveKeysMatch(const std::string &expected, const std::string &recorded) {
+    auto split = [](const std::string &text) {
+        std::vector<std::string> keys;
+        if (text.empty() || text == "-") return keys;
+        size_t start = 0;
+        while (start <= text.size()) {
+            const size_t comma = text.find(',', start);
+            keys.push_back(text.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+        std::sort(keys.begin(), keys.end());
+        return keys;
+    };
+    const std::vector<std::string> want = split(expected);
+    return !want.empty() && want == split(recorded);
 }
 
 }  // namespace spl_probe

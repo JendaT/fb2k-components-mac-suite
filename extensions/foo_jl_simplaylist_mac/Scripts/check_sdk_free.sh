@@ -2,10 +2,10 @@
 #
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16), the welcome
-# sheet (Z5), the Preferences page's card helpers (P9-3) and the controller's four headers; and the shared
-# play router core, shared/JLPlayRouterCore.h (W11), and the welcome sheet's rules, src/Core/WelcomeSheetPolicy.h (Z3),
-# compile as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9),
-# compiles with Foundation and AppKit alone.
+# sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4) and the controller's four headers;
+# and the shared play router core, shared/JLPlayRouterCore.h (W11), and the welcome sheet's rules,
+# src/Core/WelcomeSheetPolicy.h (Z3), compile as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag
+# contract, shared/jl_pasteboard.h (W9), compiles with Foundation and AppKit alone.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -46,7 +46,9 @@ fi
 # SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
 # SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header and Core/PlaylistCommands.h.
 # SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, Core/WelcomeSheetPolicy.h.
-# SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header. The
+# SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
+# SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and Core/PrefsText.h, PrefsRules.h and, through
+# BrowsingPrefs.h, the button title it takes from there. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
 # CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h through it), CONTROLLER_STYLES_HEADER (the
 # display style glue's category) and CONTROLLER_BINDING_HEADER (the binding glue's, W7): one line each, written below as
@@ -72,6 +74,7 @@ FILES=(
     src/UI/SimPlaylistTrackMenu.mm
     src/UI/SimPlaylistWelcomeSheet.mm
     src/UI/SimPlaylistPrefsCards.mm
+    src/UI/SimPlaylistPrefsPage.mm
     src/Core/ColumnFitter.mm
     src/Core/PlaylistCommands.mm
     "$CONTROLLER_HEADER"

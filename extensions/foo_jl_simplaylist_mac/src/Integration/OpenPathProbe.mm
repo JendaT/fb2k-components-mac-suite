@@ -42,8 +42,12 @@
 #import "OpenPathProbe.h"
 
 #import "../UI/SimPlaylistController.h"
+#import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistMenuSearch.h"
+#import "../UI/SimPlaylistPreferences.h"
+#import "../UI/SimPlaylistPrefsCards.h"
+#import "../UI/SimPlaylistPrefsPage.h"
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../Core/AlbumArtCache.h"
@@ -11991,6 +11995,410 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
     });
 }
 
+// --- Trial kind "prefs" (p9-design P9-4, P9-D7, P9-D8, N14): the Preferences pages in cards, opened offscreen. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Preferences". measure_open_path.sh --prefs runs it in one launch on a fresh run copy with the
+// 10k fixture active (so the pattern previews have a track). From the first draw:
+//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController) and the Custom Columns page, each
+//      in a borderless window far off screen at the page's size. The header pattern field is made first responder and let
+//      go (makeFirstResponder:nil), its end of editing watched: the case P9-D8 is for, a field the window focuses by itself
+//      ending its editing as the window closes. Then each page's layout report (UI/SimPlaylistPrefsPage.h) and its renders,
+//      prefs-main-light.png, prefs-main-dark.png and prefs-columns-light.png next to the plan: they show the clone's
+//      playlist names and a track preview, so they stay in the probe's out folder. 1 s after the field let go, past the
+//      0.5 s debounced save, both controllers go, and every config write the hooks saw from the first creation on is the
+//      open's (g_recordConfigWrites): it must be none, and the census untouched.
+//   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page: each row of
+//      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
+//      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
+//      keys taken out of the overlay. sort_library_selection isn't driven: it sorts the library selection playlist.
+//   3. The rule: Header display set to Inline must show Album spacing in the slot, and set back Group header spacing.
+// Then the overlay off and SimPlaylistSettingsChangedNotification posted, so every panel reads the real settings again.
+// The trial's lines:
+//
+//   # trial_begin    index= kind=prefs drive=0|1
+//   # prefs_layout   index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
+//   # prefs_png      status=ok|failed file= w= h=     (one each: main light, main dark, columns light)
+//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
+//   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
+//   # prefs_control  index= id= kind= skipped=acts_beyond_config
+//   # prefs_rule     index= header_display= spacing=album|group|both|none
+//   # prefs_drive    index= rows= driven= skipped= ok=
+//   # trial_end      index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
+//
+// keys is "-" for none. editor says the field's editor took first responder; ended counts its end-of-editing notices.
+
+constexpr int64_t kPrefsSettleMs = 1000;  // after the field lets go: past the 0.5 s debounced save and 0.4 s preview
+constexpr int64_t kPrefsHopMs = 50;       // between driven controls, so the panels' work doesn't pile up
+
+struct PrefsRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    bool drive = false;
+    uint64_t writesAtStart = 0;
+    SimPlaylistPreferencesController *controller = nil;
+    NSWindow *window = nil;
+    SimPlaylistCustomColumnsController *columns = nil;
+    NSWindow *columnsWindow = nil;
+    id observer = nil;
+    unsigned ended = 0;
+    bool field = false;
+    bool editor = false;
+    bool overlaySet = false;
+    size_t row = 0;
+    unsigned driven = 0;
+    unsigned skipped = 0;
+    unsigned ok = 0;
+};
+using PrefsRunPtr = std::shared_ptr<PrefsRun>;
+
+// A borderless window far off screen holding the controller's view at the page's size; never ordered in.
+NSWindow *prefsWindow(NSViewController *controller, CGFloat height) {
+    NSWindow *window = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(-30000, -30000, simplaylist::prefs_cards::pageWidth(2), std::max<CGFloat>(height, 100))
+                  styleMask:NSWindowStyleMaskBorderless
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentView = controller.view;
+    [window layoutIfNeeded];
+    return window;
+}
+
+void prefsCloseWindow(NSWindow *__strong &window) {
+    if (!window) return;
+    [window makeFirstResponder:nil];
+    [window close];
+    window.contentView = nil;
+    window = nil;
+}
+
+void notePrefsLayout(const PrefsRun &run, const char *page, const SimPlaylistPrefsLayoutReport &report) {
+    note("prefs_layout", "index=%lu page=%s page_w=%.0f page_h=%.0f cards=%lu help=%lu help_texts=%lu overlaps=%lu outside=%lu cut=%lu",
+         (unsigned long)run.index, page, report.width, report.height, (unsigned long)report.cards, (unsigned long)report.help,
+         (unsigned long)report.helpTexts, (unsigned long)report.overlaps, (unsigned long)report.outside,
+         (unsigned long)report.cut);
+}
+
+// The page as a window shows it, its background filled, under an appearance, written next to the plan.
+void writePrefsPng(NSView *page, NSAppearanceName appearance, const char *name) {
+    page.appearance = [NSAppearance appearanceNamed:appearance];
+    const NSRect bounds = page.bounds;
+    NSBitmapImageRep *rep = NSIsEmptyRect(bounds) ? nil : [page bitmapImageRepForCachingDisplayInRect:bounds];
+    NSGraphicsContext *context = rep ? [NSGraphicsContext graphicsContextWithBitmapImageRep:rep] : nil;
+    if (!context) {
+        page.appearance = nil;
+        note("prefs_png", "status=failed reason=no_render file=%s", name);
+        return;
+    }
+    [page.appearance performAsCurrentDrawingAppearance:^{
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = context;
+        [[NSColor windowBackgroundColor] setFill];
+        NSRectFill(bounds);
+        [NSGraphicsContext restoreGraphicsState];
+        [page displayRectIgnoringOpacity:bounds inContext:context];
+    }];
+    page.appearance = nil;
+    if (rep.CGImage) {
+        writeImagePng(rep.CGImage, name, "prefs_png");
+    } else {
+        note("prefs_png", "status=failed reason=no_image file=%s", name);
+    }
+}
+
+NSView *prefsPageOf(NSViewController *controller) {
+    NSScrollView *scroll = [controller.view isKindOfClass:[NSScrollView class]] ? (NSScrollView *)controller.view : nil;
+    return scroll.documentView;
+}
+
+void prefsFinish(const PrefsRunPtr &run, const char *status) {
+    if (run->observer) {
+        [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
+        run->observer = nil;
+    }
+    prefsCloseWindow(run->window);
+    prefsCloseWindow(run->columnsWindow);
+    run->controller = nil;
+    run->columns = nil;
+    if (run->overlaySet) {
+        configOverlay().setOn(false);
+        run->overlaySet = false;
+        // The panels took the drive's values from the overlay; they read the real settings again.
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    }
+    g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    clearConfigWriteKeys();
+    note("trial_end", "index=%lu kind=prefs status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index, status,
+         (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+// The control's value before the drive, to set back: a pop-up's item, a checkbox's state, a slider's value.
+NSInteger prefsControlValue(NSControl *control, simplaylist::PrefsControl::Kind kind) {
+    switch (kind) {
+        case simplaylist::PrefsControl::Kind::Popup:
+            return ((NSPopUpButton *)control).indexOfSelectedItem;
+        case simplaylist::PrefsControl::Kind::Checkbox:
+            return ((NSButton *)control).state;
+        case simplaylist::PrefsControl::Kind::Slider:
+            return control.integerValue;
+    }
+    return 0;
+}
+
+void prefsSetControlValue(NSControl *control, simplaylist::PrefsControl::Kind kind, NSInteger value) {
+    switch (kind) {
+        case simplaylist::PrefsControl::Kind::Popup:
+            [(NSPopUpButton *)control selectItemAtIndex:value];
+            break;
+        case simplaylist::PrefsControl::Kind::Checkbox:
+            ((NSButton *)control).state = value;
+            break;
+        case simplaylist::PrefsControl::Kind::Slider:
+            control.integerValue = value;
+            break;
+    }
+}
+
+// Another value than the one shown: the next item, the other state, 40 px more (or less at the top).
+NSInteger prefsOtherValue(NSControl *control, simplaylist::PrefsControl::Kind kind, NSInteger value) {
+    switch (kind) {
+        case simplaylist::PrefsControl::Kind::Popup: {
+            const NSInteger count = ((NSPopUpButton *)control).numberOfItems;
+            return count > 0 ? (std::max<NSInteger>(value, 0) + 1) % count : 0;
+        }
+        case simplaylist::PrefsControl::Kind::Checkbox:
+            return value == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
+        case simplaylist::PrefsControl::Kind::Slider:
+            return value + 40 <= (NSInteger)((NSSlider *)control).maxValue ? value + 40 : value - 40;
+    }
+    return value;
+}
+
+bool prefsKindMatches(NSView *view, simplaylist::PrefsControl::Kind kind) {
+    switch (kind) {
+        case simplaylist::PrefsControl::Kind::Popup:
+            return [view isKindOfClass:[NSPopUpButton class]];
+        case simplaylist::PrefsControl::Kind::Checkbox:
+            return [view isKindOfClass:[NSButton class]] && ![view isKindOfClass:[NSPopUpButton class]];
+        case simplaylist::PrefsControl::Kind::Slider:
+            return [view isKindOfClass:[NSSlider class]];
+    }
+    return false;
+}
+
+const char *prefsKindName(simplaylist::PrefsControl::Kind kind) {
+    switch (kind) {
+        case simplaylist::PrefsControl::Kind::Popup:
+            return "popup";
+        case simplaylist::PrefsControl::Kind::Checkbox:
+            return "checkbox";
+        case simplaylist::PrefsControl::Kind::Slider:
+            return "slider";
+    }
+    return "-";
+}
+
+// Takes each key of a comma list out of the overlay.
+void prefsRemoveFromOverlay(const std::string &keys) {
+    size_t start = 0;
+    while (start < keys.size()) {
+        const size_t comma = keys.find(',', start);
+        const std::string key = keys.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        if (!key.empty() && key != "-") configOverlay().remove(key);
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+}
+
+// Which spacing pair the slot shows.
+const char *prefsSpacingShown(SimPlaylistPrefsControls *controls) {
+    NSView *group = [controls viewWithIdentifier:@"group_header_spacing"];
+    NSView *album = [controls viewWithIdentifier:@"inline_album_spacing"];
+    const bool groupShown = group && !group.hidden;
+    const bool albumShown = album && !album.hidden;
+    return groupShown && albumShown ? "both" : albumShown ? "album" : groupShown ? "group" : "none";
+}
+
+// 3. The rule: Inline puts Album spacing in the slot, and back puts Group header spacing.
+void prefsRule(PrefsRunPtr run) {
+    SimPlaylistPrefsControls *controls = [run->controller probeControls];
+    NSPopUpButton *header = (NSPopUpButton *)[controls viewWithIdentifier:@"header_display_style"];
+    if ([header isKindOfClass:[NSPopUpButton class]] && header.numberOfItems > 2) {
+        const NSInteger original = header.indexOfSelectedItem;
+        [header selectItemAtIndex:2];
+        [NSApp sendAction:header.action to:header.target from:header];
+        note("prefs_rule", "index=%lu header_display=2 spacing=%s", (unsigned long)run->index, prefsSpacingShown(controls));
+        [header selectItemAtIndex:original];
+        [NSApp sendAction:header.action to:header.target from:header];
+        note("prefs_rule", "index=%lu header_display=%ld spacing=%s", (unsigned long)run->index, (long)original,
+             prefsSpacingShown(controls));
+        configOverlay().remove(simplaylist_config::kHeaderDisplayStyle);
+    } else {
+        note("prefs_rule", "index=%lu header_display=- spacing=none", (unsigned long)run->index);
+    }
+    note("prefs_drive", "index=%lu rows=%zu driven=%u skipped=%u ok=%u", (unsigned long)run->index,
+         simplaylist::kPrefsControlCount, run->driven, run->skipped, run->ok);
+    prefsFinish(run, "ok");
+}
+
+// 2. One row of the drive, then the next after a hop.
+void prefsDriveRow(PrefsRunPtr run) {
+    try {
+        if (run->row >= simplaylist::kPrefsControlCount) {
+            prefsRule(run);
+            return;
+        }
+        const simplaylist::PrefsControl &row = simplaylist::kPrefsControls[run->row++];
+        if (spl_probe::prefsDriveSkips(row)) {
+            run->skipped++;
+            note("prefs_control", "index=%lu id=%s kind=%s skipped=acts_beyond_config", (unsigned long)run->index, row.id,
+                 prefsKindName(row.kind));
+        } else {
+            run->driven++;
+            NSView *view = [[run->controller probeControls] viewWithIdentifier:@(row.id)];
+            if (!view || !prefsKindMatches(view, row.kind)) {
+                note("prefs_control", "index=%lu id=%s kind=%s found=0 keys=- expect=%s ok=0 back=-", (unsigned long)run->index,
+                     row.id, prefsKindName(row.kind), row.key);
+            } else {
+                NSControl *control = (NSControl *)view;
+                const NSInteger original = prefsControlValue(control, row.kind);
+                const int64_t widthBefore = simplaylist_config::getConfigInt(simplaylist_config::kGroupColumnWidth,
+                                                                             simplaylist_config::kDefaultGroupColumnWidth);
+                clearConfigWriteKeys();
+                prefsSetControlValue(control, row.kind, prefsOtherValue(control, row.kind, original));
+                [NSApp sendAction:control.action to:control.target from:control];
+                const std::string keys = configWriteKeysText();
+                const int64_t widthAfter = simplaylist_config::getConfigInt(simplaylist_config::kGroupColumnWidth,
+                                                                            simplaylist_config::kDefaultGroupColumnWidth);
+                const std::string expect = spl_probe::prefsDriveExpectedKeys(row, widthAfter != widthBefore);
+                const bool ok = spl_probe::prefsDriveKeysMatch(expect, keys);
+                if (ok) run->ok++;
+                clearConfigWriteKeys();
+                prefsSetControlValue(control, row.kind, original);
+                [NSApp sendAction:control.action to:control.target from:control];
+                const std::string back = configWriteKeysText();
+                clearConfigWriteKeys();
+                prefsRemoveFromOverlay(keys);
+                prefsRemoveFromOverlay(back);
+                note("prefs_control", "index=%lu id=%s kind=%s found=1 keys=%s expect=%s ok=%d back=%s",
+                     (unsigned long)run->index, row.id, prefsKindName(row.kind), keys.c_str(), expect.c_str(), ok ? 1 : 0,
+                     back.c_str());
+            }
+        }
+        afterMs(kPrefsHopMs, ^{
+            prefsDriveRow(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        prefsFinish(run, "error");
+    }
+}
+
+void prefsStartDrive(PrefsRunPtr run) {
+    if (!run->drive) {
+        prefsFinish(run, "ok");
+        return;
+    }
+    configOverlay().setOn(true);
+    run->overlaySet = true;
+    run->controller = [[SimPlaylistPreferencesController alloc] init];
+    (void)run->controller.view;
+    run->window = prefsWindow(run->controller, [run->controller probeControls].pageHeight);
+    clearConfigWriteKeys();
+    prefsDriveRow(run);
+}
+
+// 1, after the settle: the reports, the renders, both controllers gone, and the writes since the first creation.
+void prefsOpenEnd(PrefsRunPtr run) {
+    try {
+        SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        SimPlaylistCustomColumnsControls *columns = [run->columns probeControls];
+        if (controls) notePrefsLayout(*run, "main", [controls layoutReport]);
+        if (columns) notePrefsLayout(*run, "columns", [columns layoutReport]);
+        if (NSView *page = prefsPageOf(run->controller)) {
+            writePrefsPng(page, NSAppearanceNameAqua, "prefs-main-light.png");
+            writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-main-dark.png");
+        }
+        if (NSView *page = prefsPageOf(run->columns)) writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-light.png");
+        if (run->observer) {
+            [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
+            run->observer = nil;
+        }
+        prefsCloseWindow(run->window);
+        prefsCloseWindow(run->columnsWindow);
+        run->controller = nil;
+        run->columns = nil;
+        // A hop, so whatever the controllers' release leaves on the run loop runs before the count.
+        afterMs(kPrefsHopMs, ^{
+            const uint64_t writes = g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart;
+            note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d",
+                 (unsigned long)run->index, (unsigned long long)writes, configWriteKeysText().c_str(), run->field ? 1 : 0,
+                 run->editor ? 1 : 0, run->ended, columns ? 1 : 0);
+            if (!controls) {
+                prefsFinish(run, "no_page");
+                return;
+            }
+            prefsStartDrive(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        prefsFinish(run, "error");
+    }
+}
+
+// 1. Both pages opened, with the overlay off, and the header pattern field focused and let go.
+void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<PrefsRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->drive = [spec[@"drive"] isKindOfClass:[NSNumber class]] && [spec[@"drive"] boolValue];
+    note("trial_begin", "index=%lu kind=prefs drive=%d", (unsigned long)index, run->drive ? 1 : 0);
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    run->writesAtStart = g_componentConfigWrites.load(std::memory_order_relaxed);
+    try {
+        run->controller = [[SimPlaylistPreferencesController alloc] init];
+        (void)run->controller.view;  // loadView and loadSettings
+        SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        run->window = prefsWindow(run->controller, controls.pageHeight);
+        NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsHeaderPatternId];
+        run->field = [field isKindOfClass:[NSTextField class]];
+        if (run->field) {
+            std::weak_ptr<PrefsRun> weak = run;
+            run->observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
+                                                                              object:field
+                                                                               queue:nil
+                                                                          usingBlock:^(NSNotification *) {
+                                                                              if (auto held = weak.lock()) held->ended++;
+                                                                          }];
+            const BOOL took = [run->window makeFirstResponder:field];
+            NSResponder *responder = run->window.firstResponder;
+            run->editor = took && [responder isKindOfClass:[NSText class]] && ((NSText *)responder).delegate == (id)field;
+            [run->window makeFirstResponder:nil];
+        }
+        run->columns = [[SimPlaylistCustomColumnsController alloc] init];
+        (void)run->columns.view;
+        run->columnsWindow = prefsWindow(run->columns, [run->columns probeControls].pageHeight);
+        afterMs(kPrefsSettleMs, ^{
+            prefsOpenEnd(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+        prefsFinish(run, "error");
+    }
+}
+
+void runPrefsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startPrefs(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -12073,6 +12481,8 @@ void runNextTrial() {
         runWelcomeTrial(index, trial, next);
     } else if ([name isEqualToString:@"browsing_hidden"]) {
         runBrowsingHiddenTrial(index, trial, next);
+    } else if ([name isEqualToString:@"prefs"]) {
+        runPrefsTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

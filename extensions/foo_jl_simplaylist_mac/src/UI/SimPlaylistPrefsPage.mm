@@ -1,0 +1,821 @@
+//
+//  SimPlaylistPrefsPage.mm
+//  foo_simplaylist_mac
+//
+//  See SimPlaylistPrefsPage.h.
+//
+
+#import "SimPlaylistPrefsPage.h"
+
+#import "SimPlaylistPrefsCards.h"
+#import "../../../../shared/PreferencesCommon.h"
+
+#include "../Core/BrowsingPrefs.h"
+#include "../Core/ConfigDefaults.h"
+#include "../Core/DisplayStyleOptions.h"
+#include "../Core/PrefsRules.h"
+#include "../Core/PrefsText.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+using namespace simplaylist::prefs_cards;
+namespace prefs_text = simplaylist::prefs_text;
+
+NSString *const SimPlaylistPrefsPresetId = @"preset";
+NSString *const SimPlaylistPrefsHeaderPatternId = @"header_pattern";
+NSString *const SimPlaylistPrefsSubgroupPatternId = @"subgroup_pattern";
+NSString *const SimPlaylistPrefsLibrarySortPatternId = @"library_selection_sort_pattern";
+NSString *const SimPlaylistPrefsClearArtCacheId = @"clear_art_cache";
+NSString *const SimPlaylistPrefsWelcomeSheetId = @"welcome_sheet";
+NSString *const SimPlaylistPrefsLayoutLinePlaylistId = @"layout_line_playlist";
+NSString *const SimPlaylistPrefsCopyLineId = @"copy_layout_line";
+NSString *const SimPlaylistPrefsCustomColumnsTableId = @"custom_columns_table";
+NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId = @"custom_columns_add_remove";
+
+namespace {
+
+constexpr CGFloat kInnerWidth = kColumnWidth - 2 * kCardPad;  // 274: a card's controls
+constexpr CGFloat kTitleY = 10;
+constexpr CGFloat kCardsTop = kTitleY + 32;  // as Waveform's page
+constexpr CGFloat kNilHintAdvance = 8;       // what addCheckbox adds after a checkbox with no hint
+constexpr CGFloat kButtonGap = 8;            // between a pop-up or a label and the button right of it
+constexpr CGFloat kSliderHeight = 21;
+constexpr int kPatternLineLines = 2;         // a pattern's preview or typo line, and the library sort note
+constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
+constexpr CGFloat kCustomColumnsTableHeight = 300;
+constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
+
+NSString *ns(const char *text) {
+    return [NSString stringWithUTF8String:text] ?: @"";
+}
+
+template <std::size_t N>
+NSArray<NSString *> *itemsOf(const char *const (&list)[N]) {
+    NSMutableArray<NSString *> *items = [NSMutableArray arrayWithCapacity:N];
+    for (const char *item : list) [items addObject:ns(item)];
+    return items;
+}
+
+// Header display's items: the Display Style menu's List options, the same titles at the same values (0-3).
+NSArray<NSString *> *headerDisplayItems() {
+    NSMutableArray<NSString *> *items = [NSMutableArray array];
+    for (const simplaylist::DisplayStyleChoice &choice : simplaylist::kDisplayStyleChoices) {
+        if (choice.style == simplaylist::kDisplayStyleList) [items addObject:ns(choice.title)];
+    }
+    return items;
+}
+
+// One of the Display Style card's pop-ups' items (Core/DisplayStyleOptions.h's prefs* titles).
+NSArray<NSString *> *displayStyleItems(simplaylist::DisplayStylePrefsControl control) {
+    NSMutableArray<NSString *> *items = [NSMutableArray array];
+    const long count = (long)simplaylist::prefsItemCount(control);
+    for (long item = 0; item < count; item++) [items addObject:ns(simplaylist::prefsItemTitle(control, item))];
+    return items;
+}
+
+bool rectInside(NSRect outer, NSRect inner) {
+    const CGFloat slack = 0.001;
+    return NSMinX(inner) >= NSMinX(outer) - slack && NSMinY(inner) >= NSMinY(outer) - slack &&
+           NSMaxX(inner) <= NSMaxX(outer) + slack && NSMaxY(inner) <= NSMaxY(outer) + slack;
+}
+
+NSView *viewWithIdentifierIn(NSView *view, NSString *identifier) {
+    for (NSView *sub in view.subviews) {
+        if ([sub.identifier isEqualToString:identifier]) return sub;
+        if (NSView *found = viewWithIdentifierIn(sub, identifier)) return found;
+    }
+    return nil;
+}
+
+// The first text field's text at any depth: a help popover's text.
+NSString *textIn(NSView *view) {
+    for (NSView *sub in view.subviews) {
+        if ([sub isKindOfClass:[NSTextField class]] && ((NSTextField *)sub).stringValue.length > 0) {
+            return ((NSTextField *)sub).stringValue;
+        }
+        if (NSString *found = textIn(sub)) return found;
+    }
+    return nil;
+}
+
+// Whether a label, checkbox or push button shows less than its whole text: one line too narrow for it, or wrapped lines
+// too low. A label limited to a number of lines (a pattern's line) cuts on purpose, and a field, a pop-up or a button with
+// no title isn't asked.
+bool textCut(NSView *view) {
+    NSCell *cell = nil;
+    if ([view isKindOfClass:[NSTextField class]]) {
+        NSTextField *field = (NSTextField *)view;
+        if (field.editable || field.maximumNumberOfLines > 0) return false;
+        cell = field.cell;
+    } else if ([view isKindOfClass:[NSButton class]] && ![view isKindOfClass:[NSPopUpButton class]]) {
+        if (((NSButton *)view).title.length == 0) return false;  // a (?) button: a bezel, no text
+        cell = ((NSButton *)view).cell;
+    } else {
+        return false;
+    }
+    const NSRect frame = view.frame;
+    if (cell.wraps) {
+        return [cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height > NSHeight(frame) + 0.5;
+    }
+    return cell.cellSize.width > NSWidth(frame) + 0.5;
+}
+
+// -layoutReport of either page: the page's own subviews (each card's controls sit on the page, in front of its box).
+SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArray<NSBox *> *cards,
+                                            NSArray<NSView *> *header, NSArray<NSButton *> *help) {
+    SimPlaylistPrefsLayoutReport report = {};
+    report.cards = cards.count;
+    report.help = help.count;
+    report.width = NSWidth(page.frame);
+    report.height = height;
+    for (NSButton *button in help) {
+        NSPopover *popover = [SimPlaylistPrefsCards helpPopoverForButton:button];
+        if (textIn(popover.contentViewController.view).length > 0) report.helpTexts++;
+    }
+    const NSRect bounds = NSMakeRect(0, 0, pageWidth(2), height);
+    NSMutableArray<NSView *> *shown = [NSMutableArray array];
+    for (NSView *view in page.subviews) {
+        if (view.hidden) continue;
+        if (!rectInside(bounds, view.frame)) report.outside++;
+        if ([cards indexOfObjectIdenticalTo:(NSBox *)view] != NSNotFound) continue;
+        [shown addObject:view];
+        if (textCut(view)) report.cut++;
+        if ([header indexOfObjectIdenticalTo:view] != NSNotFound) continue;
+        bool inCard = false;
+        for (NSBox *card in cards) inCard = inCard || rectInside(card.frame, view.frame);
+        if (!inCard) report.outside++;
+    }
+    for (NSUInteger i = 0; i < shown.count; i++) {
+        for (NSUInteger j = i + 1; j < shown.count; j++) {
+            if (NSIntersectsRect(shown[i].frame, shown[j].frame)) report.overlaps++;
+        }
+    }
+    for (NSUInteger i = 0; i < cards.count; i++) {
+        for (NSUInteger j = i + 1; j < cards.count; j++) {
+            if (NSIntersectsRect(cards[i].frame, cards[j].frame)) report.overlaps++;
+        }
+    }
+    return report;
+}
+
+}  // namespace
+
+// Both pages' document view: flipped, so cards lay out from the top.
+@interface SimPlaylistPrefsPageView : NSView
+@end
+
+@implementation SimPlaylistPrefsPageView
+- (BOOL)isFlipped {
+    return YES;
+}
+@end
+
+#pragma mark - The controls
+
+@interface SimPlaylistPrefsControls ()
+@property (nonatomic, readwrite) NSView *page;
+@property (nonatomic, readwrite) CGFloat pageHeight;
+@property (nonatomic, readwrite) CGFloat leftColumnBottom;
+@property (nonatomic, readwrite) CGFloat rightColumnBottom;
+@property (nonatomic, readwrite) NSArray<NSBox *> *cards;
+@property (nonatomic, readwrite) NSArray<NSButton *> *helpButtons;
+@property (nonatomic, readwrite) NSTextField *titleLabel;
+@property (nonatomic, readwrite) NSButton *infoButton;
+@property (nonatomic, readwrite) NSPopUpButton *presetPopup;
+@property (nonatomic, readwrite) NSTextField *headerPatternField;
+@property (nonatomic, readwrite) NSTextField *headerPatternLine;
+@property (nonatomic, readwrite) NSTextField *subgroupPatternField;
+@property (nonatomic, readwrite) NSTextField *subgroupPatternLine;
+@property (nonatomic, readwrite) NSButton *showFirstSubgroupCheckbox;
+@property (nonatomic, readwrite) NSButton *hideSingleSubgroupCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *headerStylePopup;
+@property (nonatomic, readwrite) NSTextField *groupHeaderSpacingHeading;
+@property (nonatomic, readwrite) NSPopUpButton *groupHeaderSpacingPopup;
+@property (nonatomic, readwrite) NSTextField *albumSpacingHeading;
+@property (nonatomic, readwrite) NSPopUpButton *inlineAlbumSpacingPopup;
+@property (nonatomic, readwrite) NSButton *showGroupDurationCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *headerSizePopup;
+@property (nonatomic, readwrite) NSPopUpButton *headerAccentPopup;
+@property (nonatomic, readwrite) NSSlider *albumArtSizeSlider;
+@property (nonatomic, readwrite) NSTextField *albumArtSizeLabel;
+@property (nonatomic, readwrite) NSTextField *artCacheSizeLabel;
+@property (nonatomic, readwrite) NSButton *clearArtCacheButton;
+@property (nonatomic, readwrite) NSPopUpButton *displayStylePopup;
+@property (nonatomic, readwrite) NSTextField *rowsGroupHeadersHeading;
+@property (nonatomic, readwrite) NSPopUpButton *rowsGroupHeadersPopup;
+@property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
+@property (nonatomic, readwrite) NSPopUpButton *gridTileSizePopup;
+@property (nonatomic, readwrite) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, readwrite) NSButton *welcomeSheetButton;
+@property (nonatomic, readwrite) NSPopUpButton *displaySizePopup;
+@property (nonatomic, readwrite) NSButton *nowPlayingShadingCheckbox;
+@property (nonatomic, readwrite) NSButton *dimParenthesesCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *queueDisplayStylePopup;
+@property (nonatomic, readwrite) NSButton *preserveQueueCheckbox;
+@property (nonatomic, readwrite) NSButton *keepPlayingPlaylistCheckbox;
+@property (nonatomic, readwrite) NSButton *sortLibrarySelectionCheckbox;
+@property (nonatomic, readwrite) NSTextField *librarySortPatternField;
+@property (nonatomic, readwrite) NSTextField *librarySortNote;
+@property (nonatomic, readwrite) NSPopUpButton *finderOpenBehaviorPopup;
+@property (nonatomic, readwrite) NSButton *dragToFinderMoveCheckbox;
+@property (nonatomic, readwrite) NSButton *debugRenderingCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *layoutLinePlaylistPopup;
+@property (nonatomic, readwrite) NSButton *layoutLineCopyButton;
+@end
+
+@implementation SimPlaylistPrefsControls
+
+- (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle {
+    const BOOL album = simplaylist::spacingSlotShowsAlbumSpacing(headerDisplayStyle);
+    _groupHeaderSpacingHeading.hidden = album;
+    _groupHeaderSpacingPopup.hidden = album;
+    _albumSpacingHeading.hidden = !album;
+    _inlineAlbumSpacingPopup.hidden = !album;
+}
+
+- (NSView *)viewWithIdentifier:(NSString *)identifier {
+    return viewWithIdentifierIn(_page, identifier);
+}
+
+- (SimPlaylistPrefsLayoutReport)layoutReport {
+    NSMutableArray<NSView *> *header = [NSMutableArray arrayWithObject:_titleLabel];
+    if (_infoButton) [header addObject:_infoButton];
+    return layoutReportOf(_page, _pageHeight, _cards, header, _helpButtons);
+}
+
+@end
+
+@interface SimPlaylistCustomColumnsControls ()
+@property (nonatomic, readwrite) NSView *page;
+@property (nonatomic, readwrite) CGFloat pageHeight;
+@property (nonatomic, readwrite) NSArray<NSBox *> *cards;
+@property (nonatomic, readwrite) NSTextField *titleLabel;
+@property (nonatomic, readwrite) NSButton *infoButton;
+@property (nonatomic, readwrite) NSScrollView *tableScrollView;
+@property (nonatomic, readwrite) NSTableView *tableView;
+@property (nonatomic, readwrite) NSSegmentedControl *addRemoveControl;
+@end
+
+@implementation SimPlaylistCustomColumnsControls
+
+- (SimPlaylistPrefsLayoutReport)layoutReport {
+    NSMutableArray<NSView *> *header = [NSMutableArray arrayWithObject:_titleLabel];
+    if (_infoButton) [header addObject:_infoButton];
+    return layoutReportOf(_page, _pageHeight, _cards, header, @[]);
+}
+
+@end
+
+#pragma mark - The builder
+
+// Lays out one page: the helpers, plus the cards and (?) buttons as they come.
+@interface SimPlaylistPrefsBuilder : NSObject
+- (instancetype)initWithPage:(NSView *)page target:(id)target;
+@end
+
+@implementation SimPlaylistPrefsBuilder {
+    NSView *_page;
+    __weak id _target;
+    SimPlaylistPrefsCards *_cards;
+    NSMutableArray<NSBox *> *_cardBoxes;
+    NSMutableArray<NSButton *> *_help;
+    SimPlaylistPrefsControls *_c;
+    NSTextField *_lastHint;  // the hint of the checkbox laid out last, nil for none
+}
+
+- (instancetype)initWithPage:(NSView *)page target:(id)target {
+    self = [super init];
+    if (self) {
+        _page = page;
+        _target = target;
+        _cards = [[SimPlaylistPrefsCards alloc] initWithPage:page target:target];
+        _cardBoxes = [NSMutableArray array];
+        _help = [NSMutableArray array];
+    }
+    return self;
+}
+
+// The page's title at the top left, and the component info button at the right end of its row.
+- (NSTextField *)addTitle:(const char *)text info:(NSButton *__strong *)info {
+    NSTextField *title = JLCreatePreferencesTitle(ns(text));
+    title.frame = NSMakeRect(kMargin, kTitleY, 400, 20);
+    [_page addSubview:title];
+    *info = JLAddPreferencesInfoButton(_page, title, _target, @selector(showComponentInfo:));
+    return title;
+}
+
+// A card's box behind what was laid out from top to bottom; it's the page's backmost view once in.
+- (CGFloat)closeCardAtX:(CGFloat)x top:(CGFloat)top bottom:(CGFloat)bottom width:(CGFloat)width {
+    const CGFloat end = [_cards closeCardAtX:x top:top bottom:bottom width:width];
+    NSBox *box = (NSBox *)_page.subviews.firstObject;
+    if ([box isKindOfClass:[NSBox class]]) [_cardBoxes addObject:box];
+    return end;
+}
+
+// A card's title, returning the label (for a (?) after it).
+- (NSTextField *)addCardTitle:(const char *)text x:(CGFloat)x y:(CGFloat *)y {
+    *y = [_cards addCardTitle:ns(text) x:x y:*y];
+    return (NSTextField *)_page.subviews.lastObject;
+}
+
+- (NSTextField *)addHeading:(const char *)text x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
+    *y = [_cards addHeading:ns(text) x:x y:*y width:width];
+    return (NSTextField *)_page.subviews.lastObject;
+}
+
+- (void)addSubsection:(const char *)text x:(CGFloat)x y:(CGFloat *)y {
+    *y = [_cards addSubsection:ns(text) x:x y:*y width:kInnerWidth];
+}
+
+// A checkbox the card's width, with its hint under it if any (the helper's layout), whose title wraps onto more lines when
+// it is too long for one rather than being cut. _lastHint is its hint's label.
+- (NSButton *)addCheckbox:(const char *)title
+                     hint:(const char *)hint
+                        x:(CGFloat)x
+                        y:(CGFloat *)y
+                   action:(SEL)action
+               identifier:(NSString *)identifier {
+    const CGFloat w = kInnerWidth;
+    NSButton *box = [_cards addCheckbox:ns(title) hint:nil x:x y:y width:w action:action];
+    box.identifier = identifier;
+    if (std::ceil([box.cell cellSize].width) > w) {
+        box.cell.wraps = YES;
+        box.lineBreakMode = NSLineBreakByWordWrapping;
+        const CGFloat height = std::ceil([box.cell cellSizeForBounds:NSMakeRect(0, 0, w, 1000)].height);
+        const NSRect frame = box.frame;
+        if (height > NSHeight(frame)) {
+            box.frame = NSMakeRect(NSMinX(frame), NSMinY(frame), w, height);
+            *y += height - NSHeight(frame);
+        }
+    }
+    _lastHint = nil;
+    if (hint) {
+        *y -= kNilHintAdvance;
+        _lastHint = [_cards addHint:ns(hint) x:x + kHintIndent y:y width:w - kHintIndent lines:1];
+        *y += kRowGap;
+    }
+    return box;
+}
+
+- (void)addHelpAfter:(NSView *)anchor text:(const char *)text topic:(const char *)topic {
+    [_help addObject:[_cards addHelpButtonAfter:anchor text:ns(text) topic:ns(topic)]];
+}
+
+// The line under a pattern field: a typo warning, or "Preview: ..." (the controller sets it); kPatternLineLines high,
+// longer text cut at the end of its last line.
+- (NSTextField *)addPatternLineAtX:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
+    NSTextField *line = [_cards addHint:@"" x:x y:y width:width lines:kPatternLineLines];
+    line.maximumNumberOfLines = kPatternLineLines;
+    line.cell.truncatesLastVisibleLine = YES;
+    return line;
+}
+
+- (SimPlaylistPrefsControls *)buildMain {
+    _c = [[SimPlaylistPrefsControls alloc] init];
+    _c.page = _page;
+    NSButton *info = nil;
+    _c.titleLabel = [self addTitle:prefs_text::kPageTitle info:&info];
+    _c.infoButton = info;
+
+    const CGFloat step = kColumnWidth + kColumnGap;
+    CGFloat left = [self buildGroupingAtX:kMargin y:kCardsTop];
+    left = [self buildHeadersAtX:kMargin y:left + kCardGap];
+    left = [self buildAlbumArtAtX:kMargin y:left + kCardGap];
+    CGFloat right = [self buildDisplayStyleAtX:kMargin + step y:kCardsTop];
+    right = [self buildTrackLinesAtX:kMargin + step y:right + kCardGap];
+    right = [self buildBehaviorAtX:kMargin + step y:right + kCardGap];
+    right = [self buildLayoutLinesAtX:kMargin + step y:right + kCardGap];
+
+    _c.leftColumnBottom = left;
+    _c.rightColumnBottom = right;
+    _c.pageHeight = std::max(left, right) + kMargin;
+    _c.cards = [_cardBoxes copy];
+    _c.helpButtons = [_help copy];
+    _page.frame = NSMakeRect(0, 0, pageWidth(2), _c.pageHeight);
+    [_c showSpacingForHeaderStyle:simplaylist_config::kDefaultHeaderDisplayStyle];
+    return _c;
+}
+
+// 1. Grouping: the preset and its patterns.
+- (CGFloat)buildGroupingAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kGroupingCard x:x y:&y];
+
+    [self addHeading:prefs_text::kPresetHeading x:x y:&y width:w];
+    _c.presetPopup = [_cards addPopup:@[] action:@selector(presetChanged:) x:x y:&y width:w];
+    _c.presetPopup.identifier = SimPlaylistPrefsPresetId;
+    y += kRowGap;
+
+    NSTextField *headerHeading = [self addHeading:prefs_text::kHeaderPatternHeading x:x y:&y width:w];
+    [self addHelpAfter:headerHeading text:prefs_text::kPatternSyntaxHelp topic:prefs_text::kPatternSyntaxTopic];
+    _c.headerPatternField = [_cards addTextField:@"" placeholder:ns(prefs_text::kHeaderPatternPlaceholder) x:x y:&y width:w];
+    _c.headerPatternField.identifier = SimPlaylistPrefsHeaderPatternId;
+    _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w];
+    y += kRowGap;
+
+    // P9-6 inserts the group pattern block here.
+
+    [self addHeading:prefs_text::kSubgroupPatternHeading x:x y:&y width:w];
+    _c.subgroupPatternField = [_cards addTextField:@""
+                                       placeholder:ns(prefs_text::kSubgroupPatternPlaceholder)
+                                                 x:x
+                                                 y:&y
+                                             width:w];
+    _c.subgroupPatternField.identifier = SimPlaylistPrefsSubgroupPatternId;
+    _c.subgroupPatternLine = [self addPatternLineAtX:x y:&y width:w];
+    y += kRowGap;
+    _c.showFirstSubgroupCheckbox = [self addCheckbox:prefs_text::kShowFirstSubgroupCheckbox
+                                                hint:nullptr
+                                                   x:x
+                                                   y:&y
+                                              action:@selector(showFirstSubgroupChanged:)
+                                          identifier:@"show_first_subgroup_header"];
+    _c.hideSingleSubgroupCheckbox = [self addCheckbox:prefs_text::kHideSingleSubgroupCheckbox
+                                                 hint:nullptr
+                                                    x:x
+                                                    y:&y
+                                               action:@selector(hideSingleSubgroupChanged:)
+                                           identifier:@"hide_single_subgroup"];
+    return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
+}
+
+// 2. Headers and Groups: List's group headers, and the column header.
+- (CGFloat)buildHeadersAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kHeadersAndGroupsCard x:x y:&y];
+
+    [self addSubsection:prefs_text::kGroupHeadersSubsection x:x y:&y];
+    [self addHeading:prefs_text::kHeaderDisplayHeading x:x y:&y width:w];
+    _c.headerStylePopup = [_cards addPopup:headerDisplayItems() action:@selector(headerStyleChanged:) x:x y:&y width:w];
+    _c.headerStylePopup.identifier = @"header_display_style";
+    [_cards addHint:ns(prefs_text::kHeaderDisplayHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
+
+    // The spacing slot: both pairs in one frame, one of them hidden.
+    const CGFloat slot = y;
+    _c.groupHeaderSpacingHeading = [self addHeading:prefs_text::kGroupHeaderSpacingHeading x:x y:&y width:w];
+    _c.groupHeaderSpacingPopup = [_cards addPopup:itemsOf(prefs_text::kGroupHeaderSpacingItems)
+                                           action:@selector(groupHeaderSpacingChanged:)
+                                                x:x
+                                                y:&y
+                                            width:w];
+    _c.groupHeaderSpacingPopup.identifier = @"group_header_spacing";
+    const CGFloat afterSlot = y;
+    y = slot;
+    _c.albumSpacingHeading = [self addHeading:prefs_text::kAlbumSpacingHeading x:x y:&y width:w];
+    _c.inlineAlbumSpacingPopup = [_cards addPopup:itemsOf(prefs_text::kAlbumSpacingItems)
+                                           action:@selector(inlineAlbumSpacingChanged:)
+                                                x:x
+                                                y:&y
+                                            width:w];
+    _c.inlineAlbumSpacingPopup.identifier = @"inline_album_spacing";
+    _c.inlineAlbumSpacingPopup.toolTip = ns(prefs_text::kAlbumSpacingTooltip);
+    y = std::max(y, afterSlot) + kRowGap;
+    _c.showGroupDurationCheckbox = [self addCheckbox:prefs_text::kShowGroupDurationCheckbox
+                                                hint:nullptr
+                                                   x:x
+                                                   y:&y
+                                              action:@selector(showGroupDurationChanged:)
+                                          identifier:@"show_group_duration"];
+
+    [self addSubsection:prefs_text::kColumnHeaderSubsection x:x y:&y];
+    [self addHeading:prefs_text::kColumnHeaderSizeHeading x:x y:&y width:w];
+    _c.headerSizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(headerSizeChanged:) x:x y:&y width:w];
+    _c.headerSizePopup.identifier = @"column_header_size";
+    y += kRowGap;
+    [self addHeading:prefs_text::kAccentHeading x:x y:&y width:w];
+    _c.headerAccentPopup = [_cards addPopup:itemsOf(prefs_text::kAccentItems)
+                                     action:@selector(headerAccentChanged:)
+                                          x:x
+                                          y:&y
+                                      width:w];
+    _c.headerAccentPopup.identifier = @"header_accent_color";
+    y += kRowGap;
+    // P9-7 adds the sort hint here.
+    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
+}
+
+// 3. Album Art: its size, and the cover cache.
+- (CGFloat)buildAlbumArtAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kAlbumArtCard x:x y:&y];
+
+    const CGFloat headingY = y;
+    [self addHeading:prefs_text::kAlbumArtSizeHeading x:x y:&y width:w - kValueLabelReserve];
+    _c.albumArtSizeLabel = [_cards addValueLabel:@"" x:x y:headingY width:w];
+    NSSlider *slider = [[NSSlider alloc] initWithFrame:NSMakeRect(x, y, w, kSliderHeight)];
+    slider.minValue = 40;
+    slider.maxValue = 300;
+    slider.target = _target;
+    slider.action = @selector(albumArtSizeChanged:);
+    slider.identifier = @"album_art_size";
+    [_page addSubview:slider];
+    _c.albumArtSizeSlider = slider;
+    y += kSliderHeight + 4 + kRowGap;
+
+    // The cover cache's size at the left, [Clear] at the right, on one row.
+    NSButton *clear = [_cards addRightButton:ns(prefs_text::kClearButton) action:@selector(clearArtCache:) x:x y:y width:w];
+    clear.toolTip = ns(prefs_text::kCoverCacheHint);
+    clear.identifier = SimPlaylistPrefsClearArtCacheId;
+    _c.clearArtCacheButton = clear;
+    const NSSize button = clear.frame.size;
+    _c.artCacheSizeLabel = [_cards addSmallLabel:@""
+                                           frame:NSMakeRect(x, y + (button.height - 15) / 2,
+                                                            w - button.width - kButtonGap, 15)];
+    y += button.height + 4;
+    [_cards addHint:ns(prefs_text::kCoverCacheHint) x:x y:&y width:w lines:1];
+    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
+}
+
+// 4. Display Style: the style and its options, the glass background, and the welcome sheet again.
+- (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kDisplayStyleCard x:x y:&y];
+
+    [self addHeading:prefs_text::kStyleHeading x:x y:&y width:w];
+    _c.displayStylePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::Style)
+                                     action:@selector(displayStyleChanged:)
+                                          x:x
+                                          y:&y
+                                      width:w];
+    _c.displayStylePopup.identifier = @"display_style";
+    y += kRowGap;
+    _c.rowsGroupHeadersHeading = [self addHeading:prefs_text::kRowsHeading x:x y:&y width:w];
+    _c.rowsGroupHeadersPopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders)
+                                         action:@selector(rowsGroupHeadersChanged:)
+                                              x:x
+                                              y:&y
+                                          width:w];
+    _c.rowsGroupHeadersPopup.identifier = @"rows_group_headers";
+    y += kRowGap;
+    _c.gridTileSizeHeading = [self addHeading:prefs_text::kGridHeading x:x y:&y width:w];
+    _c.gridTileSizePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::GridTileSize)
+                                     action:@selector(gridTileSizeChanged:)
+                                          x:x
+                                          y:&y
+                                      width:w];
+    _c.gridTileSizePopup.identifier = @"grid_tile_size";
+    [_cards addHint:ns(prefs_text::kDisplayStyleHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
+    _c.glassBackgroundCheckbox = [self addCheckbox:prefs_text::kGlassBackgroundCheckbox
+                                              hint:prefs_text::kGlassBackgroundHint
+                                                 x:x
+                                                 y:&y
+                                            action:@selector(glassBackgroundChanged:)
+                                        identifier:@"glass_background"];
+
+    NSButton *welcome = [_cards addRightButton:ns(simplaylist::kWelcomeSheetButtonTitle)
+                                        action:@selector(showWelcomeSheet:)
+                                             x:x
+                                             y:y
+                                         width:w];
+    welcome.identifier = SimPlaylistPrefsWelcomeSheetId;
+    _c.welcomeSheetButton = welcome;
+    y += welcome.frame.size.height;
+    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
+}
+
+// 5. Track Lines: the rows themselves.
+- (CGFloat)buildTrackLinesAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kTrackLinesCard x:x y:&y];
+
+    [self addHeading:prefs_text::kRowSizeHeading x:x y:&y width:w];
+    _c.displaySizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(displaySizeChanged:) x:x y:&y width:w];
+    _c.displaySizePopup.identifier = @"display_size";
+    y += kRowGap;
+    _c.nowPlayingShadingCheckbox = [self addCheckbox:prefs_text::kNowPlayingShadingCheckbox
+                                                hint:nullptr
+                                                   x:x
+                                                   y:&y
+                                              action:@selector(nowPlayingShadingChanged:)
+                                          identifier:@"now_playing_shading"];
+    _c.dimParenthesesCheckbox = [self addCheckbox:prefs_text::kDimParenthesesCheckbox
+                                             hint:nullptr
+                                                x:x
+                                                y:&y
+                                           action:@selector(dimParenthesesChanged:)
+                                       identifier:@"dim_parentheses"];
+    [self addHeading:prefs_text::kQueueColumnHeading x:x y:&y width:w];
+    _c.queueDisplayStylePopup = [_cards addPopup:itemsOf(prefs_text::kQueueColumnItems)
+                                          action:@selector(queueDisplayStyleChanged:)
+                                               x:x
+                                               y:&y
+                                           width:w];
+    _c.queueDisplayStylePopup.identifier = @"queue_display_style";
+    y += kRowGap;
+    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
+}
+
+// 6. Behavior: playback, the library selection, Finder, troubleshooting.
+- (CGFloat)buildBehaviorAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kBehaviorCard x:x y:&y];
+
+    [self addSubsection:prefs_text::kPlaybackSubsection x:x y:&y];
+    _c.preserveQueueCheckbox = [self addCheckbox:prefs_text::kPreserveQueueCheckbox
+                                            hint:nullptr
+                                               x:x
+                                               y:&y
+                                          action:@selector(preserveQueueChanged:)
+                                      identifier:@"doubleclick_preserves_queue"];
+    _c.keepPlayingPlaylistCheckbox = [self addCheckbox:prefs_text::kKeepPlayingCheckbox
+                                                  hint:prefs_text::kKeepPlayingNote
+                                                     x:x
+                                                     y:&y
+                                                action:@selector(keepPlayingPlaylistChanged:)
+                                            identifier:@"keep_playing_playlist"];
+    [self addHelpAfter:_c.keepPlayingPlaylistCheckbox text:prefs_text::kKeepPlayingHelp topic:prefs_text::kKeepPlayingTopic];
+
+    [self addSubsection:prefs_text::kLibrarySubsection x:x y:&y];
+    _c.sortLibrarySelectionCheckbox = [self addCheckbox:prefs_text::kSortLibraryCheckbox
+                                                   hint:nullptr
+                                                      x:x
+                                                      y:&y
+                                                 action:@selector(sortLibrarySelectionChanged:)
+                                             identifier:@"sort_library_selection"];
+    y -= 4;  // the field belongs to the checkbox
+    _c.librarySortPatternField = [_cards addTextField:@""
+                                          placeholder:ns(simplaylist_config::kDefaultLibrarySelectionSortPattern)
+                                                    x:x + kHintIndent
+                                                    y:&y
+                                                width:w - kHintIndent];
+    _c.librarySortPatternField.identifier = SimPlaylistPrefsLibrarySortPatternId;
+    _c.librarySortNote = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent];
+    y += kRowGap;
+
+    [self addSubsection:prefs_text::kFinderSubsection x:x y:&y];
+    [self addHeading:prefs_text::kOpenFromFinderHeading x:x y:&y width:w];
+    _c.finderOpenBehaviorPopup = [_cards addPopup:itemsOf(prefs_text::kFinderOpenItems)
+                                           action:@selector(finderOpenBehaviorChanged:)
+                                                x:x
+                                                y:&y
+                                            width:w];
+    _c.finderOpenBehaviorPopup.identifier = @"finder_open_behavior";
+    y += kRowGap;
+    _c.dragToFinderMoveCheckbox = [self addCheckbox:prefs_text::kDragToFinderMoveCheckbox
+                                               hint:prefs_text::kDragToFinderMoveWarning
+                                                  x:x
+                                                  y:&y
+                                             action:@selector(dragToFinderMoveChanged:)
+                                         identifier:@"drag_to_finder_move"];
+    _lastHint.textColor = [NSColor systemOrangeColor];  // its warning, in orange
+
+    [self addSubsection:prefs_text::kTroubleshootingSubsection x:x y:&y];
+    _c.debugRenderingCheckbox = [self addCheckbox:prefs_text::kDebugRenderingCheckbox
+                                             hint:nullptr
+                                                x:x
+                                                y:&y
+                                           action:@selector(debugRenderingChanged:)
+                                       identifier:@"debug_rendering"];
+    return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
+}
+
+// 7. Layout Lines: a line that binds a panel to one playlist, and how to try it.
+- (CGFloat)buildLayoutLinesAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    NSTextField *title = [self addCardTitle:prefs_text::kLayoutLinesCard x:x y:&y];
+    [self addHelpAfter:title text:prefs_text::kTryALineHelp topic:prefs_text::kTryALineTopic];
+
+    [_cards addHint:ns(prefs_text::kLayoutLinesNote) x:x y:&y width:w lines:1];
+    y += kRowGap;
+
+    // The playlist pop-up and [Copy Line] right of it, on one row, the button centred on the pop-up.
+    const CGFloat row = y;
+    NSButton *copy = [_cards addRightButton:ns(prefs_text::kCopyLineButton) action:@selector(copyLayoutLine:) x:x y:row width:w];
+    copy.identifier = SimPlaylistPrefsCopyLineId;
+    _c.layoutLineCopyButton = copy;
+    const NSSize button = copy.frame.size;
+    _c.layoutLinePlaylistPopup = [_cards addPopup:@[] action:nil x:x y:&y width:w - button.width - kButtonGap - 2];
+    _c.layoutLinePlaylistPopup.identifier = SimPlaylistPrefsLayoutLinePlaylistId;
+    const CGFloat popupHeight = _c.layoutLinePlaylistPopup.frame.size.height;
+    copy.frameOrigin = NSMakePoint(copy.frame.origin.x, row + (popupHeight - button.height) / 2);
+    y = row + std::max(popupHeight, button.height);
+    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
+}
+
+// The Custom Columns page: one full-width card around the table.
+- (SimPlaylistCustomColumnsControls *)buildCustomColumns {
+    SimPlaylistCustomColumnsControls *c = [[SimPlaylistCustomColumnsControls alloc] init];
+    c.page = _page;
+    NSButton *info = nil;
+    c.titleLabel = [self addTitle:prefs_text::kCustomColumnsPageTitle info:&info];
+    c.infoButton = info;
+
+    const CGFloat cardX = kMargin;
+    const CGFloat cardWidth = pageWidth(2) - 2 * kMargin;
+    const CGFloat x = cardX + kCardPad, w = cardWidth - 2 * kCardPad;  // 592
+    const CGFloat top = kCardsTop;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kCustomColumnsCard x:x y:&y];
+    [_cards addHint:ns(prefs_text::kCustomColumnsHint) x:x y:&y width:w lines:1];
+    y += kRowGap - 4;
+
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(x, y, w, kCustomColumnsTableHeight)];
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = NO;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSLineBorder;
+
+    // The table as the page had it before P9-4: its columns, widths, row height and grid.
+    NSTableView *table = [[NSTableView alloc] initWithFrame:scroll.bounds];
+    table.rowHeight = 20;
+    table.intercellSpacing = NSMakeSize(0, 0);
+    table.usesAlternatingRowBackgroundColors = NO;
+    table.allowsColumnReordering = NO;
+    table.allowsMultipleSelection = NO;
+    table.gridStyleMask = NSTableViewSolidVerticalGridLineMask;
+    table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
+    table.identifier = SimPlaylistPrefsCustomColumnsTableId;
+
+    NSTableColumn *nameColumn = [[NSTableColumn alloc] initWithIdentifier:@"name"];
+    nameColumn.title = @"Name";
+    nameColumn.width = 120;
+    nameColumn.minWidth = 60;
+    [table addTableColumn:nameColumn];
+
+    NSTableColumn *alignColumn = [[NSTableColumn alloc] initWithIdentifier:@"align"];
+    alignColumn.title = @"Align";
+    alignColumn.width = 65;
+    alignColumn.minWidth = 65;
+    alignColumn.maxWidth = 65;
+    [table addTableColumn:alignColumn];
+
+    // Takes the rest of the width
+    NSTableColumn *patternColumn = [[NSTableColumn alloc] initWithIdentifier:@"pattern"];
+    patternColumn.title = @"Pattern";
+    patternColumn.width = 273;
+    patternColumn.minWidth = 100;
+    [table addTableColumn:patternColumn];
+
+    scroll.documentView = table;
+    [_page addSubview:scroll];
+    c.tableScrollView = scroll;
+    c.tableView = table;
+    y += kCustomColumnsTableHeight + kAddRemoveGap;
+
+    // +/- under the table's bottom-left corner
+    NSSegmentedControl *addRemove = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(x, y, 48, 24)];
+    addRemove.segmentCount = 2;
+    [addRemove setLabel:@"+" forSegment:0];
+    [addRemove setLabel:@"-" forSegment:1];
+    [addRemove setWidth:24 forSegment:0];
+    [addRemove setWidth:24 forSegment:1];
+    addRemove.segmentStyle = NSSegmentStyleSmallSquare;
+    addRemove.target = _target;
+    addRemove.action = @selector(addRemoveClicked:);
+    [addRemove setEnabled:YES forSegment:0];
+    [addRemove setEnabled:NO forSegment:1];
+    addRemove.identifier = SimPlaylistPrefsCustomColumnsAddRemoveId;
+    [_page addSubview:addRemove];
+    c.addRemoveControl = addRemove;
+    y += 24;
+
+    const CGFloat bottom = [self closeCardAtX:cardX top:top bottom:y width:cardWidth];
+    c.cards = [_cardBoxes copy];
+    c.pageHeight = bottom + kMargin;
+    _page.frame = NSMakeRect(0, 0, pageWidth(2), c.pageHeight);
+    return c;
+}
+
+@end
+
+#pragma mark - The pages
+
+@implementation SimPlaylistPrefsPage
+
++ (NSView *)newPage {
+    return [[SimPlaylistPrefsPageView alloc] initWithFrame:NSMakeRect(0, 0, pageWidth(2), 600)];
+}
+
++ (NSScrollView *)scrollViewForPage:(NSView *)page {
+    page.autoresizingMask = 0;  // the page keeps its width: a narrower pane scrolls sideways
+    NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, pageWidth(2), 600)];
+    scrollView.hasVerticalScroller = YES;
+    scrollView.hasHorizontalScroller = YES;
+    scrollView.autohidesScrollers = YES;
+    scrollView.borderType = NSNoBorder;
+    scrollView.drawsBackground = NO;
+    scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scrollView.documentView = page;
+    return scrollView;
+}
+
++ (SimPlaylistPrefsControls *)buildInto:(NSView *)page target:(id)target {
+    return [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildMain];
+}
+
++ (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(id)target {
+    return [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildCustomColumns];
+}
+
+@end

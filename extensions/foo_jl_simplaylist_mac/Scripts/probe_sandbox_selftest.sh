@@ -634,12 +634,54 @@ def browsing_hidden_trial(index, trial):
                     count, count + 2 if on else count, 1 if on else 0, 1 if on else 0, 2 if on else 0, 1 if on else 0))
     lines.append("# trial_end\t%d\tindex=%d kind=browsing_hidden status=ok elapsed_ms=400 guard_stops=0" % (now, index))
 
+# P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: nothing written on open, each
+# control writing its key (Album Art's size also group_column_width), the rule held. With app_mode prefs_bad the open
+# writes the preset list, as the end of editing did before P9-D8.
+PREFS_ROWS = [("display_size", "popup"), ("column_header_size", "popup"), ("header_accent_color", "popup"),
+              ("header_display_style", "popup"), ("group_header_spacing", "popup"), ("inline_album_spacing", "popup"),
+              ("glass_background", "checkbox"), ("now_playing_shading", "checkbox"), ("dim_parentheses", "checkbox"),
+              ("show_group_duration", "checkbox"), ("debug_rendering", "checkbox"), ("drag_to_finder_move", "checkbox"),
+              ("queue_display_style", "popup"), ("doubleclick_preserves_queue", "checkbox"),
+              ("keep_playing_playlist", "checkbox"), ("finder_open_behavior", "popup"),
+              ("sort_library_selection", "checkbox"), ("show_first_subgroup_header", "checkbox"),
+              ("hide_single_subgroup", "checkbox"), ("display_style", "popup"), ("rows_group_headers", "popup"),
+              ("grid_tile_size", "popup"), ("album_art_size", "slider")]
+def prefs_trial(index, trial):
+    global now
+    drive = trial.get("drive") is True
+    now += 1000000
+    lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
+    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 cards=7 help=3 help_texts=3 overlaps=0 outside=0 cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0" % (now, index))
+    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png"):
+        open(os.path.join(os.path.dirname(events_path), name), "wb").close()
+        lines.append("# prefs_png\t%d\tstatus=ok file=%s w=1320 h=2632" % (now, name))
+    written = "writes=1 keys=group_presets" if mode == "prefs_bad" else "writes=0 keys=-"
+    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 columns=1" % (now, index, written))
+    if drive:
+        for key, kind in PREFS_ROWS:
+            now += 50000000
+            if key == "sort_library_selection":
+                lines.append("# prefs_control\t%d\tindex=%d id=%s kind=%s skipped=acts_beyond_config" % (now, index, key, kind))
+                continue
+            keys = "album_art_size,group_column_width" if key == "album_art_size" else key
+            lines.append("# prefs_control\t%d\tindex=%d id=%s kind=%s found=1 keys=%s expect=%s ok=1 back=%s"
+                         % (now, index, key, kind, keys, keys, key))
+        lines.append("# prefs_rule\t%d\tindex=%d header_display=2 spacing=album" % (now, index))
+        lines.append("# prefs_rule\t%d\tindex=%d header_display=0 spacing=group" % (now, index))
+        lines.append("# prefs_drive\t%d\tindex=%d rows=%d driven=%d skipped=1 ok=%d"
+                     % (now, index, len(PREFS_ROWS), len(PREFS_ROWS) - 1, len(PREFS_ROWS) - 1))
+    lines.append("# trial_end\t%d\tindex=%d kind=prefs status=ok elapsed_ms=3000 guard_stops=0" % (now, index))
+
 for index, trial in enumerate(plan["trials"]):
     kind = trial["kind"]
     if kind == "quiet":
         continue
     if kind == "browsing_hidden":
         browsing_hidden_trial(index, trial)
+        continue
+    if kind == "prefs":
+        prefs_trial(index, trial)
         continue
     if kind == "smoke" and welcome_plan:
         # What the smoke trial writes that smoke-check reads, as the bash fake's smoke launch does, with the run copy's own
@@ -1499,7 +1541,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -4178,7 +4220,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome or --browsing-hidden)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden or --prefs)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -4220,7 +4262,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -4320,7 +4362,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -4392,7 +4434,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome or --browsing-hidden): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run" "--label wdo --compare p4-base"
@@ -4477,6 +4519,40 @@ output_has "says which" "Browsing hidden (offered-new): fail: Browsing reads off
 output_has "says it must" "offered-new is the negative control: its verdict must fail."
 output_has "and exits" "a check of the browsing_hidden trial failed"
 if report_of bhon | grep -q '^- browsing hidden'; then bad "the report flags the negative control"; else ok; fi
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: Preferences (P9-4)"
+expect_measure "it needs a label" 1 -- --prefs
+expect_measure "not with the router" 1 -- --prefs --router --label pf0
+output_has "says so" "--prefs takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor Browsing hidden" 1 -- --prefs --browsing-hidden new --label pf0
+expect_measure "nor the welcome sheet" 1 -- --prefs --welcome skip --label pf0
+expect_measure "nor a reused copy" 1 -- --prefs --reuse-run --label pf0
+expect_measure "nor a style" 1 -- --prefs --style grid --label pf0
+expect_measure "nor a matrix" 1 -- --prefs --matrix hit --label pf0
+expect_measure "a dry run" 0 -- --prefs --label pfdry --dry-run
+output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
+output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: both pages opened, the header field focused and let go, rendered, every control driven"
+output_has "the verdict to come" "probe_report.py --prefs-verdict"
+same "it writes nothing" "$(launch_folders pfdry)" "0"
+expect_measure "the launch" 0 -- --prefs --label pf1
+output_has "its verdict" "Preferences: pass"
+same "the plan: the trial, driving, nothing pinned" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([t["kind"] for t in p["trials"]], p["trials"][0].get("drive"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/pf1.prefs.r1.app.a1/plan.json")" \
+    "['prefs'] True None prefs"
+same "the renders in the launch's folder" "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "3"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "pf1.prefs"
+if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has no Preferences section"; fi
+expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
+output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
+echo prefs_bad > "$FAKE/app_mode"
+expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
+output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
+output_has "and exits" "a check of the prefs trial failed"
+if report_of pf2 | grep -q '^- preferences, prefs r1 app: '; then ok; else bad "the report doesn't flag the failed prefs launch"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: role panels (W14)"

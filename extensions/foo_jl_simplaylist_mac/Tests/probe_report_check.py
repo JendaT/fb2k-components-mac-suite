@@ -5108,6 +5108,113 @@ for arguments, wanted in ((["--browsing-hidden-verdict", os.path.join(FIXTURES, 
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
+# Preferences (P9-4; measure_open_path.sh --prefs): prefsok passes; each failing case is a copy of it with one thing broken.
+PREFS_OK = "prefsok.prefs.r1.app.a1"
+PF_RAN = "The trial ran to its end"
+PF_OPEN = "Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
+PF_CENSUS = "The census: profile untouched"
+PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) with its "
+           "text")
+PF_COLUMNS = "Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut"
+PF_PNGS = "The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png"
+PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D7)"
+PF_RULE = "Header display Inline shows Album spacing in the slot, and back Group header spacing"
+PF_PLAYED = "Nothing played: no guard stop (K2)"
+
+
+def pf_case(change=None):
+    """The prefs verdict of a copy of prefsok after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, PREFS_OK)
+        shutil.copytree(os.path.join(FIXTURES, PREFS_OK), copied)
+        if change:
+            change(copied)
+        return report.prefs_verdict(copied)
+
+
+def pf_field(tag, field, value, holding=""):
+    """The first "# <tag>" line holding that text with field= set to value."""
+    def edit(lines):
+        out, done = [], False
+        for line in lines:
+            if not done and line.startswith("# %s\t" % tag) and holding in line:
+                line = " ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+                done = True
+            out.append(line)
+        return out
+    return edit_file("events-1.tsv", edit)
+
+
+def pf_drop(holding):
+    return edit_file("events-1.tsv", lambda lines: [l for l in lines if holding not in l])
+
+
+check("preferences: prefsok passes", pf_case(), "pass")
+check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
+    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
+      [PF_RAN, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_DRIVE, PF_RULE, PF_PLAYED])
+check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
+check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
+      "fail: " + PF_OPEN)
+check("preferences: its end of editing never came", pf_case(pf_field("prefs_open", "ended", "0")), "fail: " + PF_OPEN)
+check("preferences: no field", pf_case(pf_field("prefs_open", "field", "0")), "fail: " + PF_OPEN)
+check("preferences: no Custom Columns page", pf_case(pf_field("prefs_open", "columns", "0")), "fail: " + PF_OPEN)
+check("preferences: no open line", pf_case(pf_drop("# prefs_open")), "fail: " + PF_OPEN)
+check("preferences: the census changed", pf_case(edit_after(
+    lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
+    "fail: " + PF_CENSUS), True)
+check("preferences: two controls overlap", pf_case(pf_field("prefs_layout", "overlaps", "1", "page=main")),
+      "fail: " + PF_MAIN)
+check("preferences: a control outside its card", pf_case(pf_field("prefs_layout", "outside", "2", "page=main")),
+      "fail: " + PF_MAIN)
+check("preferences: a text cut", pf_case(pf_field("prefs_layout", "cut", "1", "page=main")), "fail: " + PF_MAIN)
+check("preferences: a (?) with no text", pf_case(pf_field("prefs_layout", "help_texts", "2", "page=main")),
+      "fail: " + PF_MAIN)
+check("preferences: the old page's width", pf_case(pf_field("prefs_layout", "page_w", "820", "page=main")),
+      "fail: " + PF_MAIN)
+check("preferences: no layout line for the page", pf_case(pf_drop("page=main")), "fail: " + PF_MAIN)
+check("preferences: Custom Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns")),
+      "fail: " + PF_COLUMNS)
+check("preferences: Custom Columns overlapping", pf_case(pf_field("prefs_layout", "overlaps", "1", "page=columns")),
+      "fail: " + PF_COLUMNS)
+check("preferences: a render missing", pf_case(pf_drop("file=prefs-main-dark.png")), "fail: " + PF_PNGS)
+check("preferences: a render failed", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("status=ok file=prefs-columns-light.png", "status=failed reason=no_render file=prefs-columns-light.png")
+    for l in lines])), "fail: " + PF_PNGS)
+check("preferences: a control wrote another key too", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("id=display_size kind=popup found=1 keys=display_size expect=display_size ok=1",
+              "id=display_size kind=popup found=1 keys=display_size,columns expect=display_size ok=0") for l in lines])),
+      "fail: " + PF_DRIVE)
+check("preferences: the drive's count says so too", pf_case(pf_field("prefs_drive", "ok", "21")), "fail: " + PF_DRIVE)
+check("preferences: a control not found", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("id=glass_background kind=checkbox found=1", "id=glass_background kind=checkbox found=0") for l in lines])),
+      "fail: " + PF_DRIVE)
+check("preferences: another control skipped", pf_case(edit_file("events-1.tsv", lambda lines: [
+    "# prefs_control\t3300000000\tindex=0 id=glass_background kind=checkbox skipped=acts_beyond_config"
+    if "id=glass_background" in l else l for l in lines])), "fail: " + PF_DRIVE)
+check("preferences: a control line missing", pf_case(pf_drop("id=dim_parentheses")), "fail: " + PF_DRIVE)
+check("preferences: no drive line", pf_case(pf_drop("# prefs_drive")), "fail: " + PF_DRIVE)
+check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rule", "spacing", "both")),
+      "fail: " + PF_RULE)
+check("preferences: the slot not back", pf_case(pf_field("prefs_rule", "spacing", "album", "header_display=0")),
+      "fail: " + PF_RULE)
+check("preferences: no rule lines", pf_case(pf_drop("# prefs_rule")), "fail: " + PF_RULE)
+check("preferences: an error", pf_case(pf_field("trial_end", "status", "error")), "fail: " + PF_RAN)
+check("preferences: a guard stop", pf_case(pf_field("trial_end", "guard_stops", "1")), "fail: " + PF_PLAYED)
+check("preferences: a plan that doesn't drive", pf_case(edit_file("plan.json", lambda lines: [
+    l.replace('"drive": true', '"drive": false') for l in lines])), "fail: the plan's prefs trial doesn't drive the controls")
+check("preferences: a launch without the trial", report.prefs_verdict(os.path.join(FIXTURES, BH_NEW)),
+      "fail: no prefs trial in this launch")
+pf_launches, pf_text = label_report("prefsok")
+check_true("preferences: the report's section", "## Preferences" in pf_text and "prefs r1 app: pass." in pf_text)
+check("preferences: no flag for a passing launch", report.prefs_flags(pf_launches), [])
+for arguments, wanted in ((["--prefs-verdict", os.path.join(FIXTURES, PREFS_OK)], (0, "pass")),
+                          (["--prefs-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.
+- **Preferences**: Redesigned as two columns of cards; display settings grouped into Headers and Groups, Track Lines, Album Art and Display Style; help buttons explain patterns and layout lines.
+- **Layout Lines**: The note now says the panel always shows the chosen playlist; a help button explains how to try a line.
 
 #### Fixed
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.

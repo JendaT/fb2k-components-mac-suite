@@ -2,7 +2,7 @@
 //  SimPlaylistPreferences.mm
 //  foo_simplaylist_mac
 //
-//  Preferences page for SimPlaylist
+//  Preferences page for SimPlaylist: two columns of cards (p9-design P9-4), laid out by UI/SimPlaylistPrefsPage.
 //
 
 #import "SimPlaylistPreferences.h"
@@ -20,31 +20,31 @@
 #include "../Core/PanelHostParams.h"
 #include "../Core/PatternWarnings.h"
 #include "../Core/PlaylistRef.h"
+#include "../Core/PrefsRules.h"
+#include "../Core/PrefsText.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/LibrarySelectionSort.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/WelcomeCoordinator.h"
+#import "SimPlaylistPrefsPage.h"
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
 static const double kNoArtDrag = -1;
 
-// Flipped view for top-to-bottom layout (unique class name per extension)
-@interface SimPlaylistFlippedView : NSView
-@end
-@implementation SimPlaylistFlippedView
-- (BOOL)isFlipped { return YES; }
-@end
-
-@interface SimPlaylistPreferencesController () <NSTextFieldDelegate>
+// The page in cards (p9-design P9-4): UI/SimPlaylistPrefsPage lays it out, SDK-free; this controller loads the values,
+// saves and handles the controls. Every key, default, debounce and notification is as before P9-4. Opening the page writes
+// nothing (P9-D8): loading only reads, and a pattern field's end of editing saves only what differs from what's stored.
+@interface SimPlaylistPreferencesController () <NSTextFieldDelegate, SimPlaylistPrefsPageActions>
+@property (nonatomic, strong) SimPlaylistPrefsControls *controls;
 @property (nonatomic, strong) NSPopUpButton *presetPopup;
 @property (nonatomic, strong) NSTextField *headerPatternField;
 @property (nonatomic, strong) NSTextField *subgroupPatternField;
-@property (nonatomic, strong) NSTextField *headerPatternWarning;
-@property (nonatomic, strong) NSTextField *subgroupPatternWarning;
-@property (nonatomic, strong) NSTextField *headerPatternPreview;
-@property (nonatomic, strong) NSTextField *subgroupPatternPreview;
+@property (nonatomic, strong) NSTextField *headerPatternLine;    // its typo warning, or "Preview: ..."
+@property (nonatomic, strong) NSTextField *subgroupPatternLine;
+@property (nonatomic, copy) NSString *headerPatternPreview;      // the preview last computed (debounced), for the line
+@property (nonatomic, copy) NSString *subgroupPatternPreview;
 @property (nonatomic, strong) NSSlider *albumArtSizeSlider;
 @property (nonatomic, strong) NSTextField *albumArtSizeLabel;
 @property (nonatomic, strong) NSTextField *artCacheSizeLabel;
@@ -58,18 +58,17 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *headerSizePopup;
 @property (nonatomic, strong) NSPopUpButton *headerAccentPopup;
 @property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
-@property (nonatomic, strong) NSTextField *groupHeaderSpacingLabel;
-@property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;  // shown instead of the above for Inline
-@property (nonatomic, strong) NSTextField *inlineAlbumSpacingLabel;
+@property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;  // in the spacing slot instead of the above for Inline
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
 @property (nonatomic, strong) NSButton *debugRenderingCheckbox;
 @property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, strong) NSButton *preserveQueueCheckbox;
 @property (nonatomic, strong) NSButton *keepPlayingPlaylistCheckbox;
-@property (nonatomic, strong) NSPopover *keepPlayingHelpPopover;
 @property (nonatomic, strong) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, strong) NSTextField *librarySortPatternField;
 @property (nonatomic, strong) NSTextField *librarySortNote;  // shows a pattern warning instead when there is one
+// The library sort pattern the selection was last sorted by from here, or as stored when the page opened (N14).
+@property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *displayStylePopup;
 @property (nonatomic, strong) NSTextField *rowsGroupHeadersLabel;
@@ -77,15 +76,21 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSTextField *gridTileSizeLabel;
 @property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled in Grid only
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
-@property (nonatomic, strong) NSPopUpButton *finderOpenTargetPopup;
-@property (nonatomic, assign) NSRect finderOpenTargetPopupFrame;
-@property (nonatomic, weak)   NSView *finderOpenTargetPopupParent;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
 @property (nonatomic, strong) NSButton *layoutLineCopyButton;
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
 @end
+
+// The value right of Album Art's Size heading, and the cover cache's size (Core/PrefsText.h).
+static NSString *albumArtSizeText(long long pixels) {
+    return [NSString stringWithFormat:@(simplaylist::prefs_text::kAlbumArtSizeFormat), pixels];
+}
+
+static NSString *coverCacheText(uint64_t bytes) {
+    return [NSString stringWithFormat:@(simplaylist::prefs_text::kCoverCacheFormat), (unsigned long long)(bytes >> 20)];
+}
 
 @implementation SimPlaylistPreferencesController
 
@@ -97,585 +102,53 @@ static const double kNoArtDrag = -1;
 }
 
 - (void)loadView {
-    // Build the preferences inside a flipped container, then wrap it in a scroll view
-    // so users can scroll if their preferences window is shorter than the content.
-    NSView *container = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 820, 1075)];
-    container.autoresizingMask = 0;  // Fixed size so side-by-side layout stays intact
+    // Two columns of cards on a 660 pt page, in a scroll view for a preferences window shorter or narrower than it (N14).
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    self.view = [SimPlaylistPrefsPage scrollViewForPage:page];
+    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:self];
+    _controls = c;
 
-    NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 820, 600)];
-    scrollView.hasVerticalScroller = YES;
-    scrollView.hasHorizontalScroller = YES;
-    scrollView.autohidesScrollers = YES;
-    scrollView.borderType = NSNoBorder;
-    scrollView.drawsBackground = NO;
-    scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;  // fill host's allocated area
-    scrollView.documentView = container;
-    self.view = scrollView;
+    _presetPopup = c.presetPopup;
+    _headerPatternField = c.headerPatternField;
+    _subgroupPatternField = c.subgroupPatternField;
+    _headerPatternLine = c.headerPatternLine;
+    _subgroupPatternLine = c.subgroupPatternLine;
+    _showFirstSubgroupCheckbox = c.showFirstSubgroupCheckbox;
+    _hideSingleSubgroupCheckbox = c.hideSingleSubgroupCheckbox;
+    _headerStylePopup = c.headerStylePopup;
+    _groupHeaderSpacingPopup = c.groupHeaderSpacingPopup;
+    _inlineAlbumSpacingPopup = c.inlineAlbumSpacingPopup;
+    _showGroupDurationCheckbox = c.showGroupDurationCheckbox;
+    _headerSizePopup = c.headerSizePopup;
+    _headerAccentPopup = c.headerAccentPopup;
+    _albumArtSizeSlider = c.albumArtSizeSlider;
+    _albumArtSizeLabel = c.albumArtSizeLabel;
+    _artCacheSizeLabel = c.artCacheSizeLabel;
+    _displayStylePopup = c.displayStylePopup;
+    _rowsGroupHeadersLabel = c.rowsGroupHeadersHeading;
+    _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
+    _gridTileSizeLabel = c.gridTileSizeHeading;
+    _gridTileSizePopup = c.gridTileSizePopup;
+    _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
+    _displaySizePopup = c.displaySizePopup;
+    _nowPlayingShadingCheckbox = c.nowPlayingShadingCheckbox;
+    _dimParenthesesCheckbox = c.dimParenthesesCheckbox;
+    _queueDisplayStylePopup = c.queueDisplayStylePopup;
+    _preserveQueueCheckbox = c.preserveQueueCheckbox;
+    _keepPlayingPlaylistCheckbox = c.keepPlayingPlaylistCheckbox;
+    _sortLibrarySelectionCheckbox = c.sortLibrarySelectionCheckbox;
+    _librarySortPatternField = c.librarySortPatternField;
+    _librarySortNote = c.librarySortNote;
+    _finderOpenBehaviorPopup = c.finderOpenBehaviorPopup;
+    _dragToFinderMoveCheckbox = c.dragToFinderMoveCheckbox;
+    _debugRenderingCheckbox = c.debugRenderingCheckbox;
+    _layoutLinePlaylistPopup = c.layoutLinePlaylistPopup;
+    _layoutLineCopyButton = c.layoutLineCopyButton;
 
-    CGFloat y = 20;  // Start from top
-    CGFloat labelWidth = 130;
-    CGFloat fieldWidth = 280;
-    CGFloat leftMargin = 20;
-    CGFloat boxMargin = 15;
-    CGFloat rowHeight = 26;
-
-    // Title (non-bold, matches foobar2000 style)
-    NSTextField *title = JLCreatePreferencesTitle(@"SimPlaylist Settings");
-    title.frame = NSMakeRect(leftMargin, y, 400, 20);
-    [container addSubview:title];
-    JLAddPreferencesInfoButton(container, title, self, @selector(showComponentInfo:));
-    y += 35;
-
-    // ==================== GROUPING SETTINGS ====================
-    CGFloat groupingBoxY = y;
-    CGFloat groupingContentY = 22;  // Inside box, relative to box
-
-    NSBox *groupingBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, groupingBoxY, 460, 185)];
-    groupingBox.title = @"Grouping Settings";
-    groupingBox.titlePosition = NSAtTop;
-    [container addSubview:groupingBox];
-
-    NSView *groupingContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 165)];
-    groupingBox.contentView = groupingContent;
-
-    // Preset selector
-    NSTextField *presetLabel = [NSTextField labelWithString:@"Preset:"];
-    presetLabel.frame = NSMakeRect(boxMargin, groupingContentY + 3, labelWidth, 20);
-    [groupingContent addSubview:presetLabel];
-
-    _presetPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, groupingContentY, fieldWidth, 26) pullsDown:NO];
-    _presetPopup.target = self;
-    _presetPopup.action = @selector(presetChanged:);
-    [groupingContent addSubview:_presetPopup];
-    groupingContentY += rowHeight + 4;
-
-    // Header Pattern
-    NSTextField *headerLabel = [NSTextField labelWithString:@"Header Pattern:"];
-    headerLabel.frame = NSMakeRect(boxMargin, groupingContentY + 2, labelWidth, 20);
-    [groupingContent addSubview:headerLabel];
-
-    _headerPatternField = [[NSTextField alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, groupingContentY, fieldWidth, 22)];
-    _headerPatternField.placeholderString = @"[%album artist% - ][%album%]";
     _headerPatternField.delegate = self;
-    [groupingContent addSubview:_headerPatternField];
-    groupingContentY += rowHeight;
-
-    // Subgroup Pattern
-    NSTextField *subgroupLabel = [NSTextField labelWithString:@"Subgroup Pattern:"];
-    subgroupLabel.frame = NSMakeRect(boxMargin, groupingContentY + 2, labelWidth, 20);
-    [groupingContent addSubview:subgroupLabel];
-
-    _subgroupPatternField = [[NSTextField alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, groupingContentY, fieldWidth, 22)];
-    _subgroupPatternField.placeholderString = @"[Disc %discnumber%]";
     _subgroupPatternField.delegate = self;
-    [groupingContent addSubview:_subgroupPatternField];
-    groupingContentY += rowHeight;
-
-    // Show First Subgroup Header
-    _showFirstSubgroupCheckbox = [NSButton checkboxWithTitle:@"Show first subgroup header (e.g., Disc 1)"
-                                                     target:self
-                                                     action:@selector(showFirstSubgroupChanged:)];
-    _showFirstSubgroupCheckbox.frame = NSMakeRect(boxMargin + labelWidth, groupingContentY, 280, 20);
-    [groupingContent addSubview:_showFirstSubgroupCheckbox];
-    groupingContentY += rowHeight;
-
-    // Hide Single Subgroup
-    _hideSingleSubgroupCheckbox = [NSButton checkboxWithTitle:@"Hide subgroups if only one in album"
-                                                       target:self
-                                                       action:@selector(hideSingleSubgroupChanged:)];
-    _hideSingleSubgroupCheckbox.frame = NSMakeRect(boxMargin + labelWidth, groupingContentY, 280, 20);
-    [groupingContent addSubview:_hideSingleSubgroupCheckbox];
-
-    // ==================== PATTERN HELP (side box) ====================
-    {
-        CGFloat helpX = leftMargin + 460 + 20;  // right of grouping box
-        CGFloat helpW = 320;
-        NSBox *helpBox = [[NSBox alloc] initWithFrame:NSMakeRect(helpX, groupingBoxY, helpW, 215)];
-        helpBox.title = @"Pattern Help";
-        helpBox.titlePosition = NSAtTop;
-        [container addSubview:helpBox];
-
-        NSView *helpContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, helpW - 20, 195)];
-        helpBox.contentView = helpContent;
-
-        CGFloat hy = 8;
-        CGFloat hMargin = 10;
-        CGFloat hW = helpW - 20 - 2 * hMargin;
-
-        // Header pattern section
-        NSTextField *hLabel = [NSTextField labelWithString:@"Header Pattern:"];
-        hLabel.frame = NSMakeRect(hMargin, hy, hW, 16);
-        hLabel.font = [NSFont boldSystemFontOfSize:11];
-        [helpContent addSubview:hLabel];
-        hy += 18;
-
-        _headerPatternWarning = [NSTextField wrappingLabelWithString:@""];
-        _headerPatternWarning.frame = NSMakeRect(hMargin, hy, hW, 28);
-        _headerPatternWarning.font = [NSFont systemFontOfSize:10];
-        _headerPatternWarning.textColor = [NSColor systemOrangeColor];
-        _headerPatternWarning.hidden = YES;
-        [helpContent addSubview:_headerPatternWarning];
-        hy += 32;
-
-        NSTextField *hPreviewLabel = [NSTextField labelWithString:@"Preview:"];
-        hPreviewLabel.frame = NSMakeRect(hMargin, hy, hW, 14);
-        hPreviewLabel.font = [NSFont systemFontOfSize:10];
-        hPreviewLabel.textColor = [NSColor secondaryLabelColor];
-        [helpContent addSubview:hPreviewLabel];
-        hy += 14;
-
-        _headerPatternPreview = [NSTextField wrappingLabelWithString:@""];
-        _headerPatternPreview.frame = NSMakeRect(hMargin, hy, hW, 28);
-        _headerPatternPreview.font = [NSFont systemFontOfSize:11];
-        _headerPatternPreview.textColor = [NSColor labelColor];
-        [helpContent addSubview:_headerPatternPreview];
-        hy += 32;
-
-        // Subgroup pattern section
-        NSTextField *sLabel = [NSTextField labelWithString:@"Subgroup Pattern:"];
-        sLabel.frame = NSMakeRect(hMargin, hy, hW, 16);
-        sLabel.font = [NSFont boldSystemFontOfSize:11];
-        [helpContent addSubview:sLabel];
-        hy += 18;
-
-        _subgroupPatternWarning = [NSTextField wrappingLabelWithString:@""];
-        _subgroupPatternWarning.frame = NSMakeRect(hMargin, hy, hW, 14);
-        _subgroupPatternWarning.font = [NSFont systemFontOfSize:10];
-        _subgroupPatternWarning.textColor = [NSColor systemOrangeColor];
-        _subgroupPatternWarning.hidden = YES;
-        [helpContent addSubview:_subgroupPatternWarning];
-        hy += 16;
-
-        NSTextField *sPreviewLabel = [NSTextField labelWithString:@"Preview:"];
-        sPreviewLabel.frame = NSMakeRect(hMargin, hy, hW, 14);
-        sPreviewLabel.font = [NSFont systemFontOfSize:10];
-        sPreviewLabel.textColor = [NSColor secondaryLabelColor];
-        [helpContent addSubview:sPreviewLabel];
-        hy += 14;
-
-        _subgroupPatternPreview = [NSTextField wrappingLabelWithString:@""];
-        _subgroupPatternPreview.frame = NSMakeRect(hMargin, hy, hW, 14);
-        _subgroupPatternPreview.font = [NSFont systemFontOfSize:11];
-        _subgroupPatternPreview.textColor = [NSColor labelColor];
-        [helpContent addSubview:_subgroupPatternPreview];
-    }
-
-    y = groupingBoxY + 195;
-
-    // ==================== DISPLAY SETTINGS ====================
-    CGFloat displayBoxY = y;
-    CGFloat displayContentY = 22;
-
-    NSBox *displayBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, displayBoxY, 460, 455)];
-    displayBox.title = @"Display Settings";
-    displayBox.titlePosition = NSAtTop;
-    [container addSubview:displayBox];
-
-    NSView *displayContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 425)];
-    displayBox.contentView = displayContent;
-
-    // Header Display Style
-    NSTextField *headerStyleLabel = [NSTextField labelWithString:@"Header Display:"];
-    headerStyleLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
-    [displayContent addSubview:headerStyleLabel];
-
-    _headerStylePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, displayContentY, 200, 26) pullsDown:NO];
-    [_headerStylePopup addItemWithTitle:@"Above tracks"];
-    [_headerStylePopup addItemWithTitle:@"Album art aligned"];
-    [_headerStylePopup addItemWithTitle:@"Inline (no header row)"];
-    [_headerStylePopup addItemWithTitle:@"Under album art"];
-    _headerStylePopup.target = self;
-    _headerStylePopup.action = @selector(headerStyleChanged:);
-    [displayContent addSubview:_headerStylePopup];
-    displayContentY += rowHeight + 4;
-
-    // Album Art Size
-    NSTextField *artSizeLabel = [NSTextField labelWithString:@"Album Art Size:"];
-    artSizeLabel.frame = NSMakeRect(boxMargin, displayContentY + 2, labelWidth, 20);
-    [displayContent addSubview:artSizeLabel];
-
-    _albumArtSizeSlider = [[NSSlider alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, displayContentY, 180, 20)];
-    _albumArtSizeSlider.minValue = 40;
-    _albumArtSizeSlider.maxValue = 300;
-    _albumArtSizeSlider.target = self;
-    _albumArtSizeSlider.action = @selector(albumArtSizeChanged:);
-    _artDragBaseColumnWidth = kNoArtDrag;
-    [displayContent addSubview:_albumArtSizeSlider];
-
-    _albumArtSizeLabel = [NSTextField labelWithString:@"80 px"];
-    _albumArtSizeLabel.frame = NSMakeRect(boxMargin + labelWidth + 190, displayContentY + 2, 60, 20);
-    [displayContent addSubview:_albumArtSizeLabel];
-    displayContentY += rowHeight + 4;
-
-    // Album art cache: what the local store takes up, and the way to empty it
-    NSTextField *artCacheLabel = [NSTextField labelWithString:@"Album Art Cache:"];
-    artCacheLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
-    [displayContent addSubview:artCacheLabel];
-
-    _artCacheSizeLabel = [NSTextField labelWithString:@""];
-    _artCacheSizeLabel.frame = NSMakeRect(boxMargin + labelWidth, displayContentY + 3, 90, 20);
-    [displayContent addSubview:_artCacheSizeLabel];
-
-    NSButton *artCacheClearButton = [NSButton buttonWithTitle:@"Clear" target:self action:@selector(clearArtCache:)];
-    artCacheClearButton.frame = NSMakeRect(boxMargin + labelWidth + 95, displayContentY, 70, 26);
-    artCacheClearButton.toolTip = @"Covers kept on this disk, so they show without reaching the music volume. They come back as they're "
-                                  @"shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
-    [displayContent addSubview:artCacheClearButton];
-    displayContentY += rowHeight + 4;
-
-    // Now Playing Shading
-    _nowPlayingShadingCheckbox = [NSButton checkboxWithTitle:@"Highlight now playing row"
-                                                     target:self
-                                                     action:@selector(nowPlayingShadingChanged:)];
-    _nowPlayingShadingCheckbox.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 250, 20);
-    [displayContent addSubview:_nowPlayingShadingCheckbox];
-    displayContentY += rowHeight;
-
-    // Dim Parentheses
-    _dimParenthesesCheckbox = [NSButton checkboxWithTitle:@"Dim text in parentheses () and []"
-                                                  target:self
-                                                  action:@selector(dimParenthesesChanged:)];
-    _dimParenthesesCheckbox.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 280, 20);
-    [displayContent addSubview:_dimParenthesesCheckbox];
-    displayContentY += rowHeight;
-
-    // Show album duration in group header
-    _showGroupDurationCheckbox = [NSButton checkboxWithTitle:@"Show album duration in group header"
-                                                     target:self
-                                                     action:@selector(showGroupDurationChanged:)];
-    _showGroupDurationCheckbox.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 300, 20);
-    [displayContent addSubview:_showGroupDurationCheckbox];
-    displayContentY += rowHeight + 4;
-
-    // Display Size
-    NSTextField *displaySizeLabel = [NSTextField labelWithString:@"Row Size:"];
-    displaySizeLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
-    [displayContent addSubview:displaySizeLabel];
-
-    _displaySizePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, displayContentY, 150, 26) pullsDown:NO];
-    [_displaySizePopup addItemWithTitle:@"Compact"];
-    [_displaySizePopup addItemWithTitle:@"Normal"];
-    [_displaySizePopup addItemWithTitle:@"Large"];
-    _displaySizePopup.target = self;
-    _displaySizePopup.action = @selector(displaySizeChanged:);
-    [displayContent addSubview:_displaySizePopup];
-    displayContentY += rowHeight + 4;
-
-    // Header Size
-    NSTextField *headerSizeLabel = [NSTextField labelWithString:@"Header Size:"];
-    headerSizeLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
-    [displayContent addSubview:headerSizeLabel];
-
-    _headerSizePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, displayContentY, 150, 26) pullsDown:NO];
-    [_headerSizePopup addItemWithTitle:@"Compact"];
-    [_headerSizePopup addItemWithTitle:@"Normal"];
-    [_headerSizePopup addItemWithTitle:@"Large"];
-    _headerSizePopup.target = self;
-    _headerSizePopup.action = @selector(headerSizeChanged:);
-    [displayContent addSubview:_headerSizePopup];
-    displayContentY += rowHeight + 4;
-
-    // Header Accent
-    NSTextField *headerAccentLabel = [NSTextField labelWithString:@"Header Accent:"];
-    headerAccentLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
-    [displayContent addSubview:headerAccentLabel];
-
-    _headerAccentPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, displayContentY, 150, 26) pullsDown:NO];
-    [_headerAccentPopup addItemWithTitle:@"None"];
-    [_headerAccentPopup addItemWithTitle:@"Tinted"];
-    _headerAccentPopup.target = self;
-    _headerAccentPopup.action = @selector(headerAccentChanged:);
-    [displayContent addSubview:_headerAccentPopup];
-    displayContentY += rowHeight + 4;
-
-    // Group Header Spacing (Inline shows Album Spacing in the same place)
-    _groupHeaderSpacingLabel = [NSTextField labelWithString:@"Group Header Spacing:"];
-    _groupHeaderSpacingLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
-    [displayContent addSubview:_groupHeaderSpacingLabel];
-
-    _groupHeaderSpacingPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, displayContentY, 150, 26) pullsDown:NO];
-    [_groupHeaderSpacingPopup addItemWithTitle:@"Compact"];
-    [_groupHeaderSpacingPopup addItemWithTitle:@"Normal"];
-    [_groupHeaderSpacingPopup addItemWithTitle:@"Larger"];
-    _groupHeaderSpacingPopup.target = self;
-    _groupHeaderSpacingPopup.action = @selector(groupHeaderSpacingChanged:);
-    [displayContent addSubview:_groupHeaderSpacingPopup];
-
-    _inlineAlbumSpacingLabel = [NSTextField labelWithString:@"Album Spacing:"];
-    _inlineAlbumSpacingLabel.frame = _groupHeaderSpacingLabel.frame;
-    [displayContent addSubview:_inlineAlbumSpacingLabel];
-
-    _inlineAlbumSpacingPopup = [[NSPopUpButton alloc] initWithFrame:_groupHeaderSpacingPopup.frame pullsDown:NO];
-    [_inlineAlbumSpacingPopup addItemWithTitle:@"Close"];
-    [_inlineAlbumSpacingPopup addItemWithTitle:@"One row"];
-    [_inlineAlbumSpacingPopup addItemWithTitle:@"Two rows"];
-    _inlineAlbumSpacingPopup.toolTip = @"Empty rows between albums, after the tracks or the album art, whichever ends lower";
-    _inlineAlbumSpacingPopup.target = self;
-    _inlineAlbumSpacingPopup.action = @selector(inlineAlbumSpacingChanged:);
-    [displayContent addSubview:_inlineAlbumSpacingPopup];
-    displayContentY += rowHeight + 4;
-
-    // Glass Background
-    _glassBackgroundCheckbox = [NSButton checkboxWithTitle:@"Glass background"
-                                                    target:self
-                                                    action:@selector(glassBackgroundChanged:)];
-    _glassBackgroundCheckbox.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 280, 20);
-    [displayContent addSubview:_glassBackgroundCheckbox];
-    displayContentY += rowHeight;
-
-    // Debug Rendering
-    _debugRenderingCheckbox = [NSButton checkboxWithTitle:@"Show debug rendering diagnostics"
-                                                   target:self
-                                                   action:@selector(debugRenderingChanged:)];
-    _debugRenderingCheckbox.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 280, 20);
-    [displayContent addSubview:_debugRenderingCheckbox];
-    displayContentY += rowHeight + 8;
-
-    // Drag to Finder: move by default
-    _dragToFinderMoveCheckbox = [NSButton checkboxWithTitle:@"Drag to Finder moves files (hold OPT to copy)"
-                                                     target:self
-                                                     action:@selector(dragToFinderMoveChanged:)];
-    _dragToFinderMoveCheckbox.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 300, 20);
-    [displayContent addSubview:_dragToFinderMoveCheckbox];
-    displayContentY += 18;
-
-    NSTextField *dragWarning = [NSTextField labelWithString:@"Warning: moves files from their original location when dragging out of foobar2000"];
-    dragWarning.frame = NSMakeRect(boxMargin + labelWidth, displayContentY, 300, 28);
-    dragWarning.font = [NSFont systemFontOfSize:10];
-    dragWarning.textColor = [NSColor secondaryLabelColor];
-    dragWarning.lineBreakMode = NSLineBreakByWordWrapping;
-    [displayContent addSubview:dragWarning];
-
-    y = displayBoxY + 485;
-
-    // ==================== BEHAVIOR SETTINGS ====================
-    CGFloat behaviorBoxY = y;
-    CGFloat behaviorContentY = 22;
-
-    NSBox *behaviorBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, behaviorBoxY, 460, 312)];
-    behaviorBox.title = @"Behavior";
-    behaviorBox.titlePosition = NSAtTop;
-    [container addSubview:behaviorBox];
-
-    NSView *behaviorContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 282)];
-    behaviorBox.contentView = behaviorContent;
-
-    // Double-click preserves queue
-    _preserveQueueCheckbox = [NSButton checkboxWithTitle:@"Double-click preserves playback queue"
-                                                  target:self
-                                                  action:@selector(preserveQueueChanged:)];
-    _preserveQueueCheckbox.frame = NSMakeRect(boxMargin + labelWidth, behaviorContentY, 300, 20);
-    [behaviorContent addSubview:_preserveQueueCheckbox];
-    behaviorContentY += rowHeight + 4;
-
-    // Keep playback in its playlist while browsing the library
-    _keepPlayingPlaylistCheckbox = [NSButton checkboxWithTitle:@"Keep playback in its playlist"
-                                                        target:self
-                                                        action:@selector(keepPlayingPlaylistChanged:)];
-    [_keepPlayingPlaylistCheckbox sizeToFit];
-    NSRect keepPlayingFrame = _keepPlayingPlaylistCheckbox.frame;
-    keepPlayingFrame.origin = NSMakePoint(boxMargin + labelWidth, behaviorContentY);
-    _keepPlayingPlaylistCheckbox.frame = keepPlayingFrame;
-    [behaviorContent addSubview:_keepPlayingPlaylistCheckbox];
-
-    NSButton *keepPlayingHelpButton = [[NSButton alloc] initWithFrame:
-        NSMakeRect(NSMaxX(keepPlayingFrame) + 6, behaviorContentY - 1, 21, 21)];
-    keepPlayingHelpButton.bezelStyle = NSBezelStyleHelpButton;
-    keepPlayingHelpButton.title = @"";
-    keepPlayingHelpButton.target = self;
-    keepPlayingHelpButton.action = @selector(keepPlayingHelpClicked:);
-    [behaviorContent addSubview:keepPlayingHelpButton];
-    behaviorContentY += 18;
-
-    NSTextField *keepPlayingNote = [NSTextField labelWithString:@"Prevents library browsing (ReFacets) from changing which playlist continues playing when the current track ends"];
-    keepPlayingNote.frame = NSMakeRect(boxMargin + labelWidth, behaviorContentY, 300, 28);
-    keepPlayingNote.font = [NSFont systemFontOfSize:10];
-    keepPlayingNote.textColor = [NSColor secondaryLabelColor];
-    keepPlayingNote.lineBreakMode = NSLineBreakByWordWrapping;
-    [behaviorContent addSubview:keepPlayingNote];
-    behaviorContentY += 32;
-
-    // Sort the library viewer's selection playlist
-    _sortLibrarySelectionCheckbox = [NSButton checkboxWithTitle:@"Sort library selection by:"
-                                                         target:self
-                                                         action:@selector(sortLibrarySelectionChanged:)];
-    _sortLibrarySelectionCheckbox.frame = NSMakeRect(boxMargin + labelWidth, behaviorContentY, 280, 20);
-    [behaviorContent addSubview:_sortLibrarySelectionCheckbox];
-    behaviorContentY += 24;
-
-    _librarySortPatternField = [[NSTextField alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, behaviorContentY, fieldWidth, 22)];
-    _librarySortPatternField.placeholderString = @(simplaylist_config::kDefaultLibrarySelectionSortPattern);
     _librarySortPatternField.delegate = self;
-    [behaviorContent addSubview:_librarySortPatternField];
-    behaviorContentY += 26;
-
-    _librarySortNote = [NSTextField labelWithString:@""];
-    _librarySortNote.frame = NSMakeRect(boxMargin + labelWidth, behaviorContentY, 300, 28);
-    _librarySortNote.font = [NSFont systemFontOfSize:10];
-    _librarySortNote.lineBreakMode = NSLineBreakByWordWrapping;
-    [behaviorContent addSubview:_librarySortNote];
-    behaviorContentY += 32;
-
-    // Queue column display style
-    NSTextField *queueStyleLabel = [NSTextField labelWithString:@"Queue Column:"];
-    queueStyleLabel.frame = NSMakeRect(boxMargin, behaviorContentY + 3, labelWidth, 20);
-    [behaviorContent addSubview:queueStyleLabel];
-
-    _queueDisplayStylePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, behaviorContentY, 150, 26) pullsDown:NO];
-    [_queueDisplayStylePopup addItemWithTitle:@"Brackets [1]"];
-    [_queueDisplayStylePopup addItemWithTitle:@"Accent color"];
-    _queueDisplayStylePopup.target = self;
-    _queueDisplayStylePopup.action = @selector(queueDisplayStyleChanged:);
-    [behaviorContent addSubview:_queueDisplayStylePopup];
-    behaviorContentY += rowHeight + 4;
-
-    // Finder-open behavior
-    NSTextField *finderBehaviorLabel = [NSTextField labelWithString:@"Open from Finder:"];
-    finderBehaviorLabel.frame = NSMakeRect(boxMargin, behaviorContentY + 3, labelWidth, 20);
-    [behaviorContent addSubview:finderBehaviorLabel];
-
-    _finderOpenBehaviorPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(boxMargin + labelWidth, behaviorContentY, 220, 26) pullsDown:NO];
-    [_finderOpenBehaviorPopup addItemWithTitle:@"Replace active playlist (default)"];
-    [_finderOpenBehaviorPopup addItemWithTitle:@"Append to active playlist"];
-    [_finderOpenBehaviorPopup addItemWithTitle:@"Send to named playlist"];
-    _finderOpenBehaviorPopup.target = self;
-    _finderOpenBehaviorPopup.action = @selector(finderOpenBehaviorChanged:);
-    [behaviorContent addSubview:_finderOpenBehaviorPopup];
-    behaviorContentY += rowHeight + 4;
-
-    // Target playlist picker is currently disabled — see BACKLOG.md.
-    // "Send to named playlist" mode still works with the default playlist name
-    // (saved in kFinderOpenTargetPlaylist, default "Inbox"). Re-enable this
-    // section once the unresponsive-popup issue is resolved.
-    //
-    // NSTextField *finderTargetLabel = [NSTextField labelWithString:@"Target playlist:"];
-    // finderTargetLabel.frame = NSMakeRect(boxMargin, behaviorContentY + 3, labelWidth, 20);
-    // [behaviorContent addSubview:finderTargetLabel];
-    // _finderOpenTargetPopupFrame = NSMakeRect(boxMargin + labelWidth, behaviorContentY, 220, 26);
-    // _finderOpenTargetPopupParent = behaviorContent;
-
-    y = behaviorBoxY + 332;
-
-    // Help text — placed under the Pattern Help box on the right side
-    CGFloat helpTextX = leftMargin + 460 + 20;
-    CGFloat helpTextY = groupingBoxY + 215 + 8;  // below Pattern Help box
-    NSTextField *helpText = [[NSTextField alloc] initWithFrame:NSMakeRect(helpTextX, helpTextY, 320, 180)];
-    helpText.stringValue =
-        @"Title format patterns (note spaces in field names):\n"
-        @"  %artist%, %album artist%, %album%, %title%,\n"
-        @"  %tracknumber%, %date%, %length%, %discnumber%\n"
-        @"\n"
-        @"[ ... ] = conditional, hides if all fields inside are empty\n"
-        @"  e.g. [%album artist% - ][%album%] gives:\n"
-        @"     \"Beatles - Abbey Road\" with album artist\n"
-        @"     \"Abbey Road\" without album artist\n"
-        @"\n"
-        @"$if2(%a%,%b%) = use %a%, fall back to %b% if empty\n"
-        @"  e.g. $if2(%album artist%,%artist%)";
-    helpText.editable = NO;
-    helpText.bordered = NO;
-    helpText.backgroundColor = [NSColor clearColor];
-    helpText.font = [NSFont systemFontOfSize:11];
-    helpText.textColor = [NSColor secondaryLabelColor];
-    [container addSubview:helpText];
-
-    // ==================== DISPLAY STYLE (side box, under the help text) ====================
-    // The Display Style menu's options (p6-design Y15), one pop-up per key, from Core/DisplayStyleOptions.h. An option's
-    // pop-up is enabled while its style is selected. Each stores its key and posts SettingsChanged, as Header Display does.
-    // Read from the keys when the page opens (-loadSettings) and after the welcome sheet shown from here (Z7); not refreshed
-    // otherwise while it's open, so a choice from a panel's Display Style menu shows here only after the page is opened again.
-    // At its bottom Z7's button (p8-design 4.6), which shows the welcome sheet again: in the Browsing box until P9-1 took
-    // that box out (D250, P9-D3); P9-4 moves it into its card.
-    {
-        CGFloat styleX = leftMargin + 460 + 20;
-        CGFloat styleW = 320;
-        CGFloat styleBoxY = helpTextY + 180 + 12;  // below the help text
-        NSBox *styleBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, styleBoxY, styleW, 182)];
-        styleBox.title = @"Display Style";
-        styleBox.titlePosition = NSAtTop;
-        [container addSubview:styleBox];
-
-        NSView *styleContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 162)];
-        styleBox.contentView = styleContent;
-
-        CGFloat sy = 8;
-        CGFloat sMargin = 10;
-        CGFloat sLabelW = 50;
-        CGFloat sW = styleW - 20 - 2 * sMargin;
-        CGFloat sPopupW = sW - sLabelW;
-
-        NSTextField *styleLabel = [NSTextField labelWithString:@"Style:"];
-        styleLabel.frame = NSMakeRect(sMargin, sy + 3, sLabelW, 20);
-        [styleContent addSubview:styleLabel];
-        _displayStylePopup = [self displayStylePopupFor:simplaylist::DisplayStylePrefsControl::Style
-                                                  frame:NSMakeRect(sMargin + sLabelW, sy, sPopupW, 26)
-                                                 action:@selector(displayStyleChanged:)];
-        [styleContent addSubview:_displayStylePopup];
-        sy += rowHeight + 4;
-
-        _rowsGroupHeadersLabel = [NSTextField labelWithString:@"Rows:"];
-        _rowsGroupHeadersLabel.frame = NSMakeRect(sMargin, sy + 3, sLabelW, 20);
-        [styleContent addSubview:_rowsGroupHeadersLabel];
-        _rowsGroupHeadersPopup = [self displayStylePopupFor:simplaylist::DisplayStylePrefsControl::RowsGroupHeaders
-                                                      frame:NSMakeRect(sMargin + sLabelW, sy, sPopupW, 26)
-                                                     action:@selector(rowsGroupHeadersChanged:)];
-        [styleContent addSubview:_rowsGroupHeadersPopup];
-        sy += rowHeight + 4;
-
-        _gridTileSizeLabel = [NSTextField labelWithString:@"Grid:"];
-        _gridTileSizeLabel.frame = NSMakeRect(sMargin, sy + 3, sLabelW, 20);
-        [styleContent addSubview:_gridTileSizeLabel];
-        _gridTileSizePopup = [self displayStylePopupFor:simplaylist::DisplayStylePrefsControl::GridTileSize
-                                                  frame:NSMakeRect(sMargin + sLabelW, sy, sPopupW, 26)
-                                                 action:@selector(gridTileSizeChanged:)];
-        [styleContent addSubview:_gridTileSizePopup];
-        sy += rowHeight + 8;
-
-        NSTextField *styleNote = [NSTextField wrappingLabelWithString:
-            @"For List, see Header Display in Display Settings."];
-        styleNote.frame = NSMakeRect(sMargin, sy, sW, 16);
-        styleNote.font = [NSFont systemFontOfSize:10];
-        styleNote.textColor = [NSColor secondaryLabelColor];
-        [styleContent addSubview:styleNote];
-        sy += 16 + 8;
-
-        NSButton *welcomeSheet = [NSButton buttonWithTitle:@(simplaylist::kWelcomeSheetButtonTitle)
-                                                    target:self
-                                                    action:@selector(showWelcomeSheet:)];
-        welcomeSheet.frame = NSMakeRect(sMargin, sy, sW, 26);
-        [styleContent addSubview:welcomeSheet];
-
-        // ==================== LAYOUT LINES (side box, under Display Style) ====================
-        // W7 (p7-design 3.12): a layout line that makes a panel show one playlist whichever is active,
-        // "simplaylist jl_bind=guid:{...}", copied to the clipboard for the layout editor. GUIDs aren't shown anywhere
-        // else, so without this a guid bind couldn't be typed. Reads the playlists when the page opens (-loadSettings),
-        // writes no setting.
-        CGFloat linesBoxY = styleBoxY + 182 + 12;  // below the Display Style box
-        NSBox *linesBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, linesBoxY, styleW, 112)];
-        linesBox.title = @"Layout Lines";
-        linesBox.titlePosition = NSAtTop;
-        [container addSubview:linesBox];
-
-        NSView *linesContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 92)];
-        linesBox.contentView = linesContent;
-
-        CGFloat ly = 8;
-        NSTextField *linesNote = [NSTextField wrappingLabelWithString:
-            @"A panel with this line in a layout shows the playlist, whichever one is active."];
-        linesNote.frame = NSMakeRect(sMargin, ly, sW, 28);
-        linesNote.font = [NSFont systemFontOfSize:10];
-        linesNote.textColor = [NSColor secondaryLabelColor];
-        [linesContent addSubview:linesNote];
-        ly += 34;
-
-        CGFloat copyW = 84;
-        _layoutLinePlaylistPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(sMargin, ly, sW - copyW - 8, 26)
-                                                              pullsDown:NO];
-        [linesContent addSubview:_layoutLinePlaylistPopup];
-        _layoutLineCopyButton = [NSButton buttonWithTitle:@"Copy Line" target:self action:@selector(copyLayoutLine:)];
-        _layoutLineCopyButton.frame = NSMakeRect(sMargin + sW - copyW, ly, copyW, 26);
-        [linesContent addSubview:_layoutLineCopyButton];
-    }
+    _artDragBaseColumnWidth = kNoArtDrag;
 
     // Load current settings
     [self loadSettings];
@@ -720,7 +193,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kAlbumArtSize,
         simplaylist_config::kDefaultAlbumArtSize);
     _albumArtSizeSlider.integerValue = artSize;
-    _albumArtSizeLabel.stringValue = [NSString stringWithFormat:@"%lld px", artSize];
+    _albumArtSizeLabel.stringValue = albumArtSizeText(artSize);
 
     // Load header display style
     int64_t headerStyle = simplaylist_config::getConfigInt(
@@ -733,7 +206,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kInlineAlbumSpacing,
         simplaylist_config::kDefaultInlineAlbumSpacing);
     selectClampedItem(_inlineAlbumSpacingPopup, inlineAlbumSpacing);
-    [self updateSpacingControlsForHeaderStyle:headerStyle];
+    [_controls showSpacingForHeaderStyle:headerStyle];
 
     // Load now playing shading
     bool nowPlayingShading = simplaylist_config::getConfigBool(
@@ -826,7 +299,8 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kLibrarySelectionSortPattern,
         simplaylist_config::kDefaultLibrarySelectionSortPattern);
     _librarySortPatternField.stringValue = @(librarySortPattern.c_str()) ?: @"";
-    _librarySortPatternField.enabled = sortLibrarySelection;
+    _librarySortPatternField.enabled = simplaylist::librarySortFieldEnabled(sortLibrarySelection);
+    _librarySortPatternApplied = [self librarySortPatternOfField];
     [self refreshLibrarySortNote];
 
     int64_t queueStyle = simplaylist_config::getConfigInt(
@@ -841,13 +315,6 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     selectClampedItem(_finderOpenBehaviorPopup, finderBehavior);
 
     [self loadDisplayStyleControls];
-
-    // Target playlist picker is currently disabled — see BACKLOG.md.
-    // The config value is still respected by the override; just no UI to edit it.
-    // std::string finderTarget = simplaylist_config::getConfigString(
-    //     simplaylist_config::kFinderOpenTargetPlaylist,
-    //     simplaylist_config::kDefaultFinderOpenTargetPlaylist);
-    // [self rebuildPlaylistTargetPopupSelecting:[NSString stringWithUTF8String:finderTarget.c_str()]];
 
     // Validate the loaded pattern fields once so warnings show for any saved typos.
     [self refreshPatternWarnings];
@@ -921,40 +388,6 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     [pasteboard setString:@(simplaylist::bindLayoutLine(*ref).c_str()) forType:NSPasteboardTypeString];
 }
 
-// Build the Target playlist popup fresh from scratch. Avoids removeAllItems
-// pitfalls by always constructing a new NSPopUpButton with items inline.
-- (void)rebuildPlaylistTargetPopupSelecting:(NSString *)selectedName {
-    if (_finderOpenTargetPopup) {
-        [_finderOpenTargetPopup removeFromSuperview];
-        _finderOpenTargetPopup = nil;
-    }
-    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:_finderOpenTargetPopupFrame pullsDown:NO];
-    popup.target = self;
-    popup.action = @selector(finderOpenTargetChanged:);
-
-    auto pm = playlist_manager::get();
-    t_size count = pm->get_playlist_count();
-    pfc::string8 name;
-    BOOL foundSelected = NO;
-    for (t_size i = 0; i < count; i++) {
-        if (pm->playlist_get_name(i, name)) {
-            NSString *s = [NSString stringWithUTF8String:name.c_str()];
-            if (s.length == 0) continue;
-            [popup addItemWithTitle:s];
-            if ([s isEqualToString:selectedName]) foundSelected = YES;
-        }
-    }
-    // If saved name isn't an existing playlist, prepend so it's still selectable
-    // (it'll be created on demand when the override fires).
-    if (!foundSelected && selectedName.length > 0) {
-        [popup insertItemWithTitle:selectedName atIndex:0];
-    }
-    [popup selectItemWithTitle:selectedName];
-
-    [_finderOpenTargetPopupParent addSubview:popup];
-    _finderOpenTargetPopup = popup;
-}
-
 - (void)updateFieldsForPreset:(GroupPreset *)preset {
     _headerPatternField.stringValue = preset.headerPattern ?: @"";
     _subgroupPatternField.stringValue = preset.subgroupPattern ?: @"";
@@ -1020,32 +453,39 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 // thread, so per-field refreshes are debounced from controlTextDidChange:.
 static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
+// The line under a pattern field (P9-4): the typo warning in orange when there is one, at once as the pattern changes;
+// otherwise "Preview: " and the preview last computed, which the debounce brings up to date. Empty for an empty pattern.
+- (void)showPatternLine:(NSTextField *)line pattern:(NSString *)pattern preview:(NSString *)preview {
+    NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
+    if (warning) {
+        line.stringValue = warning;
+        line.textColor = [NSColor systemOrangeColor];
+        return;
+    }
+    line.stringValue = preview.length > 0 ? [@(simplaylist::prefs_text::kPreviewPrefix) stringByAppendingString:preview] : @"";
+    line.textColor = [NSColor secondaryLabelColor];
+}
+
 - (void)refreshHeaderPatternPreview {
-    _headerPatternPreview.stringValue =
-        [SimPlaylistPreferencesController previewForPattern:_headerPatternField.stringValue];
+    _headerPatternPreview = [SimPlaylistPreferencesController previewForPattern:_headerPatternField.stringValue];
+    [self refreshHeaderPatternWarning];
 }
 
 - (void)refreshSubgroupPatternPreview {
-    _subgroupPatternPreview.stringValue =
-        [SimPlaylistPreferencesController previewForPattern:_subgroupPatternField.stringValue];
+    _subgroupPatternPreview = [SimPlaylistPreferencesController previewForPattern:_subgroupPatternField.stringValue];
+    [self refreshSubgroupPatternWarning];
 }
 
 - (void)refreshHeaderPatternWarning {
-    NSString *headerWarn = [SimPlaylistPreferencesController warningForPattern:_headerPatternField.stringValue];
-    _headerPatternWarning.stringValue = headerWarn ?: @"";
-    _headerPatternWarning.hidden = (headerWarn == nil);
+    [self showPatternLine:_headerPatternLine pattern:_headerPatternField.stringValue preview:_headerPatternPreview];
 }
 
 - (void)refreshSubgroupPatternWarning {
-    NSString *subWarn = [SimPlaylistPreferencesController warningForPattern:_subgroupPatternField.stringValue];
-    _subgroupPatternWarning.stringValue = subWarn ?: @"";
-    _subgroupPatternWarning.hidden = (subWarn == nil);
+    [self showPatternLine:_subgroupPatternLine pattern:_subgroupPatternField.stringValue preview:_subgroupPatternPreview];
 }
 
 - (void)refreshPatternWarnings {
-    [self refreshHeaderPatternWarning];
     [self refreshHeaderPatternPreview];
-    [self refreshSubgroupPatternWarning];
     [self refreshSubgroupPatternPreview];
 }
 
@@ -1100,20 +540,28 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [self persistPresetsAndNotify];
 }
 
+// Whether a pattern field holds other text than the preset at index as last loaded or saved, which is what's stored: every
+// change to _presets is saved at once (-saveAndNotify, -presetChanged:).
+- (BOOL)patternFieldsDifferFromPresetAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)_presets.count) return NO;
+    GroupPreset *preset = _presets[index];
+    return ![_headerPatternField.stringValue isEqualToString:preset.headerPattern ?: @""] ||
+           ![_subgroupPatternField.stringValue isEqualToString:preset.subgroupPattern ?: @""];
+}
+
 #pragma mark - NSTextFieldDelegate
 
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
     if (notification.object == _librarySortPatternField) {
-        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveLibrarySortPattern) object:nil];
-        [self saveLibrarySortPattern];
-        // Sort only once editing ends, not on every pause while typing.
-        simplaylist::sortLibrarySelection();
+        [self librarySortPatternEditingEnded];
         return;
     }
     // Cancel the debounced save first: otherwise tabbing out of a field saves
     // here and again when the pending perform fires, for nothing.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
-    [self saveAndNotify];
+    // P9-D8: and save only a change. The window can make a field first responder by itself, and its end of editing when
+    // the window closes would otherwise write the preset list back as it is.
+    if ([self patternFieldsDifferFromPresetAtIndex:_currentPresetIndex]) [self saveAndNotify];
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
@@ -1151,7 +599,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 - (void)refreshArtCacheSize {
     __weak SimPlaylistPreferencesController *weakSelf = self;
     [[AlbumArtCache sharedCache] artStoreBytesWithCompletion:^(uint64_t bytes) {
-        weakSelf.artCacheSizeLabel.stringValue = [NSString stringWithFormat:@"%llu MB", (unsigned long long)(bytes >> 20)];
+        weakSelf.artCacheSizeLabel.stringValue = coverCacheText(bytes);
     }];
 }
 
@@ -1164,7 +612,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
 - (void)albumArtSizeChanged:(id)sender {
     NSInteger size = _albumArtSizeSlider.integerValue;
-    _albumArtSizeLabel.stringValue = [NSString stringWithFormat:@"%ld px", (long)size];
+    _albumArtSizeLabel.stringValue = albumArtSizeText(size);
 
     // The slider is continuous, and every step previews in the panels: a change of art size
     // costs them a derive and a draw, no detection. The last step, on mouse-up, is what stays.
@@ -1183,16 +631,6 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
                                                         object:nil];
 }
 
-// Inline has no use for Group Header Spacing (its header is a plain row) and
-// takes Album Spacing in the same place instead.
-- (void)updateSpacingControlsForHeaderStyle:(NSInteger)style {
-    const BOOL isInline = (style == 2);
-    _groupHeaderSpacingLabel.hidden = isInline;
-    _groupHeaderSpacingPopup.hidden = isInline;
-    _inlineAlbumSpacingLabel.hidden = !isInline;
-    _inlineAlbumSpacingPopup.hidden = !isInline;
-}
-
 - (void)inlineAlbumSpacingChanged:(id)sender {
     NSInteger spacing = _inlineAlbumSpacingPopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kInlineAlbumSpacing, spacing);
@@ -1205,7 +643,8 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 - (void)headerStyleChanged:(id)sender {
     NSInteger style = _headerStylePopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kHeaderDisplayStyle, style);
-    [self updateSpacingControlsForHeaderStyle:style];
+    // Inline has no use for Group Header Spacing (its header is a plain row) and takes Album Spacing in its place.
+    [_controls showSpacingForHeaderStyle:style];
 
     // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
@@ -1334,7 +773,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 - (void)sortLibrarySelectionChanged:(id)sender {
     bool enabled = (_sortLibrarySelectionCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kSortLibrarySelection, enabled);
-    _librarySortPatternField.enabled = enabled;
+    _librarySortPatternField.enabled = simplaylist::librarySortFieldEnabled(enabled);
     simplaylist::sortLibrarySelection();
 }
 
@@ -1345,72 +784,43 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
                                         _librarySortPatternField.stringValue.UTF8String);
 }
 
-- (void)refreshLibrarySortNote {
-    NSString *warning = [SimPlaylistPreferencesController warningForPattern:_librarySortPatternField.stringValue];
-    _librarySortNote.stringValue = warning ?: @"Re-sorts the ReFacets selection each time it changes, so the order survives switching artists";
-    _librarySortNote.textColor = warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
+// The library sort pattern as stored, the default for none: what -loadSettings puts in the field.
+- (NSString *)storedLibrarySortPattern {
+    const std::string stored = simplaylist_config::getConfigString(simplaylist_config::kLibrarySelectionSortPattern,
+                                                                   simplaylist_config::kDefaultLibrarySelectionSortPattern);
+    return @(stored.c_str()) ?: @"";
 }
 
-- (void)keepPlayingHelpClicked:(NSButton *)sender {
-    if (self.keepPlayingHelpPopover.isShown) {
-        [self.keepPlayingHelpPopover close];
-        return;
+// The pattern the field's text stores: an empty field deletes the key, which reads as the default.
+- (NSString *)librarySortPatternOfField {
+    NSString *text = _librarySortPatternField.stringValue;
+    return text.length > 0 ? text : @(simplaylist_config::kDefaultLibrarySelectionSortPattern);
+}
+
+// N14 (P9-D8 for this field): its end of editing saves only a pattern other than the stored one, and sorts the library
+// selection again only when that saves or the pattern differs from the one it last sorted by here, so a field that took
+// focus and lost it writes and sorts nothing. Sort only once editing ends, not on every pause while typing.
+- (void)librarySortPatternEditingEnded {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveLibrarySortPattern) object:nil];
+    NSString *pattern = [self librarySortPatternOfField];
+    const BOOL save = ![pattern isEqualToString:[self storedLibrarySortPattern]];
+    if (save) [self saveLibrarySortPattern];
+    if (save || ![pattern isEqualToString:_librarySortPatternApplied]) {
+        simplaylist::sortLibrarySelection();
+        _librarySortPatternApplied = pattern;
     }
+}
 
-    NSString *text =
-        @"foobar2000 tracks two playlists independently: the one displayed in the UI "
-        @"(active playlist) and the one playback continues in when the current track "
-        @"ends (playing playlist).\n\n"
-        @"On the Mac, browsing the media library with ReFacets silently redirects the "
-        @"playing playlist to a hidden playlist mirroring your selection. Your track "
-        @"keeps playing, but the moment it ends, playback jumps to the first browsed "
-        @"track and abandons your playlist. No native setting prevents this.\n\n"
-        @"With this option on, SimPlaylist detects the redirect and points playback "
-        @"continuation back at the playlist the current track is playing from, so "
-        @"browsing the library never changes what plays next.\n\n"
-        @"Double-clicking a track in ReFacets still starts playback from the selection "
-        @"as usual, and the playback queue always takes priority either way. Each "
-        @"restore is logged to the foobar2000 console.";
-
-    NSFont *font = [NSFont systemFontOfSize:12];
-    CGFloat textWidth = 340;
-    NSRect textRect = [text boundingRectWithSize:NSMakeSize(textWidth, CGFLOAT_MAX)
-                                         options:NSStringDrawingUsesLineFragmentOrigin
-                                      attributes:@{NSFontAttributeName: font}];
-    CGFloat textHeight = ceil(textRect.size.height) + 4;
-
-    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, textWidth + 28, textHeight + 28)];
-    NSTextField *label = [NSTextField wrappingLabelWithString:text];
-    label.font = font;
-    label.frame = NSMakeRect(14, 14, textWidth, textHeight);
-    [content addSubview:label];
-
-    NSViewController *vc = [[NSViewController alloc] init];
-    vc.view = content;
-
-    NSPopover *popover = [[NSPopover alloc] init];
-    popover.contentViewController = vc;
-    popover.behavior = NSPopoverBehaviorTransient;
-    self.keepPlayingHelpPopover = popover;
-    [popover showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSRectEdgeMaxY];
+- (void)refreshLibrarySortNote {
+    NSString *warning = [SimPlaylistPreferencesController warningForPattern:_librarySortPatternField.stringValue];
+    _librarySortNote.stringValue = warning ?: @(simplaylist::prefs_text::kLibrarySortNote);
+    _librarySortNote.textColor = warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
 }
 
 - (void)queueDisplayStyleChanged:(id)sender {
     int64_t style = [_queueDisplayStylePopup indexOfSelectedItem];
     simplaylist_config::setConfigInt(simplaylist_config::kQueueDisplayStyle, style);
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification object:nil];
-}
-
-// A pop-up of the Display Style box, with its control's items (Core/DisplayStyleOptions.h).
-- (NSPopUpButton *)displayStylePopupFor:(simplaylist::DisplayStylePrefsControl)control frame:(NSRect)frame action:(SEL)action {
-    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:frame pullsDown:NO];
-    const long count = (long)simplaylist::prefsItemCount(control);
-    for (long item = 0; item < count; item++) {
-        [popup addItemWithTitle:@(simplaylist::prefsItemTitle(control, item))];
-    }
-    popup.target = self;
-    popup.action = action;
-    return popup;
 }
 
 // The Rows and Grid pop-ups are enabled only while their style is selected, their labels dimmed with them.
@@ -1452,15 +862,15 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     simplaylist_config::setConfigInt(simplaylist_config::kFinderOpenBehavior, behavior);
 }
 
-- (void)finderOpenTargetChanged:(id)sender {
-    NSString *value = _finderOpenTargetPopup.titleOfSelectedItem ?: @"";
-    simplaylist_config::setConfigString(simplaylist_config::kFinderOpenTargetPlaylist,
-                                        [value UTF8String]);
-}
-
 - (void)showComponentInfo:(NSButton *)sender {
     JLShowComponentInfo(sender, JLComponentInfoRows());
 }
+
+#if SIMPLAYLIST_PROBE
+- (SimPlaylistPrefsControls *)probeControls {
+    return _controls;
+}
+#endif
 
 @end
 

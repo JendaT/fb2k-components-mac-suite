@@ -2,7 +2,7 @@
 //  SimPlaylistCustomColumnsPreferences.mm
 //  foo_simplaylist_mac
 //
-//  Custom Columns preferences page (child of SimPlaylist preferences)
+//  Custom Columns preferences page (child of SimPlaylist preferences), in the frame of SimPlaylist's page (P9-4)
 //
 
 #import "SimPlaylistCustomColumnsPreferences.h"
@@ -13,98 +13,32 @@
 #import "../Core/ColumnMigration.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../Integration/ComponentInfo.h"
+#import "SimPlaylistPrefsPage.h"
 
-// Flipped view for top-to-bottom layout
-@interface CustomColumnsFlippedView : NSView
-@end
-@implementation CustomColumnsFlippedView
-- (BOOL)isFlipped { return YES; }
-@end
-
-@interface SimPlaylistCustomColumnsController ()
+@interface SimPlaylistCustomColumnsController () <SimPlaylistCustomColumnsPageActions>
 @property (nonatomic, strong) NSTableView *tableView;
 // What was loaded and what its saves may do. columns is its list, so an id a save gives is
 // on the entry the next edit changes.
 @property (nonatomic, strong) ColumnCatalogueEdit *edit;
 @property (nonatomic, strong) NSMutableArray<ColumnDefinition *> *columns;
 @property (nonatomic, strong) NSSegmentedControl *addRemoveControl;
+@property (nonatomic, strong) SimPlaylistCustomColumnsControls *controls;
 @end
 
 @implementation SimPlaylistCustomColumnsController
 
 - (void)loadView {
-    NSView *container = [[CustomColumnsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 600, 400)];
-    self.view = container;
-
-    CGFloat leftMargin = 20;
-    CGFloat rightMargin = 20;
-    CGFloat y = 20;
-
-    // Title
-    NSTextField *title = JLCreatePreferencesTitle(@"Custom Columns");
-    title.frame = NSMakeRect(leftMargin, y, 300, 20);
-    [container addSubview:title];
-
-    // +/- segmented control in top right (matches foobar style)
-    _addRemoveControl = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(container.bounds.size.width - rightMargin - 48, y - 2, 48, 24)];
-    _addRemoveControl.segmentCount = 2;
-    [_addRemoveControl setLabel:@"+" forSegment:0];
-    [_addRemoveControl setLabel:@"-" forSegment:1];
-    [_addRemoveControl setWidth:24 forSegment:0];
-    [_addRemoveControl setWidth:24 forSegment:1];
-    _addRemoveControl.segmentStyle = NSSegmentStyleSmallSquare;
-    _addRemoveControl.target = self;
-    _addRemoveControl.action = @selector(addRemoveClicked:);
-    [_addRemoveControl setEnabled:YES forSegment:0];
-    [_addRemoveControl setEnabled:NO forSegment:1];
-    _addRemoveControl.autoresizingMask = NSViewMinXMargin;  // Pin to right
-    [container addSubview:_addRemoveControl];
-
-    y += 30;
-
-    // Scroll view with table - fills width
-    NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(leftMargin, y, container.bounds.size.width - leftMargin - rightMargin, 340)];
-    scrollView.hasVerticalScroller = YES;
-    scrollView.hasHorizontalScroller = NO;
-    scrollView.autohidesScrollers = YES;
-    scrollView.borderType = NSLineBorder;
-    scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-
-    _tableView = [[NSTableView alloc] initWithFrame:scrollView.bounds];
+    // The same frame as SimPlaylist's page (p9-design P9-4, UI/SimPlaylistPrefsPage): a 660 pt page in a scroll view, the
+    // table in one full-width card with the +/- under it.
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    self.view = [SimPlaylistPrefsPage scrollViewForPage:page];
+    SimPlaylistCustomColumnsControls *controls = [SimPlaylistPrefsPage buildCustomColumnsInto:page target:self];
+    _controls = controls;
+    _tableView = controls.tableView;
     _tableView.dataSource = self;
     _tableView.delegate = self;
-    _tableView.rowHeight = 20;
-    _tableView.intercellSpacing = NSMakeSize(0, 0);
-    _tableView.usesAlternatingRowBackgroundColors = NO;
-    _tableView.allowsColumnReordering = NO;
-    _tableView.allowsMultipleSelection = NO;
-    _tableView.gridStyleMask = NSTableViewSolidVerticalGridLineMask;
-    _tableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
-
-    // Name column
-    NSTableColumn *nameColumn = [[NSTableColumn alloc] initWithIdentifier:@"name"];
-    nameColumn.title = @"Name";
-    nameColumn.width = 120;
-    nameColumn.minWidth = 60;
-    [_tableView addTableColumn:nameColumn];
-
-    // Align column
-    NSTableColumn *alignColumn = [[NSTableColumn alloc] initWithIdentifier:@"align"];
-    alignColumn.title = @"Align";
-    alignColumn.width = 65;
-    alignColumn.minWidth = 65;
-    alignColumn.maxWidth = 65;
-    [_tableView addTableColumn:alignColumn];
-
-    // Pattern column (auto-resize to fill)
-    NSTableColumn *patternColumn = [[NSTableColumn alloc] initWithIdentifier:@"pattern"];
-    patternColumn.title = @"Pattern";
-    patternColumn.width = 273;
-    patternColumn.minWidth = 100;
-    [_tableView addTableColumn:patternColumn];
-
-    scrollView.documentView = _tableView;
-    [container addSubview:scrollView];
+    _addRemoveControl = controls.addRemoveControl;
 
     // Load data
     [self loadColumns];
@@ -301,6 +235,16 @@
     _columns[row].alignment = (ColumnAlignment)sender.indexOfSelectedItem;
     [self saveColumns];
 }
+
+- (void)showComponentInfo:(NSButton *)sender {
+    JLShowComponentInfo(sender, JLComponentInfoRows());
+}
+
+#if SIMPLAYLIST_PROBE
+- (SimPlaylistCustomColumnsControls *)probeControls {
+    return _controls;
+}
+#endif
 
 @end
 

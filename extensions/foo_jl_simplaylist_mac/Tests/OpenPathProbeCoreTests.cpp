@@ -1624,6 +1624,41 @@ void testFormatted() {
 
 }  // namespace
 
+// P9-4: the prefs trial's drive. Every row but the one that acts beyond config is driven; each must write exactly its
+// key, Album Art's size also group_column_width when the fit changed it; the recorded keys match in any order, each once.
+void testPrefsDrive() {
+    g_context = "prefs drive";
+    using spl_probe::prefsDriveExpectedKeys;
+    using spl_probe::prefsDriveKeysMatch;
+    using spl_probe::prefsDriveSkips;
+    int skipped = 0;
+    for (const simplaylist::PrefsControl &row : simplaylist::kPrefsControls) {
+        if (prefsDriveSkips(row)) {
+            skipped++;
+            CHECK(std::string(row.id) == "sort_library_selection", "only the library sort is skipped");
+            continue;
+        }
+        CHECK(prefsDriveExpectedKeys(row, false) == row.key, row.id);
+        CHECK(prefsDriveKeysMatch(prefsDriveExpectedKeys(row, false), row.key), "its own key matches");
+    }
+    CHECK_EQ(skipped, 1, "one row skipped");
+    const simplaylist::PrefsControl *art = simplaylist::prefsControlById("album_art_size");
+    const simplaylist::PrefsControl *size = simplaylist::prefsControlById("display_size");
+    CHECK(art && size, "the rows");
+    if (!art || !size) return;
+    CHECK(prefsDriveExpectedKeys(*art, false) == "album_art_size", "the art size alone without a fit change");
+    CHECK(prefsDriveExpectedKeys(*art, true) == "album_art_size,group_column_width", "and the width with one");
+    CHECK(prefsDriveExpectedKeys(*size, true) == "display_size", "no other row takes the width");
+    CHECK(prefsDriveKeysMatch("album_art_size,group_column_width", "group_column_width,album_art_size"), "any order");
+    CHECK(!prefsDriveKeysMatch("album_art_size,group_column_width", "album_art_size"), "a key missing");
+    CHECK(!prefsDriveKeysMatch("album_art_size", "album_art_size,group_column_width"), "a key more");
+    CHECK(!prefsDriveKeysMatch("display_size", "display_size,display_size"), "the key twice");
+    CHECK(!prefsDriveKeysMatch("display_size", "-"), "nothing written");
+    CHECK(!prefsDriveKeysMatch("display_size", "display_style"), "another key");
+    CHECK(!prefsDriveKeysMatch("-", "-"), "nothing expected is no match");
+    CHECK(prefsDriveKeysMatch("glass_background", "glass_background"), "the same key");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -1667,5 +1702,6 @@ int main() {
     testListopsHashes();
     testListopsConsoleLine();
     testFormatted();
+    testPrefsDrive();
     TEST_MAIN_END();
 }
