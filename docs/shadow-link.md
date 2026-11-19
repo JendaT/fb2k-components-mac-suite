@@ -30,9 +30,9 @@ A one-time rewrite of an existing profile. Run it with foobar2000 quit.
 
 ```
 shadow_link_migrate.py --dry-run --link ~/Music/NAS/music --from mac-volume://<UUID>/ [--from file:///other/prefix/]
-shadow_link_migrate.py --apply   (same arguments) --backup-dir ~/Projects/Foobar2000-backups/shadow-link-migrate
+shadow_link_migrate.py --apply   (same arguments) --backup-dir ~/Projects/Foobar2000-backups/daily
 shadow_link_migrate.py --check   --link ~/Music/NAS/music --from mac-volume://<UUID>/ --share-name music
-shadow_link_migrate.py --rollback ~/Projects/Foobar2000-backups/shadow-link-migrate/shadow-link [--restore-config | --keep-config]
+shadow_link_migrate.py --rollback ~/Projects/Foobar2000-backups/daily/shadow-link [--restore-config | --keep-config]
 ```
 
 What it rewrites:
@@ -46,6 +46,7 @@ What it rewrites:
 
 Backup:
 - `--apply` needs `--backup-dir DIR`. There is no default folder. DIR must be outside the profile and outside the live profile, and on the profile's volume. It is created if missing.
+- One DIR per profile. plorg's three backup scripts use different names inside it (`shadow-link/`, `metadb.sqlite`, `config.sqlite`), so they can share it. Two profiles must not share one: the second run would replace the first profile's backup.
 - One backup only: `DIR/shadow-link/` (metadb, config.sqlite, library-v2.0, all playlists, sha256 manifest). Every `--apply` that changes something replaces it. A run with nothing to change keeps it.
 - The new backup is built in `DIR/shadow-link.new/` and replaces the old one before the profile is first written. A failed backup leaves the old one. The next run cleans up after an interrupted one.
 - Copies are APFS clones where the volume can clone. The free-space check still assumes full copies, because the rewrite unshares the blocks.

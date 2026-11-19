@@ -40,6 +40,8 @@ Backup (--apply --backup-dir DIR):
     replaces it, so --rollback undoes the last such run only.
   - DIR must be outside the profile and outside the live profile, on the
     profile's volume. It is created if missing.
+  - one DIR per profile: metadb_cleanup.sh and volume_registry_prune.sh use
+    other names in it, but a second profile would replace this one's backup.
   - the new backup is built in DIR/shadow-link.new/ and replaces the old one
     before the profile is first written. A failed backup leaves the old one.
   - copies are APFS clones where the volume can clone; the free-space check
@@ -72,7 +74,7 @@ Example:
   shadow_link_migrate.py --dry-run --link ~/Music/NAS/music \\
       --from mac-volume://01234567-89AB-CDEF-0123-456789ABCDEF/
   shadow_link_migrate.py --apply (same arguments) \\
-      --backup-dir ~/Projects/Foobar2000-backups/shadow-link-migrate
+      --backup-dir ~/Projects/Foobar2000-backups/daily
 """
 
 import argparse
