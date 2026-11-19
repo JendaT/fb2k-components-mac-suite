@@ -2,6 +2,18 @@
 
 All notable changes to TIDAL Integration will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Save to intake folder**: Saves the selected tracks into the intake folder set in preferences, one album folder each, and switches their playlist entries to the saved files as each lands. Hidden like the other download commands.
+- **Flat Save to folder**: A picker checkbox puts every track straight into the folder as `NN - Artist - Title`, without album folders or cover.jpg; remembered.
+- **Download window**: Progress with Cancel while downloads run, then saved, skipped and failed counts with the reason for each skipped or failed track.
+- **Library > TIDAL menu**: Pull from TIDAL… and Push to TIDAL… work without the browser panel and can take a keyboard shortcut.
+- **Downloaded files stay**: Saved FLAC files carry a `TIDAL_TRACK_ID` tag; Pull counts them as their TIDAL track and keeps them in place, Push uses the tag before ISRC. `.m4a` downloads (High, Normal) cannot carry it.
+
+### Fixed
+- **Half-written downloads**: Files are written under a hidden name and renamed when complete, so Finder, intake and folder watchers never see a partial file; Cancel and quit also stop ffmpeg.
+
 ## [0.4.1] - 2026-11-15
 
 ### Added

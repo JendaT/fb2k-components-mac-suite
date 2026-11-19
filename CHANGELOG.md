@@ -989,6 +989,18 @@ Display P3 colors contributed by @Scannou (#55).
 
 ## Tidal Integration
 
+### [Unreleased]
+
+#### Added
+- **Save to intake folder**: Saves tracks into the intake folder and switches their playlist entries to the saved files.
+- **Flat Save to folder**: Optional `NN - Artist - Title` files straight in the chosen folder, no album folders.
+- **Download window**: Progress with Cancel, then counts and the reason for each skipped or failed track.
+- **Library > TIDAL menu**: Pull and Push without the browser panel, assignable to keyboard shortcuts.
+- **Downloaded files stay**: Pull and Push recognise saved FLAC files by their `TIDAL_TRACK_ID` tag.
+
+#### Fixed
+- **Half-written downloads**: Files appear only once complete.
+
 ### [0.4.1] - 2026-11-15
 
 #### Added
