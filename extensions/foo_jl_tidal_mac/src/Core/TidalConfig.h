@@ -24,6 +24,7 @@ static const char* const kCacheStreamUrls = "cache_stream_urls";
 static const char* const kDASHEnabled = "dash_enabled";
 static const char* const kLibraryRoot = "library_root";
 static const char* const kLastSaveFolder = "last_save_folder";
+static const char* const kIncomeFolder = "income_folder";
 static const char* const kGenreMap = "genre_map";
 static const char* const kSignInDisplay = "signin_display";
 static const char* const kUseReplayGain = "use_replaygain";
@@ -99,6 +100,11 @@ public:
     // Where "Save to folder..." last saved, so the picker opens there.
     static std::string getLastSaveFolder();
     static void setLastSaveFolder(const std::string& path);
+
+    // Intake's income folder for "Save to intake folder". Empty hides that
+    // command. Set in the preferences' download section.
+    static std::string getIncomeFolder();
+    static void setIncomeFolder(const std::string& path);
 
     // Persisted artist -> genre-collection choices, serialized JSON object.
     static std::string getGenreMapJSON();

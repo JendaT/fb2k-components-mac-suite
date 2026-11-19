@@ -117,6 +117,18 @@ static void testTrackFileNames(void) {
                 @"07 - Fast-Forward.flac", "title sanitized");
 }
 
+static void testPartFileNames(void) {
+    CHECK_STREQ([Layout partFileNameForFileName:@"01 - Title.flac"], @".01 - Title.part.flac",
+                "hidden, extension kept last");
+    CHECK_STREQ([Layout partFileNameForFileName:@"2-03 - A.B.m4a"], @".2-03 - A.B.part.m4a",
+                "only the last extension moves");
+    CHECK_STREQ([Layout partFileNameForFileName:@"noext"], @".noext.part", "no extension");
+    NSString *part = [Layout partFileNameForFileName:@"07 - Song.flac"];
+    CHECK([part hasPrefix:@"."], "dot-prefixed so intake skips it");
+    CHECK([part.pathExtension isEqualToString:@"flac"], "ffmpeg still sees .flac");
+    CHECK(![part isEqualToString:@"07 - Song.flac"], "never the final name");
+}
+
 static void testCollectionScanning(void) {
     NSArray *listing = @[@"[Psytrance & Goa]", @"[Ambient]", @"Solar Fields", @"[Releases]",
                          @"[Compilations]", @".DS_Store", @"loose file.txt", @"[Electronic & Berlin School]"];
@@ -168,6 +180,7 @@ int main(void) {
         testTrackFileNames();
         testCollectionScanning();
         testFfmpegArguments();
+        testPartFileNames();
     }
     return testHarnessFinish("LibraryLayout");
 }

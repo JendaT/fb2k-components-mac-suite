@@ -6,9 +6,13 @@
 #import "TidalLibrarySaver.h"
 #import <AppKit/AppKit.h>
 #include <atomic>
+#include <signal.h>
+#include <string>
+#include <vector>
 #import "../Core/LibraryLayout.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalModels.h"
+#include "../Core/SaveCancelState.h"
 #import "../Services/TidalStreamResolver.h"
 #import "TidalDashCache.h"
 
@@ -26,9 +30,115 @@ static void saverError(NSString *msg) {
     logError([[NSString stringWithFormat:@"%@: %@", kSaverLogPrefix, msg] UTF8String]);
 }
 
+namespace {
+
+enum class SaveOutcome { Saved, Skipped, Failed, Cancelled };
+
+// One track's result. `path` is the file on disk: the one written, or the
+// one already there when the track was skipped because it exists.
+struct TrackResult {
+    SaveOutcome outcome = SaveOutcome::Failed;
+    NSString *reason = nil;
+    NSString *path = nil;
+};
+
+enum class RemuxResult { OK, Failed, Interrupted };
+
+TrackResult makeResult(SaveOutcome outcome, NSString *reason, NSString *path = nil) {
+    TrackResult r;
+    r.outcome = outcome;
+    r.reason = reason;
+    r.path = path;
+    return r;
+}
+
+// Main thread. Replaces every row of the playlist whose path is one of
+// `wanted` with the file at `native`. Matching is by path at this moment,
+// never by a captured index: the playlist may have changed since the click.
+void swapRowsInPlaylist(const GUID &guid, const std::vector<std::string> &wanted, const std::string &native) {
+    playlist_manager_v5::ptr pm5;
+    if (!playlist_manager_v5::tryGet(pm5)) {
+        logError("Library save: swap needs foobar2000 2.0 (playlist_manager_v5); entries left as they are");
+        return;
+    }
+    const t_size playlist = pm5->find_playlist_by_guid(guid);
+    if (playlist == SIZE_MAX) {
+        logInfo(("Library save: swap skipped, the playlist is gone: " + native).c_str());
+        return;
+    }
+
+    auto pm = playlist_manager::get();
+    std::vector<t_size> rows;
+    const t_size count = pm->playlist_get_item_count(playlist);
+    for (t_size i = 0; i < count; i++) {
+        metadb_handle_ptr item = pm->playlist_get_item_handle(playlist, i);
+        if (item.is_empty()) continue;
+        const char *path = item->get_path();
+        for (const std::string &w : wanted) {
+            if (w == path) {
+                rows.push_back(i);
+                break;
+            }
+        }
+    }
+    if (rows.empty()) {
+        logDebug(("Library save: swap found no rows left for " + native).c_str());
+        return;
+    }
+
+    // An SMB share gives the mac-volume://<UUID>/ form here; a bare
+    // file:// path would make a second metadb entry for the same file.
+    pfc::string8 canonical;
+    try {
+        filesystem::g_get_canonical_path(("file://" + native).c_str(), canonical);
+    } catch (...) {
+        canonical.reset();
+    }
+    if (canonical.is_empty()) {
+        logError(("Library save: swap could not convert the path, entries left as they are: " + native).c_str());
+        return;
+    }
+    metadb_handle_ptr handle = metadb::get()->handle_create(canonical.c_str(), 0);
+
+    // One undo point per track, before its rows change.
+    pm->playlist_undo_backup(playlist);
+    size_t swapped = 0;
+    for (t_size row : rows) {
+        if (pm->playlist_replace_item(playlist, row, handle)) {
+            swapped++;
+        } else {
+            logError(("Library save: the playlist refused to replace row " + std::to_string(row) +
+                      " with " + native).c_str());
+        }
+    }
+    if (swapped == 0) return;
+
+    // A file nothing has read yet has no info: the row would show an empty
+    // title until playback reads it. Read it in the background.
+    metadb_info_container::ptr info;
+    if (!handle->get_info_ref(info)) {
+        metadb_handle_list unread;
+        unread.add_item(handle);
+        metadb_io_v2::get()->load_info_async(
+            unread, metadb_io::load_info_default, core_api::get_main_window(),
+            metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_delay_ui | metadb_io_v2::op_flag_no_errors,
+            nullptr);
+    }
+    logDebug(("Library save: swapped " + std::to_string(swapped) + " row(s) to " + native).c_str());
+}
+
+} // anonymous namespace
+
+@implementation JLTidalSwapContext
+@end
+
+@implementation JLTidalSaveOptions
+@end
+
 @implementation JLTidalLibrarySaver {
     dispatch_queue_t _queue;
-    std::atomic<bool> _cancelled;
+    tidal::SaveCancelState _cancelState;
+    std::atomic<bool> _quitting;                              // set by shutdown, never reset
     NSMutableDictionary<NSString *, NSString *> *_genreMap;  // key -> "[Collection]", queue-confined
     NSString *_ffmpegPath;                                    // resolved once, may be nil
     BOOL _ffmpegProbed;
@@ -44,13 +154,26 @@ static void saverError(NSString *msg) {
 - (instancetype)init {
     if ((self = [super init])) {
         _queue = dispatch_queue_create("com.foobar2000.tidal.librarysaver", DISPATCH_QUEUE_SERIAL);
-        _cancelled.store(false);
+        _quitting.store(false);
     }
     return self;
 }
 
 - (void)shutdown {
-    _cancelled.store(true);
+    _quitting.store(true);
+}
+
+- (void)cancelAll {
+    _cancelState.cancelAll();
+}
+
+- (BOOL)isQuitting {
+    return _quitting.load();
+}
+
+// Any thread. YES once the batch was cancelled or the component is quitting.
+- (BOOL)shouldStopBatch:(uint64_t)seq {
+    return _quitting.load() || _cancelState.isCancelled(seq);
 }
 
 // Splits the "<trackID>|<QUALITY>" form the save menu produces.
@@ -74,32 +197,53 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 #pragma mark - Entry point
 
 - (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs {
-    if (trackIDs.count == 0) return;
-    _cancelled.store(false);
-    dispatch_async(_queue, ^{
-        [self runBatch:trackIDs manualFolder:nil];
-    });
+    [self saveTrackIDs:trackIDs toFolder:nil options:[[JLTidalSaveOptions alloc] init]];
 }
 
 - (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs toFolder:(NSString *)folder {
-    if (trackIDs.count == 0 || folder.length == 0) return;
-    _cancelled.store(false);
+    JLTidalSaveOptions *options = [[JLTidalSaveOptions alloc] init];
+    options.target = JLTidalSaveTargetFolder;
+    [self saveTrackIDs:trackIDs toFolder:folder options:options];
+}
+
+- (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs
+            toFolder:(NSString *)folder
+             options:(JLTidalSaveOptions *)options {
+    if (trackIDs.count == 0 || _quitting.load()) return;
+    if (options.target != JLTidalSaveTargetLibrary && folder.length == 0) return;
+
+    // The worker reads its own copy, so a caller reusing the object cannot
+    // change a queued batch.
+    JLTidalSaveOptions *batchOptions = [[JLTidalSaveOptions alloc] init];
+    batchOptions.target = options.target;
+    batchOptions.swap = options.swap;
+    NSArray<NSString *> *entries = [trackIDs copy];
     NSString *destination = [folder copy];
+    const uint64_t seq = _cancelState.enqueue();
     dispatch_async(_queue, ^{
-        [self runBatch:trackIDs manualFolder:destination];
+        [self runBatch:entries folder:destination options:batchOptions seq:seq];
     });
 }
 
-// `manualFolder` nil = the music.hq layout under the configured root.
-- (void)runBatch:(NSArray<NSString *> *)trackIDs manualFolder:(nullable NSString *)manualFolder {
+- (void)runBatch:(NSArray<NSString *> *)trackIDs
+          folder:(nullable NSString *)folder
+         options:(JLTidalSaveOptions *)options
+             seq:(uint64_t)seq {
+    if ([self shouldStopBatch:seq]) {
+        saverLog([NSString stringWithFormat:@"batch of %lu track(s) dropped (cancelled)",
+                  (unsigned long)trackIDs.count]);
+        return;
+    }
     // Belt and braces: the menu is already gated, but never download when the
     // hidden feature flag is off (docs/hidden-options.md).
     if (!tidal::TidalConfig::isDownloadFeatureEnabled()) {
         saverError(@"library download is disabled (tidal.TI_download_on is not set)");
         return;
     }
-    NSString *root = manualFolder
-        ?: [NSString stringWithUTF8String:tidal::TidalConfig::getLibraryRoot().c_str()];
+    const BOOL library = options.target == JLTidalSaveTargetLibrary;
+    NSString *root = library
+        ? [NSString stringWithUTF8String:tidal::TidalConfig::getLibraryRoot().c_str()]
+        : folder;
     if (root.length == 0) {
         saverError(@"no library root configured (Preferences > Tidal > Library)");
         return;
@@ -107,49 +251,65 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     BOOL isDir = NO;
     if (![[NSFileManager defaultManager] fileExistsAtPath:root isDirectory:&isDir] || !isDir) {
         saverError([NSString stringWithFormat:@"%@ not reachable: %@",
-                    manualFolder ? @"folder" : @"library root", root]);
+                    library ? @"library root" : @"folder", root]);
         return;
     }
 
     // The genre map only routes the library layout.
-    if (!manualFolder) [self loadGenreMap];
+    if (library) [self loadGenreMap];
     saverLog([NSString stringWithFormat:@"starting batch of %lu track(s) -> %@",
               (unsigned long)trackIDs.count, root]);
 
-    NSInteger saved = 0, skipped = 0, failed = 0;
+    NSInteger saved = 0, skipped = 0, failed = 0, cancelled = 0;
     // Entries arrive as "<trackID>" or "<trackID>|<QUALITY>" (see the save menu).
-    for (NSString *entry in trackIDs) {
-        if (_cancelled.load()) {
+    for (NSUInteger i = 0; i < trackIDs.count; i++) {
+        if ([self shouldStopBatch:seq]) {
+            cancelled += (NSInteger)(trackIDs.count - i);
             saverLog(@"cancelled; abandoning remaining tracks");
             break;
         }
+        NSString *entry = trackIDs[i];
         NSString *trackID = nil;
         JLTidalQuality pinned = JLTidalQualityLow;
         BOOL hasPin = NO;
         splitPinnedTrackKey(entry, &trackID, &pinned, &hasPin);
-        switch ([self saveOneTrackID:trackID root:root quality:pinned hasQuality:hasPin
-                       manualFolder:(manualFolder != nil)]) {
-            case 0: saved++; break;
-            case 1: skipped++; break;
-            default: failed++; break;
+        TrackResult result = [self saveOneTrackID:trackID
+                                             root:root
+                                          quality:pinned
+                                       hasQuality:hasPin
+                                           target:options.target
+                                              seq:seq];
+        switch (result.outcome) {
+            case SaveOutcome::Saved: saved++; break;
+            case SaveOutcome::Skipped: skipped++; break;
+            case SaveOutcome::Failed: failed++; break;
+            case SaveOutcome::Cancelled: cancelled++; break;
+        }
+        if (result.path && options.swap &&
+            (result.outcome == SaveOutcome::Saved || result.outcome == SaveOutcome::Skipped)) {
+            [self scheduleSwapForKey:entry file:result.path context:options.swap];
         }
     }
-    saverLog([NSString stringWithFormat:@"done — %ld saved, %ld skipped, %ld failed",
-              (long)saved, (long)skipped, (long)failed]);
+    NSString *summary = [NSString stringWithFormat:@"done — %ld saved, %ld skipped, %ld failed",
+                         (long)saved, (long)skipped, (long)failed];
+    if (cancelled > 0) summary = [summary stringByAppendingFormat:@", %ld cancelled", (long)cancelled];
+    saverLog(summary);
 }
 
-// Returns 0 = saved, 1 = skipped, 2 = failed.
-// `manualFolder`: `root` is a folder the user picked, and the album goes
-// straight into it -- no genre collection, no artist level, no prompt.
-- (int)saveOneTrackID:(NSString *)trackID
-                 root:(NSString *)root
-              quality:(JLTidalQuality)quality
-           hasQuality:(BOOL)hasQuality
-         manualFolder:(BOOL)manualFolder {
+// `target` Library: the music.hq layout under `root`. Folder and Intake:
+// `root` is the destination and the album goes straight into it -- no
+// genre collection, no artist level, no prompt.
+- (TrackResult)saveOneTrackID:(NSString *)trackID
+                         root:(NSString *)root
+                      quality:(JLTidalQuality)quality
+                   hasQuality:(BOOL)hasQuality
+                       target:(JLTidalSaveTarget)target
+                          seq:(uint64_t)seq {
     JLTidalTrack *track = [self fetchMetadataForTrackID:trackID];
     if (!track) {
+        if ([self shouldStopBatch:seq]) return makeResult(SaveOutcome::Cancelled, @"cancelled");
         saverError([NSString stringWithFormat:@"metadata fetch failed for track %@", trackID]);
-        return 2;
+        return makeResult(SaveOutcome::Failed, @"metadata fetch failed");
     }
 
     NSString *albumArtist = track.albumArtist.length > 0 ? track.albumArtist : track.artist;
@@ -157,7 +317,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     NSString *year = [JLTidalLibraryLayout yearStringFromDate:track.releaseDate];
     NSString *albumDir;
 
-    if (manualFolder) {
+    if (target != JLTidalSaveTargetLibrary) {
         albumDir = [root stringByAppendingPathComponent:
                     [JLTidalLibraryLayout albumFolderNameForArtist:albumArtist
                                                               year:year
@@ -170,11 +330,13 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 
         NSString *collection = [self resolveCollectionForKey:[self genreKeyForTrack:track isVA:isVA]
                                                  displayName:displayName
-                                                        root:root];
+                                                        root:root
+                                                         seq:seq];
         if (collection.length == 0) {
+            if ([self shouldStopBatch:seq]) return makeResult(SaveOutcome::Cancelled, @"cancelled");
             saverLog([NSString stringWithFormat:@"skipped (no collection chosen): %@ - %@",
                       track.artist ?: @"?", track.title]);
-            return 1;
+            return makeResult(SaveOutcome::Skipped, @"no genre collection chosen");
         }
 
         NSString *collectionDir = [root stringByAppendingPathComponent:collection];
@@ -198,9 +360,10 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                                       quality:quality
                                                    hasQuality:hasQuality];
     if (!info) {
+        if ([self shouldStopBatch:seq]) return makeResult(SaveOutcome::Cancelled, @"cancelled");
         saverError([NSString stringWithFormat:@"stream resolution failed: %@ - %@",
                     track.artist ?: @"?", track.title]);
-        return 2;
+        return makeResult(SaveOutcome::Failed, @"stream unavailable");
     }
 
     BOOL isDASH = info.dashSegmentCount > 0 && info.dashMediaTemplate.length > 0;
@@ -221,45 +384,56 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                                            discNumber:track.discNumber
                                                                 title:track.displayTitle
                                                             extension:ext];
-    NSString *target = [albumDir stringByAppendingPathComponent:fileName];
+    NSString *finalPath = [albumDir stringByAppendingPathComponent:fileName];
     NSFileManager *fm = [NSFileManager defaultManager];
-    if ([fm fileExistsAtPath:target]) {
-        saverLog([NSString stringWithFormat:@"exists, skipping: %@", [self relPath:target root:root]]);
-        return 1;
+    if ([fm fileExistsAtPath:finalPath]) {
+        saverLog([NSString stringWithFormat:@"exists, skipping: %@", [self relPath:finalPath root:root]]);
+        return makeResult(SaveOutcome::Skipped, @"exists", finalPath);
     }
 
     NSData *audio;
     if (isDASH) {
-        std::atomic<bool> *cancelled = &_cancelled;
         audio = [[JLTidalDashCache shared] blobForTrackID:trackID
                                                   quality:info.quality
                                             mediaTemplate:info.dashMediaTemplate
                                              segmentCount:info.dashSegmentCount
-                                              isCancelled:^BOOL{ return cancelled->load(); }];
+                                              isCancelled:^BOOL{ return [self shouldStopBatch:seq]; }];
     } else if (info.streamURL) {
-        audio = [self downloadURL:info.streamURL];
+        audio = [self downloadURL:info.streamURL seq:seq];
     } else {
         audio = nil;
     }
     if (audio.length == 0) {
+        // An interrupted download is the Cancel's doing, not a failure.
+        if ([self shouldStopBatch:seq]) return makeResult(SaveOutcome::Cancelled, @"cancelled");
         saverError([NSString stringWithFormat:@"download failed: %@ - %@",
                     track.artist ?: @"?", track.title]);
-        return 2;
+        return makeResult(SaveOutcome::Failed, @"download failed");
     }
 
     NSError *err = nil;
     if (![fm createDirectoryAtPath:albumDir withIntermediateDirectories:YES attributes:nil error:&err]) {
         saverError([NSString stringWithFormat:@"cannot create %@: %@", albumDir, err.localizedDescription]);
-        return 2;
+        return makeResult(SaveOutcome::Failed, @"cannot create the album folder");
     }
 
     BOOL wroteTagged = NO;
     if (ffmpeg) {
-        wroteTagged = [self remuxData:audio
-                       inputExtension:(isDASH || !codecIsFLAC) ? @"mp4" : @"flac"
-                               target:target
-                             metadata:[self tagsForTrack:track]
-                               ffmpeg:ffmpeg];
+        NSString *partPath = [albumDir stringByAppendingPathComponent:
+                              [JLTidalLibraryLayout partFileNameForFileName:fileName]];
+        RemuxResult remux = [self remuxData:audio
+                             inputExtension:(isDASH || !codecIsFLAC) ? @"mp4" : @"flac"
+                                     output:partPath
+                                   metadata:[self tagsForTrack:track]
+                                     ffmpeg:ffmpeg
+                                        seq:seq];
+        if (remux == RemuxResult::Interrupted) return makeResult(SaveOutcome::Cancelled, @"cancelled");
+        if (remux == RemuxResult::OK) {
+            if (![self finishPart:partPath as:finalPath]) {
+                return makeResult(SaveOutcome::Failed, @"could not rename the finished file");
+            }
+            wroteTagged = YES;
+        }
     }
     if (!wroteTagged) {
         // Raw fallback: correct container extension, no tags
@@ -268,32 +442,69 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                                               discNumber:track.discNumber
                                                                    title:track.displayTitle
                                                                extension:rawExt];
-        target = [albumDir stringByAppendingPathComponent:rawName];
-        if ([fm fileExistsAtPath:target]) {
-            saverLog([NSString stringWithFormat:@"exists, skipping: %@", [self relPath:target root:root]]);
-            return 1;
+        finalPath = [albumDir stringByAppendingPathComponent:rawName];
+        if ([fm fileExistsAtPath:finalPath]) {
+            saverLog([NSString stringWithFormat:@"exists, skipping: %@", [self relPath:finalPath root:root]]);
+            return makeResult(SaveOutcome::Skipped, @"exists", finalPath);
         }
-        if (![audio writeToFile:target options:NSDataWritingAtomic error:&err]) {
-            saverError([NSString stringWithFormat:@"write failed: %@ (%@)", target, err.localizedDescription]);
-            return 2;
+        NSString *partPath = [albumDir stringByAppendingPathComponent:
+                              [JLTidalLibraryLayout partFileNameForFileName:rawName]];
+        [fm removeItemAtPath:partPath error:nil];  // stale from an earlier interrupted run
+        if (![audio writeToFile:partPath options:0 error:&err]) {
+            [fm removeItemAtPath:partPath error:nil];
+            saverError([NSString stringWithFormat:@"write failed: %@ (%@)", finalPath, err.localizedDescription]);
+            return makeResult(SaveOutcome::Failed, @"write failed");
+        }
+        if (![self finishPart:partPath as:finalPath]) {
+            return makeResult(SaveOutcome::Failed, @"could not rename the finished file");
         }
         if (ffmpeg) {
             saverError([NSString stringWithFormat:@"ffmpeg remux failed, saved raw container instead: %@",
-                        [self relPath:target root:root]]);
+                        [self relPath:finalPath root:root]]);
         } else {
             saverLog(@"ffmpeg not found — saved raw container without tags");
         }
     }
 
-    [self ensureCoverInAlbumDir:albumDir track:track];
+    [self ensureCoverInAlbumDir:albumDir track:track seq:seq];
     saverLog([NSString stringWithFormat:@"saved (%@): %@",
-              info.qualityDescription, [self relPath:target root:root]]);
-    return 0;
+              info.qualityDescription, [self relPath:finalPath root:root]]);
+    return makeResult(SaveOutcome::Saved, nil, finalPath);
+}
+
+// Moves a complete ".part" file to its final name. The move fails rather
+// than replace a file that appeared meanwhile. The part file never stays.
+- (BOOL)finishPart:(NSString *)partPath as:(NSString *)finalPath {
+    NSError *err = nil;
+    if ([[NSFileManager defaultManager] moveItemAtPath:partPath toPath:finalPath error:&err]) return YES;
+    [[NSFileManager defaultManager] removeItemAtPath:partPath error:nil];
+    saverError([NSString stringWithFormat:@"could not rename the finished file to %@: %@",
+                finalPath, err.localizedDescription]);
+    return NO;
 }
 
 - (NSString *)relPath:(NSString *)path root:(NSString *)root {
     NSString *prefix = [root stringByAppendingString:@"/"];
     return [path hasPrefix:prefix] ? [path substringFromIndex:prefix.length] : path;
+}
+
+#pragma mark - Playlist swap
+
+// Worker queue. Hands one finished file to the main thread, which points
+// the captured playlist's rows of that track at it.
+- (void)scheduleSwapForKey:(NSString *)key file:(NSString *)nativePath context:(JLTidalSwapContext *)context {
+    NSSet<NSString *> *paths = context.pathsByKey[key];
+    if (paths.count == 0 || context.playlistGUID.length != sizeof(GUID) || _quitting.load()) return;
+    GUID guid;
+    memcpy(&guid, context.playlistGUID.bytes, sizeof(GUID));
+    std::vector<std::string> wanted;
+    for (NSString *p in paths) wanted.emplace_back(p.UTF8String);
+    std::string native(nativePath.UTF8String);
+    fb2k::inMainThread([self, guid, wanted, native]() {
+        // A swap still pending at quit is dropped.
+        if ([self isQuitting]) return;
+        swapRowsInPlaylist(guid, wanted, native);
+    });
 }
 
 #pragma mark - Genre collection resolution
@@ -311,7 +522,8 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 // prompt (remembered afterwards). Returns "[Collection]" or nil (skip).
 - (NSString *)resolveCollectionForKey:(NSString *)key
                           displayName:(NSString *)displayName
-                                 root:(NSString *)root {
+                                 root:(NSString *)root
+                                  seq:(uint64_t)seq {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray<NSString *> *rootListing = [fm contentsOfDirectoryAtPath:root error:nil] ?: @[];
     NSArray<NSString *> *collections = [JLTidalLibraryLayout collectionNamesFromListing:rootListing];
@@ -335,7 +547,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     if (remembered.length > 0) return remembered;
 
     // 3. Ask once, remember forever
-    NSString *chosen = [self promptForCollectionNamed:displayName collections:collections];
+    NSString *chosen = [self promptForCollectionNamed:displayName collections:collections seq:seq];
     if (chosen.length > 0) {
         _genreMap[key] = chosen;
         [self persistGenreMap];
@@ -346,8 +558,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 // Blocks the worker queue while the user answers on the main thread.
 // Returns "[Collection]" or nil (skip / cancel batch).
 - (NSString *)promptForCollectionNamed:(NSString *)displayName
-                           collections:(NSArray<NSString *> *)collections {
-    if (_cancelled.load()) return nil;
+                           collections:(NSArray<NSString *> *)collections
+                                   seq:(uint64_t)seq {
+    if ([self shouldStopBatch:seq]) return nil;
     __block NSString *result = nil;
     __block BOOL cancelAll = NO;
     dispatch_sync(dispatch_get_main_queue(), ^{
@@ -382,7 +595,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
             cancelAll = YES;
         }
     });
-    if (cancelAll) _cancelled.store(true);
+    if (cancelAll) _cancelState.cancelAll();
     return result;
 }
 
@@ -471,50 +684,89 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 }
 
 // Writes audio data to a temp file and stream-copies it (with tags) to
-// target via ffmpeg. Returns NO on any failure; target is left absent.
-- (BOOL)remuxData:(NSData *)audio
-   inputExtension:(NSString *)inputExt
-           target:(NSString *)target
-         metadata:(NSDictionary<NSString *, NSString *> *)metadata
-           ffmpeg:(NSString *)ffmpeg {
+// `output` (a ".part" name) via ffmpeg. A Cancel or quit terminates ffmpeg.
+// On anything but OK, `output` is left absent.
+- (RemuxResult)remuxData:(NSData *)audio
+          inputExtension:(NSString *)inputExt
+                  output:(NSString *)output
+                metadata:(NSDictionary<NSString *, NSString *> *)metadata
+                  ffmpeg:(NSString *)ffmpeg
+                     seq:(uint64_t)seq {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    // A stale part file from an earlier interrupted run never survives.
+    [fm removeItemAtPath:output error:nil];
+
     NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
                      [NSString stringWithFormat:@"jl-tidal-save-%@.%@",
                       [NSUUID UUID].UUIDString, inputExt]];
-    if (![audio writeToFile:tmp options:NSDataWritingAtomic error:nil]) return NO;
+    if (![audio writeToFile:tmp options:NSDataWritingAtomic error:nil]) return RemuxResult::Failed;
 
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = [NSURL fileURLWithPath:ffmpeg];
     task.arguments = [JLTidalLibraryLayout ffmpegArgumentsForInput:tmp
-                                                            output:target
+                                                            output:output
                                                           metadata:metadata];
     task.standardInput = [NSFileHandle fileHandleWithNullDevice];
     task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
     NSPipe *stderrPipe = [NSPipe pipe];
     task.standardError = stderrPipe;
+    dispatch_semaphore_t exited = dispatch_semaphore_create(0);
+    task.terminationHandler = ^(NSTask *finished) {
+        (void)finished;
+        dispatch_semaphore_signal(exited);
+    };
 
     NSError *err = nil;
-    BOOL ok = NO;
-    if ([task launchAndReturnError:&err]) {
-        NSData *stderrData = [stderrPipe.fileHandleForReading readDataToEndOfFile];
-        [task waitUntilExit];
-        ok = (task.terminationStatus == 0);
-        if (!ok) {
-            NSString *log = [[NSString alloc] initWithData:stderrData encoding:NSUTF8StringEncoding] ?: @"";
-            NSString *tail = log.length > 500 ? [log substringFromIndex:log.length - 500] : log;
-            saverError([NSString stringWithFormat:@"ffmpeg exit %d: %@", task.terminationStatus, tail]);
-        }
-    } else {
+    if (![task launchAndReturnError:&err]) {
         saverError([NSString stringWithFormat:@"ffmpeg launch failed: %@", err.localizedDescription]);
+        [fm removeItemAtPath:tmp error:nil];
+        return RemuxResult::Failed;
     }
 
-    [[NSFileManager defaultManager] removeItemAtPath:tmp error:nil];
-    if (!ok) [[NSFileManager defaultManager] removeItemAtPath:target error:nil];
-    return ok;
+    // stderr is drained off this thread so a chatty ffmpeg cannot block on
+    // a full pipe while this loop watches for a Cancel.
+    __block NSData *stderrData = nil;
+    dispatch_semaphore_t stderrDone = dispatch_semaphore_create(0);
+    NSFileHandle *stderrHandle = stderrPipe.fileHandleForReading;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        stderrData = [stderrHandle readDataToEndOfFile];
+        dispatch_semaphore_signal(stderrDone);
+    });
+
+    BOOL interrupted = NO;
+    while (dispatch_semaphore_wait(exited, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)) != 0) {
+        if ([self shouldStopBatch:seq]) {
+            interrupted = YES;
+            [task terminate];
+            if (dispatch_semaphore_wait(exited, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0) {
+                kill(task.processIdentifier, SIGKILL);
+                dispatch_semaphore_wait(exited, DISPATCH_TIME_FOREVER);
+            }
+            break;
+        }
+    }
+    dispatch_semaphore_wait(stderrDone, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+    [fm removeItemAtPath:tmp error:nil];
+
+    if (interrupted) {
+        [fm removeItemAtPath:output error:nil];
+        saverLog(@"ffmpeg stopped (cancelled)");
+        return RemuxResult::Interrupted;
+    }
+    if (task.terminationReason != NSTaskTerminationReasonExit || task.terminationStatus != 0) {
+        NSData *errBytes = stderrData ?: [NSData data];
+        NSString *log = [[NSString alloc] initWithData:errBytes encoding:NSUTF8StringEncoding] ?: @"";
+        NSString *tail = log.length > 500 ? [log substringFromIndex:log.length - 500] : log;
+        saverError([NSString stringWithFormat:@"ffmpeg exit %d: %@", task.terminationStatus, tail]);
+        [fm removeItemAtPath:output error:nil];
+        return RemuxResult::Failed;
+    }
+    return RemuxResult::OK;
 }
 
 #pragma mark - Cover art
 
-- (void)ensureCoverInAlbumDir:(NSString *)albumDir track:(JLTidalTrack *)track {
+- (void)ensureCoverInAlbumDir:(NSString *)albumDir track:(JLTidalTrack *)track seq:(uint64_t)seq {
     NSString *coverPath = [albumDir stringByAppendingPathComponent:@"cover.jpg"];
     if ([[NSFileManager defaultManager] fileExistsAtPath:coverPath]) return;
     if (!track.albumArtURL) return;
@@ -523,8 +775,8 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     NSURL *bigURL = [NSURL URLWithString:
                      [track.albumArtURL.absoluteString
                       stringByReplacingOccurrencesOfString:@"640x640" withString:@"1280x1280"]];
-    NSData *img = bigURL ? [self downloadURL:bigURL] : nil;
-    if (img.length == 0) img = [self downloadURL:track.albumArtURL];
+    NSData *img = bigURL ? [self downloadURL:bigURL seq:seq] : nil;
+    if (img.length == 0 && ![self shouldStopBatch:seq]) img = [self downloadURL:track.albumArtURL seq:seq];
     if (img.length > 0) {
         [img writeToFile:coverPath options:NSDataWritingAtomic error:nil];
     }
@@ -542,10 +794,6 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     }];
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC));
     return result;
-}
-
-- (JLTidalPlaybackInfo *)resolveStreamForTrackID:(NSString *)trackID {
-    return [self resolveStreamForTrackID:trackID quality:JLTidalQualityLow hasQuality:NO];
 }
 
 - (JLTidalPlaybackInfo *)resolveStreamForTrackID:(NSString *)trackID
@@ -568,10 +816,11 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     return result;
 }
 
-- (NSData *)downloadURL:(NSURL *)url {
+// Stops early (returns nil) on a Cancel or quit.
+- (NSData *)downloadURL:(NSURL *)url seq:(uint64_t)seq {
     // Dedicated session with explicit timeouts. sharedSession's 7-day
     // resource timeout would let a stalled CDN transfer hold the serial
-    // saver queue until the 300 s outer semaphore expires per file.
+    // saver queue until the 300 s outer limit expires per file.
     static NSURLSession *session = nil;
     static dispatch_once_t sessionOnce;
     dispatch_once(&sessionOnce, ^{
@@ -590,8 +839,14 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
         dispatch_semaphore_signal(sem);
     }];
     [task resume];
-    if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_SEC)) != 0) {
-        [task cancel];
+    const int kTicksPerSecond = 5;
+    int ticks = 0;
+    while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / kTicksPerSecond)) != 0) {
+        if ([self shouldStopBatch:seq] || ++ticks >= 300 * kTicksPerSecond) {
+            [task cancel];
+            dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+            return nil;
+        }
     }
     return result;
 }

@@ -4,14 +4,20 @@
 //
 //  Personal library export: downloads selected tidal:// tracks and files
 //  them into the music.hq layout under the configured library root
-//  (Preferences > Library). Runs on a serial background queue; progress
-//  and a final summary go to the foobar2000 console.
+//  (Preferences > Library), into a folder the user picks, or into intake's
+//  income folder. Runs on a serial background queue; progress and a final
+//  summary go to the foobar2000 console.
 //
-//  Per track: metadata fetch -> genre-collection resolution (existing
-//  artist folder on disk > remembered choice > one-time prompt) -> stream
-//  download (DASH blobs come from JLTidalDashCache, so an already-prefetched
-//  track is not re-downloaded) -> ffmpeg stream-copy remux to .flac with
-//  tags -> cover.jpg. Without ffmpeg the raw container is saved untagged.
+//  Per track: metadata fetch -> (library layout only) genre-collection
+//  resolution (existing artist folder on disk > remembered choice >
+//  one-time prompt) -> stream download (DASH blobs come from
+//  JLTidalDashCache, so an already-prefetched track is not re-downloaded)
+//  -> ffmpeg stream-copy remux to .flac with tags -> cover.jpg. Without
+//  ffmpeg the raw container is saved untagged.
+//
+//  Every file is written under a hidden ".<name>.part.<ext>" name in its
+//  target folder and renamed only once complete, so nothing that watches or
+//  scans the folder sees a half-written file.
 //
 
 #pragma once
@@ -20,20 +26,58 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, JLTidalSaveTarget) {
+    /// The music.hq layout under the configured library root.
+    JLTidalSaveTargetLibrary = 0,
+    /// A folder the user picked: one "Artist [YYYY] Title" folder per album.
+    JLTidalSaveTargetFolder = 1,
+    /// Intake's income folder, laid out like Folder; playlist entries swap.
+    JLTidalSaveTargetIntake = 2,
+};
+
+/// Where the saved files go back into a playlist: captured on the main
+/// thread when the command is chosen. Rows are matched by path when each
+/// file is ready, never by index, since the playlist may change meanwhile.
+@interface JLTidalSwapContext : NSObject
+/// The playlist's foobar2000 GUID, 16 bytes.
+@property (nonatomic, copy) NSData *playlistGUID;
+/// Save key ("<id>" or "<id>|<QUALITY>") -> every exact playlist path of
+/// that track that was selected and is in the playlist.
+@property (nonatomic, copy) NSDictionary<NSString *, NSSet<NSString *> *> *pathsByKey;
+@end
+
+@interface JLTidalSaveOptions : NSObject
+@property (nonatomic) JLTidalSaveTarget target;
+/// Replace each saved track's playlist rows with the saved file. nil: none.
+@property (nonatomic, strong, nullable) JLTidalSwapContext *swap;
+@end
+
 @interface JLTidalLibrarySaver : NSObject
 
 + (instancetype)shared;
 
 /// Queue the given track IDs for export. Returns immediately; work happens
 /// on a serial background queue. Safe to call repeatedly — batches append.
+/// Entries are "<trackID>" or "<trackID>|<QUALITY>" (a pinned entry).
+/// `folder` is the destination for the Folder and Intake targets and is
+/// ignored for Library, which reads the configured root.
+- (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs
+            toFolder:(nullable NSString *)folder
+             options:(JLTidalSaveOptions *)options;
+
+/// Library target.
 - (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs;
 
-/// Same, into a folder the user picked instead of the library layout: each
-/// album lands in `folder/Artist [YYYY] Title/`, with no genre collection or
-/// artist level and no genre prompt. Needs no library root.
+/// Folder target: each album lands in `folder/Artist [YYYY] Title/`, with
+/// no genre collection or artist level and no genre prompt. Needs no
+/// library root.
 - (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs toFolder:(NSString *)folder;
 
-/// Abandon queued/remaining work (called on component quit).
+/// Cancels the running batch after its current step and drops every batch
+/// queued so far. A batch queued afterwards runs normally.
+- (void)cancelAll;
+
+/// Abandon queued/remaining work for good (called on component quit).
 - (void)shutdown;
 
 @end

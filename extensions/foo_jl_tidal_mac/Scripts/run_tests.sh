@@ -149,6 +149,21 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/track_matcher_tests"
 
+echo "==> Compiling unit tests (DownloadLink)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/DownloadLinkTests.mm" \
+    "$PROJECT_DIR/src/Core/DownloadLink.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/download_link_tests"
+
+echo "==> Compiling unit tests (SaveCancelState)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SaveCancelStateTests.mm" \
+    -o "$TEST_BUILD_DIR/save_cancel_state_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
@@ -165,3 +180,5 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/stream_cache_tests"
 "$TEST_BUILD_DIR/flac_from_fmp4_tests"
 "$TEST_BUILD_DIR/track_matcher_tests"
+"$TEST_BUILD_DIR/download_link_tests"
+"$TEST_BUILD_DIR/save_cancel_state_tests"

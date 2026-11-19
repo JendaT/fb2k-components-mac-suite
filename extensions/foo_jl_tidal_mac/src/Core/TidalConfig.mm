@@ -156,6 +156,14 @@ void TidalConfig::setLastSaveFolder(const std::string& path) {
     setConfigString(kLastSaveFolder, path);
 }
 
+std::string TidalConfig::getIncomeFolder() {
+    return getConfigString(kIncomeFolder, "");
+}
+
+void TidalConfig::setIncomeFolder(const std::string& path) {
+    setConfigString(kIncomeFolder, path);
+}
+
 std::string TidalConfig::getGenreMapJSON() {
     return getConfigString(kGenreMap, "{}");
 }

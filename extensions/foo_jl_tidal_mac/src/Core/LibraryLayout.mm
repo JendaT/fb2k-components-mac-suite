@@ -145,6 +145,13 @@ static const NSUInteger kMaxComponentLength = 180;
     return [NSString stringWithFormat:@"%@%@.%@", prefix, safeTitle, extension];
 }
 
++ (NSString *)partFileNameForFileName:(NSString *)fileName {
+    NSString *ext = fileName.pathExtension;
+    if (ext.length == 0) return [NSString stringWithFormat:@".%@.part", fileName];
+    NSString *base = fileName.stringByDeletingPathExtension;
+    return [NSString stringWithFormat:@".%@.part.%@", base, ext];
+}
+
 + (NSArray<NSString *> *)collectionNamesFromListing:(NSArray<NSString *> *)names {
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     for (NSString *name in names) {

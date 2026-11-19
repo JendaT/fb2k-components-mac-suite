@@ -75,6 +75,13 @@ extern NSString *const JLTidalLibraryCompilationsSlot;  // "[Compilations]"
                                title:(nullable NSString *)title
                            extension:(NSString *)extension;
 
+/// The hidden name a file is written under until it is complete:
+/// "01 - Title.flac" -> ".01 - Title.part.flac". The leading dot keeps
+/// Finder, intake (which skips dot-prefixed names) and folder watchers away
+/// from a half-written file; the real extension stays last so ffmpeg still
+/// picks its muxer from it. A name without an extension gets ".part".
++ (NSString *)partFileNameForFileName:(NSString *)fileName;
+
 /// Genre-collection folder names ("[Ambient]", ...) from a root directory
 /// listing: bracket-wrapped names excluding the slot folders, sorted.
 + (NSArray<NSString *> *)collectionNamesFromListing:(NSArray<NSString *> *)names;

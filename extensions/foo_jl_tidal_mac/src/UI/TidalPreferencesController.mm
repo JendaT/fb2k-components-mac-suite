@@ -59,6 +59,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 @property (nonatomic, strong) NSButton *dashCheckbox;
 @property (nonatomic, strong) NSButton *replayGainCheckbox;
 @property (nonatomic, strong) NSTextField *libraryPathField;
+@property (nonatomic, strong) NSTextField *incomePathField;
 
 // Cached user info
 @property (nonatomic, strong) NSImage *cachedProfileImage;
@@ -340,6 +341,44 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     libraryNote.font = [NSFont systemFontOfSize:10];
     [libraryNote.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
     addIndentedRow(libraryNote, 40);
+
+    NSTextField *incomeLabel = [NSTextField labelWithString:@"Intake folder:"];
+    incomeLabel.font = [NSFont systemFontOfSize:11];
+    incomeLabel.textColor = [NSColor labelColor];
+    addIndentedRow(incomeLabel, rowHeight - 4);
+
+    NSStackView *incomeRow = [[NSStackView alloc] init];
+    incomeRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    incomeRow.spacing = 8;
+
+    self.incomePathField = [NSTextField labelWithString:@"Not configured"];
+    self.incomePathField.font = [NSFont systemFontOfSize:11];
+    self.incomePathField.textColor = [NSColor secondaryLabelColor];
+    self.incomePathField.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [self.incomePathField.widthAnchor constraintLessThanOrEqualToConstant:250].active = YES;
+    [incomeRow addArrangedSubview:self.incomePathField];
+
+    NSButton *chooseIncomeButton = [NSButton buttonWithTitle:@"Choose…"
+                                                      target:self
+                                                      action:@selector(chooseIncomeFolder:)];
+    chooseIncomeButton.controlSize = NSControlSizeSmall;
+    [incomeRow addArrangedSubview:chooseIncomeButton];
+
+    NSButton *clearIncomeButton = [NSButton buttonWithTitle:@"Clear"
+                                                     target:self
+                                                     action:@selector(clearIncomeFolder:)];
+    clearIncomeButton.controlSize = NSControlSizeSmall;
+    [incomeRow addArrangedSubview:clearIncomeButton];
+
+    addIndentedRow(incomeRow, rowHeight);
+
+    NSTextField *incomeNote = [NSTextField wrappingLabelWithString:
+        @"Enables \"Save to intake folder\": tracks are saved here in album folders and "
+        @"their playlist entries switch to the saved files. Run intake scan to file them."];
+    incomeNote.textColor = [NSColor tertiaryLabelColor];
+    incomeNote.font = [NSFont systemFontOfSize:10];
+    [incomeNote.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
+    addIndentedRow(incomeNote, 40);
     }  // isDownloadFeatureEnabled
 
     self.view = container;
@@ -369,6 +408,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     [self.signInDisplayPopup selectItemAtIndex:tidal::TidalConfig::getSignInDisplay()];
 
     [self updateLibraryPathField];
+    [self updateIncomePathField];
 }
 
 - (void)updateLibraryPathField {
@@ -382,6 +422,20 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     } else {
         self.libraryPathField.stringValue = [NSString stringWithUTF8String:root.c_str()];
         self.libraryPathField.textColor = [NSColor labelColor];
+    }
+}
+
+- (void)updateIncomePathField {
+    // Not built when the download feature is gated off
+    if (!self.incomePathField) return;
+
+    std::string folder = tidal::TidalConfig::getIncomeFolder();
+    if (folder.empty()) {
+        self.incomePathField.stringValue = @"Not configured";
+        self.incomePathField.textColor = [NSColor secondaryLabelColor];
+    } else {
+        self.incomePathField.stringValue = [NSString stringWithUTF8String:folder.c_str()];
+        self.incomePathField.textColor = [NSColor labelColor];
     }
 }
 
@@ -687,6 +741,29 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 - (void)clearLibraryRoot:(id)sender {
     tidal::TidalConfig::setLibraryRoot("");
     [self updateLibraryPathField];
+}
+
+- (void)chooseIncomeFolder:(id)sender {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.canCreateDirectories = YES;
+    panel.allowsMultipleSelection = NO;
+    panel.message = @"Choose intake's income folder";
+    std::string current = tidal::TidalConfig::getIncomeFolder();
+    if (!current.empty()) {
+        panel.directoryURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:current.c_str()]
+                                        isDirectory:YES];
+    }
+    if ([panel runModal] == NSModalResponseOK && panel.URL.path.length > 0) {
+        tidal::TidalConfig::setIncomeFolder(std::string(panel.URL.path.UTF8String));
+        [self updateIncomePathField];
+    }
+}
+
+- (void)clearIncomeFolder:(id)sender {
+    tidal::TidalConfig::setIncomeFolder("");
+    [self updateIncomePathField];
 }
 
 - (void)replayGainChanged:(id)sender {
