@@ -44,13 +44,12 @@ static CloudSearchBackendResult searchSoundCloud(NSString* query, int maxResults
 static CloudSearchBackendResult searchMixcloud(NSString* query, int maxResults,
                                                int timeoutSeconds, std::atomic<bool>* abort) {
     cloud_streamer::MixcloudSearchResult result = cloud_streamer::MixcloudAPI::shared().search(
-        std::string(query.UTF8String), maxResults, abort);
+        std::string(query.UTF8String), maxResults, abort, timeoutSeconds);
 
     CloudSearchBackendResult out;
     if (!result.success) {
-        out.error = result.errorMessage.find("cancelled") != std::string::npos
-            ? cloud_streamer::JLCloudError::SearchCancelled
-            : cloud_streamer::JLCloudError::NetworkError;
+        out.error = result.error;
+        out.networkDown = result.networkDown;
         out.message = result.errorMessage.empty() ? @"Mixcloud search failed" : toNSString(result.errorMessage);
         return out;
     }
@@ -58,11 +57,12 @@ static CloudSearchBackendResult searchMixcloud(NSString* query, int maxResults,
     NSMutableArray<CloudTrack*>* tracks = [NSMutableArray arrayWithCapacity:result.tracks.size()];
     for (const auto& info : result.tracks) {
         NSString* thumbnailURL = info.thumbnailURL.empty() ? nil : toNSString(info.thumbnailURL);
+        // A slug is unique only per user, so the id carries both.
         CloudTrack* track = [[CloudTrack alloc] initWithTitle:toNSString(info.name)
                                                        artist:toNSString(info.displayName)
                                                        webURL:toNSString(info.webURL())
                                                      duration:info.duration
-                                                      trackId:toNSString(info.slug)
+                                                      trackId:toNSString(info.username + "/" + info.slug)
                                                  thumbnailURL:thumbnailURL];
         track.internalURL = toNSString(info.internalURL());
         [tracks addObject:track];

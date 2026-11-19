@@ -15,21 +15,37 @@ MixcloudAPI& MixcloudAPI::shared() {
     return instance;
 }
 
+// Transport errors that mean the network itself is down, not the service.
+static bool isNetworkDownError(NSInteger code) {
+    switch (code) {
+        case NSURLErrorNotConnectedToInternet:
+        case NSURLErrorNetworkConnectionLost:
+        case NSURLErrorDataNotAllowed:
+        case NSURLErrorInternationalRoamingOff:
+            return true;
+        default:
+            return false;
+    }
+}
+
 MixcloudSearchResult MixcloudAPI::search(
     const std::string& query,
     int maxResults,
-    std::atomic<bool>* abortFlag
+    std::atomic<bool>* abortFlag,
+    int timeoutSeconds
 ) {
     MixcloudSearchResult result;
-    result.success = false;
+    result.error = JLCloudError::NetworkError;
 
     if (query.empty()) {
+        result.error = JLCloudError::SearchNoResults;
         result.errorMessage = "Empty search query";
         return result;
     }
 
     // Check abort before starting
     if (abortFlag && abortFlag->load()) {
+        result.error = JLCloudError::SearchCancelled;
         result.errorMessage = "Search cancelled";
         return result;
     }
@@ -51,7 +67,7 @@ MixcloudSearchResult MixcloudAPI::search(
     [request setValue:@(kUserAgent) forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"https://www.mixcloud.com" forHTTPHeaderField:@"Origin"];
     [request setValue:@"https://www.mixcloud.com/" forHTTPHeaderField:@"Referer"];
-    [request setTimeoutInterval:30.0];
+    [request setTimeoutInterval:(NSTimeInterval)timeoutSeconds];
 
     // Synchronous request using semaphore
     __block NSData* responseData = nil;
@@ -77,6 +93,7 @@ MixcloudSearchResult MixcloudAPI::search(
     while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
         if (abortFlag && abortFlag->load()) {
             [task cancel];
+            result.error = JLCloudError::SearchCancelled;
             result.errorMessage = "Search cancelled";
             return result;
         }
@@ -84,15 +101,25 @@ MixcloudSearchResult MixcloudAPI::search(
 
     // Check for errors
     if (requestError) {
-        if (requestError.code == NSURLErrorCancelled) {
+        bool urlDomain = [requestError.domain isEqualToString:NSURLErrorDomain];
+        if (urlDomain && requestError.code == NSURLErrorCancelled) {
+            result.error = JLCloudError::SearchCancelled;
             result.errorMessage = "Search cancelled";
         } else {
+            if (urlDomain && requestError.code == NSURLErrorTimedOut) {
+                result.error = JLCloudError::SearchTimeout;
+            } else if (urlDomain && isNetworkDownError(requestError.code)) {
+                result.networkDown = true;
+            }
             result.errorMessage = [[requestError localizedDescription] UTF8String] ?: "Request failed";
         }
         return result;
     }
 
     if (statusCode != 200) {
+        if (statusCode == 429) {
+            result.error = JLCloudError::RateLimited;
+        }
         result.errorMessage = "HTTP error: " + std::to_string(statusCode);
         return result;
     }
@@ -105,6 +132,7 @@ MixcloudSearchResult MixcloudAPI::search(
     }
 
     result.success = true;
+    result.error = JLCloudError::None;
     result.tracks = std::move(tracks.value());
     return result;
 }
