@@ -1905,6 +1905,56 @@ int main(void) {
     }
 
     {
+        // P9-8: what the panel arms for its own reorder runs right before the reorder, after the undo point, and only then.
+        g_context = "header sort: willReorder, right before the reorder";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        __block int armed = 0;
+        __block std::string logAtArm;
+        __block std::vector<ColumnSortResult> results;
+        void (^arm)(void) = ^{
+            armed++;
+            logAtArm = rig.host->callLog();
+        };
+        void (^record)(ColumnSortResult) = ^(ColumnSortResult result) {
+            results.push_back(result);
+        };
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO willReorder:arm completion:record];
+        CHECK_EQ(armed, 0, "not while the order is out");
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK_EQ(armed, 1, "once");
+        CHECK_STR(logAtArm, "undoBackup A", "after the undo point, before the reorder");
+        CHECK_STR(rig.host->callLog(), "undoBackup A; reorderItems A 9 8 7 6 5 4 3 2 1 0", "then the reorder");
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultSorted, "sorted");
+
+        // In order already, dropped, locked at the click, locked since, a second request: nothing written, nothing armed.
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO willReorder:arm completion:record];
+        rig.host->completeSorts();
+        CHECK(results.size() == 2 && results[1] == ColumnSortResultAlreadyInOrder, "in order already");
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:YES willReorder:arm completion:record];
+        rig.host->insertTracks(rig.a, 3, fakeAlbumTracks(1, 1, "z"));
+        pumped(*rig.host);
+        rig.host->completeSorts();
+        CHECK(results.size() == 3 && results[2] == ColumnSortResultDropped, "dropped");
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:YES willReorder:arm completion:record];
+        CHECK(results.size() == 4 && results[3] == ColumnSortResultRefused, "locked at the click");
+        rig.host->setLockMask(rig.a, 0);
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:YES willReorder:arm completion:record];
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        rig.host->completeSorts();
+        CHECK(results.size() == 5 && results[4] == ColumnSortResultRefused, "locked since");
+        rig.host->setLockMask(rig.a, 0);
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:YES willReorder:arm completion:record];
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:YES willReorder:nil completion:record];
+        rig.host->completeSorts();
+        CHECK(results.size() == 7 && results[5] == ColumnSortResultCancelled && results[6] == ColumnSortResultSorted,
+              "the first cancelled by the second, which sorts");
+        CHECK_EQ(armed, 1, "armed only for the first sort, never for the others nor the cancelled one");
+    }
+
+    {
         g_context = "header sort: descending, and in order already";
         Rig rig;
         __block std::vector<ColumnSortResult> results;

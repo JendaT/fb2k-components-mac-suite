@@ -32,8 +32,8 @@
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --prefs --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --group-pattern --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --sort [--bound | --quit] --label <name> [--component <archived .component>] [--dry-run]
-#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --sort [--bound | --quit] [--own-window on|off] --label <name>
+#       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -340,6 +340,12 @@
 #                  second runs smoke, then reads the scratch playlist's order and removes it. probe_report.py
 #                  --sort-quit-verdict: the quit's wait for workers under 1000 ms with none left in it, and the playlist's
 #                  order the same after the quit.
+#   --sort --own-window on|off
+#                  P9-8's A/B (N15): the plan's probe-only "own_window", true or false. off leaves a header sort and its undo
+#                  as P9-7 built them, the old groups up until validation; on is the shipped behaviour, a window with the new
+#                  groups at once (also what a plan without the field gets). Run the arms ABBA, each under its own label, and
+#                  hold them with probe_report.py --sort-ab <launch folder>...: each sort and undo step's stale header draws
+#                  and how long they lasted, the first grouped paint, the row on top kept and the own windows, by arm.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -528,6 +534,9 @@ GROUP_PRESET_PLAN=""
 SORT=0
 SORT_QUIT=0
 SORT_VARIANT=main
+# --own-window (P9-8's A/B, N15): on, off or "" for none; and the plan's own_window from it, true, false or "" for no field.
+OWN_WINDOW=""
+OWN_WINDOW_PLAN=""
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -1142,7 +1151,7 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
@@ -2785,12 +2794,14 @@ sort_launch() {
             sandbox prepare-run --active "${index:-0}" || return $?
             TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"main\", $fixtures}"
             TRIALS_TEXT="sort main: 10k and 50k by a header click, again, Cmd+Z twice, Sort Descending and Undo Sort; Playing, a double click; 200k scratch: a click, Cmd+Z, a lock, a change mid-sort"
+            sort_trials_text
             run_launch "$LABEL.sort.r1.app" sort 1 app || status=$?
             ;;
         bound)
             sandbox prepare-run --layout "$SCRIPT_DIR/layouts/bound-pair.txt" --active "${index:-0}" || return $?
             TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"bound\", $fixtures}"
             TRIALS_TEXT="sort bound: the panel bound to 50k sorts it by its own header and undoes it, with 10k active"
+            sort_trials_text
             run_launch "$LABEL.sort_bound.r1.app" sort_bound 1 app || status=$?
             ;;
         quit)
@@ -2799,6 +2810,7 @@ sort_launch() {
                 QUIT_CHECK=1
                 TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"quit\", $fixtures}"
                 TRIALS_TEXT="sort quit: the 200k scratch playlist made and opened, a header click, the quit with its sort out"
+                sort_trials_text
                 run_launch "$LABEL.sort_quit.r1.app" sort_quit 1 app || status=$?
                 QUIT_CHECK=0
             else
@@ -2809,6 +2821,11 @@ sort_launch() {
             ;;
     esac
     return "$status"
+}
+
+# P9-8's A/B: the arm, on the launch's line.
+sort_trials_text() {
+    [ -z "$OWN_WINDOW" ] || TRIALS_TEXT="$TRIALS_TEXT; own_window $OWN_WINDOW (P9-8's A/B)"
 }
 
 sort_attempt() {
@@ -3169,6 +3186,7 @@ main() {
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
+            --own-window) [ $# -ge 2 ] || die "--own-window needs on or off"; OWN_WINDOW="$2"; shift ;;
             --browsing-hidden)
                 [ $# -ge 2 ] || die "--browsing-hidden needs a run: $BROWSING_HIDDEN_RUNS"
                 BROWSING_HIDDEN="$2"
@@ -3208,6 +3226,13 @@ main() {
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
     [ "$SORT_QUIT" = 0 ] || [ "$SORT" = 1 ] || die "--quit goes with --sort"
+    [ -z "$OWN_WINDOW" ] || [ "$SORT" = 1 ] || die "--own-window goes with --sort"
+    case "$OWN_WINDOW" in
+        "") ;;
+        on) OWN_WINDOW_PLAN=true ;;
+        off) OWN_WINDOW_PLAN=false ;;
+        *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
+    esac
     # --sort (P9-7) is a mode of its own: a label, and --bound or --quit for those variants.
     if [ "$SORT" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] && [ "$ROLES" = 0 ] &&
@@ -3215,7 +3240,7 @@ main() {
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
             [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
-            die "--sort takes a label, --bound or --quit, --component, --dry-run and --no-daily-ok, and nothing else"
+            die "--sort takes a label, --bound or --quit, --own-window, --component, --dry-run and --no-daily-ok, and nothing else"
         [ "$BOUND_EDITS" = 0 ] || [ "$SORT_QUIT" = 0 ] || die "--sort takes --bound or --quit, not both"
         [ "$BOUND_EDITS" = 0 ] || SORT_VARIANT=bound
         [ "$SORT_QUIT" = 0 ] || SORT_VARIANT=quit

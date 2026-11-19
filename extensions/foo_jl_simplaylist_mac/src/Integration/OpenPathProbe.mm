@@ -5734,6 +5734,8 @@ bool g_welcomeFaultExtraWrite = false;
 // N11 (p9-design P9-1): the plan's "browsing_offered": true (startPlan), the --browsing-hidden negative control, which
 // PlayRouterService.mm's browsingModeRead asks for on any thread.
 std::atomic<bool> g_browsingOfferedByPlan{false};
+// P9-8 (N15): the plan's "own_window" (startPlan), true without it.
+std::atomic<bool> g_ownWindowByPlan{true};
 // K2's default-action recorder lines so far (noteRecorded), which the browsing_hidden trial counts around its Option+Return.
 // Main thread.
 unsigned g_defaultActionsRecorded = 0;
@@ -13058,13 +13060,15 @@ void applyGroupPreset(id field) {
 // step's result is checked on its own, off main, in a place in the shutdown gate: the host's v2 sort on the list as it now
 // is, in the step's direction, must give the identity. While a sort's order is out a 1 ms timer on main measures the
 // longest gap (MainGapTicks); at each draw after its reorder, up to 50 visible detected groups' headers are held to a fresh
-// format of their first track's (stale draws). Hashes and counts only: no path, name, pattern or tag text in the file.
+// format of their first track's (stale draws); for an undo step (Cmd+Z, Undo Sort), at each draw after the undo was sent.
+// own_windows is how many of the step's opens were the panel's own reorder opening a window (P9-8; 0 throughout with the
+// plan's "own_window": false). Hashes and counts only: no path, name, pattern or tag text in the file.
 //
 //   # trial_begin  index= kind=sort variant= ...
 //   # sort_target  index= target=10k|50k|200k status=ok|not_found|too_short items= column= kind= menu=
 //   # sort_step    index= step= name= target= driven=0|1 why= snapshots= applies= result= order= count= undo=0|1 redo=0|1
 //                  active= mark_col=same|other|- mark_desc= mark_undo= ind_col= ind_desc= menu= groups_before= groups_after=
-//                  top_before= top_after= main_gap_ms= first_grouped_ms= stale_draws= stale_ms= stale_checked=
+//                  top_before= top_after= main_gap_ms= first_grouped_ms= stale_draws= stale_ms= stale_checked= own_windows=
 //                  verified=1|0|- descending=0|1|- a_order= settle=ok|timeout waited_ms= put_back=-|same|restored|replaced
 //   # sort_quit    index= count= order= order_begun=0|1 running=0|1 waited_ms=
 //   # sort_quit_check index= found=0|1 count= order= removed=0|1
@@ -13096,6 +13100,7 @@ struct SortDrawWatch {
     size_t playlist = SIZE_MAX;
     titleformat_object::ptr header;
     uint64_t sinceNs = 0;  // the step's start: only a reorder after it counts
+    uint64_t undoNs = 0;   // an undo step's: when its Cmd+Z or Undo Sort was sent, which stands for the reorder (P9-8)
     uint64_t reorderNs = 0;
     unsigned draws = 0;
     unsigned staleDraws = 0;
@@ -13110,7 +13115,7 @@ SortDrawWatch g_sortDraws;
 void noteSortDraw(SimPlaylistView *view, uint64_t t) {
     SortDrawWatch &watch = g_sortDraws;
     if (!watch.on || view != watch.view || watch.playlist == SIZE_MAX || watch.header.is_empty()) return;
-    const uint64_t reorderNs = g_sortReorderNs.load(std::memory_order_relaxed);
+    const uint64_t reorderNs = std::max(g_sortReorderNs.load(std::memory_order_relaxed), watch.undoNs);
     if (reorderNs <= watch.sinceNs || t < reorderNs) return;
     watch.reorderNs = reorderNs;
     watch.draws++;
@@ -13250,6 +13255,7 @@ struct SortRun {
     uint64_t stepNs = 0;
     uint64_t snapshotsAtStep = 0;
     uint64_t appliesAtStep = 0;
+    NSInteger ownWindowsAtStep = 0;
     unsigned groupsBefore = 0;
     NSInteger topBefore = -1;
     std::string menu = "-";
@@ -13373,6 +13379,7 @@ std::string sortMenuItem(SortRun &run, SimPlaylistController *panel, int target,
     for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:t->column]) {
         if (item.tag != tag) continue;
         if (!item.enabled) return "item_disabled";
+        if (tag == 2) g_sortDraws.undoNs = nowNs();
         return [NSApp sendAction:item.action to:item.target from:item] ? "" : "action_not_sent";
     }
     return "no_item";
@@ -13400,6 +13407,7 @@ std::string sortUndoKey(SortRun &run, SimPlaylistController *panel) {
                    charactersIgnoringModifiers:@"z"
                                      isARepeat:NO
                                        keyCode:6];
+    g_sortDraws.undoNs = nowNs();
     return [view performKeyEquivalent:event] ? "" : "key_not_taken";
 }
 
@@ -13691,12 +13699,14 @@ void sortNoteStep(const SortRunPtr &run, int verified, bool settled, uint64_t ga
     }
     const SortDrawWatch &draws = g_sortDraws;
     const bool reordered = draws.reorderNs > run->stepNs;
+    const NSInteger ownWindowsNow = [panel probeOwnWindows];
+    const NSInteger ownWindows = ownWindowsNow >= run->ownWindowsAtStep ? ownWindowsNow - run->ownWindowsAtStep : ownWindowsNow;
     NSInteger top = -1;
     double offset = 0;
     [panel probeAnchorIndex:&top offset:&offset];
     const uint64_t endNs = nowNs();
     note("sort_step",
-         "index=%lu step=%lu name=%s target=%s driven=%d why=%s snapshots=%llu applies=%llu result=%d order=%016llx count=%lu undo=%d redo=%d active=%s mark_col=%s mark_desc=%s mark_undo=%s ind_col=%s ind_desc=%s menu=%s groups_before=%u groups_after=%lu top_before=%ld top_after=%ld main_gap_ms=%.1f first_grouped_ms=%.1f stale_draws=%u stale_ms=%.1f stale_checked=%u verified=%s descending=%s a_order=%s settle=%s waited_ms=%llu put_back=%s",
+         "index=%lu step=%lu name=%s target=%s driven=%d why=%s snapshots=%llu applies=%llu result=%d order=%016llx count=%lu undo=%d redo=%d active=%s mark_col=%s mark_desc=%s mark_undo=%s ind_col=%s ind_desc=%s menu=%s groups_before=%u groups_after=%lu top_before=%ld top_after=%ld main_gap_ms=%.1f first_grouped_ms=%.1f stale_draws=%u stale_ms=%.1f stale_checked=%u own_windows=%ld verified=%s descending=%s a_order=%s settle=%s waited_ms=%llu put_back=%s",
          (unsigned long)run->index, (unsigned long)run->step, step.name, t ? t->name : "-", run->why.empty() ? 1 : 0,
          run->why.empty() ? "-" : run->why.c_str(),
          (unsigned long long)(g_sortSnapshots.load(std::memory_order_relaxed) - run->snapshotsAtStep),
@@ -13709,7 +13719,7 @@ void sortNoteStep(const SortRunPtr &run, int verified, bool settled, uint64_t ga
          reordered && draws.firstGroupedNs ? (double)(draws.firstGroupedNs - draws.reorderNs) / 1e6 : -1.0, draws.staleDraws,
          reordered && draws.staleDraws > 0 && draws.firstFreshNs ? (double)(draws.firstFreshNs - draws.reorderNs) / 1e6
                                                                    : (reordered ? 0.0 : -1.0),
-         draws.checked, verified < 0 ? "-" : verified ? "1" : "0",
+         draws.checked, (long)ownWindows, verified < 0 ? "-" : verified ? "1" : "0",
          step.kind == SortStep::Sort ? (step.descending ? "1" : "0") : "-", aOrder.c_str(), settled ? "ok" : "timeout",
          (endNs - run->stepNs) / NSEC_PER_MSEC, run->putBack.c_str());
     run->noted++;
@@ -13842,6 +13852,7 @@ void sortRunStep(SortRunPtr run) {
     run->stepNs = nowNs();
     run->snapshotsAtStep = g_sortSnapshots.load(std::memory_order_relaxed);
     run->appliesAtStep = g_sortApplies.load(std::memory_order_relaxed);
+    run->ownWindowsAtStep = [panel probeOwnWindows];
     run->groupsBefore = (unsigned)panel.playlistView.groupStarts.count;
     double offset = 0;
     run->topBefore = -1;
@@ -14199,6 +14210,14 @@ void startPlan() {
     } else if (browsingOffered && ![browsingOffered isEqual:@NO]) {
         note("browsing_offered_error", "reason=not_a_bool");
     }
+    // P9-8 (N15): the header sort's A/B, before any panel can sort.
+    id ownWindow = plan[@"own_window"];
+    if ([ownWindow isEqual:@YES] || [ownWindow isEqual:@NO]) {
+        g_ownWindowByPlan.store([ownWindow isEqual:@YES], std::memory_order_relaxed);
+        note("own_window", "%s", [ownWindow isEqual:@YES] ? "on" : "off");
+    } else if (ownWindow) {
+        note("own_window_error", "reason=not_a_bool");
+    }
     // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
     // get in first.
     id firstTrial = g_trials.firstObject;
@@ -14554,6 +14573,10 @@ void noteWelcome(const char *tag, const std::string &text) {
 
 bool welcomeFaultExtraWrite() {
     return g_welcomeFaultExtraWrite;
+}
+
+bool ownWindowByPlan() {
+    return g_ownWindowByPlan.load(std::memory_order_relaxed);
 }
 
 bool browsingOfferedByPlan() {

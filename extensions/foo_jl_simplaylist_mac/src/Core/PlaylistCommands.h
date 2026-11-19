@@ -232,6 +232,13 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
 - (void)sortPanelPlaylistByPattern:(NSString *)pattern
                         descending:(BOOL)descending
                         completion:(nullable void (^)(ColumnSortResult result))completion;
+// The same, with willReorder run on main right before the reorder of step 6, after its undo point, and at no other time:
+// never for an answer that writes nothing. What the panel arms there (P9-8, the session's own reorder) its completion
+// clears.
+- (void)sortPanelPlaylistByPattern:(NSString *)pattern
+                        descending:(BOOL)descending
+                       willReorder:(nullable void (^)(void))willReorder
+                        completion:(nullable void (^)(ColumnSortResult result))completion;
 // This panel's header sort, if one is running: cancelled, its completion Cancelled a later turn.
 - (void)cancelColumnSort;
 // Whether this panel's header sort is out (its order not back yet).

@@ -76,6 +76,12 @@ bool welcomeFaultExtraWrite();
 // from the plan); false without the field, and in every launch that isn't armed. Any thread.
 bool browsingOfferedByPlan();
 
+// P9-8 (p9-design N15): the plan's "own_window", the header sort's A/B (measure_open_path.sh --sort --own-window). True, the
+// shipped behaviour, without the field and in every launch that isn't armed; false with "own_window": false, and then a header
+// sort and its undo aren't the session's own reorder, so their flushes keep the old groups until validation as P9-7's did.
+// Main thread.
+bool ownWindowByPlan();
+
 }  // namespace spl_probe
 
 #endif  // SIMPLAYLIST_PROBE

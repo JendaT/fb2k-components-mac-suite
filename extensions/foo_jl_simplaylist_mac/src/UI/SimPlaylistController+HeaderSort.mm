@@ -19,12 +19,36 @@
 #include "../Core/PlaylistViewportSession.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/SDKGuard.h"
+#if SIMPLAYLIST_PROBE
+#import "../Integration/OpenPathProbe.h"
+#endif
 
 #include <string>
 
 using simplaylist::ColumnSortState;
 using simplaylist::PlaylistRef;
 using simplaylist::SortMark;
+
+namespace {
+
+// P9-8 (P9-D15, N15): whether a header sort's reorder, and its undo while the mark is live, are the session's own reorder,
+// whose flush opens a window rather than keeping the old groups until validation. On in every build; in a probe build a
+// plan's "own_window": false turns it off for the A/B, and then the flushes go as P9-7's did.
+bool headerSortOwnWindow() {
+#if SIMPLAYLIST_PROBE
+    return spl_probe::ownWindowByPlan();
+#else
+    return true;
+#endif
+}
+
+// The session's own reorder ends with the scope that armed it, whatever happened in it, a throw included.
+struct OwnReorderScope {
+    simplaylist::PlaylistViewportSession &session;
+    ~OwnReorderScope() { session.clearOwnReorder(); }
+};
+
+}  // namespace
 
 @implementation SimPlaylistController (HeaderSort)
 
@@ -84,10 +108,15 @@ using simplaylist::SortMark;
         const PlaylistRef sorted = *ref;
         __weak SimPlaylistController *weakSelf = self;
         [commands sortPanelPlaylistByPattern:@(pattern->c_str())
-                                  descending:down
-                                  completion:^(ColumnSortResult result) {
-                                      [weakSelf headerSortEnded:result ref:sorted column:columnKey descending:down];
-                                  }];
+            descending:down
+            willReorder:^{
+                // The reorder's flush is the panel's own (P9-8): headerSortEnded: flushes it and clears this after.
+                SimPlaylistController *strongSelf = weakSelf;
+                if (strongSelf && headerSortOwnWindow()) strongSelf->_session->expectOwnReorder(sorted);
+            }
+            completion:^(ColumnSortResult result) {
+                [weakSelf headerSortEnded:result ref:sorted column:columnKey descending:down];
+            }];
     });
 }
 
@@ -96,6 +125,8 @@ using simplaylist::SortMark;
                  column:(const std::string &)columnKey
              descending:(bool)descending {
     simplaylist::runGuarded("Header sort", ^{
+        // What the reorder armed (P9-8) goes once its flush below has run, or at once for an answer with no reorder.
+        const OwnReorderScope ownReorder{*self->_session};
         switch (result) {
             case ColumnSortResultSorted:
                 // The reorder reaches every panel first, this one's old mark going with it, then the new mark is set: the
@@ -123,8 +154,29 @@ using simplaylist::SortMark;
 
 - (void)headerUndoSort {
     simplaylist::runGuarded("Undo/redo", ^{
-        [[self headerSortCommands] undoPanelPlaylist];
+        [self undoWithHeaderSortMark];
     });
+}
+
+- (void)undoWithHeaderSortMark {
+    PlaylistCommands *commands = [self headerSortCommands];
+    if (!self->_sortMark || !self->_sortMark->madeUndoPoint || !headerSortOwnWindow()) {
+        [commands undoPanelPlaylist];
+        return;
+    }
+    // The flush-first rule: an edit the callbacks noted since the sort ends its mark first, and then this undo is no longer
+    // the sort's.
+    SimPlaylistCallbackManager::instance().flushPendingNow();
+    if (!self->_sortMark || !self->_sortMark->madeUndoPoint) {
+        [commands undoPanelPlaylist];
+        return;
+    }
+    // The undo puts back the order from before the sort (N4: its undo point is the sort's), so it's the panel's own reorder
+    // too (P9-8): armed for its flush, made here rather than on the callbacks' hop, then cleared.
+    const OwnReorderScope ownReorder{*self->_session};
+    self->_session->expectOwnReorder(self->_sortMark->ref);
+    [commands undoPanelPlaylist];
+    SimPlaylistCallbackManager::instance().flushPendingNow();
 }
 
 #pragma mark - The mark
@@ -254,6 +306,10 @@ using simplaylist::SortMark;
 
 - (BOOL)probeSortRunning {
     return [[self headerSortCommands] columnSortRunning];
+}
+
+- (NSInteger)probeOwnWindows {
+    return _session->counts().ownWindows;
 }
 
 @end

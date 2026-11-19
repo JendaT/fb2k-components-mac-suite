@@ -20,6 +20,7 @@ Usage:
     probe_report.py --sort-verdict <a launch's folder>
     probe_report.py --sort-bound-verdict <a launch's folder>
     probe_report.py --sort-quit-verdict <launch 1's folder> <launch 2's folder>
+    probe_report.py --sort-ab <a launch's folder> <a launch's folder>...
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -748,6 +749,8 @@ def read_events(launch):
                     launch.smoke.update(key_values(parts[2]))
                 elif tag == "browsing_offered_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
+                elif tag == "own_window_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's own_window, %s: the build's own was used" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
                 elif tag.startswith("welcome_") and len(parts) > 2:
@@ -7970,11 +7973,19 @@ def sort_numbers(launch, name):
     cells.append("%s → %s" % (record.get("groups_before", "-"), record.get("groups_after", "-")))
     cells.append(record.get("first_grouped_ms", "-"))
     cells.append("%s / %s" % (record.get("stale_draws", "-"), record.get("stale_ms", "-")))
+    cells.append(record.get("own_windows", "-"))
     return cells
 
 
-SORT_NUMBERED = ("10k_click", "10k_click_again", "10k_menu_descending", "50k_click", "50k_click_again",
-                 "50k_menu_descending", "200k_click", "bound_click")
+SORT_NUMBERED = ("10k_click", "10k_click_again", "10k_undo", "10k_menu_descending", "10k_undo_sort", "50k_click",
+                 "50k_click_again", "50k_undo", "50k_menu_descending", "50k_undo_sort", "200k_click", "200k_undo",
+                 "bound_click", "bound_undo")
+
+
+def sort_arm_of(launch):
+    """P9-8's A/B arm, from the plan's own_window: "on", "off", or None for a plan without it (the shipped behaviour)."""
+    value = launch.plan.get("own_window")
+    return "on" if value is True else "off" if value is False else None
 
 
 def sort_lines(launches):
@@ -7987,9 +7998,10 @@ def sort_lines(launches):
              "docs/OPEN_PATH_PROBE.md). The checks rest on state and hashes. The numbers are reported, not gated: in ms, "
              "the main-thread spans sort_snapshot, sort_apply, sort_reorder and sort_flush, sort_order off main, the "
              "longest gap on main while the order was out, the groups before and after (N13: a sort by a track field "
-             "splits the albums), the first grouped paint after the reorder and the draws that showed a stale header with "
-             "how long they lasted. The 200k list repeats the 50k one four times, so its numbers are on repeated items and "
-             "its cold reads undercount.", ""]
+             "splits the albums), the first grouped paint after the reorder (an undo step's: after its Cmd+Z or Undo Sort "
+             "was sent), the draws that showed a stale header with how long they lasted, and the opens that were the "
+             "panel's own reorder opening a window (P9-8). The 200k list repeats the 50k one four times, so its numbers "
+             "are on repeated items and its cold reads undercount.", ""]
     for launch in taken:
         variant = sort_variant_of(launch)
         if variant == "main":
@@ -8003,7 +8015,9 @@ def sort_lines(launches):
         else:
             continue
         failed = [what for what, passed, _ in checks if not passed]
-        lines.extend(["%s, %s: %s." % (launch.describe(), variant, "FAIL" if failed else "pass"), "",
+        arm = sort_arm_of(launch)
+        lines.extend(["%s, %s%s: %s." % (launch.describe(), variant, ", own_window %s" % arm if arm else "",
+                                         "FAIL" if failed else "pass"), "",
                       "| Check | Result | What it rests on |", "|---|---|---|"])
         for what, passed, evidence in checks:
             lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
@@ -8012,11 +8026,121 @@ def sort_lines(launches):
         rows = [(name, cells) for name, cells in rows if cells is not None]
         if rows:
             lines.extend(["| Step | snapshot | apply | reorder | flush | order (off main) | longest gap | groups | first "
-                          "grouped paint | stale draws / ms |", "|---|---|---|---|---|---|---|---|---|---|"])
+                          "grouped paint | stale draws / ms | own windows |", "|---|---|---|---|---|---|---|---|---|---|---|"])
             for name, cells in rows:
                 lines.append("| %s%s | %s |" % (name, " (repeated items)" if name.startswith("200k") else "",
                                                 " | ".join(cells)))
             lines.append("")
+    return lines
+
+
+# P9-8's A/B (N15; measure_open_path.sh --sort --own-window on|off, the arms run ABBA, each under its own label): what a
+# header sort and its undo show between the reorder and the first draw with every visible header right, by arm. Kept when
+# every launch's sort verdict passes, the on arm's stale header time drops, the row on top stays wherever the off arm kept
+# it, and the flag took: own windows in the on arm, none in the off arm. The first grouped paint is listed, not gated: the off
+# arm's is the old groups' at once, the on arm's a window's, which D11 measured at 12.3-14.1 ms for count-changing replaces.
+SORT_AB_STEPS = ("10k_click", "10k_click_again", "10k_undo", "10k_menu_descending", "10k_undo_sort", "50k_click",
+                 "50k_click_again", "50k_undo", "50k_menu_descending", "50k_undo_sort", "200k_click", "200k_undo")
+
+
+def sort_ab_median(values):
+    values = [v for v in values if v is not None]
+    return statistics.median(values) if values else None
+
+
+def sort_ab_ms(value):
+    return "-" if value is None else "%.1f" % value
+
+
+def sort_right_paint_ms(record):
+    """From the reorder (an undo's send) to the first draw with every visible header right: the stale time when a draw was
+    stale, else the first grouped paint; None when no draw after it was seen."""
+    stale_draws = to_int(record.get("stale_draws"), 0)
+    stale = to_float(record.get("stale_ms"), -1.0)
+    first = to_float(record.get("first_grouped_ms"), -1.0)
+    if stale_draws > 0 and stale > 0:
+        return stale
+    return first if first >= 0 else None
+
+
+def sort_ab(folders):
+    """The A/B's lines: a table by step and arm, then the result, "result: gain" or "result: no gain: <why>"."""
+    arms = {"off": [], "on": []}
+    lines, reasons = [], []
+    for folder in folders:
+        launch = verdict_launch(folder)
+        name = os.path.basename(folder.rstrip("/"))
+        arm = sort_arm_of(launch)
+        if arm is None:
+            reasons.append("%s has no own_window in its plan" % name)
+            continue
+        if sort_trial_of(launch) is None or sort_variant_of(launch) != "main":
+            reasons.append("%s isn't a --sort launch of variant main" % name)
+            continue
+        verdict = sort_verdict(folder)
+        if verdict != "pass":
+            reasons.append("%s (own_window %s) %s" % (name, arm, verdict))
+        arms[arm].append(launch)
+    for arm in ("off", "on"):
+        if not arms[arm]:
+            reasons.append("no launch with own_window %s" % arm)
+    lines.append("Header sort A/B (P9-8): own_window off %d launch%s, on %d." % (
+        len(arms["off"]), "" if len(arms["off"]) == 1 else "es", len(arms["on"])))
+    lines.extend(["", "| Step | stale draws off / on | stale ms off / on | first right paint ms off / on | first grouped "
+                  "paint ms off / on | top kept off / on | own windows off / on |", "|---|---|---|---|---|---|---|"])
+    top_lost = []
+    for name in SORT_AB_STEPS:
+        cells = {}
+        for arm in ("off", "on"):
+            records = [r for r in (sort_step(l, name) for l in arms[arm]) if r is not None]
+            stale = [to_float(r.get("stale_ms"), -1.0) for r in records]
+            kept = sum(1 for r in records if r.get("top_after") == r.get("top_before"))
+            cells[arm] = {
+                "draws": sort_ab_median([to_int(r.get("stale_draws")) for r in records]),
+                "stale": sort_ab_median([v for v in stale if v >= 0]),
+                "right": sort_ab_median([sort_right_paint_ms(r) for r in records]),
+                "first": sort_ab_median([v for v in (to_float(r.get("first_grouped_ms"), -1.0) for r in records) if v >= 0]),
+                "kept": "%d/%d" % (kept, len(records)),
+                "kept_all": bool(records) and kept == len(records),
+                "seen": bool(records),
+                "own": sum(to_int(r.get("own_windows"), 0) for r in records),
+                "own_seen": any(r.get("own_windows") is not None for r in records),
+            }
+        off, on = cells["off"], cells["on"]
+        if off["kept_all"] and on["seen"] and not on["kept_all"]:
+            top_lost.append(name)
+        lines.append("| %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s | %s / %s |" % (
+            name + (" (repeated items)" if name.startswith("200k") else ""),
+            "-" if off["draws"] is None else "%g" % off["draws"], "-" if on["draws"] is None else "%g" % on["draws"],
+            sort_ab_ms(off["stale"]), sort_ab_ms(on["stale"]), sort_ab_ms(off["right"]), sort_ab_ms(on["right"]),
+            sort_ab_ms(off["first"]), sort_ab_ms(on["first"]), off["kept"], on["kept"],
+            off["own"] if off["own_seen"] else "-", on["own"] if on["own_seen"] else "-"))
+
+    def stale_total(launch):
+        values = [to_float((sort_step(launch, name) or {}).get("stale_ms"), -1.0) for name in SORT_AB_STEPS]
+        return sum(v for v in values if v >= 0)
+
+    def own_total(launch):
+        return sum(to_int((sort_step(launch, name) or {}).get("own_windows"), 0) for name in SORT_AB_STEPS)
+
+    stale_off = sort_ab_median([stale_total(l) for l in arms["off"]])
+    stale_on = sort_ab_median([stale_total(l) for l in arms["on"]])
+    first_on = sort_ab_median([v for l in arms["on"] for v in (
+        to_float((sort_step(l, name) or {}).get("first_grouped_ms"), -1.0) for name in SORT_AB_STEPS) if v >= 0])
+    lines.extend(["", "Stale header time over these steps, a launch's sum, median: off %s ms, on %s ms. The on arm's first "
+                  "grouped paint, median over the steps: %s ms (D11 measured 12.3-14.1 ms for a window)." % (
+                      sort_ab_ms(stale_off), sort_ab_ms(stale_on), sort_ab_ms(first_on))])
+    if stale_off is not None and stale_on is not None and not stale_on < stale_off:
+        reasons.append("the stale header time didn't drop (off %s ms, on %s ms)" % (sort_ab_ms(stale_off),
+                                                                                  sort_ab_ms(stale_on)))
+    if top_lost:
+        reasons.append("the row on top moved with own_window on in " + ", ".join(top_lost))
+    if any(own_total(l) > 0 for l in arms["off"]):
+        reasons.append("an own window with own_window off: the flag didn't take")
+    if arms["on"] and not all(own_total(l) > 0 for l in arms["on"]):
+        reasons.append("no own window in an own_window on launch: the flag didn't take")
+    lines.append("")
+    lines.append("result: gain" if not reasons else "result: no gain: " + "; ".join(reasons))
     return lines
 
 
@@ -8664,6 +8788,8 @@ def main():
                         "(P9-7): pass, or fail and which checks")
     parser.add_argument("--sort-quit-verdict", metavar="FOLDER", nargs=2, help="prints what a --sort --quit pair came to "
                         "(P9-7, N3), launch 1's folder and launch 2's: pass, or fail and which checks")
+    parser.add_argument("--sort-ab", metavar="FOLDER", nargs="+", help="prints P9-8's A/B of --sort --own-window off and on "
+                        "launches (N15): a table by step and arm, then \"result: gain\" or \"result: no gain: <why>\"")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -8713,6 +8839,12 @@ def main():
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
         print(sort_quit_verdict(*args.sort_quit_verdict))
+        return
+    if args.sort_ab:
+        for folder in args.sort_ab:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print("\n".join(sort_ab(args.sort_ab)))
         return
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):

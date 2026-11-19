@@ -5617,9 +5617,12 @@ check("sort quit: launch 1 not the quit variant",
 so_launches, so_text = label_report("sortok")
 check_true("sort: the report's section", "## Header sort" in so_text and "sort r1 app, main: pass." in so_text)
 check_true("sort: the numbers' table, the 200k row labelled",
-           "| 200k_click (repeated items) | 1.5 | 5.5 | 4.0 | 10.0 | 130 | 11.5 | 3248 → 36400 | 12.0 | 2 / 130.0 |" in so_text)
-check_true("sort: a 10k click's numbers", "| 10k_click | 1.5 | 5.5 | 4.0 | 10.0 | 130 | 3.2 | 812 → 9100 | 12.0 | 2 / 130.0 |"
+           "| 200k_click (repeated items) | 1.5 | 5.5 | 4.0 | 10.0 | 130 | 11.5 | 3248 → 36400 | 12.0 | 2 / 130.0 | - |" in so_text)
+check_true("sort: a 10k click's numbers", "| 10k_click | 1.5 | 5.5 | 4.0 | 10.0 | 130 | 3.2 | 812 → 9100 | 12.0 | 2 / 130.0 | - |"
            in so_text)
+check_true("sort: an undo step's row (P9-8), with no spans of the sort's", "| 10k_undo | - | - | - | - | - | 0.0 | 9100 → 9100 | "
+           "-1.0 | 0 / -1.0 | - |" in so_text)
+check_true("sort: no arm named for a plan without own_window", "sort r1 app, main: pass." in so_text)
 check("sort: no flag for a passing launch", report.sort_flags(so_launches), [])
 check_true("sort: no strings in it", "SENTINEL" not in so_text)
 sq_launches, sq_text = label_report("sortquit")
@@ -5632,6 +5635,105 @@ for arguments, wanted in ((["--sort-verdict", os.path.join(FIXTURES, SORT_OK)], 
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
+# P9-8's A/B (N15): --sort --own-window off and on launches held by step and arm. Each arm is a copy of sortok with the plan's
+# own_window; the on copy's sort and undo steps drew no stale header and opened their own window.
+SORT_AB_ON_STEPS = ("10k_click", "10k_click_again", "10k_undo", "10k_menu_descending", "10k_undo_sort", "50k_click",
+                    "50k_click_again", "50k_undo", "50k_menu_descending", "50k_undo_sort", "200k_click", "200k_undo",
+                    "10k_double_click", "10k_double_undo")
+
+
+def ab_plan(value):
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        if value is None:
+            plan.pop("own_window", None)
+        else:
+            plan["own_window"] = value
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+def ab_steps(fields, names=SORT_AB_ON_STEPS):
+    """Those sort_step lines with each field= set, added at the end where the line has none."""
+    def edit(lines):
+        out = []
+        for line in lines:
+            if line.startswith("# sort_step\t") and any(" name=%s " % name in line for name in names):
+                for field, value in fields.items():
+                    if " %s=" % field in line:
+                        line = " ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+                    else:
+                        line += " %s=%s" % (field, value)
+            out.append(line)
+        return out
+    return edit_file("events-1.tsv", edit)
+
+
+AB_ON = {"stale_draws": "0", "stale_ms": "0.0", "own_windows": "1", "first_grouped_ms": "14.0"}
+
+
+def ab_case(off_changes=(), on_changes=(), arms=("off", "on")):
+    """sort_ab over an off copy and an on copy of sortok (or the arms given), each with its changes after the arm's own."""
+    with tempfile.TemporaryDirectory() as folder:
+        folders = []
+        for i, arm in enumerate(arms):
+            copied = os.path.join(folder, "sortab%s.sort.r%d.app.a1" % (arm, i + 1))
+            shutil.copytree(os.path.join(FIXTURES, SORT_OK), copied)
+            ab_plan({"off": False, "on": True}.get(arm))(copied)
+            if arm == "on":
+                ab_steps(AB_ON)(copied)
+            for change in (off_changes if arm == "off" else on_changes):
+                change(copied)
+            folders.append(copied)
+        return report.sort_ab(folders)
+
+
+ab_lines = ab_case()
+check("sort ab: the on arm drew no stale header and kept every row on top: a gain", ab_lines[-1], "result: gain")
+check_true("sort ab: the launches by arm", ab_lines[0] == "Header sort A/B (P9-8): own_window off 1 launch, on 1.")
+check_true("sort ab: a click's row by arm", "| 10k_click | 2 / 0 | 130.0 / 0.0 | 130.0 / 14.0 | 12.0 / 14.0 | 1/1 / 1/1 | - / 1 |"
+           in ab_lines)
+check_true("sort ab: an undo's row: no draw watched in the off copy", "| 10k_undo | 0 / 0 | - / 0.0 | - / 14.0 | - / 14.0 | 1/1 / "
+           "1/1 | - / 1 |" in ab_lines)
+check_true("sort ab: the 200k rows labelled", any(line.startswith("| 200k_click (repeated items) |") for line in ab_lines))
+check_true("sort ab: the totals", any(line.startswith("Stale header time over these steps, a launch's sum, median: off ") and
+                                      "on 0.0 ms" in line and "D11 measured 12.3-14.1 ms" in line for line in ab_lines))
+ab_stale = ab_case(on_changes=[ab_steps({"stale_draws": "2", "stale_ms": "5000.0"}, ("10k_click",))])[-1]
+check_true("sort ab: the stale time didn't drop", ab_stale.startswith("result: no gain: the stale header time didn't drop (off ")
+           and ab_stale.endswith(", on 5000.0 ms)"))
+check("sort ab: the row on top moved in the on arm", ab_case(on_changes=[ab_steps({"top_after": "7400"}, ("50k_undo",))])[-1],
+      "result: no gain: the row on top moved with own_window on in 50k_undo")
+check("sort ab: an own window in the off arm", ab_case(off_changes=[ab_steps({"own_windows": "1"}, ("10k_click",))])[-1],
+      "result: no gain: an own window with own_window off: the flag didn't take")
+check("sort ab: no own window in the on arm", ab_case(on_changes=[ab_steps({"own_windows": "0"})])[-1],
+      "result: no gain: no own window in an own_window on launch: the flag didn't take")
+check("sort ab: one arm only", ab_case(arms=("on",))[-1], "result: no gain: no launch with own_window off")
+check("sort ab: the off arm only: no row on top lost in an arm with no launch", ab_case(arms=("off",))[-1],
+      "result: no gain: no launch with own_window on")
+check("sort ab: a plan without own_window", ab_case(arms=("off", "on", "none"))[-1],
+      "result: no gain: sortabnone.sort.r3.app.a1 has no own_window in its plan")
+check("sort ab: a launch whose sort verdict fails", ab_case(on_changes=[so_step("10k_click", "verified", "0")])[-1],
+      "result: no gain: sortabon.sort.r2.app.a1 (own_window on) fail: " + SO_CLICK)
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, "sortabon.sort.r1.app.a1")
+    shutil.copytree(os.path.join(FIXTURES, SORT_OK), copied)
+    ab_plan(True)(copied)
+    ab_launches, _ = report.load_launches(folder, "sortabon")
+    for launch in ab_launches:
+        report.analyse_launch(launch)
+    ab_text = report.build_report("sortabon", ab_launches, 0)
+    check_true("sort ab: the report names the arm", "sort r1 app, main, own_window on: pass." in ab_text)
+    edit_file("events-1.tsv", lambda lines: lines + ["# own_window_error\t9000000000\treason=not_a_bool"])(copied)
+    check_true("sort ab: a refused own_window is an error of the launch",
+               any("refused the plan's own_window" in e for e in report.verdict_launch(copied).errors))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--sort-ab", copied], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, universal_newlines=True)
+    check("the command line: --sort-ab", (done.returncode, done.stdout.strip().splitlines()[-1]),
+          (0, "result: no gain: no launch with own_window off; no own window in an own_window on launch: the flag didn't take"))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

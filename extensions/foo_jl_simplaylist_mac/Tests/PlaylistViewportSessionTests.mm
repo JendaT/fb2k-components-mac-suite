@@ -3859,6 +3859,223 @@ void tableFullEdits() {
 // says on main that no answer is coming, flush first. The session lets go of the request, keeps what's on screen and
 // what it still has to read, and the next edit, lookup or open reads that as it would have; a failure is never taken as
 // an empty answer, and never tried again from where it failed.
+// --- P9-8 (P9-D15, N4): the panel's own reorder, a header sort or its undo, shows the new groups at once ---
+
+// The group holding the track at index in what's up, by its start and header; nullopt where what's up didn't detect it.
+std::optional<std::pair<size_t, std::string>> groupAt(const GroupLayout &layout, size_t index) {
+    if (index < layout.detectedBegin || index >= layout.detectedEnd) return std::nullopt;
+    std::optional<std::pair<size_t, std::string>> found;
+    for (NSUInteger g = 0; g < layout.groupStarts.count && g < layout.groupHeaders.count; g++) {
+        const size_t start = (size_t)layout.groupStarts[g].unsignedLongValue;
+        if (start > index) break;
+        found = std::make_pair(start, std::string(layout.groupHeaders[g].UTF8String ?: ""));
+    }
+    return found;
+}
+
+// The group on top as detection would find it in the list as it is now.
+std::optional<std::pair<size_t, std::string>> wholeGroupAt(Rig &r, const PlaylistRef &ref, size_t index) {
+    return groupAt(r.detector.detect(*r.host.fakeSnapshot(ref)), index);
+}
+
+void tableOwnReorder() {
+    // The viewport at track 1503, 7 pt down into it, the whole list's groups up. 902 tracks moved to 1000: replaceAll with
+    // the count kept, and the track now at 1503 is in another album, whose group starts at 1500 as the old one did.
+    const auto opened = [](Rig &r) {
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        return a;
+    };
+    const auto ownWindows = [](const Rig &r) { return r.session.counts().ownWindows; };
+
+    g_context = "own reorder: unmarked, a sort keeps the old groups until validation, as before";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        const auto oldTop = groupAt(r.shown(), 1503);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "replaceAll");
+        CHECK(r.validationOut(), "the old groups kept, validation behind them");
+        CHECK_EQ(r.detector.windowReads, 0, "nothing read on main");
+        CHECK_EQ(ownWindows(r), 0, "no own window");
+        CHECK(groupAt(r.shown(), 1503) == oldTop && oldTop != wholeGroupAt(r, a, 1503), "the old group on top, stale");
+        CHECK_TOP(r, 1503, 7, "the viewport where it was");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "until validation puts the whole list's up");
+        CHECK_TOP(r, 1503, 7, "the row on top kept");
+    }
+
+    g_context = "own reorder: a marked sort opens a window with the new groups";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        // As the controller does: armed right before the reorder, the flush at once, cleared after it.
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "replaceAll");
+        CHECK_EQ(r.opens, 1, "one open");
+        CHECK_EQ(ownWindows(r), 1, "its own window");
+        CHECK(r.detector.windowReads > 0, "read on main, where the list lands");
+        CHECK(!r.validationOut(), "not the old groups kept for validation");
+        CHECK(!r.shownDirty().has_value(), "nothing up that's left of the old groups");
+        CHECK(groupAt(r.shown(), 1503).has_value() && groupAt(r.shown(), 1503) == wholeGroupAt(r, a, 1503),
+              "the sorted list's group on top at once");
+        CHECK_TOP(r, 1503, 7, "the row on top kept, at its offset");
+        CHECK(!r.session.ownReorderExpected(), "the mark gone");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's once its correction lands");
+        CHECK_TOP(r, 1503, 7, "the row on top still kept");
+        CHECK(equalRaw(r.layouts[a], r.shown()), "and that's what's cached");
+    }
+
+    // Cmd+Z of the sort: a clear, then the point's tracks added at 0 (M4), which moves a held anchor to the first track. The
+    // kept groups never applied it; a window lands on it, so the own reorder lands where the row on top was instead.
+    const auto sorted = [&opened](Rig &r) {
+        const PlaylistRef a = opened(r);
+        r.host.undoBackup(a);
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.settle();
+        r.resetCounts();
+        return a;
+    };
+
+    g_context = "own reorder: unmarked, the sort's undo keeps the old groups, the viewport where it was";
+    {
+        Rig r;
+        const PlaylistRef a = sorted(r);
+        CHECK(r.host.undoRestore(a), "the sort's undo point");
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a clear and an add");
+        CHECK(r.validationOut(), "the old groups kept");
+        CHECK_EQ(ownWindows(r), 0, "no own window");
+        CHECK_TOP(r, 1503, 7, "the viewport where it was");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the starting order's groups once validation lands");
+        CHECK_TOP(r, 1503, 7, "still");
+    }
+
+    g_context = "own reorder: the marked undo opens a window where the row on top was, not at the first track";
+    {
+        Rig r;
+        const PlaylistRef a = sorted(r);
+        r.session.expectOwnReorder(a);
+        CHECK(r.host.undoRestore(a), "the sort's undo point");
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a clear and an add");
+        CHECK_EQ(ownWindows(r), 1, "its own window");
+        CHECK(!r.validationOut(), "not the old groups kept");
+        CHECK_TOP(r, 1503, 7, "the row on top kept, though the clear moved the held anchor to the first track");
+        CHECK(groupAt(r.shown(), 1503) == wholeGroupAt(r, a, 1503), "the starting order's group on top at once");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1503, 7, "still");
+    }
+
+    // A sort that moves less than a quarter of the list is a span applyDelta builds on: no open takes the mark, and the end
+    // of the flush drops it, so the next wide reorder, not the panel's, keeps today's path.
+    g_context = "own reorder: the mark never outlives one flush";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 10, 12, 20);
+        r.shared.flushNow();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Span, "a narrow reorder's span");
+        CHECK_EQ(r.opens, 0, "no open");
+        CHECK(!r.session.ownReorderExpected(), "the mark gone with its flush, though no open took it");
+        r.settle();
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        CHECK(r.validationOut(), "the next wide reorder keeps the old groups, as before");
+        CHECK_EQ(ownWindows(r), 0, "no own window");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+
+        // A flush with only the metadb's notes ends it too.
+        r.session.expectOwnReorder(a);
+        r.host.tracksChanged({"file://elsewhere"});
+        r.pump();
+        CHECK(!r.session.ownReorderExpected(), "a notes-only flush drops it");
+    }
+
+    g_context = "own reorder: a switch clears it";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        const PlaylistRef b = r.add("B");
+        r.session.expectOwnReorder(a);
+        r.host.activate(b);
+        r.pump();
+        CHECK(isCurrent(r, b), "B on screen");
+        CHECK(!r.session.ownReorderExpected(), "the switch's open took it");
+        r.completeEverything();
+        r.host.activate(a);
+        r.settle();
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        CHECK(r.validationOut(), "back on A, a wide reorder keeps the old groups, as before");
+        CHECK_EQ(ownWindows(r), 0, "no own window");
+    }
+
+    g_context = "own reorder: with a window up it opens a window as before, and lands where the edit moved it";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.resetCounts();
+        CHECK(r.continuationOut(), "a window up, its correction out");
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        CHECK_EQ(ownWindows(r), 0, "not counted: today's path opens a window here anyway");
+        CHECK(r.detector.windowReads > 0, "a window");
+        CHECK_TOP(r, 1503, 7, "at the anchor");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    g_context = "own reorder: another panel on the playlist keeps today's path";
+    {
+        Rig first;
+        Rig second(first.shared);
+        const PlaylistRef a = first.add("A");
+        first.store.landed[a] = {1503, 7};
+        first.host.activate(a);
+        first.pump();
+        first.completeEverything();
+        second.completeEverything();
+        first.resetCounts();
+        second.resetCounts();
+        first.session.expectOwnReorder(a);
+        first.host.moveTracks(a, 0, 902, 1000);
+        first.shared.flushNow();
+        first.session.clearOwnReorder();
+        CHECK_EQ(ownWindows(first), 1, "the panel that sorted opens its own window");
+        CHECK(!first.validationOut(), "with no old groups kept");
+        CHECK_EQ(ownWindows(second), 0, "the other doesn't");
+        CHECK(second.validationOut(), "it keeps the old groups until validation, as before");
+        first.completeEverything();
+        second.completeEverything();
+        CHECK(sameAsWholeList(first, a) && sameAsWholeList(second, a), "both end on the whole list's");
+    }
+}
+
 void tableFailures() {
     g_context = "failures: a window's correction";
     {
@@ -6575,6 +6792,7 @@ int main(void) {
         tableX();
         tableWindowEdits();
         tableFullEdits();
+        tableOwnReorder();
         tableBudgets();
         tableFailures();
         tablePatchedLists();

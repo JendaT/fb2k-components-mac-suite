@@ -259,6 +259,7 @@ public:
         int knobWaits = 0;      // answers that came back while the knob was held, and waited for its release (S23)
         int jobsFailed = 0;     // jobs whose worker threw, with no answer (FX5)
         int findsFailed = 0;    // and lookups
+        int ownWindows = 0;     // opens for the panel's own reorder that opened a window where the groups stayed (P9-8)
         RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last grouped edit came to
         // Corrections that held the viewport to an anchor, and the last one's drift, what anchor_drift marks (D21):
         // anchorDriftCentipixels, which correction, and whether it waited for the knob.
@@ -320,6 +321,20 @@ public:
     // change's classes (SimPlaylistSettings.h) need. viewportResized: the clip view's height changed with it.
     std::optional<ScrollAnchor> beginSettingsChange();
     void endSettingsChange(const std::optional<ScrollAnchor> &anchor, unsigned classes, bool viewportResized);
+    // The panel's own reorder of ref is about to happen (p9-design P9-8, P9-D15): a header sort's reorder, or Cmd+Z or Undo
+    // Sort while its mark is live and its sort made the undo point (N4). Armed by the controller right before the host call
+    // and cleared by it right after the flush that follows, whatever that flush did. If that flush opens ref again with
+    // the whole list's groups up and the count kept, which would keep the old groups up until validation, it opens a window
+    // instead, landing where the row on top was before the edit, so the first draw shows the new groups (Map 2 option c).
+    // Every other path is today's: a narrow reorder's span, a window already up, a count that changed. Any open takes the
+    // mark, a switch among them, and so does the end of any flush (applyChanges), so it never outlives one. Other panels on
+    // the same playlist, other components' sorts, Randomize, Reverse, the Sort submenu and Redo are never armed.
+    void expectOwnReorder(const PlaylistRef &ref) { m_ownReorder = ref; }
+    void clearOwnReorder() {
+        m_ownReorder.reset();
+        m_ownReorderAnchor.reset();
+    }
+    bool ownReorderExpected() const { return m_ownReorder.has_value(); }
     // For on_quit: the position of the playlist on screen, stored.
     void persistForQuit();
     // A running job looks at this between chunks, and one still queued as it starts. Its answer is never
@@ -527,6 +542,12 @@ private:
     // the one before is cancelled, and a lookup's, as the next lookup goes only once the one out has answered.
     std::vector<Waiting> m_waiting;
     bool m_takingWaiting = false;  // liveScrollEnded is taking them: a correction's drift says it waited
+
+    // The panel's own reorder on its way (expectOwnReorder), and the position the edit's flush took before moving it through
+    // the deltas, which an undo's clear-and-add sends to the first track (M4): where its window lands, as the row on top
+    // stays on top while the groups are kept. Both taken by the next open and dropped at the end of every flush.
+    std::optional<PlaylistRef> m_ownReorder;
+    std::optional<ScrollAnchor> m_ownReorderAnchor;
 
     Counts m_counts;
     // What an answer on its way checks before it reaches this object, which a closed panel has destroyed.

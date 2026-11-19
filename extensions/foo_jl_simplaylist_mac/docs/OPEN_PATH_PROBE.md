@@ -3727,7 +3727,9 @@ then **checked on its own**, off main in a place in the shutdown gate: the host'
 column's sort pattern, in the step's direction, must give the identity (ties keep their order both ways). While the sort's order
 is out a 1 ms timer on main gives the **longest gap** on main (`MainGapTicks`). At each draw after the step's reorder
 (`sort_reorder_e`), up to 50 visible detected groups' headers are held to their first track formatted now with the panel's
-header pattern: the draws that showed a **stale header**, and from the reorder to the first draw with none.
+header pattern: the draws that showed a **stale header**, and from the reorder to the first draw with none. From P9-8 an undo
+step (⌘Z, Undo Sort) is watched the same way from the moment its key or item was sent, and `own_windows` counts the step's
+opens that were the panel's own reorder opening a window (the session's `Counts::ownWindows`).
 
 ```
 # trial_begin     <t_ns>  index= kind=sort variant=main|bound|quit|quit_check
@@ -3735,8 +3737,8 @@ header pattern: the draws that showed a **stale header**, and from the reorder t
 # sort_step       <t_ns>  index= step= name= target= driven=0|1 why= snapshots= applies= result= order= count= undo=0|1 redo=0|1
                           active=10k|50k|200k|start|other|none mark_col=same|other|- mark_desc= mark_undo= ind_col=same|other|-
                           ind_desc= menu= groups_before= groups_after= top_before= top_after= main_gap_ms= first_grouped_ms=
-                          stale_draws= stale_ms= stale_checked= verified=1|0|- descending=0|1|- a_order= settle=ok|timeout
-                          waited_ms= put_back=-|same|restored|replaced
+                          stale_draws= stale_ms= stale_checked= own_windows= verified=1|0|- descending=0|1|- a_order=
+                          settle=ok|timeout waited_ms= put_back=-|same|restored|replaced
 # sort_quit       <t_ns>  index= count= order= order_begun=0|1 running=0|1 waited_ms=
 # sort_quit_check <t_ns>  index= found=0|1 count= order= removed=0|1
 # trial_end       <t_ns>  index= kind=sort variant= status=ok|error elapsed_ms= steps= driven= not_driven= guard_stops= finder_acts= left=
@@ -3770,10 +3772,29 @@ nothing playing, and the scratch playlist was found in the order launch 1 noted,
 was aborted by the quit or came back first.
 
 The report's `## Header sort` lists each launch's checks, then for the sort steps (`10k_click`, `10k_click_again`, the menu's,
-the 50k ones, `200k_click`, `bound_click`) the main-thread spans, `sort_order` off main, the longest gap, the groups before and
-after (N13: a sort by a track field splits the albums into one group a track, as foobar2000's grouped views do), the first
-grouped paint after the reorder and the stale header draws. They're reported, not gated. The 200k rows say "repeated items": the
-list repeats the 50k one four times, so its cold reads undercount.
+the 50k ones, `200k_click`, `bound_click`) and from P9-8 the first undo of each and Undo Sort (`10k_undo`, `10k_undo_sort`, the
+50k ones, `200k_undo`, `bound_undo`) the main-thread spans, `sort_order` off main, the longest gap, the groups before and after
+(N13: a sort by a track field splits the albums into one group a track, as foobar2000's grouped views do), the first grouped
+paint after the reorder, the stale header draws and the own windows. They're reported, not gated. The 200k rows say "repeated
+items": the list repeats the 50k one four times, so its cold reads undercount.
+
+**P9-8's A/B** (N15, P9-D15): a header sort's reorder, and ⌘Z or Undo Sort while the mark is live and its sort made the undo
+point (N4), are the panel's own reorder (`PlaylistViewportSession::expectOwnReorder`, armed right before the host call, cleared
+once its flush has run). That flush, which would keep the old groups up until validation (about 130 ms at 50k, measured), opens
+a window instead, landing on the row that was on top before the edit, so the first draw has the new groups: in the on arm a
+sort step's `sort_flush` holds that window's read on main (its `sync` spans, as a count-changing replace's), and an undo's
+flush runs inside its step's ⌘Z or Undo Sort rather than on the callbacks' hop. Other panels on the
+playlist, other components' sorts, Randomize, Reverse, the Sort submenu, a second ⌘Z and Redo keep today's path. The plan's
+probe-only `"own_window": false` (`measure_open_path.sh --sort --own-window off`) leaves it all unarmed, as P9-7 built it;
+`--own-window on`, or a plan without the field, is the shipped behaviour; `# own_window <t_ns> on|off` says the probe read it,
+`# own_window_error` that it refused a value that isn't a bool. Run the arms ABBA at 10k and 50k (the main variant has both),
+each under its own label, and hold them with `probe_report.py --sort-ab <launch folder>...`: for each sort and undo step and arm,
+the median stale draws, stale ms, first right paint (the stale time when a draw was stale, else the first grouped paint), first
+grouped paint, the row on top kept (`top_after` equal to `top_before`) and the own windows, then the stale header time over
+those steps (each launch's sum, the median by arm), and `result: gain` when every launch's `--sort-verdict` passes, the on arm's
+stale time is lower, the on arm keeps the row on top wherever the off arm did, and the flag took (own windows in every on launch,
+none in an off launch); otherwise `result: no gain: <why>`. The first grouped paint is listed, not gated: the off arm's is the
+old groups at once, the on arm's a window's, which D11 measured at 12.3-14.1 ms for count-changing replaces.
 
 The census: the plan names the fixtures, so their playlist files aren't held (K11); a fixture's markers, which the sorts and undos
 move, are allowed on a sort trial by `census_host_deltas.txt`'s `sort markers:fixture`, from the design and unmeasured until the
@@ -3789,7 +3810,8 @@ text).
 
 **Not verified in the host**: all of it, until the orchestrator runs `--sort`, `--sort --bound` and `--sort --quit`: every
 timing, the host's undo and reorder costs at 200k, the stale header duration, and whether a real click in a background launch
-reaches the header bar as it reaches the view.
+reaches the header bar as it reaches the view. P9-8's gain, until the A/B: kept only if `--sort-ab` says `result: gain`,
+otherwise reverted by a new commit.
 
 ## Census
 

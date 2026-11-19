@@ -20,6 +20,12 @@
 //  change of columns that leaves none with its key. A change of tags (a modify) leaves it. The header bar's chevron follows
 //  it.
 //
+//  P9-8 (P9-D15, N4, N15): the sort's reorder is the session's own reorder (PlaylistViewportSession::expectOwnReorder), armed
+//  right before the reorder and cleared once its flush has run, so that flush opens a window with the new groups instead of
+//  keeping the old ones until validation. Cmd+Z and Undo Sort are armed the same way only while the mark is live and its sort
+//  made the undo point, and then flush at once; any other undo, and every redo, goes as before. A probe plan's
+//  "own_window": false leaves everything unarmed, for the A/B.
+//
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone.
 //
 
@@ -54,6 +60,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)headerSortColumn:(ColumnDefinition *)column descending:(nullable NSNumber *)descending;
 // The menu's Undo Sort: the commands' undo of the panel's playlist, as Cmd+Z.
 - (void)headerUndoSort;
+// Cmd+Z's and Undo Sort's undo of the panel's playlist: armed as the panel's own reorder (P9-8) while the mark is live and its
+// sort made the undo point, otherwise the commands' undo alone.
+- (void)undoWithHeaderSortMark;
 
 // What clears the mark: a flush's changes, from the panel's apply path; the playlist the panel now shows, from its open
 // (SimPlaylistPanelSide::showing); a change of the panel's columns.
@@ -85,6 +94,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)probeSortMark;
 - (nullable NSString *)probeSortIndicator;
 - (BOOL)probeSortRunning;
+// P9-8: the session's opens for the panel's own reorder that opened a window where the groups would have stayed, so far.
+- (NSInteger)probeOwnWindows;
 @end
 #endif
 

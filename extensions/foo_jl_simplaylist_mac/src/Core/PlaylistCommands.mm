@@ -564,6 +564,13 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
 - (void)sortPanelPlaylistByPattern:(NSString *)pattern
                         descending:(BOOL)descending
                         completion:(void (^)(ColumnSortResult))completion {
+    [self sortPanelPlaylistByPattern:pattern descending:descending willReorder:nil completion:completion];
+}
+
+- (void)sortPanelPlaylistByPattern:(NSString *)pattern
+                        descending:(BOOL)descending
+                       willReorder:(void (^)(void))willReorder
+                        completion:(void (^)(ColumnSortResult))completion {
     void (^finish)(ColumnSortResult) = ^(ColumnSortResult result) {
         if (completion) completion(result);
     };
@@ -591,12 +598,19 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     [self cancelColumnSort];
     const uint64_t serial = ++_sortSerial;
     __weak PlaylistCommands *weakSelf = self;
+    // Kept until the order is back, a later turn: copied off the caller's stack.
+    void (^beforeReorder)(void) = [willReorder copy];
     _sortJob = _host->startSortOrder(
         snapshot, std::string(pattern.UTF8String ?: ""), descending,
-        [weakSelf, serial, ref, snapshot, finish](std::optional<std::vector<size_t>> order) {
+        [weakSelf, serial, ref, snapshot, beforeReorder, finish](std::optional<std::vector<size_t>> order) {
             PlaylistCommands *strongSelf = weakSelf;
             if (!strongSelf) return;
-            [strongSelf sortOrderCame:std::move(order) serial:serial ref:ref snapshot:snapshot finish:finish];
+            [strongSelf sortOrderCame:std::move(order)
+                               serial:serial
+                                  ref:ref
+                             snapshot:snapshot
+                          willReorder:beforeReorder
+                               finish:finish];
         });
     if (!_sortJob) finish(ColumnSortResultNoPattern);
 }
@@ -606,6 +620,7 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
                serial:(uint64_t)serial
                   ref:(const PlaylistRef &)ref
              snapshot:(const TrackListPtr &)snapshot
+          willReorder:(void (^)(void))willReorder
                finish:(void (^)(ColumnSortResult))finish {
     if (serial != _sortSerial) {
         finish(ColumnSortResultCancelled);
@@ -622,14 +637,15 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
         return;
     }
     SPL_BEGIN(sort_apply);
-    const ColumnSortResult result = [self applySortOrder:*order ref:ref snapshot:*snapshot];
+    const ColumnSortResult result = [self applySortOrder:*order ref:ref snapshot:*snapshot willReorder:willReorder];
     SPL_END(sort_apply, (int32_t)result, (int32_t)snapshot->count());
     finish(result);
 }
 
 - (ColumnSortResult)applySortOrder:(const std::vector<size_t> &)order
                                ref:(const PlaylistRef &)ref
-                          snapshot:(const TrackList &)snapshot {
+                          snapshot:(const TrackList &)snapshot
+                       willReorder:(void (^)(void))willReorder {
     const TrackListPtr now = _host->allTracks(ref);
     bool same = now && now->count() == snapshot.count() && order.size() == snapshot.count();
     for (size_t i = 0; same && i < snapshot.count(); i++) same = now->identity(i) == snapshot.identity(i);
@@ -640,6 +656,7 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Reorder)) return ColumnSortResultRefused;
     if (simplaylist::isIdentityOrder(order)) return ColumnSortResultAlreadyInOrder;
     _host->undoBackup(ref);
+    if (willReorder) willReorder();
     SPL_BEGIN(sort_reorder);
     const bool reordered = _host->reorderItems(ref, order);
     SPL_END(sort_reorder, reordered ? 1 : 0, (int32_t)order.size());

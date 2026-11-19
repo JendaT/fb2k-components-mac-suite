@@ -854,10 +854,11 @@
 }
 
 // Cmd+Z and Cmd+Shift+Z: the panel's playlist's undo and redo through the commands (the active playlist's, with no
-// target), with no gate, whatever is on screen (PlaylistCommands).
+// target), with no gate, whatever is on screen (PlaylistCommands). The undo of a header sort while its mark is live is the
+// panel's own reorder (P9-8, SimPlaylistController+HeaderSort.h); redo never is.
 - (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
     simplaylist::runGuarded("Undo/redo", ^{
-        [self->_commands undoPanelPlaylist];
+        [self undoWithHeaderSortMark];
     });
 }
 

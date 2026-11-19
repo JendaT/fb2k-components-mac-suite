@@ -97,6 +97,9 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     m_hooks.openWillBegin();
     SPL_SCOPE(rebuild);
     m_counts.opens++;
+    // The panel's own reorder (P9-8): this open takes the mark, whatever path it goes, a switch's included.
+    const std::optional<PlaylistRef> ownReorder = std::exchange(m_ownReorder, std::nullopt);
+    const std::optional<ScrollAnchor> ownReorderAnchor = std::exchange(m_ownReorderAnchor, std::nullopt);
     // Whatever's on screen after this is read after every item event so far (openIfDifferent).
     m_heardMarks = m_layouts.markSequence();
     // The list held for the playlist on screen, kept if this is a switch away from it.
@@ -221,10 +224,12 @@ void PlaylistViewportSession::open(bool captureAnchor) {
             SPL_END(cache, cacheHit ? 1 : 0, freshness);
         }
 
+        // The panel's own reorder of this playlist (P9-8, P9-D15), armed by the controller for this flush.
+        const bool ownReorderHere = !switching && ownReorder && *ownReorder == *targetRef;
         if (cacheHit) {
             // Usable now, and validation is on its way.
             restoreBeforeFirstDraw(*targetRef);
-        } else if (!switching && showsFullLayout(itemCount, spec)) {
+        } else if (!switching && showsFullLayout(itemCount, spec) && !ownReorderHere) {
             // Same list length, same spec, with the whole list's groups up. They stay until validation says
             // otherwise, so no window and nothing detected on main. Since S20 only an edit applyDelta can't build
             // on gets here, a sort or another replaceAll that kept the count, and shows the old groups until then.
@@ -233,6 +238,14 @@ void PlaylistViewportSession::open(bool captureAnchor) {
             m_rawDirty = IndexRange{0, itemCount};
             validate();
         } else {
+            if (ownReorderHere && showsFullLayout(itemCount, spec)) {
+                // The panel's own sort, or its undo, where the old groups would have stayed: a window instead, so the first
+                // draw has the new groups around where it lands (Map 2 option c). It lands on the row that was on top before
+                // the edit, at its offset, as the kept groups would have shown it: the same tracks in another order keep
+                // their places' count, and an undo's clear-and-add would otherwise send it to the first track (M4).
+                m_counts.ownWindows++;
+                if (ownReorderAnchor) m_held[*targetRef] = *ownReorderAnchor;
+            }
             openWindow(*targetRef, itemCount, spec);
         }
     } else {
@@ -801,6 +814,12 @@ void PlaylistViewportSession::putLayout(const PlaylistRef &ref) {
 // =============================================================================
 
 void PlaylistViewportSession::applyChanges(const PlaylistChanges &changes, const ChangedTracksPtr &changedTracks) {
+    // The panel's own reorder (P9-8) lasts this flush at most, whatever it does: an open takes it on the way, and it goes
+    // here otherwise, so a narrow reorder's span, or a flush that held none of it, leaves nothing for a later reorder.
+    struct OwnReorderEnds {
+        PlaylistViewportSession &session;
+        ~OwnReorderEnds() { session.clearOwnReorder(); }
+    } ownReorderEnds{*this};
     if (!changes.touchesPlaylist() && !changedTracks) return;
     const std::optional<PlaylistRef> targetRef = target();
     // A target that names no playlist, with nothing on screen: nothing to open, and opening it on every flush would be
@@ -940,6 +959,9 @@ std::optional<ScrollAnchor> PlaylistViewportSession::holdPositionThrough(const s
     std::optional<ScrollAnchor> anchor = m_established ? m_probe.capture() : std::nullopt;
     if (!anchor) anchor = heldAnchor(*m_current);
     if (!anchor) return std::nullopt;
+    // The panel's own reorder (P9-8): where it was, for open() to land on if it opens a window where the groups would have
+    // stayed. Nothing else reads it.
+    if (m_ownReorder && *m_ownReorder == *m_current) m_ownReorderAnchor = *anchor;
     const ScrollAnchor moved{translateIndex(deltas, anchor->index), anchor->offset};
     m_held[*m_current] = moved;
     return m_established ? std::optional<ScrollAnchor>(moved) : std::nullopt;

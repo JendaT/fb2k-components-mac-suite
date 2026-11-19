@@ -637,11 +637,20 @@ def browsing_hidden_trial(index, trial):
 # P9-7: the sort trial, as the probe writes it. main: each fixture's steps, the 10k extras and the 200k scratch playlist's;
 # bound: the panel bound to 50k; quit: its three steps, the click and the end with the sort's work in the host, whose quit
 # the plan's end then writes; quit_check: the scratch playlist read and removed. With app_mode sort_bad the first click
-# isn't verified by the host's own sort.
+# isn't verified by the host's own sort. P9-8: each sort step and each undo of a live mark opens its own window and draws no
+# stale header, unless the plan's own_window is false, and then it draws two stale ones over 130 ms and opens none.
 SORT_FIELDS = ("driven", "why", "snapshots", "applies", "result", "order", "count", "undo", "redo", "active", "mark_col",
                "mark_desc", "mark_undo", "ind_col", "ind_desc", "menu", "groups_before", "groups_after", "top_before",
-               "top_after", "main_gap_ms", "first_grouped_ms", "stale_draws", "stale_ms", "stale_checked", "verified",
-               "descending", "a_order", "settle", "waited_ms", "put_back")
+               "top_after", "main_gap_ms", "first_grouped_ms", "stale_draws", "stale_ms", "stale_checked", "own_windows",
+               "verified", "descending", "a_order", "settle", "waited_ms", "put_back")
+sort_own_window = plan.get("own_window") is not False
+def own(fields):
+    """A sort step's or a live mark's undo's draws and own windows (P9-8), by the plan's own_window."""
+    if sort_own_window:
+        fields.update({"own_windows": "1", "stale_draws": "0", "stale_ms": "0.0", "first_grouped_ms": "14.0"})
+    else:
+        fields.update({"own_windows": "0", "stale_draws": "2", "stale_ms": "130.0", "first_grouped_ms": "3.0"})
+    return fields
 sort_quit_plan = any(t.get("kind") == "sort" and t.get("variant") == "quit" for t in plan["trials"])
 def sort_trial(index, trial):
     global now
@@ -661,8 +670,8 @@ def sort_trial(index, trial):
                   "undo": "0", "redo": "0", "active": "10k", "mark_col": "-", "mark_desc": "-", "mark_undo": "-",
                   "ind_col": "-", "ind_desc": "-", "menu": "-", "groups_before": "10", "groups_after": "10",
                   "top_before": "0", "top_after": "0", "main_gap_ms": "0.0", "first_grouped_ms": "-1.0", "stale_draws": "0",
-                  "stale_ms": "-1.0", "stale_checked": "0", "verified": "-", "descending": "-", "a_order": "-",
-                  "settle": "ok", "waited_ms": "300", "put_back": "-"}
+                  "stale_ms": "-1.0", "stale_checked": "0", "own_windows": "0", "verified": "-", "descending": "-",
+                  "a_order": "-", "settle": "ok", "waited_ms": "300", "put_back": "-"}
         fields.update(given)
         if fields["snapshots"] == "1":
             ev("sort_snapshot_b")
@@ -682,10 +691,10 @@ def sort_trial(index, trial):
             now, index, number[0], name, target, " ".join("%s=%s" % (key, fields[key]) for key in SORT_FIELDS)))
         number[0] += 1
     def sorted_by(order, descending, menu, verified="1"):
-        return {"snapshots": "1", "applies": "1", "result": "0", "order": order, "undo": "1", "mark_col": "same",
-                "mark_desc": "1" if descending else "0", "mark_undo": "1", "ind_col": "same",
-                "ind_desc": "1" if descending else "0", "menu": menu, "verified": verified,
-                "descending": "1" if descending else "0"}
+        return own({"snapshots": "1", "applies": "1", "result": "0", "order": order, "undo": "1", "mark_col": "same",
+                    "mark_desc": "1" if descending else "0", "mark_undo": "1", "ind_col": "same",
+                    "ind_desc": "1" if descending else "0", "menu": menu, "verified": verified,
+                    "descending": "1" if descending else "0"})
     if variant == "main":
         for target, count, extras in (("10k", "10000", True), ("50k", "50000", False)):
             start, up, down, menu_down = ("1" + target[:2]) * 4, ("a" + target[:2]) * 4, ("d" + target[:2]) * 4, ("e" + target[:2]) * 4
@@ -696,14 +705,14 @@ def sort_trial(index, trial):
             bad = mode == "sort_bad" and target == "10k"
             step(target + "_click", target, count=count, active=target, **sorted_by(up, False, "A+_D+", "0" if bad else "1"))
             step(target + "_click_again", target, count=count, active=target, **sorted_by(down, True, "A+*_D+_U+"))
-            step(target + "_undo", target, order=up, count=count, active=target, undo="1", redo="1")
+            step(target + "_undo", target, order=up, count=count, active=target, undo="1", redo="1", **own({}))
             step(target + "_undo_again", target, order=start, count=count, active=target, redo="1")
             step(target + "_menu_descending", target, count=count, active=target, **sorted_by(menu_down, True, "A+_D+"))
-            step(target + "_undo_sort", target, order=start, count=count, active=target, redo="1", menu="A+_D+*_U+")
+            step(target + "_undo_sort", target, order=start, count=count, active=target, redo="1", menu="A+_D+*_U+", **own({}))
             if extras:
                 step("10k_playing", target, order=start, count=count, active=target, redo="1")
                 step("10k_double_click", target, count=count, active=target, **sorted_by(up, False, "A+_D+"))
-                step("10k_double_undo", target, order=start, count=count, active=target, redo="1")
+                step("10k_double_undo", target, order=start, count=count, active=target, redo="1", **own({}))
             step(target + "_put_back", target, order=start, count=count, active=target, redo="1", put_back="same")
         scratch = "2002002002002002"
         step("200k_make", "200k", order=scratch, count="200000", active="50k")
@@ -711,7 +720,7 @@ def sort_trial(index, trial):
         lines.append("# sort_target\t%d\tindex=%d target=200k status=ok items=200000 column=2 kind=title menu=A+_D+" % (now, index))
         step("200k_deep", "200k", order=scratch, count="200000", active="200k")
         step("200k_click", "200k", count="200000", active="200k", **sorted_by("a200a200a200a200", False, "A+_D+"))
-        step("200k_undo", "200k", order=scratch, count="200000", active="200k", redo="1")
+        step("200k_undo", "200k", order=scratch, count="200000", active="200k", redo="1", **own({}))
         step("200k_lock", "200k", order=scratch, count="200000", active="200k", redo="1")
         step("200k_locked_click", "200k", order=scratch, count="200000", active="200k", redo="1", menu="A-_D-")
         step("200k_unlock", "200k", order=scratch, count="200000", active="200k", redo="1")
@@ -726,7 +735,7 @@ def sort_trial(index, trial):
         lines.append("# sort_target\t%d\tindex=%d target=50k status=ok items=50000 column=2 kind=title menu=A+_D+" % (now, index))
         step("bound_deep", "50k", order="5050505050505050", count="50000", a_order=a)
         step("bound_click", "50k", count="50000", a_order=a, **sorted_by("a50a50a50a50a50a", False, "A+_D+"))
-        step("bound_undo", "50k", order="5050505050505050", count="50000", redo="1", a_order=a)
+        step("bound_undo", "50k", order="5050505050505050", count="50000", redo="1", a_order=a, **own({}))
         step("bound_put_back", "50k", order="5050505050505050", count="50000", redo="1", put_back="same", a_order=a)
         left = "0"
     else:
@@ -4711,17 +4720,26 @@ same "a root in the repo is refused" "$?" "2"
 section "measure_open_path.sh: the header sort (P9-7)"
 expect_measure "it needs a label" 1 -- --sort
 expect_measure "not with the router" 1 -- --sort --router --label so0
-output_has "says so" "--sort takes a label, --bound or --quit, --component, --dry-run and --no-daily-ok, and nothing else"
+output_has "says so" "--sort takes a label, --bound or --quit, --own-window, --component, --dry-run and --no-daily-ok, and nothing else"
 expect_measure "nor Preferences" 1 -- --sort --prefs --label so0
 expect_measure "nor a reused copy" 1 -- --sort --reuse-run --label so0
 expect_measure "nor both variants" 1 -- --sort --bound --quit --label so0
 output_has "says so" "--sort takes --bound or --quit, not both"
 expect_measure "--quit alone" 1 -- --quit --label so0
 output_has "says so" "--quit goes with --sort"
+expect_measure "--own-window alone (P9-8)" 1 -- --own-window on --label so0
+output_has "says so" "--own-window goes with --sort"
+expect_measure "--own-window takes on or off" 1 -- --sort --own-window maybe --label so0
+output_has "says so" "--own-window takes on or off: 'maybe'"
+expect_measure "--own-window needs a value" 1 -- --sort --label so0 --own-window
+output_has "says so" "--own-window needs on or off"
 expect_measure "a dry run" 0 -- --sort --label sodry --dry-run
 output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
 output_has "the launch" "sodry.sort.r1.app.a1: sort main: 10k and 50k by a header click"
 output_has "the verdict to come" "probe_report.py --sort-verdict"
+same "it writes nothing" "$(launch_folders sodry)" "0"
+expect_measure "a dry run of an A/B arm (P9-8)" 0 -- --sort --own-window off --label sodry --dry-run
+output_has "the arm on the launch's line" "own_window off (P9-8's A/B)"
 same "it writes nothing" "$(launch_folders sodry)" "0"
 expect_measure "a dry run of the quit pair" 0 -- --sort --quit --label sodry --dry-run
 output_has "launch 1, checked as an in-flight quit" "probe_sandbox.sh quit-check sodry.sort_quit.r1.app.a1"
@@ -4734,6 +4752,20 @@ same "the plan: the main variant, both fixtures, nothing pinned" \
     "['sort'] main ['f10k', 'f50k'] None sort"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "so1.sort"
 if report_of so1 | grep -q '^## Header sort'; then ok; else bad "the report has no Header sort section"; fi
+same "no arm: the plan has no own_window" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("own_window", "absent"))' "$ROOT/out/so1.sort.r1.app.a1/plan.json")" "absent"
+expect_measure "an A/B arm, off (P9-8)" 0 -- --sort --own-window off --label so5
+output_has "its verdict" "Header sort (main): pass"
+expect_measure "and on" 0 -- --sort --own-window on --label so6
+same "the plans' own_window" \
+    "$(for l in so5 so6; do python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["own_window"])' "$ROOT/out/$l.sort.r1.app.a1/plan.json"; done | tr '\n' ' ')" \
+    "False True "
+if report_of so6 | grep -q '^sort r1 app, main, own_window on: pass\.$'; then ok; else bad "the report doesn't name the arm"; fi
+same "the A/B: the on arm drew no stale header" \
+    "$(python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --sort-ab "$ROOT/out/so5.sort.r1.app.a1" "$ROOT/out/so6.sort.r1.app.a1" | tail -1)" "result: gain"
+same "and with the arms the wrong way round, no gain" \
+    "$(python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --sort-ab "$ROOT/out/so1.sort.r1.app.a1" "$ROOT/out/so5.sort.r1.app.a1" | tail -1)" \
+    "result: no gain: so1.sort.r1.app.a1 has no own_window in its plan; no launch with own_window on"
 expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
