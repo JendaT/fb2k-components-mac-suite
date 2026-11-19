@@ -290,7 +290,7 @@ inline size_t utf8Cut(std::string_view text, size_t max) {
 // Origin (D214, D215, K18)
 
 struct Origin {
-    std::string source;  // the component that filled the list (its GUID text, say)
+    std::string source;  // the component that filled the list: its file name (JL_COMPONENT_FILE)
     std::string kind;    // album, artist, playlist, search, ...
     std::string label;   // what the band shows: "Playing from <label>"
     std::string query;
