@@ -15,6 +15,7 @@ t_ns	event	thread	a	b	c
 3671000000	draw_e	259	0	0	0
 # welcome_png	3000000000	status=ok file=welcome-done.png
 # welcome_choice	3000000001	index=0 style=1 size=2 pre_style=0 pre_row=1 pre_tile=1 set=1
+# welcome_return	3000000002	index=0 event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=1
 # welcome_keys	3700000000	index=0 welcome_seen=1 jl_browsing_mode=- display_style=1 display_size=2 grid_tile_size=- router_on=0
 # welcome_applied	3990000000	index=0 settle=ok waited_ms=340 style=1 want_style=1 draws=2
 # trial_end	4000000000	index=0 kind=welcome status=ok elapsed_ms=2000 guard_stops=0

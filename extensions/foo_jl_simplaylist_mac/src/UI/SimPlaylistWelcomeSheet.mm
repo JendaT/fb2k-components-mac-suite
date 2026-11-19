@@ -379,6 +379,16 @@ NSEvent *probeKeyDown(NSWindow *window, NSString *characters, unsigned short key
                              keyCode:keyCode];
 }
 
+// For the welcome_return note: which button a window's default button cell is.
+NSString *probeDefaultWord(NSButtonCell *cell, NSButton *done) {
+    return !cell ? @"none" : cell == done.cell ? @"done" : @"other";
+}
+
+// For the welcome_return note: a button's key equivalent, as Return or not.
+NSString *probeKeyWord(NSButton *button) {
+    return [button.keyEquivalent isEqualToString:@"\r"] ? @"return" : button.keyEquivalent.length ? @"other" : @"none";
+}
+
 }  // namespace
 
 @implementation SimPlaylistWelcomeSheet (OpenPathProbe)
@@ -393,18 +403,33 @@ NSEvent *probeKeyDown(NSWindow *window, NSString *characters, unsigned short key
     return YES;
 }
 
-// Return as the window takes it. A key equivalent reaches a button only in the key window, and AppKit makes no window key
-// in an app in the background, where the sandbox's process runs: there, after the event did nothing, the window's default
-// button takes Return as AppKit's Return does in a key window, counted as a key, and only while it is the one whose key
-// equivalent is Return.
-- (void)probePressReturn {
+// Return as the window takes it. A key equivalent reaches the default button only in the key window, and AppKit makes no
+// window key in an app in the background, where the sandbox's process runs: there, after the event did nothing, Done takes
+// Return as AppKit's Return does in a key window, a click on the button itself (the path a click on Done takes), counted as
+// a key. Only while Done is what Return presses (D292): its key equivalent is Return and it is the window's default button,
+// both read before the event, so nothing the event does to the window decides it; and only while it is enabled. What it
+// found, for the probe's welcome_return note: event=1 when the event ended the sheet, the default button and Done's key
+// before and after, pressed=1 when it clicked Done, ended=1 when the sheet has ended.
+- (NSString *)probePressReturn {
     SimPlaylistWelcomeWindow *window = (SimPlaylistWelcomeWindow *)self.window;
+    NSButton *done = self.doneButton;
+    const BOOL endedBefore = self.ended;
+    NSButtonCell *defaultBefore = window.defaultButtonCell;
+    NSString *keyBefore = probeKeyWord(done);
+    const BOOL returnPressesDone = [keyBefore isEqualToString:@"return"] && defaultBefore == done.cell;
     [window sendEvent:probeKeyDown(window, @"\r", 36)];
-    NSButtonCell *cell = window.defaultButtonCell;
-    if (self.ended || !cell || ![cell.keyEquivalent isEqualToString:@"\r"]) return;
-    [window probeAsKey:^{
-        [cell performClick:nil];
-    }];
+    const BOOL byEvent = !endedBefore && self.ended;
+    const BOOL press = !self.ended && returnPressesDone && done.enabled;
+    if (press) {
+        [window probeAsKey:^{
+            [done performClick:nil];
+        }];
+    }
+    return [NSString stringWithFormat:@"event=%d default_before=%@ default_after=%@ key_before=%@ key_after=%@ enabled=%d "
+                                       "pressed=%d ended=%d",
+                                      byEvent ? 1 : 0, probeDefaultWord(defaultBefore, done),
+                                      probeDefaultWord(window.defaultButtonCell, done), keyBefore, probeKeyWord(done),
+                                      done.enabled ? 1 : 0, press ? 1 : 0, self.ended ? 1 : 0];
 }
 
 - (void)probePressEscape {

@@ -7,7 +7,10 @@
 //  buttons are Skip and Done, and no text names Browsing or double-click. Preselection in the controls for several
 //  snapshots, values a
 //  control can't hold shown as the policy reads them; Return gives Done with the chosen values, through the window's
-//  -sendEvent: and through the probe's -probePressReturn, once only; Escape, Command-period and cancelOperation: give Skip;
+//  -sendEvent: and through the probe's -probePressReturn, once only; when the event doesn't end it (a first responder that
+//  swallows keys), the probe clicks Done itself as a key only while Done's key equivalent is Return, it is the default
+//  button and enabled, and its welcome_return note says what it saw (D292); Escape, Command-period and cancelOperation:
+//  give Skip;
 //  a click on either button says so (via button), a key says via key; Closed hands back what the controls held, and nothing
 //  answers after an end; choosing Grid swaps the size pop-up's label, titles and value, and a size chosen there moves the
 //  tile size only; nothing is empty: every text, title and item has words, every control lies inside the content, no
@@ -33,6 +36,22 @@
 #include <vector>
 
 using namespace simplaylist;
+
+// A first responder that takes every key and does nothing with it: the probe's Return then finds the sheet not ended by
+// the event, as the sandbox's window in an app in the background does.
+@interface SwallowKeysView : NSView
+@end
+
+@implementation SwallowKeysView
+- (BOOL)acceptsFirstResponder {
+    return YES;
+}
+- (void)keyDown:(NSEvent *)event {
+}
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    return YES;
+}
+@end
 
 namespace {
 
@@ -77,6 +96,22 @@ NSEvent *escapeKey(NSWindow *window) {
 NSEvent *commandPeriod(NSWindow *window) {
     return keyDown(window, @".", NSEventModifierFlagCommand, 47);
 }
+
+// The sheet's window with a SwallowKeysView first responder.
+void swallowKeys(SimPlaylistWelcomeSheet *sheet) {
+    SwallowKeysView *view = [[SwallowKeysView alloc] initWithFrame:NSMakeRect(0, 0, 1, 1)];
+    [sheet.window.contentView addSubview:view positioned:NSWindowBelow relativeTo:nil];
+    [sheet.window makeFirstResponder:view];
+}
+
+// The text, printed beside the failure when it isn't the one expected.
+#define CHECK_TEXT(actual, expected, what)                                      \
+    do {                                                                        \
+        const std::string chk_t = (actual);                                     \
+        const std::string chk_w = (expected);                                   \
+        CHECK(chk_t == chk_w, what);                                            \
+        if (chk_t != chk_w) printf("  got:  %s\n  want: %s\n", chk_t.c_str(), chk_w.c_str()); \
+    } while (0)
 
 std::vector<std::string> itemTitles(NSPopUpButton *popup) {
     std::vector<std::string> titles;
@@ -159,7 +194,10 @@ void testReturnGivesDone() {
     endings.clear();
     sheet = begunSheet({kDisplayStyleList, 1, 1}, &endings);
     CHECK([sheet probeChooseStyle:kDisplayStyleGrid size:0], "Grid with small tiles");
-    [sheet probePressReturn];
+    CHECK_TEXT(text([sheet probePressReturn]),
+               "event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 "
+               "ended=1",
+               "the note: the event ended it, so the probe pressed nothing");
     CHECK_EQ(endings.size(), 1, "one end");
     if (endings.size() == 1) {
         CHECK(endings[0].outcome == WelcomeOutcome::Done, "Done");
@@ -270,6 +308,74 @@ void testClosed() {
                     latePtr->push_back({outcome, values, via});
                 }];
     CHECK(late.empty(), "a begin after the end does nothing");
+}
+
+// The probe's Return when the event doesn't end the sheet (D292): it clicks Done itself, as a key, only while Done was
+// what Return presses before the event (its key equivalent Return, the window's default button) and enabled, and its note
+// says what it saw. A first responder that swallows every key stands for a window that doesn't take Return. AppKit ties the
+// two: a default button cell's key equivalent other than Return leaves the window with none, and no default button clears
+// the key equivalent of the one that was.
+void testProbeReturnNote() {
+    struct Row {
+        const char *what;
+        void (^prepare)(SimPlaylistWelcomeSheet *);
+        const char *note;
+        size_t ends;
+        WelcomeOutcome outcome;
+    };
+    const Row kRows[] = {
+        {"the event swallowed: the probe clicks Done", ^(SimPlaylistWelcomeSheet *s) { swallowKeys(s); },
+         "event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=1", 1,
+         WelcomeOutcome::Done},
+        {"Done's key equivalent cleared, which AppKit takes as no default button: nothing pressed",
+         ^(SimPlaylistWelcomeSheet *s) {
+             swallowKeys(s);
+             s.doneButton.keyEquivalent = @"";
+         },
+         "event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0", 0,
+         WelcomeOutcome::Done},
+        {"another key equivalent on Done, no default button either: nothing pressed",
+         ^(SimPlaylistWelcomeSheet *s) {
+             swallowKeys(s);
+             s.doneButton.keyEquivalent = @"d";
+         },
+         "event=0 default_before=none default_after=none key_before=other key_after=other enabled=1 pressed=0 ended=0", 0,
+         WelcomeOutcome::Done},
+        {"no default button, which AppKit takes as Done's Return cleared: nothing pressed",
+         ^(SimPlaylistWelcomeSheet *s) {
+             swallowKeys(s);
+             s.window.defaultButtonCell = nil;
+         },
+         "event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0", 0,
+         WelcomeOutcome::Done},
+        {"Done disabled: nothing pressed",
+         ^(SimPlaylistWelcomeSheet *s) {
+             swallowKeys(s);
+             s.doneButton.enabled = NO;
+         },
+         "event=0 default_before=done default_after=done key_before=return key_after=return enabled=0 pressed=0 ended=0", 0,
+         WelcomeOutcome::Done},
+        {"already ended: nothing more",
+         ^(SimPlaylistWelcomeSheet *s) { [s endClosedVia:SimPlaylistWelcomeViaQuit]; },
+         "event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1", 1,
+         WelcomeOutcome::Closed},
+    };
+    for (const Row &row : kRows) {
+        g_context = std::string("the probe's Return: ") + row.what;
+        std::vector<Ending> endings;
+        SimPlaylistWelcomeSheet *sheet = begunSheet({kDisplayStyleList, 1, 1}, &endings);
+        [sheet probeChooseStyle:kDisplayStyleRows size:2];
+        row.prepare(sheet);
+        CHECK_TEXT(text([sheet probePressReturn]), row.note, "the note");
+        CHECK_EQ(endings.size(), row.ends, "the ends");
+        if (row.ends == 1 && endings.size() == 1) {
+            CHECK(endings[0].outcome == row.outcome, "the outcome");
+            if (row.outcome == WelcomeOutcome::Done) {
+                CHECK_EQ((long)endings[0].via, (long)SimPlaylistWelcomeViaKey, "Done by a key");
+            }
+            CHECK(endings[0].values == (WelcomeValues{kDisplayStyleRows, 2, 1}), "with what the controls hold");
+        }
+    }
 }
 
 void testGridSwapsSize() {
@@ -564,6 +670,7 @@ int main() {
         testReturnGivesDone();
         testEscapeGivesSkip();
         testClosed();
+        testProbeReturnNote();
         testGridSwapsSize();
         testLookOnly();
         testPreferencesEntry();

@@ -544,7 +544,8 @@ class Launch:
         self.browser_shows = []       # the fields of each "# browser_show", in order, step 0 first (W18)
         self.browser_fork = None      # of "# browser_fork", None with none (W18)
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
-        self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6)
+        self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6;
+                                      # welcome_return, D292)
         self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
         self.prefs_open = None        # of "# prefs_open", None with none (P9-4)
         self.prefs_layouts = {}       # each "# prefs_layout" by its page: main, columns
@@ -6810,8 +6811,8 @@ def browser_flags(launches):
 # hooks saw from the sheet's show to its end (welcome_writes, L5) each equal to expect.writes, the real store after it, and
 # the census judged exactly, with no migration allowance (L3): the deltas those writes make and nothing else beside the *
 # allowances. In every run Browsing's switch stays as the store held it and no jl: census delta comes (P9-2). Then what the
-# run adds: the style applied with no detection job, Browsing off with none of the router's marks, the sheet again after a
-# quit; launch 2 with no sheet and its census untouched; and nothing played.
+# run adds: Done by Return's # welcome_return (D292), the style applied with no detection job, Browsing off with none of
+# the router's marks, the sheet again after a quit; launch 2 with no sheet and its census untouched; and nothing played.
 # A key the sheet writes: the census codes a write of it must make, and those it may make beside them. Never a jl.browsing
 # key: the sheet has none (P9-2).
 WELCOME_KEY_CODES = {
@@ -6827,6 +6828,9 @@ WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.brows
 # Events that mean a detection job or an open of the list (the styles verdict's): none may come between the style run's
 # answer and the panel drawing it.
 WELCOME_DETECTION_EVENTS = ("job_compile_b", "rebuild_b")
+# # welcome_return's fields after index, in the probe's order (D292).
+WELCOME_RETURN_FIELDS = ("event", "default_before", "default_after", "key_before", "key_after", "enabled", "pressed", "ended")
+WELCOME_RETURN_CHECK = "Return reached Done: the sheet ended (D292)"
 
 
 def welcome_trial_of(launch):
@@ -6947,6 +6951,32 @@ def welcome_keys_problems(launch, writes, begin, choice):
     return problems
 
 
+def welcome_return_check(launch):
+    """Done by Return (D292): the probe sends Return through the sheet's window and, when that didn't end the sheet and
+    Done was what Return presses before it (its key equivalent Return, the window's default button) and enabled, clicks Done
+    itself as a key. It passes when its one # welcome_return says the sheet ended. What it rests on is the note as written,
+    and which way it ended, or why the probe didn't press: from that the orchestrator's sandbox run decides whether Return
+    fails for users too (Done's key equivalent cleared in the host would be a product fix)."""
+    notes = welcome_notes(launch, "welcome_return")
+    if len(notes) != 1:
+        return WELCOME_RETURN_CHECK, False, "%d welcome_return lines" % len(notes)
+    note = notes[0]
+    words = " ".join("%s=%s" % (field, note.get(field, "-")) for field in WELCOME_RETURN_FIELDS)
+    ended = note.get("ended") == "1"
+    if note.get("event") == "1":
+        how = "the key event ended it"
+    elif note.get("pressed") == "1":
+        how = "the key event didn't end it; the probe clicked Done" + ("" if ended else ", and that didn't end it either")
+    elif note.get("key_before") != "return" or note.get("default_before") != "done":
+        how = ("the key event didn't end it, and before it Done wasn't what Return presses (key equivalent %s, default "
+               "button %s), so the probe didn't click it" % (note.get("key_before", "-"), note.get("default_before", "-")))
+    elif note.get("enabled") != "1":
+        how = "the key event didn't end it, and Done was disabled, so the probe didn't click it"
+    else:
+        how = "the key event didn't end it, and the probe didn't click Done"
+    return WELCOME_RETURN_CHECK, ended, "%s: %s" % (words, how)
+
+
 def welcome_checks(l0, l1, l2):
     """The three launches of a welcome run: (what, passed, what it rests on)."""
     checks = []
@@ -6996,6 +7026,8 @@ def welcome_checks(l0, l1, l2):
                    end.get("readback") == readback,
                    "%d ends%s" % (len(ends), "; outcome=%s via=%s readback=%s" % (end.get("outcome", "-"), end.get("via", "-"),
                                                                               end.get("readback", "-")) if ends else "")))
+    if spec.get("action") == "done" and spec.get("via") == "key":
+        checks.append(welcome_return_check(l1))
     named = welcome_list(end.get("writes"))
     checks.append(("Its writes, as the coordinator names them, are %s" % (", ".join(writes) or "none"),
                    bool(ends) and named == writes, "writes=%s" % (end.get("writes", "-") if ends else "no welcome_end")))

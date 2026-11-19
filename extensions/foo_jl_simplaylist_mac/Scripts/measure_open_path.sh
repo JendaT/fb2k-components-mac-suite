@@ -388,7 +388,8 @@
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
-#                  Skip writes display_size too (unpinned, so it reads back and welcome_seen follows).
+#                  Skip writes display_size too (unpinned, so it reads back and welcome_seen follows). pinned's launch 2
+#                  listops is also the reference skip's and done's are held against (D292): the same three launches.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
 #                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
@@ -2444,9 +2445,12 @@ run_browser() {
 # pinned answered as in every run, so the first-launch migrations are done before the welcome launch is judged (L3). Then
 # prepare-run --unanswered takes welcome_seen out of the copy (L4), and launch 1 has the welcome trial with welcome_seen
 # unpinned. Launch 2 has smoke with it still unpinned, so an answer is read back as the next launch reads it (L6): listops
-# too in skip and done, the runs whose listops the orchestrator holds against p4-base (L8); in quit a welcome trial that
-# only waits for the sheet again and leaves it up. The copy holds welcome_seen and what the sheet wrote, so it is the
-# label's, and no --reuse-run runs on it.
+# too in skip and done, the runs whose listops the orchestrator holds against launch 2 of a run with the same three
+# launches, --welcome skip --welcome-fault pinned (L8, D292), not p4-base: every launch adds the host's file://YES (the YES
+# of -ApplePersistenceIgnoreState YES, taken as a file) to the playlist active at launch, so on this copy's third launch
+# listops' cleanup shows it two items longer than p4-base's one launch did. In quit, a welcome trial that only waits for
+# the sheet again and leaves it up. The copy holds welcome_seen and what the sheet wrote, so it is the label's, and no
+# --reuse-run runs on it.
 #
 # Each run: the layout, the switch prepare-run seeds, launch 1's and 2's pin_settings (null unpins; every key the run
 # expects written is unpinned, as the sheet reads each write back through the pins, L8), the welcome trial (what it sets,
@@ -2620,8 +2624,11 @@ run_welcome() {
     [ -n "$first" ] && [ -n "$second" ] && [ -n "$third" ] || fail_exit "no finished set of three welcome launches for $LABEL"
     verdict="$("$REPORT" --welcome-verdict "$first" "$second" "$third")" || fail_exit "the report couldn't read $first, $second and $third"
     say "Welcome ($WELCOME): $verdict"
-    if [ "$WELCOME_RETURN" = smoke-listops ]; then
-        say "Launch 2's listops against p4-base: $REPORT $OUTS --label $LABEL --compare p4-base"
+    if [ "$WELCOME_RETURN" = smoke-listops ] && [ "$WELCOME_FAULT" = pinned ]; then
+        say "Launch 2's listops is the reference for the welcome runs' (D292): hold skip's and done's against it with $REPORT $OUTS --label <that run's label> --compare $LABEL"
+    elif [ "$WELCOME_RETURN" = smoke-listops ]; then
+        say "Launch 2's listops against a run with the same three launches (--welcome skip --welcome-fault pinned): $REPORT $OUTS --label $LABEL --compare <that label>"
+        say "  (not p4-base: each launch adds the host's file://YES to the playlist active at launch, so cleanup's view_count and view_focus are 2 more)"
     fi
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the welcome trial failed. See the report's \"Welcome sheet\"."
 }

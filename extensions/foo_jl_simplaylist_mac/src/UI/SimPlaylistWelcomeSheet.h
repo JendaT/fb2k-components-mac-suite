@@ -86,8 +86,10 @@ typedef void (^SimPlaylistWelcomeCompletion)(simplaylist::WelcomeOutcome outcome
 // The controls set as clicks set them, each control's action sent: the style, then item size of the size pop-up the style
 // shows. NO, with nothing changed, for a style the Style pop-up doesn't offer or a size outside 0-2.
 - (BOOL)probeChooseStyle:(long)style size:(long)size;
-// A key-down of Return or Escape sent through the sheet's window (-sendEvent:), as the keyboard's arrives there.
-- (void)probePressReturn;
+// A key-down of Return or Escape sent through the sheet's window (-sendEvent:), as the keyboard's arrives there. Return
+// then clicks Done itself, as a key, when the event didn't end the sheet and Done was what Return presses before it (D292),
+// and says what it found as key=value words for the probe's welcome_return note.
+- (NSString *)probePressReturn;
 - (void)probePressEscape;
 // The content view drawn into a PNG at path: fixed texts, no playlist data. YES when written.
 - (BOOL)probeRenderPNG:(NSString *)path;

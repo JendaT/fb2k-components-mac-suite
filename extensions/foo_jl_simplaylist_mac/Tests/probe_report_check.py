@@ -4791,7 +4791,8 @@ for arguments, wanted in ((["--browser-verdict", os.path.join(FIXTURES, BROWSER_
 # (skip), welcomestyle (style), welcomequit (quit) and welcomemode (mode-one: the switch seeded at 1 and unpinned, another
 # style), each passing. Each failing case is a copy with one thing broken, as the negative controls the orchestrator runs
 # (p8-design L5): the default pin (no sheet), the probe's welcome_fault extra_write, and a plan with a wrong expect.writes;
-# then a same-value rewrite only the hooks can see, and the switch changed or turned on.
+# then a same-value rewrite only the hooks can see, and the switch changed or turned on. Done by Return (style, mode-one)
+# has the probe's # welcome_return (D292): style's ended by the probe's click on Done, mode-one's by the key event.
 W_OK, W_STYLE, W_QUIT, W_MODE = "welcomeok", "welcomestyle", "welcomequit", "welcomemode"
 W_PRIMED = "Launch 0 primed the copy with the sheet pinned answered: no sheet (L3)"
 W_REAL = "Launch 1 read the real store for welcome_seen, on a copy with none (L4)"
@@ -4810,6 +4811,7 @@ W_BACK_CENSUS = "Launch 2's census: profile untouched"
 W_PLAYED = "Nothing played: no guard stop, no Play recorded (K2)"
 W_APPLIED = "The panel drew the chosen style, its settings applied, with no detection job or open"
 W_AGAIN = "Launch 2 showed the sheet again, and its quit closed it with nothing written"
+W_RETURN = "Return reached Done: the sheet ended (D292)"
 
 
 def welcome_folders(label):
@@ -4828,6 +4830,21 @@ def welcome_case(label, rep=1, *changes):
                     change(target)
             copied.append(target)
         return report.welcome_verdict(*copied)
+
+
+def welcome_evidence(label, what, *changes):
+    """What check what rests on, in copies of the label's three launches with each change made to launch 1's."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = []
+        for number, source in enumerate(welcome_folders(label)):
+            target = os.path.join(folder, os.path.basename(source))
+            shutil.copytree(source, target)
+            if number == 1:
+                for change in changes:
+                    change(target)
+            copied.append(target)
+        checks = report.welcome_checks(*(report.verdict_launch(f) for f in copied))
+        return next((evidence for check_what, _, evidence in checks if check_what == what), None)
 
 
 def welcome_plan(edit):
@@ -4861,14 +4878,52 @@ check("welcome: the coordinator's lines read by time, not by their place in the 
       [tag for tag, _, _ in sorted(ok_launches[1].welcome_lines, key=lambda line: line[1])],
       ["welcome_check", "welcome_shown", "welcome_png", "welcome_choice", "welcome_end", "welcome_writes", "welcome_keys"])
 mode_launches = [report.verdict_launch(folder) for folder in welcome_folders(W_MODE)]
-check("welcome: mode-one's checks add the seed, and Browsing off unpinned",
-      [what for what, _, _ in report.welcome_checks(*mode_launches)][9:],
-      [W_CENSUS, W_SWITCH, W_SEED, W_MARKS, W_BACK, W_BACK_CENSUS, W_PLAYED])
+check("welcome: mode-one's checks add Return's after the end, the seed, and Browsing off unpinned",
+      [what for what, _, _ in report.welcome_checks(*mode_launches)][5:],
+      ["It ended done via key", W_RETURN, "Its writes, as the coordinator names them, are display_style, welcome_seen", W_SEEN,
+       W_STORE, W_CENSUS, W_SWITCH, W_SEED, W_MARKS, W_BACK, W_BACK_CENSUS, W_PLAYED])
 check_true("welcome: mode-one's switch held at 1, the router off",
            "jl.browsing.enabled 1 at the start, 1 after the answer; jl deltas: none" in next(
                e for w, _, e in report.welcome_checks(*mode_launches) if w == W_SWITCH) and
            "pinned jl.browsing.enabled=real; router_on=0" in next(
                e for w, _, e in report.welcome_checks(*mode_launches) if w == W_MARKS))
+
+# Done by Return (D292): the check passes when the probe's one # welcome_return says the sheet ended, by the key event or
+# by the probe's click on Done, and what it rests on says which; the note's fields as written, so the orchestrator's sandbox
+# run can tell whether Return also fails for users.
+W_RETURN_SEEN = "default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=1"
+check("welcome: style's Return, ended by the probe's click on Done", welcome_evidence(W_STYLE, W_RETURN),
+      "event=0 " + W_RETURN_SEEN + ": the key event didn't end it; the probe clicked Done")
+check("welcome: mode-one's Return, ended by the key event", welcome_evidence(W_MODE, W_RETURN),
+      "event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1: the "
+      "key event ended it")
+check("welcome: Return's click that didn't end the sheet", welcome_case(
+    W_STYLE, 1, welcome_line("welcome_return", "pressed=1 ended=1", "pressed=1 ended=0")), welcome_fail(W_RETURN))
+check("welcome: and what it rests on says so", welcome_evidence(
+    W_STYLE, W_RETURN, welcome_line("welcome_return", "pressed=1 ended=1", "pressed=1 ended=0")),
+      "event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=0: the key "
+      "event didn't end it; the probe clicked Done, and that didn't end it either")
+# Done's key equivalent cleared before the event (AppKit then names no default button either): the probe doesn't click,
+# the sheet stays up, and the note is what the orchestrator reads for a product fix.
+W_RETURN_CLEARED = "default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0"
+check("welcome: Done's key equivalent cleared before Return", welcome_case(
+    W_STYLE, 1, welcome_line("welcome_return", W_RETURN_SEEN, W_RETURN_CLEARED)), welcome_fail(W_RETURN))
+check("welcome: and the note says Done wasn't what Return presses", welcome_evidence(
+    W_STYLE, W_RETURN, welcome_line("welcome_return", W_RETURN_SEEN, W_RETURN_CLEARED)),
+      "event=0 " + W_RETURN_CLEARED + ": the key event didn't end it, and before it Done wasn't what Return presses (key "
+      "equivalent none, default button none), so the probe didn't click it")
+check("welcome: Done disabled at Return", welcome_evidence(W_STYLE, W_RETURN, welcome_line(
+    "welcome_return", "enabled=1 pressed=1 ended=1", "enabled=0 pressed=0 ended=0")),
+      "event=0 default_before=done default_after=done key_before=return key_after=return enabled=0 pressed=0 ended=0: the key "
+      "event didn't end it, and Done was disabled, so the probe didn't click it")
+check("welcome: no welcome_return line for Done by Return", welcome_case(W_STYLE, 1, edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_return\t")])), welcome_fail(W_RETURN))
+check("welcome: and what it rests on says so", welcome_evidence(W_STYLE, W_RETURN, edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_return\t")])), "0 welcome_return lines")
+check("welcome: two welcome_return lines", welcome_case(W_MODE, 1, edit_file(
+    "events-1.tsv", lambda lines: lines + [next(l for l in lines if l.startswith("# welcome_return\t"))])),
+      welcome_fail(W_RETURN))
+check("welcome: Escape has no Return check", welcome_evidence(W_OK, W_RETURN), None)
 
 # The negative controls (L5). The default pin: launch 1 never sees a sheet, and writes nothing.
 check("welcome: the default pin fails it (L5)", welcome_case(

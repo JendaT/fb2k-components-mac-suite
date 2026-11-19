@@ -3341,8 +3341,9 @@ Browsing's switch.
   `# welcome_shown`. A launch with no panel has no `welcome_check`.
 - **The hook.** `simplaylist::probeWelcomeSheet()` is the sheet while it's up. Its `OpenPathProbe` category drives it:
   `-probeChooseStyle:size:` sets the controls as clicks do, `-probePressReturn` and `-probePressEscape` send key-downs
-  through the sheet's window, `-probeRenderPNG:` draws its content (fixed texts) into a PNG. Z6's `welcome` trial ("Welcome
-  trial") uses them; no other plan does.
+  through the sheet's window (Return then clicks Done itself when the event didn't end the sheet and Done was what Return
+  presses, and says what it saw: `welcome_return` under "Welcome trial", D292), `-probeRenderPNG:` draws its content (fixed
+  texts) into a PNG. Z6's `welcome` trial ("Welcome trial") uses them; no other plan does.
 - **The writes it saw** (Z6, p8-design L5): from a `welcome_shown` to the next `welcome_end`, the probe keeps every config
   write the component's own write hooks get (the overlay's, `noteConfigWrite`, whether or not the overlay takes it), and that
   `welcome_end` adds, at the same `t_ns`:
@@ -3384,9 +3385,13 @@ $M --welcome skip --welcome-fault extra_write --label z6-xw
    written unpinned too: the sheet reads each write back through the pins (L8), so a pinned key's write counts as not taken.
 4. **Launch 2** keeps those pins, so the answer is read back as the next launch reads it (L6): smoke, and in skip and done
    listops first (`prepare-run --active` the 10k fixture, the host's switch, then listops), the runs whose listops the
-   orchestrator holds against p4-base field for field (L8: `probe_report.py <out> --label <label> --compare p4-base`, which
-   the driver prints). In quit, smoke and then a welcome trial that only waits for the sheet again and leaves it up. The
-   driver runs `smoke-check` on it.
+   orchestrator holds field for field against launch 2 of a run with the same three launches, `--welcome skip
+   --welcome-fault pinned` (L8, D292: `probe_report.py <out> --label <label> --compare <that label>`, which the driver
+   prints; the pinned run's driver prints the same with its own label as the reference). Not against p4-base: every launch
+   adds the host's `file://YES` to the playlist active at launch (the `YES` of the launch's `-ApplePersistenceIgnoreState
+   YES`, taken as a file), so on this copy's third launch listops' cleanup shows that playlist two items longer than
+   p4-base's one launch did: `view_count` and `view_focus` 2 more, `view_sel` on its last item. In quit, smoke and then a
+   welcome trial that only waits for the sheet again and leaves it up. The driver runs `smoke-check` on it.
 
 The copy holds `welcome_seen` and what the sheet wrote, so it is the label's: no `--reuse-run` runs on it. A failed launch runs
 all three again from a fresh copy (the two-attempt rule). The runs, and what launch 1 must write:
@@ -3419,18 +3424,23 @@ From the first draw it reads the real store, past the pins and the overlay (`wel
 `-`), and waits up to 10 s for the sheet (`simplaylist::probeWelcomeSheet`), else it ends `no_sheet`. Half a second after it
 shows, it draws its content into `welcome-<action>.png` in the launch's folder (fixed texts, no playlist data), sets the
 controls as clicks set them, each by its pick (`keep`, the field's default, or `other`: Rows unless the real style is Rows
-and then List, Large unless the real size of the key the chosen style shows is Large and then Compact;
-`welcomeTrialChoice`, with a table test), then answers: Return or Escape as key-downs through the sheet's window (`via`
-key), or a click on Done or Skip (`via` button). With action `quit` it leaves the sheet up, and the plan's quit ends it as
-Closed. Then up to 5 s for the end, the real store read again (the switch with it, for the verdict) and the router's mode
-as it applied it (`router_on`, `simplaylist::browsingOn()`); with `applied`, up to 10 s for the panel to draw the chosen
-style and go quiet for 300 ms. A spec it can't read is a `# trial_error reason=bad_spec`, which stops the driver. Its lines,
-with the coordinator's own ("Welcome sheet"):
+and then List, Large unless the real size of the key the chosen style shows is Large and then Compact; `welcomeTrialChoice`,
+with a table test), then answers: Return or Escape as key-downs through the sheet's window (`via` key), or a click on Done
+or Skip (`via` button). A key equivalent reaches the default button only in the key window, and AppKit makes no window key
+in an app in the background, where the sandbox's process runs; so Return first reads whether Done is what Return presses
+(its key equivalent Return and the window's default button, which AppKit ties together: either one cleared clears the other)
+and, when the key event didn't end the sheet and Done was, enabled, clicks Done itself as a key (D292), and notes what it
+saw in `welcome_return`. With action `quit` it leaves the sheet up, and the plan's quit ends it as Closed. Then up to 5 s
+for the end, the real store read again (the switch with it, for the verdict) and the router's mode as it applied it
+(`router_on`, `simplaylist::browsingOn()`); with `applied`, up to 10 s for the panel to draw the chosen style and go quiet
+for 300 ms. A spec it can't read is a `# trial_error reason=bad_spec`, which stops the driver. Its lines, with the
+coordinator's own ("Welcome sheet"):
 
 ```
 # trial_begin         <t_ns>  index= kind=welcome action= via= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
 # welcome_png         <t_ns>  status=ok file=welcome-<action>.png | status=failed reason=no_render
 # welcome_choice      <t_ns>  index= style= size= pre_style= pre_row= pre_tile= set=0|1
+# welcome_return      <t_ns>  index= event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
 # welcome_keys        <t_ns>  index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size= router_on=0|1
 # welcome_applied     <t_ns>  index= settle=ok|timeout waited_ms= style= want_style= draws=
 # trial_end           <t_ns>  index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
@@ -3438,7 +3448,10 @@ with the coordinator's own ("Welcome sheet"):
 
 `real_mode` and `jl_browsing_mode` are `jl.browsing.enabled` as the store holds it (the field keeps its name from before
 P9-1's rename). `size` in `welcome_choice` is the size pop-up's item for the chosen style (the tile size in Grid, the row
-size otherwise); `playlists` is a count. Nothing is a name or a path.
+size otherwise); `playlists` is a count. `welcome_return` comes only for Done by key, right after the answer (D292):
+`event=1` when the key event ended the sheet; the window's default button (`done`, `none` or `other`) and Done's key
+equivalent (`return`, `none` or `other`) before the event and after the answer; Done `enabled`; `pressed=1` when the probe
+clicked Done; `ended=1` when the sheet has ended. Nothing is a name or a path.
 
 **The verdict**, `probe_report.py --welcome-verdict <launch 0> <launch 1> <launch 2>`, which the driver prints and exits 2 on
 when it fails, and the report's "Welcome sheet" section, check by check:
@@ -3448,6 +3461,10 @@ when it fails, and the report's "Welcome sheet" section, check by check:
 - exactly one sheet, `kind=auto` (on at least `panels` panels where the plan says, pair's 2);
 - the controls preselected what `expect` says (`real`: from `trial_begin`'s real values, by `welcomePreselection`'s rules);
 - it ended with `expect`'s outcome and via, `readback=ok` (`-` when Closed);
+- Done by key (done, style, mode-one): one `welcome_return`, which passes when it says `ended=1`, by the key event or by
+  the probe's click on Done. What it rests on is the note's fields and which way it ended, or why the probe didn't click
+  (Done not what Return presses before the event, or disabled): from that the orchestrator's sandbox run decides whether
+  Return fails for users too, Done's key equivalent cleared in the host being a product fix (D292);
 - `welcome_end`'s `writes`, and `welcome_writes`' `keys` (L5), each equal to `expect.writes`, in order;
 - `welcome_keys`: `welcome_seen=1` and each other written key the value chosen, every key not written what the store held at
   the start (none for quit, whose sheet stayed up);
@@ -3470,13 +3487,16 @@ The report's Flags also hold, for every label, a launch with no welcome trial in
 
 **Negative controls** (L5), on Z6's own archive, each with `--welcome skip`, each must exit 2: `--welcome-fault pinned`
 keeps the default pin in launch 1 (no sheet: `no_sheet`, and the verdict names the unpin, the end, the sheet, the writes and
-the census); `--welcome-fault extra_write` puts the probe's fault in launch 1's plan, with `display_size` unpinned so the
-extra write reads back and `welcome_seen` follows (the verdict names both lists of writes, the store and the census); a plan
-with a wrong `expect.writes` is `probe_report_check.py`'s fixture.
+the census), and its launch 2 listops is the reference skip's and done's are held against (D292, above);
+`--welcome-fault extra_write` puts the probe's fault in launch 1's plan, with `display_size` unpinned so the extra write
+reads back and `welcome_seen` follows (the verdict names both lists of writes, the store and the census); a plan with a
+wrong `expect.writes` is `probe_report_check.py`'s fixture.
 
 **Not verified in the host**: all of it. In particular: a quit with the sheet attached (`[NSApp terminate:nil]` with a
 window-modal sheet up, quit's two launches); key-downs sent through the sheet's window while it may not be key; whether
-the census's `*` allowances hold SimPlaylist's own writes at a second launch's quit.
+the census's `*` allowances hold SimPlaylist's own writes at a second launch's quit; what `welcome_return` reads in the
+host (at the P8 tip the classic run, now done, timed out: its Return, then a click on the default button cell read after
+the event, never ended the sheet).
 
 ## Browsing hidden
 
