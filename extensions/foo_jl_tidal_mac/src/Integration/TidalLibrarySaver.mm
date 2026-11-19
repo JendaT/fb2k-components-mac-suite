@@ -191,9 +191,10 @@ void swapRowsInPlaylist(const GUID &guid, const std::vector<std::string> &wanted
 // the swaps. Nothing is delivered once the component is quitting.
 - (void)post:(void (^)(id<JLTidalSaverObserver> observer))event {
     if (_quitting.load()) return;
-    fb2k::inMainThread([self, event]() {
+    void (^heapEvent)(id<JLTidalSaverObserver>) = [event copy];
+    fb2k::inMainThread([self, heapEvent]() {
         if ([self isQuitting]) return;
-        for (id<JLTidalSaverObserver> observer in [self observerSnapshot]) event(observer);
+        for (id<JLTidalSaverObserver> observer in [self observerSnapshot]) heapEvent(observer);
     });
 }
 
