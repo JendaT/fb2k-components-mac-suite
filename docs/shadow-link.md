@@ -30,9 +30,9 @@ A one-time rewrite of an existing profile. Run it with foobar2000 quit.
 
 ```
 shadow_link_migrate.py --dry-run --link ~/Music/NAS/music --from mac-volume://<UUID>/ [--from file:///other/prefix/]
-shadow_link_migrate.py --apply   (same arguments)
+shadow_link_migrate.py --apply   (same arguments) --backup-dir ~/Projects/Foobar2000-backups/shadow-link-migrate
 shadow_link_migrate.py --check   --link ~/Music/NAS/music --from mac-volume://<UUID>/ --share-name music
-shadow_link_migrate.py --rollback <profile>/shadow-link-backup-<ts>/ [--restore-config | --keep-config]
+shadow_link_migrate.py --rollback ~/Projects/Foobar2000-backups/shadow-link-migrate/shadow-link [--restore-config | --keep-config]
 ```
 
 What it rewrites:
@@ -44,16 +44,25 @@ What it rewrites:
 - **Media Library root** (`library-v2.0/folders`): binary, u32 count, then u32 length + URL per root, then 4 trailing bytes. It is replaced by one root at the link.
 - **Not touched**: config.sqlite (the volume registry; prune it separately with `volume_registry_prune.sh`), waveform caches, plorg's own state.
 
+Backup:
+- `--apply` needs `--backup-dir DIR`. There is no default folder. DIR must be outside the profile and outside the live profile, and on the profile's volume. It is created if missing.
+- One backup only: `DIR/shadow-link/` (metadb, config.sqlite, library-v2.0, all playlists, sha256 manifest). Every `--apply` that changes something replaces it. A run with nothing to change keeps it.
+- The new backup is built in `DIR/shadow-link.new/` and replaces the old one before the profile is first written. A failed backup leaves the old one. The next run cleans up after an interrupted one.
+- Copies are APFS clones where the volume can clone. The free-space check still assumes full copies, because the rewrite unshares the blocks.
+- Backups made by older versions inside the profile (`<profile>/shadow-link-backup-<ts>/`) can still be rolled back.
+
 Safety:
-- It refuses while foobar2000 runs on the live profile, while plorg's quit-time migrator is pending, or with a non-empty WAL or journal.
+- It refuses while foobar2000 runs on the live profile, while a process has another profile's metadb.sqlite open (lsof), while plorg's quit-time migrator is pending, or with a non-empty WAL or journal.
 - Order: backup, stage everything, verify, re-check the guards and file fingerprints, then swap. A failed swap restores every item from the backup.
 - Conflicts: when the link-form row already exists, it wins and the old row is deleted. Every conflict is reported.
 
 Undo:
-- `--rollback` restores metadb, the Media Library root and the playlists the migration rewrote. Other playlists are left alone.
-- It warns about anything changed since the migration (play counts, playlist edits) and moves the current files aside.
+- `--rollback DIR/shadow-link` undoes the last `--apply` that changed something, and only that run. After a drift fold, the pre-migration state is gone.
+- It restores metadb, the Media Library root and the playlists that run rewrote. Other playlists are left alone.
+- It warns about anything changed since then (play counts, playlist edits) and moves the files it replaces to `DIR/pre-rollback/`, next to the backup. That folder replaces the one an earlier rollback left.
 - It refuses while config.sqlite differs from the backup (for example after the registry prune) until you choose `--restore-config` or `--keep-config`.
+- A renamed or moved profile can still be rolled back while its metadb is the one the migration swapped in.
 
 ## Drift
 
-New `mac-volume://` paths appear whenever files are added straight from `/Volumes/<share>`: Finder drops, file dialogs, downloads written there. `--check` reports them, and an `--apply --from mac-volume://<new UUID>/` at the next quit folds them in under the same conflict rule.
+New `mac-volume://` paths appear whenever files are added straight from `/Volumes/<share>`: Finder drops, file dialogs, downloads written there. `--check` reports them, and an `--apply --from mac-volume://<new UUID>/` at the next quit folds them in under the same conflict rule. That fold replaces the backup, so `--rollback` then undoes the fold, not the migration.

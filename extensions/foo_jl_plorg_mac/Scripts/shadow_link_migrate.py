@@ -23,26 +23,41 @@ json files are not touched.
 
 Modes (exactly one):
   --dry-run        plan, counts, conflicts and self-checks; writes nothing
-  --apply          back up, stage, verify, then swap the staged files in
+  --apply          back up, stage, verify, then swap the staged files in.
+                   Needs --backup-dir DIR (see Backup).
   --check          drift report: values still under the share's volume IDs
                    (registry originalPath /Volumes/<share> or /Volumes/<share>-N,
                    the rule volume_registry_prune.sh uses) or a --from prefix
-  --rollback DIR   restore metadb, library-v2.0 and the playlists the migration
-                   rewrote from a backup. If config.sqlite changed since the
-                   backup (volume_registry_prune.sh --apply removes the old
-                   volume ID), add --restore-config or --keep-config.
+  --rollback DIR   restore metadb, library-v2.0 and the playlists the last
+                   --apply rewrote from its backup, DIR = <backup-dir>/shadow-link.
+                   If config.sqlite changed since the backup
+                   (volume_registry_prune.sh --apply removes the old volume
+                   ID), add --restore-config or --keep-config.
+
+Backup (--apply --backup-dir DIR):
+  - one backup, DIR/shadow-link/: metadb, config.sqlite, library-v2.0 and all
+    playlists, with a sha256 manifest. Every --apply that changes something
+    replaces it, so --rollback undoes the last such run only.
+  - DIR must be outside the profile and outside the live profile, on the
+    profile's volume. It is created if missing.
+  - the new backup is built in DIR/shadow-link.new/ and replaces the old one
+    before the profile is first written. A failed backup leaves the old one.
+  - copies are APFS clones where the volume can clone; the free-space check
+    still assumes full copies, since the rewrite unshares the blocks.
+  - --rollback moves the files it replaces to pre-rollback/ next to the
+    backup (DIR/pre-rollback/), replacing the one an earlier rollback left.
 
 Safety (apply and rollback):
   - refuses while foobar2000 runs, when --profile is its live profile
-    (~/Library/foobar2000-v2, compared by device:inode)
+    (~/Library/foobar2000-v2, compared by device:inode); for any other
+    profile, while a process has its metadb.sqlite open (lsof)
   - refuses while plorg's quit-time metadb migrator is pending or running
     for the live profile
   - refuses on a non-empty metadb WAL or a hot rollback journal
   - fingerprints (size:mtime) every file it will replace, and re-checks them
     right before the swap
-  - backs up to <profile>/shadow-link-backup-<timestamp>/ with a sha256
-    manifest, stages everything next to the originals, verifies the staged
-    files, then swaps them in by rename. The live metadb is never opened for
+  - stages everything next to the originals, verifies the staged files,
+    then swaps them in by rename. The live metadb is never opened for
     writing. If a swap step fails, every item is restored from the backup.
 
 Conflicts: when a rewritten value already exists (an older fold, or two --from
@@ -56,9 +71,13 @@ Exit: 0 ok, 1 failed / refused / drift found, 2 usage.
 Example:
   shadow_link_migrate.py --dry-run --link ~/Music/NAS/music \\
       --from mac-volume://01234567-89AB-CDEF-0123-456789ABCDEF/
+  shadow_link_migrate.py --apply (same arguments) \\
+      --backup-dir ~/Projects/Foobar2000-backups/shadow-link-migrate
 """
 
 import argparse
+import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -86,8 +105,9 @@ INDEX_LABELS = {BPM_GUID: "BPM beat grids", STATS_GUID: "play statistics"}
 STAGE_SUFFIX = ".shadow-link.tmp"            # staged playlist / folders files
 STAGED_DB = METADB + ".shadow-link-staged"   # staged metadb copy
 RESTORE_SUFFIX = ".shadow-link-restore.tmp"  # restore copies (rollback, failed swap)
-BACKUP_PREFIX = "shadow-link-backup-"
-ASIDE_PREFIX = "shadow-link-pre-rollback-"
+BACKUP_PREFIX = "shadow-link-backup-"        # older versions: <profile>/shadow-link-backup-<ts>/
+SLOT = "shadow-link"                         # the backup: <backup-dir>/shadow-link/
+ASIDE = "pre-rollback"                       # files a rollback replaced, next to the backup
 MANIFEST = "manifest.json"
 CHUNK = 8 << 20
 
@@ -96,6 +116,8 @@ ENV_LIVE_PROFILE = "SHADOW_LINK_LIVE_PROFILE"    # path treated as the live prof
 ENV_MIGRATOR_DIRS = "SHADOW_LINK_MIGRATOR_DIRS"  # ':'-separated dirs holding plorg's staged SQL
 ENV_FAIL_SWAP = "SHADOW_LINK_TEST_FAIL_SWAP"     # make swap step N (1-based) fail
 ENV_CRASH_SWAP = "SHADOW_LINK_TEST_CRASH_SWAP"   # exit at once at apply swap step N
+ENV_CRASH_ROTATE = "SHADOW_LINK_TEST_CRASH_ROTATE"  # exit between the two backup renames
+ENV_NO_CLONE = "SHADOW_LINK_TEST_NO_CLONE"       # never clone: always take the copy fallback
 
 UUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
 MAC_VOLUME_PREFIX_RE = re.compile(r"mac-volume://" + UUID + r"/\Z")
@@ -291,6 +313,62 @@ def copy_file(src, dst):
     return size, h.hexdigest()
 
 
+_clonefile = None
+
+
+def clone_file(src, dst):
+    """APFS clone of src at dst, through clonefile(2): dst shares src's
+    blocks until either is written, and has its own mode and times. dst must
+    not exist. False when the volume cannot clone (ENOTSUP) or dst is on
+    another volume (EXDEV): the caller copies instead. Any other error,
+    EEXIST included, raises OSError."""
+    global _clonefile
+    if os.environ.get(ENV_NO_CLONE):
+        return False
+    if _clonefile is None:
+        try:
+            fn = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).clonefile
+            fn.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32)
+            fn.restype = ctypes.c_int
+        except (OSError, AttributeError):
+            fn = False
+        _clonefile = fn
+    if not _clonefile:
+        return False
+    if _clonefile(os.fsencode(src), os.fsencode(dst), 0) == 0:
+        return True
+    err = ctypes.get_errno()
+    if err in (errno.ENOTSUP, errno.EXDEV):
+        return False
+    raise OSError(err, "clonefile: %s" % os.strerror(err), dst)
+
+
+def clone_or_copy(src, dst):
+    """Clone src to dst, or copy it (copy_file) where the volume cannot clone.
+    dst must not exist. Returns (size, sha256, how): for a clone the hash of
+    dst as read back, for a copy the hash of the bytes copied; how is "clone"
+    or "copy"."""
+    if clone_file(src, dst):
+        size, digest = sha256_file(dst)
+        return size, digest, "clone"
+    size, digest = copy_file(src, dst)
+    return size, digest, "copy"
+
+
+def clone_or_copy_unhashed(src, dst):
+    """clone_or_copy for callers that check dst against a manifest anyway."""
+    if not clone_file(src, dst):
+        copy_file(src, dst)
+
+
+def how_copied(hows):
+    if not hows.get("copy"):
+        return "cloned"
+    if not hows.get("clone"):
+        return "copied"
+    return "%d cloned, %d copied" % (hows["clone"], hows["copy"])
+
+
 def write_new(path, data, mode_from=None):
     with open(path, "xb") as f:
         f.write(data)
@@ -331,6 +409,33 @@ def same_dir(a, b):
         return (sa.st_dev, sa.st_ino) == (sb.st_dev, sb.st_ino)
     except OSError:
         return os.path.realpath(a) == os.path.realpath(b)
+
+
+def ancestors(path):
+    """path, then every folder above it up to /."""
+    out = [path]
+    while os.path.dirname(out[-1]) != out[-1]:
+        out.append(os.path.dirname(out[-1]))
+    return out
+
+
+def backup_dir_problem(backup_dir, paths):
+    """Why backup_dir cannot hold the backup, or None. It must not be, or lie
+    inside, the profile or the live profile (by device:inode, through
+    symlinks too), and it must be on the profile's volume: the new backup
+    replaces the old one by rename, and clones cannot cross volumes."""
+    live = live_profile_path()
+    for start in (backup_dir, os.path.realpath(backup_dir)):
+        for p in ancestors(start):
+            if same_dir(p, paths.profile):
+                return "%s is inside the profile %s; keep backups outside it" % (backup_dir, paths.profile)
+            if same_dir(p, live):
+                return "%s is inside the live foobar2000 profile %s; keep backups outside it" % (backup_dir, live)
+    base = next(p for p in ancestors(backup_dir) if os.path.exists(p))
+    if os.stat(base).st_dev != os.stat(paths.profile).st_dev:
+        return "%s is on another volume than the profile %s; it must be on the same volume" \
+            % (backup_dir, paths.profile)
+    return None
 
 
 def open_ro(path, immutable=False):
@@ -440,6 +545,24 @@ def pgrep(args):
                   % (" ".join(args), r.returncode))
 
 
+def lsof_holders(path):
+    """PIDs of other processes that have path open. Refuses when lsof cannot
+    tell: with -w it prints nothing on stderr unless something went wrong."""
+    exe = shutil.which("lsof") or "/usr/sbin/lsof"
+    try:
+        r = subprocess.run([exe, "-t", "-w", "--", path], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Failure("could not run lsof (%s); cannot tell whether %s is open" % (e, path))
+    if r.returncode == 0:
+        return [p for p in r.stdout.split() if p != str(os.getpid())]
+    if r.returncode == 1 and not r.stdout.strip() and not r.stderr.strip():
+        return []
+    why = (r.stderr.strip().splitlines() or ["no message"])[0]
+    raise Failure("lsof failed on %s (exit %d: %s); cannot tell whether it is open"
+                  % (path, r.returncode, why))
+
+
 def migrator_dirs():
     env = os.environ.get(ENV_MIGRATOR_DIRS)
     if env is not None:
@@ -477,6 +600,11 @@ def guard(paths, live, action, strict):
     if live and pgrep(["-x", "foobar2000"]):
         problems.append("foobar2000 is running and %s is its live profile. Quit it first."
                         % paths.profile)
+    if not live and os.path.isfile(paths.metadb):
+        holders = lsof_holders(paths.metadb)
+        if holders:
+            problems.append("%s is open in process %s (a foobar2000 using this profile?). Quit it first."
+                            % (paths.metadb, ", ".join(holders)))
     for suffix in (".plorg-work", ".plorg-prev"):
         p = paths.metadb + suffix
         if os.path.lexists(p):
@@ -501,13 +629,17 @@ def guard(paths, live, action, strict):
             say("note: --%s would refuse: %s" % (action, p))
 
 
-def stale_check(paths):
+def stale_check(paths, slot):
     stale = paths.stale_staging()
     if stale:
         for p in stale:
             say("  leftover: %s" % p)
-        backups = sorted(n for n in os.listdir(paths.profile) if n.startswith(BACKUP_PREFIX))
-        target = "'%s'" % os.path.join(paths.profile, backups[-1]) if backups else "<backup folder>"
+        if os.path.isfile(os.path.join(slot, MANIFEST)):
+            target = "'%s'" % slot
+        else:
+            # An unfinished run of an older version kept its backup in the profile.
+            backups = sorted(n for n in os.listdir(paths.profile) if n.startswith(BACKUP_PREFIX))
+            target = "'%s'" % os.path.join(paths.profile, backups[-1]) if backups else "<backup folder>"
         raise Failure("files from an unfinished run exist (listed above). Run --rollback %s: "
                       "it removes them and restores the backup." % target)
 
@@ -1054,24 +1186,21 @@ def write_manifest(bdir, manifest):
     os.replace(tmp, os.path.join(bdir, MANIFEST))
 
 
-def make_backup(paths, rels, dirs, link_url, froms, rewritten):
-    ts = time.strftime("%Y%m%d-%H%M%S")
-    bdir = os.path.join(paths.profile, BACKUP_PREFIX + ts)
-    n = 2
-    while os.path.lexists(bdir):
-        bdir = os.path.join(paths.profile, "%s%s-%d" % (BACKUP_PREFIX, ts, n))
-        n += 1
-    os.mkdir(bdir)
+def make_backup(paths, bdir, rels, dirs, link_url, froms, rewritten):
+    """Back rels up into bdir, an empty folder. Every copy is read back
+    against its source. Returns (manifest, Counter of clone/copy)."""
     files = {}
+    hows = Counter()
     for d in dirs:
         os.makedirs(os.path.join(bdir, d), exist_ok=True)
     for rel in rels:
-        dst = os.path.join(bdir, rel)
+        src, dst = os.path.join(paths.profile, rel), os.path.join(bdir, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        size, digest = copy_file(os.path.join(paths.profile, rel), dst)
-        if sha256_file(dst) != (size, digest):
+        size, digest, how = clone_or_copy(src, dst)
+        if sha256_file(src if how == "clone" else dst) != (size, digest):
             raise Failure("backup copy of %s does not read back identical" % rel)
         files[rel] = {"size": size, "sha256": digest}
+        hows[how] += 1
     # "rewritten": the playlists this run replaces; --rollback restores only
     # those. "post_swap" (added after a successful swap): size and mtime of
     # the files as swapped in, so --rollback can tell what changed since.
@@ -1081,15 +1210,56 @@ def make_backup(paths, rels, dirs, link_url, froms, rewritten):
                 "from": [p.text for p in froms], "dirs": dirs, "files": files,
                 "rewritten": sorted(rewritten)}
     write_manifest(bdir, manifest)
-    return bdir, manifest
+    return manifest, hows
+
+
+def recover_slot(slot):
+    """Clear what an interrupted --apply left next to the backup slot. The
+    profile is first written only after the new backup has replaced the old
+    one, so neither leftover can be the only backup matching the profile."""
+    new, old = slot + ".new", slot + ".old"
+    if os.path.lexists(new):
+        remove_quietly(new)
+        say("removed an unfinished backup: %s" % new)
+    if os.path.lexists(old):
+        if os.path.lexists(slot):
+            remove_quietly(old)
+            say("removed a replaced backup: %s" % old)
+        else:
+            os.rename(old, slot)
+            say("put the previous backup back in place (a run stopped between two renames): %s" % slot)
+
+
+def rotate_slot(slot):
+    """Replace the backup in slot with the finished one in slot.new."""
+    new, old = slot + ".new", slot + ".old"
+    if os.path.lexists(slot):
+        os.rename(slot, old)
+        if os.environ.get(ENV_CRASH_ROTATE):
+            os._exit(70)
+    try:
+        os.rename(new, slot)
+    except OSError:
+        if os.path.lexists(old) and not os.path.lexists(slot):
+            try:
+                os.rename(old, slot)
+            except OSError:
+                pass
+        raise
+    try:
+        remove_quietly(old)
+    except OSError as e:
+        say("warning: could not remove the replaced backup %s (%s); the next --apply removes it"
+            % (old, e))
 
 
 def restore_file(bdir, manifest, rel, profile):
-    """Put one backed-up file back in place by copy + rename, and confirm it."""
+    """Put one backed-up file back in place by clone or copy + rename, and
+    confirm it."""
     target = os.path.join(profile, rel)
     tmp = target + RESTORE_SUFFIX
     remove_quietly(tmp)
-    copy_file(os.path.join(bdir, rel), tmp)
+    clone_or_copy_unhashed(os.path.join(bdir, rel), tmp)
     os.replace(tmp, target)
     want = manifest["files"][rel]
     if sha256_file(target) != (want["size"], want["sha256"]):
@@ -1108,13 +1278,15 @@ def link_status(link):
     return "does not exist yet"
 
 
-def header(mode, paths, live, rw=None, link=None):
+def header(mode, paths, live, rw=None, link=None, backup_dir=None):
     say("shadow_link_migrate: %s" % mode)
     say("profile: %s%s" % (paths.profile, " (live foobar2000 profile)" if live else ""))
     if rw is not None:
         say("link:    %s  (%s)" % (rw.link, link_status(link)))
         for p in rw.froms:
             say("from:    %s" % p.text)
+    if backup_dir is not None:
+        say("backups: %s" % backup_dir)
 
 
 def build_plan(paths, rw, conn):
@@ -1124,11 +1296,15 @@ def build_plan(paths, rw, conn):
     return pl, fp, plans
 
 
-def run_dry(paths, rw, link):
+def run_dry(paths, rw, link, backup_dir):
     live = is_live(paths.profile)
-    header("dry run (writes nothing)", paths, live, rw, link)
+    header("dry run (writes nothing)", paths, live, rw, link, backup_dir)
     if not os.path.isfile(paths.metadb):
         raise Failure("%s not found" % paths.metadb)
+    if backup_dir is not None:
+        problem = backup_dir_problem(backup_dir, paths)
+        if problem:
+            say("note: --apply would refuse: --backup-dir %s" % problem)
     guard(paths, live, "apply", strict=False)
     paths.metadb_sidecars(strict=False)
     stale = paths.stale_staging()
@@ -1144,13 +1320,18 @@ def run_dry(paths, rw, link):
     return 0
 
 
-def run_apply(paths, rw, link):
+def run_apply(paths, rw, link, backup_dir):
     live = is_live(paths.profile)
-    header("apply", paths, live, rw, link)
+    header("apply", paths, live, rw, link, backup_dir)
     if not os.path.isfile(paths.metadb):
         raise Failure("%s not found" % paths.metadb)
+    problem = backup_dir_problem(backup_dir, paths)
+    if problem:
+        raise Failure("--backup-dir refused: %s" % problem)
     guard(paths, live, "apply", strict=True)
-    stale_check(paths)
+    slot = os.path.join(backup_dir, SLOT)
+    stale_check(paths, slot)
+    recover_slot(slot)
     sidecars = paths.metadb_sidecars(strict=True)
 
     playlists = paths.playlist_files()
@@ -1182,13 +1363,30 @@ def run_apply(paths, rw, link):
         raise Failure("not enough free space: need %s (backup + staged copy), have %s"
                       % (human(need), human(avail)))
 
+    # The new backup goes to <slot>.new and replaces the old one before the
+    # first write into the profile. From then on bdir is the slot itself.
     say("backing up ...")
+    created = False
     try:
-        bdir, manifest = make_backup(paths, rels, dirs, rw.link, rw.froms,
+        os.makedirs(backup_dir, exist_ok=True)
+        os.mkdir(slot + ".new")
+        created = True
+        manifest, hows = make_backup(paths, slot + ".new", rels, dirs, rw.link, rw.froms,
                                      [PLAYLISTS + "/" + os.path.basename(p) for p, _, _ in pl.changes])
+    except (OSError, Failure) as e:
+        if created:
+            try:
+                remove_quietly(slot + ".new")
+            except OSError:
+                pass
+        raise Failure("backup failed (%s); nothing was changed, %s is as it was" % (e, slot))
+    try:
+        rotate_slot(slot)
     except OSError as e:
-        raise Failure("backup failed (%s); nothing was changed" % e)
-    say("backup: %s (%d files)" % (bdir, len(manifest["files"])))
+        raise Failure("could not move the new backup into place (%s); nothing was changed, "
+                      "the next --apply puts the previous backup back" % e)
+    bdir = slot
+    say("backup: %s (%d files, %s)" % (bdir, len(manifest["files"]), how_copied(hows)))
 
     staged = []   # (staged path, target path, backup rel)
     try:
@@ -1201,7 +1399,8 @@ def run_apply(paths, rw, link):
             tmp = paths.folders + STAGE_SUFFIX
             write_new(tmp, fp.new_bytes, mode_from=paths.folders)
             staged.append((tmp, paths.folders, os.path.relpath(paths.folders, paths.profile)))
-        size, digest = copy_file(paths.metadb, paths.staged_db)
+        # A clone costs no space until the rewrite below unshares its pages.
+        size, digest, _ = clone_or_copy(paths.metadb, paths.staged_db)
         want = manifest["files"][METADB]
         if (size, digest) != (want["size"], want["sha256"]):
             raise Failure("metadb changed between backup and staging")
@@ -1320,15 +1519,26 @@ def run_apply(paths, rw, link):
 def load_manifest(bdir, paths):
     mpath = os.path.join(bdir, MANIFEST)
     if not os.path.isfile(mpath):
-        raise Failure("%s has no %s; not a backup made by this tool" % (bdir, MANIFEST))
+        hint = os.path.join(bdir, SLOT)
+        hint = " (the backup is %s)" % hint if os.path.isfile(os.path.join(hint, MANIFEST)) else ""
+        raise Failure("%s has no %s; not a backup made by this tool%s" % (bdir, MANIFEST, hint))
     with open(mpath, "rb") as f:
         manifest = json.loads(f.read().decode("utf-8"))
     if manifest.get("tool") != "shadow_link_migrate":
         raise Failure("%s is not a shadow_link_migrate manifest" % mpath)
+    # The backup belongs to this profile when it sits inside it (the layout of
+    # older versions), when its manifest names it, or when the profile was
+    # renamed since: then its metadb is still the one the migration swapped in.
     owner = manifest.get("profile", "")
+    post = manifest.get("post_swap") or {}
     if not (same_dir(os.path.dirname(os.path.abspath(bdir)), paths.profile)
             or (os.path.isdir(owner) and same_dir(owner, paths.profile))):
-        raise Failure("backup %s was made for %s, not %s" % (bdir, owner, paths.profile))
+        if not (isinstance(post.get(METADB), list)
+                and fingerprint(paths.metadb) == tuple(post[METADB])):
+            raise Failure("backup %s was made for %s, not %s (and %s is not the metadb that "
+                          "migration left)" % (bdir, owner, paths.profile, paths.metadb))
+        say("note: backup made for %s; accepted because %s is still the metadb that migration "
+            "swapped in (profile moved or renamed)" % (owner, paths.metadb))
     for rel, want in sorted(manifest["files"].items()):
         p = os.path.join(bdir, rel)
         if not os.path.isfile(p) or sha256_file(p) != (want["size"], want["sha256"]):
@@ -1351,14 +1561,20 @@ def config_state(paths, files):
     return "same"
 
 
-def new_dir_name(paths, prefix):
-    ts = time.strftime("%Y%m%d-%H%M%S")
-    d = os.path.join(paths.profile, prefix + ts)
-    n = 2
-    while os.path.lexists(d):
-        d = os.path.join(paths.profile, "%s%s-%d" % (prefix, ts, n))
-        n += 1
-    return d
+def keep_aside(new, final):
+    """Put this rollback's aside folder in place of the one an earlier
+    rollback left. Returns where the replaced files are now."""
+    try:
+        if not os.listdir(new):     # nothing was moved aside: keep the older folder
+            os.rmdir(new)
+            return None
+        if os.path.lexists(final):
+            remove_quietly(final)
+        os.rename(new, final)
+        return final
+    except OSError as e:
+        say("warning: could not put %s in place of %s (%s)" % (new, final, e))
+        return new
 
 
 def run_rollback(paths, bdir, config_choice):
@@ -1368,6 +1584,20 @@ def run_rollback(paths, bdir, config_choice):
         raise Failure("%s is not a directory" % bdir)
     guard(paths, live, "rollback", strict=True)
     paths.metadb_sidecars(strict=True)
+    # The files this rollback replaces are moved, by rename, to pre-rollback.new/
+    # next to the backup, which becomes pre-rollback/ once the rollback is done.
+    aside_root = os.path.dirname(os.path.abspath(bdir))
+    aside = os.path.join(aside_root, ASIDE)
+    aside_new = aside + ".new"
+    if os.path.lexists(aside_new):
+        raise Failure("%s exists: an earlier rollback did not finish, and it may hold the only copy "
+                      "of files that rollback moved aside. Look inside, move it away or delete it, "
+                      "then run --rollback again." % aside_new)
+    if os.stat(aside_root).st_dev != os.stat(paths.profile).st_dev:
+        raise Failure("%s is on another volume than the profile: the files a rollback replaces are "
+                      "moved next to the backup by rename, which cannot cross volumes. Move the "
+                      "backup onto the profile's volume first." % bdir)
+
     manifest = load_manifest(bdir, paths)
     files = manifest["files"]
     say("backup verified against its manifest (%d files)" % len(files))
@@ -1424,7 +1654,6 @@ def run_rollback(paths, bdir, config_choice):
     if avail < need:
         raise Failure("not enough free space: need %s, have %s" % (human(need), human(avail)))
 
-    aside = new_dir_name(paths, ASIDE_PREFIX)
     post = manifest.get("post_swap")
     if post is None:
         say("note: the backup has no record of the profile right after the migration (the apply did "
@@ -1452,13 +1681,14 @@ def run_rollback(paths, bdir, config_choice):
             target = os.path.join(paths.profile, rel)
             if not os.path.isdir(os.path.dirname(target)):
                 os.makedirs(os.path.dirname(target))
-            copy_file(os.path.join(bdir, rel), target + RESTORE_SUFFIX)
+            clone_or_copy_unhashed(os.path.join(bdir, rel), target + RESTORE_SUFFIX)
             items.append((target + RESTORE_SUFFIX, target))
         if has_lib:
             for d in manifest["dirs"]:
                 os.makedirs(os.path.join(lib_tmp, os.path.relpath(d, LIBRARY)), exist_ok=True)
             for rel in lib_rels:
-                copy_file(os.path.join(bdir, rel), os.path.join(lib_tmp, os.path.relpath(rel, LIBRARY)))
+                clone_or_copy_unhashed(os.path.join(bdir, rel),
+                                       os.path.join(lib_tmp, os.path.relpath(rel, LIBRARY)))
             items.append((lib_tmp, paths.library))
         for rel in file_rels:
             p = os.path.join(paths.profile, rel) + RESTORE_SUFFIX
@@ -1489,14 +1719,16 @@ def run_rollback(paths, bdir, config_choice):
     done = []     # (src, dst) renames, undone in reverse on failure
     fail_at = int(os.environ.get(ENV_FAIL_SWAP) or 0)
     step = 0
+    created = False
     say("swapping ...")
     try:
-        os.mkdir(aside)
+        os.mkdir(aside_new)
+        created = True
         for target in extra:
             step += 1
             if step == fail_at:
                 raise OSError("injected failure at swap step %d" % step)
-            dst = os.path.join(aside, os.path.relpath(target, paths.profile))
+            dst = os.path.join(aside_new, os.path.relpath(target, paths.profile))
             os.rename(target, dst)
             done.append((target, dst))
         for tmp, target in items:
@@ -1504,7 +1736,7 @@ def run_rollback(paths, bdir, config_choice):
             if step == fail_at:
                 raise OSError("injected failure at swap step %d" % step)
             if os.path.lexists(target):
-                dst = os.path.join(aside, os.path.relpath(target, paths.profile))
+                dst = os.path.join(aside_new, os.path.relpath(target, paths.profile))
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 os.rename(target, dst)
                 done.append((target, dst))
@@ -1523,8 +1755,9 @@ def run_rollback(paths, bdir, config_choice):
         if problems:
             for p in problems:
                 say("  NOT undone: %s" % p)
-            raise Failure("rollback swap failed and could not be fully undone; files are in %s" % aside)
-        shutil.rmtree(aside, ignore_errors=True)
+            raise Failure("rollback swap failed and could not be fully undone; files are in %s" % aside_new)
+        if created:   # never a folder this run did not make; an older pre-rollback/ stays
+            shutil.rmtree(aside_new, ignore_errors=True)
         raise Failure("rollback swap failed; the profile is as it was before the rollback")
 
     bad = []
@@ -1538,11 +1771,16 @@ def run_rollback(paths, bdir, config_choice):
             present.update(os.path.relpath(os.path.join(root, n), paths.profile) for n in fnames)
         bad += sorted(present - set(lib_rels))
     if bad:
-        raise Failure("restored files differ from the backup: %s" % ", ".join(bad))
+        raise Failure("restored files differ from the backup: %s; the files they replaced are in %s"
+                      % (", ".join(bad), aside_new))
     say("restored %d metadb file(s), %s%d playlist(s), %s"
         % (len(db_rels), "%d config file(s), " % len(cfg_rels) if cfg_rels else "", len(pl_rels),
            "library-v2.0 (%d files)" % len(lib_rels) if has_lib else "no library-v2.0"))
-    say("the files they replaced are in %s; delete it once foobar2000 works" % aside)
+    kept = keep_aside(aside_new, aside)
+    if kept:
+        say("the files they replaced are in %s; delete it once foobar2000 works" % kept)
+    else:
+        say("nothing was replaced, so nothing was moved aside")
     say("OK: rolled back; restored files are byte-identical to the backup")
     return 0
 
@@ -1709,6 +1947,9 @@ def main(argv=None):
     ap.add_argument("--link", metavar="PATH", help="the symlink path; rendered as file://<path>/")
     ap.add_argument("--from", dest="froms", action="append", default=[], metavar="PREFIX",
                     help="prefix to rewrite: mac-volume://<UUID>/ or file:///.../ (repeatable)")
+    ap.add_argument("--backup-dir", metavar="DIR",
+                    help="--apply (required): keep the backup in DIR/shadow-link/, replaced on every "
+                         "run. Outside the profile, on its volume")
     ap.add_argument("--share-name", default="music",
                     help="share mountpoint name for --check (default: %(default)s)")
     cfg = ap.add_mutually_exclusive_group()
@@ -1721,12 +1962,17 @@ def main(argv=None):
         ap.error("--dry-run and --apply need --link and at least one --from")
     if args.config_choice and not args.rollback:
         ap.error("--restore-config and --keep-config go with --rollback")
+    if args.apply and not args.backup_dir:
+        ap.error("--apply needs --backup-dir DIR (outside the profile, on the same volume)")
+    if args.backup_dir and not (args.apply or args.dry_run):
+        ap.error("--backup-dir goes with --apply (or --dry-run, which checks it)")
 
     try:
         profile = os.path.abspath(os.path.expanduser(args.profile))
         if not os.path.isdir(profile):
             raise Failure("profile %s is not a directory" % profile)
         paths = Paths(profile)
+        backup_dir = os.path.abspath(os.path.expanduser(args.backup_dir)) if args.backup_dir else None
         link = link_url = None
         if args.link:
             link, link_url = link_to_url(args.link)
@@ -1738,8 +1984,8 @@ def main(argv=None):
             return run_check(paths, froms, link_url, link, args.share_name)
         rw = Rewriter(froms, link_url)
         if args.dry_run:
-            return run_dry(paths, rw, link)
-        return run_apply(paths, rw, link)
+            return run_dry(paths, rw, link, backup_dir)
+        return run_apply(paths, rw, link, backup_dir)
     except Failure as e:
         say("FAILED: %s" % e)
         return 1
