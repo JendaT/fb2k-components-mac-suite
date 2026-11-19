@@ -308,7 +308,8 @@
 #                  (group_preset: invariant): a cold 10k and a switch to 50k must hit those files, then an edits trial on
 #                  10k and the shadow check on both. The verdict is probe_report.py --group-pattern-verdict: N6's gate on
 #                  split and next (off 0,2,4,6; on 0,6) in each style, or the fixture unsupported and the gate on the
-#                  invariant alone; the invariant on both; the hits; the edits put back; shadow keys equal; nothing played.
+#                  invariant alone; the invariant on both; the hits; the edits with no flag, put back; shadow keys equal;
+#                  nothing played.
 #                  The copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
 #                  nothing else. See "Group pattern" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault

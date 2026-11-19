@@ -5244,7 +5244,8 @@ GP_PLAYED = "Nothing played: no guard stop (K2)"
 GP_PINNED = "The plan's group_preset pinned the invariant's B, the spec launch 1 opened under"
 GP_COLD = "The cold open of 10k under B hits the file launch 1 wrote under B's key"
 GP_SWITCH = "The switch open of 50k under B hits the file launch 1 wrote under B's key"
-GP_EDITS = "The edits trial under B: settled with no timeout, and its list put back as it was"
+GP_EDITS = ("The edits trial under B: settled with no timeout and no flag (no step skipped, no span that read the whole list, "
+            "each flush drawn, D11's full replace), and its list put back as it was")
 GP_SHADOW_10K = "The shadow check on 10k under B: tracks compared, 0 mismatches, keys equal"
 GP_SHADOW_50K = GP_SHADOW_10K.replace("10k", "50k")
 GP_UNSUPPORTED = ("pass: the fixture is unsupported (tags), so the gate rests on the invariant alone and hands-on item 4 is "
@@ -5335,8 +5336,30 @@ check("group pattern: the cold open missed", gp_case(second=edit_file("events-1.
 check("group pattern: the switch to 50k missed", gp_case(second=edit_file("events-1.tsv", lambda lines: [
     l.replace("cache_e\t259\t1", "cache_e\t259\t0") if l.startswith("1002000300000") else l for l in lines])), "fail: " + GP_SWITCH)
 check("group pattern: the edits not put back", gp_case(second=gp_replace("index=3 same=1", "index=3 same=0")), "fail: " + GP_EDITS)
-check("group pattern: an edits step timed out", gp_case(second=gp_replace("steps=5 timeouts=0", "steps=5 timeouts=1")),
+check("group pattern: an edits step timed out", gp_case(second=gp_replace("steps=7 timeouts=0", "steps=7 timeouts=1")),
       "fail: " + GP_EDITS)
+# The classic edits verdict under B: any flag analyse_edits sets on the trial fails it, though it ended settled and put back.
+check("group pattern: an edits step skipped, the trial still settled", gp_case(second=gp_replace(
+    "steps=7 timeouts=0 skipped=0", "steps=7 timeouts=0 skipped=1")), "fail: " + GP_EDITS)
+check("group pattern: an edit's span read the whole list under B's key", gp_case(second=edit_file("events-1.tsv", lambda lines: [
+    l.replace("query_called\t259\t1\t0\t14", "query_called\t259\t1\t0\t10000") if l.startswith("10051") else l
+    for l in lines])), "fail: " + GP_EDITS)
+check("group pattern: an edit with no draw after its flush", gp_case(second=edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("100410") and "\tdraw_" in l)])), "fail: " + GP_EDITS)
+check("group pattern: the full replace past D11's 50 ms", gp_case(second=edit_file("events-1.tsv", lambda lines: [
+    l.replace("1006620000000", "1006660000000") for l in lines])), "fail: " + GP_EDITS)
+check("group pattern: the view not back where the replace found it", gp_case(second=gp_replace(
+    "top=0 offset=0.00 top_before=0 offset_before=0.00 at_start=1", "top=12 offset=0.00 top_before=0 offset_before=0.00 at_start=0")),
+      "fail: " + GP_EDITS)
+check("group pattern: an edits trial with no step, from a probe before X1", gp_case(second=edit_file("events-1.tsv", lambda lines: [
+    l.replace("steps=7", "steps=5") for l in lines if not (l[:1].isdigit() and 1004000000000 < int(l.split("\t")[0]) < 1009000000000)])),
+      "fail: " + GP_EDITS)
+gp_second = report.verdict_launch(os.path.join(FIXTURES, GP_SECOND))
+gp_second.sampled = True
+report.analyse_launch(gp_second)
+check("group pattern: an edits trial left unanalysed doesn't pass on no flags",
+      [passed for what, passed, _ in report.group_second_checks(gp_second, report.verdict_launch(os.path.join(FIXTURES, GP_FIRST)))
+       if what == GP_EDITS], [False])
 check("group pattern: a key mismatch in the shadow check", gp_case(second=gp_replace(
     "label=50k patterns=panel compared=50016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0",
     "label=50k patterns=panel compared=50016 no_info=16 added_no_info=16 mismatches=2 header=0 subgroup=0 key=2")),

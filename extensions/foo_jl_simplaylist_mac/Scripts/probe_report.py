@@ -7488,12 +7488,19 @@ def group_second_checks(launch, first):
         checks.append(("The %s open of %s under B hits the file launch 1 wrote under B's key" % (kind, target),
                        trial is not None and trial.cache == "hit",
                        "cache=%s" % (trial.cache or "-") if trial is not None else "no such trial"))
+    # The edits verdict the classic set holds: every flag analyse_edits sets fails it, from a skipped step or a span that
+    # read the whole list to D11's full replace and the put back. Its steps must have been read, so a launch left
+    # unanalysed doesn't pass on no flags.
     edits = next((t for t in launch.trials if t.fields.get("kind") == "edits"), None)
     put_back = (edits.put_back or {}) if edits is not None else {}
-    checks.append(("The edits trial under B: settled with no timeout, and its list put back as it was",
+    checks.append(("The edits trial under B: settled with no timeout and no flag (no step skipped, no span that read the "
+                   "whole list, each flush drawn, D11's full replace), and its list put back as it was",
                    edits is not None and edits.end_fields.get("status") == "settled" and
-                   edits.end_fields.get("timeouts") == "0" and put_back.get("same") == "1",
-                   group_got(edits.end_fields, "status", "steps", "timeouts") + " " + group_got(put_back, "same", "count")
+                   edits.end_fields.get("timeouts") == "0" and put_back.get("same") == "1" and bool(edits.edit_steps) and
+                   not edits.flags,
+                   group_got(edits.end_fields, "status", "steps", "timeouts", "skipped") + " " +
+                   group_got(put_back, "same", "count") + ", %d steps read, " % len(edits.edit_steps) +
+                   ("flags: " + "; ".join(edits.flags) if edits.flags else "no flag")
                    if edits is not None else "no edits trial"))
     for target in GROUP_TARGETS:
         panel = next((r for r in launch.shadow if r.get("label") == target and r.get("patterns") == "panel"), None)
@@ -7531,7 +7538,7 @@ def group_lines(launches):
              "A group pattern decides where groups break (P9-5, N6, \"Group pattern\" in docs/OPEN_PATH_PROBE.md): the "
              "fixture's split album is three groups with the option off and one with it on, in List, Rows and Grid, while the "
              "next album keeps its own; on the 10k and 50k fixtures B's starts are A's; and with B pinned the next launch hits "
-             "B's files, puts its edits back and reads keys equal. Counts and hashes only.", ""]
+             "B's files, runs its edits with no flag and puts them back, and reads keys equal. Counts and hashes only.", ""]
     seconds = [l for l in launches if l.group_preset is not None]
     for first in firsts:
         second = next((l for l in seconds if l.rep == first.rep + 1), None)

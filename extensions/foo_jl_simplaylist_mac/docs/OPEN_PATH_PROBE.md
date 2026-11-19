@@ -3650,8 +3650,10 @@ next's tracks only, below 9: off `0,2,4,6`, on `0,6`. What tagged makes past the
 fixture's self-check ran; with the fixture supported, each of the six steps settled with the scratch playlist shown, group 0
 named by track 0 and the gate held (read again from `starts`), and the spec key one hash off and another on; the invariant held
 on both fixtures; B opened on both until quiet under one spec key; nothing played; launch 2 pinned that same spec, its cold
-open of 10k and switch to 50k hit, its edits trial settled with no timeout and put the list back, and its shadow check on both
-compared tracks with 0 mismatches and `key=0`; nothing played there either. With the fixture unsupported it says `pass: the
+open of 10k and switch to 50k hit, its edits trial settled with no timeout, put the list back and has no flag in the report
+(the classic edits verdict: no step skipped, no span that read the whole list, each flush drawn, D11's full replace and the
+put back held, so span detection under B's longer key is held as under A's), and its shadow check on both compared tracks
+with 0 mismatches and `key=0`; nothing played there either. With the fixture unsupported it says `pass: the
 fixture is unsupported (<reason>), so the gate rests on the invariant alone and hands-on item 4 is required before 2.0`.
 
 The census of launch 1 sees a scratch playlist made and removed, and the copy's metadb gains the fixture's entries; the verdict
