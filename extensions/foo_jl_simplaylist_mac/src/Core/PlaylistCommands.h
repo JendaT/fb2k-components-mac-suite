@@ -5,8 +5,10 @@
 //  What a panel does to the host's playlist when the user acts on the list on screen, through
 //  PlaylistEditHost: the selection push and its focus echo, the press's track, the host's
 //  selection and focus read for the view, undo and redo, the double click's play, the queue and
-//  the remove, the context menu's sort, reverse and randomize, a drag's capture and its drop in
-//  this process, and the drops from elsewhere: foobar2000 paths, locations and URLs.
+//  the remove, the context menu's sort, reverse and randomize, a column header's sort (p9-design
+//  P9-7: its order worked out off main through the host, one undo point and one reorder), a drag's
+//  capture and its drop in this process, and the drops from elsewhere: foobar2000 paths, locations
+//  and URLs.
 //  Each was the controller's, the menu's or the view's, and moved verbatim: the same checks, the
 //  same host calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4 design read").
 //  Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it against
@@ -27,6 +29,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include "ColumnSort.h"
 #include "FocusEcho.h"
 #include "PlaylistEditHost.h"
 #include "PlaylistRef.h"
@@ -63,6 +66,17 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
     PlaylistSortMenuHidden = 0,  // the gate fails, or the playlist has fewer than two tracks: nothing to order
     PlaylistSortMenuDisabled,    // shown, every entry disabled: the lock forbids reordering, so each would do nothing
     PlaylistSortMenuEnabled,
+};
+
+// How a column header's sort ended (p9-design P9-7, P9-D11), as -sortPanelPlaylistByPattern:descending:completion: tells.
+typedef NS_ENUM(NSInteger, ColumnSortResult) {
+    ColumnSortResultSorted = 0,      // one undo point, then one reorder
+    ColumnSortResultAlreadyInOrder,  // the order changed nothing, or there was nothing to order: no host write at all
+    ColumnSortResultRefused,         // the lock refuses reordering, at the click or once the order came back
+    ColumnSortResultNoPattern,       // the pattern compiled to nothing
+    ColumnSortResultDropped,         // the playlist changed while its order was worked out: nothing written
+    ColumnSortResultCancelled,       // another sort of this panel took its place, or the host stopped it
+    ColumnSortResultGone,            // no playlist past the gate at the click, or not the same one when the order came
 };
 
 @interface PlaylistCommands : NSObject
@@ -196,6 +210,32 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // The tracks reversed among their own places (planReverse, ReorderPlanner.h): every track, or with selectionOnly the
 // selected ones, the first swapping with the last and so on inward, the others where they are.
 - (void)reverseSelectionOnly:(BOOL)selectionOnly;
+
+// A column header's sort (p9-design P9-7): what its menu items and a click may do now. Hidden when the gate fails or the
+// playlist has fewer than two tracks, Disabled when its lock refuses reordering (playlist.h's filter_reorder),
+// Enabled otherwise.
+- (simplaylist::ColumnSortState)columnSortState;
+
+// A column header's sort of the whole playlist by pattern (P9-D11), in this order:
+//   1. the gate (a bound panel sorts its own playlist), else Gone;
+//   2. the lock, else Refused, with no undo point (unlike -sortPattern:selectionOnly:);
+//   3. fewer than two tracks: AlreadyInOrder, with nothing more done;
+//   4. a snapshot of every track (allTracks); this panel's sort still running is cancelled, its completion Cancelled;
+//      the order is worked out off main (startSortOrder), or NoPattern if the pattern compiles to nothing;
+//   5. once it's back on main: cancelled or failed, Cancelled; the gate again, which must give the same playlist, else
+//      Gone; the playlist again, which must hold exactly the snapshot (the same count, the same track by identity at
+//      every place), else Dropped, with one console line "[SimPlaylist] Sort dropped: the playlist changed while sorting";
+//      the lock again, else Refused; an order that moves nothing, AlreadyInOrder, with no undo point;
+//   6. otherwise one undoBackup, then one reorderItems with the order: Sorted (Refused if the host refuses it then).
+// completion runs once, on main: inside this call for 1-4's answers, a later turn for 5-6's. Never after these commands
+// have gone, nor at quit.
+- (void)sortPanelPlaylistByPattern:(NSString *)pattern
+                        descending:(BOOL)descending
+                        completion:(nullable void (^)(ColumnSortResult result))completion;
+// This panel's header sort, if one is running: cancelled, its completion Cancelled a later turn.
+- (void)cancelColumnSort;
+// Whether this panel's header sort is out (its order not back yet).
+- (BOOL)columnSortRunning;
 
 // A drag start: the tracks at these indices in the playlist on screen, while the gate holds, with their indices
 // and the playlist, taken now, as by the drop the indices may name other tracks or another playlist. Indices past the

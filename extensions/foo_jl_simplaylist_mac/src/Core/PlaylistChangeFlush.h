@@ -99,6 +99,11 @@ public:
         m_accumulator.noteModified(ref, std::move(ranges), count, bound);
         heard(m_changes.modifications, bound);
     }
+    // on_items_replaced: a modify, counted as one, whose delta also says its tracks moved (PlaylistDelta::movesTracks).
+    void noteReplaced(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count, bool bound = false) {
+        m_accumulator.noteModified(ref, std::move(ranges), count, bound, true);
+        heard(m_changes.modifications, bound);
+    }
     // A span from the first track that moved to the last, empty if none did.
     void noteReordered(const PlaylistRef &ref, std::optional<IndexRange> moved, size_t count, bool bound = false) {
         if (moved) m_accumulator.noteReordered(ref, moved->begin, moved->end, count, bound);

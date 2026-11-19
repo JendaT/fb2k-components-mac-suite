@@ -42,6 +42,7 @@
 #import "OpenPathProbe.h"
 
 #import "../UI/SimPlaylistController.h"
+#import "../UI/SimPlaylistController+HeaderSort.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistMenuSearch.h"
@@ -57,6 +58,7 @@
 #import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
+#include "../Core/ColumnSort.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
@@ -13033,6 +13035,951 @@ void applyGroupPreset(id field) {
     note("group_preset", "name=invariant status=pinned spec_hash=%s", groupSpecHash().c_str());
 }
 
+// --- Trial kind "sort" (p9-design P9-7, N3, N13, N14): a click on a column header sorts the panel's playlist. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Header sort". measure_open_path.sh --sort runs it on a fresh run copy with the 10k fixture
+// active, in one of four variants, the plan's "variant":
+//   main        the 10k and 50k fixtures at a deep anchor, then a 200k scratch playlist ("spl sort 200k": the 50k fixture's
+//               tracks four times over, made in the run copy and removed by the trial). Each list is opened, scrolled to
+//               three quarters of its tracks, sorted by a real click on its column's cell (-probeClickHeaderColumn:, a
+//               mouseDown: and mouseUp: on the header bar), clicked again (descending), undone twice with Cmd+Z through the
+//               view's performKeyEquivalent: (the probe's undo path, as undo_bound and listops send it), sorted by the menu's
+//               Sort Descending through the item's action, and undone with the menu's Undo Sort. The 10k list also has a
+//               click on a column that can't sort (Playing) and a double click; the 200k one a probe lock with
+//               filter_reorder (playlist_lock_install, playlist.h:197) and a click under it, and a click with one track
+//               added right after it, which the sort drops. A fixture is put back if it doesn't end in its starting order.
+//   bound       bound-pair's panels (Scripts/layouts/bound-pair.txt) with the 10k fixture active: the panel bound to the
+//               50k fixture sorts it by a click on its own header, and its Cmd+Z undoes it; the 10k fixture is untouched.
+//   quit        the 200k scratch playlist made and opened, its order hash noted, a click, and the trial ends as soon as the
+//               sort's work is in the host (sort_order_b): the plan's quit comes while it runs (N3).
+//   quit_check  the second launch on that copy: the scratch playlist's order hash noted, then it's removed.
+// The column is the panel's built-in title, else artist, else the first that can sort, logged by kind only. Each step
+// waits until the panel's sort is back, nothing noted waits for its flush and the panel is settled (SortSettle). A sort
+// step's result is checked on its own, off main, in a place in the shutdown gate: the host's v2 sort on the list as it now
+// is, in the step's direction, must give the identity. While a sort's order is out a 1 ms timer on main measures the
+// longest gap (MainGapTicks); at each draw after its reorder, up to 50 visible detected groups' headers are held to a fresh
+// format of their first track's (stale draws). Hashes and counts only: no path, name, pattern or tag text in the file.
+//
+//   # trial_begin  index= kind=sort variant= ...
+//   # sort_target  index= target=10k|50k|200k status=ok|not_found|too_short items= column= kind= menu=
+//   # sort_step    index= step= name= target= driven=0|1 why= snapshots= applies= result= order= count= undo=0|1 redo=0|1
+//                  active= mark_col=same|other|- mark_desc= mark_undo= ind_col= ind_desc= menu= groups_before= groups_after=
+//                  top_before= top_after= main_gap_ms= first_grouped_ms= stale_draws= stale_ms= stale_checked=
+//                  verified=1|0|- descending=0|1|- a_order= settle=ok|timeout waited_ms= put_back=-|same|restored|replaced
+//   # sort_quit    index= count= order= order_begun=0|1 running=0|1 waited_ms=
+//   # sort_quit_check index= found=0|1 count= order= removed=0|1
+//   # trial_end    index= kind=sort variant= status=ok|error elapsed_ms= steps= driven= not_driven= guard_stops= finder_acts=
+//                  left=
+
+constexpr const char *kSortScratchName = "spl sort 200k";
+constexpr size_t kSortScratchRepeats = 4;
+constexpr int64_t kSortPollMs = 5;
+constexpr size_t kSortStaleGroups = 50;
+// A cold 200k format pass is seconds (p9-design section 4), and a step waits for validation after it too.
+constexpr uint64_t kSortStepTimeoutNs = 120 * NSEC_PER_SEC;
+// How long the quit variant waits for the sort's work to reach the host before it ends anyway.
+constexpr uint64_t kSortQuitWaitNs = 10 * NSEC_PER_SEC;
+
+// What the trial reads of the product's sort marks, from mark(): sort_snapshot_b (a sort asked for past the commands'
+// gate and lock), sort_apply_e (its order back on main, with ColumnSortResult in a), sort_order_b (its work in the host)
+// and sort_reorder_e (its reorder done, on main).
+std::atomic<uint64_t> g_sortSnapshots{0};
+std::atomic<uint64_t> g_sortApplies{0};
+std::atomic<int32_t> g_sortLastApply{-1};
+std::atomic<uint64_t> g_sortOrdersBegun{0};
+std::atomic<uint64_t> g_sortReorderNs{0};
+
+// The draws after a step's reorder, while a step watches them (main thread).
+struct SortDrawWatch {
+    bool on = false;
+    __weak SimPlaylistView *view = nil;
+    size_t playlist = SIZE_MAX;
+    titleformat_object::ptr header;
+    uint64_t sinceNs = 0;  // the step's start: only a reorder after it counts
+    uint64_t reorderNs = 0;
+    unsigned draws = 0;
+    unsigned staleDraws = 0;
+    unsigned checked = 0;
+    uint64_t firstGroupedNs = 0;
+    uint64_t firstFreshNs = 0;
+};
+SortDrawWatch g_sortDraws;
+
+// From onDraw. Each visible detected group's header against its first track's, formatted now with the panel's header
+// pattern, at most kSortStaleGroups.
+void noteSortDraw(SimPlaylistView *view, uint64_t t) {
+    SortDrawWatch &watch = g_sortDraws;
+    if (!watch.on || view != watch.view || watch.playlist == SIZE_MAX || watch.header.is_empty()) return;
+    const uint64_t reorderNs = g_sortReorderNs.load(std::memory_order_relaxed);
+    if (reorderNs <= watch.sinceNs || t < reorderNs) return;
+    watch.reorderNs = reorderNs;
+    watch.draws++;
+    NSArray<NSNumber *> *starts = view.groupStarts;
+    NSArray<NSString *> *headers = view.groupHeaders;
+    if (starts.count > 0 && watch.firstGroupedNs == 0) watch.firstGroupedNs = t;
+    const NSRect visible = view.visibleRect;
+    const NSInteger firstRow = [view rowAtPoint:NSMakePoint(NSMidX(visible), NSMinY(visible) + 1)];
+    const NSInteger lastRow = [view rowAtPoint:NSMakePoint(NSMidX(visible), NSMaxY(visible) - 1)];
+    std::vector<NSInteger> groups;
+    for (NSInteger row = std::max<NSInteger>(firstRow, 0); row <= lastRow && groups.size() < kSortStaleGroups; row++) {
+        const NSInteger group = [view groupIndexForRow:row];
+        if (group < 0 || (!groups.empty() && groups.back() == group)) continue;
+        groups.push_back(group);
+    }
+    auto manager = playlist_manager::get();
+    const size_t count = manager->playlist_get_item_count(watch.playlist);
+    unsigned stale = 0;
+    for (NSInteger group : groups) {
+        if ((NSUInteger)group >= starts.count || (NSUInteger)group >= headers.count || ![view isGroupDetected:group]) continue;
+        const size_t start = (size_t)starts[(NSUInteger)group].integerValue;
+        metadb_handle_ptr handle;
+        if (start >= count || !manager->playlist_get_item_handle(handle, watch.playlist, start)) continue;
+        pfc::string8 fresh;
+        handle->format_title(nullptr, fresh, watch.header, nullptr);
+        watch.checked++;
+        if (strcmp(fresh.c_str(), headers[(NSUInteger)group].UTF8String ?: "") != 0) stale++;
+    }
+    if (stale > 0) {
+        watch.staleDraws++;
+    } else if (watch.firstFreshNs == 0) {
+        watch.firstFreshNs = t;
+    }
+}
+
+// The main thread's longest gap while a sort's order is out: a 1 ms timer on the main queue.
+struct SortGapWatch {
+    dispatch_source_t timer = nil;
+    MainGapTicks ticks;
+};
+SortGapWatch g_sortGap;  // main thread
+
+void startSortGapWatch() {
+    if (g_sortGap.timer) return;
+    g_sortGap.ticks = MainGapTicks();
+    g_sortGap.ticks.tick(nowNs());
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_MSEC), NSEC_PER_MSEC, 0);
+    dispatch_source_set_event_handler(timer, ^{
+        g_sortGap.ticks.tick(nowNs());
+    });
+    g_sortGap.timer = timer;
+    dispatch_resume(timer);
+}
+
+uint64_t stopSortGapWatch() {
+    if (!g_sortGap.timer) return 0;
+    g_sortGap.ticks.tick(nowNs());
+    dispatch_source_cancel(g_sortGap.timer);
+    g_sortGap.timer = nil;
+    return g_sortGap.ticks.mostNs;
+}
+
+// A lock that refuses reordering and nothing else, as an autoplaylist's would (playlist.h:9-64). Not final:
+// fb2k::service_new derives service_impl_t from it.
+class SortProbeLock : public playlist_lock {
+public:
+    bool query_items_add(t_size, const pfc::list_base_const_t<metadb_handle_ptr> &, const bit_array &) override { return true; }
+    bool query_items_reorder(const t_size *, t_size) override { return false; }
+    bool query_items_remove(const bit_array &, bool) override { return true; }
+    bool query_item_replace(t_size, const metadb_handle_ptr &, const metadb_handle_ptr &) override { return true; }
+    bool query_playlist_rename(const char *, t_size) override { return true; }
+    bool query_playlist_remove() override { return true; }
+    bool execute_default_action(t_size) override { return false; }
+    void on_playlist_index_change(t_size) override {}
+    void on_playlist_remove() override {}
+    void get_lock_name(pfc::string_base &out) override { out = "SimPlaylist probe sort lock"; }
+    void show_ui() override {}
+    t_uint32 get_filter_mask() override { return playlist_lock::filter_reorder; }
+};
+
+// The independent check's work, in its place in the shutdown gate: the list as it now is, the column's sort pattern
+// compiled, and an abort of its own.
+struct SortCheckWork {
+    metadb_handle_list handles;
+    titleformat_object::ptr script;
+    int direction = 1;
+    abort_callback_impl abort;
+
+    SortCheckWork(metadb_handle_list list, titleformat_object::ptr compiled, int sortDirection)
+        : handles(std::move(list)), script(std::move(compiled)), direction(sortDirection) {}
+};
+
+struct SortTarget {
+    const char *name = "-";
+    NSString *field = nil;  // the plan's f10k or f50k; nil for the scratch playlist
+    GUID guid = {};
+    bool found = false;
+    bool scratch = false;
+    metadb_handle_list original;  // its tracks when it was first opened, for the put-back
+    bool originalTaken = false;
+    uint64_t startOrder = 0;
+    NSInteger column = -1;
+    std::string kind = "-";
+    std::string pattern;
+};
+
+struct SortRun;
+
+struct SortStep {
+    enum Kind { Plain, Sort };
+    const char *name;
+    int target;  // index into the run's targets, -1 for none
+    Kind kind;
+    bool descending;  // a sort step's: which way it must leave the list
+    std::function<std::string(SortRun &, SimPlaylistController *)> run;
+};
+
+struct SortRun {
+    NSUInteger index = 0;
+    NSDictionary *spec = nil;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string variant = "main";
+    std::vector<SortTarget> targets;
+    std::vector<SortStep> steps;
+    size_t step = 0;
+    GUID start = {};
+    bool hasStart = false;
+    __weak SimPlaylistController *panel = nil;  // the panel that sorts: the first one, or in bound the one on the 50k fixture
+    NSResponder *responderBefore = nil;
+    bool responderTaken = false;
+    service_ptr_t<playlist_lock> lock;
+    GUID lockedGuid = {};
+    bool locked = false;
+    // The step under way.
+    uint64_t stepNs = 0;
+    uint64_t snapshotsAtStep = 0;
+    uint64_t appliesAtStep = 0;
+    unsigned groupsBefore = 0;
+    NSInteger topBefore = -1;
+    std::string menu = "-";
+    std::string why;
+    std::string putBack = "-";
+    SortSettle settle;
+    // The trial.
+    unsigned driven = 0;
+    unsigned notDriven = 0;
+    unsigned noted = 0;
+    uint64_t finderActsAtStart = 0;
+    bool finished = false;
+};
+using SortRunPtr = std::shared_ptr<SortRun>;
+
+size_t sortIndexOf(const GUID &guid) {
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return SIZE_MAX;
+    return manager->find_playlist_by_guid(guid);
+}
+
+size_t sortTargetIndex(const SortRun &run, int target) {
+    if (target < 0 || (size_t)target >= run.targets.size() || !run.targets[(size_t)target].found) return SIZE_MAX;
+    return sortIndexOf(run.targets[(size_t)target].guid);
+}
+
+// FNV over the playlist's tracks' location hashes, in order, as listops' order is.
+uint64_t sortOrderOf(size_t playlist, size_t *outCount) {
+    *outCount = 0;
+    if (playlist == SIZE_MAX) return 0;
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(playlist, items);
+    std::vector<uint64_t> locations;
+    locations.reserve(items.get_count());
+    for (size_t i = 0; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        locations.push_back(locationHash(location.get_path(), location.get_subsong()));
+    }
+    *outCount = items.get_count();
+    return orderHash(locations);
+}
+
+// The panel's sort menu for its column, as the trial reads it: "A+*_D+_U+" (sortMenuText).
+std::string sortMenuOf(SimPlaylistController *panel, NSInteger column) {
+    std::vector<SortMenuItemSeen> seen;
+    for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:column]) {
+        SortMenuItemSeen one;
+        one.kind = item.tag == 0 ? 'A' : item.tag == 1 ? 'D' : 'U';
+        one.enabled = item.enabled;
+        one.checked = item.state == NSControlStateValueOn;
+        seen.push_back(one);
+    }
+    return sortMenuText(seen);
+}
+
+SortTarget *sortTargetOf(SortRun &run, int target) {
+    if (target < 0 || (size_t)target >= run.targets.size()) return nullptr;
+    return &run.targets[(size_t)target];
+}
+
+// What a tab click does: the host makes it active.
+std::string sortActivate(SortRun &run, int target) {
+    const size_t at = sortTargetIndex(run, target);
+    if (at == SIZE_MAX) return "no_playlist";
+    playlist_manager::get()->set_active_playlist(at);
+    return "";
+}
+
+// Three quarters down its tracks, and its starting order and column taken, the first time.
+std::string sortDeep(SortRun &run, SimPlaylistController *panel, int target) {
+    SortTarget *t = sortTargetOf(run, target);
+    const size_t at = sortTargetIndex(run, target);
+    if (!t || at == SIZE_MAX) return "no_playlist";
+    if ((size_t)[panel probeShownPlaylistIndex] != at) return "not_shown";
+    auto manager = playlist_manager::get();
+    const size_t count = manager->playlist_get_item_count(at);
+    if (count < 2) return "too_short";
+    [panel probeScrollToPlaylistIndex:(NSInteger)(count * 3 / 4) offset:0];
+    if (!t->originalTaken) {
+        manager->playlist_get_all_items(at, t->original);
+        t->originalTaken = true;
+        size_t unused = 0;
+        t->startOrder = sortOrderOf(at, &unused);
+    }
+    NSString *kind = nil;
+    NSString *pattern = nil;
+    t->column = [panel probeSortColumnKind:&kind pattern:&pattern];
+    t->kind = kind.UTF8String ?: "-";
+    t->pattern = pattern.UTF8String ?: "";
+    note("sort_target", "index=%lu target=%s status=%s items=%lu column=%ld kind=%s menu=%s", (unsigned long)run.index, t->name,
+         t->column < 0 ? "no_column" : "ok", (unsigned long)count, (long)t->column, t->kind.c_str(),
+         t->column < 0 ? "none" : sortMenuOf(panel, t->column).c_str());
+    return t->column < 0 ? "no_column" : "";
+}
+
+std::string sortClick(SortRun &run, SimPlaylistController *panel, int target, NSInteger clickCount = 1) {
+    SortTarget *t = sortTargetOf(run, target);
+    if (!t || t->column < 0) return "no_column";
+    run.menu = sortMenuOf(panel, t->column);
+    return [panel probeClickHeaderColumn:t->column clickCount:clickCount travel:0] ? "" : "no_header";
+}
+
+// A press and release, then a second with clickCount 2, as AppKit sends a double click.
+std::string sortDoubleClick(SortRun &run, SimPlaylistController *panel, int target) {
+    const std::string why = sortClick(run, panel, target, 1);
+    if (!why.empty()) return why;
+    return sortClick(run, panel, target, 2);
+}
+
+std::string sortClickUnsortable(SortRun &run, SimPlaylistController *panel) {
+    const NSInteger column = [panel probeUnsortableColumn];
+    if (column < 0) return "no_column";
+    return [panel probeClickHeaderColumn:column clickCount:1 travel:0] ? "" : "no_header";
+}
+
+// A sort item's action, as the menu sends it when it's clicked: tag 0 ascending, 1 descending, 2 Undo Sort.
+std::string sortMenuItem(SortRun &run, SimPlaylistController *panel, int target, NSInteger tag) {
+    SortTarget *t = sortTargetOf(run, target);
+    if (!t || t->column < 0) return "no_column";
+    run.menu = sortMenuOf(panel, t->column);
+    for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:t->column]) {
+        if (item.tag != tag) continue;
+        if (!item.enabled) return "item_disabled";
+        return [NSApp sendAction:item.action to:item.target from:item] ? "" : "action_not_sent";
+    }
+    return "no_item";
+}
+
+// Cmd+Z through performKeyEquivalent:, which takes it only from the window's first responder: the probe's undo path, as
+// listops' and undo_bound's. Whatever held that before goes back at the end.
+std::string sortUndoKey(SortRun &run, SimPlaylistController *panel) {
+    SimPlaylistView *view = panel.playlistView;
+    NSWindow *window = view.window;
+    if (!window) return "no_window";
+    if (!run.responderTaken) {
+        run.responderBefore = window.firstResponder;
+        run.responderTaken = true;
+    }
+    if (window.firstResponder != view) [window makeFirstResponder:view];
+    if (window.firstResponder != view) return "not_first_responder";
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                      location:NSZeroPoint
+                                 modifierFlags:NSEventModifierFlagCommand
+                                     timestamp:NSProcessInfo.processInfo.systemUptime
+                                  windowNumber:window.windowNumber
+                                       context:nil
+                                    characters:@"z"
+                   charactersIgnoringModifiers:@"z"
+                                     isARepeat:NO
+                                       keyCode:6];
+    return [view performKeyEquivalent:event] ? "" : "key_not_taken";
+}
+
+// The 50k fixture's tracks four times over, in a playlist of the trial's own at the end, in the run copy only.
+std::string sortMakeScratch(SortRun &run, int target, int source) {
+    SortTarget *t = sortTargetOf(run, target);
+    const size_t from = sortTargetIndex(run, source);
+    playlist_manager_v5::ptr manager5;
+    if (!t || from == SIZE_MAX) return "no_fixture";
+    if (!playlist_manager_v5::tryGet(manager5)) return "no_playlist_guids";
+    auto manager = playlist_manager::get();
+    metadb_handle_list one;
+    manager->playlist_get_all_items(from, one);
+    if (one.get_count() == 0) return "no_fixture";
+    metadb_handle_list all;
+    all.prealloc(one.get_count() * kSortScratchRepeats);
+    for (size_t r = 0; r < kSortScratchRepeats; r++) all.add_items(one);
+    const size_t made = manager->create_playlist(kSortScratchName, pfc_infinite, pfc_infinite);
+    if (made == SIZE_MAX) return "create_failed";
+    t->guid = manager5->playlist_get_guid(made);
+    t->found = true;
+    manager->playlist_add_items(made, all, pfc::bit_array_false());
+    return "";
+}
+
+// The scratch playlist removed, if it's still there, and the playlist active at the start active again.
+std::string sortRemoveScratch(SortRun &run, int target) {
+    auto manager = playlist_manager::get();
+    if (run.hasStart) {
+        const size_t start = sortIndexOf(run.start);
+        if (start != SIZE_MAX) manager->set_active_playlist(start);
+    }
+    const size_t at = sortTargetIndex(run, target);
+    if (at == SIZE_MAX) return "no_playlist";
+    return manager->remove_playlist(at) ? "" : "remove_refused";
+}
+
+std::string sortInstallLock(SortRun &run, int target) {
+    const size_t at = sortTargetIndex(run, target);
+    if (at == SIZE_MAX) return "no_playlist";
+    service_ptr_t<playlist_lock> lock = fb2k::service_new<SortProbeLock>();
+    if (!playlist_manager::get()->playlist_lock_install(at, lock)) return "lock_refused";
+    run.lock = lock;
+    run.lockedGuid = run.targets[(size_t)target].guid;
+    run.locked = true;
+    return "";
+}
+
+std::string sortRemoveLock(SortRun &run) {
+    if (!run.locked) return "no_lock";
+    const size_t at = sortIndexOf(run.lockedGuid);
+    if (at != SIZE_MAX) playlist_manager::get()->playlist_lock_uninstall(at, run.lock);
+    run.locked = false;
+    run.lock.release();
+    return "";
+}
+
+// A click, and right after it, in the same turn, one more track at the end: the sort's order comes back to a playlist
+// that changed, which the sort drops (P9-D11 step 5).
+std::string sortClickThenAdd(SortRun &run, SimPlaylistController *panel, int target) {
+    const std::string why = sortClick(run, panel, target);
+    if (!why.empty()) return why;
+    const size_t at = sortTargetIndex(run, target);
+    SortTarget *t = sortTargetOf(run, target);
+    if (at == SIZE_MAX || !t || t->original.get_count() == 0) return "no_playlist";
+    playlist_manager::get()->playlist_add_items(at, pfc::list_single_ref_t<metadb_handle_ptr>(t->original[0]),
+                                                pfc::bit_array_false());
+    return "";
+}
+
+// The track sortClickThenAdd added, taken off the end again.
+std::string sortRemoveLast(SortRun &run, int target) {
+    const size_t at = sortTargetIndex(run, target);
+    if (at == SIZE_MAX) return "no_playlist";
+    auto manager = playlist_manager::get();
+    const size_t count = manager->playlist_get_item_count(at);
+    if (count == 0) return "empty";
+    pfc::bit_array_one last(count - 1);
+    return manager->playlist_remove_items(at, last) ? "" : "remove_refused";
+}
+
+// A fixture back in its starting order: the same order already; or the same tracks reordered back with one
+// playlist_reorder_items, by handle, which no clear of the active playlist reaches the Finder-open policy through; or, with
+// other tracks in it, emptied and filled with its tracks from then, as listops fills its own.
+std::string sortPutBack(SortRun &run, int target) {
+    SortTarget *t = sortTargetOf(run, target);
+    const size_t at = sortTargetIndex(run, target);
+    if (!t || at == SIZE_MAX || !t->originalTaken) return "no_playlist";
+    size_t count = 0;
+    if (sortOrderOf(at, &count) == t->startOrder) {
+        run.putBack = "same";
+        return "";
+    }
+    auto manager = playlist_manager::get();
+    metadb_handle_list now;
+    manager->playlist_get_all_items(at, now);
+    const size_t total = t->original.get_count();
+    if (now.get_count() == total) {
+        // Where each handle is now, in order, each place taken once: order[k] is where the track that goes to k is now.
+        std::unordered_map<const metadb_handle *, std::vector<size_t>> where;
+        for (size_t i = 0; i < total; i++) where[now[i].get_ptr()].push_back(i);
+        std::unordered_map<const metadb_handle *, size_t> used;
+        std::vector<size_t> order(total);
+        bool same = true;
+        for (size_t k = 0; k < total && same; k++) {
+            const auto found = where.find(t->original[k].get_ptr());
+            size_t &next = used[t->original[k].get_ptr()];
+            if (found == where.end() || next >= found->second.size()) {
+                same = false;
+                break;
+            }
+            order[k] = found->second[next++];
+        }
+        static_assert(sizeof(t_size) == sizeof(size_t), "the order is passed as t_size");
+        if (same && manager->playlist_reorder_items(at, order.data(), total)) {
+            run.putBack = "restored";
+            return "";
+        }
+    }
+    manager->playlist_clear(at);
+    manager->playlist_add_items(at, t->original, pfc::bit_array_false());
+    run.putBack = "replaced";
+    return "";
+}
+
+// The way back, on every way out: no lock left, the scratch playlist gone, the fixtures in their starting order, the
+// playlist active at the start active again, and the first responder what it was. Not for the quit variant, whose scratch
+// playlist the next launch reads.
+void sortCleanup(SortRun &run) {
+    if (run.locked) sortRemoveLock(run);
+    for (size_t i = 0; i < run.targets.size(); i++) {
+        const SortTarget &t = run.targets[i];
+        if (!t.found) continue;
+        if (t.scratch) {
+            if (run.variant != "quit") sortRemoveScratch(run, (int)i);
+        } else if (t.originalTaken) {
+            sortPutBack(run, (int)i);
+        }
+    }
+    auto manager = playlist_manager::get();
+    if (run.hasStart) {
+        const size_t start = sortIndexOf(run.start);
+        if (start != SIZE_MAX) manager->set_active_playlist(start);
+    }
+    if (run.responderTaken) {
+        SimPlaylistController *panel = run.panel;
+        NSWindow *window = panel.playlistView.window;
+        if (window) [window makeFirstResponder:run.responderBefore];
+        run.responderTaken = false;
+        run.responderBefore = nil;
+    }
+}
+
+std::vector<SortStep> sortSteps(const std::string &variant) {
+    using R = SortRun;
+    using C = SimPlaylistController;
+    using K = SortStep::Kind;
+    std::vector<SortStep> steps;
+    // A fixture's own steps, the menu's and the undos included.
+    auto fixture = [&steps](const char *const names[], int t, bool extras) {
+        steps.push_back({names[0], t, K::Plain, false, [t](R &r, C *) { return sortActivate(r, t); }});
+        steps.push_back({names[1], t, K::Plain, false, [t](R &r, C *c) { return sortDeep(r, c, t); }});
+        steps.push_back({names[2], t, K::Sort, false, [t](R &r, C *c) { return sortClick(r, c, t); }});
+        steps.push_back({names[3], t, K::Sort, true, [t](R &r, C *c) { return sortClick(r, c, t); }});
+        steps.push_back({names[4], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
+        steps.push_back({names[5], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
+        steps.push_back({names[6], t, K::Sort, true, [t](R &r, C *c) { return sortMenuItem(r, c, t, 1); }});
+        steps.push_back({names[7], t, K::Plain, false, [t](R &r, C *c) { return sortMenuItem(r, c, t, 2); }});
+        if (extras) {
+            steps.push_back({names[8], t, K::Plain, false, [](R &r, C *c) { return sortClickUnsortable(r, c); }});
+            steps.push_back({names[9], t, K::Sort, false, [t](R &r, C *c) { return sortDoubleClick(r, c, t); }});
+            steps.push_back({names[10], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
+        }
+        steps.push_back({names[11], t, K::Plain, false, [t](R &r, C *) { return sortPutBack(r, t); }});
+    };
+    if (variant == "main") {
+        static const char *const n10k[] = {"10k_open", "10k_deep", "10k_click", "10k_click_again", "10k_undo",
+                                           "10k_undo_again", "10k_menu_descending", "10k_undo_sort", "10k_playing",
+                                           "10k_double_click", "10k_double_undo", "10k_put_back"};
+        // No extras on the 50k fixture: its 8th to 10th names aren't used.
+        static const char *const n50k[] = {"50k_open", "50k_deep", "50k_click", "50k_click_again", "50k_undo",
+                                           "50k_undo_again", "50k_menu_descending", "50k_undo_sort", "-", "-", "-",
+                                           "50k_put_back"};
+        fixture(n10k, 0, true);
+        fixture(n50k, 1, false);
+        steps.push_back({"200k_make", 2, K::Plain, false, [](R &r, C *) { return sortMakeScratch(r, 2, 1); }});
+        steps.push_back({"200k_open", 2, K::Plain, false, [](R &r, C *) { return sortActivate(r, 2); }});
+        steps.push_back({"200k_deep", 2, K::Plain, false, [](R &r, C *c) { return sortDeep(r, c, 2); }});
+        steps.push_back({"200k_click", 2, K::Sort, false, [](R &r, C *c) { return sortClick(r, c, 2); }});
+        steps.push_back({"200k_undo", 2, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
+        steps.push_back({"200k_lock", 2, K::Plain, false, [](R &r, C *) { return sortInstallLock(r, 2); }});
+        steps.push_back({"200k_locked_click", 2, K::Plain, false, [](R &r, C *c) { return sortClick(r, c, 2); }});
+        steps.push_back({"200k_unlock", 2, K::Plain, false, [](R &r, C *) { return sortRemoveLock(r); }});
+        steps.push_back({"200k_dropped", 2, K::Plain, false, [](R &r, C *c) { return sortClickThenAdd(r, c, 2); }});
+        steps.push_back({"200k_dropped_back", 2, K::Plain, false, [](R &r, C *) { return sortRemoveLast(r, 2); }});
+        steps.push_back({"200k_remove", 2, K::Plain, false, [](R &r, C *) { return sortRemoveScratch(r, 2); }});
+    } else if (variant == "bound") {
+        steps.push_back({"bound_open", 1, K::Plain, false, [](R &r, C *) { return sortActivate(r, 0); }});
+        steps.push_back({"bound_deep", 1, K::Plain, false, [](R &r, C *c) { return sortDeep(r, c, 1); }});
+        steps.push_back({"bound_click", 1, K::Sort, false, [](R &r, C *c) { return sortClick(r, c, 1); }});
+        steps.push_back({"bound_undo", 1, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
+        steps.push_back({"bound_put_back", 1, K::Plain, false, [](R &r, C *) { return sortPutBack(r, 1); }});
+    } else if (variant == "quit") {
+        steps.push_back({"quit_make", 2, K::Plain, false, [](R &r, C *) { return sortMakeScratch(r, 2, 1); }});
+        steps.push_back({"quit_open", 2, K::Plain, false, [](R &r, C *) { return sortActivate(r, 2); }});
+        steps.push_back({"quit_deep", 2, K::Plain, false, [](R &r, C *c) { return sortDeep(r, c, 2); }});
+    }
+    return steps;
+}
+
+void sortEnd(const SortRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    g_sortDraws.on = false;
+    stopSortGapWatch();
+    unsigned left = 0;
+    for (const SortTarget &t : run->targets) {
+        if (t.scratch && t.found && sortIndexOf(t.guid) != SIZE_MAX) left++;
+    }
+    note("trial_end", "index=%lu kind=sort variant=%s status=%s elapsed_ms=%llu steps=%u driven=%u not_driven=%u guard_stops=%u finder_acts=%llu left=%u",
+         (unsigned long)run->index, run->variant.c_str(), status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->noted,
+         run->driven, run->notDriven, g_guardStops,
+         (unsigned long long)(g_finderActs.load(std::memory_order_relaxed) - run->finderActsAtStart), left);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (!next) return;
+    // The quit variant's plan quits next, at once, while the sort's work is still in the host (N3): no pause between trials.
+    if (run->variant == "quit") {
+        dispatch_async(dispatch_get_main_queue(), next);
+    } else {
+        afterMs(kBetweenTrialsMs, next);
+    }
+}
+
+void sortAbort(const SortRunPtr &run, const char *reason) {
+    if (run->finished) return;
+    const char *name = run->step < run->steps.size() ? run->steps[run->step].name : "-";
+    note("trial_error", "index=%lu reason=%s step=%lu name=%s", (unsigned long)run->index, reason, (unsigned long)run->step, name);
+    try {
+        sortCleanup(*run);
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    sortEnd(run, "error");
+}
+
+void sortRunStep(SortRunPtr run);
+
+// The step's line, once its check (a sort step's) is in: -1 none, 0 not sorted that way, 1 sorted.
+void sortNoteStep(const SortRunPtr &run, int verified, bool settled, uint64_t gapNs) {
+    SimPlaylistController *panel = run->panel;
+    const SortStep &step = run->steps[run->step];
+    const SortTarget *t = sortTargetOf(*run, step.target);
+    const size_t at = sortTargetIndex(*run, step.target);
+    auto manager = playlist_manager::get();
+    size_t count = 0;
+    const uint64_t order = sortOrderOf(at, &count);
+    const size_t active = manager->get_active_playlist();
+    std::string activeName = active == SIZE_MAX ? "none" : "other";
+    for (size_t i = 0; i < run->targets.size(); i++) {
+        if (active != SIZE_MAX && active == sortTargetIndex(*run, (int)i)) activeName = run->targets[i].name;
+    }
+    if (run->hasStart && active != SIZE_MAX && active == sortIndexOf(run->start) && activeName == "other") activeName = "start";
+    // The mark and the chevron, by whether they're on the trial's column, never by its id.
+    NSString *columnKey = t && t->column >= 0 ? [panel probeSortKeyOfColumn:t->column] : nil;
+    std::string markCol = "-", markDesc = "-", markUndo = "-", indCol = "-", indDesc = "-";
+    if (NSString *mark = [panel probeSortMark]) {
+        NSString *column = nil;
+        int descending = 0, undo = 0;
+        for (NSString *part in [mark componentsSeparatedByString:@" "]) {
+            if ([part hasPrefix:@"column="]) column = [part substringFromIndex:7];
+            if ([part hasPrefix:@"descending="]) descending = [part substringFromIndex:11].intValue;
+            if ([part hasPrefix:@"undo="]) undo = [part substringFromIndex:5].intValue;
+        }
+        markCol = columnKey && [column isEqualToString:columnKey] ? "same" : "other";
+        markDesc = descending ? "1" : "0";
+        markUndo = undo ? "1" : "0";
+    }
+    if (NSString *indicator = [panel probeSortIndicator]) {
+        NSArray<NSString *> *parts = [indicator componentsSeparatedByString:@" "];
+        indCol = columnKey && [parts.firstObject isEqualToString:columnKey] ? "same" : "other";
+        indDesc = [parts.lastObject isEqualToString:@"1"] ? "1" : "0";
+    }
+    // The other fixture's order: in bound, the 10k one the sort mustn't touch.
+    std::string aOrder = "-";
+    if (run->variant == "bound") {
+        size_t unused = 0;
+        aOrder = formatted("%016llx", (unsigned long long)sortOrderOf(sortTargetIndex(*run, 0), &unused));
+    }
+    const SortDrawWatch &draws = g_sortDraws;
+    const bool reordered = draws.reorderNs > run->stepNs;
+    NSInteger top = -1;
+    double offset = 0;
+    [panel probeAnchorIndex:&top offset:&offset];
+    const uint64_t endNs = nowNs();
+    note("sort_step",
+         "index=%lu step=%lu name=%s target=%s driven=%d why=%s snapshots=%llu applies=%llu result=%d order=%016llx count=%lu undo=%d redo=%d active=%s mark_col=%s mark_desc=%s mark_undo=%s ind_col=%s ind_desc=%s menu=%s groups_before=%u groups_after=%lu top_before=%ld top_after=%ld main_gap_ms=%.1f first_grouped_ms=%.1f stale_draws=%u stale_ms=%.1f stale_checked=%u verified=%s descending=%s a_order=%s settle=%s waited_ms=%llu put_back=%s",
+         (unsigned long)run->index, (unsigned long)run->step, step.name, t ? t->name : "-", run->why.empty() ? 1 : 0,
+         run->why.empty() ? "-" : run->why.c_str(),
+         (unsigned long long)(g_sortSnapshots.load(std::memory_order_relaxed) - run->snapshotsAtStep),
+         (unsigned long long)(g_sortApplies.load(std::memory_order_relaxed) - run->appliesAtStep),
+         g_sortApplies.load(std::memory_order_relaxed) != run->appliesAtStep ? g_sortLastApply.load(std::memory_order_relaxed) : -1,
+         (unsigned long long)order, (unsigned long)count, at != SIZE_MAX && manager->playlist_is_undo_available(at) ? 1 : 0,
+         at != SIZE_MAX && manager->playlist_is_redo_available(at) ? 1 : 0, activeName.c_str(), markCol.c_str(),
+         markDesc.c_str(), markUndo.c_str(), indCol.c_str(), indDesc.c_str(), run->menu.c_str(), run->groupsBefore,
+         (unsigned long)panel.playlistView.groupStarts.count, (long)run->topBefore, (long)top, (double)gapNs / 1e6,
+         reordered && draws.firstGroupedNs ? (double)(draws.firstGroupedNs - draws.reorderNs) / 1e6 : -1.0, draws.staleDraws,
+         reordered && draws.staleDraws > 0 && draws.firstFreshNs ? (double)(draws.firstFreshNs - draws.reorderNs) / 1e6
+                                                                   : (reordered ? 0.0 : -1.0),
+         draws.checked, verified < 0 ? "-" : verified ? "1" : "0",
+         step.kind == SortStep::Sort ? (step.descending ? "1" : "0") : "-", aOrder.c_str(), settled ? "ok" : "timeout",
+         (endNs - run->stepNs) / NSEC_PER_MSEC, run->putBack.c_str());
+    run->noted++;
+    g_sortDraws.on = false;
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        sortRunStep(run);
+    });
+}
+
+// A sort step's check, off main in a place in the shutdown gate: the host's v2 sort over the list as it now is, by the
+// column's sort pattern, in the step's direction. Sorted that way when it gives the identity (ties keep their order).
+void sortCheckThenNote(const SortRunPtr &run, bool settled, uint64_t gapNs) {
+    const SortStep &step = run->steps[run->step];
+    const SortTarget *t = sortTargetOf(*run, step.target);
+    const size_t at = sortTargetIndex(*run, step.target);
+    if (step.kind != SortStep::Sort || !t || at == SIZE_MAX || t->pattern.empty() || !run->why.empty()) {
+        sortNoteStep(run, -1, settled, gapNs);
+        return;
+    }
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(at, items);
+    titleformat_object::ptr script = simplaylist::TitleFormatHelper::compileWithFallback(t->pattern.c_str(), nullptr);
+    if (script.is_empty()) {
+        sortNoteStep(run, 0, settled, gapNs);
+        return;
+    }
+    auto work = std::make_shared<simplaylist::GateHeld<SortCheckWork>>(simplaylist::hostShutdownGate(), std::move(items),
+                                                                       std::move(script), step.descending ? -1 : 1);
+    if (!*work) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        int verified = 0;
+        try {
+            SortCheckWork &check = work->value();
+            std::vector<size_t> order(check.handles.get_count());
+            std::iota(order.begin(), order.end(), (size_t)0);
+            metadb_handle_list_helper::sort_by_format_get_order_v2(check.handles, order.data(), check.script, nullptr,
+                                                                   check.direction, check.abort);
+            verified = simplaylist::isIdentityOrder(order) ? 1 : 0;
+        } catch (...) {
+            verified = 0;
+        }
+        // No place in the gate on the way to main: see ShutdownGate.h.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (simplaylist::hostIsShuttingDown() || run->finished) return;
+            sortNoteStep(run, verified, settled, gapNs);
+        });
+    });
+}
+
+// Looks until the step has settled (SortSettle), each look posted after the last, spaced by the poll while something is
+// out. The gap watch stops once no sort is out.
+void sortWaitForStep(SortRunPtr run) {
+    if (run->finished) return;
+    try {
+        SimPlaylistController *panel = run->panel;
+        if (!panel) {
+            sortAbort(run, "no_panel");
+            return;
+        }
+        const bool running = [panel probeSortRunning];
+        if (!running && g_sortGap.timer) stopSortGapWatch();
+        const uint64_t now = nowNs();
+        const bool panelSettled = isSettled(progressOf(TimedTrial(), now));
+        if (run->settle.look(running, SimPlaylistCallbackManager::instance().changesPending(), [panel probeEditWorkPending],
+                             panelSettled)) {
+            sortCheckThenNote(run, true, g_sortGap.ticks.mostNs);
+            return;
+        }
+        if (now - run->stepNs >= kSortStepTimeoutNs) {
+            stopSortGapWatch();
+            sortCheckThenNote(run, false, g_sortGap.ticks.mostNs);
+            return;
+        }
+        afterMs(run->settle.quietInARow > 0 ? 0 : kSortPollMs, ^{
+            sortWaitForStep(run);
+        });
+    } catch (const std::exception &) {
+        sortAbort(run, "exception");
+    }
+}
+
+// The quit variant's end: once the click's sort is in the host, or after kSortQuitWaitNs, what's in the scratch playlist
+// is noted and the trial ends with the sort still out, so the plan's quit comes while it runs.
+void sortQuitWhenBegun(SortRunPtr run, uint64_t ordersBefore, uint64_t clickNs, uint64_t order, size_t count) {
+    if (run->finished) return;
+    const bool begun = g_sortOrdersBegun.load(std::memory_order_relaxed) != ordersBefore;
+    const uint64_t now = nowNs();
+    if (!begun && now - clickNs < kSortQuitWaitNs) {
+        afterMs(1, ^{
+            sortQuitWhenBegun(run, ordersBefore, clickNs, order, count);
+        });
+        return;
+    }
+    SimPlaylistController *panel = run->panel;
+    note("sort_quit", "index=%lu count=%lu order=%016llx order_begun=%d running=%d waited_ms=%llu", (unsigned long)run->index,
+         (unsigned long)count, (unsigned long long)order, begun ? 1 : 0, [panel probeSortRunning] ? 1 : 0,
+         (now - clickNs) / NSEC_PER_MSEC);
+    sortEnd(run, begun ? "ok" : "error");
+}
+
+void sortRunStep(SortRunPtr run) {
+    if (run->finished) return;
+    SimPlaylistController *panel = run->panel;
+    if (!panel) {
+        sortAbort(run, "no_panel");
+        return;
+    }
+    if (run->step >= run->steps.size()) {
+        if (run->variant == "quit") {
+            // The scratch playlist as it is now, then the click, and the end once its sort is in the host.
+            size_t count = 0;
+            const uint64_t order = sortOrderOf(sortTargetIndex(*run, 2), &count);
+            const uint64_t ordersBefore = g_sortOrdersBegun.load(std::memory_order_relaxed);
+            const std::string why = sortClick(*run, panel, 2);
+            if (!why.empty()) {
+                note("trial_error", "index=%lu reason=%s step=%lu name=quit_click", (unsigned long)run->index, why.c_str(),
+                     (unsigned long)run->step);
+                sortEnd(run, "error");
+                return;
+            }
+            sortQuitWhenBegun(run, ordersBefore, nowNs(), order, count);
+            return;
+        }
+        sortCleanup(*run);
+        sortEnd(run, "ok");
+        return;
+    }
+    const SortStep &step = run->steps[run->step];
+    run->stepNs = nowNs();
+    run->snapshotsAtStep = g_sortSnapshots.load(std::memory_order_relaxed);
+    run->appliesAtStep = g_sortApplies.load(std::memory_order_relaxed);
+    run->groupsBefore = (unsigned)panel.playlistView.groupStarts.count;
+    double offset = 0;
+    run->topBefore = -1;
+    [panel probeAnchorIndex:&run->topBefore offset:&offset];
+    run->menu = "-";
+    run->putBack = "-";
+    run->settle = SortSettle();
+    // The draws after this step's reorder, held to fresh headers, on the panel's own playlist.
+    g_sortDraws = SortDrawWatch();
+    g_sortDraws.on = true;
+    g_sortDraws.view = panel.playlistView;
+    const NSInteger shown = [panel probeShownPlaylistIndex];
+    g_sortDraws.playlist = shown < 0 ? SIZE_MAX : (size_t)shown;
+    g_sortDraws.header = simplaylist::TitleFormatHelper::compileWithFallback(
+        simplaylist::groupSpec(simplaylist::loadSettings()).headerPattern.c_str(), nullptr);
+    g_sortDraws.sinceNs = run->stepNs;
+    // The gap watch runs from the action to the sort's order back on main.
+    startSortGapWatch();
+    try {
+        run->why = step.run(*run, panel);
+    } catch (const std::exception &) {
+        sortAbort(run, "exception");
+        return;
+    }
+    if (run->why.empty()) {
+        run->driven++;
+    } else {
+        run->notDriven++;
+    }
+    if (![panel probeSortRunning]) stopSortGapWatch();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        sortWaitForStep(run);
+    });
+}
+
+// The quit variant's second launch: what the scratch playlist holds now, then it goes.
+void sortQuitCheck(const SortRunPtr &run) {
+    auto manager = playlist_manager::get();
+    const size_t at = manager->find_playlist(kSortScratchName);
+    size_t count = 0;
+    const uint64_t order = sortOrderOf(at, &count);
+    bool removed = false;
+    if (at != SIZE_MAX) {
+        if (run->hasStart) {
+            const size_t start = sortIndexOf(run->start);
+            if (start != SIZE_MAX && start != at) manager->set_active_playlist(start);
+        }
+        removed = manager->remove_playlist(at);
+    }
+    note("sort_quit_check", "index=%lu found=%d count=%lu order=%016llx removed=%d", (unsigned long)run->index,
+         at != SIZE_MAX ? 1 : 0, (unsigned long)count, (unsigned long long)order, removed ? 1 : 0);
+    sortEnd(run, at != SIZE_MAX && removed ? "ok" : "error");
+}
+
+void startSort(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<SortRun>();
+    run->index = index;
+    run->spec = spec;
+    run->next = next;
+    run->startNs = nowNs();
+    run->finderActsAtStart = g_finderActs.load(std::memory_order_relaxed);
+    NSString *variant = stringField(spec, @"variant");
+    run->variant = variant.length ? std::string(variant.UTF8String) : "main";
+    double load[3] = {};
+    getloadavg(load, 3);
+    flush(nullptr);
+    noteAt("trial_begin", run->startNs, "index=%lu kind=sort variant=%s\tloadavg=%.2f %.2f %.2f", (unsigned long)index,
+           tokenField(spec, @"variant").c_str(), load[0], load[1], load[2]);
+    try {
+        auto manager = playlist_manager::get();
+        playlist_manager_v5::ptr manager5;
+        const size_t active = manager->get_active_playlist();
+        if (active != SIZE_MAX && playlist_manager_v5::tryGet(manager5)) {
+            run->start = manager5->playlist_get_guid(active);
+            run->hasStart = true;
+        }
+        if (run->variant == "quit_check") {
+            run->panel = g_controller;
+            sortQuitCheck(run);
+            return;
+        }
+        if (run->variant != "main" && run->variant != "bound" && run->variant != "quit") {
+            sortAbort(run, "unknown_variant");
+            return;
+        }
+        // The targets: the two fixtures by the plan's fields, by GUID from then on, and the scratch playlist once made.
+        const char *const names[] = {"10k", "50k", "200k"};
+        NSString *const fields[] = {@"f10k", @"f50k", nil};
+        for (int i = 0; i < 3; i++) {
+            SortTarget t;
+            t.name = names[i];
+            t.field = fields[i];
+            t.scratch = fields[i] == nil;
+            if (fields[i]) {
+                NSDictionary *given = [spec[fields[i]] isKindOfClass:[NSDictionary class]] ? spec[fields[i]] : nil;
+                std::string resolvedBy;
+                const size_t at = given ? resolvePlaylist(given, &resolvedBy) : SIZE_MAX;
+                if (at != SIZE_MAX && manager5.is_valid()) {
+                    t.guid = manager5->playlist_get_guid(at);
+                    t.found = true;
+                }
+            }
+            run->targets.push_back(std::move(t));
+        }
+        if (!run->targets[0].found || !run->targets[1].found) {
+            sortAbort(run, "no_fixture");
+            return;
+        }
+        // The panel that sorts: the first to draw, or in bound the one that shows the 50k fixture by its jl_bind.
+        run->panel = g_controller;
+        if (run->variant == "bound") {
+            run->panel = nil;
+            const size_t fifty = sortTargetIndex(*run, 1);
+            for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+                if (![controller probeFollowsActive] && (size_t)[controller probeShownPlaylistIndex] == fifty) {
+                    run->panel = controller;
+                    break;
+                }
+            }
+        }
+        if (!run->panel) {
+            sortAbort(run, "no_panel");
+            return;
+        }
+        run->steps = sortSteps(run->variant);
+    } catch (const std::exception &) {
+        sortAbort(run, "exception");
+        return;
+    }
+    sortRunStep(run);
+}
+
+void runSortTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startSort(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -13119,6 +14066,8 @@ void runNextTrial() {
         runPrefsTrial(index, trial, next);
     } else if ([name isEqualToString:@"group_pattern"]) {
         runGroupPatternTrial(index, trial, next);
+    } else if ([name isEqualToString:@"sort"]) {
+        runSortTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -13465,6 +14414,21 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case finder_detect:
             if (a == 1) g_finderDetects.fetch_add(1, std::memory_order_relaxed);
             break;
+        // The sort trial's (P9-7): a sort past the commands' gate and lock, its order back on main with its result, its
+        // work in the host (off main), and its reorder done on main.
+        case sort_snapshot_b:
+            g_sortSnapshots.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case sort_apply_e:
+            g_sortLastApply.store(a, std::memory_order_relaxed);
+            g_sortApplies.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case sort_order_b:
+            g_sortOrdersBegun.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case sort_reorder_e:
+            g_sortReorderNs.store(t, std::memory_order_relaxed);
+            break;
         case finder_role_skip:
             g_finderRoleSkips.fetch_add(1, std::memory_order_relaxed);
             break;
@@ -13706,6 +14670,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
              (int32_t)std::clamp(llround(height * 100.0), 0LL, (long long)INT32_MAX), (int32_t)g_drawAnchorIndex);
     }
     if ((flags & draw_window_visible) && !g_firstDraw.taken) takeFirstDrawNote(window, occlusion);
+    noteSortDraw(view, g_lastDrawNs);
 }
 
 void onScroll(SimPlaylistView *view) {

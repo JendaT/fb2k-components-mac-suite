@@ -1,0 +1,24 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=smoke	loadavg=1.00 1.00 1.00
+# smoke	2000000000	playlists=5
+# smoke	2000000001	is_playing=0
+# smoke	2000000002	guard_stops=0
+# smoke	2000000003	draw_fired=1
+# trial	index=1 kind=sort	loadavg=1.00 1.00 1.00
+# trial_begin	3000000000	index=1 kind=sort variant=quit_check	loadavg=1.00 1.00 1.00
+# sort_quit_check	3100000000	index=1 found=1 count=200000 order=2002002002002002 removed=1
+# trial_end	3100000001	index=1 kind=sort variant=quit_check status=ok elapsed_ms=100 steps=0 driven=0 not_driven=0 guard_stops=0 finder_acts=0 left=0
+# census_pl	3200000001	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	3200000002	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	3200000003	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	3200000004	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	3200000005	jl_browsing=1 playlists=4 us=180
+# plan_done	3200000006	trials=2 then=quit

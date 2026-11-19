@@ -4,14 +4,18 @@
 //
 //  A panel's column list: the header bar's delegate, the column menu, persistence,
 //  fitting the columns to the panel (Core/ColumnFitter.h), and formatting row values
-//  with the compiled column scripts.
+//  with the compiled column scripts. A click on a column's cell and the menu's sort items
+//  go to the host, which sorts (p9-design P9-7); the bar's chevron is set here.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
 #import "SimPlaylistHeaderBar.h"
+#include "../Core/ColumnSort.h"
 #include "../fb2k_sdk.h"
+
+#include <vector>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -27,6 +31,16 @@ NS_ASSUME_NONNULL_BEGIN
 // The Display Style submenu's item (UI/SimPlaylistStyleMenu.h), a new one each call; the column menu ends with it, after
 // a separator. nil for none.
 - (nullable NSMenuItem *)columnsControllerDisplayStyleItem:(SimPlaylistColumnsController *)controller;
+// The header sort (p9-design P9-7). What the column menu's sort block shows for this column, the stored one under the
+// pointer: Core/ColumnSort.h's headerSortItems, from whether the column can sort, the commands' state and the panel's mark.
+- (std::vector<simplaylist::HeaderSortItem>)columnsController:(SimPlaylistColumnsController *)controller
+                                           sortStateForColumn:(ColumnDefinition *)column;
+// A click on its cell (descending nil: the next direction, P9-D12) or a sort item (@NO ascending, @YES descending).
+- (void)columnsController:(SimPlaylistColumnsController *)controller
+             sortByColumn:(ColumnDefinition *)column
+                direction:(nullable NSNumber *)descending;
+// The menu's Undo Sort: the host's undo on the panel's playlist, as Cmd+Z.
+- (void)columnsControllerUndoSort:(SimPlaylistColumnsController *)controller;
 @end
 
 @interface SimPlaylistColumnsController : NSObject <SimPlaylistHeaderBarDelegate>
@@ -69,6 +83,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The queue changed: queue positions are stale.
 - (void)invalidateQueueMap;
+
+// The header bar's sort chevron (P9-7): on the column with this sort key (+[SimPlaylistHeaderBar sortKeyForColumn:]),
+// pointing which way, nil for none. Kept across every change of columns: a column with that key shows it wherever it is.
+- (void)setSortIndicatorColumnIdentifier:(nullable NSString *)identifier descending:(BOOL)descending;
+
+// The column menu's sort block for the shown column at this index, as the menu builds it: the host's sort items, each
+// targeting this object. Empty for an index with no column.
+- (NSArray<NSMenuItem *> *)sortMenuItemsForColumn:(NSInteger)columnIndex;
 
 // The view changed the group column width itself (Ctrl+scroll). Ignored while the column is hidden.
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth;

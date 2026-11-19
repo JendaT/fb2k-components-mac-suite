@@ -1,0 +1,31 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=sort	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=sort variant=quit	loadavg=1.00 1.00 1.00
+# sort_step	3000000000	index=0 step=0 name=quit_make target=200k driven=1 why=- snapshots=0 applies=0 result=-1 order=2002002002002002 count=200000 undo=0 redo=0 active=10k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=7500 top_after=7500 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=- settle=ok waited_ms=400 put_back=-
+# sort_step	4000000000	index=0 step=1 name=quit_open target=200k driven=1 why=- snapshots=0 applies=0 result=-1 order=2002002002002002 count=200000 undo=0 redo=0 active=200k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=-1 top_after=0 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=- settle=ok waited_ms=400 put_back=-
+# sort_step	5000000000	index=0 step=2 name=quit_deep target=200k driven=1 why=- snapshots=0 applies=0 result=-1 order=2002002002002002 count=200000 undo=0 redo=0 active=200k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=0 top_after=150000 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=- settle=ok waited_ms=400 put_back=-
+6000000000	sort_snapshot_b	259	0	0	0
+6006000000	sort_snapshot_e	259	200000	0	0
+6007000000	sort_order_b	300	0	0	0
+# sort_quit	6008000000	index=0 count=200000 order=2002002002002002 order_begun=1 running=1 waited_ms=8
+# trial_end	6008000001	index=0 kind=sort variant=quit status=ok elapsed_ms=5000 steps=3 driven=3 not_driven=0 guard_stops=0 finder_acts=0 left=1
+# census_pl	6008000002	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	6008000003	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	6008000004	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	6008000005	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	6008000005	i=4 gh=cccccccccccccccc lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	6008000006	jl_browsing=1 playlists=5 us=180
+# plan_done	6009000000	trials=1 then=quit
+# trial	quit	loadavg=1.00 1.00 1.00
+6020000000	gate_closed	259	0	0	0
+6021000000	quit_wait_b	259	0	0	0
+6024000000	sort_order_e	300	200000	2	0
+6026000000	quit_wait_e	259	0	0	0

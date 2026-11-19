@@ -136,6 +136,15 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     void (^_hop)(dispatch_block_t);
     void (^_log)(NSString *);
     FocusPusher _pusher;
+    // This panel's header sort while its order is out (P9-D11), and the number of the latest one asked for: an answer
+    // with an older number was cancelled for a newer one.
+    simplaylist::SortJobPtr _sortJob;
+    uint64_t _sortSerial;
+}
+
+- (void)dealloc {
+    // Its answer then finds these commands gone and does nothing.
+    if (_sortJob) _sortJob->cancel();
 }
 
 - (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
@@ -528,6 +537,113 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     }
     const std::vector<size_t> order = simplaylist::planReverse(count, positions);
     _host->reorderItems(ref, order);
+}
+
+#pragma mark - A column header's sort
+
+- (simplaylist::ColumnSortState)columnSortState {
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated || _host->itemCount(*gated) < 2) return simplaylist::ColumnSortState::Hidden;
+    return simplaylist::lockAllows(_host->lockMask(*gated), LockFilter::Reorder) ? simplaylist::ColumnSortState::Enabled
+                                                                                : simplaylist::ColumnSortState::Disabled;
+}
+
+- (BOOL)columnSortRunning {
+    return _sortJob != nullptr;
+}
+
+// Its answer, whatever it brings, then has an older number than the latest, and is Cancelled.
+- (void)cancelColumnSort {
+    if (!_sortJob) return;
+    const simplaylist::SortJobPtr running = std::move(_sortJob);
+    _sortJob.reset();
+    _sortSerial++;
+    running->cancel();
+}
+
+- (void)sortPanelPlaylistByPattern:(NSString *)pattern
+                        descending:(BOOL)descending
+                        completion:(void (^)(ColumnSortResult))completion {
+    void (^finish)(ColumnSortResult) = ^(ColumnSortResult result) {
+        if (completion) completion(result);
+    };
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) {
+        finish(ColumnSortResultGone);
+        return;
+    }
+    const PlaylistRef ref = *gated;
+    if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Reorder)) {
+        finish(ColumnSortResultRefused);
+        return;
+    }
+    SPL_BEGIN(sort_snapshot);
+    const TrackListPtr snapshot = _host->allTracks(ref);
+    SPL_END(sort_snapshot, (int32_t)(snapshot ? snapshot->count() : 0));
+    if (!snapshot) {
+        finish(ColumnSortResultGone);
+        return;
+    }
+    if (snapshot->count() < 2) {
+        finish(ColumnSortResultAlreadyInOrder);
+        return;
+    }
+    [self cancelColumnSort];
+    const uint64_t serial = ++_sortSerial;
+    __weak PlaylistCommands *weakSelf = self;
+    _sortJob = _host->startSortOrder(
+        snapshot, std::string(pattern.UTF8String ?: ""), descending,
+        [weakSelf, serial, ref, snapshot, finish](std::optional<std::vector<size_t>> order) {
+            PlaylistCommands *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            [strongSelf sortOrderCame:std::move(order) serial:serial ref:ref snapshot:snapshot finish:finish];
+        });
+    if (!_sortJob) finish(ColumnSortResultNoPattern);
+}
+
+// Step 5 and 6 of -sortPanelPlaylistByPattern:descending:completion:, on main, once the order is back.
+- (void)sortOrderCame:(std::optional<std::vector<size_t>>)order
+               serial:(uint64_t)serial
+                  ref:(const PlaylistRef &)ref
+             snapshot:(const TrackListPtr &)snapshot
+               finish:(void (^)(ColumnSortResult))finish {
+    if (serial != _sortSerial) {
+        finish(ColumnSortResultCancelled);
+        return;
+    }
+    _sortJob.reset();
+    if (!order) {
+        finish(ColumnSortResultCancelled);
+        return;
+    }
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated || *gated != ref) {
+        finish(ColumnSortResultGone);
+        return;
+    }
+    SPL_BEGIN(sort_apply);
+    const ColumnSortResult result = [self applySortOrder:*order ref:ref snapshot:*snapshot];
+    SPL_END(sort_apply, (int32_t)result, (int32_t)snapshot->count());
+    finish(result);
+}
+
+- (ColumnSortResult)applySortOrder:(const std::vector<size_t> &)order
+                               ref:(const PlaylistRef &)ref
+                          snapshot:(const TrackList &)snapshot {
+    const TrackListPtr now = _host->allTracks(ref);
+    bool same = now && now->count() == snapshot.count() && order.size() == snapshot.count();
+    for (size_t i = 0; same && i < snapshot.count(); i++) same = now->identity(i) == snapshot.identity(i);
+    if (!same) {
+        [self log:@"[SimPlaylist] Sort dropped: the playlist changed while sorting"];
+        return ColumnSortResultDropped;
+    }
+    if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Reorder)) return ColumnSortResultRefused;
+    if (simplaylist::isIdentityOrder(order)) return ColumnSortResultAlreadyInOrder;
+    _host->undoBackup(ref);
+    SPL_BEGIN(sort_reorder);
+    const bool reordered = _host->reorderItems(ref, order);
+    SPL_END(sort_reorder, reordered ? 1 : 0, (int32_t)order.size());
+    return reordered ? ColumnSortResultSorted : ColumnSortResultRefused;
 }
 
 #pragma mark - Local drags

@@ -11,6 +11,7 @@
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
@@ -658,6 +659,8 @@
     }
     _session->applyChanges(*changes, changedTracks);
     if (removed) [CATransaction commit];
+    // A header sort's mark ends with an add, a remove, a reorder or a replace of its playlist (P9-D14, N14).
+    [self headerSortNoteChanges:*changes];
     // A role panel's band reads its playlist's origin again after an edit of it (W14, K18).
     [self refreshRoleBandForChanges:*changes];
     // And with Browsing on, a panel showing the Browser its echo after an edit of another playlist, Now Playing (W17).
@@ -967,6 +970,24 @@
 - (void)columnsControllerDidChangeColumns:(SimPlaylistColumnsController *)controller {
     [_playlistView clearFormattedValuesCache];
     [_playlistView setNeedsDisplay:YES];
+    // The header sort's mark goes with its column (P9-D14).
+    [self headerSortNoteColumnsChanged];
+}
+
+// The header sort (P9-7): SimPlaylistController+HeaderSort.mm's.
+- (std::vector<simplaylist::HeaderSortItem>)columnsController:(SimPlaylistColumnsController *)controller
+                                           sortStateForColumn:(ColumnDefinition *)column {
+    return [self headerSortItemsForColumn:column];
+}
+
+- (void)columnsController:(SimPlaylistColumnsController *)controller
+             sortByColumn:(ColumnDefinition *)column
+                direction:(NSNumber *)descending {
+    [self headerSortColumn:column descending:descending];
+}
+
+- (void)columnsControllerUndoSort:(SimPlaylistColumnsController *)controller {
+    [self headerUndoSort];
 }
 
 - (NSInteger)columnsControllerCurrentPlaylist:(SimPlaylistColumnsController *)controller {
@@ -1040,6 +1061,14 @@
     NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
     return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef,
                                         [_commands dragIndicesNameActivePlaylist], _settings.debugRendering);
+}
+
+@end
+
+@implementation SimPlaylistController (HeaderSortCommands)
+
+- (PlaylistCommands *)headerSortCommands {
+    return _commands;
 }
 
 @end

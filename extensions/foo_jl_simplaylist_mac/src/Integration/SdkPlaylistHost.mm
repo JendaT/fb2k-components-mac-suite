@@ -10,9 +10,13 @@
 #import "PlaylistCallbacks.h"
 #import "PlaylistImport.h"
 #include "PlayRouterService.h"
+#include "SDKGuard.h"
 #import "../Core/ImportURLString.h"
+#include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistDelta.h"
+#include "../Core/ShutdownGate.h"
+#include "../Core/TitleFormatHelper.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -21,6 +25,8 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -249,6 +255,106 @@ NSString *stringFrom(const std::string &text) {
     return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
 }
 
+// --- A column header's sort order, off main (p9-design P9-D11, N3) ---
+
+// How the order's work ended, sort_order_e's b: spl_probe::SortOrderOutcome's values (OpenPathTimers.h), here as well for
+// the normal build, which has no spl_probe.
+enum SortOutcome : int32_t { kSortDone = 1, kSortAborted = 2, kSortFailed = 3, kSortSkipped = 4 };
+#if SIMPLAYLIST_PROBE
+static_assert((int)kSortDone == (int)spl_probe::sort_order_done && (int)kSortAborted == (int)spl_probe::sort_order_aborted &&
+                  (int)kSortFailed == (int)spl_probe::sort_order_failed &&
+                  (int)kSortSkipped == (int)spl_probe::sort_order_skipped,
+              "sort_order_e's b is SortOrderOutcome");
+#endif
+
+// What a header sort's work holds for its length, in its place in the shutdown gate: the tracks, the compiled script and an
+// abort of its own, which a cancel and the quit send. The worker's block owns it, so a worker inside the host's format
+// still has the abort it reads, and the handles and the script go before the place does.
+struct SortWork {
+    TrackListPtr tracks;
+    titleformat_object::ptr script;
+    int direction;
+    abort_callback_impl abort;
+
+    SortWork(TrackListPtr list, titleformat_object::ptr compiled, int sortDirection)
+        : tracks(std::move(list)), script(std::move(compiled)), direction(sortDirection) {}
+};
+using SortTicket = GateHeld<SortWork>;
+
+// A sort whose order is out, as main knows it: its done, which never leaves main, and its work weakly, for an abort. Only
+// the worker's block owns the ticket, and its hop back to main holds none.
+struct RunningSort {
+    std::weak_ptr<SortTicket> ticket;
+    std::function<void(std::optional<std::vector<size_t>>)> done;
+    bool cancelled = false;
+};
+
+// Main thread. Made once and never destroyed, so nothing at exit tears it down under a late hop.
+std::unordered_map<uint64_t, RunningSort> &runningSorts() {
+    static auto *sorts = new std::unordered_map<uint64_t, RunningSort>();
+    return *sorts;
+}
+
+uint64_t g_lastSortId = 0;  // main thread
+
+// One queue for every panel's sorts: the host's format pass and sort are parallel inside, so two at once would only share
+// the cores.
+dispatch_queue_t headerSortQueue() {
+    static dispatch_queue_t queue = dispatch_queue_create(
+        "foo_simplaylist.header_sort",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    return queue;
+}
+
+// abort() runs the on_abort notifications of whoever registered, synchronously and under the object's mutex, so it goes
+// off main, as AlbumArtCache's sendAborts does: on main one that blocked would hold the panel up, and at quit hang it ahead
+// of the timed wait.
+void sendSortAborts(std::vector<std::shared_ptr<SortTicket>> tickets) {
+    if (tickets.empty()) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (const std::shared_ptr<SortTicket> &ticket : tickets) {
+            // A libdispatch block is not exception-transparent.
+            try {
+                ticket->value().abort.abort();
+            } catch (...) {
+            }
+        }
+    });
+}
+
+// Back on main: the job's done, once, with its order, or with nullopt when it was cancelled, aborted or failed.
+void headerSortCameBack(uint64_t id, std::shared_ptr<std::vector<size_t>> order) {
+    auto &sorts = runningSorts();
+    const auto found = sorts.find(id);
+    if (found == sorts.end()) return;
+    RunningSort running = std::move(found->second);
+    sorts.erase(found);
+    std::optional<std::vector<size_t>> answer;
+    if (!running.cancelled && order) answer = std::move(*order);
+    runGuarded("Header sort", ^{
+        running.done(answer);
+    });
+}
+
+class SdkSortJob final : public SortJob {
+public:
+    explicit SdkSortJob(uint64_t id) : m_id(id) {}
+
+    // Main thread. Its done comes from the worker's hop, with nullopt now, never from here.
+    void cancel() override {
+        auto &sorts = runningSorts();
+        const auto found = sorts.find(m_id);
+        if (found == sorts.end() || found->second.cancelled) return;
+        found->second.cancelled = true;
+        std::vector<std::shared_ptr<SortTicket>> tickets;
+        if (std::shared_ptr<SortTicket> ticket = found->second.ticket.lock()) tickets.push_back(std::move(ticket));
+        sendSortAborts(std::move(tickets));
+    }
+
+private:
+    const uint64_t m_id;
+};
+
 }  // namespace
 
 const metadb_handle_list &handlesOf(const TrackList &tracks) {
@@ -281,6 +387,17 @@ ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const Chang
 uint32_t lockMaskAt(t_size index) {
     auto pm = playlist_manager::get();
     return pm->playlist_lock_is_present(index) ? pm->playlist_lock_get_filter_mask(index) : 0;
+}
+
+void stopHeaderSortsForQuit() {
+    std::vector<std::shared_ptr<SortTicket>> tickets;
+    for (auto &entry : runningSorts()) {
+        entry.second.cancelled = true;
+        if (std::shared_ptr<SortTicket> ticket = entry.second.ticket.lock()) tickets.push_back(std::move(ticket));
+    }
+    // Their hops find the gate closed and run nothing, so what the panels' commands gave goes now, on main.
+    runningSorts().clear();
+    sendSortAborts(std::move(tickets));
 }
 
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {
@@ -506,6 +623,49 @@ std::optional<size_t> SdkPlaylistHost::insertTracks(const PlaylistRef &ref, std:
     const t_size first = pm->playlist_insert_items(index, position, handles, pfc::bit_array_val(select));
     if (first == SIZE_MAX) return std::nullopt;
     return (size_t)first;
+}
+
+SortJobPtr SdkPlaylistHost::startSortOrder(TrackListPtr tracks, const std::string &pattern, bool descending,
+                                           std::function<void(std::optional<std::vector<size_t>>)> done) {
+    if (!tracks || hostIsShuttingDown()) return nullptr;
+    titleformat_object::ptr script = TitleFormatHelper::compileWithFallback(pattern.c_str(), nullptr);
+    if (script.is_empty()) return nullptr;
+    auto ticket = std::make_shared<SortTicket>(hostShutdownGate(), std::move(tracks), std::move(script), descending ? -1 : 1);
+    if (!*ticket) return nullptr;
+    const uint64_t id = ++g_lastSortId;
+    RunningSort running;
+    running.ticket = ticket;
+    running.done = std::move(done);
+    runningSorts()[id] = std::move(running);
+    dispatch_async(headerSortQueue(), ^{
+        SortWork &work = ticket->value();
+        const size_t count = work.tracks->count();
+        std::shared_ptr<std::vector<size_t>> order;
+        [[maybe_unused]] int32_t outcome = kSortSkipped;
+        if (!hostIsShuttingDown() && !work.abort.is_aborting()) {
+            SPL_BEGIN(sort_order);
+            try {
+                auto made = std::make_shared<std::vector<size_t>>(count);
+                // A valid permutation going in (metadb_handle_list.cpp asserts one); the v2 sort fills it again itself.
+                std::iota(made->begin(), made->end(), (size_t)0);
+                metadb_handle_list_helper::sort_by_format_get_order_v2(handlesOf(*work.tracks), made->data(), work.script,
+                                                                       nullptr, work.direction, work.abort);
+                order = std::move(made);
+                outcome = kSortDone;
+            } catch (const foobar2000_io::exception_aborted &) {
+                outcome = kSortAborted;
+            } catch (...) {
+                outcome = kSortFailed;
+            }
+            SPL_END(sort_order, (int32_t)count, outcome);
+        }
+        // No ticket on the way to main: see ShutdownGate.h. The place goes with this block, after the order is handed on.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (hostIsShuttingDown()) return;
+            headerSortCameBack(id, order);
+        });
+    });
+    return std::make_shared<SdkSortJob>(id);
 }
 
 bool SdkPlaylistHost::sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) {

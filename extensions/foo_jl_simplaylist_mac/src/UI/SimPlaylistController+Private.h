@@ -10,7 +10,8 @@
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
 //  host is only forward-declared here; both .mm files include its header. The binding category
-//  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too.
+//  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, and the header sort
+//  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -21,6 +22,7 @@
 #pragma once
 
 #import "SimPlaylistController.h"
+#include "../Core/ColumnSort.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/RoleBandText.h"
 #include "../Core/RolePanelPlan.h"
@@ -77,6 +79,9 @@ class SdkPlaylistHost;
     // that _bandNoteSerial names clears it 3 s later; empty for none. A later Save's note takes its place and its timer.
     std::string _bandNote;
     unsigned _bandNoteSerial;
+    // The panel's header sort (P9-7, P9-D14, N4): its mark while it still describes the list on screen, nullopt for none.
+    // Set by the header sort category after a sort's own flush, cleared by what SimPlaylistController+HeaderSort.h names.
+    std::optional<simplaylist::SortMark> _sortMark;
 }
 
 @end

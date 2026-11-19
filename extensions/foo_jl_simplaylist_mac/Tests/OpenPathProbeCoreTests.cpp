@@ -55,6 +55,9 @@ using spl_probe::Rgb;
 using spl_probe::kListopsConsoleChars;
 using spl_probe::kListopsQuietLooks;
 using spl_probe::ListopsSettle;
+using spl_probe::MainGapTicks;
+using spl_probe::SortSettle;
+using spl_probe::sortMenuText;
 using spl_probe::listopsConsoleLine;
 using spl_probe::locationHash;
 using spl_probe::orderHash;
@@ -1752,6 +1755,55 @@ void testGroupPatternTrial() {
     CHECK(spl_probe::invariantHeaderB() == std::string(spl_probe::kInvariantHeader) + " | %title%", "B names by A's header and the title");
 }
 
+// The sort trial's settle, its main-gap ticks and its menu text (p9-design P9-7).
+void testSortTrial() {
+    g_context = "sort settle";
+    {
+        SortSettle settle;
+        CHECK(!settle.look(false, false, false, true), "one quiet look isn't enough");
+        CHECK(!settle.look(false, false, false, true), "nor two");
+        CHECK(settle.look(false, false, false, true), "three in a row");
+    }
+    struct Busy {
+        const char *what;
+        bool running, pending, out, settled;
+    };
+    const Busy busy[] = {
+        {"the sort out", true, false, false, true},
+        {"a note waiting", false, true, false, true},
+        {"the panel's work out", false, false, true, true},
+        {"the panel not settled", false, false, false, false},
+    };
+    for (const Busy &row : busy) {
+        g_context = std::string("sort settle: ") + row.what;
+        SortSettle settle;
+        settle.look(false, false, false, true);
+        settle.look(false, false, false, true);
+        CHECK(!settle.look(row.running, row.pending, row.out, row.settled), "not settled");
+        CHECK_EQ(settle.quietInARow, 0, "and the run starts over");
+        CHECK(!settle.look(false, false, false, true), "one quiet look after it isn't enough");
+    }
+
+    g_context = "main gap ticks";
+    {
+        MainGapTicks gap;
+        CHECK_EQ(gap.mostNs, 0, "nothing before a tick");
+        gap.tick(1000);
+        CHECK_EQ(gap.mostNs, 0, "one tick is no gap");
+        gap.tick(2000);
+        gap.tick(9000);
+        gap.tick(10000);
+        CHECK_EQ(gap.mostNs, 7000, "the longest gap between two ticks");
+        gap.tick(10000);
+        CHECK_EQ(gap.mostNs, 7000, "a tick at the same time changes nothing");
+    }
+
+    g_context = "sort menu text";
+    CHECK(sortMenuText({}) == "none", "no item");
+    CHECK(sortMenuText({{'A', true, true}, {'D', true, false}, {'U', true, false}}) == "A+*_D+_U+", "a live mark here");
+    CHECK(sortMenuText({{'A', false, false}, {'D', false, false}}) == "A-_D-", "disabled");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -1799,5 +1851,6 @@ int main() {
     testPrefsRuleBack();
     testConfigOverlayStringPin();
     testGroupPatternTrial();
+    testSortTrial();
     TEST_MAIN_END();
 }

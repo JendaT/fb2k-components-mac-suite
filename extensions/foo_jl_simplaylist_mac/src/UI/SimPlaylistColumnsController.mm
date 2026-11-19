@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistColumnsController.h"
+#import "SimPlaylistHeaderSortMenu.h"
 #import "SimPlaylistView.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/ColumnDefinitionStore.h"
@@ -58,6 +59,9 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     // A Display Style preview's hold of List's horizontal scroll (-holdHorizontalOriginForPreview).
     BOOL _holdsPreviewOriginX;
     CGFloat _previewOriginX;
+    // The header sort's chevron (P9-7), for a bar attached after it was set: the column's sort key, nil for none.
+    NSString *_sortIndicatorKey;
+    BOOL _sortIndicatorDescending;
 }
 // The stored layout, with any hidden columns in their places. It and columns share their
 // objects, so a width set through one is in the other.
@@ -89,6 +93,8 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     _playlistView = view;
     _scrollView = scrollView;
     bar.delegate = self;
+    bar.sortIndicatorIdentifier = _sortIndicatorKey;
+    bar.sortIndicatorDescending = _sortIndicatorDescending;
     [self showColumns];
     // First values: the panel fits its columns at the end of -loadView. 0 if the style has hidden the column already.
     const CGFloat groupColumnWidth = _groupColumn.widthFor(simplaylist::loadGroupColumnWidth());
@@ -393,6 +399,13 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     return text;
 }
 
+- (void)setSortIndicatorColumnIdentifier:(NSString *)identifier descending:(BOOL)descending {
+    _sortIndicatorKey = [identifier copy];
+    _sortIndicatorDescending = descending;
+    _headerBar.sortIndicatorIdentifier = _sortIndicatorKey;
+    _headerBar.sortIndicatorDescending = descending;
+}
+
 - (void)invalidateQueueMap {
     _queuePositionMap = nil;
     if (_hasQueueColumn) {
@@ -538,8 +551,37 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     [self notifyPanels];
 }
 
+// A click on a column's cell sorts the panel's playlist by it (P9-7): nil asks the host for the next direction. The header's
+// index is into the display list, whose order and count are the stored list's, so the same index in _columns is the stored
+// column, as the menu's Stretch item reads it.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex {
-    // Could implement sorting here in the future
+    if (columnIndex < 0 || columnIndex >= (NSInteger)_columns.count) return;
+    [_host columnsController:self sortByColumn:_columns[(NSUInteger)columnIndex] direction:nil];
+}
+
+- (NSArray<NSMenuItem *> *)sortMenuItemsForColumn:(NSInteger)columnIndex {
+    id<SimPlaylistColumnsHost> host = _host;
+    if (!host || columnIndex < 0 || columnIndex >= (NSInteger)_columns.count) return @[];
+    ColumnDefinition *column = _columns[(NSUInteger)columnIndex];
+    NSArray<NSMenuItem *> *items = [SimPlaylistHeaderSortMenu itemsFor:[host columnsController:self sortStateForColumn:column]
+                                                                target:self
+                                                            sortAction:@selector(sortMenuItemClicked:)
+                                                            undoAction:@selector(undoSortMenuItemClicked:)];
+    for (NSMenuItem *item in items) {
+        if (item.tag != SimPlaylistHeaderSortTagUndo) item.representedObject = column;
+    }
+    return items;
+}
+
+// A sort item: its column, if the panel still shows it, sorted the way its tag says.
+- (void)sortMenuItemClicked:(NSMenuItem *)sender {
+    ColumnDefinition *column = sender.representedObject;
+    if (!column || [_columns indexOfObjectIdenticalTo:column] == NSNotFound) return;
+    [_host columnsController:self sortByColumn:column direction:@(sender.tag == SimPlaylistHeaderSortTagDescending)];
+}
+
+- (void)undoSortMenuItemClicked:(NSMenuItem *)sender {
+    [_host columnsControllerUndoSort:self];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeGroupColumnToWidth:(CGFloat)newWidth {
@@ -554,6 +596,13 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Columns"];
     // Otherwise the menu enables every item that has a target and an action, whatever it's told.
     menu.autoenablesItems = NO;
+
+    // First, for the column under the pointer, its sort items (P9-7): Sort Ascending and Sort Descending by its name, and
+    // Undo Sort right after a sort, then a separator before Stretch and the rest, as before.
+    if (columnIndex >= 0 && columnIndex < (NSInteger)_columns.count) {
+        for (NSMenuItem *item in [self sortMenuItemsForColumn:columnIndex]) [menu addItem:item];
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
 
     // Stretch "<name>" to Fill, for the column under the pointer. The header's index is into the fitter's display
     // list, which has the stored list's order and count: with forceFill NO (classic) it is _columns itself, and with

@@ -254,6 +254,26 @@ private:
     const std::vector<FakeQueueEntry> m_entries;
 };
 
+// A header sort's job (P9-D11): cancel() marks it, and its done then gets nullopt when completeSorts runs it, never inside
+// cancel(), as SdkPlaylistHost's comes back from the worker's hop.
+class FakeSortJob final : public simplaylist::SortJob {
+public:
+    explicit FakeSortJob(std::shared_ptr<bool> cancelled) : m_cancelled(std::move(cancelled)) {}
+    void cancel() override { *m_cancelled = true; }
+
+private:
+    std::shared_ptr<bool> m_cancelled;
+};
+
+// A header sort asked for and not yet back: what startSortOrder was given.
+struct FakeSort {
+    simplaylist::TrackListPtr tracks;
+    std::string pattern;
+    bool descending = false;
+    std::function<void(std::optional<std::vector<size_t>>)> done;
+    std::shared_ptr<bool> cancelled;
+};
+
 // One PlaylistEditHost call: what it was, the playlist it named (by its name then, "?" if it was gone), its
 // arguments and what came of it.
 struct FakeCall {
@@ -407,6 +427,21 @@ public:
             tracks.push_back(playlist->tracks[position]);
         }
         return std::make_shared<const FakeTrackList>(std::move(tracks), m_metadb);
+    }
+    // fakeSnapshot: every track, in order.
+    simplaylist::TrackListPtr allTracks(const simplaylist::PlaylistRef &ref) override { return fakeSnapshot(ref); }
+    // Logged, with what it was given; kept in pendingSorts until completeSorts, as the real one's done comes a later turn.
+    // A pattern in uncompilablePatterns compiles to nothing: null, and nothing kept.
+    simplaylist::SortJobPtr startSortOrder(simplaylist::TrackListPtr tracks, const std::string &pattern, bool descending,
+                                           std::function<void(std::optional<std::vector<size_t>>)> done) override {
+        const bool compiles = !uncompilablePatterns.count(pattern);
+        logCall("startSortOrder", std::nullopt,
+                "pattern=" + pattern + " descending=" + (descending ? "1" : "0") +
+                    " n=" + std::to_string(tracks ? tracks->count() : 0) + (compiles ? "" : " -> null"));
+        if (!compiles || !tracks) return nullptr;
+        auto cancelled = std::make_shared<bool>(false);
+        pendingSorts.push_back({std::move(tracks), pattern, descending, std::move(done), cancelled});
+        return std::make_shared<FakeSortJob>(cancelled);
     }
     // Tracks by location, read from the metadb when they're read, as handles are.
     simplaylist::TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
@@ -671,8 +706,37 @@ public:
     std::vector<FakeImport> pendingImports;
     size_t importDropped = 0;  // tracks an import read for a playlist gone by then
     size_t importRefused = 0;  // tracks an import read for a playlist whose lock refused adds by then
-    // sortByFormat's key for a track, with its tags as the metadb has them now. Unset: its path.
+    // sortByFormat's key for a track, with its tags as the metadb has them now. Unset: its path. A header sort's too.
     std::function<std::string(const FakeTrack &track, const std::string &pattern)> sortKey;
+    // Header sorts asked for and not back yet (startSortOrder), and patterns that compile to nothing there.
+    std::vector<FakeSort> pendingSorts;
+    std::set<std::string> uncompilablePatterns;
+
+    // Every header sort asked for comes back, oldest first: one cancelled with nullopt, any other with the order that sorts
+    // the list it was given by sortKey, stably both ways (only the keys' comparison is reversed, so ties keep their order),
+    // in reorderItems's form. failSorts: each comes back with nullopt, as a sort that threw.
+    bool failSorts = false;
+    void completeSorts() {
+        std::vector<FakeSort> sorts = std::move(pendingSorts);
+        pendingSorts.clear();
+        for (FakeSort &sort : sorts) {
+            if (*sort.cancelled || failSorts) {
+                sort.done(std::nullopt);
+                continue;
+            }
+            const auto &list = dynamic_cast<const FakeTrackList &>(*sort.tracks);
+            std::vector<std::string> keys;
+            keys.reserve(list.count());
+            for (size_t i = 0; i < list.count(); i++) keys.push_back(keyOf(list.handles()[i], sort.pattern));
+            std::vector<size_t> order(list.count());
+            std::iota(order.begin(), order.end(), (size_t)0);
+            const bool descending = sort.descending;
+            std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+                return descending ? keys[b] < keys[a] : keys[a] < keys[b];
+            });
+            sort.done(std::move(order));
+        }
+    }
     // insertTracks fails as playlist_insert_items can when something other than the lock a command read refuses
     // (its SIZE_MAX): nothing goes in, nullopt comes back, and the call log says "-> failed".
     bool failInserts = false;

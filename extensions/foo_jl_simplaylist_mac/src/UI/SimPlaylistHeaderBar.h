@@ -28,6 +28,16 @@ NS_ASSUME_NONNULL_BEGIN
 // The fill column in a panel that fills its width: its shown width isn't the stored one.
 @property (nonatomic, assign) NSInteger lockedColumnIndex;
 
+// A column's key for the header sort's mark and chevron (P9-7): its identifier, or for a column with none "name:" and its
+// name, so an id-less column can carry the mark too.
++ (NSString *)sortKeyForColumn:(ColumnDefinition *)column;
+
+// The panel's header sort (p9-design P9-7, P9-D14): the column whose cell shows the chevron, by its sort key above, nil
+// for none, and which way it points: chevron.up ascending, chevron.down descending. With none every cell draws as before.
+// Kept across a change of columns: a column with that key shows it wherever it is.
+@property (nonatomic, copy, nullable) NSString *sortIndicatorIdentifier;
+@property (nonatomic, assign) BOOL sortIndicatorDescending;
+
 // Style settings (set by controller based on config)
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerSize;
 @property (nonatomic, assign) fb2k_ui::AccentMode accentMode;
@@ -35,6 +45,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Sync horizontal scroll with main view
 - (void)setScrollOffset:(CGFloat)offset;
+
+// A column's cell in the bar's own coordinates, as it draws it now, the bar's height high; NSZeroRect for no such column.
+- (NSRect)rectOfColumn:(NSInteger)columnIndex;
 
 @end
 
@@ -56,7 +69,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Column reorder
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didReorderColumnFrom:(NSInteger)fromIndex to:(NSInteger)toIndex;
 
-// Column click (for sorting)
+// A click on a column's cell (p9-design P9-7): a press and release on the same column, the release a single click
+// (clickCount 1, so a double click sends one), with the pointer never 4 points or more from where it went down. Not after
+// a resize, a column drag that moved it, a drag that came back to its column, nor a Ctrl-click, which is the menu.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex;
 
 // Right-click context menu for column configuration: the column under the click, or

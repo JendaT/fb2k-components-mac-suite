@@ -7,6 +7,7 @@
 
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/GroupLayout.h"
@@ -322,6 +323,9 @@ void SimPlaylistPanelSide::rowsMayHaveMoved() {
 // open never reaches. A panel that follows the active playlist tells them nothing: the panels' own callback hears the active
 // playlist, and it has no band.
 void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref) {
+    // A header sort's mark ends when the panel shows another playlist, or none: a switch, a bound panel's target, a role's
+    // rebind (P9-D14).
+    [m_controller headerSortNoteShowing:ref];
     if (!m_session->followsActive()) {
         SimPlaylistCallbackManager::instance().setWatched(m_controller, ref);
         [m_controller refreshBand];

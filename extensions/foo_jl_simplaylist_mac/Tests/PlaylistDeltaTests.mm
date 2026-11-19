@@ -561,6 +561,53 @@ int main() {
         }
 
         {
+            // A header sort's mark goes by this (p9-design P9-D14, N14): an add, a remove, a reorder or a replace, never a
+            // modify of the tracks' tags, and whatever the edits came to.
+            struct Row {
+                const char *what;
+                std::function<void(PlaylistChangeAccumulator &)> notes;
+                bool moves;
+            };
+            const std::vector<Row> rows = {
+                {"a modify", [](auto &c) { c.noteModified(kList, {{1, 2}}, 10); }, false},
+                {"modifies scattered past kMaxDeltaEdits' merging",
+                 [](auto &c) {
+                     for (size_t i = 0; i < 40; i += 2) c.noteModified(kList, {{i, i + 1}}, 100);
+                 },
+                 false},
+                {"a modify that makes no sense (replaceAll)", [](auto &c) { c.noteModified(kList, {{9, 11}}, 10); }, false},
+                {"a replace", [](auto &c) { c.noteModified(kList, {{1, 2}}, 10, false, true); }, true},
+                {"an insert", [](auto &c) { c.noteInserted(kList, 3, 1, 10); }, true},
+                {"a remove", [](auto &c) { c.noteRemoved(kList, {{3, 4}}, 10, 9); }, true},
+                {"a narrow reorder", [](auto &c) { c.noteReordered(kList, 3, 5, 100); }, true},
+                {"a wide reorder (replaceAll)", [](auto &c) { c.noteReordered(kList, 0, 100, 100); }, true},
+                {"a modify, then a reorder", [](auto &c) {
+                     c.noteModified(kList, {{1, 2}}, 10);
+                     c.noteReordered(kList, 0, 10, 10);
+                 },
+                 true},
+                {"a reorder that moves nothing is no note", [](auto &c) { c.noteReordered(kList, 5, 5, 10); }, false},
+                {"an insert of nothing is no note", [](auto &c) { c.noteInserted(kList, 3, 0, 10); }, false},
+            };
+            for (const Row &row : rows) {
+                g_context = std::string("movesTracks: ") + row.what;
+                PlaylistChangeAccumulator changes;
+                row.notes(changes);
+                const PlaylistDelta delta = changes.take();
+                CHECK(delta.movesTracks == row.moves, row.moves ? "moves tracks" : "doesn't");
+            }
+
+            g_context = "movesTracks: per playlist";
+            PlaylistChangeAccumulator changes;
+            changes.noteModified(kList, {{1, 2}}, 10);
+            changes.noteInserted(kOtherList, 0, 1, 20);
+            const PlaylistDelta first = changes.take();
+            const PlaylistDelta second = changes.take();
+            CHECK(!first.movesTracks, "the modified playlist's doesn't");
+            CHECK(second.movesTracks, "the other's insert does");
+        }
+
+        {
             g_context = "another playlist's notes";
             PlaylistChangeAccumulator changes;
             changes.noteModified(kList, {{1, 2}}, 10);

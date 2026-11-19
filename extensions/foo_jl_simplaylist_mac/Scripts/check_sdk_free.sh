@@ -2,7 +2,8 @@
 #
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16), the welcome
-# sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4) and the controller's four headers;
+# sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4), the header menu's sort items (P9-7)
+# and the controller's five headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), and the welcome sheet's rules,
 # src/Core/WelcomeSheetPolicy.h (Z3), compile as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag
 # contract, shared/jl_pasteboard.h (W9), compiles with Foundation and AppKit alone.
@@ -48,16 +49,19 @@ fi
 # SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, Core/WelcomeSheetPolicy.h.
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
 # SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and Core/PrefsText.h, PrefsRules.h and, through
-# BrowsingPrefs.h, the button title it takes from there. The
+# BrowsingPrefs.h, the button title it takes from there. SimPlaylistHeaderSortMenu.mm, the header menu's sort items
+# (p9-design P9-7), covers its header and Core/ColumnSort.h; SimPlaylistHeaderBar.mm draws the sort chevron with them. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
-# CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h through it), CONTROLLER_STYLES_HEADER (the
-# display style glue's category) and CONTROLLER_BINDING_HEADER (the binding glue's, W7): one line each, written below as
-# the control is. shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the
-# view, SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
+# CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h and Core/ColumnSort.h through it),
+# CONTROLLER_STYLES_HEADER (the display style glue's category), CONTROLLER_BINDING_HEADER (the binding glue's, W7) and
+# CONTROLLER_HEADERSORT_HEADER (the header sort's, P9-7): one line each, written below as the control is.
+# shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the view,
+# SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
 CONTROLLER_BINDING_HEADER=build/tests/check_sdk_free_controller_binding_header.mm
+CONTROLLER_HEADERSORT_HEADER=build/tests/check_sdk_free_controller_headersort_header.mm
 ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
 WELCOME_POLICY=build/tests/check_sdk_free_welcome_policy.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
@@ -75,12 +79,14 @@ FILES=(
     src/UI/SimPlaylistWelcomeSheet.mm
     src/UI/SimPlaylistPrefsCards.mm
     src/UI/SimPlaylistPrefsPage.mm
+    src/UI/SimPlaylistHeaderSortMenu.mm
     src/Core/ColumnFitter.mm
     src/Core/PlaylistCommands.mm
     "$CONTROLLER_HEADER"
     "$CONTROLLER_PRIVATE_HEADER"
     "$CONTROLLER_STYLES_HEADER"
     "$CONTROLLER_BINDING_HEADER"
+    "$CONTROLLER_HEADERSORT_HEADER"
     "$PASTEBOARD_HEADER"
 )
 
@@ -104,6 +110,7 @@ printf '#import "../../src/UI/SimPlaylistController.h"\n' > "$PROJECT_DIR/$CONTR
 printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DIR/$CONTROLLER_PRIVATE_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
+printf '#import "../../src/UI/SimPlaylistController+HeaderSort.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADERSORT_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
 printf '#include "../../src/Core/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"

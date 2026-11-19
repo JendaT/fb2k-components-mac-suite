@@ -60,6 +60,16 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProvidersComplete:(nullable BOOL *)outComplete;
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProviders;
 
+// What a provider column sorts by, for a column header's sort at click time (p9-design P9-7, P9-D13): the provider column
+// whose id, as +columnsFromSDKProviders writes it (sdk. and its columnID), is identifier, over every
+// playlistColumnProvider. *outScript is its columnSortScript (playlistColumnProvider.h:16), nil when the provider returns
+// null; *outPositionDependent whether its columnFlags have flag_positionDependant (playlistColumnProvider.h:26). NO, with
+// neither written, when no provider has it, for an id that isn't an sdk. one, and when the enumeration throws. Nothing in
+// either column document changes.
++ (BOOL)providerSortInfoForColumnID:(NSString *)identifier
+                         sortScript:(NSString *_Nullable *_Nonnull)outScript
+                  positionDependent:(BOOL *)outPositionDependent;
+
 // User-defined custom columns (the catalogue, stored under kCustomColumns), for an editor:
 // see +[ColumnMigration catalogueForEditingWithIO:]. Empty if there are none, or none can be
 // read, and then it can't be saved either.

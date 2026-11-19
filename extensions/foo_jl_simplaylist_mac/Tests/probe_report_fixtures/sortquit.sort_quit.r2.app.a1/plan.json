@@ -1,0 +1,1 @@
+{"matrix": "sort", "label": "sortquit", "row": "sort_quit", "rep": 2, "phase": "app", "reuse_run": false, "launch": 2, "trials": [{"kind": "smoke"}, {"kind": "sort", "variant": "quit_check", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

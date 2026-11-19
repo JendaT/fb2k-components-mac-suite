@@ -32,6 +32,8 @@
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --prefs --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --group-pattern --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --sort [--bound | --quit] --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -314,6 +316,30 @@
 #                  nothing played.
 #                  The copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
 #                  nothing else. See "Group pattern" in docs/OPEN_PATH_PROBE.md.
+#   --sort         A click on a column header sorts the playlist and Cmd+Z undoes it (P9-7, N3, N13, N14), with no playback:
+#                  one launch on a fresh run copy with the 10k fixture active. The sort trial (variant main) opens the 10k
+#                  and 50k fixtures and a 200k scratch playlist (the 50k fixture's tracks four times over, made and removed in
+#                  the run copy only), scrolls each to three quarters of its tracks, and sorts it by a real click on its
+#                  title column's cell (artist, else the first that can sort), clicks again, undoes both with Cmd+Z, sorts by
+#                  the header menu's Sort Descending and undoes it with Undo Sort; on 10k a click on Playing and a double
+#                  click; on 200k a probe lock against reordering and a click under it, and a click with one track added
+#                  right after it. The verdict is probe_report.py --sort-verdict: each sort verified in its direction by the
+#                  host's own sort, each undo back to the order before, the mark and the chevron where they should be, the
+#                  menu's items, the lock refusing with the undo history as it was, the change dropped, Playing doing
+#                  nothing and the double click sorting once, the lists back as they started, the scratch playlist gone,
+#                  nothing played and the Finder policy idle. The main-thread numbers (sort_snapshot, sort_apply,
+#                  sort_reorder, sort_flush, the longest gap while an order was out), sort_order off main, groups before and
+#                  after, the first grouped paint and the stale header draws are reported, not gated; the 200k ones are on
+#                  repeated items, so its cold reads undercount. The copy is the label's: no --reuse-run runs on it. See
+#                  "Header sort" in docs/OPEN_PATH_PROBE.md.
+#   --sort --bound One launch with Scripts/layouts/bound-pair.txt and the 10k fixture active: the panel bound to the 50k fixture
+#                  sorts it by its own header, and its Cmd+Z undoes it, while the 10k fixture stays as it was and active.
+#                  probe_report.py --sort-bound-verdict.
+#   --sort --quit  Two launches on one run copy: the first makes and opens the 200k scratch playlist, clicks its header and
+#                  quits as soon as the sort's work is in the host (N3), checked as an in-flight quit is (quit-check); the
+#                  second runs smoke, then reads the scratch playlist's order and removes it. probe_report.py
+#                  --sort-quit-verdict: the quit's wait for workers under 1000 ms with none left in it, and the playlist's
+#                  order the same after the quit.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -498,6 +524,10 @@ PREFS=0
 GROUP_PATTERN=0
 GROUP_FIXTURE=""
 GROUP_PRESET_PLAN=""
+# --sort (P9-7), and its variant: main, bound (with --bound) or quit (with --quit).
+SORT=0
+SORT_QUIT=0
+SORT_VARIANT=main
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -634,7 +664,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1236,12 +1266,14 @@ set_run_owner() {
 # A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
 # one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both; one --welcome had
 # (Z6), welcome_seen and what the sheet wrote; one --prefs had (P9-4), the layout files of settings its drive tried; one
-# --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B.
+# --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B; one --sort had (P9-7), the
+# fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit) return 0 ;;
     esac
     return 1
 }
@@ -2738,6 +2770,108 @@ run_group_pattern() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the group_pattern trial failed. See the report's \"Group pattern\"."
 }
 
+# ---------------------------------------------------------------------------------- the header sort
+
+# P9-7: the variant's launch, part 1 or 2 (only quit has a second), each with the 10k fixture active. main and bound are one
+# launch on a fresh copy; quit's part 2 reads what part 1 left in the same copy.
+sort_launch() {
+    local part="$1" index status=0 fixtures
+    index="$(target_index 10k)"
+    fixtures="\"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    case "$SORT_VARIANT" in
+        main)
+            sandbox prepare-run --active "${index:-0}" || return $?
+            TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"main\", $fixtures}"
+            TRIALS_TEXT="sort main: 10k and 50k by a header click, again, Cmd+Z twice, Sort Descending and Undo Sort; Playing, a double click; 200k scratch: a click, Cmd+Z, a lock, a change mid-sort"
+            run_launch "$LABEL.sort.r1.app" sort 1 app || status=$?
+            ;;
+        bound)
+            sandbox prepare-run --layout "$SCRIPT_DIR/layouts/bound-pair.txt" --active "${index:-0}" || return $?
+            TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"bound\", $fixtures}"
+            TRIALS_TEXT="sort bound: the panel bound to 50k sorts it by its own header and undoes it, with 10k active"
+            run_launch "$LABEL.sort_bound.r1.app" sort_bound 1 app || status=$?
+            ;;
+        quit)
+            sandbox prepare-run --active "${index:-0}" || return $?
+            if [ "$part" = 1 ]; then
+                QUIT_CHECK=1
+                TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"quit\", $fixtures}"
+                TRIALS_TEXT="sort quit: the 200k scratch playlist made and opened, a header click, the quit with its sort out"
+                run_launch "$LABEL.sort_quit.r1.app" sort_quit 1 app || status=$?
+                QUIT_CHECK=0
+            else
+                TRIALS_JSON="{\"kind\": \"smoke\"}, {\"kind\": \"sort\", \"variant\": \"quit_check\", $fixtures}"
+                TRIALS_TEXT="smoke, then sort quit_check: the scratch playlist's order read and the playlist removed"
+                run_launch "$LABEL.sort_quit.r2.app" sort_quit 2 app || status=$?
+            fi
+            ;;
+    esac
+    return "$status"
+}
+
+sort_attempt() {
+    reset_run || return $?
+    case "$SORT_VARIANT" in
+        main) set_run_owner "$LABEL.sort" ;;
+        bound) set_run_owner "$LABEL.sort_bound" ;;
+        quit) set_run_owner "$LABEL.sort_quit" ;;
+    esac
+    sort_launch 1 || return $?
+    [ "$SORT_VARIANT" != quit ] || sort_launch 2
+}
+
+# The launches' folders: one, or quit's two.
+sort_rows() {
+    case "$SORT_VARIANT" in
+        main) say "sort.r1.app" ;;
+        bound) say "sort_bound.r1.app" ;;
+        quit) say "sort_quit.r1.app sort_quit.r2.app" ;;
+    esac
+}
+
+run_sort() {
+    local row rows done_all=1 dirs=() verdict flag
+    preflight
+    rows="$(sort_rows)"
+    LAUNCHES_LEFT=$(wc -w <<< "$rows" | tr -d ' ')
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    for row in $rows; do
+        launch_done "$LABEL.$row" || done_all=0
+    done
+    if [ "$done_all" = 1 ]; then
+        say "Nothing to run."
+    else
+        case "$SORT_VARIANT" in
+            main) say "The sort run: one launch on a fresh run copy with the 10k fixture active. Estimate: about 5 min, not measured yet." ;;
+            bound) say "The bound sort run: one launch on a fresh run copy with bound-pair.txt and the 10k fixture active. Estimate: about 2 min, not measured yet." ;;
+            quit) say "The quit sort run: two launches on one run copy, the first fresh. Estimate: about 3 min, not measured yet." ;;
+        esac
+        with_retry sort_attempt
+    fi
+    run_report
+    case "$SORT_VARIANT" in
+        main) flag=--sort-verdict ;;
+        bound) flag=--sort-bound-verdict ;;
+        quit) flag=--sort-quit-verdict ;;
+    esac
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py $flag $(for row in $rows; do printf '%s ' "$OUTS/$LABEL.$row.a<n>"; done)"
+        return 0
+    fi
+    for row in $rows; do
+        dirs+=("$(roles_latest "$LABEL.$row")")
+        [ -n "${dirs[${#dirs[@]}-1]}" ] || fail_exit "no finished $row launch for $LABEL"
+    done
+    verdict="$("$REPORT" "$flag" "${dirs[@]}")" || fail_exit "the report couldn't read ${dirs[*]}"
+    say "Header sort ($SORT_VARIANT): $verdict"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the sort trial failed. See the report's \"Header sort\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -3033,6 +3167,8 @@ main() {
             --welcome-fault) [ $# -ge 2 ] || die "--welcome-fault needs pinned or extra_write"; WELCOME_FAULT="$2"; shift ;;
             --prefs) PREFS=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
+            --sort) SORT=1 ;;
+            --quit) SORT_QUIT=1 ;;
             --browsing-hidden)
                 [ $# -ge 2 ] || die "--browsing-hidden needs a run: $BROWSING_HIDDEN_RUNS"
                 BROWSING_HIDDEN="$2"
@@ -3071,6 +3207,28 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    [ "$SORT_QUIT" = 0 ] || [ "$SORT" = 1 ] || die "--quit goes with --sort"
+    # --sort (P9-7) is a mode of its own: a label, and --bound or --quit for those variants.
+    if [ "$SORT" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] && [ "$ROLES" = 0 ] &&
+            [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--sort takes a label, --bound or --quit, --component, --dry-run and --no-daily-ok, and nothing else"
+        [ "$BOUND_EDITS" = 0 ] || [ "$SORT_QUIT" = 0 ] || die "--sort takes --bound or --quit, not both"
+        [ "$BOUND_EDITS" = 0 ] || SORT_VARIANT=bound
+        [ "$SORT_QUIT" = 0 ] || SORT_VARIANT=quit
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=sort
+        run_sort
+        return
+    fi
     # --group-pattern (P9-5) is a mode of its own: a label and nothing else.
     if [ "$GROUP_PATTERN" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

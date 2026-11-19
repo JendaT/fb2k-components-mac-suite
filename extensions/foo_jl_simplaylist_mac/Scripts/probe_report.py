@@ -17,6 +17,9 @@ Usage:
     probe_report.py --styles-pinned-verdict <a launch's folder>
     probe_report.py --browser-verdict <a launch's folder>
     probe_report.py --group-pattern-verdict <launch 1's folder> <launch 2's folder>
+    probe_report.py --sort-verdict <a launch's folder>
+    probe_report.py --sort-bound-verdict <a launch's folder>
+    probe_report.py --sort-quit-verdict <launch 1's folder> <launch 2's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -543,6 +546,11 @@ class Launch:
         self.group_invariants = []    # of each "# group_invariant", in order
         self.group_b_opens = []       # of each "# group_b_open", in order
         self.group_preset = None      # of "# group_preset", None with none
+        self.sort_targets = []        # of each "# sort_target", in order (P9-7)
+        self.sort_steps = []          # of each "# sort_step", in order, each with its time as _t
+        self.sort_quit = None         # of "# sort_quit", None with none
+        self.sort_quit_check = None   # of "# sort_quit_check", None with none
+        self.smoke = {}               # every "# smoke" line's fields, merged: what the smoke trial read
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -726,6 +734,18 @@ def read_events(launch):
                     launch.group_b_opens.append(key_values(parts[2]))
                 elif tag == "group_preset" and len(parts) > 2:
                     launch.group_preset = key_values(parts[2])
+                elif tag == "sort_target" and len(parts) > 2:
+                    launch.sort_targets.append(key_values(parts[2]))
+                elif tag == "sort_step" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    fields["_t"] = to_int(parts[1], 0)
+                    launch.sort_steps.append(fields)
+                elif tag == "sort_quit" and len(parts) > 2:
+                    launch.sort_quit = key_values(parts[2])
+                elif tag == "sort_quit_check" and len(parts) > 2:
+                    launch.sort_quit_check = key_values(parts[2])
+                elif tag == "smoke" and len(parts) > 2:
+                    launch.smoke.update(key_values(parts[2]))
                 elif tag == "browsing_offered_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
@@ -7671,6 +7691,350 @@ def census_guid_hash(guid):
     return "%016x" % value
 
 
+# A column header's sort (P9-7, N3, N13, N14; measure_open_path.sh --sort, "Header sort" in docs/OPEN_PATH_PROBE.md): the
+# sort trial's steps on the 10k and 50k fixtures and a 200k scratch playlist (variant main), a bound panel's (bound), and a
+# quit with a sort out (quit, two launches). State and hashes are checked; the times are reported, not gated.
+SORT_RESULTS = {0: "sorted", 1: "in order already", 2: "refused", 3: "no pattern", 4: "dropped", 5: "cancelled", 6: "gone"}
+SORT_MAIN_SPANS = ("sort_snapshot", "sort_apply", "sort_reorder", "sort_flush")
+SORT_FIXTURES = ("10k", "50k")
+SORT_QUIT_WAIT_MS = 1000  # the shutdown gate's timeout (PlaylistCallbacks.mm's kWorkerDrainTimeout)
+
+
+def sort_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "sort"), None)
+
+
+def sort_variant_of(launch):
+    trial = sort_trial_of(launch)
+    return None if trial is None else (trial.fields.get("variant") or plan_trial(launch, trial).get("variant") or "main")
+
+
+def sort_step(launch, name):
+    return next((r for r in launch.sort_steps if r.get("name") == name), None)
+
+
+def sort_got(record, *keys):
+    return " ".join("%s=%s" % (key, (record or {}).get(key, "-")) for key in keys) if record else "no such step"
+
+
+def sort_window(launch, name):
+    """The events of a step: after the line before it, up to its own line."""
+    steps = launch.sort_steps
+    for i, record in enumerate(steps):
+        if record.get("name") == name:
+            low = steps[i - 1]["_t"] if i > 0 else (sort_trial_of(launch).begin_t or 0)
+            return [e for e in launch.events if low < e.t <= record["_t"]]
+    return []
+
+
+def sort_span_ms(launch, name, span):
+    """A step's span, summed, in ms; None with none."""
+    return span_ms(sort_window(launch, name), span)
+
+
+def sort_sorted(record, descending):
+    """A sort step that sorted the list that way: driven, one sort asked for past the gate, sorted (or in order already),
+    the host's own sort agreeing, the mark and the chevron on the trial's column that way, and settled."""
+    if record is None:
+        return False
+    return (record.get("driven") == "1" and record.get("snapshots") == "1" and record.get("result") in ("0", "1") and
+            record.get("verified") == "1" and record.get("descending") == ("1" if descending else "0") and
+            record.get("mark_col") == "same" and record.get("mark_desc") == ("1" if descending else "0") and
+            record.get("mark_undo") == ("1" if record.get("result") == "0" else "0") and record.get("ind_col") == "same" and
+            record.get("ind_desc") == ("1" if descending else "0") and record.get("settle") == "ok")
+
+
+SORT_SORTED_KEYS = ("driven", "why", "snapshots", "result", "verified", "mark_col", "mark_desc", "mark_undo", "ind_col",
+                    "ind_desc", "settle")
+
+
+def sort_back_to(record, earlier):
+    """A step that left the list as an earlier step did, with no mark or chevron left, settled."""
+    return (record is not None and earlier is not None and record.get("driven") == "1" and
+            record.get("order") == earlier.get("order") and record.get("count") == earlier.get("count") and
+            record.get("mark_col") == "-" and record.get("ind_col") == "-" and record.get("settle") == "ok")
+
+
+def sort_fixture_checks(launch, target):
+    """One list's steps: the click, again, Cmd+Z twice, the menu's Sort Descending and Undo Sort, and the put-back."""
+    p = lambda name: sort_step(launch, "%s_%s" % (target, name))
+    deep, click, again, undo, undo_again = p("deep"), p("click"), p("click_again"), p("undo"), p("undo_again")
+    menu, undo_sort, put_back = p("menu_descending"), p("undo_sort"), p("put_back")
+    checks = [
+        ("%s: opened, at three quarters, with a column to sort by" % target,
+         deep is not None and deep.get("driven") == "1" and deep.get("settle") == "ok",
+         sort_got(deep, "driven", "why", "top_after", "settle")),
+        ("%s: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column" % target,
+         sort_sorted(click, False), sort_got(click, *SORT_SORTED_KEYS)),
+        ("%s: a second click sorts descending" % target, sort_sorted(again, True), sort_got(again, *SORT_SORTED_KEYS)),
+        ("%s: Cmd+Z gives the first sort's order back, the mark gone" % target, sort_back_to(undo, click),
+         sort_got(undo, "order", "mark_col", "ind_col", "settle")),
+        ("%s: Cmd+Z again gives the starting order back" % target, sort_back_to(undo_again, deep),
+         sort_got(undo_again, "order", "mark_col", "ind_col", "settle")),
+        ("%s: the menu showed both sort items enabled, and Sort Descending sorts descending" % target,
+         sort_sorted(menu, True) and (menu or {}).get("menu") == "A+_D+", sort_got(menu, "menu", *SORT_SORTED_KEYS)),
+        ("%s: Undo Sort, shown with the mark live (N4), gives the starting order back" % target,
+         sort_back_to(undo_sort, deep) and (undo_sort or {}).get("menu") == "A+_D+*_U+",
+         sort_got(undo_sort, "menu", "order", "mark_col", "settle")),
+        ("%s: the list ends in its starting order, with nothing to put back" % target,
+         put_back is not None and put_back.get("put_back") == "same" and put_back.get("order") == (deep or {}).get("order"),
+         sort_got(put_back, "put_back", "order")),
+    ]
+    return checks
+
+
+def sort_checks(launch):
+    """The main variant's checks: (what, passed, what it rests on)."""
+    trial = sort_trial_of(launch)
+    if trial is None:
+        return [("The sort trial ran", False, "no sort trial in this launch")]
+    status = trial.end_fields.get("status")
+    checks = [("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished"))]
+    for target in SORT_FIXTURES:
+        checks.extend(sort_fixture_checks(launch, target))
+    deep10, playing, double, double_undo = (sort_step(launch, n) for n in ("10k_deep", "10k_playing", "10k_double_click",
+                                                                           "10k_double_undo"))
+    checks.append(("10k: a click on a column that can't sort (Playing) does nothing",
+                   playing is not None and playing.get("driven") == "1" and playing.get("snapshots") == "0" and
+                   playing.get("order") == (deep10 or {}).get("order") and playing.get("mark_col") == "-",
+                   sort_got(playing, "driven", "why", "snapshots", "order", "mark_col")))
+    checks.append(("10k: a double click sorts once", sort_sorted(double, False), sort_got(double, *SORT_SORTED_KEYS)))
+    checks.append(("10k: and its Cmd+Z gives the starting order back", sort_back_to(double_undo, deep10),
+                   sort_got(double_undo, "order", "mark_col", "settle")))
+    deep, click, undo = (sort_step(launch, "200k_" + n) for n in ("deep", "click", "undo"))
+    checks.append(("200k (repeated items): a click sorts ascending, verified", sort_sorted(click, False),
+                   sort_got(click, *SORT_SORTED_KEYS)))
+    checks.append(("200k: Cmd+Z gives the starting order back", sort_back_to(undo, deep), sort_got(undo, "order", "settle")))
+    lock, locked, unlock = (sort_step(launch, "200k_" + n) for n in ("lock", "locked_click", "unlock"))
+    checks.append(("200k: under a probe lock against reordering a click sorts nothing, with both items disabled and the "
+                   "undo history as it was",
+                   locked is not None and lock is not None and locked.get("driven") == "1" and
+                   locked.get("snapshots") == "0" and locked.get("order") == lock.get("order") and
+                   locked.get("undo") == lock.get("undo") and locked.get("menu") == "A-_D-" and locked.get("mark_col") == "-",
+                   sort_got(locked, "driven", "why", "snapshots", "menu", "order", "undo", "mark_col")))
+    dropped, dropped_back = sort_step(launch, "200k_dropped"), sort_step(launch, "200k_dropped_back")
+    checks.append(("200k: one track added right after a click: the sort dropped, no undo point, nothing reordered",
+                   dropped is not None and unlock is not None and dropped.get("driven") == "1" and
+                   dropped.get("snapshots") == "1" and dropped.get("result") == "4" and
+                   dropped.get("undo") == unlock.get("undo") and dropped.get("mark_col") == "-" and
+                   to_int(dropped.get("count"), -1) == to_int(unlock.get("count"), -2) + 1,
+                   sort_got(dropped, "driven", "why", "snapshots", "result", "undo", "count", "mark_col")))
+    checks.append(("200k: the added track taken off, the starting order back", sort_back_to(dropped_back, deep),
+                   sort_got(dropped_back, "order", "settle")))
+    removed = sort_step(launch, "200k_remove")
+    checks.append(("The scratch playlist removed, and none left",
+                   removed is not None and removed.get("driven") == "1" and trial.end_fields.get("left") == "0",
+                   "%s left=%s" % (sort_got(removed, "driven", "why"), trial.end_fields.get("left", "-"))))
+    not_driven = [r.get("name", "-") for r in launch.sort_steps if r.get("driven") != "1"]
+    checks.append(("Every step driven", bool(launch.sort_steps) and not not_driven,
+                   ("not driven: " + ", ".join(not_driven)) if not_driven else "%d steps" % len(launch.sort_steps)))
+    checks.extend(sort_common_checks(launch, trial))
+    return checks
+
+
+def sort_common_checks(launch, trial):
+    """What every variant but quit's first launch holds: the census untouched, no Finder act, nothing played."""
+    census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
+    return [
+        ("The census: profile untouched but the fixtures' content (P9-7)", census["word"] == "untouched", census["text"]),
+        ("The Finder-open policy never acted", trial.end_fields.get("finder_acts") == "0",
+         "finder_acts=%s" % trial.end_fields.get("finder_acts", "-")),
+        ("Nothing played: no guard stop (K2)", launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
+         "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops, trial.end_fields.get("guard_stops", "-"))),
+    ]
+
+
+def sort_bound_checks(launch):
+    """The bound variant's checks."""
+    trial = sort_trial_of(launch)
+    if trial is None:
+        return [("The sort trial ran", False, "no sort trial in this launch")]
+    status = trial.end_fields.get("status")
+    opened, deep, click, undo, put_back = (sort_step(launch, "bound_" + n) for n in ("open", "deep", "click", "undo",
+                                                                                     "put_back"))
+    a_orders = {r.get("a_order") for r in (opened, deep, click, undo, put_back) if r is not None}
+    return [
+        ("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished")),
+        ("The panel bound to 50k opened, at three quarters, with 10k active",
+         deep is not None and deep.get("driven") == "1" and deep.get("active") == "10k",
+         sort_got(deep, "driven", "why", "active")),
+        ("A click on its header sorts the 50k fixture, verified, with 10k still active", sort_sorted(click, False) and
+         (click or {}).get("active") == "10k", sort_got(click, "active", *SORT_SORTED_KEYS)),
+        ("Its Cmd+Z gives 50k's starting order back", sort_back_to(undo, deep), sort_got(undo, "order", "settle")),
+        ("The 10k fixture untouched throughout", len(a_orders) == 1 and "-" not in a_orders and None not in a_orders,
+         "a_order " + ", ".join(sorted(str(o) for o in a_orders))),
+        ("50k ends in its starting order", put_back is not None and put_back.get("put_back") == "same",
+         sort_got(put_back, "put_back")),
+    ] + sort_common_checks(launch, trial)
+
+
+def sort_quit_checks(first, second):
+    """The quit variant's checks, across its two launches."""
+    trial = sort_trial_of(first)
+    if trial is None:
+        return [("The sort trial ran in launch 1", False, "no sort trial in launch 1")]
+    quit = first.sort_quit or {}
+    wait = next((e for e in first.events if e.name == "quit_wait_e"), None)
+    wait_ms = span_ms(first.events, "quit_wait")
+    orders = [e for e in first.events if e.name == "sort_order_e"]
+    check = second.sort_quit_check or {} if second is not None else {}
+    smoke = second.smoke if second is not None else {}
+    checks = [
+        ("Launch 1: the 200k scratch playlist sorted by a click, its work in the host when the plan quit (N3)",
+         first.sort_quit is not None and quit.get("order_begun") == "1" and trial.end_fields.get("status") == "ok",
+         sort_got(first.sort_quit, "count", "order_begun", "running", "waited_ms")),
+        ("Launch 1 quit clean: on_quit reached, its wait ended, no crash (quit-check)", first.done.get("quit") == "clean",
+         "quit=%s" % first.done.get("quit", "-")),
+        ("The quit's wait for workers: none left, well under the gate's %d ms (N3)" % SORT_QUIT_WAIT_MS,
+         wait is not None and wait.a == 0 and wait_ms is not None and wait_ms < SORT_QUIT_WAIT_MS / 2,
+         "still_in=%s wait=%s" % ("-" if wait is None else wait.a, "-" if wait_ms is None else "%.1f ms" % wait_ms)),
+        ("Launch 2: smoke ran: the playlists read, nothing playing, a draw",
+         to_int(smoke.get("playlists"), 0) > 0 and "read_error" not in smoke and smoke.get("is_playing") == "0" and
+         smoke.get("draw_fired") == "1",
+         " ".join("%s=%s" % (key, smoke.get(key, "-")) for key in ("playlists", "is_playing", "draw_fired")) if smoke
+         else "no smoke line"),
+        ("Launch 2: the scratch playlist found, in the order launch 1 left it before the click, then removed",
+         second is not None and check.get("found") == "1" and check.get("order") == quit.get("order") and
+         check.get("count") == quit.get("count") and check.get("removed") == "1",
+         "%s; launch 1 order=%s count=%s" % (sort_got(second.sort_quit_check if second is not None else None, "found",
+                                                      "order", "count", "removed"), quit.get("order", "-"),
+                                             quit.get("count", "-"))),
+        ("Nothing played: no guard stop in either launch (K2)",
+         first.guard_stops == 0 and (second is None or second.guard_stops == 0),
+         "%d and %s guard stops" % (first.guard_stops, "-" if second is None else second.guard_stops)),
+    ]
+    return checks, ("aborted by the quit" if any(e.b == 2 for e in orders) else
+                    "came back first" if any(e.b == 1 for e in orders) else "no sort_order_e")
+
+
+def sort_verdict(folder):
+    """One --sort launch (main): pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if sort_trial_of(launch) is None:
+        return "fail: no sort trial in this launch"
+    if sort_variant_of(launch) != "main":
+        return "fail: the sort trial's variant is %s, not main" % sort_variant_of(launch)
+    failed = [what for what, passed, _ in sort_checks(launch) if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def sort_bound_verdict(folder):
+    """One --sort --bound launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if sort_trial_of(launch) is None:
+        return "fail: no sort trial in this launch"
+    if sort_variant_of(launch) != "bound":
+        return "fail: the sort trial's variant is %s, not bound" % sort_variant_of(launch)
+    failed = [what for what, passed, _ in sort_bound_checks(launch) if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def sort_quit_verdict(first_folder, second_folder):
+    """A --sort --quit pair: pass, with what the sort's work did at the quit, or fail and which checks."""
+    first = verdict_launch(first_folder)
+    second = verdict_launch(second_folder)
+    first.done = read_done(first_folder)
+    if sort_trial_of(first) is None or sort_variant_of(first) != "quit":
+        return "fail: no sort trial of variant quit in launch 1"
+    checks, order = sort_quit_checks(first, second)
+    failed = [what for what, passed, _ in checks if not passed]
+    return ("pass: the sort's work %s" % order) if not failed else "fail: " + "; ".join(failed)
+
+
+def read_done(folder):
+    """A launch folder's measure.done, as key=value lines."""
+    done = {}
+    path = os.path.join(folder, "measure.done")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                key, _, value = line.strip().partition("=")
+                if key:
+                    done[key] = value
+    return done
+
+
+def sort_numbers(launch, name):
+    """A sort step's numbers, as the report lists them: main-thread spans, the order off main, the longest gap, groups,
+    the first grouped paint and the stale header draws."""
+    record = sort_step(launch, name)
+    if record is None:
+        return None
+    cells = []
+    for span in SORT_MAIN_SPANS:
+        ms = sort_span_ms(launch, name, span)
+        cells.append("-" if ms is None else "%.1f" % ms)
+    order = sort_span_ms(launch, name, "sort_order")
+    cells.append("-" if order is None else "%.0f" % order)
+    cells.append(record.get("main_gap_ms", "-"))
+    cells.append("%s → %s" % (record.get("groups_before", "-"), record.get("groups_after", "-")))
+    cells.append(record.get("first_grouped_ms", "-"))
+    cells.append("%s / %s" % (record.get("stale_draws", "-"), record.get("stale_ms", "-")))
+    return cells
+
+
+SORT_NUMBERED = ("10k_click", "10k_click_again", "10k_menu_descending", "50k_click", "50k_click_again",
+                 "50k_menu_descending", "200k_click", "bound_click")
+
+
+def sort_lines(launches):
+    """The sort launches' checks and numbers, or nothing for a label with none."""
+    taken = [l for l in launches if sort_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Header sort", "",
+             "A click on a column header sorts the playlist and Cmd+Z undoes it (P9-7, \"Header sort\" in "
+             "docs/OPEN_PATH_PROBE.md). The checks rest on state and hashes. The numbers are reported, not gated: in ms, "
+             "the main-thread spans sort_snapshot, sort_apply, sort_reorder and sort_flush, sort_order off main, the "
+             "longest gap on main while the order was out, the groups before and after (N13: a sort by a track field "
+             "splits the albums), the first grouped paint after the reorder and the draws that showed a stale header with "
+             "how long they lasted. The 200k list repeats the 50k one four times, so its numbers are on repeated items and "
+             "its cold reads undercount.", ""]
+    for launch in taken:
+        variant = sort_variant_of(launch)
+        if variant == "main":
+            checks = sort_checks(launch)
+        elif variant == "bound":
+            checks = sort_bound_checks(launch)
+        elif variant == "quit":
+            second = next((l for l in launches if sort_variant_of(l) == "quit_check" and l.rep == launch.rep + 1), None)
+            checks, order = sort_quit_checks(launch, second)
+            checks = checks + [("What the sort's work did at the quit (reported)", True, order)]
+        else:
+            continue
+        failed = [what for what, passed, _ in checks if not passed]
+        lines.extend(["%s, %s: %s." % (launch.describe(), variant, "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+        rows = [(name, sort_numbers(launch, name)) for name in SORT_NUMBERED]
+        rows = [(name, cells) for name, cells in rows if cells is not None]
+        if rows:
+            lines.extend(["| Step | snapshot | apply | reorder | flush | order (off main) | longest gap | groups | first "
+                          "grouped paint | stale draws / ms |", "|---|---|---|---|---|---|---|---|---|---|"])
+            for name, cells in rows:
+                lines.append("| %s%s | %s |" % (name, " (repeated items)" if name.startswith("200k") else "",
+                                                " | ".join(cells)))
+            lines.append("")
+    return lines
+
+
+def sort_flags(launches):
+    """A failing sort launch's checks."""
+    flags = []
+    for launch in launches:
+        variant = sort_variant_of(launch)
+        if variant == "main":
+            checks = sort_checks(launch)
+        elif variant == "bound":
+            checks = sort_bound_checks(launch)
+        else:
+            continue
+        flags.extend("header sort, %s: %s" % (launch.describe(), what) for what, passed, _ in checks if not passed)
+    return flags
+
+
 def census_named(plan):
     """What a launch's plan names (K11): the GUID hashes of every "guid" in it, and whether a "name" in it is a fixture's.
     The content check holds only the playlists it doesn't name: a trial edits, and puts back, what it names."""
@@ -8189,6 +8553,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(browsing_hidden_lines(launches))
     lines.extend(prefs_lines(launches))
     lines.extend(group_lines(launches))
+    lines.extend(sort_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
@@ -8196,6 +8561,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) + group_flags(launches) +
+             sort_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -8292,6 +8658,12 @@ def main():
                         "fail and which checks")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
+    parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
+                        "fail and which checks")
+    parser.add_argument("--sort-bound-verdict", metavar="FOLDER", help="prints what one --sort --bound launch came to "
+                        "(P9-7): pass, or fail and which checks")
+    parser.add_argument("--sort-quit-verdict", metavar="FOLDER", nargs=2, help="prints what a --sort --quit pair came to "
+                        "(P9-7, N3), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -8325,6 +8697,22 @@ def main():
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
         print(group_verdict(*args.group_pattern_verdict))
+        return
+    if args.sort_verdict:
+        if not os.path.isdir(args.sort_verdict):
+            sys.exit("no such folder: " + args.sort_verdict)
+        print(sort_verdict(args.sort_verdict))
+        return
+    if args.sort_bound_verdict:
+        if not os.path.isdir(args.sort_bound_verdict):
+            sys.exit("no such folder: " + args.sort_bound_verdict)
+        print(sort_bound_verdict(args.sort_bound_verdict))
+        return
+    if args.sort_quit_verdict:
+        for folder in args.sort_quit_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print(sort_quit_verdict(*args.sort_quit_verdict))
         return
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):

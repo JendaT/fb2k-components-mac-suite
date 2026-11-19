@@ -2911,7 +2911,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -3686,6 +3686,110 @@ bytes), `GroupCacheCodecTests`, `GroupCacheStoreTests`, `BackgroundBuildPolicyTe
 
 **Not verified in the host**: all of it, until the orchestrator runs `--group-pattern`. Whether foobar2000 on macOS expands the
 cue sheets and maps a track PERFORMER to `%artist%` is what the fixture's self-check shows first.
+
+## Header sort
+
+P9-7 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D11 to P9-D14, N2, N3, N4, N13, N14): a click on a column header's cell
+sorts the panel's playlist, the whole of it, by that column; a second click on the column the panel's mark is on, ascending,
+reverses it; the header menu offers Sort Ascending, Sort Descending and, while the mark is live and its sort made an undo point,
+Undo Sort; ⌘Z, the host's undo, undoes it. The order is worked out off main by `SdkPlaylistHost::startSortOrder`
+(`sort_by_format_get_order_v2` with an `abort_callback_impl` of its own, in a place in the shutdown gate), and applied on main
+with one undo point and one reorder, only if the playlist still holds exactly the tracks it was taken with.
+
+`measure_open_path.sh --sort --label <name>` checks it, with no playback, in one launch on a fresh run copy with the 10k fixture
+active. `--sort --bound` runs it on bound-pair's panels; `--sort --quit` is two launches on one copy, the first quitting with a
+sort out (N3). The plan is `{"kind": "sort", "variant": "main"|"bound"|"quit"|"quit_check", "f10k": {...}, "f50k": {...}}`.
+From the first draw the trial (`sort`):
+
+- **The column** is the panel's built-in `title`, else `artist`, else the first shown column that can sort
+  (`-probeSortColumnKind:pattern:`), logged by kind only (`title`, `artist`, another built-in key, `custom` or `provider`).
+- **Each list** (main: the 10k fixture, the 50k one and a 200k scratch playlist, `spl sort 200k`, the 50k fixture's tracks four
+  times over, made in the run copy and removed by the trial) is made active, scrolled to three quarters of its tracks, and then:
+  a click on the column's cell, a real `mouseDown:` and `mouseUp:` on the header bar (`-probeClickHeaderColumn:clickCount:travel:`);
+  a second click; ⌘Z through the view's `performKeyEquivalent:`, the view made first responder (the probe's undo path, as
+  `undo_bound` and listops send it: the view takes ⌘Z there, not in `keyDown:`), twice; the header menu's Sort Descending through
+  its item's action, its items read first (`A+_D+` style: `A`, `D`, `U`, `+` enabled, `*` checked); and the menu's Undo Sort the
+  same way. 10k adds a click on a column that can't sort (Playing) and a double click (clickCount 1, then 2) with its ⌘Z. 200k
+  has one click and its ⌘Z, then a probe lock with `filter_reorder` (`playlist_lock_install`, playlist.h:197) and a click under
+  it, the lock removed, and a click with one track added at the end in the same turn, which the sort drops, and that track taken
+  off again. A fixture not back in its starting order is put back by one `playlist_reorder_items` by handle (`restored`), so no
+  clear of the active playlist reaches the Finder-open policy, or with other tracks in it by `playlist_clear` and
+  `playlist_add_items` (`replaced`), as listops fills its own.
+- **bound**: bound-pair's panel on the 50k fixture is opened and scrolled, clicked and its ⌘Z sent, while the 10k fixture stays
+  active and untouched (`a_order` on every line).
+- **quit**: the scratch playlist made, opened and scrolled; its order noted (`# sort_quit`), a click, and the trial ends as soon
+  as the sort's work is in the host (`sort_order_b`), so the plan's quit comes while it runs. Launch 2 runs smoke, then
+  `quit_check`, which notes the scratch playlist's order and removes it.
+
+**Each step settles** (`SortSettle`, OpenPathProbeCore.h): looks on the main queue until, three in a row, no sort of the panel's
+is out, no note waits for its flush, nothing of the panel's is out and the panel is settled as a trial settles. A sort step is
+then **checked on its own**, off main in a place in the shutdown gate: the host's v2 sort over the list as it now is, by the
+column's sort pattern, in the step's direction, must give the identity (ties keep their order both ways). While the sort's order
+is out a 1 ms timer on main gives the **longest gap** on main (`MainGapTicks`). At each draw after the step's reorder
+(`sort_reorder_e`), up to 50 visible detected groups' headers are held to their first track formatted now with the panel's
+header pattern: the draws that showed a **stale header**, and from the reorder to the first draw with none.
+
+```
+# trial_begin     <t_ns>  index= kind=sort variant=main|bound|quit|quit_check
+# sort_target     <t_ns>  index= target=10k|50k|200k status=ok|no_column items= column= kind= menu=
+# sort_step       <t_ns>  index= step= name= target= driven=0|1 why= snapshots= applies= result= order= count= undo=0|1 redo=0|1
+                          active=10k|50k|200k|start|other|none mark_col=same|other|- mark_desc= mark_undo= ind_col=same|other|-
+                          ind_desc= menu= groups_before= groups_after= top_before= top_after= main_gap_ms= first_grouped_ms=
+                          stale_draws= stale_ms= stale_checked= verified=1|0|- descending=0|1|- a_order= settle=ok|timeout
+                          waited_ms= put_back=-|same|restored|replaced
+# sort_quit       <t_ns>  index= count= order= order_begun=0|1 running=0|1 waited_ms=
+# sort_quit_check <t_ns>  index= found=0|1 count= order= removed=0|1
+# trial_end       <t_ns>  index= kind=sort variant= status=ok|error elapsed_ms= steps= driven= not_driven= guard_stops= finder_acts= left=
+```
+
+`snapshots` and `applies` count the step's `sort_snapshot_b` (a sort past the commands' gate and lock) and `sort_apply_e` (its
+order back on main), `result` the last apply's `ColumnSortResult` (0 sorted, 1 in order already, 2 refused, 4 dropped; -1 none).
+`order` is FNV over the list's tracks' location hashes, as listops' is. The mark and the chevron say only whether they're on the
+trial's column. `why` for a step not driven: `no_playlist`, `not_shown`, `too_short`, `no_column`, `no_header`, `no_window`,
+`not_first_responder`, `key_not_taken`, `no_item`, `item_disabled`, `action_not_sent`, `lock_refused`, `no_lock`,
+`create_failed`, `remove_refused`. Hashes and counts only: no path, name, pattern or tag text reaches the events file.
+
+**The product's spans** (OpenPathTimers.h): `sort_snapshot` (the tracks taken on main), `sort_order` (off main, on the sort's
+serial queue: `a` tracks, `b` 1 done, 2 aborted, 3 failed, 4 skipped), `sort_apply` (on main: the tracks taken again and held to
+the snapshot, the lock, the undo point and the reorder; `a` the result), `sort_reorder` (`playlist_reorder_items` alone, every
+component's callbacks in it) and `sort_flush` (the panel's flush right after a sorted reorder, before its mark).
+
+`probe_report.py --sort-verdict <folder>` passes when the trial ended `ok`; on each fixture the click sorted ascending and the
+second click descending, each verified, with the mark and the chevron on the column that way (the mark's undo point with a
+sort, none for one in order already); the first ⌘Z gave the first sort's order back and the second the starting order, each with
+the mark gone; the menu showed `A+_D+` and Sort Descending sorted descending; Undo Sort showed with the mark live
+(`A+_D+*_U+`) and gave the starting order back; the list ended in its starting order with nothing to put back; on 10k Playing
+sorted nothing and the double click sorted once, its ⌘Z back to the start; on 200k the click verified and its ⌘Z back, the
+lock's click sorted nothing with `A-_D-` and the undo history as it was, the change mid-sort dropped (`result=4`) with no undo
+point, and the added track taken off; the scratch playlist removed with none left; every step driven; the census untouched but
+the fixtures' content; the Finder-open policy never acted; nothing played. `--sort-bound-verdict` holds the bound steps the same
+way, with 10k active and its order the same on every line. `--sort-quit-verdict <launch 1> <launch 2>` passes when launch 1's
+sort was in the host at the quit, its quit was clean (`quit-check`), its wait for workers had none left and took under half the
+gate's 1000 ms (N3: a sort's abort ends it within a track's format, not at the timeout), launch 2's smoke read the playlists with
+nothing playing, and the scratch playlist was found in the order launch 1 noted, then removed; it says whether the sort's work
+was aborted by the quit or came back first.
+
+The report's `## Header sort` lists each launch's checks, then for the sort steps (`10k_click`, `10k_click_again`, the menu's,
+the 50k ones, `200k_click`, `bound_click`) the main-thread spans, `sort_order` off main, the longest gap, the groups before and
+after (N13: a sort by a track field splits the albums into one group a track, as foobar2000's grouped views do), the first
+grouped paint after the reorder and the stale header draws. They're reported, not gated. The 200k rows say "repeated items": the
+list repeats the 50k one four times, so its cold reads undercount.
+
+The census: the plan names the fixtures, so their playlist files aren't held (K11); a fixture's markers, which the sorts and undos
+move, are allowed on a sort trial by `census_host_deltas.txt`'s `sort markers:fixture`, from the design and unmeasured until the
+first run. The quit pair's census reads changed (the scratch playlist added by launch 1 and removed by launch 2); its verdict
+doesn't hold it.
+
+The unit side: `ColumnSortTests` (plain C++: what each column sorts by, the direction, the identity, the titles, the menu's
+block), `PlaylistCommandsTests` (the fake host's deferred sort: the lock, a change during the compute, one undo point and one
+reorder, a bound ref, a second request, a pattern that compiles to nothing), `PlaylistDeltaTests` and `PlaylistChangeFlushTests`
+(`movesTracks`, a replace), `SimPlaylistHeaderBarTests` (no pixel golden: the chevron only in its cell, none drawn as before; the
+click table), `SimPlaylistHeaderSortMenuTests` (the items) and `OpenPathProbeCoreTests` (`SortSettle`, `MainGapTicks`, the menu
+text).
+
+**Not verified in the host**: all of it, until the orchestrator runs `--sort`, `--sort --bound` and `--sort --quit`: every
+timing, the host's undo and reorder costs at 200k, the stale header duration, and whether a real click in a background launch
+reaches the header bar as it reaches the view.
 
 ## Census
 

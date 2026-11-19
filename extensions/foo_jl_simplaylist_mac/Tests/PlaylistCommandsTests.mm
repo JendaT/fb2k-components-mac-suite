@@ -1851,6 +1851,322 @@ int main(void) {
         CHECK_STR(rig.host->callLog(), "", "no lock read when there's nothing to order");
     }
 
+    // --- A column header's sort (p9-design P9-7, P9-D11, P9-D12) ---
+
+    {
+        g_context = "header sort: the state";
+        Rig rig;
+        rig.host->logLockReads = true;
+        CHECK([rig.commands columnSortState] == ColumnSortState::Enabled, "no lock: enabled");
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0", "the lock read, and no write");
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Add | (uint32_t)LockFilter::Remove);
+        CHECK([rig.commands columnSortState] == ColumnSortState::Enabled, "a lock that lets reordering through: enabled");
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        CHECK([rig.commands columnSortState] == ColumnSortState::Disabled, "a reorder lock: disabled");
+        rig.host->setLockMask(rig.a, 0);
+        rig.host->calls.clear();
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        CHECK([rig.commands columnSortState] == ColumnSortState::Hidden, "the panel trails the active playlist: hidden");
+        const PlaylistRef one = rig.host->createPlaylist("One", fakeAlbumTracks(1, 1, "o"));
+        rig.host->activate(one);
+        pumped(*rig.host);
+        rig.state->showing = one;
+        CHECK([rig.commands columnSortState] == ColumnSortState::Hidden, "one track: hidden");
+        CHECK_STR(rig.host->callLog(), "", "no lock read when the gate fails or there's nothing to order");
+    }
+
+    {
+        g_context = "header sort: the order comes back to an unchanged playlist";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        rig.host->logLockReads = true;
+        __block std::vector<ColumnSortResult> results;
+        [rig.commands sortPanelPlaylistByPattern:@"%title%"
+                                      descending:NO
+                                      completion:^(ColumnSortResult result) {
+                                          results.push_back(result);
+                                      }];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0; startSortOrder pattern=%title% descending=0 n=10",
+                  "the lock, then the order asked for off main; nothing written");
+        CHECK(results.empty(), "no answer before the order is back");
+        CHECK([rig.commands columnSortRunning], "running");
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0; undoBackup A; reorderItems A 9 8 7 6 5 4 3 2 1 0",
+                  "the lock again, then exactly one undo point and one reorder with the order");
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultSorted, "sorted");
+        CHECK_STR(listed(*rig.host, rig.a), "a9 a8 a7 a6 a5 a4 a3 a2 a1 a0", "in the order");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+        CHECK(![rig.commands columnSortRunning], "not running after");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+        CHECK(rig.host->undoRestore(rig.a), "undone");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "one undo puts the order back");
+    }
+
+    {
+        g_context = "header sort: descending, and in order already";
+        Rig rig;
+        __block std::vector<ColumnSortResult> results;
+        void (^record)(ColumnSortResult) = ^(ColumnSortResult result) {
+            results.push_back(result);
+        };
+        // With no sortKey the key is the path, which A is in already.
+        [rig.commands sortPanelPlaylistByPattern:@"%path%" descending:NO completion:record];
+        rig.host->completeSorts();
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultAlreadyInOrder, "the identity: in order already");
+        CHECK_STR(rig.host->callLog(), "startSortOrder pattern=%path% descending=0 n=10",
+                  "no undo point and no reorder");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point");
+        rig.host->calls.clear();
+        [rig.commands sortPanelPlaylistByPattern:@"%path%" descending:YES completion:record];
+        rig.host->completeSorts();
+        CHECK(results.size() == 2 && results[1] == ColumnSortResultSorted, "descending sorts");
+        CHECK_STR(rig.host->callLog(),
+                  "startSortOrder pattern=%path% descending=1 n=10; undoBackup A; reorderItems A 9 8 7 6 5 4 3 2 1 0",
+                  "the reverse order, one undo point");
+    }
+
+    {
+        g_context = "header sort: ties keep their order both ways";
+        Rig rig;
+        // Two keys: the first five tracks "x", the last five "y".
+        rig.host->sortKey = [](const FakeTrack &track, const std::string &) {
+            return std::string(track.path.back() < '5' ? "x" : "y");
+        };
+        [rig.commands sortPanelPlaylistByPattern:@"%genre%" descending:YES completion:nil];
+        rig.host->completeSorts();
+        CHECK_STR(listed(*rig.host, rig.a), "a5 a6 a7 a8 a9 a0 a1 a2 a3 a4", "descending: each run in its own order");
+    }
+
+    {
+        g_context = "header sort: locked at the click";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        rig.host->logLockReads = true;
+        __block std::vector<ColumnSortResult> results;
+        [rig.commands sortPanelPlaylistByPattern:@"%title%"
+                                      descending:NO
+                                      completion:^(ColumnSortResult result) {
+                                          results.push_back(result);
+                                      }];
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultRefused, "refused at once");
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 4", "no order asked for, no write");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point, unlike the Sort submenu's");
+        CHECK(rig.host->pendingSorts.empty(), "nothing out");
+    }
+
+    {
+        g_context = "header sort: locked while the order was out";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        __block std::vector<ColumnSortResult> results;
+        [rig.commands sortPanelPlaylistByPattern:@"%title%"
+                                      descending:NO
+                                      completion:^(ColumnSortResult result) {
+                                          results.push_back(result);
+                                      }];
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultRefused, "refused when it came back");
+        CHECK_STR(rig.host->callLog(), "", "no undo point, no reorder");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "as it was");
+    }
+
+    {
+        // Each way the playlist can change while the order is out: a track more, one replaced at its place (the same count),
+        // and the same tracks moved.
+        struct Change {
+            const char *name;
+            std::function<void(Rig &)> make;
+        };
+        const std::vector<Change> changes = {
+            {"a track added", [](Rig &rig) { rig.host->insertTracks(rig.a, 3, fakeAlbumTracks(1, 1, "z")); }},
+            {"a track replaced at its place",
+             [](Rig &rig) {
+                 rig.host->removeTracks(rig.a, 4, 5);
+                 rig.host->insertTracks(rig.a, 4, fakeAlbumTracks(1, 1, "z"));
+             }},
+            {"two tracks swapped", [](Rig &rig) { rig.host->reorderItems(rig.a, {1, 0, 2, 3, 4, 5, 6, 7, 8, 9}); }},
+        };
+        for (const Change &change : changes) {
+            g_context = std::string("header sort: dropped, ") + change.name;
+            Rig rig;
+            titlesBackwards(*rig.host);
+            __block std::vector<ColumnSortResult> results;
+            [rig.commands sortPanelPlaylistByPattern:@"%title%"
+                                          descending:NO
+                                          completion:^(ColumnSortResult result) {
+                                              results.push_back(result);
+                                          }];
+            change.make(rig);
+            pumped(*rig.host);
+            const std::string before = listed(*rig.host, rig.a);
+            const size_t undoBefore = rig.host->undoDepth(rig.a);
+            rig.host->calls.clear();
+            rig.host->completeSorts();
+            CHECK(results.size() == 1 && results[0] == ColumnSortResultDropped, "dropped");
+            CHECK_STR(rig.host->callLog(), "", "no undo point, no reorder");
+            CHECK_EQ(rig.host->undoDepth(rig.a), undoBefore, "the undo history as it was");
+            CHECK_STR(listed(*rig.host, rig.a), before, "the playlist as the change left it");
+            CHECK_EQ(rig.state->logged.size(), 1, "one line");
+            if (rig.state->logged.size() == 1) {
+                CHECK_STR(rig.state->logged[0], "[SimPlaylist] Sort dropped: the playlist changed while sorting", "said so");
+            }
+        }
+    }
+
+    {
+        g_context = "header sort: the gate";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        rig.host->logLockReads = true;
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        __block std::vector<ColumnSortResult> results;
+        void (^record)(ColumnSortResult) = ^(ColumnSortResult result) {
+            results.push_back(result);
+        };
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO completion:record];
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultGone, "the panel trails the active playlist: gone");
+        CHECK_STR(rig.host->callLog(), "", "no lock read, no order asked for");
+
+        // The gate holds at the click, and fails when the order comes back: another playlist on screen.
+        rig.host->activate(rig.a);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO completion:record];
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.state->showing = rig.b;
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK(results.size() == 2 && results[1] == ColumnSortResultGone, "another playlist by then: gone");
+        CHECK_STR(rig.host->callLog(), "", "nothing written to either");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "A as it was");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5", "B as it was");
+    }
+
+    {
+        g_context = "header sort: a second request cancels the first";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        __block std::vector<ColumnSortResult> results;
+        void (^record)(ColumnSortResult) = ^(ColumnSortResult result) {
+            results.push_back(result);
+        };
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO completion:record];
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:YES completion:record];
+        CHECK_EQ(rig.host->pendingSorts.size(), 2, "both asked for");
+        CHECK(rig.host->pendingSorts.size() == 2 && *rig.host->pendingSorts[0].cancelled, "the first cancelled");
+        CHECK(results.empty(), "and no answer inside the call");
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK(results.size() == 2 && results[0] == ColumnSortResultCancelled && results[1] == ColumnSortResultAlreadyInOrder,
+              "the first cancelled, the second's own answer");
+        CHECK_STR(rig.host->callLog(), "", "titles backwards and descending: the order as it is, nothing written");
+
+        // An order a cancelled job brings back anyway is not applied.
+        results.clear();
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO completion:record];
+        [rig.commands cancelColumnSort];
+        CHECK(![rig.commands columnSortRunning], "cancelled: not running");
+        *rig.host->pendingSorts[0].cancelled = false;  // as if it had finished before the cancel reached it
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultCancelled, "cancelled whatever it brought");
+        CHECK_STR(rig.host->callLog(), "", "nothing written");
+    }
+
+    {
+        g_context = "header sort: a bound ref sorts that ref";
+        const auto host = std::make_shared<FakePlaylistHost>();
+        titlesBackwards(*host);
+        const PlaylistRef a = host->createPlaylist("A", fakeAlbumTracks(10, 5, "a"));
+        const PlaylistRef b = host->createPlaylist("B", fakeAlbumTracks(6, 3, "b"));
+        host->activate(a);
+        pumped(*host);
+        const auto state = std::make_shared<PanelState>();
+        state->target = b;
+        state->showing = b;
+        PlaylistCommands *commands = makeTargetCommands(host, state);
+        host->calls.clear();
+        host->sortKey = [](const FakeTrack &track, const std::string &) {
+            std::string key = track.path;
+            for (char &c : key) {
+                if (c >= '0' && c <= '9') c = (char)('9' - (c - '0'));
+            }
+            return key;
+        };
+        __block std::vector<ColumnSortResult> results;
+        [commands sortPanelPlaylistByPattern:@"%title%"
+                                  descending:NO
+                                  completion:^(ColumnSortResult result) {
+                                      results.push_back(result);
+                                  }];
+        host->completeSorts();
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultSorted, "sorted");
+        CHECK_STR(host->callLog(), "startSortOrder pattern=%title% descending=0 n=6; undoBackup B; reorderItems B 5 4 3 2 1 0",
+                  "B's tracks, B's undo point and reorder, while A is active");
+        CHECK_STR(listed(*host, b), "b5 b4 b3 b2 b1 b0", "B sorted");
+        CHECK_STR(listed(*host, a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "A untouched");
+    }
+
+    {
+        g_context = "header sort: a pattern that compiles to nothing, a failure, too few tracks";
+        Rig rig;
+        rig.host->uncompilablePatterns.insert("$if(");
+        __block std::vector<ColumnSortResult> results;
+        void (^record)(ColumnSortResult) = ^(ColumnSortResult result) {
+            results.push_back(result);
+        };
+        [rig.commands sortPanelPlaylistByPattern:@"$if(" descending:NO completion:record];
+        CHECK(results.size() == 1 && results[0] == ColumnSortResultNoPattern, "no pattern, at once");
+        CHECK(![rig.commands columnSortRunning], "nothing running");
+        CHECK_STR(rig.host->callLog(), "startSortOrder pattern=$if( descending=0 n=10 -> null", "no write");
+
+        rig.host->failSorts = true;
+        rig.host->calls.clear();
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO completion:record];
+        rig.host->completeSorts();
+        CHECK(results.size() == 2 && results[1] == ColumnSortResultCancelled, "a failure comes back as cancelled");
+        CHECK_STR(rig.host->callLog(), "startSortOrder pattern=%title% descending=0 n=10", "no write");
+        rig.host->failSorts = false;
+
+        const PlaylistRef one = rig.host->createPlaylist("One", fakeAlbumTracks(1, 1, "o"));
+        rig.host->activate(one);
+        pumped(*rig.host);
+        rig.state->showing = one;
+        rig.host->calls.clear();
+        [rig.commands sortPanelPlaylistByPattern:@"%title%" descending:NO completion:record];
+        CHECK(results.size() == 3 && results[2] == ColumnSortResultAlreadyInOrder, "one track: in order already, at once");
+        CHECK_STR(rig.host->callLog(), "", "no order asked for, no write");
+    }
+
+    {
+        g_context = "header sort: the commands go before the order comes back";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        __block int answers = 0;
+        @autoreleasepool {
+            PlaylistCommands *commands = makeCommands(rig.host, rig.state);
+            [commands sortPanelPlaylistByPattern:@"%title%"
+                                      descending:NO
+                                      completion:^(ColumnSortResult) {
+                                          answers++;
+                                      }];
+            commands = nil;
+        }
+        CHECK(rig.host->pendingSorts.size() == 1 && *rig.host->pendingSorts[0].cancelled, "cancelled as they went");
+        rig.host->calls.clear();
+        rig.host->completeSorts();
+        CHECK_EQ(answers, 0, "no answer");
+        CHECK_STR(rig.host->callLog(), "", "nothing written");
+    }
+
     {
         g_context = "capture";
         Rig rig;

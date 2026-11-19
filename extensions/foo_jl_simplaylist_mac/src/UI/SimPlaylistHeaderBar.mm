@@ -12,6 +12,13 @@
 static const NSInteger kNoColumn = -1;
 static const NSInteger kGroupColumn = -2;
 
+// A press is a click only while the pointer stays closer than this to where it went down (P9-7).
+static const CGFloat kClickSlop = 4;
+// The sort chevron (P9-7): its point size, its room from the cell's trailing edge, and how much it takes off the title.
+static const CGFloat kChevronPointSize = 8;
+static const CGFloat kChevronTrailingInset = 4;
+static const CGFloat kChevronTitleCut = 12;
+
 @interface SimPlaylistHeaderBar ()
 @property (nonatomic, assign) CGFloat scrollOffset;
 @property (nonatomic, assign) NSInteger resizingColumn;      // kNoColumn if not resizing
@@ -25,6 +32,12 @@ static const NSInteger kGroupColumn = -2;
 @property (nonatomic, strong, nullable) NSDictionary *headerTextAttrs;
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerTextAttrsSize;
 @property (nonatomic, assign) BOOL resizeCursorShown;
+// The press of a possible click on a column (P9-7): where it went down, and the farthest the pointer has been from there.
+@property (nonatomic, assign) NSPoint pressPoint;
+@property (nonatomic, assign) CGFloat pressTravel;
+// The chevron as last made, by direction: rebuilt only when that changes.
+@property (nonatomic, strong, nullable) NSImage *chevronImage;
+@property (nonatomic, assign) BOOL chevronImageDescending;
 @end
 
 @implementation SimPlaylistHeaderBar
@@ -126,6 +139,12 @@ static const NSInteger kGroupColumn = -2;
     return x;
 }
 
+- (NSRect)rectOfColumn:(NSInteger)columnIndex {
+    if (columnIndex < 0 || columnIndex >= (NSInteger)_columns.count) return NSZeroRect;
+    return NSMakeRect([self xOffsetForColumn:columnIndex], 0, _columns[(NSUInteger)columnIndex].width,
+                      fb2k_ui::headerHeight(_headerSize));
+}
+
 - (NSInteger)columnAtX:(CGFloat)x {
     CGFloat currentX = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
 
@@ -210,7 +229,7 @@ static const NSInteger kGroupColumn = -2;
             BOOL isDragging = (i == _draggingColumn);
 
             if (!isDragging) {
-                [self drawHeaderCell:col.name inRect:colRect highlighted:isHighlighted];
+                [self drawHeaderCell:col.name inRect:colRect highlighted:isHighlighted sorted:[self showsSortIndicatorFor:col]];
             }
 
             // Draw column divider
@@ -238,7 +257,7 @@ static const NSInteger kGroupColumn = -2;
         [[fb2k_ui::headerBackgroundColor(_accentMode) colorWithAlphaComponent:0.9] setFill];
         NSRectFill(dragRect);
 
-        [self drawHeaderCell:dragCol.name inRect:dragRect highlighted:YES];
+        [self drawHeaderCell:dragCol.name inRect:dragRect highlighted:YES sorted:[self showsSortIndicatorFor:dragCol]];
 
         // Border
         [fb2k_ui::focusRingColor() setStroke];
@@ -251,7 +270,63 @@ static const NSInteger kGroupColumn = -2;
     NSRectFill(NSMakeRect(0, height - 1, width, 1));
 }
 
-- (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted {
+- (void)setSortIndicatorIdentifier:(NSString *)identifier {
+    if (identifier == _sortIndicatorIdentifier || [identifier isEqualToString:_sortIndicatorIdentifier]) return;
+    _sortIndicatorIdentifier = [identifier copy];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setSortIndicatorDescending:(BOOL)descending {
+    if (descending == _sortIndicatorDescending) return;
+    _sortIndicatorDescending = descending;
+    if (_sortIndicatorIdentifier) [self setNeedsDisplay:YES];
+}
+
++ (NSString *)sortKeyForColumn:(ColumnDefinition *)column {
+    if (column.identifier.length > 0) return column.identifier;
+    return [@"name:" stringByAppendingString:column.name ?: @""];
+}
+
+- (BOOL)showsSortIndicatorFor:(ColumnDefinition *)column {
+    return _sortIndicatorIdentifier.length > 0 &&
+           [[SimPlaylistHeaderBar sortKeyForColumn:column] isEqualToString:_sortIndicatorIdentifier];
+}
+
+// chevron.up or chevron.down at kChevronPointSize, tinted secondaryLabelColor: a template image drawn in the colour,
+// resolved at draw time, so an appearance change needs no rebuild. Nil if the system has no such symbol.
+- (NSImage *)chevronForDescending:(BOOL)descending {
+    if (!_chevronImage || _chevronImageDescending != descending) {
+        NSImage *symbol = [NSImage imageWithSystemSymbolName:(descending ? @"chevron.down" : @"chevron.up")
+                                    accessibilityDescription:(descending ? @"Sorted descending" : @"Sorted ascending")];
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:kChevronPointSize
+                                                                                             weight:NSFontWeightSemibold];
+        _chevronImage = [symbol imageWithSymbolConfiguration:config];
+        _chevronImageDescending = descending;
+    }
+    return _chevronImage;
+}
+
+// The chevron in its cell, kChevronTrailingInset from the trailing edge and centred in the bar's height.
+- (void)drawSortChevronInRect:(NSRect)rect {
+    NSImage *chevron = [self chevronForDescending:_sortIndicatorDescending];
+    if (!chevron) return;
+    const NSSize size = chevron.size;
+    const NSRect target = NSMakeRect(NSMaxX(rect) - kChevronTrailingInset - size.width,
+                                     NSMinY(rect) + floor((NSHeight(rect) - size.height) / 2), size.width, size.height);
+    // The symbol's own pixels as a mask for the colour: what a template image draws as.
+    NSImage *tinted = [NSImage imageWithSize:size
+                                     flipped:NO
+                              drawingHandler:^BOOL(NSRect bounds) {
+                                  [chevron drawInRect:bounds];
+                                  [[NSColor secondaryLabelColor] set];
+                                  NSRectFillUsingOperation(bounds, NSCompositingOperationSourceAtop);
+                                  return YES;
+                              }];
+    [tinted drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
+        respectFlipped:YES hints:nil];
+}
+
+- (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted sorted:(BOOL)sorted {
     if (highlighted) {
         [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
         NSRectFill(rect);
@@ -261,6 +336,11 @@ static const NSInteger kGroupColumn = -2;
     NSRect textRect = rect;
     textRect.origin.x += 4;
     textRect.size.width -= 8;  // 4px each side
+    if (sorted) {
+        // The chevron's room comes off the title, which truncates sooner (P9-7).
+        textRect.size.width -= kChevronTitleCut;
+        [self drawSortChevronInRect:rect];
+    }
 
     // Rebuilt only when the header size changes: drawRect: reaches this method
     // once per column per frame, on a live resize/drag path. The stored colour
@@ -322,7 +402,15 @@ static const NSInteger kGroupColumn = -2;
         _draggingColumn = column;
         _dragStartX = [self xOffsetForColumn:column] + _scrollOffset;
         _dropTargetIndex = kNoColumn;
+        _pressPoint = location;
+        _pressTravel = 0;
     }
+}
+
+// How far the pointer is from where the press went down, kept as the farthest it has been.
+- (void)notePressAt:(NSPoint)location {
+    const CGFloat travel = hypot(location.x - _pressPoint.x, location.y - _pressPoint.y);
+    if (travel > _pressTravel) _pressTravel = travel;
 }
 
 - (void)mouseDragged:(NSEvent *)event {
@@ -365,6 +453,7 @@ static const NSInteger kGroupColumn = -2;
             _dropTargetIndex = kNoColumn;
             return;
         }
+        [self notePressAt:location];
 
         // Dragging column for reorder
         CGFloat dragDelta = location.x - ([self xOffsetForColumn:_draggingColumn]);
@@ -417,9 +506,12 @@ static const NSInteger kGroupColumn = -2;
                 [_delegate headerBar:self didReorderColumnFrom:_draggingColumn to:_dropTargetIndex];
             }
         } else {
-            // Just a click, not a drag
+            // A click, not a drag: a single one, released on its column, with the pointer never far from the press. A
+            // double click's second release is clickCount 2, so it sorts once; a drag that came back doesn't sort.
+            [self notePressAt:location];
             NSInteger clickedColumn = [self columnAtX:location.x];
-            if (clickedColumn >= 0 && clickedColumn == _draggingColumn) {
+            if (clickedColumn >= 0 && clickedColumn == _draggingColumn && event.clickCount == 1 &&
+                _pressTravel < kClickSlop) {
                 if ([_delegate respondsToSelector:@selector(headerBar:didClickColumn:)]) {
                     [_delegate headerBar:self didClickColumn:clickedColumn];
                 }

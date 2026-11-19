@@ -57,6 +57,10 @@ struct PlaylistDelta {
     // panels differs: a session's "notes name another list" refresh goes by unflagged deltas alone
     // (PlaylistViewportSession::applyChanges).
     bool bound = false;
+    // An add, a remove, a reorder or a replace was noted, whatever became of the edits (replaceAll keeps none): the
+    // tracks or their order changed, which ends a header sort's mark on this playlist (p9-design P9-D14, N14). A change of
+    // the tracks' tags in place (a modify) leaves it false.
+    bool movesTracks = false;
 
     // Where a track now is, through inserts and removes. A reorder keeps the index, as a span
     // doesn't say where a track went. A removed track gives its next survivor, or the last track
@@ -79,7 +83,10 @@ public:
     // removed is in the positions the tracks had before this removal.
     void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount,
                      bool bound = false);
-    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count, bool bound = false);
+    // replaced: on_items_replaced's (other tracks in the same places), a modify as far as groups go, which also sets
+    // movesTracks; on_items_modified's (the same tracks, their tags changed) leaves it as it is.
+    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count, bool bound = false,
+                      bool replaced = false);
     void noteReordered(const PlaylistRef &ref, size_t first, size_t lastPlusOne, size_t count, bool bound = false);
 
     bool hasPending() const { return !m_pending.empty(); }
@@ -88,7 +95,7 @@ public:
 
 private:
     PlaylistDelta &deltaFor(const PlaylistRef &ref, bool bound);
-    void note(const PlaylistRef &ref, PlaylistEdit edit, bool valid, bool bound);
+    void note(const PlaylistRef &ref, PlaylistEdit edit, bool valid, bool bound, bool movesTracks);
 
     std::vector<PlaylistDelta> m_pending;
 };

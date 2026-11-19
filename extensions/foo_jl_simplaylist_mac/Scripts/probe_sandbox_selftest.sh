@@ -634,6 +634,113 @@ def browsing_hidden_trial(index, trial):
                     count, count + 2 if on else count, 1 if on else 0, 1 if on else 0, 2 if on else 0, 1 if on else 0))
     lines.append("# trial_end\t%d\tindex=%d kind=browsing_hidden status=ok elapsed_ms=400 guard_stops=0" % (now, index))
 
+# P9-7: the sort trial, as the probe writes it. main: each fixture's steps, the 10k extras and the 200k scratch playlist's;
+# bound: the panel bound to 50k; quit: its three steps, the click and the end with the sort's work in the host, whose quit
+# the plan's end then writes; quit_check: the scratch playlist read and removed. With app_mode sort_bad the first click
+# isn't verified by the host's own sort.
+SORT_FIELDS = ("driven", "why", "snapshots", "applies", "result", "order", "count", "undo", "redo", "active", "mark_col",
+               "mark_desc", "mark_undo", "ind_col", "ind_desc", "menu", "groups_before", "groups_after", "top_before",
+               "top_after", "main_gap_ms", "first_grouped_ms", "stale_draws", "stale_ms", "stale_checked", "verified",
+               "descending", "a_order", "settle", "waited_ms", "put_back")
+sort_quit_plan = any(t.get("kind") == "sort" and t.get("variant") == "quit" for t in plan["trials"])
+def sort_trial(index, trial):
+    global now
+    variant = trial.get("variant", "main")
+    now += 1000000
+    lines.append("# trial_begin\t%d\tindex=%d kind=sort variant=%s\tloadavg=1.00 1.00 1.00" % (now, index, variant))
+    if variant == "quit_check":
+        now += 1000000
+        lines.append("# sort_quit_check\t%d\tindex=%d found=1 count=200000 order=2002002002002002 removed=1" % (now, index))
+        lines.append("# trial_end\t%d\tindex=%d kind=sort variant=quit_check status=ok elapsed_ms=100 steps=0 driven=0 "
+                     "not_driven=0 guard_stops=0 finder_acts=0 left=0" % (now, index))
+        return
+    number = [0]
+    def step(name, target, **given):
+        global now
+        fields = {"driven": "1", "why": "-", "snapshots": "0", "applies": "0", "result": "-1", "order": "-", "count": "0",
+                  "undo": "0", "redo": "0", "active": "10k", "mark_col": "-", "mark_desc": "-", "mark_undo": "-",
+                  "ind_col": "-", "ind_desc": "-", "menu": "-", "groups_before": "10", "groups_after": "10",
+                  "top_before": "0", "top_after": "0", "main_gap_ms": "0.0", "first_grouped_ms": "-1.0", "stale_draws": "0",
+                  "stale_ms": "-1.0", "stale_checked": "0", "verified": "-", "descending": "-", "a_order": "-",
+                  "settle": "ok", "waited_ms": "300", "put_back": "-"}
+        fields.update(given)
+        if fields["snapshots"] == "1":
+            ev("sort_snapshot_b")
+            ev("sort_snapshot_e", 100)
+            ev("sort_order_b")
+            ev("sort_order_e", 100, 1)
+            ev("sort_apply_b")
+            if fields["result"] == "0":
+                ev("sort_reorder_b")
+                ev("sort_reorder_e", 1, 100)
+            ev("sort_apply_e", int(fields["result"]), 100)
+            if fields["result"] == "0":
+                ev("sort_flush_b")
+                ev("sort_flush_e", 1)
+        now += 1000000
+        lines.append("# sort_step\t%d\tindex=%d step=%d name=%s target=%s %s" % (
+            now, index, number[0], name, target, " ".join("%s=%s" % (key, fields[key]) for key in SORT_FIELDS)))
+        number[0] += 1
+    def sorted_by(order, descending, menu, verified="1"):
+        return {"snapshots": "1", "applies": "1", "result": "0", "order": order, "undo": "1", "mark_col": "same",
+                "mark_desc": "1" if descending else "0", "mark_undo": "1", "ind_col": "same",
+                "ind_desc": "1" if descending else "0", "menu": menu, "verified": verified,
+                "descending": "1" if descending else "0"}
+    if variant == "main":
+        for target, count, extras in (("10k", "10000", True), ("50k", "50000", False)):
+            start, up, down, menu_down = ("1" + target[:2]) * 4, ("a" + target[:2]) * 4, ("d" + target[:2]) * 4, ("e" + target[:2]) * 4
+            start, up, down, menu_down = (x[:16] for x in (start, up, down, menu_down))
+            step(target + "_open", target, order=start, count=count, active=target)
+            lines.append("# sort_target\t%d\tindex=%d target=%s status=ok items=%s column=2 kind=title menu=A+_D+" % (now, index, target, count))
+            step(target + "_deep", target, order=start, count=count, active=target)
+            bad = mode == "sort_bad" and target == "10k"
+            step(target + "_click", target, count=count, active=target, **sorted_by(up, False, "A+_D+", "0" if bad else "1"))
+            step(target + "_click_again", target, count=count, active=target, **sorted_by(down, True, "A+*_D+_U+"))
+            step(target + "_undo", target, order=up, count=count, active=target, undo="1", redo="1")
+            step(target + "_undo_again", target, order=start, count=count, active=target, redo="1")
+            step(target + "_menu_descending", target, count=count, active=target, **sorted_by(menu_down, True, "A+_D+"))
+            step(target + "_undo_sort", target, order=start, count=count, active=target, redo="1", menu="A+_D+*_U+")
+            if extras:
+                step("10k_playing", target, order=start, count=count, active=target, redo="1")
+                step("10k_double_click", target, count=count, active=target, **sorted_by(up, False, "A+_D+"))
+                step("10k_double_undo", target, order=start, count=count, active=target, redo="1")
+            step(target + "_put_back", target, order=start, count=count, active=target, redo="1", put_back="same")
+        scratch = "2002002002002002"
+        step("200k_make", "200k", order=scratch, count="200000", active="50k")
+        step("200k_open", "200k", order=scratch, count="200000", active="200k")
+        lines.append("# sort_target\t%d\tindex=%d target=200k status=ok items=200000 column=2 kind=title menu=A+_D+" % (now, index))
+        step("200k_deep", "200k", order=scratch, count="200000", active="200k")
+        step("200k_click", "200k", count="200000", active="200k", **sorted_by("a200a200a200a200", False, "A+_D+"))
+        step("200k_undo", "200k", order=scratch, count="200000", active="200k", redo="1")
+        step("200k_lock", "200k", order=scratch, count="200000", active="200k", redo="1")
+        step("200k_locked_click", "200k", order=scratch, count="200000", active="200k", redo="1", menu="A-_D-")
+        step("200k_unlock", "200k", order=scratch, count="200000", active="200k", redo="1")
+        step("200k_dropped", "200k", snapshots="1", applies="1", result="4", order="f200f200f200f200", count="200001",
+             active="200k", redo="1", menu="A+_D+")
+        step("200k_dropped_back", "200k", order=scratch, count="200000", active="200k", redo="1")
+        step("200k_remove", "200k", order="0000000000000000", count="0", active="10k")
+        left = "0"
+    elif variant == "bound":
+        a = "1010101010101010"
+        step("bound_open", "50k", order="5050505050505050", count="50000", a_order=a)
+        lines.append("# sort_target\t%d\tindex=%d target=50k status=ok items=50000 column=2 kind=title menu=A+_D+" % (now, index))
+        step("bound_deep", "50k", order="5050505050505050", count="50000", a_order=a)
+        step("bound_click", "50k", count="50000", a_order=a, **sorted_by("a50a50a50a50a50a", False, "A+_D+"))
+        step("bound_undo", "50k", order="5050505050505050", count="50000", redo="1", a_order=a)
+        step("bound_put_back", "50k", order="5050505050505050", count="50000", redo="1", put_back="same", a_order=a)
+        left = "0"
+    else:
+        for name in ("quit_make", "quit_open", "quit_deep"):
+            step(name, "200k", order="2002002002002002", count="200000", active="200k")
+        ev("sort_snapshot_b")
+        ev("sort_snapshot_e", 200000)
+        ev("sort_order_b")
+        now += 1000000
+        lines.append("# sort_quit\t%d\tindex=%d count=200000 order=2002002002002002 order_begun=1 running=1 waited_ms=8" % (now, index))
+        left = "1"
+    lines.append("# trial_end\t%d\tindex=%d kind=sort variant=%s status=ok elapsed_ms=4000 steps=%d driven=%d not_driven=0 "
+                 "guard_stops=0 finder_acts=0 left=%s" % (now, index, variant, number[0], number[0], left))
+
 # P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: nothing written on open, each
 # control writing its key (Album Art's size also group_column_width), the group pattern's box ticked and unticked (P9-6),
 # the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8.
@@ -687,6 +794,14 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "prefs":
         prefs_trial(index, trial)
+        continue
+    if kind == "sort":
+        sort_trial(index, trial)
+        continue
+    if kind == "smoke" and any(t.get("kind") == "sort" for t in plan["trials"]):
+        # The sort quit_check launch's smoke (P9-7): what the report reads of it.
+        for field in ("playlists=4", "is_playing=0", "guard_stops=0", "draw_fired=1"):
+            lines.append("# smoke\t%d\t%s" % (now, field))
         continue
     if kind == "smoke" and welcome_plan:
         # What the smoke trial writes that smoke-check reads, as the bash fake's smoke launch does, with the run copy's own
@@ -1462,6 +1577,13 @@ if mode != "census_old" and not inflight_quit:
     db.close()
     lines.append("# census_cfg\t%d\tjl_browsing=%d spl_keys=%d playlists=%d us=1" % (now, browsing, spl_keys, len(index_guids)))
 lines.append("# plan_done\t%d\ttrials=%d then=quit" % (now, len(plan["trials"])))
+if sort_quit_plan:
+    # The sort quit (P9-7): on_quit with the sort's work out, its abort ending it inside the wait, none left in it.
+    lines.append("# trial\tquit\tloadavg=0 0 0")
+    ev("gate_closed")
+    ev("quit_wait_b")
+    ev("sort_order_e", 200000, 2)
+    ev("quit_wait_e", 0)
 if welcome_plan:
     # The quit: on_quit's flush and the wait for workers, and a sheet still up ends closed, nothing written (Z5).
     lines.append("# trial\tquit\tloadavg=0 0 0")
@@ -1546,7 +1668,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -4225,7 +4347,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs or --group-pattern)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern or --sort)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -4267,7 +4389,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -4367,7 +4489,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -4439,7 +4561,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run" "--label wdo --compare p4-base"
@@ -4551,7 +4673,7 @@ if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has 
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
 output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
@@ -4585,6 +4707,54 @@ same "a fixture that differs is refused, never written after it's made" "$?" "2"
 python3 -I "$GROUP_FIXTURE_SCRIPT" --root "$(dirname "$DRIVER")" > /dev/null 2>&1
 same "a root in the repo is refused" "$?" "2"
 /bin/rm -rf "${ROOT:?}/fixtures"
+
+section "measure_open_path.sh: the header sort (P9-7)"
+expect_measure "it needs a label" 1 -- --sort
+expect_measure "not with the router" 1 -- --sort --router --label so0
+output_has "says so" "--sort takes a label, --bound or --quit, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor Preferences" 1 -- --sort --prefs --label so0
+expect_measure "nor a reused copy" 1 -- --sort --reuse-run --label so0
+expect_measure "nor both variants" 1 -- --sort --bound --quit --label so0
+output_has "says so" "--sort takes --bound or --quit, not both"
+expect_measure "--quit alone" 1 -- --quit --label so0
+output_has "says so" "--quit goes with --sort"
+expect_measure "a dry run" 0 -- --sort --label sodry --dry-run
+output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
+output_has "the launch" "sodry.sort.r1.app.a1: sort main: 10k and 50k by a header click"
+output_has "the verdict to come" "probe_report.py --sort-verdict"
+same "it writes nothing" "$(launch_folders sodry)" "0"
+expect_measure "a dry run of the quit pair" 0 -- --sort --quit --label sodry --dry-run
+output_has "launch 1, checked as an in-flight quit" "probe_sandbox.sh quit-check sodry.sort_quit.r1.app.a1"
+output_has "launch 2" "sodry.sort_quit.r2.app.a1: smoke, then sort quit_check"
+output_has "the pair's verdict to come" "probe_report.py --sort-quit-verdict"
+expect_measure "the launch" 0 -- --sort --label so1
+output_has "its verdict" "Header sort (main): pass"
+same "the plan: the main variant, both fixtures, nothing pinned" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], t.get("variant"), sorted(k for k in t if k.startswith("f")), p.get("pin_settings"), p["matrix"])' "$ROOT/out/so1.sort.r1.app.a1/plan.json")" \
+    "['sort'] main ['f10k', 'f50k'] None sort"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "so1.sort"
+if report_of so1 | grep -q '^## Header sort'; then ok; else bad "the report has no Header sort section"; fi
+expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
+output_has "says so" "--prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
+echo sort_bad > "$FAKE/app_mode"
+expect_measure "an unverified sort fails it" 2 -- --sort --label so2
+output_has "says which" "Header sort (main): fail: 10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
+output_has "and exits" "a check of the sort trial failed"
+if report_of so2 | grep -q '^- header sort, sort r1 app: '; then ok; else bad "the report doesn't flag the failed sort launch"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+expect_measure "the bound launch" 0 -- --sort --bound --label so3
+output_has "its verdict" "Header sort (bound): pass"
+same "the run copy's layout is bound-pair's" "$(grep -c 'jl_bind=guid:' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "2"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "so3.sort_bound"
+expect_measure "the quit pair" 0 -- --sort --quit --label so4
+output_has "its verdict" "Header sort (quit): pass: the sort's work aborted by the quit"
+same "launch 1 checked as an in-flight quit" "$(grep -c '^quit=clean$' "$ROOT/out/so4.sort_quit.r1.app.a1/measure.done")" "1"
+same "launch 2's plan: smoke, then quit_check" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([(x["kind"], x.get("variant")) for x in p["trials"]])' "$ROOT/out/so4.sort_quit.r2.app.a1/plan.json")" \
+    "[('smoke', None), ('sort', 'quit_check')]"
+/bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: role panels (W14)"
 plan_role() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print(t.get("role_panels"), t.get("role_steps"), t.get("bound_steps"), p.get("pin_settings"))' "$1"; }

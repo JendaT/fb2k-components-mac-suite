@@ -93,6 +93,32 @@ void testOneHopPerBurst() {
         CHECK(!h.flush.take(), "null");
         CHECK_EQ(h.armed, 0, "no hop");
     }
+
+    // on_items_replaced (p9-design P9-D14, N14): a modify as far as groups and the counts go, whose delta says its tracks
+    // moved, which a modify's doesn't.
+    g_context = "a replace";
+    {
+        Hops h;
+        h.flush.noteReplaced(kList, {{3, 4}}, 10);
+        h.flush.noteModified(kOtherList, {{0, 1}}, 20, true);
+        std::vector<PlaylistChangesPtr> delivered;
+        CHECK_EQ(h.arrive(delivered), 1, "one flush");
+        CHECK_EQ(delivered[0]->modifications, 1, "counted as a modify");
+        CHECK_EQ(delivered[0]->boundNotes, 1, "the bound modify apart");
+        CHECK_EQ(delivered[0]->deltas.size(), 2, "a delta each");
+        if (delivered[0]->deltas.size() == 2) {
+            const PlaylistDelta &replaced = delivered[0]->deltas[0];
+            CHECK(replaced.edits.size() == 1 && replaced.edits[0].kind == PlaylistEdit::Modify, "its edit a modify");
+            CHECK(replaced.movesTracks, "its tracks moved");
+            CHECK(!delivered[0]->deltas[1].movesTracks, "the modify's didn't");
+        }
+        h.flush.noteReplaced(kList, {{0, 1}}, 10, true);
+        delivered.clear();
+        CHECK_EQ(h.arrive(delivered), 1, "a bound replace");
+        CHECK_EQ(delivered[0]->boundNotes, 1, "counted as a bound note");
+        CHECK(delivered[0]->deltas.size() == 1 && delivered[0]->deltas[0].movesTracks && delivered[0]->deltas[0].bound,
+              "a bound delta whose tracks moved");
+    }
 }
 
 void testWhatOneFlushHolds() {

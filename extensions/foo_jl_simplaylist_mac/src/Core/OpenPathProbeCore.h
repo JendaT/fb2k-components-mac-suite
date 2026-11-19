@@ -1455,4 +1455,57 @@ inline std::vector<size_t> sampledGroups(size_t groups, size_t most = kInvariant
     return sampled;
 }
 
+// --- The sort trial (docs/OPEN_PATH_PROBE.md, "Header sort"; p9-design P9-7, N3, N13, N14). ---
+
+// How many looks in a row a sort step's wait needs, each finding the panel's sort back, no note waiting for its flush,
+// nothing of the panel's out and the panel settled as a trial settles (isSettled): as listops' settle, with the sort's job
+// and the panel's quiet added.
+inline constexpr unsigned kSortQuietLooks = 3;
+
+struct SortSettle {
+    unsigned quietInARow = 0;
+
+    // One look. True once settled.
+    bool look(bool sortRunning, bool changesPending, bool panelWorkOut, bool panelSettled) {
+        if (sortRunning || changesPending || panelWorkOut || !panelSettled) {
+            quietInARow = 0;
+            return false;
+        }
+        quietInARow++;
+        return quietInARow >= kSortQuietLooks;
+    }
+};
+
+// The longest the main thread went without running the trial's 1 ms timer while a sort's order was out: the longest gap
+// between two of its ticks, which is the longest block on main less a tick at most.
+struct MainGapTicks {
+    uint64_t lastNs = 0;
+    uint64_t mostNs = 0;
+
+    void tick(uint64_t nowNs) {
+        if (lastNs != 0 && nowNs > lastNs && nowNs - lastNs > mostNs) mostNs = nowNs - lastNs;
+        lastNs = nowNs;
+    }
+};
+
+// A sort step's menu as the trial reads it before it acts: each item "A", "D" or "U", "+" enabled or "-" not, "*" checked,
+// space-separated, as Tests/ColumnSortTests.cpp writes them; "none" for no item.
+struct SortMenuItemSeen {
+    char kind = 'A';
+    bool enabled = false;
+    bool checked = false;
+};
+
+inline std::string sortMenuText(const std::vector<SortMenuItemSeen> &items) {
+    if (items.empty()) return "none";
+    std::string out;
+    for (const SortMenuItemSeen &item : items) {
+        if (!out.empty()) out += "_";
+        out += item.kind;
+        out += item.enabled ? "+" : "-";
+        if (item.checked) out += "*";
+    }
+    return out;
+}
+
 }  // namespace spl_probe

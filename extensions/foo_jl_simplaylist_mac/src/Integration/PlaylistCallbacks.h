@@ -39,7 +39,9 @@ public:
     void onItemsAdded(t_size base, t_size count);
     void onItemsRemoved(const bit_array &mask, t_size oldCount, t_size newCount);
     void onItemsReordered(const t_size *order, t_size count);
-    void onItemsModified(const bit_array &mask);  // replaced items too
+    void onItemsModified(const bit_array &mask);
+    // Other tracks in the same places: a modify, as far as groups go, whose delta says its tracks moved (P9-D14).
+    void onItemsReplaced(const bit_array &mask);
     // The set of playlists changed (created / removed / reordered). Numbers have moved, and the
     // active playlist may be another one by now.
     void onPlaylistSetChanged();

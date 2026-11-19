@@ -3275,10 +3275,11 @@ ACTIVE_LINE = "active index=0 gh=1111111111111111 from=base base=0 config=0"
 ALLOW_ACTIVE = "* markers:active\n* content:active\n* orphans\n"
 with open(report.DEFAULT_HOST_DELTAS, encoding="utf-8") as f:
     REPO_DELTAS = f.read()
-check("the repo's host deltas file holds K1's three, W6f's two and nothing else",
+check("the repo's host deltas file holds K1's three, W6f's two, P9-7's one and nothing else",
       report.read_host_deltas(report.DEFAULT_HOST_DELTAS), ([("*", "markers:active"), ("*", "content:active"), ("*", "orphans"),
                                                             ("estimated", "markers:fixture"),
-                                                            ("panels_bound", "markers:fixture")], []))
+                                                            ("panels_bound", "markers:fixture"),
+                                                            ("sort", "markers:fixture")], []))
 
 
 def edit_before(edit):
@@ -5434,6 +5435,200 @@ for arguments, wanted in ((["--group-pattern-verdict", os.path.join(FIXTURES, GP
                            (0, "pass")),
                           (["--group-pattern-verdict", os.path.join(FIXTURES, GP_FIRST), os.path.join(FIXTURES, "nothing-here")],
                            (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
+# A column header's sort (P9-7; measure_open_path.sh --sort): sortok (main), sortbound (bound) and sortquit's pair (quit)
+# pass; each failing case is a copy with one thing broken.
+SORT_OK = "sortok.sort.r1.app.a1"
+SORT_BOUND = "sortbound.sort_bound.r1.app.a1"
+SORT_QUIT_1 = "sortquit.sort_quit.r1.app.a1"
+SORT_QUIT_2 = "sortquit.sort_quit.r2.app.a1"
+SO_RAN = "The trial ran to its end"
+SO_CLICK = "10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
+SO_AGAIN = "10k: a second click sorts descending"
+SO_UNDO = "10k: Cmd+Z gives the first sort's order back, the mark gone"
+SO_UNDO_AGAIN = "50k: Cmd+Z again gives the starting order back"
+SO_MENU = "10k: the menu showed both sort items enabled, and Sort Descending sorts descending"
+SO_UNDO_SORT = "50k: Undo Sort, shown with the mark live (N4), gives the starting order back"
+SO_PUT_BACK = "10k: the list ends in its starting order, with nothing to put back"
+SO_PLAYING = "10k: a click on a column that can't sort (Playing) does nothing"
+SO_DOUBLE = "10k: a double click sorts once"
+SO_200K = "200k (repeated items): a click sorts ascending, verified"
+SO_LOCK = ("200k: under a probe lock against reordering a click sorts nothing, with both items disabled and the undo history "
+           "as it was")
+SO_DROPPED = "200k: one track added right after a click: the sort dropped, no undo point, nothing reordered"
+SO_REMOVED = "The scratch playlist removed, and none left"
+SO_DRIVEN = "Every step driven"
+SO_CENSUS = "The census: profile untouched but the fixtures' content (P9-7)"
+SO_FINDER = "The Finder-open policy never acted"
+SO_PLAYED = "Nothing played: no guard stop (K2)"
+
+
+def so_case(name, verdict, change=None, second=None, second_change=None):
+    """A sort verdict of a copy of the fixture (and of a second one) after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        if change:
+            change(copied)
+        if second is None:
+            return verdict(copied)
+        other = os.path.join(folder, second)
+        shutil.copytree(os.path.join(FIXTURES, second), other)
+        if second_change:
+            second_change(other)
+        return verdict(copied, other)
+
+
+def so_step(name, field, value):
+    """The sort_step line of that name with field= set to value."""
+    def edit(lines):
+        out = []
+        for line in lines:
+            if line.startswith("# sort_step\t") and " name=%s " % name in line:
+                line = " ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+            out.append(line)
+        return out
+    return edit_file("events-1.tsv", edit)
+
+
+def so_main(change=None):
+    return so_case(SORT_OK, report.sort_verdict, change)
+
+
+def so_fails(what):
+    return "fail: " + what
+
+
+check("sort: sortok passes", so_main(), "pass")
+so_checks = [what for what, _, _ in report.sort_checks(report.verdict_launch(os.path.join(FIXTURES, SORT_OK)))]
+check("sort: its checks, each fixture's eight, the extras, the 200k ones and the common ones", len(so_checks), 1 + 8 * 2 + 3 + 6 + 1 + 3)
+check_true("sort: the click check is there", SO_CLICK in so_checks and SO_LOCK in so_checks and SO_CENSUS in so_checks)
+check("sort: the click not verified", so_main(so_step("10k_click", "verified", "0")), so_fails(SO_CLICK))
+check("sort: the click's mark on another column", so_main(so_step("10k_click", "mark_col", "other")), so_fails(SO_CLICK))
+check("sort: the click's chevron missing", so_main(so_step("10k_click", "ind_col", "-")), so_fails(SO_CLICK))
+check("sort: the click's mark with no undo point though it sorted", so_main(so_step("10k_click", "mark_undo", "0")),
+      so_fails(SO_CLICK))
+check("sort: the click asked for no sort", so_main(so_step("10k_click", "snapshots", "0")), so_fails(SO_CLICK))
+check("sort: the click refused", so_main(so_step("10k_click", "result", "2")), so_fails(SO_CLICK))
+check("sort: the click didn't settle", so_main(so_step("10k_click", "settle", "timeout")), so_fails(SO_CLICK))
+check("sort: a click in order already passes, its mark with no undo point", so_main(lambda folder: [
+    so_step("10k_click", "result", "1")(folder), so_step("10k_click", "mark_undo", "0")(folder)]), "pass")
+check("sort: the second click's chevron still up", so_main(so_step("10k_click_again", "ind_desc", "0")), so_fails(SO_AGAIN))
+check("sort: the second click sorted ascending", so_main(so_step("10k_click_again", "mark_desc", "0")), so_fails(SO_AGAIN))
+check("sort: Cmd+Z not back to the first sort", so_main(so_step("10k_undo", "order", "dddddddddddddddd")),
+      so_fails(SO_UNDO))
+check("sort: Cmd+Z left the mark", so_main(so_step("10k_undo", "mark_col", "same")), so_fails(SO_UNDO))
+check("sort: the second Cmd+Z not back to the start", so_main(so_step("50k_undo_again", "order", "dddddddddddddddd")),
+      so_fails(SO_UNDO_AGAIN))
+check("sort: the menu's items disabled", so_main(so_step("10k_menu_descending", "menu", "A-_D-")), so_fails(SO_MENU))
+check("sort: Sort Descending sorted ascending", so_main(so_step("10k_menu_descending", "descending", "0")),
+      so_fails(SO_MENU))
+check("sort: Undo Sort missing from the menu", so_main(so_step("50k_undo_sort", "menu", "A+_D+*")), so_fails(SO_UNDO_SORT))
+check("sort: Undo Sort not back to the start", so_main(so_step("50k_undo_sort", "order", "dddddddddddddddd")),
+      so_fails(SO_UNDO_SORT))
+check("sort: the list put back by the trial", so_main(so_step("10k_put_back", "put_back", "restored")),
+      so_fails(SO_PUT_BACK))
+check("sort: Playing sorted", so_main(so_step("10k_playing", "snapshots", "1")), so_fails(SO_PLAYING))
+check("sort: Playing set a mark", so_main(so_step("10k_playing", "mark_col", "other")), so_fails(SO_PLAYING))
+check("sort: a double click sorted twice", so_main(so_step("10k_double_click", "snapshots", "2")), so_fails(SO_DOUBLE))
+check("sort: the 200k click not verified", so_main(so_step("200k_click", "verified", "0")), so_fails(SO_200K))
+check("sort: the lock let a sort through", so_main(so_step("200k_locked_click", "snapshots", "1")), so_fails(SO_LOCK))
+check("sort: the lock's click made an undo point", so_main(so_step("200k_locked_click", "undo", "1")), so_fails(SO_LOCK))
+check("sort: the menu enabled under the lock", so_main(so_step("200k_locked_click", "menu", "A+_D+")), so_fails(SO_LOCK))
+check("sort: the change mid-sort not dropped", so_main(so_step("200k_dropped", "result", "0")), so_fails(SO_DROPPED))
+check("sort: the dropped sort made an undo point", so_main(so_step("200k_dropped", "undo", "1")), so_fails(SO_DROPPED))
+check("sort: the dropped sort set a mark", so_main(so_step("200k_dropped", "mark_col", "same")), so_fails(SO_DROPPED))
+check("sort: the scratch playlist left", so_main(pf_field("trial_end", "left", "1")), so_fails(SO_REMOVED))
+check("sort: a step not driven", so_main(so_step("10k_playing", "driven", "0")),
+      so_fails(SO_PLAYING) + "; " + SO_DRIVEN)
+check("sort: the Finder policy acted", so_main(pf_field("trial_end", "finder_acts", "1")), so_fails(SO_FINDER))
+check("sort: a guard stop", so_main(pf_field("trial_end", "guard_stops", "1")), so_fails(SO_PLAYED))
+check("sort: an error", so_main(pf_field("trial_end", "status", "error")), so_fails(SO_RAN))
+check("sort: the census changed", so_main(edit_after(
+    lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
+    so_fails(SO_CENSUS)), True)
+check("sort: a fixture's focus marker moved is allowed on a sort trial (census_host_deltas.txt)", so_main(edit_after(
+    lambda lines: [l.replace("markers=" + "bb" * 32, "markers=" + "ba" * 32) for l in lines])), "pass")
+check("sort: a fixture's markers on another trial kind aren't", pf_case(edit_after(
+    lambda lines: [l.replace("markers=" + "bb" * 32, "markers=" + "ba" * 32) for l in lines])).startswith(
+    "fail: " + PF_CENSUS), True)
+check("sort: a launch without the trial", report.sort_verdict(os.path.join(FIXTURES, PREFS_OK)),
+      "fail: no sort trial in this launch")
+check("sort: the bound launch isn't main", report.sort_verdict(os.path.join(FIXTURES, SORT_BOUND)),
+      "fail: the sort trial's variant is bound, not main")
+
+SB_CLICK = "A click on its header sorts the 50k fixture, verified, with 10k still active"
+SB_UNTOUCHED = "The 10k fixture untouched throughout"
+SB_UNDO = "Its Cmd+Z gives 50k's starting order back"
+
+
+def sb_case(change=None):
+    return so_case(SORT_BOUND, report.sort_bound_verdict, change)
+
+
+check("sort bound: sortbound passes", sb_case(), "pass")
+check("sort bound: the 10k fixture sorted too", sb_case(so_step("bound_click", "a_order", "a10a10a10a10a10a")),
+      so_fails(SB_UNTOUCHED))
+check("sort bound: 50k made active", sb_case(so_step("bound_click", "active", "50k")), so_fails(SB_CLICK))
+check("sort bound: not verified", sb_case(so_step("bound_click", "verified", "0")), so_fails(SB_CLICK))
+check("sort bound: Cmd+Z undid something else", sb_case(so_step("bound_undo", "order", "a50a50a50a50a50a")),
+      so_fails(SB_UNDO))
+check("sort bound: the main launch isn't bound", report.sort_bound_verdict(os.path.join(FIXTURES, SORT_OK)),
+      "fail: the sort trial's variant is main, not bound")
+
+SQ_FIRST = "Launch 1: the 200k scratch playlist sorted by a click, its work in the host when the plan quit (N3)"
+SQ_CLEAN = "Launch 1 quit clean: on_quit reached, its wait ended, no crash (quit-check)"
+SQ_WAIT = "The quit's wait for workers: none left, well under the gate's 1000 ms (N3)"
+SQ_SMOKE = "Launch 2: smoke ran: the playlists read, nothing playing, a draw"
+SQ_SAME = "Launch 2: the scratch playlist found, in the order launch 1 left it before the click, then removed"
+
+
+def sq_case(first_change=None, second_change=None):
+    return so_case(SORT_QUIT_1, report.sort_quit_verdict, first_change, SORT_QUIT_2, second_change)
+
+
+check("sort quit: the pair passes, the sort aborted by the quit", sq_case(), "pass: the sort's work aborted by the quit")
+check("sort quit: a sort that came back first passes too, and says so", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("\tsort_order_e\t300\t200000\t2\t0", "\tsort_order_e\t300\t200000\t1\t0") for l in lines])),
+      "pass: the sort's work came back first")
+check("sort quit: a worker still in at quit", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("\tquit_wait_e\t259\t0\t0\t0", "\tquit_wait_e\t259\t1\t0\t0") for l in lines])), so_fails(SQ_WAIT))
+check("sort quit: the wait at the gate's timeout", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("6026000000\tquit_wait_e", "7021000000\tquit_wait_e") for l in lines])), so_fails(SQ_WAIT))
+check("sort quit: no wait at quit", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if "quit_wait" not in l])), so_fails(SQ_WAIT))
+check("sort quit: the sort's work never reached the host", sq_case(pf_field("sort_quit", "order_begun", "0")),
+      so_fails(SQ_FIRST))
+check("sort quit: the quit-check didn't pass", sq_case(edit_file("measure.done", lambda lines: [
+    l for l in lines if not l.startswith("quit=")])), so_fails(SQ_CLEAN))
+check("sort quit: the playlist sorted after all", sq_case(None, pf_field("sort_quit_check", "order", "a200a200a200a200")),
+      so_fails(SQ_SAME))
+check("sort quit: the playlist not found", sq_case(None, pf_field("sort_quit_check", "found", "0")), so_fails(SQ_SAME))
+check("sort quit: no smoke", sq_case(None, pf_drop("# smoke")), so_fails(SQ_SMOKE))
+check("sort quit: smoke saw playback", sq_case(None, edit_file("events-1.tsv", lambda lines: [
+    l.replace("is_playing=0", "is_playing=1") for l in lines])), so_fails(SQ_SMOKE))
+check("sort quit: launch 1 not the quit variant",
+      report.sort_quit_verdict(os.path.join(FIXTURES, SORT_OK), os.path.join(FIXTURES, SORT_QUIT_2)),
+      "fail: no sort trial of variant quit in launch 1")
+
+so_launches, so_text = label_report("sortok")
+check_true("sort: the report's section", "## Header sort" in so_text and "sort r1 app, main: pass." in so_text)
+check_true("sort: the numbers' table, the 200k row labelled",
+           "| 200k_click (repeated items) | 1.5 | 5.5 | 4.0 | 10.0 | 130 | 11.5 | 3248 → 36400 | 12.0 | 2 / 130.0 |" in so_text)
+check_true("sort: a 10k click's numbers", "| 10k_click | 1.5 | 5.5 | 4.0 | 10.0 | 130 | 3.2 | 812 → 9100 | 12.0 | 2 / 130.0 |"
+           in so_text)
+check("sort: no flag for a passing launch", report.sort_flags(so_launches), [])
+check_true("sort: no strings in it", "SENTINEL" not in so_text)
+sq_launches, sq_text = label_report("sortquit")
+check_true("sort quit: the report's section", "sort_quit r1 app, quit: pass." in sq_text and "aborted by the quit" in sq_text)
+for arguments, wanted in ((["--sort-verdict", os.path.join(FIXTURES, SORT_OK)], (0, "pass")),
+                          (["--sort-bound-verdict", os.path.join(FIXTURES, SORT_BOUND)], (0, "pass")),
+                          (["--sort-quit-verdict", os.path.join(FIXTURES, SORT_QUIT_1), os.path.join(FIXTURES, SORT_QUIT_2)],
+                           (0, "pass: the sort's work aborted by the quit")),
+                          (["--sort-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)

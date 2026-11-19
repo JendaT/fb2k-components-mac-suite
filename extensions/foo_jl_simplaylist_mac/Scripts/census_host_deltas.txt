@@ -39,3 +39,9 @@
 # on a fixture: markers:user stays a failure there, as on every other trial.
 estimated  markers:fixture  the trial's clicks move a probe fixture's focus, which the host saves at quit (W6f)
 panels_bound  markers:fixture  the bound steps' clicks and selections move a probe fixture's focus, saved at quit (W6f)
+#
+# From P9-7's design (p9-design.md, the sort trial: "census: fixture content only"), unmeasured until the first --sort run:
+# the trial sorts the 10k and 50k fixtures and undoes each, its clicks moving a fixture's focus and the undos putting back
+# a selection, which the host saves at quit. A fixture's playlist file isn't held, as the plan names the fixtures (K11).
+# Only on a sort trial, and only on a fixture: markers:user stays a failure there.
+sort  markers:fixture  the trial's sorts and undos move a probe fixture's focus, saved at quit (P9-7, unmeasured)

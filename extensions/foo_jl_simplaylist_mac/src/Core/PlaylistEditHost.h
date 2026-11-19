@@ -21,12 +21,22 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace simplaylist {
+
+// A header sort's order being worked out off main (p9-design P9-D11, N3), as startSortOrder hands it back. Main thread.
+class SortJob {
+public:
+    virtual ~SortJob() = default;
+    // Stops it: its done runs once, later, on main, with nullopt. Never inside this call. Nothing after its done has run.
+    virtual void cancel() = 0;
+};
+using SortJobPtr = std::shared_ptr<SortJob>;
 
 // The playback queue at one moment, to put back after something flushes it. It needs no panel,
 // so it can be replayed after the one that saved it has closed.
@@ -65,6 +75,19 @@ public:
     // The tracks at these places, in the order given, held for as long as the list lasts. Null if
     // the playlist is gone or any place is past its end.
     virtual TrackListPtr tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) = 0;
+    // Every track of the playlist, in order, one of this host's lists (a header sort's snapshot, P9-D11). Null if the
+    // playlist is gone.
+    virtual TrackListPtr allTracks(const PlaylistRef &ref) = 0;
+
+    // --- A header sort's order, off main (P9-D11, N3) ---
+
+    // Works out the order that sorts tracks (a list this host made) by pattern, stably both ways: ties keep their order.
+    // done runs once, on main, a later turn: with order, where order[i] is where the track that goes to i is now
+    // (reorderItems's form), or with nullopt when the job was cancelled, aborted at quit or failed. Nothing runs off main
+    // but the order's work: no playlist is read or written there. Null, with done never run, when the pattern compiles to
+    // nothing (or the host is shutting down).
+    virtual SortJobPtr startSortOrder(TrackListPtr tracks, const std::string &pattern, bool descending,
+                                      std::function<void(std::optional<std::vector<size_t>>)> done) = 0;
 
     // --- Writes ---
 

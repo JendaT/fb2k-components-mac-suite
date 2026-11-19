@@ -30,6 +30,12 @@ ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> cha
 // by what later adds (PlaylistHost::mergeChangedTracks). Main thread, as it counts references.
 ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later);
 
+// on_quit, right after the shutdown gate closes (p9-design N3): every header sort whose order is out is aborted, as
+// AlbumArtCache's stopLoadsForHostShutdown aborts its loads, its abort sent off main. Each job's work holds a place in the
+// gate (GateHeld) and owns its abort_callback_impl, so the quit's wait covers it and its abort ends it within a track's
+// formatting, not at the wait's timeout. No answer reaches a panel from then on. Main thread.
+void stopHeaderSortsForQuit();
+
 // The lock filter mask of the playlist at this number, for lockAllows (PlaylistActionPlan.h):
 // playlist_lock_get_filter_mask while playlist_lock_is_present, else 0, the two calls the lock
 // checks make. SdkPlaylistHost::lockMask is this by ref. Main thread.
@@ -71,6 +77,17 @@ public:
     std::optional<size_t> playingItem(const PlaylistRef &ref) override;
     // One playlist_get_item_handle a place. The list is one of this host's, so identity and handlesOf work on it.
     TrackListPtr tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
+    // snapshot(ref): this class is both hosts, and that's already one playlist_get_all_items.
+    TrackListPtr allTracks(const PlaylistRef &ref) override { return snapshot(ref); }
+    // The pattern compiled on main (TitleFormatHelper::compileWithFallback, no fallback: one that doesn't compile is null,
+    // and so is the job). Then on one serial queue, off main, metadb_handle_list_helper::sort_by_format_get_order_v2
+    // (metadb_handle.h:225) over tracks's handles with no hook, direction 1 or -1, and the job's own abort_callback_impl
+    // (abort_callback_impl.h:7): its parallel format and sort check the abort and throw exception_aborted
+    // (abort_callback.h:16), caught there. The work holds the tracks, the script and the abort in a place in the shutdown
+    // gate (GateHeld); main holds the job only weakly, and done stays on main, never in the work. Back on main, done(order),
+    // or done(nullopt) for a cancel, an abort or a throw; at quit, nothing. No playlist_manager call off main (playlist.h:79).
+    SortJobPtr startSortOrder(TrackListPtr tracks, const std::string &pattern, bool descending,
+                              std::function<void(std::optional<std::vector<size_t>>)> done) override;
 
     void undoBackup(const PlaylistRef &ref) override;
     bool undoRestore(const PlaylistRef &ref) override;

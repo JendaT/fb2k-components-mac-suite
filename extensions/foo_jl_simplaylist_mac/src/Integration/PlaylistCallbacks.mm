@@ -181,6 +181,12 @@ void SimPlaylistCallbackManager::onItemsModified(const bit_array &mask) {
     g_changes.noteModified(activeRefForNote(), rangesOf(mask, count), count);
 }
 
+void SimPlaylistCallbackManager::onItemsReplaced(const bit_array &mask) {
+    if (!hasControllers()) return;
+    const t_size count = playlist_manager::get()->activeplaylist_get_item_count();
+    g_changes.noteReplaced(activeRefForNote(), rangesOf(mask, count), count);
+}
+
 void SimPlaylistCallbackManager::onMetadbChanged(metadb_handle_list_cref changed) {
     if (!g_changedTracks) {
         g_changedTracks = std::make_shared<metadb_handle_list>(changed);
@@ -340,10 +346,10 @@ public:
         SimPlaylistCallbackManager::instance().onItemsModified(mask);
     }
 
-    // Other tracks in the same places: a modify, as far as groups go.
+    // Other tracks in the same places: a modify, as far as groups go, that ends a header sort's mark (P9-D14).
     void on_items_replaced(const bit_array& mask,
                            const pfc::list_base_const_t<playlist_callback::t_on_items_replaced_entry>& data) override {
-        SimPlaylistCallbackManager::instance().onItemsModified(mask);
+        SimPlaylistCallbackManager::instance().onItemsReplaced(mask);
     }
 
     void on_playlist_switch() override {
@@ -497,7 +503,7 @@ public:
 
     // Other tracks in the same places: a modify, as far as groups go, as the panels' own callback takes it.
     void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
-        noteModified(p_playlist, p_mask);
+        noteModified(p_playlist, p_mask, true);
     }
 
     void on_items_selection_change(t_size p_playlist, const bit_array& p_affected, const bit_array& p_state) override {
@@ -519,11 +525,16 @@ public:
     }
 
 private:
-    static void noteModified(t_size playlist, const bit_array &mask) {
+    // replaced: on_items_replaced's, whose delta says its tracks moved (P9-D14).
+    static void noteModified(t_size playlist, const bit_array &mask, bool replaced = false) {
         const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(playlist);
         if (!ref) return;
         const t_size count = playlist_manager::get()->playlist_get_item_count(playlist);
-        g_changes.noteModified(*ref, rangesOf(mask, count), count, true);
+        if (replaced) {
+            g_changes.noteReplaced(*ref, rangesOf(mask, count), count, true);
+        } else {
+            g_changes.noteModified(*ref, rangesOf(mask, count), count, true);
+        }
     }
 };
 
@@ -617,6 +628,9 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     auto &gate = simplaylist::hostShutdownGate();
     gate.beginShutdown();
     SPL_MARK(gate_closed);
+    // Every header sort whose order is out is aborted, so the wait below isn't its timeout (p9-design N3): its abort goes
+    // off main, as the art loads' does just below, and its answer finds the gate closed.
+    simplaylist::stopHeaderSortsForQuit();
     // The welcome sheet, if it's up, ends as Closed with nothing written, and nothing more is shown (p8-design 4.1, Z5).
     simplaylist::stopWelcome();
     [AlbumArtCache stopLoadsForHostShutdown];

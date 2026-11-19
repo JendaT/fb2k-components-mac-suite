@@ -207,6 +207,36 @@ static NSArray<ColumnDefinition *> *defaultVisibleColumns() {
     return columns;
 }
 
++ (BOOL)providerSortInfoForColumnID:(NSString *)identifier
+                         sortScript:(NSString **)outScript
+                  positionDependent:(BOOL *)outPositionDependent {
+    if (![identifier hasPrefix:ColumnIdPrefixSDK]) return NO;
+    __block BOOL found = NO;
+    __block NSString *script = nil;
+    __block BOOL positionDependent = NO;
+    const bool complete = simplaylist::runGuarded("Column provider sort info", ^{
+        for (auto provider : fb2k::playlistColumnProvider::enumerate()) {
+            const size_t numCols = provider->numColumns();
+            for (size_t i = 0; i < numCols && !found; i++) {
+                const GUID columnID = provider->columnID(i);
+                if (columnID == pfc::guid_null) continue;
+                NSString *columnIdentifier =
+                    [ColumnIdPrefixSDK stringByAppendingString:@(pfc::print_guid(columnID).c_str())];
+                if (![columnIdentifier isEqualToString:identifier]) continue;
+                found = YES;
+                fb2k::stringRef sortRef = provider->columnSortScript(i);
+                if (sortRef.is_valid()) script = [NSString stringWithUTF8String:sortRef->c_str()];
+                positionDependent = (provider->columnFlags(i) & fb2k::playlistColumnProvider::flag_positionDependant) != 0;
+            }
+            if (found) break;
+        }
+    });
+    if (!complete || !found) return NO;
+    *outScript = script;
+    *outPositionDependent = positionDependent;
+    return YES;
+}
+
 #pragma mark - Custom Columns
 
 + (ColumnCatalogueEdit *)customColumnEdit {

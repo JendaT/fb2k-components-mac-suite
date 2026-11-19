@@ -227,6 +227,17 @@
 //                      and from W15 SimPlaylist's own Play from the Browser (Return, a double click, Space when stopped),
 //                      around forkFromBrowser, the start hook's recorder included. a = jl_router::Result (0 done, 1 refused,
 //                      2 no role, 3 locked), b = the item
+//   sort_snapshot      a column header's sort (P9-7, P9-D11): the playlist's tracks taken on main before the order goes off
+//                      main (PlaylistCommands). a = tracks, 0 for a gone playlist
+//   sort_order         its order worked out off main, on the sort's serial queue (SdkPlaylistHost::startSortOrder): the
+//                      formatting and the stable sort of sort_by_format_get_order_v2. a = tracks, b = SortOrderOutcome
+//   sort_apply         back on main: the tracks taken again and held to the snapshot by identity, the lock read again, the
+//                      undo point and the reorder. a = ColumnSortResult (0 sorted, 1 in order already, 2 refused,
+//                      4 dropped), b = tracks
+//   sort_reorder       inside sort_apply, playlist_reorder_items alone, every component's callbacks inside it.
+//                      a = 1 if the host took it, b = tracks
+//   sort_flush         the panel's flush right after a Sorted reorder (the flush-first rule), before it sets its mark: every
+//                      panel's refresh of the reorder. a = 1 for the panel that sorted
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -250,7 +261,8 @@
     X(find_bg) X(find_hop)                                                         \
     X(frame_cb) X(win_order) X(win_layout) X(win_display)                          \
     X(bld_handles) X(bld_read) X(bld_hop)                                          \
-    X(router_fork)
+    X(router_fork)                                                                 \
+    X(sort_snapshot) X(sort_order) X(sort_apply) X(sort_reorder) X(sort_flush)
 
 namespace spl_probe {
 
@@ -326,6 +338,14 @@ enum FinderExit : int32_t {
     finder_no_target = 6,    // send: the target playlist couldn't be found or made
     finder_cleared = 7,      // send with no undo point: the active playlist cleared, the tracks added to the target
     finder_failed = 8        // it threw
+};
+
+// How a column header's sort order work ended off main, on sort_order_e's b (P9-7, N3).
+enum SortOrderOutcome : int32_t {
+    sort_order_done = 1,     // the order came out
+    sort_order_aborted = 2,  // its abort came first: a cancel, or the quit (stopHeaderSortsForQuit)
+    sort_order_failed = 3,   // the host threw something else
+    sort_order_skipped = 4   // aborted before it began
 };
 
 // Bits of draw_r3's b.
