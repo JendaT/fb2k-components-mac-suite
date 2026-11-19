@@ -3982,6 +3982,140 @@ void tableOwnReorder() {
         CHECK_TOP(r, 1503, 7, "still");
     }
 
+    // The sort's own window is up until its correction lands, where P9-7 kept the whole list's groups. An undo meanwhile
+    // finds a window, not those groups, and its clear-and-add still mustn't send it to the first track.
+    g_context = "own reorder: the marked undo while the sort's own window is still up lands where the row on top was";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        r.host.undoBackup(a);
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.pump();
+        CHECK(r.continuationOut(), "the sort's own window up, its correction out");
+        r.resetCounts();
+        r.session.expectOwnReorder(a);
+        CHECK(r.host.undoRestore(a), "the sort's undo point");
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a clear and an add");
+        CHECK_EQ(ownWindows(r), 0, "not counted: a window was up anyway");
+        CHECK(r.continuationOut(), "a window, its correction out");
+        CHECK_TOP(r, 1503, 7, "the row on top kept, not the first track");
+        CHECK(groupAt(r.shown(), 1503) == wholeGroupAt(r, a, 1503), "the starting order's group on top at once");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1503, 7, "still");
+    }
+
+    // A second Cmd+Z and Redo aren't armed. While the armed undo's own window is still up they find it where P9-7 kept the
+    // groups, so they land where the row on top was, as the kept groups showed it, and open no own window of their own.
+    g_context = "own reorder: a second Cmd+Z and Redo while an own window is up land where the row on top was";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        // An earlier wide reorder, with its undo point, kept the groups and settled; then the header sort.
+        r.host.undoBackup(a);
+        r.host.moveTracks(a, 1000, 1600, 0);
+        r.settle();
+        r.host.undoBackup(a);
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.settle();
+        CHECK_TOP(r, 1503, 7, "the sort settled, the row on top kept");
+        r.session.expectOwnReorder(a);
+        CHECK(r.host.undoRestore(a), "the sort's undo point");
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.pump();
+        CHECK(r.continuationOut(), "the undo's own window up, its correction out");
+        r.resetCounts();
+        CHECK(r.host.undoRestore(a), "a second Cmd+Z: the earlier reorder's undo point");
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a clear and an add");
+        CHECK_EQ(ownWindows(r), 0, "not the panel's own reorder");
+        CHECK(r.continuationOut(), "a window, its correction out");
+        CHECK_TOP(r, 1503, 7, "the row on top kept, not the first track");
+        CHECK(groupAt(r.shown(), 1503) == wholeGroupAt(r, a, 1503), "that order's group on top");
+        CHECK(r.host.redoRestore(a), "Redo while that window is still up");
+        r.pump();
+        CHECK_EQ(ownWindows(r), 0, "Redo isn't armed");
+        CHECK_TOP(r, 1503, 7, "the row on top kept again");
+        CHECK(groupAt(r.shown(), 1503) == wholeGroupAt(r, a, 1503), "the redone order's group on top");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's once the correction lands");
+        CHECK_TOP(r, 1503, 7, "still");
+        // With the whole list's groups up again, an undo keeps them until validation, as before.
+        CHECK(r.host.undoRestore(a), "an undo with the correction landed");
+        r.pump();
+        CHECK(r.validationOut(), "the old groups kept, as before");
+        CHECK_TOP(r, 1503, 7, "the viewport where it was");
+        r.completeEverything();
+    }
+
+    // Only a replaceAll that keeps the count lands where the row on top was. Other edits, with an own window up, go as they
+    // did on the kept groups' span: the row on top moves with its track.
+    g_context = "own reorder: with its own window up, an edit that isn't a replaceAll keeping the count goes as before";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        r.session.expectOwnReorder(a);
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.shared.flushNow();
+        r.session.clearOwnReorder();
+        r.pump();
+        CHECK(r.continuationOut(), "the sort's own window up");
+        // One track out above the row on top and one in below it, in the window, in one flush: the count kept, no
+        // replaceAll, and a window that edit reaches opens again.
+        r.host.removeTracks(a, 1490, 1491);
+        r.host.insertTracks(a, 1510, fakeAlbumTracks(1, kGroupSize, "In"));
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a window the edit reaches");
+        CHECK_TOP(r, 1502, 7, "the count kept, no replaceAll: the row on top moved with its track, as before");
+        CHECK(r.continuationOut(), "a window up");
+        r.host.removeTracks(a, 0, 3);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::ShiftWindow, "an edit the window doesn't reach");
+        CHECK_TOP(r, 1499, 7, "a count that changed: the row on top moved with its track, as before");
+        CHECK(r.continuationOut(), "the window moved, its correction out again");
+        // The window, moved by those edits, still stands for the groups P9-7 would have kept through them as spans: a
+        // clear-and-add that keeps the count, as an undo of a reorder is, lands where the row on top was.
+        r.host.undoBackup(a);
+        CHECK(r.host.undoRestore(a), "a clear and the same tracks added");
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a clear and an add");
+        CHECK_TOP(r, 1499, 7, "the row on top kept, not the first track");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1499, 7, "still");
+    }
+
+    // Classic, where nothing is armed: a window up that no own reorder opened, here an opening's, lands an undo's clear-and-add
+    // where the clear moved the anchor, as before.
+    g_context = "own reorder: a window no own reorder opened takes an undo as before";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.undoBackup(a);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.continuationOut(), "an opening's window up, its correction out");
+        r.resetCounts();
+        CHECK(r.host.undoRestore(a), "an undo point");
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "a clear and an add");
+        CHECK_EQ(ownWindows(r), 0, "no own window");
+        CHECK_TOP(r, 0, 7, "where the clear moved the anchor, as before");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
     // A sort that moves less than a quarter of the list is a span applyDelta builds on: no open takes the mark, and the end
     // of the flush drops it, so the next wide reorder, not the panel's, keeps today's path.
     g_context = "own reorder: the mark never outlives one flush";

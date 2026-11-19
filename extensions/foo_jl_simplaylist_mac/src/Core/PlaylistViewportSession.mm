@@ -238,15 +238,25 @@ void PlaylistViewportSession::open(bool captureAnchor) {
             m_rawDirty = IndexRange{0, itemCount};
             validate();
         } else {
-            if (ownReorderHere && showsFullLayout(itemCount, spec)) {
-                // The panel's own sort, or its undo, where the old groups would have stayed: a window instead, so the first
-                // draw has the new groups around where it lands (Map 2 option c). It lands on the row that was on top before
-                // the edit, at its offset, as the kept groups would have shown it: the same tracks in another order keep
-                // their places' count, and an undo's clear-and-add would otherwise send it to the first track (M4).
-                m_counts.ownWindows++;
-                if (ownReorderAnchor) m_held[*targetRef] = *ownReorderAnchor;
-            }
+            // The panel's own sort, or its undo, where the old groups would have stayed: a window instead, so the first draw
+            // has the new groups around where it lands (Map 2 option c).
+            const bool ownWindow = ownReorderHere && showsFullLayout(itemCount, spec);
+            // With the count kept: the panel's own reorder, a window already up or not, or any edit while a window one
+            // opened is up, which stands for the groups P9-7 kept until its correction lands. What opens here does too.
+            const bool inPlaceOfKeptGroups = !switching && m_raw->itemCount == itemCount &&
+                                             m_raw->specKey == spec.key() && (ownReorderHere || ownWindowUp());
+            if (ownWindow) m_counts.ownWindows++;
+            // It lands on the row that was on top before the edit, at its offset, as the kept groups would have shown it:
+            // the same tracks in another order keep their places' count, and an undo's or a redo's clear-and-add would
+            // otherwise send it to the first track (M4). holdPositionThrough keeps that row only for the own reorder
+            // and for a replaceAll; any other edit lands where it moved the row, as on the kept groups' span.
+            if (inPlaceOfKeptGroups && ownReorderAnchor) m_held[*targetRef] = *ownReorderAnchor;
             openWindow(*targetRef, itemCount, spec);
+            if (inPlaceOfKeptGroups) {
+                m_ownWindow = m_raw;
+            } else {
+                m_ownWindow.reset();
+            }
         }
     } else {
         applyRawLayout(flatLayout(itemCount));
@@ -546,6 +556,12 @@ void PlaylistViewportSession::applyRawLayout(const GroupLayout &layout, size_t e
 // A refresh can keep what's on screen only if it's what detection would be checking.
 bool PlaylistViewportSession::showsFullLayout(size_t itemCount, const GroupSpec &spec) const {
     return m_raw->isFull() && m_raw->itemCount == itemCount && m_raw->specKey == spec.key();
+}
+
+// The window up is one open() put up where P9-7 kept the whole list's groups (P9-8), and its correction hasn't landed:
+// any other layout since, that correction's included, is another object.
+bool PlaylistViewportSession::ownWindowUp() const {
+    return !m_raw->isFull() && m_ownWindow.lock() == m_raw;
 }
 
 // A hit: the file or the LRU has this spec and item count. It's up with its durations at once, with no detection
@@ -920,8 +936,11 @@ void PlaylistViewportSession::applyEdits(const std::vector<const PlaylistDelta *
             return;
         case RefreshPlan::ShiftWindow: {
             TrackListPtr tracks = takeTracksAfter(deltas);
+            // A window in place of the kept groups still is, moved (P9-8): they'd have taken this edit as a span.
+            const bool ownWindow = ownWindowUp();
             cancelDetection();
             commitEditedLayout(*plan.shifted, m_estimatedK, std::nullopt, held);
+            if (ownWindow) m_ownWindow = m_raw;
             startContinuation(std::move(tracks), *m_current, count);
             finishEdit();
             SPL_END(delta, spl_probe::delta_shift_window, 0, (int32_t)count);
@@ -960,8 +979,11 @@ std::optional<ScrollAnchor> PlaylistViewportSession::holdPositionThrough(const s
     if (!anchor) anchor = heldAnchor(*m_current);
     if (!anchor) return std::nullopt;
     // The panel's own reorder (P9-8): where it was, for open() to land on if it opens a window where the groups would have
-    // stayed. Nothing else reads it.
-    if (m_ownReorder && *m_ownReorder == *m_current) m_ownReorderAnchor = *anchor;
+    // stayed. The same for a replaceAll while a window it opened is up, a second Cmd+Z or a Redo among them, which P9-7's
+    // kept groups took with the viewport where it was. Nothing else reads it.
+    const bool replaces =
+        std::any_of(deltas.begin(), deltas.end(), [](const PlaylistDelta *delta) { return delta->replaceAll; });
+    if ((m_ownReorder && *m_ownReorder == *m_current) || (replaces && ownWindowUp())) m_ownReorderAnchor = *anchor;
     const ScrollAnchor moved{translateIndex(deltas, anchor->index), anchor->offset};
     m_held[*m_current] = moved;
     return m_established ? std::optional<ScrollAnchor>(moved) : std::nullopt;

@@ -3784,7 +3784,11 @@ once its flush has run). That flush, which would keep the old groups up until va
 a window instead, landing on the row that was on top before the edit, so the first draw has the new groups: in the on arm a
 sort step's `sort_flush` holds that window's read on main (its `sync` spans, as a count-changing replace's), and an undo's
 flush runs inside its step's ⌘Z or Undo Sort rather than on the callbacks' hop. Other panels on the
-playlist, other components' sorts, Randomize, Reverse, the Sort submenu, a second ⌘Z and Redo keep today's path. The plan's
+playlist, other components' sorts, Randomize, Reverse, the Sort submenu, a second ⌘Z and Redo keep today's path. Until its
+correction lands, that window stands for the groups P9-7 kept: an undo then (armed or not, a second ⌘Z and Redo too), and any
+replaceAll that keeps the count, lands on the row that was on top, as the kept groups showed it, not on the first track where
+the undo's clear moved the held anchor (M4). The steps here settle before the next, so they never meet that; the unit tests'
+`tableOwnReorder` does. The plan's
 probe-only `"own_window": false` (`measure_open_path.sh --sort --own-window off`) leaves it all unarmed, as P9-7 built it;
 `--own-window on`, or a plan without the field, is the shipped behaviour; `# own_window <t_ns> on|off` says the probe read it,
 `# own_window_error` that it refused a value that isn't a bool. Run the arms ABBA at 10k and 50k (the main variant has both),

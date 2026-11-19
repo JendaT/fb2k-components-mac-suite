@@ -326,9 +326,12 @@ public:
     // and cleared by it right after the flush that follows, whatever that flush did. If that flush opens ref again with
     // the whole list's groups up and the count kept, which would keep the old groups up until validation, it opens a window
     // instead, landing where the row on top was before the edit, so the first draw shows the new groups (Map 2 option c).
-    // Every other path is today's: a narrow reorder's span, a window already up, a count that changed. Any open takes the
-    // mark, a switch among them, and so does the end of any flush (applyChanges), so it never outlives one. Other panels on
-    // the same playlist, other components' sorts, Randomize, Reverse, the Sort submenu and Redo are never armed.
+    // Until that window's correction lands it stands for the groups P9-7 kept: a flush that opens ref again with the count
+    // kept, armed or not (a second Cmd+Z, Redo), lands where the row on top was too, as the kept groups showed it. So does
+    // an armed flush with any window already up. Every other path is today's: a narrow reorder's span, a count that
+    // changed, a window no own reorder opened. Any open takes the mark, a switch among them, and so does the end of any
+    // flush (applyChanges), so it never outlives one. Other panels on the same playlist, other components' sorts,
+    // Randomize, Reverse, the Sort submenu and Redo are never armed.
     void expectOwnReorder(const PlaylistRef &ref) { m_ownReorder = ref; }
     void clearOwnReorder() {
         m_ownReorder.reset();
@@ -429,6 +432,7 @@ private:
     bool openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec, int32_t *outFreshness,
                     std::optional<Parked> &arriving);
     bool showsFullLayout(size_t itemCount, const GroupSpec &spec) const;
+    bool ownWindowUp() const;
     void openWindow(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec);
     void startContinuation(TrackListPtr tracks, const PlaylistRef &ref, size_t itemCount);
     void continuationDidFinish(const GroupLayoutPtr &full, const PlaylistRef &ref, size_t itemCount, uint64_t epoch,
@@ -545,9 +549,13 @@ private:
 
     // The panel's own reorder on its way (expectOwnReorder), and the position the edit's flush took before moving it through
     // the deltas, which an undo's clear-and-add sends to the first track (M4): where its window lands, as the row on top
-    // stays on top while the groups are kept. Both taken by the next open and dropped at the end of every flush.
+    // stays on top while the groups are kept. Kept too for a replaceAll while an own window is up (ownWindowUp). Both taken
+    // by the next open and dropped at the end of every flush.
     std::optional<PlaylistRef> m_ownReorder;
     std::optional<ScrollAnchor> m_ownReorderAnchor;
+    // The window open() put up where P9-7 kept the whole list's groups (ownWindowUp), which stands for them until its
+    // correction lands. Weak: it's only compared with what's up.
+    std::weak_ptr<const GroupLayout> m_ownWindow;
 
     Counts m_counts;
     // What an answer on its way checks before it reaches this object, which a closed panel has destroyed.
