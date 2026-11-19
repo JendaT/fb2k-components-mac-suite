@@ -72,19 +72,24 @@
 #                           First it takes the mount census (K19): the music share's smbfs
 #                           mounts, into mounts-before.txt, by a filter it picks then and
 #                           keeps for wait (mounts-filter.txt).
-#   wait <name> [--timeout seconds]
+#   wait <name> [--timeout seconds] [--fault-exit]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
-#                           pid, on a timeout or a containment hit. Once the process has gone,
+#                           pid, on a timeout or a containment hit. A process that ends before
+#                           its plan's # plan_done fails; with --fault-exit, one that ended at
+#                           its plan's # fault_exit (the shell trial's step faults, which exit
+#                           there as a crash would) passes, and one that finished its plan
+#                           fails, as its fault never fired. Once the process has gone,
 #                           the mount census again, by the launch's filter, into
 #                           mounts-after.txt, and mounts.status:
 #                           same, new:<point>[,<point>] for a mount that wasn't there before
 #                           the launch (printed as mounts=new:<point>; never unmounted here),
 #                           or unknown.
-#   prefs-diff <name> [--restore] [--allow-added-tabs]
+#   prefs-diff <name> [--restore] [--allow-added-tabs] [--fail-removed]
 #                           Compare the prefs (D24). --restore puts back the frame keys the
 #                           sandbox window produced. --allow-added-tabs treats added
 #                           foo_ui_std-tabs-* keys, which the changed layout creates, like
-#                           added frame keys instead of as a stop.
+#                           added frame keys instead of as a stop. --fail-removed makes any
+#                           removed key a stop, a frame's too (the shell trial, N14).
 #   manifest-diff <name>    Compare the daily files.
 #   smoke-check <name>      The smoke test's verdict, from what the steps above saved.
 #   quit-check <name>       Whether a launch that quit with work out got through it: its on_quit
@@ -95,7 +100,8 @@
 #                           The profile census (W1), with the run copy's process down: index.txt's GUIDs,
 #                           each playlist's props file and playlist file (K11), the config's jl.browsing.* rows,
 #                           SimPlaylist's own keys by their fixed names and per-playlist families (Z1), and
-#                           the playlist active at launch, base's (W2d), as hashes and
+#                           the playlist active at launch, base's (W2d), and from P9-9 the copy's
+#                           UI-Layout.txt and the shell trial's simplaylist_shell/ files, as hashes and
 #                           counts with no playlist's name, into census-before.txt or census-after.txt in <name>'s
 #                           folder. before comes after prepare-run and before launch, after once the
 #                           process has ended. It only reads, every database through SQLite's read-only
@@ -1203,6 +1209,9 @@ manifest_snapshot() {
     local name
     {
         find "$DAILY/playlists-v2.0" "$DAILY/user-components" -type f ! -name .DS_Store -print0 || return 1
+        # P9-9: the shell trial's folder, if one ever appears in the daily profile: the folder itself and all in it, so a
+        # trial that reached the daily profile would show as a change, the folder's coming included.
+        [ ! -e "$DAILY/simplaylist_shell" ] || find "$DAILY/simplaylist_shell" ! -name .DS_Store -print0 || return 1
         for name in UI-Layout.txt version.txt foo_plorg.yaml; do
             [ ! -e "$DAILY/$name" ] || printf '%s\0' "$DAILY/$name"
         done
@@ -1429,7 +1438,7 @@ if listed_now is None:
     sys.exit("no index.txt to read, or not a plain file")
 guids, fixtures, bad = listed_now
 
-print("census version=4 when=%s" % when)
+print("census version=5 when=%s" % when)
 print("index guids=%d set=%s order=%s bad_lines=%d duplicates=%d"
       % (len(guids), sha("\n".join(sorted(guids))), sha("\n".join(guids)), bad, len(guids) - len(set(guids))))
 for number, guid in enumerate(guids):
@@ -1546,6 +1555,45 @@ else:
         gh = guid_hash(guids[index])
 print("active index=%s gh=%s from=%s base=%s config=%s"
       % (index, gh, source, "-" if base_saved is None else base_saved, "-" if run_saved is None else run_saved))
+
+
+# P9-9 (census version 5): the copy's UI-Layout.txt and the shell trial's folder (Core/ShellTrialFiles.h), each file by the
+# sha256 of its bytes and its size, never its text: none with no file, error for a link, not a plain file, or unreadable. The
+# folder: none, present (with how many entries it has, a temp file left over included) or error (a link, or not a folder).
+def file_census(path):
+    if not os.path.lexists(path):
+        return "none", "-"
+    if not plain_file(path):
+        return "error", "-"
+    digest, size = hashlib.sha256(), 0
+    try:
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                digest.update(block)
+                size += len(block)
+    except OSError:
+        return "error", "-"
+    return digest.hexdigest(), size
+
+
+print("layout vh=%s bytes=%s" % file_census(os.path.join(profile, "UI-Layout.txt")))
+trial_folder = os.path.join(profile, "simplaylist_shell")
+if not os.path.lexists(trial_folder):
+    folder_state, entries = "none", "-"
+elif os.path.islink(trial_folder) or not os.path.isdir(trial_folder):
+    folder_state, entries = "error", "-"
+else:
+    try:
+        folder_state, entries = "present", len(os.listdir(trial_folder))
+    except OSError:
+        folder_state, entries = "error", "-"
+print("shell_trial folder=%s entries=%s" % (folder_state, entries))
+for word, name in (("saved", "UI-Layout.saved.txt"), ("state", "state.txt"), ("edited", "UI-Layout.shell-edited.txt")):
+    if folder_state == "present":
+        found = file_census(os.path.join(trial_folder, name))
+    else:
+        found = (folder_state, "-")
+    print("shell_trial file=%s vh=%s bytes=%s" % ((word,) + found))
 PY
 }
 
@@ -1588,7 +1636,9 @@ cmd_census() {
         $1 == "config" { split($2, b, "="); browsing = b[2] }
         $1 == "spl" { seen = 1; if ($2 ~ /^key=/ && $4 != "vh=none") spl++; if ($2 ~ /^family=/) { split($3, c, "="); spl += c[2] } }
         $1 == "active" { split($2, a, "="); split($3, g, "="); split($4, s, "="); active = (g[2] == "-" ? "unknown, " s[2] : "index " a[2] " from " s[2]) }
-        END { printf "%s playlists, %d props files, jl.browsing rows %s, SimPlaylist keys %s, active at launch %s", playlists, files, browsing, (seen ? spl + 0 : "unread"), active }' "$target")"
+        $1 == "layout" { split($2, v, "="); layout = (v[2] == "none" || v[2] == "error" ? v[2] : substr(v[2], 1, 12)) }
+        $1 == "shell_trial" && $2 ~ /^folder=/ { split($2, f, "="); trial = f[2] }
+        END { printf "%s playlists, %d props files, jl.browsing rows %s, SimPlaylist keys %s, active at launch %s, layout %s, shell trial folder %s", playlists, files, browsing, (seen ? spl + 0 : "unread"), active, layout, trial }' "$target")"
 }
 
 cmd_prefs_before() {
@@ -1605,11 +1655,12 @@ cmd_prefs_before() {
 cmd_prefs_diff() {
     set_out "${1:-}"
     shift
-    local restore=0 allow_tabs=0 pid
+    local restore=0 allow_tabs=0 fail_removed=0 pid
     while [ $# -gt 0 ]; do
         case "$1" in
             --restore) restore=1 ;;
             --allow-added-tabs) allow_tabs=1 ;;
+            --fail-removed) fail_removed=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -1620,10 +1671,13 @@ cmd_prefs_diff() {
         ! pid_alive "$pid" || die "pid $pid is still running; its prefs can still change"
     fi
     defaults export "$DOMAIN" "$OUT/defaults-after.plist" || die "can't export the prefs"
-    python3 -I - "$OUT" "$DOMAIN" "$restore" "$allow_tabs" <<'PY'
+    python3 -I - "$OUT" "$DOMAIN" "$restore" "$allow_tabs" "$fail_removed" <<'PY'
 import glob, plistlib, subprocess, sys
 
 out, domain, restore, allow_tabs = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4] == "1"
+# N14: the shell trial's launches fail on any removed key, a frame's or a daily-only one's too, not only on an unexpected
+# added one.
+fail_removed = sys.argv[5] == "1"
 WINDOW, SPLIT, TABS = "NSWindow Frame ", "NSSplitView Subview Frames ", "foo_ui_std-tabs-"
 # Keys of components the sandbox doesn't load, so a change is the daily instance's own.
 DAILY_ONLY = ("com.foobar2000.tidal.",)
@@ -1675,7 +1729,10 @@ changed = sorted(k for k in before if k in after and before[k] != after[k])
 report, to_restore, stops, frames = [], [], [], 0
 for how, keys in (("added", added), ("changed", changed), ("removed", removed)):
     for key in keys:
-        if key.startswith(DAILY_ONLY):
+        if fail_removed and how == "removed":
+            stops.append(key)
+            report.append("STOP removed, with --fail-removed: %s" % key)
+        elif key.startswith(DAILY_ONLY):
             report.append("DAILY %s, a component the sandbox doesn't load: %s" % (how, key))
         elif key.startswith((WINDOW, SPLIT)):
             frames += 1
@@ -1729,7 +1786,14 @@ PY
     local result=$?
     case "$result" in
         0) return 0 ;;
-        3) say "STOP (D24, D25): a prefs key other than a frame changed. Launches stop."; exit "$EXIT_STOP" ;;
+        3)
+            if [ "$fail_removed" = 1 ]; then
+                say "STOP (D24, D25, N14): a prefs key other than a frame changed, or a key was removed. Launches stop."
+            else
+                say "STOP (D24, D25): a prefs key other than a frame changed. Launches stop."
+            fi
+            exit "$EXIT_STOP"
+            ;;
         *) fail_exit "the prefs comparison didn't finish" ;;
     esac
 }
@@ -2044,10 +2108,11 @@ containment_stop() {
 cmd_wait() {
     set_out "${1:-}"
     shift
-    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline
+    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline fault_exit=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --timeout) [ $# -ge 2 ] || die "--timeout needs a value"; timeout="$2"; shift ;;
+            --fault-exit) fault_exit=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -2072,7 +2137,14 @@ cmd_wait() {
     mounts_after_quit
     [ ! -e "$OUT/refused.txt" ] || containment_stop "the probe's interlock refused"
     if grep -q '^# plan_done' "$OUT/events-$pid.tsv" 2>/dev/null; then
+        [ "$fault_exit" = 0 ] || fail_exit "pid $pid finished its plan, but --fault-exit expected it to exit at its fault: the fault never fired."
         say "pid $pid ended after its plan"
+        return 0
+    fi
+    # The shell trial's step faults (P9-9, N7): the probe notes # fault_exit and exits there with 70, as a crash would. Only a
+    # launch that asked for it passes so.
+    if [ "$fault_exit" = 1 ] && grep -q '^# fault_exit' "$OUT/events-$pid.tsv" 2>/dev/null; then
+        say "pid $pid ended at its plan's fault exit, as a crash there would"
         return 0
     fi
     fail_exit "pid $pid ended before its plan finished. A crash counts under the two-attempt rule."

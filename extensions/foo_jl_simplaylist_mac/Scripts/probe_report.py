@@ -21,6 +21,7 @@ Usage:
     probe_report.py --sort-bound-verdict <a launch's folder>
     probe_report.py --sort-quit-verdict <launch 1's folder> <launch 2's folder>
     probe_report.py --sort-ab <a launch's folder> <a launch's folder>...
+    probe_report.py --shell-trial-verdict <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -108,6 +109,13 @@ which: X1's rule on the two judged Shows, the 200k Show's longest block of the p
 flick's longest draw under 16.7 ms, and the Shows, the panel, the fork and the cleanup as they must be. The report's "Browser
 replace and the 200k Browser" section holds the checks and p7-design section 6's targets over the label's launches, the
 same-count Show's old groups, the cold-tags Show and the fork's time reported there and not gated.
+
+The shell trial (P9-9, measure_open_path.sh --shell-trial): a run's two or three launches on one copy with JL Shell added,
+one shell_trial action each. --shell-trial-verdict prints the run's, pass or fail and which: the files from the census (from
+version 5 it holds the copy's UI-Layout.txt and the trial's simplaylist_shell/ files by hash, so a launch that changes them
+reads changed, but in a shell_trial launch, where they are the trial's own files), the trial's line, its panels census and
+the fault runs' table; skip_restore is the negative control, which must fail. The report's "Shell trial" section holds the
+checks and notes (the window after the outside write, Mac.UI.layoutID, the shell's version).
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -552,6 +560,9 @@ class Launch:
         self.sort_quit = None         # of "# sort_quit", None with none
         self.sort_quit_check = None   # of "# sort_quit_check", None with none
         self.smoke = {}               # every "# smoke" line's fields, merged: what the smoke trial read
+        self.shell_trial = None       # of "# shell_trial", None with none (P9-9)
+        self.shell_trial_panels = []  # of each "# shell_trial_panel", in order
+        self.fault_exit = None        # of "# fault_exit", None with none: the shell trial's step faults
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -747,6 +758,12 @@ def read_events(launch):
                     launch.sort_quit_check = key_values(parts[2])
                 elif tag == "smoke" and len(parts) > 2:
                     launch.smoke.update(key_values(parts[2]))
+                elif tag == "shell_trial" and len(parts) > 2:
+                    launch.shell_trial = key_values(parts[2])
+                elif tag == "shell_trial_panel" and len(parts) > 2:
+                    launch.shell_trial_panels.append(key_values(parts[2]))
+                elif tag == "fault_exit" and len(parts) > 2:
+                    launch.fault_exit = key_values(parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
                 elif tag == "own_window_error" and len(parts) > 2:
@@ -7654,8 +7671,15 @@ def group_flags(launches):
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
 CENSUS_BEFORE, CENSUS_AFTER = "census-before.txt", "census-after.txt"
 # 2 from K11 (W2): each playlist's playlist file, content=. 3 from W2d: the playlist active at launch, the active line. 4 from
-# Z1: SimPlaylist's own keys and the jl.browsing keys, the spl and jl lines.
-CENSUS_VERSION = "4"
+# Z1: SimPlaylist's own keys and the jl.browsing keys, the spl and jl lines. 5 from P9-9: the copy's UI-Layout.txt and the
+# shell trial's folder and files, the layout and shell_trial lines. 4 still reads, with no layout to compare; before and
+# after must be the same version.
+CENSUS_VERSION = "5"
+CENSUS_VERSIONS = ("4", "5")
+# P9-9: the codes the layout and shell_trial lines give, which no control file may allow; a shell_trial launch's census
+# names them as the trial's own files instead of as changed.
+SHELL_TRIAL_CENSUS_CODES = ("layout", "shell_trial")
+SHELL_TRIAL_CENSUS_FILES = ("saved", "state", "edited")
 DEFAULT_HOST_DELTAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "census_host_deltas.txt")
 # Z1: SimPlaylist's own writes a control run showed, which census_spl_allow.txt lists in the host deltas file's form: only
 # spl:<name> (a fixed name's key added, removed or changed) and spl:<family> (anchors, v1anchors, v1cache or other). Never a
@@ -8159,6 +8183,395 @@ def sort_flags(launches):
     return flags
 
 
+# The shell trial (P9-9, N7, N14; measure_open_path.sh --shell-trial, "Shell trial" in docs/OPEN_PATH_PROBE.md): one fresh run
+# copy with JL Shell added and its own classic layout, two or three launches with one shell_trial action each. The files are
+# judged from the census (version 5: the copy's UI-Layout.txt and the trial's simplaylist_shell/ files by hash and size) and
+# the trial's own line, the window from its panels census. "Byte for byte" is by SHA-256 and size. skip_restore is the
+# negative control: its verdict must fail.
+SHELL_TRIAL_RUN_ACTIONS = {
+    "main": ("switch", "back", "mode"),
+    "edited": ("switch", "back", "mode"),
+    "skip_restore": ("switch", "back", "mode"),
+    "after_saved": ("switch", "mode"),
+    "after_state": ("switch", "mode"),
+    "after_layout": ("switch", "mode"),
+    "corrupt_saved": ("switch", "back", "mode"),
+    "back_after_edited_copy": ("switch", "back", "mode"),
+    "back_after_restore": ("switch", "back", "mode"),
+}
+SHELL_TRIAL_SWITCH_FAULTS = ("after_saved", "after_state", "after_layout")
+SHELL_TRIAL_BACK_FAULTS = ("back_after_edited_copy", "back_after_restore")
+# The fault runs' table (p9-design P9-9, N7): the mode the last launch reads, and what UI-Layout.txt then holds: pre, the
+# layout as it was before the run, or written, the line the switch wrote.
+SHELL_TRIAL_FAULT_TABLE = {
+    "after_saved": ("ready", "pre"),
+    "after_state": ("own_layout", "pre"),
+    "after_layout": ("in_shell", "written"),
+    "corrupt_saved": ("backup_damaged", "written"),
+    "back_after_edited_copy": ("in_shell", "written"),
+    "back_after_restore": ("own_layout", "pre"),
+}
+# What a step fault leaves, from that launch's census after: whether state.txt is there, and what UI-Layout.txt holds. The
+# saved copy is the layout before the run in every one.
+SHELL_TRIAL_FAULT_FILES = {
+    "after_saved": (False, "pre"),
+    "after_state": (True, "pre"),
+    "after_layout": (True, "written"),
+    "back_after_edited_copy": (True, "written"),
+    "back_after_restore": (True, "pre"),
+}
+SHELL_TRIAL_PANEL_KEYS = ("host", "slot", "chrome", "bind", "hidden")
+ST_SWITCH = "Launch 1's switch ran to its end from ready, and the mode reads in_shell"
+ST_SAVED = "The saved copy is the layout as it was before the run, byte for byte"
+ST_R2 = "R2: after launch 1's quit UI-Layout.txt still holds the line the switch wrote"
+ST_RESTART = "Launch %d's restart was recorded and never run (P9-D19, N14)"
+ST_HOSTED = "Launch 2: the shell hosts SimPlaylist (host=1 slot=page)"
+ST_EDIT = "The edit between launches 1 and 2 took: UI-Layout.txt is neither the written line nor the layout before the run"
+ST_BACK = "Launch 2's Back ran to its end from %s and put the saved bytes back: the mode reads ready"
+ST_KEPT = "UI-Layout.shell-edited.txt holds the edit, byte for byte"
+ST_AFTER_BACK = ("After launch 2's quit: UI-Layout.txt is the layout as it was before the run, state.txt gone, the saved copy "
+                 "kept")
+ST_L3_LAYOUT = "Launch 3: UI-Layout.txt is the layout as it was before the run, byte for byte"
+ST_L3_MODE = "Launch 3 reads ready and writes nothing"
+ST_L3_PANELS = "Launch 3's panels are as in launch 1 before the switch, a plain launch"
+ST_L3_SMOKE = "Launch 3's listops and smoke ran to their ends"
+ST_L3_CENSUS = "Launch 3's census: profile untouched"
+ST_CORRUPT = ("Launch 2 flipped a byte of the saved copy and Back refused it: backup_damaged, UI-Layout.txt unchanged, "
+              "state.txt kept, no restart")
+ST_FAULT = "Launch %d stopped at %s and exited there as a crash would (70)"
+ST_FAULT_FILES = "The files at %s: the saved copy the layout before the run, state.txt %s, UI-Layout.txt %s"
+ST_MODE = "Launch %d reads %s with UI-Layout.txt %s, and writes nothing"
+ST_SHOWN = "Launch %d: the shell hosts SimPlaylist (host=1 slot=page)"
+ST_PREFS = "Prefs: only frame and tab keys in every launch (prefs-diff --allow-added-tabs --fail-removed)"
+ST_MANIFEST = "The daily files untouched in every launch (manifest-diff)"
+ST_PLAYED = "Nothing played: no guard stop (K2)"
+
+
+def shell_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "shell_trial"), None)
+
+
+def shell_trial_spec(launch):
+    """The plan's shell_trial, by its trial if the probe began it, else the first in the plan; {} with none."""
+    trial = shell_trial_of(launch)
+    if trial is not None:
+        return plan_trial(launch, trial)
+    trials = launch.plan.get("trials") if isinstance(launch.plan, dict) else None
+    return next((t for t in trials or [] if isinstance(t, dict) and t.get("kind") == "shell_trial"), {})
+
+
+def shell_censuses(launch):
+    return (read_census(os.path.join(launch.folder, CENSUS_BEFORE)), read_census(os.path.join(launch.folder, CENSUS_AFTER)))
+
+
+def shell_layout(census):
+    """UI-Layout.txt in a census as (vh, bytes), None with no census or no layout line (one from before version 5)."""
+    if not census or not census["layout"]:
+        return None
+    return census["layout"].get("vh", "-"), census["layout"].get("bytes", "-")
+
+
+def shell_file(census, word):
+    """A trial file in a census as (vh, bytes): saved, state or edited; None with no census or no such line."""
+    line = census["shell_trial"].get("file:" + word) if census else None
+    return None if line is None else (line.get("vh", "-"), line.get("bytes", "-"))
+
+
+def shell_there(found):
+    return found is not None and found[0] not in ("none", "error", "-")
+
+
+def shell_text(found):
+    if found is None:
+        return "no line"
+    vh, size = found
+    return vh if vh in ("none", "error", "-") else "%s (%s bytes)" % (vh[:12], size)
+
+
+def shell_hash_text(vh):
+    return vh[:12] if vh and len(vh) == 64 else (vh or "-")
+
+
+def shell_panels(launch, when):
+    return [tuple(p.get(key, "-") for key in SHELL_TRIAL_PANEL_KEYS) for p in launch.shell_trial_panels
+            if p.get("when") == when]
+
+
+def shell_panels_text(panels):
+    return "; ".join(" ".join("%s=%s" % pair for pair in zip(SHELL_TRIAL_PANEL_KEYS, p)) for p in panels) or "none"
+
+
+def shell_hosted(launch):
+    return any(p.get("host") == "1" and p.get("slot") == "page" and p.get("hidden") == "0"
+               for p in launch.shell_trial_panels if p.get("when") == "start")
+
+
+def shell_got(record, *keys):
+    return " ".join("%s=%s" % (key, shell_hash_text(record.get(key, "-")) if key.endswith(("_sha", "_hash")) else
+                               record.get(key, "-")) for key in keys)
+
+
+def shell_unchanged(launch):
+    """Whether a launch's census after holds UI-Layout.txt and the trial's files as its census before did, and what each
+    said."""
+    before, after = shell_censuses(launch)
+    if not before or not after or not before["layout"] or not after["layout"]:
+        return False, "no census with a layout line, before and after"
+    same = before["layout"] == after["layout"] and before["shell_trial"] == after["shell_trial"]
+    return same, "UI-Layout.txt %s before, %s after; the trial's folder %s before, %s after" % (
+        shell_text(shell_layout(before)), shell_text(shell_layout(after)),
+        before["shell_trial"].get("folder", {}).get("folder", "-"), after["shell_trial"].get("folder", {}).get("folder", "-"))
+
+
+def shell_fault_checks(launch, number, fault, pre, written):
+    """A launch stopped by a step fault: its line and # fault_exit at that point, no trial_end, and the files it left."""
+    record = launch.shell_trial or {}
+    exited = launch.fault_exit or {}
+    trial = shell_trial_of(launch)
+    ended = trial is not None and bool(trial.end_fields)
+    checks = [(ST_FAULT % (number, fault),
+               record.get("fault") == fault and record.get("step") == fault and record.get("result") == "stopped" and
+               exited.get("point") == fault and exited.get("code") == "70" and not ended,
+               "%s; fault_exit point=%s code=%s; %s" % (shell_got(record, "fault", "step", "result"), exited.get("point", "-"),
+                                                       exited.get("code", "-"), "a trial_end" if ended else "no trial_end"))]
+    _, after = shell_censuses(launch)
+    state_there, layout_kind = SHELL_TRIAL_FAULT_FILES[fault]
+    saved, state, layout = shell_file(after, "saved"), shell_file(after, "state"), shell_layout(after)
+    want = (pre[0] if pre else None) if layout_kind == "pre" else written
+    ok = (pre is not None and saved == pre and (shell_there(state) if state_there else state is not None and state[0] == "none")
+          and layout is not None and layout[0] == want)
+    if fault == "back_after_edited_copy":
+        edited = shell_file(after, "edited")
+        ok = ok and edited is not None and edited[0] == "none"
+    checks.append((ST_FAULT_FILES % (fault, "there" if state_there else "not there",
+                                     "as before the run" if layout_kind == "pre" else "the written line"), ok,
+                   "the layout before the run %s; after launch %d: saved %s, state %s, UI-Layout.txt %s%s" % (
+                       shell_text(pre), number, shell_text(saved), shell_text(state), shell_text(layout),
+                       (", edited %s" % shell_text(shell_file(after, "edited"))) if fault == "back_after_edited_copy" else "")))
+    return checks
+
+
+def shell_mode_checks(launch, number, run, pre, written):
+    """The fault run's last launch: the mode and the layout the table says, nothing written; after after_layout, the shell
+    showing."""
+    want_mode, layout_kind = SHELL_TRIAL_FAULT_TABLE[run]
+    record = launch.shell_trial or {}
+    before, _ = shell_censuses(launch)
+    layout = shell_layout(before)
+    want = (pre[0] if pre else None) if layout_kind == "pre" else written
+    same, said = shell_unchanged(launch)
+    checks = [(ST_MODE % (number, want_mode, "as before the run" if layout_kind == "pre" else "the written line"),
+               record.get("action") == "mode" and record.get("result") == "read" and record.get("mode") == want_mode and
+               layout is not None and layout[0] == want and same,
+               "%s; %s" % (shell_got(record, "result", "mode"), said))]
+    if run == "after_layout":
+        checks.append((ST_SHOWN % number, shell_hosted(launch), shell_panels_text(shell_panels(launch, "start"))))
+    return checks
+
+
+def shell_trial_checks(launches):
+    """The shell trial run's checks over its launches in order: (what, passed, what it rests on)."""
+    if not launches:
+        return [("The shell trial ran", False, "no shell_trial launch")]
+    run = shell_trial_spec(launches[0]).get("run")
+    actions = SHELL_TRIAL_RUN_ACTIONS.get(run)
+    if actions is None:
+        return [("The plan names a shell trial run", False, "run=%s" % run)]
+    got = tuple(shell_trial_spec(l).get("action", "-") for l in launches)
+    if got != actions:
+        return [("The run's launches, one action each: %s" % ", ".join(actions), False,
+                 "the launches' actions: %s" % (", ".join(got) or "none"))]
+    first = launches[0]
+    before1, after1 = shell_censuses(first)
+    pre = shell_layout(before1)
+    if pre is not None and pre[0] in ("error", "-"):
+        pre = None
+    rec1 = first.shell_trial or {}
+    written = rec1.get("written_sha", "-")
+    if written == "-":
+        written = rec1.get("line_hash")
+    checks = []
+    if run in SHELL_TRIAL_SWITCH_FAULTS:
+        checks += shell_fault_checks(first, 1, run, pre, written)
+        checks += shell_mode_checks(launches[1], 2, run, pre, written)
+    else:
+        trial1 = shell_trial_of(first)
+        ended = trial1.end_fields.get("status", "unfinished") if trial1 else "no trial"
+        checks.append((ST_SWITCH, rec1.get("action") == "switch" and rec1.get("step") == "end" and
+                       rec1.get("result") == "done" and rec1.get("mode_before") == "ready" and
+                       rec1.get("mode") == "in_shell" and ended == "ok",
+                       "%s; ended %s" % (shell_got(rec1, "step", "result", "mode_before", "mode"), ended)))
+        saved = shell_file(after1, "saved")
+        checks.append((ST_SAVED, pre is not None and saved == pre and rec1.get("saved_sha") == pre[0] and
+                       rec1.get("saved_bytes") == pre[1],
+                       "the layout before the run %s; the saved copy after launch 1 %s; the record's %s" % (
+                           shell_text(pre), shell_text(saved), shell_got(rec1, "saved_sha", "saved_bytes"))))
+        layout1 = shell_layout(after1)
+        checks.append((ST_R2, layout1 is not None and layout1[0] == rec1.get("written_sha") == rec1.get("line_hash"),
+                       "UI-Layout.txt after launch 1's quit %s; %s" % (shell_text(layout1),
+                                                                      shell_got(rec1, "written_sha", "line_hash"))))
+        checks.append((ST_RESTART % 1, rec1.get("restart") == "recorded" and rec1.get("restarts") == "1",
+                       shell_got(rec1, "restart", "restarts")))
+        second = launches[1]
+        rec2 = second.shell_trial or {}
+        before2, after2 = shell_censuses(second)
+        if run == "corrupt_saved":
+            saved_before, saved_after = shell_file(before2, "saved"), shell_file(after2, "saved")
+            layout_before, layout_after = shell_layout(before2), shell_layout(after2)
+            checks.append((ST_CORRUPT, rec2.get("action") == "back" and rec2.get("fault") == "corrupt_saved" and
+                           rec2.get("result") == "backup_damaged" and rec2.get("mode_before") == "in_shell" and
+                           rec2.get("mode") == "backup_damaged" and rec2.get("restart") == "none" and
+                           rec2.get("layout_sha") == written and layout_before is not None and
+                           layout_before[0] == written and layout_after == layout_before and pre is not None and
+                           saved_before == pre and shell_there(saved_after) and saved_after[0] != pre[0] and
+                           shell_there(shell_file(after2, "state")),
+                           "%s; UI-Layout.txt %s before, %s after; saved %s before, %s after; state after %s" % (
+                               shell_got(rec2, "result", "mode_before", "mode", "restart"), shell_text(layout_before),
+                               shell_text(layout_after), shell_text(saved_before), shell_text(saved_after),
+                               shell_text(shell_file(after2, "state")))))
+            checks += shell_mode_checks(launches[2], 3, run, pre, written)
+        elif run in SHELL_TRIAL_BACK_FAULTS:
+            checks += shell_fault_checks(second, 2, run, pre, written)
+            checks += shell_mode_checks(launches[2], 3, run, pre, written)
+        else:
+            edited = run == "edited"
+            checks.append((ST_HOSTED, shell_hosted(second), shell_panels_text(shell_panels(second, "start"))))
+            layout_before2 = shell_layout(before2)
+            if edited:
+                checks.append((ST_EDIT, shell_there(layout_before2) and layout_before2[0] != written and
+                               (pre is None or layout_before2[0] != pre[0]),
+                               "UI-Layout.txt before launch 2 %s; the written line %s" % (shell_text(layout_before2),
+                                                                                         shell_hash_text(written))))
+            want_before = "in_shell_edited" if edited else "in_shell"
+            trial2 = shell_trial_of(second)
+            ended2 = trial2.end_fields.get("status", "unfinished") if trial2 else "no trial"
+            checks.append((ST_BACK % want_before, rec2.get("action") == "back" and rec2.get("step") == "end" and
+                           rec2.get("result") == "done" and rec2.get("mode_before") == want_before and
+                           rec2.get("mode") == "ready" and pre is not None and rec2.get("layout_sha") == pre[0] and
+                           rec2.get("kept_edited") == ("1" if edited else "0") and ended2 == "ok",
+                           "%s; ended %s" % (shell_got(rec2, "result", "mode_before", "mode", "layout_sha", "kept_edited"),
+                                             ended2)))
+            if edited:
+                kept = shell_file(after2, "edited")
+                checks.append((ST_KEPT, shell_there(kept) and kept == layout_before2,
+                               "UI-Layout.shell-edited.txt after launch 2 %s; UI-Layout.txt before it %s" % (
+                                   shell_text(kept), shell_text(layout_before2))))
+            checks.append((ST_RESTART % 2, rec2.get("restart") == "recorded" and rec2.get("restarts") == "1",
+                           shell_got(rec2, "restart", "restarts")))
+            layout2, state2, saved2 = shell_layout(after2), shell_file(after2, "state"), shell_file(after2, "saved")
+            checks.append((ST_AFTER_BACK, pre is not None and layout2 == pre and state2 is not None and
+                           state2[0] == "none" and saved2 == pre,
+                           "after launch 2: UI-Layout.txt %s, state %s, saved %s; the layout before the run %s" % (
+                               shell_text(layout2), shell_text(state2), shell_text(saved2), shell_text(pre))))
+            third = launches[2]
+            rec3 = third.shell_trial or {}
+            before3, after3 = shell_censuses(third)
+            layout_before3, layout_after3 = shell_layout(before3), shell_layout(after3)
+            checks.append((ST_L3_LAYOUT, pre is not None and layout_before3 == pre and layout_after3 == pre,
+                           "UI-Layout.txt %s before launch 3, %s after; the layout before the run %s" % (
+                               shell_text(layout_before3), shell_text(layout_after3), shell_text(pre))))
+            same3, said3 = shell_unchanged(third)
+            checks.append((ST_L3_MODE, rec3.get("action") == "mode" and rec3.get("result") == "read" and
+                           rec3.get("mode") == "ready" and same3, "%s; %s" % (shell_got(rec3, "result", "mode"), said3)))
+            panels1, panels3 = shell_panels(first, "start"), shell_panels(third, "start")
+            checks.append((ST_L3_PANELS, bool(panels1) and panels1 == panels3,
+                           "launch 1: %s; launch 3: %s" % (shell_panels_text(panels1), shell_panels_text(panels3))))
+            listops = [t for t in third.trials if t.fields.get("kind") == "listops"]
+            statuses = [t.end_fields.get("status", "unfinished") for t in listops]
+            checks.append((ST_L3_SMOKE, bool(listops) and all(status == "ok" for status in statuses) and bool(third.smoke),
+                           "listops %s; smoke %s" % (", ".join(statuses) or "none",
+                                                     "%d fields" % len(third.smoke) if third.smoke else "none")))
+            census3 = census_verdict_of(third, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
+            checks.append((ST_L3_CENSUS, census3["word"] == "untouched", census3["text"]))
+    prefs = [l.done.get("prefs", "-") for l in launches]
+    checks.append((ST_PREFS, all(value in ("clean", "frames") for value in prefs),
+                   ", ".join("launch %d %s" % (i + 1, value) for i, value in enumerate(prefs))))
+    manifests = [l.done.get("manifest", "-") for l in launches]
+    checks.append((ST_MANIFEST, all(value == "clean" for value in manifests),
+                   ", ".join("launch %d %s" % (i + 1, value) for i, value in enumerate(manifests))))
+    stops = [l.guard_stops for l in launches]
+    checks.append((ST_PLAYED, not any(stops), ", ".join("launch %d %d" % (i + 1, n) for i, n in enumerate(stops))))
+    return checks
+
+
+def shell_trial_notes(launches):
+    """What the run records and doesn't judge: the window after the outside write (N14), Mac.UI.layoutID by launch, the
+    shell the copy has and the line's elements, and each launch's census."""
+    notes = []
+    first = launches[0]
+    start, after_write = shell_panels(first, "start"), shell_panels(first, "after_write")
+    if after_write:
+        notes.append("Launch 1's window a second after the outside write: %s (N14, expected the same)." % (
+            "the same panels" if after_write == start else "changed, %s against %s" % (shell_panels_text(after_write),
+                                                                                       shell_panels_text(start))))
+    ids = [(l.shell_trial or {}).get("layout_id_h", "-") for l in launches]
+    notes.append("Mac.UI.layoutID's hash by launch: %s (%s)." % (", ".join(shell_hash_text(i) for i in ids),
+                                                                 "the same throughout" if len(set(ids)) == 1 else "it changed"))
+    trial = shell_trial_of(first)
+    if trial is not None:
+        notes.append("JL Shell resolves: %s; its version through componentversion: %s; the line's elements beside "
+                     "simplaylist: %s." % ("yes" if trial.fields.get("shell") == "1" else "no",
+                                           trial.fields.get("shell_version", "-"), trial.fields.get("elements", "-")))
+    host_deltas, spl_allow = read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW)
+    for i, launch in enumerate(launches):
+        notes.append("Launch %d's census: %s." % (i + 1, census_verdict_of(launch, host_deltas, spl_allow)["text"]))
+    return notes
+
+
+def shell_verdict_launch(folder):
+    """A launch read from its folder with its plan and its measure.done, for the shell trial's verdict."""
+    launch = verdict_launch(folder)
+    done_path = os.path.join(folder, "measure.done")
+    if os.path.exists(done_path):
+        with open(done_path, encoding="utf-8") as f:
+            launch.done = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    return launch
+
+
+def shell_trial_verdict(folders):
+    """A shell trial run's launches, in order: pass, or fail and which checks."""
+    launches = [shell_verdict_launch(folder) for folder in folders]
+    if not any(shell_trial_spec(l) for l in launches):
+        return "fail: no shell_trial trial in these launches"
+    failed = [what for what, passed, _ in shell_trial_checks(launches) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def shell_trial_launches(launches):
+    """The label's shell trial launches by their launch number: one run per label."""
+    return sorted((l for l in launches if l.row == "shell_trial"), key=lambda l: l.rep)
+
+
+def shell_trial_lines(launches):
+    """The shell trial run's checks and notes, or nothing for a label with none."""
+    taken = shell_trial_launches(launches)
+    if not taken:
+        return []
+    run = shell_trial_spec(taken[0]).get("run", "-")
+    checks = shell_trial_checks(taken)
+    failed = [what for what, passed, _ in checks if not passed]
+    lines = ["## Shell trial", "",
+             "The shell trial's switch and restore in the real host (P9-9, \"Shell trial\" in docs/OPEN_PATH_PROBE.md): one "
+             "fresh run copy with JL Shell added, one shell_trial action per launch, the files judged by SHA-256 and size "
+             "from the census. skip_restore is the negative control, which must fail. Run %s: %s." % (
+                 run, "FAIL" if failed else "pass"), "",
+             "| Check | Result | What it rests on |", "|---|---|---|"]
+    for what, passed, evidence in checks:
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    lines.append("")
+    lines.extend("- " + note for note in shell_trial_notes(taken))
+    lines.append("")
+    return lines
+
+
+def shell_trial_flags(launches):
+    """A failing shell trial run's checks, but the negative control's, whose failure is what it shows."""
+    taken = shell_trial_launches(launches)
+    if not taken or shell_trial_spec(taken[0]).get("run") == "skip_restore":
+        return []
+    return ["the shell trial run: %s" % what for what, passed, _ in shell_trial_checks(taken) if not passed]
+
+
 def census_named(plan):
     """What a launch's plan names (K11): the GUID hashes of every "guid" in it, and whether a "name" in it is a fixture's.
     The content check holds only the playlists it doesn't name: a trial edits, and puts back, what it names."""
@@ -8202,11 +8615,12 @@ def census_kinds(plan, before=None):
 def read_census(path):
     """A census file: "head", "index", "orphans", "config" and "active" as fields, "playlists" by GUID hash and "order" of
     them, and from version 4 (Z1) "spl" and "jl", each line's fields by its code (spl:display_style, spl:anchors, jl:enabled,
-    jl:other), or None with no file."""
+    jl:other), from version 5 (P9-9) "layout" and "shell_trial" (folder, file:saved, file:state, file:edited), or None with no
+    file."""
     if not os.path.exists(path):
         return None
     census = {"head": {}, "index": {}, "orphans": {}, "config": {}, "active": {}, "playlists": {}, "order": [], "spl": {},
-              "jl": {}}
+              "jl": {}, "layout": {}, "shell_trial": {}}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             word, _, rest = line.strip().partition(" ")
@@ -8219,6 +8633,10 @@ def read_census(path):
                 census["head" if word == "census" else word] = fields
             elif word in ("spl", "jl") and (fields.get("key") or fields.get("family")):
                 census[word]["%s:%s" % (word, fields.get("key") or fields.get("family"))] = fields
+            elif word == "layout":
+                census["layout"] = fields
+            elif word == "shell_trial" and ("folder" in fields or "file" in fields):
+                census["shell_trial"]["folder" if "folder" in fields else "file:" + fields["file"]] = fields
     return census
 
 
@@ -8297,9 +8715,14 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
     if before is None or after is None:
         unread.append("no census %s the launch" % ("before" if before is None else "after"))
         return deltas, unread, rewritten
+    versions = []
     for census, when in ((before, "before"), (after, "after")):
-        if census["head"].get("version") != CENSUS_VERSION:
-            unread.append("the census %s is version %s, not %s" % (when, census["head"].get("version", "none"), CENSUS_VERSION))
+        version = census["head"].get("version", "none")
+        versions.append(version)
+        if version not in CENSUS_VERSIONS:
+            unread.append("the census %s is version %s, not %s" % (when, version, " or ".join(CENSUS_VERSIONS)))
+    if not unread and versions[0] != versions[1]:
+        unread.append("the census before is version %s and the census after version %s" % tuple(versions))
     if unread:
         return deltas, unread, rewritten
     active, why = census_active(before)
@@ -8345,6 +8768,10 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
             deltas.append(("content:" + ("active" if gh == active else kind), ""))
     if any(before["orphans"].get(key) != after["orphans"].get(key) for key in ("count", "set")):
         deltas.append(("orphans", "%s before, %s after" % (before["orphans"].get("count", "-"), after["orphans"].get("count", "-"))))
+    if versions[0] == "5":
+        trial_deltas, trial_unread = census_shell_trial_delta(before, after)
+        deltas += trial_deltas
+        unread += trial_unread
     was_rows, now_rows = before["config"].get("jl_browsing", "-"), after["config"].get("jl_browsing", "-")
     if not was_rows.isdigit() or not now_rows.isdigit():
         unread.append("config.sqlite's jl.browsing rows: %s before, %s after" % (was_rows, now_rows))
@@ -8353,6 +8780,48 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
         deltas.append(("jl_browsing", "rows in config.sqlite, %s before, %s after" % (was_rows, now_rows)))
     keyed, keyed_unread = census_keys_delta(before, after)
     return deltas + keyed, unread + keyed_unread, rewritten
+
+
+def census_shell_trial_delta(before, after):
+    """P9-9 (census version 5): the copy's UI-Layout.txt and the shell trial's folder and files, after against before, as
+    (code, note): layout, or shell_trial with what of it. A file or folder the census couldn't read (error), or a line one
+    census hasn't got, is unread."""
+    deltas, unread = [], []
+
+    def how(old, new):
+        return "added" if old == "none" else "removed" if new == "none" else "changed"
+
+    was, now = before["layout"], after["layout"]
+    if not was or not now:
+        unread.append("the census %s has no layout line" % ("before" if not was else "after"))
+    elif "error" in (was.get("vh"), now.get("vh")):
+        unread.append("UI-Layout.txt: %s before, %s after" % ("unread" if was.get("vh") == "error" else "read",
+                                                              "unread" if now.get("vh") == "error" else "read"))
+    elif (was.get("vh"), was.get("bytes")) != (now.get("vh"), now.get("bytes")):
+        deltas.append(("layout", "UI-Layout.txt %s" % how(was.get("vh"), now.get("vh"))))
+    old_trial, new_trial = before["shell_trial"], after["shell_trial"]
+    for key in ["folder"] + ["file:" + word for word in SHELL_TRIAL_CENSUS_FILES]:
+        old, new = old_trial.get(key), new_trial.get(key)
+        if old is None or new is None:
+            unread.append("the census %s has no shell_trial %s line" % ("before" if old is None else "after", key))
+            continue
+        if key == "folder":
+            if "error" in (old.get("folder"), new.get("folder")):
+                unread.append("the shell trial's folder: %s before, %s after" % (old.get("folder"), new.get("folder")))
+            elif old.get("folder") != new.get("folder"):
+                deltas.append(("shell_trial", "the folder %s" % ("made" if new.get("folder") == "present" else "gone")))
+            elif old.get("entries") != new.get("entries"):
+                deltas.append(("shell_trial", "the folder's entries, %s before, %s after" % (old.get("entries", "-"),
+                                                                                           new.get("entries", "-"))))
+        elif "error" in (old.get("vh"), new.get("vh")):
+            # A folder the census couldn't read is said once, on its own line's.
+            if "error" not in (old_trial.get("folder", {}).get("folder"), new_trial.get("folder", {}).get("folder")):
+                unread.append("the shell trial's %s: %s before, %s after" % (key[5:], "unread" if old.get("vh") == "error"
+                                                                             else "read", "unread" if new.get("vh") == "error"
+                                                                             else "read"))
+        elif (old.get("vh"), old.get("bytes")) != (new.get("vh"), new.get("bytes")):
+            deltas.append(("shell_trial", "%s %s" % (key[5:], how(old.get("vh"), new.get("vh")))))
+    return deltas, unread
 
 
 def census_keys_delta(before, after):
@@ -8393,7 +8862,10 @@ def census_in_process(launch, before, kinds=frozenset()):
     with one and no census says that, and is incomplete as a build from before W1 is."""
     deltas, unread = [], []
     if launch.census_cfg is None and not launch.census_pl:
-        if "inflight" in kinds:
+        if launch.fault_exit is not None:
+            unread.append("no in-process census: the launch exited at its shell trial fault, as a crash there would, "
+                          "before the plan's end")
+        elif "inflight" in kinds:
             unread.append("no in-process census: the in-flight trial quits in its query, and a census there would sit in the "
                           "gap it times, so the locks and the store's jl.browsing keys at the quit weren't read")
         else:
@@ -8483,14 +8955,18 @@ def census_verdict_of(launch, host_deltas, spl_allow=([], [])):
         if code not in grouped:
             order.append(code)
         grouped[code].append(note)
-    changed, allowed, ours = [], [], []
+    changed, allowed, ours, trial_files = [], [], [], []
     for code in order:
         notes = []
         for note in grouped[code]:
             if note and note not in notes:
                 notes.append(note)
         text = census_text(code, len(grouped[code]), notes)
-        if any(code == delta and (kind == "*" or kind in kinds) for kind, delta in entries):
+        # P9-9: in a shell_trial launch the copy's layout and the trial's folder are the trial's own files, which its own
+        # verdict holds to exactly what each step writes; in any other launch a change there is changed.
+        if code in SHELL_TRIAL_CENSUS_CODES and "shell_trial" in kinds:
+            trial_files.append(text)
+        elif any(code == delta and (kind == "*" or kind in kinds) for kind, delta in entries):
             allowed.append(text)
         elif any(code == delta and (kind == "*" or kind in kinds) for kind, delta in spl_entries):
             ours.append(text)
@@ -8505,6 +8981,8 @@ def census_verdict_of(launch, host_deltas, spl_allow=([], [])):
         text += " (host deltas allowed: %s)" % "; ".join(allowed)
     if ours:
         text += " (SimPlaylist's own writes allowed: %s)" % "; ".join(ours)
+    if trial_files:
+        text += " (the shell trial's own files: %s)" % "; ".join(trial_files)
     recorded = launch.census_cfg is not None or bool(launch.census_pl)
     roles = census_roles(launch)
     locks_text = None
@@ -8678,6 +9156,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(prefs_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
+    lines.extend(shell_trial_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
@@ -8685,7 +9164,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) + group_flags(launches) +
-             sort_flags(launches) +
+             sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -8790,6 +9269,8 @@ def main():
                         "(P9-7, N3), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-ab", metavar="FOLDER", nargs="+", help="prints P9-8's A/B of --sort --own-window off and on "
                         "launches (N15): a table by step and arm, then \"result: gain\" or \"result: no gain: <why>\"")
+    parser.add_argument("--shell-trial-verdict", metavar="FOLDER", nargs="+", help="prints what a --shell-trial run came to "
+                        "(P9-9), its launches' folders in order, two or three: pass, or fail and which checks")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -8839,6 +9320,14 @@ def main():
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
         print(sort_quit_verdict(*args.sort_quit_verdict))
+        return
+    if args.shell_trial_verdict:
+        if len(args.shell_trial_verdict) not in (2, 3):
+            parser.error("--shell-trial-verdict takes the run's two or three launches' folders, in order")
+        for folder in args.shell_trial_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print(shell_trial_verdict(args.shell_trial_verdict))
         return
     if args.sort_ab:
         for folder in args.sort_ab:

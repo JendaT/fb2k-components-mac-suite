@@ -286,7 +286,7 @@ EOF
     # What the fake app does with a plan of timing, fixture or shots trials: writes what the
     # probe would, and for fixtures, the files the host would.
     cat > "$FAKE/fake_trials.py" <<'EOF'
-import json, os, re, sqlite3, struct, sys, zlib
+import hashlib, json, os, re, sqlite3, struct, sys, zlib
 
 plan_path, events_path, mode, home = sys.argv[1:5]
 fake = os.environ["SPL_FAKE"]
@@ -794,9 +794,144 @@ def prefs_trial(index, trial):
                      % (now, index, len(PREFS_ROWS), len(PREFS_ROWS) - 1, len(PREFS_ROWS) - 1))
     lines.append("# trial_end\t%d\tindex=%d kind=prefs status=ok elapsed_ms=3000 guard_stops=0" % (now, index))
 
+# P9-9: the shell_trial trial, as the probe runs it through ShellTrialFiles on the run copy's files: the panels census (a
+# panel in the shell when the layout the process started with names jl_shell), the action, the line. A step fault notes
+# # fault_exit and the plan ends there, with no plan end and nothing the host writes at quit, as the probe's _exit(70).
+# shell_rewrite (app_mode): the host writes the saved layout back over the switch's line at quit (R2 not holding).
+shell_plan = any(t.get("kind") == "shell_trial" for t in plan["trials"])
+fault_exited = False
+ST_PROFILE = os.path.join(home, "Library/foobar2000-v2")
+ST_FOLDER = os.path.join(ST_PROFILE, "simplaylist_shell")
+ST_LAYOUT = os.path.join(ST_PROFILE, "UI-Layout.txt")
+ST_LINE = b"jl_shell mode=window chrome=standard meter=0 pages=simplaylist,albumart_ext sidebar=none inspector=none controls=none seekbar=none"
+
+def st_read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+def st_sha(data):
+    return "none" if data is None else hashlib.sha256(data).hexdigest()
+
+def st_write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+
+def st_record():
+    data = st_read(os.path.join(ST_FOLDER, "state.txt"))
+    if data is None:
+        return None
+    return dict(line.split("=", 1) for line in data.decode().splitlines() if "=" in line)
+
+def st_mode():
+    layout, record = st_read(ST_LAYOUT), st_record()
+    if record is None:
+        return "already_shell" if layout is not None and layout.lstrip().startswith(b"jl_shell") else "ready"
+    if st_sha(st_read(os.path.join(ST_FOLDER, "UI-Layout.saved.txt"))) != record.get("saved_sha256"):
+        return "backup_damaged"
+    if layout is not None and st_sha(layout) == record.get("written_sha256"):
+        return "in_shell"
+    saved_now = (layout is not None and st_sha(layout) == record.get("saved_sha256")) if record.get("existed") == "1" else layout is None
+    return "own_layout" if saved_now else "in_shell_edited"
+
+ST_STARTED_IN_SHELL = (st_read(ST_LAYOUT) or b"").lstrip().startswith(b"jl_shell")
+
+def shell_trial(index, trial):
+    global now, fault_exited
+    action, fault = trial.get("action"), trial.get("fault", "")
+
+    def panels(when):
+        global now
+        now += 1000000
+        params = "host=1 slot=page chrome=full bind=active" if ST_STARTED_IN_SHELL else "host=0 slot=- chrome=full bind=active"
+        lines.append("# shell_trial_panel\t%d\tindex=%d when=%s i=0 %s hidden=0" % (now, index, when, params))
+        lines.append("# shell_trial_panels\t%d\tindex=%d when=%s settle=ok waited_ms=100 panels=1 visible=1 hosted=%d"
+                     % (now, index, when, 1 if ST_STARTED_IN_SHELL else 0))
+
+    def line(step, result, mode_before, record, restart, kept=0, changed=0):
+        global now
+        now += 1000000
+        record = record or {}
+        lines.append("# shell_trial\t%d\tindex=%d action=%s fault=%s step=%s result=%s mode_before=%s mode=%s layout_sha=%s "
+                     "saved_sha=%s saved_bytes=%s written_sha=%s line_hash=%s layout_changed=%d kept_edited=%d restart=%s "
+                     "restarts=%d layout_id_h=%s reason=-"
+                     % (now, index, action, fault or "-", step, result, mode_before, st_mode(), st_sha(st_read(ST_LAYOUT)),
+                        record.get("saved_sha256", "-"), record.get("saved_bytes", "-"), record.get("written_sha256", "-"),
+                        st_sha(ST_LINE), changed, kept, restart, 1 if restart == "recorded" else 0, "ab" * 32))
+
+    def stop(point, mode_before, changed=0):
+        global fault_exited
+        line(point, "stopped", mode_before, st_record(), "none", changed=changed)
+        lines.append("# fault_exit\t%d\tindex=%d point=%s code=70" % (now, index, point))
+        fault_exited = True
+
+    mode_before = st_mode()
+    now += 1000000
+    lines.append("# trial_begin\t%d\tindex=%d kind=shell_trial run=%s action=%s fault=%s mode=%s layout_sha=%s shell=1 "
+                 "shell_version=0.1.3 elements=albumart_ext" % (now, index, trial.get("run", "-"), action, fault or "-",
+                                                               mode_before, st_sha(st_read(ST_LAYOUT))))
+    panels("start")
+    result, restart, kept, changed, record = "read", "none", 0, 0, None
+    if action == "switch":
+        if mode_before not in ("ready", "own_layout"):
+            result = "refused"
+        else:
+            original = st_read(ST_LAYOUT)
+            st_write(os.path.join(ST_FOLDER, "UI-Layout.saved.txt"), original or b"")
+            if fault == "after_saved":
+                return stop(fault, mode_before)
+            st_write(os.path.join(ST_FOLDER, "state.txt"), (
+                "version=1\nsaved_sha256=%s\nsaved_bytes=%d\nexisted=%d\nwritten_sha256=%s\nswitched_at=1\n"
+                % (st_sha(original or b""), len(original or b""), 0 if original is None else 1, st_sha(ST_LINE))).encode())
+            if fault == "after_state":
+                return stop(fault, mode_before)
+            st_write(ST_LAYOUT, ST_LINE)
+            if fault == "after_layout":
+                return stop(fault, mode_before, 1)
+            panels("after_write")
+            result, restart, changed = "done", "recorded", 1
+    elif action == "back":
+        if fault == "corrupt_saved":
+            saved = bytearray(st_read(os.path.join(ST_FOLDER, "UI-Layout.saved.txt")) or b"x")
+            saved[0] ^= 1
+            st_write(os.path.join(ST_FOLDER, "UI-Layout.saved.txt"), bytes(saved))
+        if fault == "skip_restore":
+            result, restart = "done", "recorded"
+        else:
+            now_mode = st_mode()
+            if now_mode == "backup_damaged":
+                result = "backup_damaged"
+            elif now_mode not in ("in_shell", "in_shell_edited"):
+                result = "refused"
+            else:
+                record, layout = st_record(), st_read(ST_LAYOUT)
+                if now_mode == "in_shell_edited" and layout is not None:
+                    st_write(os.path.join(ST_FOLDER, "UI-Layout.shell-edited.txt"), layout)
+                    kept = 1
+                if fault == "back_after_edited_copy":
+                    return stop(fault, mode_before)
+                if record.get("existed") == "1":
+                    st_write(ST_LAYOUT, st_read(os.path.join(ST_FOLDER, "UI-Layout.saved.txt")))
+                elif os.path.exists(ST_LAYOUT):
+                    os.remove(ST_LAYOUT)
+                if fault == "back_after_restore":
+                    return stop(fault, mode_before, 1)
+                os.remove(os.path.join(ST_FOLDER, "state.txt"))
+                result, restart, changed = "done", "recorded", 1
+    line("end", result, mode_before, record or st_record(), restart, kept, changed)
+    lines.append("# trial_end\t%d\tindex=%d kind=shell_trial status=ok elapsed_ms=1500 guard_stops=0" % (now, index))
+
 for index, trial in enumerate(plan["trials"]):
     kind = trial["kind"]
     if kind == "quiet":
+        continue
+    if kind == "shell_trial":
+        shell_trial(index, trial)
+        if fault_exited:
+            break
         continue
     if kind == "browsing_hidden":
         browsing_hidden_trial(index, trial)
@@ -812,7 +947,7 @@ for index, trial in enumerate(plan["trials"]):
         for field in ("playlists=4", "is_playing=0", "guard_stops=0", "draw_fired=1"):
             lines.append("# smoke\t%d\t%s" % (now, field))
         continue
-    if kind == "smoke" and welcome_plan:
+    if kind == "smoke" and (welcome_plan or shell_plan):
         # What the smoke trial writes that smoke-check reads, as the bash fake's smoke launch does, with the run copy's own
         # playlist count, and a new file the launch makes in the copy's profile, which smoke-check sees by its folder's time.
         count = len([l for l in open(os.path.join(lists, "index.txt"), "rb").read().splitlines() if l])
@@ -1518,6 +1653,11 @@ for index, trial in enumerate(plan["trials"]):
         end_fields = "index=%d status=settled" % index
     lines.append("# trial_end\t%d\t%s elapsed_ms=1 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=%d anchor_ok=%d anchor_index=%d anchor_offset=0.00%s"
                  % (now, end_fields, active_ok, 0 if mode == "wrong_anchor" else 1, seed, cold_fields))
+if fault_exited:
+    # The probe's _exit(70) at a shell trial's step fault: no plan end, no census at it, nothing the host writes at quit.
+    with open(events_path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    sys.exit(0)
 lines.append("# loads_wait\t%d\tstatus=%s" % (now, "timeout out=2 waited_ms=60000" if mode == "loads_timeout" else "back out=0 waited_ms=1"))
 lines.append("# recheck_wait\t%d\tstatus=%s" % (now, "timeout out=1 waited_ms=3000" if mode == "recheck_timeout" else "back out=0 waited_ms=1"))
 
@@ -1593,14 +1733,20 @@ if sort_quit_plan:
     ev("quit_wait_b")
     ev("sort_order_e", 200000, 2)
     ev("quit_wait_e", 0)
-if welcome_plan:
-    # The quit: on_quit's flush and the wait for workers, and a sheet still up ends closed, nothing written (Z5).
+if welcome_plan or shell_plan:
+    # The quit: on_quit's flush and the wait for workers, which smoke-check reads (a shell trial's launch 3 has one), and a
+    # sheet still up ends closed, nothing written (Z5).
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
     ev("quit_wait_e", 0)
-    if welcome_state["up"]:
+    if welcome_plan and welcome_state["up"]:
         lines.append("# welcome_end\t%d\toutcome=closed via=quit writes=- readback=-" % now)
         lines.append("# welcome_writes\t%d\tkeys=-" % now)
+# R2 not holding: the host writes the layout it started with back at quit, over the switch's line.
+if mode == "shell_rewrite" and any(t.get("kind") == "shell_trial" and t.get("action") == "switch" for t in plan["trials"]):
+    saved = st_read(os.path.join(ST_FOLDER, "UI-Layout.saved.txt"))
+    if saved is not None:
+        st_write(ST_LAYOUT, saved)
 with open(events_path, "w") as f:
     f.write("\n".join(lines) + "\n")
 EOF
@@ -1619,6 +1765,8 @@ case "$mode" in
     hang) exec sleep 300 ;;
     refuse) echo "reason outside" > "$out/refused.txt"; exec sleep 300 ;;
     crash) printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
+    # The shell trial's step fault (P9-9): the probe notes it and exits there with 70, no plan_done.
+    fault_exit) printf '# spl_probe\t1\n# fault_exit\t1\tindex=0 point=after_saved code=70\n' > "$events"; exit 70 ;;
     crash_once) rm -f "$SPL_FAKE/app_mode"; printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
     # The playback guard stepping in, then a crash: a failed attempt with a guard line, once (K2, BC-F). It lives a second,
     # so the launch sees its process and writes its pid: an attempt that started.
@@ -1677,7 +1825,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -2184,6 +2332,15 @@ expect "manifest-before" 0 -- manifest-before m3
 rm "$DAILY/foo_plorg.yaml"
 expect "a removed file is a stop" 3 -- manifest-diff m3
 echo yaml > "$DAILY/foo_plorg.yaml"
+# P9-9: the shell trial's folder in the daily profile, should a trial ever reach it: the folder coming is a change, and a
+# file in it.
+expect "manifest-before" 0 -- manifest-before m4
+mkdir "$DAILY/simplaylist_shell"
+expect "a shell trial folder appearing in the daily profile is a stop (P9-9)" 3 -- manifest-diff m4
+expect "manifest-before" 0 -- manifest-before m5
+echo saved > "$DAILY/simplaylist_shell/UI-Layout.saved.txt"
+expect "and a file in it" 3 -- manifest-diff m5
+/bin/rm -rf "${DAILY:?}/simplaylist_shell"
 FINGERPRINT="$(daily_fingerprint)"
 
 section "prefs"
@@ -2241,6 +2398,23 @@ plutil -replace "foo_ui_std-tabs-other" -integer 2 "$FAKE/prefs.plist"
 /bin/cp "$FAKE/prefs.plist" "$OUTM/defaults-before.plist"
 plutil -replace "foo_ui_std-tabs-other" -integer 3 "$FAKE/prefs.plist"
 expect "a changed tabs key stays a stop" 3 -- prefs-diff p --allow-added-tabs
+/bin/cp "$PREFS_SAVED" "$FAKE/prefs.plist"
+# N14: with --fail-removed any removed key is a stop, a frame's too; an added tabs key is still --allow-added-tabs's.
+/bin/cp "$PREFS_SAVED" "$OUTM/defaults-before.plist"
+plutil -remove "NSSplitView Subview Frames split-a" "$FAKE/prefs.plist"
+rm -f "$FAKE/defaults.log"
+expect "a removed frame key is no stop by default" 0 -- prefs-diff p
+output_has "says so" "FRAME removed, not the sandbox's value, left alone: NSSplitView Subview Frames split-a"
+expect "with --fail-removed it is (N14)" 3 -- prefs-diff p --restore --fail-removed
+output_has "says which" "STOP removed, with --fail-removed: NSSplitView Subview Frames split-a"
+output_has "and why" "or a key was removed. Launches stop."
+same "status stop" "$(cat "$OUTM/prefs-diff.status")" "stop"
+same "a stop writes nothing" "$(grep -cE '^(write|delete)' "$FAKE/defaults.log")" "0"
+/bin/cp "$PREFS_SAVED" "$FAKE/prefs.plist"
+plutil -insert "foo_ui_std-tabs-ABCD" -integer 1 "$FAKE/prefs.plist"
+expect "--fail-removed leaves an added tabs key to --allow-added-tabs" 0 -- prefs-diff p --allow-added-tabs --fail-removed
+output_has "says so" "TABS added"
+expect "an unknown option" 1 -- prefs-diff p --fail-added
 /bin/cp "$PREFS_SAVED" "$FAKE/prefs.plist"
 
 section "launch and wait"
@@ -2660,6 +2834,23 @@ echo crash > "$FAKE/app_mode"
 expect "launch" 0 -- launch l12
 expect "ending before the plan finished fails" 2 -- wait l12 --timeout 30
 output_has "crash" "before its plan finished"
+expect "--fault-exit doesn't take a crash with no fault exit" 2 -- wait l12 --timeout 30 --fault-exit
+output_has "says so" "before its plan finished"
+clear_flags
+# P9-9: the shell trial's step faults note # fault_exit and exit there with 70. Only --fault-exit takes that, and with it a
+# plan that finished means the fault never fired.
+prepare l12f
+echo fault_exit > "$FAKE/app_mode"
+expect "launch" 0 -- launch l12f
+expect "a fault exit without --fault-exit fails as a crash" 2 -- wait l12f --timeout 30
+output_has "says so" "before its plan finished"
+expect "--fault-exit takes it (P9-9)" 0 -- wait l12f --timeout 30 --fault-exit
+output_has "says so" "ended at its plan's fault exit, as a crash there would"
+clear_flags
+prepare l12g
+expect "launch" 0 -- launch l12g --trials smoke
+expect "--fault-exit with the plan finished: the fault never fired" 2 -- wait l12g --timeout 30 --fault-exit
+output_has "says so" "the fault never fired"
 clear_flags
 
 section "--direct"
@@ -2862,9 +3053,11 @@ quarantined() { xattr "$1" 2>/dev/null | grep -c '^com.apple.quarantine$'; }
 for name in shell-tabs shell-typed shell-chrome; do
     exists "the template $name" "$LAYOUTS/$name.txt"
 done
-same "only the tabs template names the shell" "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename)" "shell-tabs.txt"
-same "each shell template is stacked: one splitter, two panels" \
-    "$(for f in "$LAYOUTS"/shell-*.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
+# P9-9's shell-trial-edited.txt is the shell trial's edit, one JL Shell line written over the switch's, not a panels layout.
+same "only the tabs template and the shell trial's edit name the shell" \
+    "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename | tr '\n' ' ')" "shell-tabs.txt shell-trial-edited.txt "
+same "each panels shell template is stacked: one splitter, two panels" \
+    "$(for f in "$LAYOUTS"/shell-tabs.txt "$LAYOUTS"/shell-typed.txt "$LAYOUTS"/shell-chrome.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
 # W2's bound templates: placeholders for the fixtures' GUIDs, and never a GUID or a name.
 for name in bound-pair bound-mixed bound-one; do
     exists "the template $name" "$LAYOUTS/$name.txt"
@@ -3228,8 +3421,8 @@ same "no GUID and no name in it" "$(grep -ciE '[0-9a-f]{8}-[0-9a-f]{4}-|probe 10
 same "the config's rows" "$(grep '^config ' "$CENSUS")" "config jl_browsing=0 configInts=0 configStrings=0 configBlobs=0 configReals=- config=-"
 # W2d: the playlist active at launch, base's: the one at base's index 0, USER_1.
 same "the playlist active at launch, base's" "$(grep '^active ' "$CENSUS")" "active index=0 gh=88892aa2cc21bd66 from=base base=0 config=0"
-# Z1: version 4, a line per fixed name, the families by counts and hashes, the jl.browsing keys by name.
-same "version 4" "$(head -1 "$CENSUS")" "census version=4 when=before"
+# Z1: a line per fixed name, the families by counts and hashes, the jl.browsing keys by name; version 5 from P9-9.
+same "version 5" "$(head -1 "$CENSUS")" "census version=5 when=before"
 same "a line per fixed name" "$(grep -c '^spl key=' "$CENSUS")" "$SPL_FIXED"
 same "with its table and the hash of its row" "$(grep '^spl key=display_size ' "$CENSUS")" \
     "spl key=display_size table=configInts vh=$(vh_of "$(printf 'configInts\t1')")"
@@ -3246,6 +3439,7 @@ same "the jl.browsing keys by name, none there" "$(grep '^jl key=' "$CENSUS" | a
     "key=enabled vh=none key=owner.browser vh=none key=owner.nowplaying vh=none key=owner.copies vh=none"
 same "no family's name in it" "$(grep -ciE 'three|four|nobody_names_me|scroll_anchor|group_cache' "$CENSUS")" "0"
 output_has "says which" "active at launch index 0 from base"
+output_has "and the layout and the shell trial's folder (P9-9)" "shell trial folder none"
 expect "not twice" 1 -- census cn1 before
 mkdir -p "$ROOT/out/cn1y"
 echo 1 > "$ROOT/out/cn1y/launch.pid"
@@ -3332,6 +3526,42 @@ census_after_change cn8 "mv '$USER_PROPS' '$FAKE/props.aside' && ln -s '$FAKE/pr
 same "a link isn't opened" "$(census_verdict cn8)" "incomplete: a user playlist's props file: read before, error after"
 /bin/rm -f "$USER_PROPS"
 mv "$FAKE/props.aside" "$USER_PROPS"
+# P9-9 (census version 5): the copy's UI-Layout.txt and the shell trial's folder, by hash and size, never their text.
+RUN_PROFILE="$ROOT/run/Library/foobar2000-v2"
+TRIAL_DIR="$RUN_PROFILE/simplaylist_shell"
+cp -p "$RUN_PROFILE/UI-Layout.txt" "$FAKE/layout.aside"
+same "the copy's layout by hash and size" "$(grep '^layout ' "$CENSUS")" \
+    "layout vh=$(/usr/bin/shasum -a 256 "$RUN_PROFILE/UI-Layout.txt" | cut -d' ' -f1) bytes=$(stat -f %z "$RUN_PROFILE/UI-Layout.txt")"
+same "no trial folder: its lines say none" "$(grep '^shell_trial ' "$CENSUS" | tr '\n' '|')" \
+    "shell_trial folder=none entries=-|shell_trial file=saved vh=none bytes=-|shell_trial file=state vh=none bytes=-|shell_trial file=edited vh=none bytes=-|"
+census_after_change cn32 "printf 'jl_shell mode=window' > '$RUN_PROFILE/UI-Layout.txt'"
+same "a layout written over" "$(census_verdict cn32)" "changed: layout (UI-Layout.txt changed)"
+same "its hash and size" "$(grep '^layout ' "$ROOT/out/cn32/census-after.txt")" "layout vh=$(vh_of 'jl_shell mode=window') bytes=20"
+census_after_change cn33 "mkdir '$TRIAL_DIR' && printf 'saved' > '$TRIAL_DIR/UI-Layout.saved.txt' && printf 'version=1\n' > '$TRIAL_DIR/state.txt'"
+same "the trial's folder made" "$(census_verdict cn33)" "changed: shell_trial (the folder made; saved added; state added)"
+same "with its entries" "$(grep '^shell_trial folder=' "$ROOT/out/cn33/census-after.txt")" "shell_trial folder=present entries=2"
+same "the saved copy by hash and size" "$(grep '^shell_trial file=saved ' "$ROOT/out/cn33/census-after.txt")" \
+    "shell_trial file=saved vh=$(vh_of saved) bytes=5"
+same "no text of a file in it" "$(grep -c 'version=1\|mode=window' "$ROOT/out/cn33/census-after.txt")" "0"
+printf '{"trials": [{"kind": "shell_trial"}]}\n' > "$ROOT/out/cn33/plan.json"
+same "in a shell_trial launch they are the trial's own files" "$(census_verdict cn33)" \
+    "untouched (the shell trial's own files: shell_trial (the folder made; saved added; state added))"
+printf '* shell_trial\n' > "$FAKE/trial_deltas"
+same "which no control file can allow elsewhere" \
+    "$(python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/cn32" --host-deltas "$FAKE/trial_deltas" --spl-allow "$FAKE/no_deltas")" \
+    "changed: layout (UI-Layout.txt changed); not read: the host deltas file's line 1: shell_trial isn't a delta a control may allow"
+census_after_change cn34 "printf 'edited' > '$TRIAL_DIR/UI-Layout.shell-edited.txt' && printf 'x' > '$TRIAL_DIR/.UI-Layout.txt.simplaylist-tmp'"
+same "an edited copy and a temp file left over" "$(census_verdict cn34)" \
+    "changed: shell_trial (the folder's entries, 2 before, 4 after; edited added)"
+census_after_change cn35 "mv '$TRIAL_DIR' '$FAKE/trial.aside' && ln -s '$FAKE/trial.aside' '$TRIAL_DIR'"
+same "a folder that's a link isn't read" "$(census_verdict cn35)" "incomplete: the shell trial's folder: present before, error after"
+same "nor its files" "$(grep '^shell_trial file=saved ' "$ROOT/out/cn35/census-after.txt")" "shell_trial file=saved vh=error bytes=-"
+/bin/rm -f "$TRIAL_DIR"
+/bin/rm -rf "${FAKE:?}/trial.aside"
+census_after_change cn36 "/bin/rm '$RUN_PROFILE/UI-Layout.txt' && ln -s '$FAKE/layout.aside' '$RUN_PROFILE/UI-Layout.txt'"
+same "a layout that's a link isn't read" "$(census_verdict cn36)" "incomplete: UI-Layout.txt: read before, unread after"
+/bin/rm -f "$RUN_PROFILE/UI-Layout.txt"
+cp -p "$FAKE/layout.aside" "$RUN_PROFILE/UI-Layout.txt"
 
 # W2d: the playlist active at launch is base's, the one at the index base's config.sqlite holds, found by its GUID in the
 # run copy's index.txt, whatever the run copy's config.sqlite holds: prepare-run --active's seed, or what the host saved
@@ -4356,7 +4586,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern or --sort)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -4398,7 +4628,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -4498,7 +4728,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -4570,7 +4800,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run" "--label wdo --compare p4-base"
@@ -4682,7 +4912,7 @@ if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has 
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
 output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
@@ -4769,7 +4999,7 @@ same "and with the arms the wrong way round, no gain" \
 expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
-output_has "says so" "--prefs, --group-pattern or --sort): no timing runs on its layout or with its keys"
+output_has "says so" "--prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
 echo sort_bad > "$FAKE/app_mode"
 expect_measure "an unverified sort fails it" 2 -- --sort --label so2
 output_has "says which" "Header sort (main): fail: 10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
@@ -4786,6 +5016,92 @@ same "launch 1 checked as an in-flight quit" "$(grep -c '^quit=clean$' "$ROOT/ou
 same "launch 2's plan: smoke, then quit_check" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([(x["kind"], x.get("variant")) for x in p["trials"]])' "$ROOT/out/so4.sort_quit.r2.app.a1/plan.json")" \
     "[('smoke', None), ('sort', 'quit_check')]"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the shell trial (P9-9)"
+st_plan_of() {
+    python3 -I -c 'import json, sys
+p = json.load(open(sys.argv[1]))
+t = p["trials"]
+s = [x for x in t if x["kind"] == "shell_trial"][0]
+print([x["kind"] for x in t], s.get("run"), s.get("action"), s.get("fault", "-"))' "$ROOT/out/$1/plan.json"
+}
+RUN_SHELL="$ROOT/run/Library/foobar2000-v2"
+expect_measure "it needs a run" 1 -- --shell-trial
+expect_measure "a run it hasn't got" 1 -- --shell-trial restart --label st0
+output_has "says which" "--shell-trial takes one of: main edited after_saved after_state after_layout corrupt_saved back_after_edited_copy back_after_restore skip_restore. 'restart' isn't one"
+expect_measure "it needs a label" 1 -- --shell-trial main
+expect_measure "not with the panels" 1 -- --shell-trial main --panels --layout "$PL/shell-tabs.txt" --label st0
+output_has "says so" "--shell-trial takes a run, a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor a component added by hand" 1 -- --shell-trial main --add-component foo_jl_shell --label st0
+expect_measure "nor the sort" 1 -- --shell-trial main --sort --label st0
+expect_measure "nor the welcome sheet" 1 -- --shell-trial main --welcome skip --label st0
+expect_measure "nor a reused copy" 1 -- --shell-trial main --reuse-run --label st0
+expect_measure "nor a style" 1 -- --shell-trial main --style grid --label st0
+same "shell-trial-edited.txt: one JL Shell line that no switch writes" "$(cat "$PL/shell-trial-edited.txt")" "jl_shell mode=tabs pages=simplaylist"
+expect_measure "a dry run" 0 -- --shell-trial main --label stdry --dry-run
+output_has "three launches" "The shell trial run main: 3 launches on one fresh run copy with JL Shell added (switch back mode)"
+output_has "the shell into the copy" "probe_sandbox.sh prepare-run --add-component foo_jl_shell"
+output_has "launch 1" "stdry.shell_trial.r1.app.a1: shell_trial switch"
+output_has "launch 2" "stdry.shell_trial.r2.app.a1: shell_trial back"
+output_has "launch 3, then listops and smoke" "stdry.shell_trial.r3.app.a1: shell_trial mode, then quiet 10k listops listops, listops 10k listops listops, then smoke"
+output_has "prefs-diff takes tabs and fails on a removed key (N14)" "probe_sandbox.sh prefs-diff stdry.shell_trial.r1.app.a1 --restore --allow-added-tabs --fail-removed"
+output_has "launch 3's smoke-check" "probe_sandbox.sh smoke-check stdry.shell_trial.r3.app.a<n>"
+output_has "the verdict to come" "probe_report.py --shell-trial-verdict"
+same "no wait takes a fault exit" "$(printf '%s\n' "$OUTPUT" | grep -c -- '--fault-exit')" "0"
+same "it writes nothing" "$(launch_folders stdry)" "0"
+expect_measure "a dry run of a step fault" 0 -- --shell-trial after_state --label stdry --dry-run
+output_has "two launches" "The shell trial run after_state: 2 launches on one fresh run copy with JL Shell added (switch mode)"
+output_has "the fault's launch" "stdry.shell_trial.r1.app.a1: shell_trial switch with the fault after_state, which exits there (70) as a crash would"
+output_has "its wait takes the fault exit" "probe_sandbox.sh wait stdry.shell_trial.r1.app.a1 --timeout 720 --fault-exit"
+same "and only its" "$(printf '%s\n' "$OUTPUT" | grep -c -- '--fault-exit')" "1"
+expect_measure "a dry run of the edit" 0 -- --shell-trial edited --label stdry --dry-run
+output_has "the edit between launches 1 and 2" "probe_sandbox.sh prepare-run --layout $PL/shell-trial-edited.txt"
+expect_measure "a dry run of the negative control" 0 -- --shell-trial skip_restore --label stdry --dry-run
+output_has "its Back" "stdry.shell_trial.r2.app.a1: shell_trial back with the fault skip_restore"
+
+expect_measure "main" 0 -- --shell-trial main --label stm
+output_has "its verdict" "Shell trial (main): pass"
+same "launch 1: the switch" "$(st_plan_of stm.shell_trial.r1.app.a1)" "['shell_trial'] main switch -"
+same "launch 2: back" "$(st_plan_of stm.shell_trial.r2.app.a1)" "['shell_trial'] main back -"
+same "launch 3: mode, listops, smoke" "$(st_plan_of stm.shell_trial.r3.app.a1)" "['shell_trial', 'quiet', 'listops', 'smoke'] main mode -"
+same_file "the copy's layout as base's again" "$ROOT/base/Library/foobar2000-v2/UI-Layout.txt" "$RUN_SHELL/UI-Layout.txt"
+same "the saved copy kept, state.txt gone" "$(ls "$RUN_SHELL/simplaylist_shell" | tr '\n' ' ')" "UI-Layout.saved.txt "
+same "JL Shell in the copy" "$(ls "$RUN_SHELL/user-components" | grep -c '^foo_jl_shell$')" "1"
+same "and never in base" "$(ls "$ROOT/base/Library/foobar2000-v2/user-components" | grep -c '^foo_jl_shell$')" "0"
+same "launch 1's census: the trial's own files" "$(sed -n 's/^census=//p' "$ROOT/out/stm.shell_trial.r1.app.a1/measure.done")" "untouched"
+same "its census after has the switch's line" "$(grep -c '^layout vh=' "$ROOT/out/stm.shell_trial.r1.app.a1/census-after.txt")" "1"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "stm.shell_trial"
+if report_of stm | grep -q '^## Shell trial'; then ok; else bad "the report has no Shell trial section"; fi
+if report_of stm | grep -q '^- the shell trial run'; then bad "the report flags a passing shell trial"; else ok; fi
+expect_measure "a rerun has nothing to do" 0 -- --shell-trial main --label stm
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label stmx --reuse-run
+output_has "says so" "--sort or --shell-trial): no timing runs on its layout or with its keys"
+expect_measure "edited" 0 -- --shell-trial edited --label ste
+output_has "its verdict" "Shell trial (edited): pass"
+same_file "the edit kept as UI-Layout.shell-edited.txt" "$PL/shell-trial-edited.txt" "$RUN_SHELL/simplaylist_shell/UI-Layout.shell-edited.txt"
+expect_measure "after_layout" 0 -- --shell-trial after_layout --label stal
+output_has "its verdict" "Shell trial (after_layout): pass"
+same "launch 1 ended at its fault, with no plan_done" \
+    "$(cat "$ROOT/out/stal.shell_trial.r1.app.a1"/events-*.tsv | grep -c '^# plan_done') $(cat "$ROOT/out/stal.shell_trial.r1.app.a1"/events-*.tsv | grep -c '^# fault_exit')" "0 1"
+same "the copy left in the shell" "$(cat "$RUN_SHELL/UI-Layout.txt" | cut -d' ' -f1)" "jl_shell"
+for fault in after_saved after_state corrupt_saved back_after_edited_copy back_after_restore; do
+    expect_measure "$fault" 0 -- --shell-trial "$fault" --label "st_$fault"
+    output_has "its verdict" "Shell trial ($fault): pass"
+done
+expect_measure "the negative control fails" 2 -- --shell-trial skip_restore --label stsk
+output_has "says which" "Shell trial (skip_restore): fail: Launch 2's Back ran to its end from in_shell and put the saved bytes back: the mode reads ready"
+output_has "and the file check" "Launch 3: UI-Layout.txt is the layout as it was before the run, byte for byte"
+output_has "says it must" "skip_restore is the negative control: its verdict must fail."
+output_has "and exits" "a check of the shell trial failed"
+if report_of stsk | grep -q '^- the shell trial run'; then bad "the report flags the negative control"; else ok; fi
+echo shell_rewrite > "$FAKE/app_mode"
+expect_measure "R2 not holding fails, and says the stop condition" 2 -- --shell-trial main --label str2
+output_has "the R2 check" "R2: after launch 1's quit UI-Layout.txt still holds the line the switch wrote"
+output_has "the stop condition" "R2 doesn't hold: the host rewrote UI-Layout.txt at launch 1's quit. P9-10 doesn't start"
+if report_of str2 | grep -q "^- the shell trial run: R2"; then ok; else bad "the report doesn't flag R2"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: role panels (W14)"

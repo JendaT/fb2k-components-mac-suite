@@ -24,7 +24,9 @@
 //  list-operations trial's three scratch playlists, which it removes, and its queue entries,
 //  which it clears, and the router trial's Browser, Now Playing and Finder target, which it
 //  removes, with the router's owner keys, which stay in the run copy (W12), and the roles trial's
-//  Browser, Now Playing and copies of the Browser, which its second launch removes (W13). From W12 nothing
+//  Browser, Now Playing and copies of the Browser, which its second launch removes (W13), and the shell
+//  trial's UI-Layout.txt and simplaylist_shell/ in the run copy's profile, after a check that the profile is
+//  the one the interlock passed (P9-9). From W12 nothing
 //  here starts playback at all: the router's start, the panel's default action and its
 //  play/pause are recorders (K2).
 //
@@ -75,6 +77,7 @@
 #include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#include "ShellTrialService.h"
 #include "SimPlaylistSettingsLoader.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
@@ -13991,6 +13994,350 @@ void runSortTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     });
 }
 
+// --- Trial kind "shell_trial" (p9-design P9-9 with N7 and N14): the shell trial's switch and restore, in the run copy. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Shell trial". measure_open_path.sh --shell-trial runs it on a fresh run copy that prepare-run
+// gave foo_jl_shell (--add-component, the run copy only) and that keeps its own classic layout, over two or three launches
+// with one action each. The plan's trial: {"kind": "shell_trial", "run": <the driver's run>, "action": "switch|back|mode",
+// "fault": <a fault, or none>}. It goes through Core/ShellTrialFiles and Integration/ShellTrialService, as the Try JL Shell
+// card will (P9-10), on the profile core_api gives, and only once that is the profile the interlock passed: the run copy's.
+// From the first draw, up to 10 s for a SimPlaylist panel in a window, then:
+//   1. a panels census (when=start): a line per SimPlaylist panel with its host parameters, so a launch in the shell shows
+//      SimPlaylist hosted (host=1 slot=page, D156);
+//   2. the action:
+//      switch  ShellTrialFiles::switchToShell with the line from the elements that resolve (P9-D18). When done, a second
+//              panels census a second later (when=after_write, N14: whether the live window changed; expected not), then
+//              restartForShellTrial, which in a probe build only counts: the probe never calls main_restart (P9-D19, N14);
+//      back    ShellTrialFiles::restoreLayout, then the restart, counted, when done;
+//      mode    nothing: the mode and the files, read;
+//   3. the trial's line, then trial_end. The plan's own quit follows, a normal quit.
+// The faults:
+//   after_saved, after_state, after_layout (switch), back_after_edited_copy, back_after_restore (back, N7): the step hook stops
+//      at that point, the line is written with step=<fault>, then "# fault_exit", and the process exits there with 70, as a
+//      crash would. probe_sandbox.sh's wait takes that only with --fault-exit, and the next launch reads the mode the files
+//      give;
+//   corrupt_saved (back): one byte of the saved copy flipped, durably, before the restore, which must refuse it;
+//   skip_restore (back): the negative control, a Back that writes nothing and says done; its verdict must fail.
+// Nothing else is written, and nothing starts playback. The trial's lines:
+//
+//   # trial_begin        index= kind=shell_trial run= action= fault=<fault>|- mode= layout_sha=<sha>|none|refused shell=0|1 shell_version=<v>|unknown elements=<names>|-
+//   # shell_trial_panel  index= when=start|after_write i= host= slot= chrome= bind= hidden=0|1
+//   # shell_trial_panels index= when=start|after_write settle=ok|timeout waited_ms= panels= visible= hosted=
+//   # shell_trial        index= action= fault= step=end|<fault> result=done|refused|backup_damaged|failed|stopped|read mode_before= mode= layout_sha= saved_sha=<sha>|- saved_bytes=<n>|- written_sha=<sha>|- line_hash= layout_changed=0|1 kept_edited=0|1 restart=recorded|none restarts= layout_id_h=<sha>|none reason=<token>|-
+//   # fault_exit         index= point=<fault> code=70
+//   # trial_end          index= kind=shell_trial status=ok|error elapsed_ms= guard_stops=
+//
+// mode_before is the mode at the trial's start (before corrupt_saved's flip), mode the one after. saved_sha, saved_bytes and
+// written_sha are the switch's record (state.txt): the one written, or for a Back the one it restored from, "-" with none.
+// line_hash is the SHA-256 of the line a switch writes now. layout_id_h is the SHA-256 of the host's Mac.UI.layoutID, read
+// and never written. hosted counts the panels in a window with host=1.
+
+constexpr uint64_t kShellTrialWaitNs = 10ull * NSEC_PER_SEC;
+constexpr int64_t kShellTrialPollMs = 50;
+constexpr int64_t kShellTrialAfterWriteMs = 1000;
+constexpr int kShellTrialFaultExitCode = 70;
+
+struct ShellTrialRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string action;
+    std::string fault;    // "" for none
+    std::string profile;  // checked against the interlock's
+};
+using ShellTrialRunPtr = std::shared_ptr<ShellTrialRun>;
+
+// What the trial's line says beside the files it reads when it's written.
+struct ShellTrialLine {
+    const char *step = "end";
+    const char *result = "read";
+    simplaylist::ShellTrialMode modeBefore = simplaylist::ShellTrialMode::Error;
+    std::optional<simplaylist::ShellTrialRecord> record;
+    bool layoutChanged = false;
+    bool keptEdited = false;
+    bool restarted = false;
+    std::string reason;
+};
+
+// A reason as one token: ShellTrialFiles' reasons name files and errors, never a path.
+std::string shellTrialToken(const std::string &text) {
+    if (text.empty()) return "-";
+    std::string token = text.substr(0, 160);
+    for (char &c : token) {
+        if (!isalnum((unsigned char)c) && c != '-' && c != '_' && c != '.' && c != ',') c = '_';
+    }
+    return token;
+}
+
+std::string shellTrialFileSha(const simplaylist::ShellFileRead &read) {
+    switch (read.state) {
+        case simplaylist::ShellFileState::Present: return simplaylist::shellTrialSha256(read.bytes);
+        case simplaylist::ShellFileState::Absent: return "none";
+        case simplaylist::ShellFileState::Refused: return "refused";
+    }
+    return "refused";
+}
+
+std::string shellTrialElementNames(const simplaylist::ShellElements &elements) {
+    std::string names;
+    const auto add = [&names](bool resolves, const char *name) {
+        if (!resolves) return;
+        if (!names.empty()) names += ",";
+        names += name;
+    };
+    add(elements.albumArt, "albumart_ext");
+    add(elements.spectrum, "spectrum");
+    add(elements.plorg, "plorg");
+    add(elements.biography, "biography");
+    add(elements.playbackControls, "playback_controls");
+    add(elements.waveformSeekbar, "waveform-seekbar");
+    return names.empty() ? "-" : names;
+}
+
+// The panel's host parameters as the panels trial's "# panel" line has them: host= slot= chrome= bind=.
+NSString *shellTrialPanelParams(SimPlaylistController *controller) {
+    id params = [controller probePanelSummary][@"params"];
+    return [params isKindOfClass:[NSString class]] ? (NSString *)params : @"-";
+}
+
+struct ShellTrialPanels {
+    size_t panels = 0;
+    size_t visible = 0;
+    size_t hosted = 0;
+};
+
+ShellTrialPanels shellTrialCountPanels() {
+    ShellTrialPanels counts;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        counts.panels++;
+        if (panelHidden(controller)) continue;
+        counts.visible++;
+        if ([shellTrialPanelParams(controller) hasPrefix:@"host=1 "]) counts.hosted++;
+    }
+    return counts;
+}
+
+void shellTrialNotePanels(const ShellTrialRun &run, const char *when, bool settled, uint64_t waitedNs) {
+    size_t i = 0;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        note("shell_trial_panel", "index=%lu when=%s i=%zu %s hidden=%d", (unsigned long)run.index, when, i++,
+             shellTrialPanelParams(controller).UTF8String ?: "-", panelHidden(controller) ? 1 : 0);
+    }
+    const ShellTrialPanels counts = shellTrialCountPanels();
+    note("shell_trial_panels", "index=%lu when=%s settle=%s waited_ms=%llu panels=%zu visible=%zu hosted=%zu",
+         (unsigned long)run.index, when, settled ? "ok" : "timeout", waitedNs / NSEC_PER_MSEC, counts.panels,
+         counts.visible, counts.hosted);
+}
+
+void shellTrialNoteLine(const ShellTrialRun &run, const simplaylist::ShellTrialFiles &files, const ShellTrialLine &line) {
+    const simplaylist::ShellFileRead layout = files.readLayout();
+    const std::optional<std::string> layoutId = simplaylist::shellTrialLayoutIdSha256();
+    const std::optional<simplaylist::ShellTrialRecord> &record = line.record;
+    const std::string savedBytes = record ? std::to_string((unsigned long long)record->savedBytes) : std::string("-");
+    note("shell_trial",
+         "index=%lu action=%s fault=%s step=%s result=%s mode_before=%s mode=%s layout_sha=%s saved_sha=%s saved_bytes=%s "
+         "written_sha=%s line_hash=%s layout_changed=%d kept_edited=%d restart=%s restarts=%d layout_id_h=%s reason=%s",
+         (unsigned long)run.index, run.action.c_str(), run.fault.empty() ? "-" : run.fault.c_str(), line.step, line.result,
+         simplaylist::shellTrialModeName(line.modeBefore), simplaylist::shellTrialModeName(files.mode()),
+         shellTrialFileSha(layout).c_str(), record ? record->savedSha256.c_str() : "-", savedBytes.c_str(),
+         record ? record->writtenSha256.c_str() : "-",
+         simplaylist::shellTrialSha256(simplaylist::shellTrialLayoutLine()).c_str(), line.layoutChanged ? 1 : 0,
+         line.keptEdited ? 1 : 0, line.restarted ? "recorded" : "none", simplaylist::shellTrialRestartsRecorded(),
+         layoutId ? layoutId->c_str() : "none", shellTrialToken(line.reason).c_str());
+}
+
+void shellTrialFinish(const ShellTrialRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=shell_trial status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index,
+         status, (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+// A step fault: the line as the files are at that point, then the exit a crash there would be. Nothing after it runs: no
+// on_quit, no host save, no plan_done.
+[[noreturn]] void shellTrialFaultExit(const ShellTrialRun &run, const simplaylist::ShellTrialFiles &files,
+                                      simplaylist::ShellTrialMode modeBefore, simplaylist::ShellTrialStep step) {
+    ShellTrialLine line;
+    line.step = simplaylist::shellTrialStepName(step);
+    line.result = "stopped";
+    line.modeBefore = modeBefore;
+    line.record = files.facts().record;
+    line.layoutChanged = step == simplaylist::ShellTrialStep::AfterLayout || step == simplaylist::ShellTrialStep::BackAfterRestore;
+    line.keptEdited = modeBefore == simplaylist::ShellTrialMode::InShellEdited &&
+                      (step == simplaylist::ShellTrialStep::BackAfterEditedCopy ||
+                       step == simplaylist::ShellTrialStep::BackAfterRestore);
+    shellTrialNoteLine(run, files, line);
+    note("fault_exit", "index=%lu point=%s code=%d", (unsigned long)run.index, line.step, kShellTrialFaultExitCode);
+    flush(nullptr);
+    if (g_events) fflush(g_events);
+    _exit(kShellTrialFaultExitCode);
+}
+
+void shellTrialTakeOutcome(ShellTrialLine &line, const simplaylist::ShellTrialFiles::Outcome &outcome,
+                           const simplaylist::ShellTrialFiles &files) {
+    using Result = simplaylist::ShellTrialFiles::Outcome::Result;
+    switch (outcome.result) {
+        case Result::Done: line.result = "done"; break;
+        case Result::Refused: line.result = "refused"; break;
+        case Result::BackupDamaged: line.result = "backup_damaged"; break;
+        case Result::Failed: line.result = "failed"; break;
+        case Result::Stopped: line.result = "stopped"; break;
+    }
+    line.layoutChanged = outcome.layoutChanged;
+    line.keptEdited = outcome.keptEdited;
+    line.reason = outcome.reason;
+    // A record the outcome carries has a written line's hash; a refusal's is empty, and then state.txt says.
+    line.record = outcome.record.writtenSha256.empty() ? files.facts().record
+                                                       : std::optional<simplaylist::ShellTrialRecord>(outcome.record);
+}
+
+// corrupt_saved: one byte of the saved copy flipped, through the trial's own durable write, so the restore that follows
+// finds it not matching its record. Nothing else is touched. An empty copy gets one byte.
+std::string shellTrialCorruptSaved(const simplaylist::ShellTrialFiles &files) {
+    simplaylist::ShellFileRead saved = simplaylist::readShellTrialFile(
+        files.savedPath(), simplaylist::kShellTrialMaxLayoutBytes, simplaylist::ShellTrialFiles::kSavedName);
+    if (saved.state != simplaylist::ShellFileState::Present) return "no saved copy to corrupt";
+    std::string bytes = saved.bytes;
+    if (bytes.empty()) {
+        bytes = "x";
+    } else {
+        bytes[0] = (char)(bytes[0] ^ 0x01);
+    }
+    const simplaylist::DurableWriteResult written =
+        simplaylist::writeFileDurably(files.folderPath(), simplaylist::ShellTrialFiles::kSavedName, bytes);
+    return written.ok() ? std::string() : "the corrupt copy couldn't be written: " + written.stage;
+}
+
+void shellTrialAct(ShellTrialRunPtr run) {
+    simplaylist::ShellTrialFiles files(run->profile);
+    ShellTrialLine line;
+    line.modeBefore = files.mode();
+    if (run->action == "mode") {
+        line.record = files.facts().record;
+        shellTrialNoteLine(*run, files, line);
+        shellTrialFinish(run, "ok");
+        return;
+    }
+    // The step faults: the hook stops at the named point and exits there. The others never stop.
+    const simplaylist::ShellTrialMode modeBefore = line.modeBefore;
+    const std::string fault = run->fault;
+    const simplaylist::ShellTrialFiles *filesAt = &files;
+    files.setStepHook([run, modeBefore, fault, filesAt](simplaylist::ShellTrialStep step) -> bool {
+        if (fault == simplaylist::shellTrialStepName(step)) shellTrialFaultExit(*run, *filesAt, modeBefore, step);
+        return true;
+    });
+
+    if (run->action == "switch") {
+        const simplaylist::ShellTrialFiles::Outcome outcome =
+            files.switchToShell(simplaylist::shellTrialLayoutLine(), (int64_t)time(nullptr));
+        shellTrialTakeOutcome(line, outcome, files);
+        if (outcome.result != simplaylist::ShellTrialFiles::Outcome::Result::Done) {
+            shellTrialNoteLine(*run, files, line);
+            shellTrialFinish(run, "ok");
+            return;
+        }
+        // N14: whether the live window changed after the outside write. Then the restart, only counted.
+        const ShellTrialLine written = line;
+        afterMs(kShellTrialAfterWriteMs, ^{
+            try {
+                shellTrialNotePanels(*run, "after_write", true, 0);
+                ShellTrialLine done = written;
+                done.restarted = simplaylist::restartForShellTrial();
+                shellTrialNoteLine(*run, simplaylist::ShellTrialFiles(run->profile), done);
+                shellTrialFinish(run, "ok");
+            } catch (const std::exception &e) {
+                note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, shellTrialToken(e.what()).c_str());
+                shellTrialFinish(run, "error");
+            }
+        });
+        return;
+    }
+
+    // back
+    if (run->fault == "corrupt_saved") line.reason = shellTrialCorruptSaved(files);
+    if (run->fault == "skip_restore") {
+        // The negative control: nothing restored, nothing removed, and the line says done as a restore would.
+        line.result = "done";
+        line.record = files.facts().record;
+        line.restarted = simplaylist::restartForShellTrial();
+        shellTrialNoteLine(*run, files, line);
+        shellTrialFinish(run, "ok");
+        return;
+    }
+    const std::string corrupted = line.reason;
+    const simplaylist::ShellTrialFiles::Outcome outcome = files.restoreLayout();
+    shellTrialTakeOutcome(line, outcome, files);
+    if (!corrupted.empty()) line.reason = corrupted + "; " + line.reason;
+    if (outcome.result == simplaylist::ShellTrialFiles::Outcome::Result::Done) {
+        line.restarted = simplaylist::restartForShellTrial();
+    }
+    shellTrialNoteLine(*run, files, line);
+    shellTrialFinish(run, "ok");
+}
+
+void shellTrialWait(ShellTrialRunPtr run) {
+    try {
+        const ShellTrialPanels counts = shellTrialCountPanels();
+        const uint64_t waited = nowNs() - run->startNs;
+        if (counts.visible == 0 && waited < kShellTrialWaitNs) {
+            afterMs(kShellTrialPollMs, ^{
+                shellTrialWait(run);
+            });
+            return;
+        }
+        shellTrialNotePanels(*run, "start", counts.visible > 0, waited);
+        shellTrialAct(run);
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, shellTrialToken(e.what()).c_str());
+        shellTrialFinish(run, "error");
+    }
+}
+
+void runShellTrialTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            auto run = std::make_shared<ShellTrialRun>();
+            run->index = index;
+            run->next = next;
+            run->startNs = nowNs();
+            NSString *action = stringField(spec, @"action");
+            NSString *fault = stringField(spec, @"fault");
+            run->action = action.UTF8String ?: "";
+            run->fault = fault.UTF8String ?: "";
+            // Refused before any file is read: a plan whose action and fault don't go together, or a profile that isn't
+            // the one the interlock passed, the run copy's.
+            const char *refusal = nullptr;
+            if (!shellTrialPlanFits(run->action, run->fault)) refusal = "plan";
+            if (!refusal) {
+                run->profile = simplaylist::shellTrialProfileDirectory();
+                if (run->profile.empty() || g_profilePath.empty() || canonicalPath(run->profile) != g_profilePath) {
+                    refusal = "profile_not_the_run_copy";
+                }
+            }
+            if (refusal) {
+                note("trial_begin", "index=%lu kind=shell_trial run=%s action=%s fault=%s", (unsigned long)index,
+                     tokenField(spec, @"run").c_str(), tokenField(spec, @"action").c_str(), tokenField(spec, @"fault").c_str());
+                note("trial_error", "index=%lu reason=%s", (unsigned long)index, refusal);
+                next();
+                return;
+            }
+            const simplaylist::ShellTrialFiles files(run->profile);
+            const std::optional<std::string> version = simplaylist::loadedShellVersion();
+            note("trial_begin", "index=%lu kind=shell_trial run=%s action=%s fault=%s mode=%s layout_sha=%s shell=%d shell_version=%s elements=%s",
+                 (unsigned long)index, tokenField(spec, @"run").c_str(), run->action.c_str(),
+                 run->fault.empty() ? "-" : run->fault.c_str(), simplaylist::shellTrialModeName(files.mode()),
+                 shellTrialFileSha(files.readLayout()).c_str(), simplaylist::shellElementResolves() ? 1 : 0,
+                 version ? shellTrialToken(*version).c_str() : "unknown",
+                 shellTrialElementNames(simplaylist::resolvedShellElements()).c_str());
+            shellTrialWait(run);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, shellTrialToken(e.what()).c_str());
+            next();
+        }
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -14079,6 +14426,8 @@ void runNextTrial() {
         runGroupPatternTrial(index, trial, next);
     } else if ([name isEqualToString:@"sort"]) {
         runSortTrial(index, trial, next);
+    } else if ([name isEqualToString:@"shell_trial"]) {
+        runShellTrialTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

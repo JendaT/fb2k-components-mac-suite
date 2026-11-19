@@ -34,6 +34,8 @@
 #   ./Scripts/measure_open_path.sh --group-pattern --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --sort [--bound | --quit] [--own-window on|off] --label <name>
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --shell-trial <run> --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -346,6 +348,35 @@
 #                  groups at once (also what a plan without the field gets). Run the arms ABBA, each under its own label, and
 #                  hold them with probe_report.py --sort-ab <launch folder>...: each sort and undo step's stale header draws
 #                  and how long they lasted, the first grouped paint, the row on top kept and the own windows, by arm.
+#   --shell-trial  The shell trial's switch and restore in the real host (P9-9, N7, N14), with no playback: one fresh run copy
+#                  that prepare-run --add-component foo_jl_shell gives JL Shell (the daily install's, into the run copy
+#                  only), with its own classic layout, over two or three launches, one shell_trial action each. The probe
+#                  writes the copy's UI-Layout.txt and simplaylist_shell/ through Core/ShellTrialFiles, as the Try JL Shell
+#                  card will, and never restarts: the restart is only counted (P9-D19, N14). Every launch's prefs-diff takes
+#                  --allow-added-tabs and --fail-removed (N14), and its census and manifest-diff apply as ever: the copy's
+#                  layout and the trial's files by hash, the daily UI-Layout.txt and user-components untouched. The run:
+#                    main             launch 1 switch, then a normal quit (R2: the file the switch wrote survives it, and the
+#                                     saved copy is the layout before the run); launch 2 back, with SimPlaylist hosted by the
+#                                     shell (host=1 slot=page); launch 3 mode, then listops on the 10k fixture and smoke
+#                                     (smoke-check after it): the layout byte for byte as before the run, mode ready, the
+#                                     panels as in launch 1, the census untouched
+#                    edited           main, with Scripts/layouts/shell-trial-edited.txt written over the copy's layout between
+#                                     launches 1 and 2 (prepare-run --layout): Back keeps it as UI-Layout.shell-edited.txt
+#                    after_saved, after_state, after_layout
+#                                     launch 1 switch, stopped at that point by an exit there (70, as a crash), which wait
+#                                     takes with --fault-exit; launch 2 mode: ready with the layout as before, own_layout
+#                                     (the switch never wrote it), in_shell with the shell showing
+#                    corrupt_saved    launch 1 switch; launch 2 back with one byte of the saved copy flipped: refused, the
+#                                     file unchanged; launch 3 mode: backup_damaged
+#                    back_after_edited_copy, back_after_restore
+#                                     launch 1 switch; launch 2 back, stopped at that point (N7); launch 3 mode: in_shell
+#                                     with the written line, own_layout with the layout as before
+#                    skip_restore     main with a Back that writes nothing and says done: the negative control, whose verdict
+#                                     must fail (the driver exits 2)
+#                  The verdict is probe_report.py --shell-trial-verdict on the run's launches, and the driver exits 2 if it
+#                  fails. If R2 doesn't hold (the host rewrote the file at quit), it says so: P9-10 doesn't start (p9-design
+#                  P9-9, the stop condition). The copy is the label's: no --reuse-run runs on it. A run, a label,
+#                  --component, --dry-run and --no-daily-ok, nothing else. See "Shell trial" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -537,6 +568,10 @@ SORT_VARIANT=main
 # --own-window (P9-8's A/B, N15): on, off or "" for none; and the plan's own_window from it, true, false or "" for no field.
 OWN_WINDOW=""
 OWN_WINDOW_PLAN=""
+# --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
+SHELL_TRIAL=""
+PREFS_DIFF_ARGS=()
+WAIT_ARGS=()
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -673,7 +708,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern or --sort): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1156,13 +1191,14 @@ run_launch() {
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"}; then
-        sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" || status=$?
+        sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" \
+            ${WAIT_ARGS[@]+"${WAIT_ARGS[@]}"} || status=$?
     else
         status=$?
     fi
     # Whatever happened to the launch. A restore applies only to what D24 allows. Exit 3 from either
     # beats a failure already in status, as sandbox() has exited with it, so there's no retry.
-    sandbox prefs-diff "$name" --restore
+    sandbox prefs-diff "$name" --restore ${PREFS_DIFF_ARGS[@]+"${PREFS_DIFF_ARGS[@]}"}
     check=$?
     [ "$status" != 0 ] || status="$check"
     sandbox manifest-diff "$name"
@@ -1276,13 +1312,14 @@ set_run_owner() {
 # one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both; one --welcome had
 # (Z6), welcome_seen and what the sheet wrote; one --prefs had (P9-4), the layout files of settings its drive tried; one
 # --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B; one --sort had (P9-7), the
-# fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch.
+# fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch;
+# one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
-        *.sort|*.sort_bound|*.sort_quit) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit|*.shell_trial) return 0 ;;
     esac
     return 1
 }
@@ -2889,6 +2926,121 @@ run_sort() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the sort trial failed. See the report's \"Header sort\"."
 }
 
+# ---------------------------------------------------------------------------------- the shell trial
+
+# P9-9 (N7): each run's launches, one shell_trial action each, in order, and the fault the run gives its faulty launch.
+readonly SHELL_TRIAL_RUNS="main edited after_saved after_state after_layout corrupt_saved back_after_edited_copy back_after_restore skip_restore"
+
+# The run's actions, in launch order.
+shell_trial_actions() {
+    case "$1" in
+        after_saved|after_state|after_layout) say "switch mode" ;;
+        *) say "switch back mode" ;;
+    esac
+}
+
+# shell_trial_launch <rep> <action> [<fault>]: one launch of the run, owned with the copy. A step fault exits at its point, which
+# wait takes with --fault-exit; launch 3 of main, edited and skip_restore adds listops on the 10k fixture and smoke, with the
+# smoke-check after it.
+shell_trial_launch() {
+    local rep="$1" action="$2" fault="${3:-}" status=0 index smoke=0
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    LAUNCH_EXTRA_WAIT=0
+    QUIT_CHECK=0
+    PREFS_DIFF_ARGS=(--allow-added-tabs --fail-removed)
+    WAIT_ARGS=()
+    TRIALS_JSON="{\"kind\": \"shell_trial\", \"run\": \"$SHELL_TRIAL\", \"action\": \"$action\"$([ -z "$fault" ] || printf ', "fault": "%s"' "$fault")}"
+    TRIALS_TEXT="shell_trial $action$([ -z "$fault" ] || printf ' with the fault %s' "$fault")"
+    case "$fault" in
+        after_saved|after_state|after_layout|back_after_edited_copy|back_after_restore)
+            WAIT_ARGS=(--fault-exit)
+            TRIALS_TEXT="$TRIALS_TEXT, which exits there (70) as a crash would"
+            ;;
+    esac
+    case "$SHELL_TRIAL:$rep" in
+        main:3|edited:3|skip_restore:3) smoke=1 ;;
+    esac
+    if [ "$smoke" = 1 ]; then
+        index="$(target_index 10k)"
+        sandbox prepare-run --active "${index:-0}" || return $?
+        local shell="$TRIALS_JSON" shell_text="$TRIALS_TEXT"
+        build_listops_trials
+        TRIALS_JSON="$shell, $TRIALS_JSON, {\"kind\": \"smoke\"}"
+        TRIALS_TEXT="$shell_text, then $TRIALS_TEXT, then smoke"
+    fi
+    run_launch "$LABEL.shell_trial.r$rep.app" shell_trial "$rep" app || status=$?
+    PREFS_DIFF_ARGS=()
+    WAIT_ARGS=()
+    [ "$status" = 0 ] || return "$status"
+    [ "$smoke" = 0 ] || welcome_smoke_check "$LABEL.shell_trial.r$rep.app"
+}
+
+# The run's launches, the first on a fresh copy with JL Shell added, owned at once: each reads what the one before left in
+# the copy, so a failed launch runs them all again from a fresh copy.
+shell_trial_attempt() {
+    reset_run || return $?
+    set_run_owner "$LABEL.shell_trial"
+    sandbox prepare-run --add-component foo_jl_shell || return $?
+    case "$SHELL_TRIAL" in
+        after_saved|after_state|after_layout)
+            shell_trial_launch 1 switch "$SHELL_TRIAL" || return $?
+            shell_trial_launch 2 mode
+            ;;
+        *)
+            shell_trial_launch 1 switch || return $?
+            # The negative control's edit (p9-design P9-9): another JL Shell layout over the one the switch wrote.
+            if [ "$SHELL_TRIAL" = edited ]; then
+                sandbox prepare-run --layout "$SCRIPT_DIR/layouts/shell-trial-edited.txt" || return $?
+            fi
+            case "$SHELL_TRIAL" in
+                main|edited) shell_trial_launch 2 back || return $? ;;
+                *) shell_trial_launch 2 back "$SHELL_TRIAL" || return $? ;;
+            esac
+            shell_trial_launch 3 mode
+            ;;
+    esac
+}
+
+run_shell_trial() {
+    local actions count rep done_all=1 verdict
+    local -a dirs=()
+    preflight
+    actions="$(shell_trial_actions "$SHELL_TRIAL")"
+    count=$(wc -w <<< "$actions" | tr -d ' ')
+    LAUNCHES_LEFT="$count"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    for rep in $(seq 1 "$count"); do
+        launch_done "$LABEL.shell_trial.r$rep.app" || done_all=0
+    done
+    if [ "$done_all" = 1 ]; then
+        say "Nothing to run."
+    else
+        say "The shell trial run $SHELL_TRIAL: $count launches on one fresh run copy with JL Shell added ($actions). Estimate: about 1 min each, not measured yet."
+        with_retry shell_trial_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --shell-trial-verdict $(for rep in $(seq 1 "$count"); do printf '%s ' "$OUTS/$LABEL.shell_trial.r$rep.app.a<n>"; done)"
+        return 0
+    fi
+    for rep in $(seq 1 "$count"); do
+        dirs+=("$(roles_latest "$LABEL.shell_trial.r$rep.app")")
+        [ -n "${dirs[${#dirs[@]}-1]}" ] || fail_exit "no finished set of shell_trial launches for $LABEL"
+    done
+    verdict="$("$REPORT" --shell-trial-verdict "${dirs[@]}")" || fail_exit "the report couldn't read ${dirs[*]}"
+    say "Shell trial ($SHELL_TRIAL): $verdict"
+    case "$verdict" in
+        *"R2: after launch 1's quit"*)
+            say "R2 doesn't hold: the host rewrote UI-Layout.txt at launch 1's quit. P9-10 doesn't start; report to the user (p9-design P9-9, the stop condition)." ;;
+    esac
+    [ "$SHELL_TRIAL" != skip_restore ] || say "skip_restore is the negative control: its verdict must fail."
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the shell trial failed. See the report's \"Shell trial\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -3187,6 +3339,11 @@ main() {
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
             --own-window) [ $# -ge 2 ] || die "--own-window needs on or off"; OWN_WINDOW="$2"; shift ;;
+            --shell-trial)
+                [ $# -ge 2 ] || die "--shell-trial needs a run: $SHELL_TRIAL_RUNS"
+                SHELL_TRIAL="$2"
+                shift
+                ;;
             --browsing-hidden)
                 [ $# -ge 2 ] || die "--browsing-hidden needs a run: $BROWSING_HIDDEN_RUNS"
                 BROWSING_HIDDEN="$2"
@@ -3233,6 +3390,29 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --shell-trial (P9-9) is a mode of its own: a run and a label.
+    if [ -n "$SHELL_TRIAL" ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--shell-trial takes a run, a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case " $SHELL_TRIAL_RUNS " in
+            *" $SHELL_TRIAL "*) ;;
+            *) die "--shell-trial takes one of: $SHELL_TRIAL_RUNS. '$SHELL_TRIAL' isn't one" ;;
+        esac
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=shell_trial
+        run_shell_trial
+        return
+    fi
     # --sort (P9-7) is a mode of its own: a label, and --bound or --quit for those variants.
     if [ "$SORT" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] && [ "$ROLES" = 0 ] &&

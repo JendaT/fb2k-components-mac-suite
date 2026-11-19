@@ -404,7 +404,7 @@ inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
            lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels" ||
            lastTrialKind == "styles" || lastTrialKind == "router" || lastTrialKind == "roles" || lastTrialKind == "browser" ||
-           lastTrialKind == "browsing_hidden";
+           lastTrialKind == "browsing_hidden" || lastTrialKind == "shell_trial";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
@@ -1506,6 +1506,30 @@ inline std::string sortMenuText(const std::vector<SortMenuItemSeen> &items) {
         if (item.checked) out += "*";
     }
     return out;
+}
+
+// --- The shell trial (docs/OPEN_PATH_PROBE.md, "Shell trial"; p9-design P9-9, N7). ---
+
+// Whether a plan's shell_trial action and fault go together: switch takes after_saved, after_state or after_layout; back
+// takes corrupt_saved, back_after_edited_copy, back_after_restore or skip_restore; mode takes none. An empty fault is none.
+// Anything else is refused before a file is read.
+inline bool shellTrialPlanFits(const std::string &action, const std::string &fault) {
+    if (action == "mode") return fault.empty();
+    if (action == "switch") {
+        return fault.empty() || fault == "after_saved" || fault == "after_state" || fault == "after_layout";
+    }
+    if (action == "back") {
+        return fault.empty() || fault == "corrupt_saved" || fault == "back_after_edited_copy" ||
+               fault == "back_after_restore" || fault == "skip_restore";
+    }
+    return false;
+}
+
+// The faults that stop at a step of ShellTrialFiles and exit there, as a crash would (_exit(70)); the others go on to the
+// trial's end.
+inline bool shellTrialFaultExits(const std::string &fault) {
+    return fault == "after_saved" || fault == "after_state" || fault == "after_layout" || fault == "back_after_edited_copy" ||
+           fault == "back_after_restore";
 }
 
 }  // namespace spl_probe

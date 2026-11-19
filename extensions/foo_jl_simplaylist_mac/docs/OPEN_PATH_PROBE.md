@@ -3817,6 +3817,109 @@ timing, the host's undo and reorder costs at 200k, the stale header duration, an
 reaches the header bar as it reaches the view. P9-8's gain, until the A/B: kept only if `--sort-ab` says `result: gain`,
 otherwise reverted by a new commit.
 
+## Shell trial
+
+P9-9 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D17 to P9-D19, N7, N9, N14): the shell trial's switch and restore, proven
+in the real host before the Try JL Shell card (P9-10) is built. A switch is a file plus a restart, as the SDK has no layout call:
+`Core/ShellTrialFiles` saves `UI-Layout.txt` byte for byte in `<profile>/simplaylist_shell/UI-Layout.saved.txt`, writes
+`state.txt` (the record), then writes a one-line `jl_shell` layout from the panels that resolve; Back puts the saved bytes back
+and removes `state.txt` last. Each write is durable before the next (N9). The mode is a function of the files alone
+(`Core/ShellTrial.h`). `Integration/ShellTrialService` gives the profile, the elements, JL Shell's version and the restart,
+which in a probe build is only counted: **the probe never calls `main_restart`** (N14), as the relaunch might not carry the
+sandbox's profile and arguments.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --shell-trial main --label <name> --component <archive> --dry-run
+$M --shell-trial main --label <name> --component <archive>
+```
+
+**The copy.** Each run resets a fresh run copy and gives it JL Shell with `prepare-run --add-component foo_jl_shell` (the daily
+install's build, into the run copy only: "Shell run copy"). The copy keeps base's own classic layout. The copy is the label's:
+no `--reuse-run` runs on it.
+
+**The runs**, one shell_trial action per launch (`--shell-trial <run>`, each under its own label):
+
+| Run | Launch 1 | Launch 2 | Launch 3 | What must hold |
+|---|---|---|---|---|
+| `main` | switch, then a normal quit | back | mode, then listops on the 10k fixture and smoke | R2 (below); the saved copy is the layout before the run; SimPlaylist hosted by the shell in launch 2 (`host=1 slot=page`, as since D156); the layout back byte for byte, mode ready, the panels as in launch 1, the census untouched |
+| `edited` | switch | back, after `prepare-run --layout Scripts/layouts/shell-trial-edited.txt` wrote another JL Shell line over the switch's | mode, listops, smoke | `main`'s, with Back from `in_shell_edited` keeping the edit as `UI-Layout.shell-edited.txt` |
+| `after_saved` | switch, stopped after the saved copy | mode | | mode ready, the layout as before |
+| `after_state` | switch, stopped after `state.txt` | mode | | mode own_layout (N7's name for p9-design's NotTaken), the layout as before |
+| `after_layout` | switch, stopped after the line | mode | | mode in_shell, with the shell showing |
+| `corrupt_saved` | switch | back with one byte of the saved copy flipped | mode | Back refuses (backup_damaged) with nothing written; mode backup_damaged |
+| `back_after_edited_copy` | switch | back, stopped after the edited copy (none to keep here) | mode | mode in_shell, the written line still there (N7) |
+| `back_after_restore` | switch | back, stopped after the layout is restored | mode | mode own_layout, the layout as before (N7) |
+| `skip_restore` | switch | back that writes nothing and says done | mode, listops, smoke | the negative control: its verdict must fail (the driver exits 2) |
+
+A **step fault** (`after_saved`, `after_state`, `after_layout`, `back_after_edited_copy`, `back_after_restore`) stops at that
+point through `ShellTrialFiles`' step hook: the probe writes its line, then `# fault_exit`, and exits there with 70 (`_exit`), as a
+crash would: no `on_quit`, no host save, no `# plan_done`. `probe_sandbox.sh wait --fault-exit` takes that launch as ended; any
+other launch that ends before its plan finished fails as a crash, and with `--fault-exit` a launch that finished its plan fails
+(the fault never fired). Whether the host notes an unclean exit at the next launch on the same copy is unverified until the
+first fault run.
+
+**Every launch's checks.** `prefs-diff --restore --allow-added-tabs --fail-removed`: the changed layout may add frame and
+`foo_ui_std-tabs-*` keys, and any removed key, a frame's too, is a stop (N14). `manifest-diff`: the daily `UI-Layout.txt`,
+`user-components` (JL Shell's own files among them) and, from P9-9, a `simplaylist_shell/` folder in the daily profile, should one
+ever appear, must not change. The census (version 5, "Census") holds the copy's `UI-Layout.txt` and the trial's files by hash
+and size; in a launch with a shell_trial trial those are the trial's own files, which its verdict judges, and in any other
+launch a change there reads changed. Launch 3 of `main`, `edited` and `skip_restore` has `probe_sandbox.sh smoke-check` after it.
+
+**The plan** is `{"kind": "shell_trial", "run": "<run>", "action": "switch|back|mode", "fault": "<fault>"}`; a fault that doesn't
+go with the action, or a profile that isn't the one the interlock passed, is refused (`# trial_error reason=plan` or
+`profile_not_the_run_copy`) before any file is read (`shellTrialPlanFits`, OpenPathProbeCore.h). From the first draw, up to 10 s
+for a SimPlaylist panel in a window, then a panels census (`when=start`), the action, and the line. A switch that's done takes a
+second panels census a second after the outside write (`when=after_write`, N14: whether the live window changed; expected
+not) before its counted restart. Back's restart is counted when it's done. mode only reads.
+
+```
+# trial_begin        <t_ns>  index= kind=shell_trial run= action= fault=<fault>|- mode= layout_sha=<sha>|none|refused shell=0|1 shell_version=<v>|unknown elements=<names>|-
+# shell_trial_panel  <t_ns>  index= when=start|after_write i= host= slot= chrome= bind= hidden=0|1
+# shell_trial_panels <t_ns>  index= when= settle=ok|timeout waited_ms= panels= visible= hosted=
+# shell_trial        <t_ns>  index= action= fault= step=end|<fault> result=done|refused|backup_damaged|failed|stopped|read mode_before= mode=
+                             layout_sha= saved_sha=<sha>|- saved_bytes=<n>|- written_sha=<sha>|- line_hash= layout_changed=0|1 kept_edited=0|1
+                             restart=recorded|none restarts= layout_id_h=<sha>|none reason=<token>|-
+# fault_exit         <t_ns>  index= point=<fault> code=70
+# trial_end          <t_ns>  index= kind=shell_trial status=ok|error elapsed_ms= guard_stops=
+```
+
+`mode_before` is the mode at the trial's start (before `corrupt_saved`'s flip), `mode` the one after. `saved_sha`, `saved_bytes`
+and `written_sha` are the record's (`state.txt`): the one written, or for a Back the one it restored from. `line_hash` is the
+SHA-256 of the line a switch writes now, from the elements that resolve (P9-D18). `shell_version` is JL Shell's version through
+`componentversion` (N14; `unknown` when no file name matches, which answers what the host reports on the Mac). `layout_id_h` is
+the SHA-256 of the host's `Mac.UI.layoutID`, read with `configStore::getConfigString` and never written (p9-design section 10,
+item 2). Hashes and names of panels only: no layout text, path or playlist reaches the events file.
+
+**The verdict**, `probe_report.py --shell-trial-verdict <launch 1> <launch 2> [<launch 3>]`, from the trial's lines, its panels
+census and the census, "byte for byte" by SHA-256 and size:
+
+- `main`, `edited`, `skip_restore`: launch 1's switch ran from ready to in_shell; the saved copy (census after launch 1) is the
+  layout before the run (census before launch 1) and the record says so; **R2**: after launch 1's normal quit `UI-Layout.txt`
+  still holds the line the switch wrote (the host doesn't rewrite the file at quit after an outside write); launch 1's restart
+  was recorded once; launch 2 shows SimPlaylist hosted by the shell; its Back ran from in_shell (in_shell_edited after the edit,
+  which must have taken, and `UI-Layout.shell-edited.txt` must hold it) to ready with the saved bytes back, its restart
+  recorded; after its quit the layout is as before the run, `state.txt` gone, the saved copy kept; launch 3 finds the layout as
+  before the run, reads ready and writes nothing, its panels are launch 1's before the switch, listops and smoke ended ok, and its
+  census is untouched.
+- the step faults: the faulty launch's line and `# fault_exit` at that point, no `trial_end`, and the files the table says (the
+  saved copy the layout before the run; `state.txt` there from `after_state` on; `UI-Layout.txt` the written line from
+  `after_layout`, back as before at `back_after_restore`; no edited copy at `back_after_edited_copy`); then the mode launch reads
+  the table's mode with the table's layout and writes nothing, and after `after_layout` the shell hosts SimPlaylist.
+- `corrupt_saved`: launch 2 flipped the saved copy (its hash after differs), Back refused it as backup_damaged with no restart,
+  `UI-Layout.txt` unchanged and `state.txt` kept; launch 3 reads backup_damaged.
+- every run: prefs clean or frames in every launch, the manifest clean, no guard stop.
+
+The driver prints the verdict and exits 2 if it fails; if the R2 check failed it says so (**the stop condition**: P9-10 doesn't
+start, and the orchestrator reports to the user). The report's `## Shell trial` holds the checks, then notes that aren't gated:
+launch 1's window after the outside write, `Mac.UI.layoutID`'s hash by launch, whether JL Shell resolved and its version, the
+line's elements, and each launch's census. A failing run is flagged, the negative control's not.
+
+**Not verified in the host** until the orchestrator's runs: R2; whether the live window reacts to the outside write; what
+`Mac.UI.layoutID` does; whether splitter frames survive the round trip; what `componentversion` reports as JL Shell's file name;
+whether the host notes the step faults' unclean exit at the next launch. `main_restart()` itself is never called here: whether
+it returns true on the Mac, and whether its quit rewrites the file, stay a hands-on check (N14).
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
@@ -3835,7 +3938,7 @@ no file. A file that's a link, or has a journal beside it, isn't opened and read
 tell the fixtures (`FIXTURE_NAMES`) from the rest; none is written. Into `census-<when>.txt` in the launch's folder:
 
 ```
-census  version=4 when=before|after
+census  version=5 when=before|after
 index   guids= set=<sha256 of the sorted GUIDs> order=<sha256 in index order> bad_lines= duplicates=
 pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime= content=
 orphans count= set=<sha256>
@@ -3845,7 +3948,21 @@ spl     family=anchors|v1anchors|v1cache|other count= set=<sha256> values=<sha25
 jl      key=mode|owner.browser|owner.nowplaying|owner.copies table=<tables>|- vh=<sha256>|none
 jl      family=other count= set=<sha256> values=<sha256>
 active  index=<n>|- gh=<FNV-1a 64>|- from=base|base_unread|no_row|bad_index|out_of_range|not_listed base=<n>|- config=<n>|-
+layout  vh=<sha256>|none|error bytes=<n>|-
+shell_trial folder=none|present|error entries=<n>|-
+shell_trial file=saved|state|edited vh=<sha256>|none|error bytes=<n>|-
 ```
+
+- **`layout` and `shell_trial`** (P9-9, census version 5): the run copy's `UI-Layout.txt`, and the shell trial's folder
+  `simplaylist_shell/` with its three files (`UI-Layout.saved.txt`, `state.txt`, `UI-Layout.shell-edited.txt`), each by the
+  sha256 of its bytes and its size, never its text: `none` with no file, `error` for a link, not a plain file, or unreadable. The
+  folder is `present` with how many entries it has (a temp file left over counts), or `error` for a link or not a folder, which
+  makes its files `error` too. The report's deltas are `layout` (added, removed or changed) and `shell_trial` (the folder made or
+  gone, its entries, a file added, removed or changed). No control file may allow either: in a launch with a shell_trial trial
+  they are the trial's own files, named as such and judged by its verdict ("Shell trial"); in any other launch they read
+  changed, which is how the census shows no new file on a normal launch. Version 4 still reads, with nothing to compare there;
+  a launch whose census before and after differ in version is incomplete. The line `census` prints adds `layout <12 hex>,
+  shell trial folder <none|present|error>`.
 
 - **`spl` and `jl`** (Z1, census version 4): from the same read of `config.sqlite` as the `config` line, every row in the
   five config tables whose name starts `foo_simplaylist_mac.` or `jl.browsing.`, without that prefix. A **fixed name** has a
@@ -3880,7 +3997,7 @@ active  index=<n>|- gh=<FNV-1a 64>|- from=base|base_unread|no_row|bad_index|out_
   each playlist the launch's plan doesn't name: not a user playlist whose GUID is anywhere in the plan (a `"guid"` field), and
   not the fixtures when the plan names one (a `"name"` of `probe 10k` or `probe 50k`), as a trial edits and puts back what it
   names. W1's census is version 1, W2's version 2 (no `active`) and W2d's version 3 (no `spl` or `jl`), which the report
-  reads as incomplete.
+  reads as incomplete; Z1's version 4 (no `layout` or `shell_trial`) still reads.
 
 - **`pl`**, one per index.txt line. The props file in parts, each the sha256 of its rows sorted: `dump` all of it; `props`
   the `props` table (`key`, `data`), `keys` its keys, the property GUIDs, `nkeys` how many; `markers` the `markers` table,

@@ -3221,15 +3221,18 @@ check("a journal beside a props file", census_case(edit_after(lambda lines: set_
       "incomplete: a user playlist's props file: read before, journal after")
 check("config.sqlite unread", census_case(edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "journal"))),
       "incomplete: config.sqlite's jl.browsing rows: 0 before, journal after")
-check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "5"))),
-      "incomplete: the census after is version 5, not 4")
+check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "6"))),
+      "incomplete: the census after is version 6, not 4 or 5")
 check("W1's census, before K11's playlist files", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "1"))),
-      "incomplete: the census after is version 1, not 4")
+      "incomplete: the census after is version 1, not 4 or 5")
 check("W2's census, before W2d's active line", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "2"))),
-      "incomplete: the census after is version 2, not 4")
+      "incomplete: the census after is version 2, not 4 or 5")
 check("W2d's census, before Z1's spl and jl lines", census_case(edit_file("census-before.txt", lambda lines: set_field(
     [l for l in lines if not l.startswith(("spl ", "jl "))], "census", "version", "3"))),
-      "incomplete: the census before is version 3, not 4")
+      "incomplete: the census before is version 3, not 4 or 5")
+check("P9-9's census after Z1's: before and after must be one version",
+      census_case(edit_after(lambda lines: set_field(lines, "census", "version", "5"))),
+      "incomplete: the census before is version 4 and the census after version 5")
 # K11 (W2): each playlist's playlist file, for those the plan doesn't name. censusok's plan names neither a GUID nor a fixture.
 check("a user playlist's playlist file changed", census_case(edit_after(lambda lines: set_field(lines, USER_2, "content", "0" * 64))),
       "changed: content:user on 1 playlist")
@@ -5734,6 +5737,233 @@ with tempfile.TemporaryDirectory() as folder:
                           stderr=subprocess.DEVNULL, universal_newlines=True)
     check("the command line: --sort-ab", (done.returncode, done.stdout.strip().splitlines()[-1]),
           (0, "result: no gain: no launch with own_window off; no own window in an own_window on launch: the flag didn't take"))
+
+# The shell trial (P9-9; measure_open_path.sh --shell-trial): stmain is the main run's three launches, stfault after_layout's
+# two. Each failing case is a copy of the run with one thing broken; the skip_restore control is built from stmain.
+ST_MAIN = ["stmain.shell_trial.r%d.app.a1" % n for n in (1, 2, 3)]
+ST_FAULT = ["stfault.shell_trial.r%d.app.a1" % n for n in (1, 2)]
+ST_PRE, ST_WRITTEN = "1a" * 32, "2b" * 32
+
+
+def st_case(names, changes=None):
+    """The shell trial verdict of copies of the fixtures names, after changes: {launch number: [change(folder), ...]}."""
+    with tempfile.TemporaryDirectory() as folder:
+        copies = []
+        for name in names:
+            copied = os.path.join(folder, name)
+            shutil.copytree(os.path.join(FIXTURES, name), copied)
+            copies.append(copied)
+        for number, edits in (changes or {}).items():
+            for edit in edits:
+                edit(copies[number - 1])
+        return report.shell_trial_verdict(copies)
+
+
+def st_line(tag, **fields):
+    """The first "# <tag>" line of the events with each field= set."""
+    def edit(lines):
+        out, done = [], False
+        for line in lines:
+            if not done and line.startswith("# %s\t" % tag):
+                done = True
+                for field, value in fields.items():
+                    line = " ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+            out.append(line)
+        return out
+    return edit_file("events-1.tsv", edit)
+
+
+def st_census(when, start, field, value):
+    """census-<when>.txt with field= set on its first line that starts with start."""
+    return edit_file("census-%s.txt" % when, lambda lines: set_field(lines, start, field, value))
+
+
+def st_plan_run(run, fault=None):
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        plan["trials"][0]["run"] = run
+        if fault:
+            plan["trials"][0]["fault"] = fault
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+st_main_launches = [report.shell_verdict_launch(os.path.join(FIXTURES, name)) for name in ST_MAIN]
+check("shell trial: the main run passes", st_case(ST_MAIN), "pass")
+check("shell trial: the main run's checks", [what for what, _, _ in report.shell_trial_checks(st_main_launches)], [
+    report.ST_SWITCH, report.ST_SAVED, report.ST_R2, report.ST_RESTART % 1, report.ST_HOSTED, report.ST_BACK % "in_shell",
+    report.ST_RESTART % 2, report.ST_AFTER_BACK, report.ST_L3_LAYOUT, report.ST_L3_MODE, report.ST_L3_PANELS,
+    report.ST_L3_SMOKE, report.ST_L3_CENSUS, report.ST_PREFS, report.ST_MANIFEST, report.ST_PLAYED])
+check("shell trial: R2 not holding, the host's layout back at quit", st_case(ST_MAIN, {1: [
+    st_census("after", "layout", "vh", ST_PRE), st_census("after", "layout", "bytes", "993")]}), "fail: " + report.ST_R2)
+check("shell trial: a saved copy that isn't the layout before", st_case(ST_MAIN, {1: [
+    st_census("after", "shell_trial file=saved", "vh", "5e" * 32)]}), "fail: " + report.ST_SAVED)
+check("shell trial: a saved copy one byte short", st_case(ST_MAIN, {1: [
+    st_census("after", "shell_trial file=saved", "bytes", "992")]}), "fail: " + report.ST_SAVED)
+check("shell trial: a switch from another mode", st_case(ST_MAIN, {1: [st_line("shell_trial", mode_before="own_layout")]}),
+      "fail: " + report.ST_SWITCH)
+check("shell trial: a restart that ran, or none", st_case(ST_MAIN, {1: [st_line("shell_trial", restart="none")]}),
+      "fail: " + report.ST_RESTART % 1)
+check("shell trial: the shell not hosting SimPlaylist", st_case(ST_MAIN, {2: [
+    st_line("shell_trial_panel", host="0", slot="-")]}), "fail: " + report.ST_HOSTED)
+check("shell trial: hosted in another slot", st_case(ST_MAIN, {2: [st_line("shell_trial_panel", slot="main")]}),
+      "fail: " + report.ST_HOSTED)
+check("shell trial: a Back that put other bytes back", st_case(ST_MAIN, {2: [st_line("shell_trial", layout_sha=ST_WRITTEN)]}),
+      "fail: " + report.ST_BACK % "in_shell")
+check("shell trial: a Back that kept an edit no one made", st_case(ST_MAIN, {2: [st_line("shell_trial", kept_edited="1")]}),
+      "fail: " + report.ST_BACK % "in_shell")
+check("shell trial: state.txt left after the Back", st_case(ST_MAIN, {2: [
+    st_census("after", "shell_trial file=state", "vh", "3c" * 32)]}), "fail: " + report.ST_AFTER_BACK)
+check("shell trial: launch 3 finds another layout", st_case(ST_MAIN, {3: [
+    st_census("before", "layout", "vh", ST_WRITTEN), st_census("after", "layout", "vh", ST_WRITTEN)]}),
+      "fail: " + report.ST_L3_LAYOUT)
+check("shell trial: launch 3 writes a trial file", st_case(ST_MAIN, {3: [
+    st_census("after", "shell_trial file=edited", "vh", "6f" * 32)]}), "fail: " + report.ST_L3_MODE)
+check("shell trial: launch 3 reads another mode", st_case(ST_MAIN, {3: [st_line("shell_trial", mode="own_layout")]}),
+      "fail: " + report.ST_L3_MODE)
+check("shell trial: launch 3's panels not a plain launch's", st_case(ST_MAIN, {3: [
+    st_line("shell_trial_panel", host="1", slot="page")]}), "fail: " + report.ST_L3_PANELS)
+check("shell trial: listops failed in launch 3", st_case(ST_MAIN, {3: [edit_file("events-1.tsv", lambda lines: [
+    l.replace("kind=listops status=ok", "kind=listops status=error") for l in lines])]}), "fail: " + report.ST_L3_SMOKE)
+check("shell trial: launch 3's census changed", st_case(ST_MAIN, {3: [
+    st_census("after", "pl i=1", "markers", "98" * 32)]}), "fail: " + report.ST_L3_CENSUS)
+check("shell trial: a prefs stop in a launch", st_case(ST_MAIN, {2: [edit_file("measure.done", lambda lines: [
+    "prefs=stop" if l.startswith("prefs=") else l for l in lines])]}), "fail: " + report.ST_PREFS)
+check("shell trial: the daily files changed", st_case(ST_MAIN, {1: [edit_file("measure.done", lambda lines: [
+    "manifest=changed" if l.startswith("manifest=") else l for l in lines])]}), "fail: " + report.ST_MANIFEST)
+check("shell trial: a guard stop", st_case(ST_MAIN, {2: [edit_file("events-1.tsv", lambda lines: lines + [
+    "# guard\t9000000000\tstop why=starting"])]}), "fail: " + report.ST_PLAYED)
+check("shell trial: the launches out of order", st_case([ST_MAIN[1], ST_MAIN[0], ST_MAIN[2]]),
+      "fail: The run's launches, one action each: switch, back, mode")
+check("shell trial: a launch short", st_case(ST_MAIN[:2]), "fail: The run's launches, one action each: switch, back, mode")
+check("shell trial: a run it doesn't know", st_case(ST_MAIN, {1: [st_plan_run("restart")]}),
+      "fail: The plan names a shell trial run")
+check("shell trial: version 4 censuses, with no layout line", st_case(ST_MAIN, {1: [
+    edit_file("census-before.txt", lambda lines: [l for l in lines if not l.startswith(("layout ", "shell_trial "))])]}),
+      "fail: " + "; ".join([report.ST_SAVED, report.ST_BACK % "in_shell", report.ST_AFTER_BACK, report.ST_L3_LAYOUT]))
+# The negative control, skip_restore: a Back that wrote nothing and said done. It must fail, on the files and the modes.
+st_skip = {
+    2: [st_plan_run("skip_restore", "skip_restore"), st_line("shell_trial", fault="skip_restore", mode="in_shell",
+                                                             layout_sha=ST_WRITTEN),
+        edit_file("census-after.txt", lambda lines: [l for l in open(os.path.join(FIXTURES, ST_MAIN[1], "census-before.txt"),
+                                                                     encoding="utf-8").read().splitlines()])],
+    3: [st_plan_run("skip_restore"),
+        st_line("shell_trial", mode_before="in_shell", mode="in_shell", layout_sha=ST_WRITTEN),
+        st_line("shell_trial_panel", host="1", slot="page"),
+        edit_file("census-before.txt", lambda lines: [l for l in open(os.path.join(FIXTURES, ST_MAIN[1], "census-before.txt"),
+                                                                      encoding="utf-8").read().splitlines()]),
+        edit_file("census-after.txt", lambda lines: [l for l in open(os.path.join(FIXTURES, ST_MAIN[1], "census-before.txt"),
+                                                                     encoding="utf-8").read().splitlines()])],
+}
+st_skip[1] = [st_plan_run("skip_restore")]
+check("shell trial: the negative control skip_restore fails for what it skipped", st_case(ST_MAIN, st_skip),
+      "fail: " + "; ".join([report.ST_BACK % "in_shell", report.ST_AFTER_BACK, report.ST_L3_LAYOUT, report.ST_L3_MODE,
+                            report.ST_L3_PANELS]))
+# edited: the edit between launches 1 and 2, kept by the Back.
+st_edit, st_edit_vh = {}, "7a" * 32
+st_edit[1] = [st_plan_run("edited")]
+st_edit[2] = [st_plan_run("edited"), st_census("before", "layout", "vh", st_edit_vh), st_census("before", "layout", "bytes", "37"),
+              st_line("shell_trial", mode_before="in_shell_edited", kept_edited="1"),
+              st_census("after", "shell_trial file=edited", "vh", st_edit_vh),
+              st_census("after", "shell_trial file=edited", "bytes", "37"),
+              st_census("after", "shell_trial folder", "entries", "2")]
+st_edit[3] = [st_plan_run("edited")] + [st_census(when, "shell_trial file=edited", field, value) for when in ("before", "after")
+                                        for field, value in (("vh", st_edit_vh), ("bytes", "37"))] + [
+    st_census(when, "shell_trial folder", "entries", "2") for when in ("before", "after")]
+check("shell trial: edited passes with the edit kept", st_case(ST_MAIN, st_edit), "pass")
+st_edit_lost = dict(st_edit)
+st_edit_lost[2] = st_edit[2][:-3] + [st_census("after", "shell_trial folder", "entries", "2")]
+check("shell trial: edited with the edit lost", st_case(ST_MAIN, st_edit_lost), "fail: " + report.ST_KEPT)
+st_edit_none = dict(st_edit)
+st_edit_none[2] = [st_plan_run("edited"), st_line("shell_trial", mode_before="in_shell_edited", kept_edited="1")]
+check("shell trial: edited where no edit took", st_case(ST_MAIN, st_edit_none),
+      "fail: " + "; ".join([report.ST_EDIT, report.ST_KEPT]))
+# The fault runs.
+check("shell trial: after_layout passes", st_case(ST_FAULT), "pass")
+check("shell trial: no fault exit noted", st_case(ST_FAULT, {1: [edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not l.startswith("# fault_exit")])]}), "fail: " + report.ST_FAULT % (1, "after_layout"))
+check("shell trial: a fault launch that ended its trial", st_case(ST_FAULT, {1: [edit_file("events-1.tsv", lambda lines: lines + [
+    "# trial_end\t2200000002\tindex=0 kind=shell_trial status=ok elapsed_ms=1 guard_stops=0"])]}),
+      "fail: " + report.ST_FAULT % (1, "after_layout"))
+check("shell trial: the line not written at the fault", st_case(ST_FAULT, {1: [st_line("shell_trial", step="end")]}),
+      "fail: " + report.ST_FAULT % (1, "after_layout"))
+check("shell trial: the layout not written at after_layout", st_case(ST_FAULT, {
+    1: [st_census("after", "layout", "vh", ST_PRE)]}),
+      "fail: " + report.ST_FAULT_FILES % ("after_layout", "there", "the written line"))
+check("shell trial: the mode launch reads another mode", st_case(ST_FAULT, {2: [st_line("shell_trial", mode="ready")]}),
+      "fail: " + report.ST_MODE % (2, "in_shell", "the written line"))
+check("shell trial: the mode launch writes", st_case(ST_FAULT, {2: [st_census("after", "layout", "vh", ST_PRE)]}),
+      "fail: " + report.ST_MODE % (2, "in_shell", "the written line"))
+check("shell trial: the shell not showing after after_layout", st_case(ST_FAULT, {2: [
+    st_line("shell_trial_panel", host="0", slot="-")]}), "fail: " + report.ST_SHOWN % 2)
+st_state = {1: [st_plan_run("after_state", "after_state"), st_line("shell_trial", fault="after_state", step="after_state"),
+                st_line("fault_exit", point="after_state"), st_census("after", "layout", "vh", ST_PRE),
+                st_census("after", "layout", "bytes", "993")],
+            2: [st_plan_run("after_state"), st_line("shell_trial", mode="own_layout"),
+                st_line("shell_trial_panel", host="0", slot="-")] + [
+                st_census(when, "layout", field, value) for when in ("before", "after")
+                for field, value in (("vh", ST_PRE), ("bytes", "993"))]}
+check("shell trial: after_state passes: own_layout, the layout as before", st_case(ST_FAULT, st_state), "pass")
+st_saved = dict(st_state)
+st_saved[1] = [st_plan_run("after_saved", "after_saved"), st_line("shell_trial", fault="after_saved", step="after_saved"),
+               st_line("fault_exit", point="after_saved")] + st_state[1][3:]
+st_saved[2] = [st_plan_run("after_saved")] + st_state[2][1:]
+check("shell trial: after_saved with state.txt there fails: it comes after the saved copy",
+      st_case(ST_FAULT, st_saved), "fail: " + "; ".join([
+          report.ST_FAULT_FILES % ("after_saved", "not there", "as before the run"),
+          report.ST_MODE % (2, "ready", "as before the run")]))
+st_lines, st_text = label_report("stmain")
+check_true("shell trial: the report's section", "## Shell trial" in st_text and "Run main: pass." in st_text)
+check_true("shell trial: the window after the outside write, noted",
+           "Launch 1's window a second after the outside write: the same panels" in st_text)
+check("shell trial: no flag for a passing run", report.shell_trial_flags(st_lines), [])
+st_fault_lines, st_fault_text = label_report("stfault")
+check_true("shell trial: a fault launch's census says why it has no in-process part",
+           "the launch exited at its shell trial fault" in st_fault_text)
+check_true("shell trial: the launch counts once wait took its fault exit",
+           [l.rep for l in st_fault_lines] == [1, 2] and st_fault_lines[0].fault_exit.get("point") == "after_layout")
+for arguments, wanted in ((["--shell-trial-verdict"] + [os.path.join(FIXTURES, n) for n in ST_MAIN], (0, "pass")),
+                          (["--shell-trial-verdict"] + [os.path.join(FIXTURES, n) for n in ST_FAULT], (0, "pass")),
+                          (["--shell-trial-verdict", os.path.join(FIXTURES, ST_MAIN[0])], (2, "")),
+                          (["--shell-trial-verdict", os.path.join(FIXTURES, ST_MAIN[0]), os.path.join(FIXTURES, "nothing-here")],
+                           (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: --shell-trial-verdict with %d folders, %s" % (len(arguments) - 1, arguments[-1][-28:]),
+          (done.returncode, done.stdout.strip()), wanted)
+
+
+# P9-9's census lines (version 5) on a launch that isn't a shell trial's: censusok as version 5, with the layout as before.
+def as_version_5(lines, layout=("1a" * 32, "993"), folder="none"):
+    out = [l.replace("census version=4", "census version=5") for l in lines]
+    out.append("layout vh=%s bytes=%s" % layout)
+    out.append("shell_trial folder=%s entries=%s" % (folder, "1" if folder == "present" else "-"))
+    for word in ("saved", "state", "edited"):
+        out.append("shell_trial file=%s vh=%s bytes=-" % (word, "4e" * 32 if folder == "present" and word == "saved" else "none"))
+    return out
+
+
+V5 = edit_file("census-before.txt", as_version_5)
+check("version 5: the same layout and no trial folder is untouched", census_case(lambda folder: (
+    V5(folder), edit_after(as_version_5)(folder))), "untouched")
+check("version 5: a layout changed in a launch that isn't a shell trial's", census_case(lambda folder: (
+    V5(folder), edit_after(lambda lines: as_version_5(lines, ("2b" * 32, "124")))(folder))),
+      "changed: layout (UI-Layout.txt changed)")
+check("version 5: a trial folder made there", census_case(lambda folder: (
+    V5(folder), edit_after(lambda lines: as_version_5(lines, folder="present"))(folder))),
+      "changed: shell_trial (the folder made; saved added)")
+check("version 5: a layout the census couldn't read", census_case(lambda folder: (
+    V5(folder), edit_after(lambda lines: as_version_5(lines, ("error", "-")))(folder))),
+      "incomplete: UI-Layout.txt: read before, unread after")
+check("version 5: a census with no layout line", census_case(lambda folder: (
+    V5(folder), edit_after(lambda lines: [l for l in as_version_5(lines) if not l.startswith("layout ")])(folder))),
+      "incomplete: the census after has no layout line")
+check("version 5: no control file may allow the layout", census_case(lambda folder: (
+    V5(folder), edit_after(lambda lines: as_version_5(lines, ("2b" * 32, "124")))(folder)), deltas="* layout\n"),
+      "changed: layout (UI-Layout.txt changed); not read: the host deltas file's line 1: layout isn't a delta a control may allow")
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

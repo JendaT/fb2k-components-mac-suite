@@ -1,0 +1,1 @@
+{"matrix": "shell_trial", "label": "stfault", "row": "shell_trial", "rep": 2, "phase": "app", "reuse_run": false, "launch": 2, "trials": [{"kind": "shell_trial", "run": "after_layout", "action": "mode"}], "then": "quit"}

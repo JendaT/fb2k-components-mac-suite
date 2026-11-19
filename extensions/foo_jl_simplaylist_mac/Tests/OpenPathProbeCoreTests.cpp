@@ -58,6 +58,8 @@ using spl_probe::ListopsSettle;
 using spl_probe::MainGapTicks;
 using spl_probe::SortSettle;
 using spl_probe::sortMenuText;
+using spl_probe::shellTrialFaultExits;
+using spl_probe::shellTrialPlanFits;
 using spl_probe::listopsConsoleLine;
 using spl_probe::locationHash;
 using spl_probe::orderHash;
@@ -583,7 +585,7 @@ void testPutBackSettled() {
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
     for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops",
-                             "panels", "styles", "router", "roles", "browser", "browsing_hidden"}) {
+                             "panels", "styles", "router", "roles", "browser", "browsing_hidden", "shell_trial"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -1804,6 +1806,41 @@ void testSortTrial() {
     CHECK(sortMenuText({{'A', false, false}, {'D', false, false}}) == "A-_D-", "disabled");
 }
 
+// The shell trial's plan (P9-9, N7): each action takes only its own faults, and only the step faults exit.
+void testShellTrialPlan() {
+    g_context = "shell trial plan";
+    struct Row {
+        const char *action, *fault;
+        bool fits, exits;
+    };
+    const Row rows[] = {
+        {"switch", "", true, false},
+        {"switch", "after_saved", true, true},
+        {"switch", "after_state", true, true},
+        {"switch", "after_layout", true, true},
+        {"switch", "corrupt_saved", false, false},
+        {"switch", "back_after_restore", false, true},
+        {"back", "", true, false},
+        {"back", "corrupt_saved", true, false},
+        {"back", "back_after_edited_copy", true, true},
+        {"back", "back_after_restore", true, true},
+        {"back", "skip_restore", true, false},
+        {"back", "after_layout", false, true},
+        {"mode", "", true, false},
+        {"mode", "after_saved", false, true},
+        {"mode", "skip_restore", false, false},
+        {"", "", false, false},
+        {"restart", "", false, false},
+        {"switch", "After_Saved", false, false},
+        {"back", "crash", false, false},
+    };
+    for (const Row &row : rows) {
+        g_context = std::string("shell trial plan: ") + row.action + " " + row.fault;
+        CHECK(shellTrialPlanFits(row.action, row.fault) == row.fits, "fits");
+        CHECK(shellTrialFaultExits(row.fault) == row.exits, "exits");
+    }
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -1852,5 +1889,6 @@ int main() {
     testConfigOverlayStringPin();
     testGroupPatternTrial();
     testSortTrial();
+    testShellTrialPlan();
     TEST_MAIN_END();
 }
