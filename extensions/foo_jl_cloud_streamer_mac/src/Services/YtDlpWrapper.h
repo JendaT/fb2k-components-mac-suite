@@ -62,6 +62,11 @@ public:
     // Performs security checks: absolute path, executable, version output
     bool validateBinary(const std::string& path);
 
+    // Security check for path: absolute, in an allowed folder, exists,
+    // executable. File checks only, no subprocess, and static so callers
+    // need not construct the singleton (its constructor runs --version).
+    static bool isValidYtDlpBinary(const std::string& path);
+
     // Check if we have a valid yt-dlp path configured
     bool isAvailable();
 
@@ -115,9 +120,6 @@ private:
         std::atomic<bool>* abortFlag,
         int timeoutSeconds
     );
-
-    // Security check for path
-    bool isValidYtDlpBinary(const std::string& path);
 
     // Cached validated path
     std::string m_validatedPath;

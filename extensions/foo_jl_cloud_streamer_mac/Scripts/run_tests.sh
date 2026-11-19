@@ -61,6 +61,12 @@ clang++ "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/search_dispatcher_tests"
 
+echo "==> Compiling unit tests (CloudSourcePolicy)..."
+clang++ "${CXXFLAGS[@]}" \
+    "$PROJECT_DIR/Tests/CloudSourcePolicyTests.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    -o "$TEST_BUILD_DIR/source_policy_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/url_tests"
 "$TEST_BUILD_DIR/cue_tests"
@@ -69,5 +75,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/mixcloud_parser_tests"
 "$TEST_BUILD_DIR/search_job_core_tests"
 "$TEST_BUILD_DIR/search_dispatcher_tests"
+"$TEST_BUILD_DIR/source_policy_tests"
 
 echo "==> All unit tests passed."

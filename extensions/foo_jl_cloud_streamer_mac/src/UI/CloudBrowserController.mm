@@ -8,8 +8,8 @@
 #import "CloudBrowserController.h"
 #import "../Core/CloudTrack.h"
 #import "../Services/CloudSearchService.h"
+#include "../Services/CloudTrackSeeder.h"
 #include "../Core/ThumbnailCache.h"
-#include "../Core/MetadataCache.h"
 #include "../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
 
@@ -714,44 +714,7 @@ public:
 // Pre-populate MetadataCache from a CloudTrack so that CloudInfoReader and
 // CloudAlbumArt find metadata immediately when foobar2000 processes the URL.
 - (void)cacheMetadataForTrack:(CloudTrack*)track {
-    NSString* urlString = track.internalURL.length > 0 ? track.internalURL : track.webURL;
-    if (urlString.length == 0) return;
-
-    std::string key([urlString UTF8String]);
-
-    // Skip if already cached
-    if (cloud_streamer::MetadataCache::shared().get(key).has_value()) return;
-
-    cloud_streamer::TrackInfo info;
-    info.internalURL = key;
-    if (track.webURL.length > 0) {
-        info.webURL = std::string([track.webURL UTF8String]);
-    }
-    if (track.title.length > 0) {
-        info.title = std::string([track.title UTF8String]);
-    }
-    if (track.artist.length > 0) {
-        info.artist = std::string([track.artist UTF8String]);
-    }
-    info.duration = track.duration;
-    if (track.thumbnailURL.length > 0) {
-        info.thumbnailURL = std::string([track.thumbnailURL UTF8String]);
-    }
-
-    // Determine service from URL
-    info.service = cloud_streamer::URLUtils::getService(key);
-
-    cloud_streamer::MetadataCache::shared().set(key, info);
-
-    // Also kick off a thumbnail download so the disk cache has the image
-    // before foobar2000 asks the album art extractor for it. This is a no-op
-    // if already cached (search results that scrolled into view).
-    if (!info.thumbnailURL.empty()) {
-        cloud_streamer::ThumbnailCache::shared().fetch(info.thumbnailURL,
-            [](const cloud_streamer::ThumbnailResult&) {
-                // Fire-and-forget; result is on disk for CloudAlbumArt to read.
-            });
-    }
+    cloud_streamer::seedMetadata(track, true);
 }
 
 #pragma mark - Drag Support
