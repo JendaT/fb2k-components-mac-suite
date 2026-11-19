@@ -289,11 +289,13 @@
 #                  prefs-columns-light.png in the launch's folder: they show the clone's playlist names, so they stay there.
 #                  Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to another value
 #                  and back by its own action (all but sort_library_selection, which sorts the library selection playlist),
-#                  and Header display to Inline and back. The verdict is probe_report.py --prefs-verdict: opening wrote
-#                  nothing (the field's end of editing included) and the census reads untouched; both pages lay out with
-#                  no overlap, nothing outside a card or the page and no text cut; the renders are there; each control
-#                  wrote exactly its key (Album Art's size also group_column_width when the fit changed it); Inline showed
-#                  Album spacing and back Group header spacing; nothing played. The copy is the label's: no --reuse-run
+#                  ticks and unticks "Use different pattern for the group" (P9-6), and sets Header display to Inline and
+#                  back. The verdict is probe_report.py --prefs-verdict: opening wrote nothing (the field's end of editing
+#                  included) and the census reads untouched; both pages lay out with no overlap, nothing outside a card or
+#                  the page and no text cut; the renders are there; each control wrote exactly its key (Album Art's size
+#                  also group_column_width when the fit changed it); the tick stored the group pattern on and the panels
+#                  detected again, the untick stored it off with the pattern kept; Inline showed Album spacing and back
+#                  Group header spacing; nothing played. The copy is the label's: no --reuse-run
 #                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Preferences" in
 #                  docs/OPEN_PATH_PROBE.md.
 #   --group-pattern

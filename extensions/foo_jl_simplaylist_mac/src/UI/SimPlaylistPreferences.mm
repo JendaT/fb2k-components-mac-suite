@@ -45,6 +45,11 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSTextField *subgroupPatternLine;
 @property (nonatomic, copy) NSString *headerPatternPreview;      // the preview last computed (debounced), for the line
 @property (nonatomic, copy) NSString *subgroupPatternPreview;
+// "Use different pattern for the group" (P9-6, after PR #26 by Scannou), its field and the field's line.
+@property (nonatomic, strong) NSButton *groupPatternCheckbox;
+@property (nonatomic, strong) NSTextField *groupPatternField;
+@property (nonatomic, strong) NSTextField *groupPatternLine;
+@property (nonatomic, copy) NSString *groupPatternPreview;
 @property (nonatomic, strong) NSSlider *albumArtSizeSlider;
 @property (nonatomic, strong) NSTextField *albumArtSizeLabel;
 @property (nonatomic, strong) NSTextField *artCacheSizeLabel;
@@ -113,6 +118,9 @@ static NSString *coverCacheText(uint64_t bytes) {
     _subgroupPatternField = c.subgroupPatternField;
     _headerPatternLine = c.headerPatternLine;
     _subgroupPatternLine = c.subgroupPatternLine;
+    _groupPatternCheckbox = c.groupPatternCheckbox;
+    _groupPatternField = c.groupPatternField;
+    _groupPatternLine = c.groupPatternLine;
     _showFirstSubgroupCheckbox = c.showFirstSubgroupCheckbox;
     _hideSingleSubgroupCheckbox = c.hideSingleSubgroupCheckbox;
     _headerStylePopup = c.headerStylePopup;
@@ -147,6 +155,7 @@ static NSString *coverCacheText(uint64_t bytes) {
 
     _headerPatternField.delegate = self;
     _subgroupPatternField.delegate = self;
+    _groupPatternField.delegate = self;
     _librarySortPatternField.delegate = self;
     _artDragBaseColumnWidth = kNoArtDrag;
 
@@ -391,7 +400,25 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 - (void)updateFieldsForPreset:(GroupPreset *)preset {
     _headerPatternField.stringValue = preset.headerPattern ?: @"";
     _subgroupPatternField.stringValue = preset.subgroupPattern ?: @"";
+    // The box shows the option on only with a pattern (Core/PrefsRules.h): a stored flag with no pattern reads as off, as
+    // the next save stores it.
+    _groupPatternField.stringValue = preset.groupingPattern ?: @"";
+    _groupPatternCheckbox.state =
+        simplaylist::groupPatternOn(preset.groupingPatternEnabled, preset.groupingPattern.length > 0) ? NSControlStateValueOn
+                                                                                                     : NSControlStateValueOff;
+    [self refreshGroupPatternControls];
     [self refreshPatternWarnings];
+}
+
+// "Use different pattern for the group" can be ticked only while the header pattern isn't empty, and its field takes input
+// only while the box is ticked too (Core/PrefsRules.h). The field's line shows only while it does: a preview under a pattern
+// that isn't in use would read as one that is.
+- (void)refreshGroupPatternControls {
+    const bool header = _headerPatternField.stringValue.length > 0;
+    const bool ticked = _groupPatternCheckbox.state == NSControlStateValueOn;
+    _groupPatternCheckbox.enabled = simplaylist::groupPatternCheckboxEnabled(header);
+    _groupPatternField.enabled = simplaylist::groupPatternFieldEnabled(header, ticked);
+    [self refreshGroupPatternWarning];
 }
 
 // The typo line for a pattern (Core/PatternWarnings.h, p9-design P9-3): known typos only, never "unknown" fields, as
@@ -476,6 +503,12 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [self refreshSubgroupPatternWarning];
 }
 
+// The group pattern's preview is its key for the focused track: neighbouring tracks with the same key stay in one group.
+- (void)refreshGroupPatternPreview {
+    _groupPatternPreview = [SimPlaylistPreferencesController previewForPattern:_groupPatternField.stringValue];
+    [self refreshGroupPatternWarning];
+}
+
 - (void)refreshHeaderPatternWarning {
     [self showPatternLine:_headerPatternLine pattern:_headerPatternField.stringValue preview:_headerPatternPreview];
 }
@@ -484,9 +517,18 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [self showPatternLine:_subgroupPatternLine pattern:_subgroupPatternField.stringValue preview:_subgroupPatternPreview];
 }
 
+- (void)refreshGroupPatternWarning {
+    if (!_groupPatternField.enabled) {
+        _groupPatternLine.stringValue = @"";
+        return;
+    }
+    [self showPatternLine:_groupPatternLine pattern:_groupPatternField.stringValue preview:_groupPatternPreview];
+}
+
 - (void)refreshPatternWarnings {
     [self refreshHeaderPatternPreview];
     [self refreshSubgroupPatternPreview];
+    [self refreshGroupPatternPreview];
 }
 
 // Copy the visible pattern fields into the preset they were typed for. Split
@@ -497,6 +539,11 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     GroupPreset *preset = _presets[index];
     preset.headerPattern = _headerPatternField.stringValue;
     preset.subgroupPattern = _subgroupPatternField.stringValue;
+    // The group pattern: on only with a pattern (N5), so a cleared field saves as off, with both keys taken out; unticked,
+    // the pattern stays, stored with the flag false (P9-D9).
+    preset.groupingPattern = _groupPatternField.stringValue;
+    preset.groupingPatternEnabled = simplaylist::groupPatternOn(_groupPatternCheckbox.state == NSControlStateValueOn,
+                                                                preset.groupingPattern.length > 0);
 }
 
 // Persist the preset list — including which one is active — and tell the panels.
@@ -514,6 +561,10 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger index = _presetPopup.indexOfSelectedItem;
     if (index < 0 || index >= (NSInteger)_presets.count) return;
     if (index == _currentPresetIndex) return;  // re-selecting the same item
+
+    // The incoming preset may have the group pattern off, which disables its field: an edit in it ends first, saved to the
+    // outgoing preset if it changed (P9-D8), so the field isn't disabled under its editor.
+    if (_groupPatternField.currentEditor) [_groupPatternField.window makeFirstResponder:nil];
 
     // A pending debounced save belongs to the preset that is on its way out.
     // Cancel it before the index moves — once -updateFieldsForPreset: below
@@ -540,13 +591,32 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [self persistPresetsAndNotify];
 }
 
+// "Use different pattern for the group" (P9-6): every field committed as -presetChanged: does (a pending debounced save
+// goes first), then the tick: ticking a preset with no pattern fills in PR #26's, unticking keeps the text. Saved at once and
+// the panels told: the group pattern is a kGrouping change, so they detect again.
+- (void)groupPatternEnabledChanged:(id)sender {
+    if (_currentPresetIndex < 0 || _currentPresetIndex >= (NSInteger)_presets.count) return;
+    // An untick while the field is being edited ends its editing first, so the field isn't disabled under its editor. Its
+    // end of editing saves the text if it changed (P9-D8), with the box already unticked.
+    if (_groupPatternField.currentEditor) [_groupPatternField.window makeFirstResponder:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
+    [self commitFieldsToPresetAtIndex:_currentPresetIndex];
+    GroupPreset *preset = _presets[_currentPresetIndex];
+    [preset setGroupingPatternTicked:(_groupPatternCheckbox.state == NSControlStateValueOn)];
+    _groupPatternField.stringValue = preset.groupingPattern ?: @"";
+    [self refreshGroupPatternControls];
+    [self refreshGroupPatternPreview];
+    [self persistPresetsAndNotify];
+}
+
 // Whether a pattern field holds other text than the preset at index as last loaded or saved, which is what's stored: every
 // change to _presets is saved at once (-saveAndNotify, -presetChanged:).
 - (BOOL)patternFieldsDifferFromPresetAtIndex:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)_presets.count) return NO;
     GroupPreset *preset = _presets[index];
     return ![_headerPatternField.stringValue isEqualToString:preset.headerPattern ?: @""] ||
-           ![_subgroupPatternField.stringValue isEqualToString:preset.subgroupPattern ?: @""];
+           ![_subgroupPatternField.stringValue isEqualToString:preset.subgroupPattern ?: @""] ||
+           ![_groupPatternField.stringValue isEqualToString:preset.groupingPattern ?: @""];
 }
 
 #pragma mark - NSTextFieldDelegate
@@ -562,6 +632,13 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     // P9-D8: and save only a change. The window can make a field first responder by itself, and its end of editing when
     // the window closes would otherwise write the preset list back as it is.
     if ([self patternFieldsDifferFromPresetAtIndex:_currentPresetIndex]) [self saveAndNotify];
+    // Clearing the group pattern turns the option off (N5): the save above, or the debounced one before it, stored it off
+    // with both keys gone, and the box says so now that editing has ended (not while typing, which may go on past empty).
+    if (notification.object == _groupPatternField && _groupPatternField.stringValue.length == 0 &&
+        _groupPatternCheckbox.state == NSControlStateValueOn) {
+        _groupPatternCheckbox.state = NSControlStateValueOff;
+        [self refreshGroupPatternControls];
+    }
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
@@ -576,6 +653,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     // only the edited field's preview is (re)scheduled.
     if (notification.object == _headerPatternField) {
         [self refreshHeaderPatternWarning];
+        [self refreshGroupPatternControls];  // the group pattern's box needs a header pattern
         [NSObject cancelPreviousPerformRequestsWithTarget:self
                                                  selector:@selector(refreshHeaderPatternPreview)
                                                    object:nil];
@@ -588,6 +666,14 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
                                                  selector:@selector(refreshSubgroupPatternPreview)
                                                    object:nil];
         [self performSelector:@selector(refreshSubgroupPatternPreview)
+                   withObject:nil
+                   afterDelay:kPreviewDebounceSeconds];
+    } else if (notification.object == _groupPatternField) {
+        [self refreshGroupPatternWarning];
+        [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                                 selector:@selector(refreshGroupPatternPreview)
+                                                   object:nil];
+        [self performSelector:@selector(refreshGroupPatternPreview)
                    withObject:nil
                    afterDelay:kPreviewDebounceSeconds];
     }

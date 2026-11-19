@@ -3545,6 +3545,13 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
    `group_column_width` when the fit changed it); then sets it back the same way and takes its keys out of the overlay.
    `sort_library_selection` isn't driven: its handler sorts the library selection playlist.
+   Then "Use different pattern for the group" (P9-6): its box is clicked twice through its own action, from the state the
+   page shows to the other and back, so once ticked and once unticked. After each click it reads the keys the click
+   wrote, the overlay's `group_presets` (the active preset's `grouping_pattern_enabled` and `grouping_pattern`, from the
+   JSON itself) and whether the field takes input, then waits for the panels to detect again as a timed trial waits (a
+   rebuild and `groups_complete` since the click, the draw after it and quiet, up to the trial timeout). `group_presets`
+   leaves the overlay after the second click. A box that can't be ticked (the active preset has no header pattern) is
+   logged and not clicked.
 3. Sets Header display to Inline and reads which spacing pair the slot shows, then sets it back and reads again. Back is
    the item the page held, or the first other item when it held Inline (a profile that stores Inline would otherwise
    show Album spacing twice; `prefsRuleBackStyle`), and then the item it held again.
@@ -3559,6 +3566,9 @@ again.
 # prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 # prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 # prefs_control  <t_ns>  index= id= kind= skipped=acts_beyond_config
+# prefs_click    <t_ns>  index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
+                         flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
+# prefs_click    <t_ns>  index= control=group_pattern found=0          (or found=1 enabled=0, with no click)
 # prefs_rule     <t_ns>  index= header_display= spacing=album|group|both|none
 # prefs_drive    <t_ns>  index= rows= driven= skipped= ok=
 # trial_end      <t_ns>  index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
@@ -3570,17 +3580,25 @@ whose text doesn't fit (a checkbox title too long for a card wraps onto a second
 limited to its two lines on purpose and not counted); `help_texts` the (?) buttons whose popover holds a text. In
 `prefs_open`, `writes` and `keys` are the open's config writes (`-` for none); `editor` says the field's editor took first
 responder and `ended` counts its end-of-editing notices, so a zero can't come from an end of editing that never ran.
-`back` is what setting the control back wrote, for reading only.
+`back` is what setting the control back wrote, for reading only. In `prefs_click`, `on` is the state the click set,
+`field_enabled` whether the group pattern's field then takes input, `flag` the stored flag (`-` for none), `pattern_set` a
+non-empty stored pattern, `field_same` the stored pattern equal to the field's text, `kept` the stored pattern equal to the
+field's text before the click (and not empty), `prefilled` an empty field before and PR #26's pattern stored after, and
+`completions` the `groups_complete` since the click. No pattern text reaches the events file.
 
 `probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the open wrote nothing, with `field=1
 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
 nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
-written; every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; Inline showed
-`album` and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
+written; every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; the group
+pattern's box was clicked once each way, each click writing only `group_presets` into the overlay with a pattern stored and
+shown in the field, the tick storing `flag=1` with the field taking input and the panels detecting again (`completions` at
+least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the field taking none; Inline showed `album`
+and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
 
 The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, in every
-state of the spacing slot, and a report that fails on a control moved onto another, off the page, between the columns or
-narrowed past its title.
+state of the spacing slot, the group pattern block in its place, and a report that fails on a control moved onto another,
+off the page, between the columns or narrowed past its title. `Tests/PrefsRulesTests.cpp` holds the block's rules and
+`Tests/GroupPresetTests.mm` the tick's fill-in round-tripped through what's stored.
 
 **Not verified in the host**: all of it, until the orchestrator runs `--prefs`. Whether a borderless window that is never
 ordered in gives the field's editor first responder is what `editor` and `ended` show.

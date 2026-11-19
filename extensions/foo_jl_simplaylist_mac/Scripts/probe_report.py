@@ -536,6 +536,7 @@ class Launch:
         self.prefs_pngs = []          # of each "# prefs_png"
         self.prefs_controls = []      # of each "# prefs_control", in order
         self.prefs_rules = []         # of each "# prefs_rule", in order
+        self.prefs_clicks = []        # of each "# prefs_click", in order (P9-6)
         self.prefs_drive = None       # of "# prefs_drive", None with none
         self.group_fixture = None     # of "# group_fixture", None with none (P9-5)
         self.group_patterns = []      # of each "# group_pattern", in order
@@ -711,6 +712,8 @@ def read_events(launch):
                     launch.prefs_controls.append(key_values(parts[2]))
                 elif tag == "prefs_rule" and len(parts) > 2:
                     launch.prefs_rules.append(key_values(parts[2]))
+                elif tag == "prefs_click" and len(parts) > 2:
+                    launch.prefs_clicks.append(key_values(parts[2]))
                 elif tag == "prefs_drive" and len(parts) > 2:
                     launch.prefs_drive = key_values(parts[2])
                 elif tag == "group_fixture" and len(parts) > 2:
@@ -7230,8 +7233,10 @@ def browsing_hidden_flags(launches):
 # whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
 # field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
 # untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the three renders are
-# there; each driven control wrote exactly its key; Inline shows Album spacing in the slot and back (another item, the
-# first other one when the profile stores Inline) Group header spacing; nothing played.
+# there; each driven control wrote exactly its key; "Use different pattern for the group" (P9-6) ticked stores the option on
+# with a pattern and the panels detect again, unticked stores it off with the pattern kept; Inline shows Album spacing in
+# the slot and back (another item, the first other one when the profile stores Inline) Group header spacing; nothing
+# played.
 PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
 # The controls the drive leaves alone, as it says why: they act beyond their key.
 PREFS_NOT_DRIVEN = ("sort_library_selection",)
@@ -7285,6 +7290,50 @@ def prefs_drive_problems(launch):
     return problems
 
 
+def prefs_click_problems(launch):
+    """What the group pattern box's clicks say is wrong (P9-6): one tick and one untick, each writing only group_presets.
+    The tick stores grouping_pattern_enabled true with a pattern, the field shows it and takes input, and the panels detect
+    again (a groups_complete, settled). The untick stores the flag false with the pattern kept, and the field takes none."""
+    clicks = launch.prefs_clicks
+    if not clicks:
+        return ["no prefs_click line"]
+    problems = []
+    for record in clicks:
+        if record.get("found") != "1":
+            problems.append("the box not found")
+        elif record.get("enabled") != "1":
+            problems.append("the box couldn't be ticked (no header pattern in the active preset)")
+    if problems:
+        return problems
+    ticks = [r for r in clicks if r.get("on") == "1"]
+    unticks = [r for r in clicks if r.get("on") == "0"]
+    if len(clicks) != 2 or len(ticks) != 1 or len(unticks) != 1:
+        return ["%d clicks, %d ticks and %d unticks, not one of each" % (len(clicks), len(ticks), len(unticks))]
+    for name, record in (("tick", ticks[0]), ("untick", unticks[0])):
+        if record.get("keys") != "group_presets":
+            problems.append("the %s wrote %s, not group_presets" % (name, record.get("keys", "-")))
+        if record.get("in_overlay") != "1":
+            problems.append("the %s's group_presets not in the overlay" % name)
+        if record.get("pattern_set") != "1" or record.get("field_same") != "1":
+            problems.append("the %s left pattern_set=%s field_same=%s" % (name, record.get("pattern_set", "-"),
+                                                                         record.get("field_same", "-")))
+    tick, untick = ticks[0], unticks[0]
+    if tick.get("flag") != "1":
+        problems.append("the tick stored flag=%s" % tick.get("flag", "-"))
+    if tick.get("field_enabled") != "1":
+        problems.append("the field takes no input after the tick")
+    if to_int(tick.get("completions"), 0) < 1 or tick.get("settle") != "ok":
+        problems.append("no detection after the tick: completions=%s settle=%s" % (tick.get("completions", "-"),
+                                                                                 tick.get("settle", "-")))
+    if untick.get("flag") != "0":
+        problems.append("the untick stored flag=%s" % untick.get("flag", "-"))
+    if untick.get("kept") != "1":
+        problems.append("the untick didn't keep the pattern")
+    if untick.get("field_enabled") != "0":
+        problems.append("the field takes input after the untick")
+    return problems
+
+
 def prefs_checks(launch):
     """The prefs launch's checks: (what, passed, what it rests on)."""
     trial = prefs_trial_of(launch)
@@ -7322,6 +7371,11 @@ def prefs_checks(launch):
         checks.append(("Each control driven wrote exactly its key, through the overlay (P9-D7)", not problems,
                        "; ".join(problems[:4]) + ("; and %d more" % (len(problems) - 4) if len(problems) > 4 else "")
                        if problems else got(launch.prefs_drive, "rows", "driven", "skipped", "ok")))
+        problems = prefs_click_problems(launch)
+        checks.append(("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; "
+                       "unticked, stored off with the pattern kept (P9-6)", not problems,
+                       "; ".join(problems) if problems else "; ".join(
+                           got(r, "on", "flag", "kept", "prefilled", "completions", "settle") for r in launch.prefs_clicks)))
         # Back is another item than Inline even when the profile stores Inline: the trial then sets the first other one.
         rules = [r.get("spacing", "-") for r in launch.prefs_rules]
         styles = [r.get("header_display", "-") for r in launch.prefs_rules]
@@ -7363,8 +7417,9 @@ def prefs_lines(launches):
         return []
     lines = ["## Preferences", "",
              "The Preferences pages in cards (P9-4, \"Preferences\" in docs/OPEN_PATH_PROBE.md): opened offscreen, they write "
-             "nothing; laid out with no overlap, nothing outside, no text cut; each control writes exactly its key. The "
-             "renders are in each launch's folder and show the clone's playlist names: look, don't publish.", ""]
+             "nothing; laid out with no overlap, nothing outside, no text cut; each control writes exactly its key; the "
+             "group pattern's box (P9-6) stores the option on and off. The renders are in each launch's folder and show the "
+             "clone's playlist names: look, don't publish.", ""]
     for launch in taken:
         checks = prefs_checks(launch)
         failed = [what for what, passed, _ in checks if not passed]

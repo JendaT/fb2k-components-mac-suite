@@ -4,8 +4,8 @@
 //
 //  Which Preferences controls show or take input (Core/PrefsRules.h, p9-design P9-3): the spacing slot shows Album
 //  spacing for Inline only, as the page did before P9 (style == 2); the group pattern's checkbox needs a header pattern
-//  and its field the box ticked too; the library sort field follows its checkbox. Pure C++, compiled standalone; run by
-//  Scripts/build.sh.
+//  and its field the box ticked too, and the option is on only with a pattern (P9-6, N5); the library sort field follows
+//  its checkbox. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/PrefsRules.h"
@@ -33,6 +33,10 @@ int main() {
     CHECK(groupPatternFieldEnabled(true, true), "ticked: it does");
     CHECK(!groupPatternFieldEnabled(false, true), "ticked but no header pattern: it doesn't");
     CHECK(!groupPatternFieldEnabled(false, false), "neither: it doesn't");
+    CHECK(groupPatternOn(true, true), "ticked with a pattern: on");
+    CHECK(!groupPatternOn(true, false), "ticked with the field cleared: off (N5), as a reload reads it");
+    CHECK(!groupPatternOn(false, true), "unticked with a pattern: off, the pattern kept");
+    CHECK(!groupPatternOn(false, false), "unticked with none: off");
 
     g_context = "the library sort field";
     CHECK(librarySortFieldEnabled(true), "ticked: the field takes input");

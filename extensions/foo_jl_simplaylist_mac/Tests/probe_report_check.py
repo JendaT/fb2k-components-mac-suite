@@ -5119,6 +5119,8 @@ PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or 
 PF_COLUMNS = "Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut"
 PF_PNGS = "The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png"
 PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D7)"
+PF_GROUP = ("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; unticked, "
+            "stored off with the pattern kept (P9-6)")
 PF_RULE = "Header display Inline shows Album spacing in the slot, and back Group header spacing"
 PF_PLAYED = "Nothing played: no guard stop (K2)"
 
@@ -5153,7 +5155,7 @@ def pf_drop(holding):
 check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
-      [PF_RAN, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_DRIVE, PF_RULE, PF_PLAYED])
+      [PF_RAN, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5196,6 +5198,55 @@ check("preferences: another control skipped", pf_case(edit_file("events-1.tsv", 
     if "id=glass_background" in l else l for l in lines])), "fail: " + PF_DRIVE)
 check("preferences: a control line missing", pf_case(pf_drop("id=dim_parentheses")), "fail: " + PF_DRIVE)
 check("preferences: no drive line", pf_case(pf_drop("# prefs_drive")), "fail: " + PF_DRIVE)
+# P9-6: the group pattern's box. prefsok ticks (PR #26's pattern filled in) then unticks; a profile that stores the option
+# on unticks first, and passes too.
+def pf_untick_first(lines):
+    """The two click lines swapped, the untick (its pattern there before) first, with their times."""
+    clicks = [i for i, l in enumerate(lines) if l.startswith("# prefs_click\t")]
+    out = list(lines)
+    tick, untick = out[clicks[0]], out[clicks[1]]
+    out[clicks[0]] = untick.replace("4380000000", "4360000000")
+    out[clicks[1]] = tick.replace("4360000000", "4380000000").replace("prefilled=1", "prefilled=0")
+    return out
+check("preferences: the box unticked first, then ticked", pf_case(edit_file("events-1.tsv", pf_untick_first)), "pass")
+check("preferences: a tick that found a pattern there passes", pf_case(pf_field("prefs_click", "prefilled", "0", "on=1")),
+      "pass")
+check("preferences: the tick stored the flag false", pf_case(pf_field("prefs_click", "flag", "0", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: the tick stored no flag", pf_case(pf_field("prefs_click", "flag", "-", "on=1")), "fail: " + PF_GROUP)
+check("preferences: the tick stored no pattern", pf_case(pf_field("prefs_click", "pattern_set", "0", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: the tick's field shows another pattern", pf_case(pf_field("prefs_click", "field_same", "0", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: the field disabled after the tick", pf_case(pf_field("prefs_click", "field_enabled", "0", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: no detection after the tick", pf_case(pf_field("prefs_click", "completions", "0", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: the tick's detection timed out", pf_case(pf_field("prefs_click", "settle", "timeout", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: the tick wrote another key too", pf_case(pf_field("prefs_click", "keys", "group_presets,columns",
+                                                                      "on=1")), "fail: " + PF_GROUP)
+check("preferences: the tick wrote nothing", pf_case(pf_field("prefs_click", "keys", "-", "on=1")), "fail: " + PF_GROUP)
+check("preferences: the tick's presets not in the overlay", pf_case(pf_field("prefs_click", "in_overlay", "0", "on=1")),
+      "fail: " + PF_GROUP)
+check("preferences: the untick stored the flag true", pf_case(pf_field("prefs_click", "flag", "1", "on=0")),
+      "fail: " + PF_GROUP)
+check("preferences: the untick lost the pattern", pf_case(pf_field("prefs_click", "pattern_set", "0", "on=0")),
+      "fail: " + PF_GROUP)
+check("preferences: the untick stored another pattern", pf_case(pf_field("prefs_click", "kept", "0", "on=0")),
+      "fail: " + PF_GROUP)
+check("preferences: the field takes input after the untick", pf_case(pf_field("prefs_click", "field_enabled", "1",
+                                                                             "on=0")), "fail: " + PF_GROUP)
+check("preferences: the untick wrote nothing", pf_case(pf_field("prefs_click", "keys", "-", "on=0")), "fail: " + PF_GROUP)
+check("preferences: two ticks", pf_case(pf_field("prefs_click", "on", "1", "on=0")), "fail: " + PF_GROUP)
+check("preferences: a click line missing", pf_case(pf_drop("on=0 field_enabled")), "fail: " + PF_GROUP)
+check("preferences: no click lines", pf_case(pf_drop("# prefs_click")), "fail: " + PF_GROUP)
+check("preferences: the box not found", pf_case(edit_file("events-1.tsv", lambda lines: [
+    "# prefs_click\t4360000000\tindex=0 control=group_pattern found=0" if "# prefs_click" in l else l for l in lines])),
+      "fail: " + PF_GROUP)
+check("preferences: the box disabled", pf_case(edit_file("events-1.tsv", lambda lines: [
+    "# prefs_click\t4360000000\tindex=0 control=group_pattern found=1 enabled=0" if "# prefs_click" in l and "on=1" in l
+    else l for l in lines if not ("# prefs_click" in l and "on=0" in l)])), "fail: " + PF_GROUP)
 check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rule", "spacing", "both")),
       "fail: " + PF_RULE)
 check("preferences: the slot not back", pf_case(pf_field("prefs_rule", "spacing", "album", "header_display=0")),

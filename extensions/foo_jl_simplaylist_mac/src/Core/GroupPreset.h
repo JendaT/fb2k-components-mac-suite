@@ -11,6 +11,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// PR #26's group pattern (after PR #26 by Scannou): what ticking "Use different pattern for the group" fills in for a
+// preset that has none (P9-6). The field's placeholder, Core/PrefsText.h's kGroupPatternPlaceholder, is the same text.
+extern NSString *const GroupPresetDefaultGroupingPattern;
+
 // Display type for group components
 typedef NS_ENUM(NSInteger, GroupDisplayType) {
     GroupDisplayTypeText,    // Plain text
@@ -81,6 +85,10 @@ typedef NS_ENUM(NSInteger, GroupDisplayType) {
 // The group pattern detection uses (P9-D10): the pattern while it's enabled, isn't empty, the
 // header pattern isn't empty and the two differ. Otherwise @"", and the header decides as before.
 - (NSString *)effectiveGroupingPattern;
+
+// Ticking or unticking "Use different pattern for the group" (P9-6): ticking a preset with no pattern fills in
+// GroupPresetDefaultGroupingPattern; unticking keeps the pattern, stored with the flag false (P9-D9).
+- (void)setGroupingPatternTicked:(BOOL)ticked;
 
 // Get subgroup pattern (first subgroup or empty)
 - (NSString *)subgroupPattern;

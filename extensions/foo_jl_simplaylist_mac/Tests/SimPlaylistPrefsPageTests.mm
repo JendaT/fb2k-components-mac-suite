@@ -8,7 +8,9 @@
 //  and no two cards, every control lies inside a card and everything inside the 660 pt page, in both states of the
 //  spacing slot; the cards are where the design puts them, in reading order; the page is as tall as the taller column plus
 //  kMargin; each (?) button holds its text (the Keep playing one today's, unchanged); the spacing slot shows Album spacing
-//  for Inline and Group header spacing otherwise, in one frame. -layoutReport fails a page with a control moved onto
+//  for Inline and Group header spacing otherwise, in one frame. The group pattern block (P9-6): under the header pattern's
+//  line, the box with its action and (?), the field indented under it with PR #26's pattern as its placeholder, its line,
+//  the warning box with its lead and text, then the subgroup pattern. -layoutReport fails a page with a control moved onto
 //  another or out of its card. The Custom Columns page: one card, the table 592 by 300 with its columns, the +/- under its
 //  bottom-left corner. Light and dark renders of both pages go to the test build folder as PNGs, for eyes only (no pixel
 //  goldens: system fonts vary). Run by Scripts/build.sh.
@@ -46,6 +48,7 @@ namespace prefs_text = simplaylist::prefs_text;
     -(void)name : (id)sender { [_calls addObject:NSStringFromSelector(_cmd)]; }
 RECORD(showComponentInfo)
 RECORD(presetChanged)
+RECORD(groupPatternEnabledChanged)
 RECORD(showFirstSubgroupChanged)
 RECORD(hideSingleSubgroupChanged)
 RECORD(headerStyleChanged)
@@ -111,6 +114,14 @@ NSString *popoverText(NSButton *button) {
     NSPopover *popover = [SimPlaylistPrefsCards helpPopoverForButton:button];
     for (NSView *sub in popover.contentViewController.view.subviews) {
         if ([sub isKindOfClass:[NSTextField class]]) return ((NSTextField *)sub).stringValue;
+    }
+    return nil;
+}
+
+// A warning box's text, its lead included (UI/SimPlaylistPrefsCards' addWarningBox).
+NSString *warningText(NSBox *box) {
+    for (NSView *sub in box.contentView.subviews) {
+        if ([sub isKindOfClass:[NSTextField class]]) return ((NSTextField *)sub).attributedStringValue.string;
     }
     return nil;
 }
@@ -204,8 +215,10 @@ void checkMainPage() {
         CHECK([NSApp sendAction:control.action to:control.target from:control], "the action reaches the target");
         CHECK_EQ(target.calls.count, calls + 1, "one call");
     }
-    for (NSString *other in @[SimPlaylistPrefsPresetId, SimPlaylistPrefsHeaderPatternId, SimPlaylistPrefsSubgroupPatternId,
-                              SimPlaylistPrefsLibrarySortPatternId, SimPlaylistPrefsClearArtCacheId, SimPlaylistPrefsWelcomeSheetId,
+    for (NSString *other in @[SimPlaylistPrefsPresetId, SimPlaylistPrefsHeaderPatternId, SimPlaylistPrefsGroupPatternCheckboxId,
+                              SimPlaylistPrefsGroupPatternId, SimPlaylistPrefsGroupPatternWarningId,
+                              SimPlaylistPrefsSubgroupPatternId, SimPlaylistPrefsLibrarySortPatternId,
+                              SimPlaylistPrefsClearArtCacheId, SimPlaylistPrefsWelcomeSheetId,
                               SimPlaylistPrefsLayoutLinePlaylistId, SimPlaylistPrefsCopyLineId]) {
         CHECK_EQ(viewsWithIdentifier(page, other).count, 1u, other.UTF8String);
     }
@@ -229,6 +242,53 @@ void checkMainPage() {
     CHECK(findLabel(page, ns(prefs_text::kLayoutLinesNote)) != nil, "the fixed Layout Lines note");
     CHECK(findLabel(page, @"80 px") == nil, "no initial 80 px");
     CHECK(c.layoutLinePlaylistPopup.numberOfItems == 0, "the playlists are the controller's");
+
+    g_context = "the group pattern block (P9-6)";
+    {
+        NSButton *box = c.groupPatternCheckbox;
+        CHECK([viewsWithIdentifier(page, SimPlaylistPrefsGroupPatternCheckboxId).firstObject isEqual:box], "the box by its id");
+        CHECK([box.title isEqualToString:ns(prefs_text::kGroupPatternCheckbox)], "its title");
+        CHECK(box.allowsMixedState == NO && box.state == NSControlStateValueOff, "a checkbox, off until the controller loads it");
+        CHECK(box.target == target && box.action == @selector(groupPatternEnabledChanged:), "its action");
+        const NSUInteger calls = target.calls.count;
+        CHECK([NSApp sendAction:box.action to:box.target from:box], "the action reaches the target");
+        CHECK(target.calls.count == calls + 1 && [target.calls.lastObject isEqualToString:@"groupPatternEnabledChanged:"],
+              "groupPatternEnabledChanged:, once");
+        CHECK(std::ceil([box.cell cellSize].width) <= NSWidth(box.frame) + 0.5, "its title on one line");
+
+        NSTextField *field = c.groupPatternField;
+        CHECK([viewsWithIdentifier(page, SimPlaylistPrefsGroupPatternId).firstObject isEqual:field], "the field by its id");
+        CHECK(field.editable && field.delegate == target, "an editable field, its delegate the target");
+        CHECK([field.placeholderString isEqualToString:ns(prefs_text::kGroupPatternPlaceholder)],
+              "PR #26's pattern as its placeholder");
+        CHECK_DOUBLE_EQ(NSMinX(field.frame), NSMinX(box.frame) + kHintIndent, "indented under the box");
+        CHECK_DOUBLE_EQ(NSMaxX(field.frame), NSMaxX(c.headerPatternField.frame), "to the card's inner edge");
+        CHECK(NSMinY(box.frame) >= NSMaxY(c.headerPatternLine.frame) + kRowGap - 0.001, "under the header pattern's line");
+        CHECK(NSMinY(field.frame) >= NSMaxY(box.frame), "the field under the box");
+
+        NSTextField *line = c.groupPatternLine;
+        CHECK(NSMinX(line.frame) == NSMinX(field.frame) && NSWidth(line.frame) == NSWidth(field.frame), "its line, as wide");
+        CHECK(NSMinY(line.frame) >= NSMaxY(field.frame), "under the field");
+        CHECK(line.maximumNumberOfLines == 2 && line.stringValue.length == 0, "two lines, empty until the controller sets it");
+
+        NSBox *warning = c.groupPatternWarning;
+        CHECK([viewsWithIdentifier(page, SimPlaylistPrefsGroupPatternWarningId).firstObject isEqual:warning],
+              "the warning by its id");
+        CHECK(warning.boxType == NSBoxCustom && warning.cornerRadius == 6 && !warning.hidden, "a warning box, always shown");
+        CHECK(NSMinY(warning.frame) >= NSMaxY(line.frame), "under the line");
+        CHECK_DOUBLE_EQ(NSMinX(warning.frame), NSMinX(box.frame), "at the card's inner edge");
+        CHECK_DOUBLE_EQ(NSWidth(warning.frame), kColumnWidth - 2 * kCardPad, "the card's inner width");
+        NSString *wanted = [NSString stringWithFormat:@"%@ %@", ns(prefs_text::kGroupPatternWarningLead),
+                                                      ns(prefs_text::kGroupPatternWarning)];
+        CHECK([warningText(warning) isEqualToString:wanted], "the lead, then the warning, as the design writes them");
+        NSTextField *subgroup = findLabel(page, ns(prefs_text::kSubgroupPatternHeading));
+        CHECK(subgroup != nil && NSMinY(subgroup.frame) >= NSMaxY(warning.frame) + kRowGap - 0.001,
+              "the subgroup pattern after it");
+        NSBox *grouping = cardTitled(page, c.cards, prefs_text::kGroupingCard);
+        CHECK(grouping != nil && cardOf(c.cards, box) == grouping && cardOf(c.cards, field) == grouping &&
+                  cardOf(c.cards, warning) == grouping,
+              "all of it in Grouping");
+    }
 
     g_context = "the cards";
     CHECK_EQ(c.cards.count, 7u, "seven cards");
@@ -303,8 +363,8 @@ void checkMainPage() {
         CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
         CHECK_EQ(report.cut, 0u, "no text cut");
         CHECK_EQ(report.cards, 7u, "seven cards");
-        CHECK_EQ(report.help, 3u, "three (?) buttons");
-        CHECK_EQ(report.helpTexts, 3u, "each with a text");
+        CHECK_EQ(report.help, 4u, "four (?) buttons");
+        CHECK_EQ(report.helpTexts, 4u, "each with a text");
         CHECK_DOUBLE_EQ(report.width, pageWidth(2), "660 wide");
         CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the page's height");
     }
@@ -332,6 +392,7 @@ void checkMainPage() {
     };
     const Help helps[] = {
         {prefs_text::kPatternSyntaxTopic, prefs_text::kPatternSyntaxHelp, findLabel(page, ns(prefs_text::kHeaderPatternHeading))},
+        {prefs_text::kGroupPatternTopic, prefs_text::kGroupPatternHelp, c.groupPatternCheckbox},
         {prefs_text::kKeepPlayingTopic, prefs_text::kKeepPlayingHelp, c.keepPlayingPlaylistCheckbox},
         {prefs_text::kTryALineTopic, prefs_text::kTryALineHelp, findLabel(page, ns(prefs_text::kLayoutLinesCard).uppercaseString)},
     };

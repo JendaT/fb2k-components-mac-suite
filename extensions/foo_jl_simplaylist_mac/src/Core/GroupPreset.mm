@@ -11,6 +11,8 @@
 // What this build writes at the root as "schema". 1.6.x wrote none, and ignores the field.
 static const NSInteger kGroupPresetSchema = 1;
 
+NSString *const GroupPresetDefaultGroupingPattern = @"['['%date%']' ][%album%]";
+
 // A stored object with the known fields put over it.
 static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary *known) {
     NSMutableDictionary *merged = [stored isKindOfClass:[NSDictionary class]] ? [stored mutableCopy] : [NSMutableDictionary dictionary];
@@ -264,6 +266,11 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
         return @"";
     }
     return pattern;
+}
+
+- (void)setGroupingPatternTicked:(BOOL)ticked {
+    if (ticked && self.groupingPattern.length == 0) self.groupingPattern = GroupPresetDefaultGroupingPattern;
+    self.groupingPatternEnabled = ticked;
 }
 
 - (NSString *)subgroupPattern {

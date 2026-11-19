@@ -12,6 +12,10 @@
 //  the buttons and the Layout Lines pop-up carry ids of their own (SimPlaylistPrefs...Id below). +buildCustomColumnsInto:target:
 //  lays out the Custom Columns page in the same frame: one full-width card around the table.
 //
+//  Grouping holds, under the header pattern, "Use different pattern for the group" (P9-6, after PR #26 by Scannou): its
+//  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
+//  is correct Album Artist tags.
+//
 //  Reading order. Left column: Grouping, Headers and Groups (Group headers, Column header), Album Art. Right column:
 //  Display Style, Track Lines, Behavior (Playback, Library, Finder, Troubleshooting), Layout Lines. The page is as tall as
 //  the taller column plus kMargin. The spacing slot holds Group header spacing and, for the Inline header display, Album
@@ -35,6 +39,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Identifiers of the controls that aren't rows of Core/PrefsControls.h (whose ids are their keys).
 extern NSString *const SimPlaylistPrefsPresetId;                 // the preset pop-up
 extern NSString *const SimPlaylistPrefsHeaderPatternId;          // the group header pattern field
+extern NSString *const SimPlaylistPrefsGroupPatternCheckboxId;   // "Use different pattern for the group"
+extern NSString *const SimPlaylistPrefsGroupPatternId;           // its field, the group pattern
+extern NSString *const SimPlaylistPrefsGroupPatternWarningId;    // the warning box under it
 extern NSString *const SimPlaylistPrefsSubgroupPatternId;        // the subgroup pattern field
 extern NSString *const SimPlaylistPrefsLibrarySortPatternId;     // the library selection's sort pattern field
 extern NSString *const SimPlaylistPrefsClearArtCacheId;          // [Clear]
@@ -48,6 +55,7 @@ extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- con
 @protocol SimPlaylistPrefsPageActions <NSObject>
 - (void)showComponentInfo:(NSButton *)sender;
 - (void)presetChanged:(id)sender;
+- (void)groupPatternEnabledChanged:(id)sender;
 - (void)showFirstSubgroupChanged:(id)sender;
 - (void)hideSingleSubgroupChanged:(id)sender;
 - (void)headerStyleChanged:(id)sender;
@@ -112,6 +120,10 @@ typedef struct {
 @property (nonatomic, readonly) NSPopUpButton *presetPopup;
 @property (nonatomic, readonly) NSTextField *headerPatternField;
 @property (nonatomic, readonly) NSTextField *headerPatternLine;  // its typo warning, or "Preview: ..."
+@property (nonatomic, readonly) NSButton *groupPatternCheckbox;    // "Use different pattern for the group"
+@property (nonatomic, readonly) NSTextField *groupPatternField;
+@property (nonatomic, readonly) NSTextField *groupPatternLine;     // its typo warning, or "Preview: ..."
+@property (nonatomic, readonly) NSBox *groupPatternWarning;
 @property (nonatomic, readonly) NSTextField *subgroupPatternField;
 @property (nonatomic, readonly) NSTextField *subgroupPatternLine;
 @property (nonatomic, readonly) NSButton *showFirstSubgroupCheckbox;

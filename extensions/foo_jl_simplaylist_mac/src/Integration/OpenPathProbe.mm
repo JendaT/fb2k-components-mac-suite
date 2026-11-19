@@ -12014,6 +12014,11 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
 //      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
 //      keys taken out of the overlay. sort_library_selection isn't driven: it sorts the library selection playlist.
+//   2b. "Use different pattern for the group" (P9-6): its box clicked twice by its own action, from the state the page
+//      shows to the other and back, so a tick and an untick. After each: the keys it wrote, the overlay's group_presets
+//      read from its JSON (the active preset's grouping_pattern_enabled and grouping_pattern), and the panels' detection
+//      again, waited for as a timed trial waits (a rebuild, groups_complete, the draw settled), up to the trial timeout.
+//      group_presets leaves the overlay after the second. A box that can't be ticked (no header pattern) is logged.
 //   3. The rule: Header display set to Inline must show Album spacing in the slot, and set back Group header spacing
 //      (back to the item it held, or to the first other item when it held Inline, then to the item it held).
 // Then the overlay off and SimPlaylistSettingsChangedNotification posted, so every panel reads the real settings again.
@@ -12025,11 +12030,18 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 //   # prefs_control  index= id= kind= skipped=acts_beyond_config
+//   # prefs_click    index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
+//                    flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
+//   # prefs_click    index= control=group_pattern found=0         (or found=1 enabled=0: no click)
 //   # prefs_rule     index= header_display= spacing=album|group|both|none
 //   # prefs_drive    index= rows= driven= skipped= ok=
 //   # trial_end      index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
 //
-// keys is "-" for none. editor says the field's editor took first responder; ended counts its end-of-editing notices.
+// keys is "-" for none. editor says the field's editor took first responder; ended counts its end-of-editing notices. In
+// prefs_click, on is the state the click set, field_enabled whether the group pattern's field then takes input, flag the
+// stored flag (- for none), pattern_set a non-empty stored pattern, field_same the stored pattern the field's text, kept
+// the stored pattern the field's text before the click (non-empty), prefilled an empty field before and PR #26's pattern
+// stored after, completions the groups_complete since the click. No pattern text reaches the events file.
 
 constexpr int64_t kPrefsSettleMs = 1000;  // after the field lets go: past the 0.5 s debounced save and 0.4 s preview
 constexpr int64_t kPrefsHopMs = 50;       // between driven controls, so the panels' work doesn't pile up
@@ -12053,6 +12065,7 @@ struct PrefsRun {
     unsigned driven = 0;
     unsigned skipped = 0;
     unsigned ok = 0;
+    unsigned clicks = 0;  // of the group pattern's box (2b)
 };
 using PrefsRunPtr = std::shared_ptr<PrefsRun>;
 
@@ -12255,11 +12268,116 @@ void prefsRule(PrefsRunPtr run) {
     prefsFinish(run, "ok");
 }
 
-// 2. One row of the drive, then the next after a hop.
+// 2b. The group pattern's box: a tick and an untick, in the order the page's state gives.
+constexpr unsigned kPrefsGroupClicks = 2;
+
+// The overlay's group_presets as the click left it: its active preset's grouping_pattern_enabled (1, 0, or -1 for none)
+// and grouping_pattern ("" for none), from the JSON itself.
+struct PrefsStoredGroupPattern {
+    bool inOverlay = false;
+    int flag = -1;
+    std::string pattern;
+};
+
+PrefsStoredGroupPattern prefsStoredGroupPattern() {
+    PrefsStoredGroupPattern stored;
+    std::string json;
+    stored.inOverlay = configOverlay().isOn() && configOverlay().readString(simplaylist_config::kGroupPresets, &json);
+    if (!stored.inOverlay) return stored;
+    NSData *data = [@(json.c_str()) dataUsingEncoding:NSUTF8StringEncoding];
+    id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![root isKindOfClass:[NSDictionary class]]) return stored;
+    NSArray *presets = ((NSDictionary *)root)[@"presets"];
+    NSNumber *active = ((NSDictionary *)root)[@"active_index"];
+    if (![presets isKindOfClass:[NSArray class]]) return stored;
+    const NSInteger index = [active isKindOfClass:[NSNumber class]] ? active.integerValue : 0;
+    if (index < 0 || index >= (NSInteger)presets.count) return stored;
+    NSDictionary *preset = presets[(NSUInteger)index];
+    if (![preset isKindOfClass:[NSDictionary class]]) return stored;
+    NSNumber *flag = preset[@"grouping_pattern_enabled"];
+    if ([flag isKindOfClass:[NSNumber class]]) stored.flag = flag.boolValue ? 1 : 0;
+    NSString *pattern = preset[@"grouping_pattern"];
+    if ([pattern isKindOfClass:[NSString class]]) stored.pattern = pattern.UTF8String ?: "";
+    return stored;
+}
+
+// After a click: the panels' detection again, as a timed trial waits for it (isSettled: a rebuild and groups_complete since
+// the click, the draw after it and quiet), or the trial timeout.
+void prefsWaitDetection(TimedTrial watch, uint64_t startNs, void (^done)(bool settled, uint64_t completions)) {
+    const uint64_t now = nowNs();
+    const TrialProgress progress = progressOf(watch, now);
+    const bool settled = isSettled(progress);
+    if (settled || now - startNs >= kTrialTimeoutNs) {
+        done(settled, progress.completions);
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        prefsWaitDetection(watch, startNs, done);
+    });
+}
+
+void prefsGroupClick(PrefsRunPtr run) {
+    try {
+        if (run->clicks >= kPrefsGroupClicks) {
+            // The panels hold the state from before the clicks again; the real store's presets read through at the end.
+            configOverlay().remove(simplaylist_config::kGroupPresets);
+            prefsRule(run);
+            return;
+        }
+        SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        NSButton *box = controls.groupPatternCheckbox;
+        NSTextField *field = controls.groupPatternField;
+        if (!box || !field || [controls viewWithIdentifier:SimPlaylistPrefsGroupPatternCheckboxId] != box) {
+            note("prefs_click", "index=%lu control=group_pattern found=0", (unsigned long)run->index);
+            prefsRule(run);
+            return;
+        }
+        if (!box.enabled) {
+            note("prefs_click", "index=%lu control=group_pattern found=1 enabled=0", (unsigned long)run->index);
+            prefsRule(run);
+            return;
+        }
+        const bool on = box.state != NSControlStateValueOn;
+        const std::string before = field.stringValue.UTF8String ?: "";
+        TimedTrial watch;
+        watch.rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
+        watch.completionsAtStart = g_completions.load(std::memory_order_relaxed);
+        watch.drawsAtStart = g_drawCount;
+        const uint64_t clickNs = nowNs();
+        clearConfigWriteKeys();
+        box.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+        [NSApp sendAction:box.action to:box.target from:box];
+        const std::string keys = configWriteKeysText();
+        clearConfigWriteKeys();
+        const PrefsStoredGroupPattern stored = prefsStoredGroupPattern();
+        const std::string shown = field.stringValue.UTF8String ?: "";
+        const bool fieldEnabled = field.enabled;
+        const bool kept = !before.empty() && stored.pattern == before;
+        const bool prefilled = before.empty() && stored.pattern == (GroupPresetDefaultGroupingPattern.UTF8String ?: "");
+        run->clicks++;
+        prefsWaitDetection(watch, clickNs, ^(bool settled, uint64_t completions) {
+            note("prefs_click",
+                 "index=%lu control=group_pattern found=1 enabled=1 on=%d field_enabled=%d keys=%s in_overlay=%d flag=%s "
+                 "pattern_set=%d field_same=%d kept=%d prefilled=%d completions=%llu settle=%s",
+                 (unsigned long)run->index, on ? 1 : 0, fieldEnabled ? 1 : 0, keys.c_str(), stored.inOverlay ? 1 : 0,
+                 stored.flag < 0 ? "-" : stored.flag ? "1" : "0", stored.pattern.empty() ? 0 : 1,
+                 stored.pattern == shown ? 1 : 0, kept ? 1 : 0, prefilled ? 1 : 0, (unsigned long long)completions,
+                 settled ? "ok" : "timeout");
+            afterMs(kPrefsHopMs, ^{
+                prefsGroupClick(run);
+            });
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        prefsFinish(run, "error");
+    }
+}
+
+// 2. One row of the drive, then the next after a hop; after the last, the group pattern's box (2b).
 void prefsDriveRow(PrefsRunPtr run) {
     try {
         if (run->row >= simplaylist::kPrefsControlCount) {
-            prefsRule(run);
+            prefsGroupClick(run);
             return;
         }
         const simplaylist::PrefsControl &row = simplaylist::kPrefsControls[run->row++];

@@ -25,6 +25,9 @@ namespace prefs_text = simplaylist::prefs_text;
 
 NSString *const SimPlaylistPrefsPresetId = @"preset";
 NSString *const SimPlaylistPrefsHeaderPatternId = @"header_pattern";
+NSString *const SimPlaylistPrefsGroupPatternCheckboxId = @"grouping_pattern_enabled";
+NSString *const SimPlaylistPrefsGroupPatternId = @"grouping_pattern";
+NSString *const SimPlaylistPrefsGroupPatternWarningId = @"grouping_pattern_warning";
 NSString *const SimPlaylistPrefsSubgroupPatternId = @"subgroup_pattern";
 NSString *const SimPlaylistPrefsLibrarySortPatternId = @"library_selection_sort_pattern";
 NSString *const SimPlaylistPrefsClearArtCacheId = @"clear_art_cache";
@@ -46,6 +49,8 @@ constexpr int kPatternLineLines = 2;         // a pattern's preview or typo line
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
 constexpr CGFloat kCustomColumnsTableHeight = 300;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
+constexpr CGFloat kFieldUnderCheckbox = 4;  // a field that belongs to the checkbox above it sits this much closer
+constexpr CGFloat kWarningGap = 4;          // between the group pattern's line and the warning box under it
 
 NSString *ns(const char *text) {
     return [NSString stringWithUTF8String:text] ?: @"";
@@ -186,6 +191,10 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
 @property (nonatomic, readwrite) NSPopUpButton *presetPopup;
 @property (nonatomic, readwrite) NSTextField *headerPatternField;
 @property (nonatomic, readwrite) NSTextField *headerPatternLine;
+@property (nonatomic, readwrite) NSButton *groupPatternCheckbox;
+@property (nonatomic, readwrite) NSTextField *groupPatternField;
+@property (nonatomic, readwrite) NSTextField *groupPatternLine;
+@property (nonatomic, readwrite) NSBox *groupPatternWarning;
 @property (nonatomic, readwrite) NSTextField *subgroupPatternField;
 @property (nonatomic, readwrite) NSTextField *subgroupPatternLine;
 @property (nonatomic, readwrite) NSButton *showFirstSubgroupCheckbox;
@@ -416,7 +425,31 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
     _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w];
     y += kRowGap;
 
-    // P9-6 inserts the group pattern block here.
+    // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), the field indented under
+    // it with its line, and the warning, always shown. The controller enables them (Core/PrefsRules.h).
+    _c.groupPatternCheckbox = [self addCheckbox:prefs_text::kGroupPatternCheckbox
+                                           hint:nullptr
+                                              x:x
+                                              y:&y
+                                         action:@selector(groupPatternEnabledChanged:)
+                                     identifier:SimPlaylistPrefsGroupPatternCheckboxId];
+    [self addHelpAfter:_c.groupPatternCheckbox text:prefs_text::kGroupPatternHelp topic:prefs_text::kGroupPatternTopic];
+    y -= kFieldUnderCheckbox;
+    _c.groupPatternField = [_cards addTextField:@""
+                                    placeholder:ns(prefs_text::kGroupPatternPlaceholder)
+                                              x:x + kHintIndent
+                                              y:&y
+                                          width:w - kHintIndent];
+    _c.groupPatternField.identifier = SimPlaylistPrefsGroupPatternId;
+    _c.groupPatternLine = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent];
+    y += kWarningGap;
+    _c.groupPatternWarning = [_cards addWarningBox:ns(prefs_text::kGroupPatternWarning)
+                                              lead:ns(prefs_text::kGroupPatternWarningLead)
+                                                 x:x
+                                                 y:&y
+                                             width:w];
+    _c.groupPatternWarning.identifier = SimPlaylistPrefsGroupPatternWarningId;
+    y += kRowGap;
 
     [self addHeading:prefs_text::kSubgroupPatternHeading x:x y:&y width:w];
     _c.subgroupPatternField = [_cards addTextField:@""
@@ -642,7 +675,7 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
                                                       y:&y
                                                  action:@selector(sortLibrarySelectionChanged:)
                                              identifier:@"sort_library_selection"];
-    y -= 4;  // the field belongs to the checkbox
+    y -= kFieldUnderCheckbox;  // the field belongs to the checkbox
     _c.librarySortPatternField = [_cards addTextField:@""
                                           placeholder:ns(simplaylist_config::kDefaultLibrarySelectionSortPattern)
                                                     x:x + kHintIndent

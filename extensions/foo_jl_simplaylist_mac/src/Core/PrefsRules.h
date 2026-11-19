@@ -8,7 +8,9 @@
 //  - The spacing slot of Headers and Groups shows Album spacing for the Inline header display (2), whose header is a plain
 //    row, and Group header spacing otherwise.
 //  - "Use different pattern for the group" (P9-6) can be ticked only while the group header pattern isn't empty, and its
-//    field takes input only while the box is ticked (and the header isn't empty).
+//    field takes input only while the box is ticked (and the header isn't empty). The option is on only with a pattern:
+//    what a save stores as its flag, and what the box shows for a preset. Clearing the field turns it off (N5): a save
+//    with no pattern takes both keys out, so a reload reads it off, and the page shows that at once.
 //  - The library selection's sort pattern takes input only while "Sort library selection by:" is ticked.
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsRulesTests.cpp.
@@ -33,6 +35,10 @@ inline bool groupPatternCheckboxEnabled(bool headerPatternNonEmpty) {
 
 inline bool groupPatternFieldEnabled(bool headerNonEmpty, bool checked) {
     return headerNonEmpty && checked;
+}
+
+inline bool groupPatternOn(bool ticked, bool patternNonEmpty) {
+    return ticked && patternNonEmpty;
 }
 
 inline bool librarySortFieldEnabled(bool checked) {

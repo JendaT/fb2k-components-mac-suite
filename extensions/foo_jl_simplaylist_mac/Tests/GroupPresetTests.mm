@@ -12,6 +12,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupPreset.h"
+#include "../src/Core/PrefsText.h"
 #import "TestHarness.h"
 
 // See the note in ColumnDefinitionTests.mm: an opaque nil keeps -Wnonnull
@@ -563,6 +564,47 @@ int main(void) {
         GroupPreset *back = [GroupPreset presetsFromJSON:[GroupPreset presetsToJSON:@[p] activeIndex:0]][0];
         CHECK([back.groupingPattern isEqualToString:p.groupingPattern], "the pattern, quotes and brackets and all");
         CHECK([back.effectiveGroupingPattern isEqualToString:p.groupingPattern], "in effect");
+    }
+
+    {
+        // P9-6: the box's tick fills in PR #26's pattern for a preset with none, and the result round-trips through what's
+        // stored; unticking keeps it; ticking again doesn't replace a pattern there is.
+        g_context = "group pattern: ticking fills in PR #26's pattern (P9-6)";
+        CHECK([GroupPresetDefaultGroupingPattern isEqualToString:@(simplaylist::prefs_text::kGroupPatternPlaceholder)],
+              "the same text as the field's placeholder");
+        NSString *stored = @"{\"schema\":1,\"active_index\":0,\"presets\":[{\"name\":\"A\",\"header\":"
+                           @"{\"pattern\":\"[%album artist% - ][%album%]\"},\"later_preset\":7}]}";
+        NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:stored];
+        CHECK(!presets[0].groupingPatternEnabled && presets[0].groupingPattern.length == 0, "none stored: off and empty");
+        [presets[0] setGroupingPatternTicked:YES];
+        CHECK([presets[0].groupingPattern isEqualToString:GroupPresetDefaultGroupingPattern], "ticked: the pattern filled in");
+        CHECK(presets[0].groupingPatternEnabled, "and on");
+        NSString *saved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:stored];
+        NSDictionary *first = rootOf(saved)[@"presets"][0];
+        CHECK([first[@"grouping_pattern"] isEqualToString:GroupPresetDefaultGroupingPattern], "stored: the pattern");
+        CHECK([first[@"grouping_pattern_enabled"] isEqual:@YES], "stored: the flag true");
+        CHECK([first[@"later_preset"] isEqual:@7], "an unknown sibling survives");
+        GroupPreset *reloaded = [GroupPreset presetsFromJSON:saved][0];
+        CHECK(reloaded.groupingPatternEnabled, "reloaded: on");
+        CHECK([reloaded.groupingPattern isEqualToString:GroupPresetDefaultGroupingPattern], "reloaded: the pattern");
+        CHECK([reloaded.effectiveGroupingPattern isEqualToString:GroupPresetDefaultGroupingPattern], "reloaded: in effect");
+
+        [reloaded setGroupingPatternTicked:NO];
+        NSString *unticked = [GroupPreset presetsToJSON:@[reloaded] activeIndex:0 overJSON:saved];
+        GroupPreset *off = [GroupPreset presetsFromJSON:unticked][0];
+        CHECK(!off.groupingPatternEnabled, "unticked, reloaded: off");
+        CHECK([off.groupingPattern isEqualToString:GroupPresetDefaultGroupingPattern], "unticked, reloaded: the pattern kept");
+        CHECK([rootOf(unticked)[@"presets"][0][@"grouping_pattern_enabled"] isEqual:@NO], "stored with the flag false");
+
+        GroupPreset *own = [GroupPreset presetWithName:@"B"];
+        own.headerPattern = @"h";
+        own.groupingPattern = @"[%album%]";
+        [own setGroupingPatternTicked:YES];
+        CHECK([own.groupingPattern isEqualToString:@"[%album%]"], "a pattern there is stays");
+        CHECK(own.groupingPatternEnabled, "and is on");
+        own.groupingPattern = @"";
+        [own setGroupingPatternTicked:NO];
+        CHECK(own.groupingPattern.length == 0 && !own.groupingPatternEnabled, "unticking fills nothing in");
     }
 
     {

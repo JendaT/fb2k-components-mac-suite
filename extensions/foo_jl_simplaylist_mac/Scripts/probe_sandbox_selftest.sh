@@ -635,8 +635,8 @@ def browsing_hidden_trial(index, trial):
     lines.append("# trial_end\t%d\tindex=%d kind=browsing_hidden status=ok elapsed_ms=400 guard_stops=0" % (now, index))
 
 # P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: nothing written on open, each
-# control writing its key (Album Art's size also group_column_width), the rule held. With app_mode prefs_bad the open
-# writes the preset list, as the end of editing did before P9-D8.
+# control writing its key (Album Art's size also group_column_width), the group pattern's box ticked and unticked (P9-6),
+# the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8.
 PREFS_ROWS = [("display_size", "popup"), ("column_header_size", "popup"), ("header_accent_color", "popup"),
               ("header_display_style", "popup"), ("group_header_spacing", "popup"), ("inline_album_spacing", "popup"),
               ("glass_background", "checkbox"), ("now_playing_shading", "checkbox"), ("dim_parentheses", "checkbox"),
@@ -651,7 +651,7 @@ def prefs_trial(index, trial):
     drive = trial.get("drive") is True
     now += 1000000
     lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
-    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 cards=7 help=3 help_texts=3 overlaps=0 outside=0 cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 cards=7 help=4 help_texts=4 overlaps=0 outside=0 cut=0" % (now, index))
     lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0" % (now, index))
     for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png"):
         open(os.path.join(os.path.dirname(events_path), name), "wb").close()
@@ -667,6 +667,11 @@ def prefs_trial(index, trial):
             keys = "album_art_size,group_column_width" if key == "album_art_size" else key
             lines.append("# prefs_control\t%d\tindex=%d id=%s kind=%s found=1 keys=%s expect=%s ok=1 back=%s"
                          % (now, index, key, kind, keys, keys, key))
+        for on, field_enabled, flag, kept, prefilled in ((1, 1, 1, 0, 1), (0, 0, 0, 1, 0)):
+            now += 100000000
+            lines.append("# prefs_click\t%d\tindex=%d control=group_pattern found=1 enabled=1 on=%d field_enabled=%d "
+                         "keys=group_presets in_overlay=1 flag=%d pattern_set=1 field_same=1 kept=%d prefilled=%d "
+                         "completions=1 settle=ok" % (now, index, on, field_enabled, flag, kept, prefilled))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=2 spacing=album" % (now, index))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=0 spacing=group" % (now, index))
         lines.append("# prefs_drive\t%d\tindex=%d rows=%d driven=%d skipped=1 ok=%d"
