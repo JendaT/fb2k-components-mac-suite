@@ -805,6 +805,12 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 ## Cloud Streamer
 
+### [Unreleased]
+
+#### Fixed
+- **Search**: A new search stops the SoundCloud search still running instead of waiting for it.
+- **Several Cloud Browser panels**: Two Cloud Browser panels no longer cancel each other's search.
+
 ### [0.1.0] - 2025-12-30
 
 #### Added

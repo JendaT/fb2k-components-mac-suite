@@ -2,6 +2,17 @@
 
 All notable changes to Cloud Streamer will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Search**: A new search stops the SoundCloud search still running instead of waiting for it.
+- **Several Cloud Browser panels**: Two Cloud Browser panels no longer cancel each other's search.
+
+### Technical
+- **Search jobs**: Each search has its own cancel flag and runs on one queue per client and service; results arrive once on the main thread, never after quit, and quit cancels every search.
+- **Mixcloud search errors**: Rate limit, timeout, cancel and "network down" now arrive as error codes; result ids are `username/slug` instead of the slug alone.
+- **Unified search prep**: Unit-tested source policy (identity, error and state mapping, `resolve(query)` decision, row mapping) and a metadata seeder for the future SoundCloud and Mixcloud search providers; none is registered yet.
+
 ## [0.2.0] - 2026-02-18
 
 ### Features
