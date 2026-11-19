@@ -7,6 +7,9 @@ All notable changes to Playlist Organizer will be documented in this file.
 ### Added
 - **Shadow link migration tool**: `Scripts/shadow_link_migrate.py` moves playlists, track cache, play statistics, BPM grids and the Media Library root from volume-ID paths to a fixed link path, with dry run, backup, drift check and rollback.
 
+### Changed
+- **Script backups**: `shadow_link_migrate.py`, `metadb_cleanup.sh` and `volume_registry_prune.sh` need `--backup-dir` and keep one backup there, outside the profile and replaced each run, instead of piling full copies up inside it; copies are APFS clones where possible.
+
 ## [1.5.2] - 2026-11-15
 
 ### Fixed

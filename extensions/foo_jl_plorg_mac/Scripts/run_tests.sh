@@ -106,6 +106,10 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/linkpaths_tests"
 "$TEST_BUILD_DIR/volumesync_tests"
 
-# Offline profile tool (Python, stdlib only): runs against synthetic profiles.
+# Offline profile tools: each runs against synthetic profiles in a temp folder.
 echo "==> Running shadow link migration tool tests..."
 "$SCRIPT_DIR/tests/test_shadow_link_migrate.sh"
+echo "==> Running metadb cleanup tool tests..."
+"$SCRIPT_DIR/tests/test_metadb_cleanup.sh"
+echo "==> Running volume registry prune tool tests..."
+"$SCRIPT_DIR/tests/test_volume_registry_prune.sh"

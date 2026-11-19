@@ -328,6 +328,9 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 #### Added
 - **Shadow link migration tool**: moves a profile from volume-ID paths to a fixed link path, with backup and rollback
 
+#### Changed
+- **Script backups**: the shadow link, metadb cleanup and registry prune scripts need `--backup-dir` and keep one backup outside the profile, replaced each run
+
 ### [1.5.2] - 2026-11-15
 
 #### Fixed
