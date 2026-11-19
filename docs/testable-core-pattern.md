@@ -36,11 +36,13 @@ Apply this pattern when adding logic to any component.
 - Each test file is a standalone binary: custom `CHECK`/`CHECK_EQ` macros,
   `int main()`, exit code = failure count clamped to 1. No XCTest.
 - `Scripts/run_tests.sh` compiles each with bare `clang++` (plus
-  `-framework Foundation` for `.mm`) and runs them. In SimPlaylist that takes
-  about 10 s, runs every suite whatever the others do, prints `PASS <suite>` or
-  `FAIL <suite>`, and matches the product's language mode and deployment target.
-  A test file there can declare `// TEST_DEPS:`, `// TEST_CFLAGS:` and
-  `// TEST_FRAMEWORKS:` lines.
+  `-framework Foundation` for `.mm`) and runs them. In SimPlaylist it compiles
+  and runs them in parallel (`SPL_TEST_JOBS`, the CPU count by default) and
+  prints each suite's output in suite order, runs every suite whatever the
+  others do, prints `PASS <suite>` or `FAIL <suite>`, and matches the product's
+  language mode and deployment target. A test file there can declare
+  `// TEST_DEPS:`, `// TEST_CFLAGS:`, `// TEST_FRAMEWORKS:` and
+  `// TEST_RUN: alone` (run by itself, after the others: for time bounds) lines.
 - `Scripts/build.sh` runs `run_tests.sh` first and aborts the build on
   failure. Tests are a gate, not a suggestion.
 - Prefer oracle/equivalence tests for extracted code: golden vectors

@@ -4,12 +4,22 @@
 #
 # The models under test are Foundation-only (no foobar2000 SDK), so they
 # compile standalone with clang, with no Xcode target or SDK needed. Every
-# binary is recompiled on every run, about 10 s in all: header dependencies
-# aren't tracked, so skipping an "up to date" binary could pass on stale code.
+# binary is recompiled on every run: header dependencies aren't tracked, so
+# skipping an "up to date" binary could pass on stale code.
 #
 # Invoked as a gating phase by build.sh. Every suite runs whatever the others
 # do. Each gets a PASS <suite> or FAIL <suite> line, a suite that doesn't compile
 # counts as failed, and the script exits non-zero at the end if any failed.
+#
+# In parallel, up to SPL_TEST_JOBS jobs at once (default: the CPU count, sysctl hw.ncpu;
+# SPL_TEST_JOBS=1 runs one thing at a time). The suites compile in parallel, with the three
+# script suites below alongside; once every suite has compiled, the binaries run in parallel.
+# A test file can declare
+#   // TEST_RUN: alone
+# and its binary runs after everything else has ended, by itself, one such binary at a time:
+# for a suite that holds code to a time bound a busy machine could break. Each compile and run
+# writes to its own log in build/tests/logs, printed in suite order as it ends, so the output
+# reads as a serial run's: every suite's compile, then every binary, then the script suites.
 #
 # Tests are auto-discovered: every Tests/*Tests.mm and Tests/*Tests.cpp
 # becomes one binary. For FooTests.*, src/Core/Foo.mm or src/Core/Foo.cpp is
@@ -18,6 +28,7 @@
 #   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm    extra sources, project-relative
 #   // TEST_CFLAGS: -DSOME_DEFINE                    extra flags, for all the test's sources
 #   // TEST_FRAMEWORKS: AppKit                       extra frameworks
+#   // TEST_RUN: alone                               run by itself, after the others (above)
 # Values are whitespace-split, so they can't contain spaces.
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
 # Both match the product's language mode and deployment target
@@ -56,6 +67,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
+LOG_DIR="$TEST_BUILD_DIR/logs"
 
 mkdir -p "$TEST_BUILD_DIR"
 
@@ -71,6 +83,15 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+JOBS="${SPL_TEST_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+case "$JOBS" in
+    ""|*[!0-9]*) JOBS=0 ;;
+esac
+if [ "$JOBS" -lt 1 ]; then
+    echo "ERROR: SPL_TEST_JOBS is a whole number of jobs, at least 1: '${SPL_TEST_JOBS:-}'" >&2
+    exit 1
+fi
 
 if [ "$COVERAGE" = "1" ]; then
     INSTRUMENT_FLAGS=(-fprofile-instr-generate -fcoverage-mapping)
@@ -92,18 +113,211 @@ FAILED=()
 SUITE_COUNT=0
 CORE_DEPS_FILE="$TEST_BUILD_DIR/core-deps.txt"
 : > "$CORE_DEPS_FILE"
+rm -rf "$LOG_DIR"
+mkdir -p "$LOG_DIR"
 
 fail_suite() {
     echo "FAIL $1"
     FAILED+=("$1")
 }
 
+# --- The job pool ---
+#
+# bash 3.2 (macOS) has no wait -n, so a job's end is its status file, which run_job writes last, in one rename. A job
+# whose process has gone without one (a full disk, say) counts as failed rather than waited for forever.
+
+# The names of the jobs started and not yet seen to end.
+RUNNING=()
+
+# run_job <name> <command...>: the command's output to $LOG_DIR/<name>.log, then its exit status to <name>.status.
+run_job() {
+    local name="$1" rc=0
+    shift
+    # In a subshell that waits for the command, so what the shell says of a binary a signal ended ("Abort trap: 6")
+    # goes to the log too, and prints in its place.
+    ( "$@"; exit $? ) > "$LOG_DIR/$name.log" 2>&1 || rc=$?
+    echo "$rc" > "$LOG_DIR/$name.status.tmp"
+    mv "$LOG_DIR/$name.status.tmp" "$LOG_DIR/$name.status"
+}
+
+# job_done <name>: whether the job has ended, as far as its status file and its process say. Builtins only: it runs for
+# every running job at every turn of the wait.
+job_done() {
+    local status="$LOG_DIR/$1.status" pid_file="$LOG_DIR/$1.pid" pid
+    [ ! -f "$status" ] || return 0
+    [ -f "$pid_file" ] || return 1
+    read -r pid < "$pid_file"
+    ! kill -0 "$pid" 2>/dev/null || return 1
+    # Gone: it may have written the status just before it went.
+    if [ ! -f "$status" ]; then
+        echo "ERROR: the job ended without an exit status" >> "$LOG_DIR/$1.log"
+        echo 1 > "$status"
+    fi
+    return 0
+}
+
+job_status() {
+    local status
+    read -r status < "$LOG_DIR/$1.status"
+    echo "$status"
+}
+
+# Drops the jobs that have ended from RUNNING.
+reap_jobs() {
+    local name left=()
+    for name in ${RUNNING[@]+"${RUNNING[@]}"}; do
+        job_done "$name" || left+=("$name")
+    done
+    RUNNING=(${left[@]+"${left[@]}"})
+}
+
+# start_job <name> <command...>: starts run_job in the background once fewer than JOBS jobs are running, printing what
+# has ended in the meantime.
+start_job() {
+    local name="$1"
+    while :; do
+        reap_jobs
+        [ "${#RUNNING[@]}" -ge "$JOBS" ] || break
+        print_ready
+        sleep 0.05
+    done
+    run_job "$@" &
+    echo "$!" > "$LOG_DIR/$name.pid"
+    RUNNING+=("$name")
+}
+
+# Waits for every job started, printing as they end.
+wait_for_jobs() {
+    while :; do
+        reap_jobs
+        print_ready
+        [ "${#RUNNING[@]}" -gt 0 ] || break
+        sleep 0.05
+    done
+    # Their processes, which may still be on their way out after the rename.
+    wait
+}
+
+# A process and everything under it, read before any is killed: a killed parent's children go to launchd, and a script
+# whose clang is killed alone goes on to its next one.
+process_tree() {
+    local child
+    echo "$1"
+    for child in $(pgrep -P "$1"); do
+        process_tree "$child"
+    done
+}
+
+# Kills what's left on the way out: nothing after a whole run, every job and what it started after an error or an
+# interrupt.
+stop_jobs() {
+    local job pids=()
+    for job in $(jobs -p); do
+        pids+=($(process_tree "$job"))
+    done
+    [ "${#pids[@]}" -eq 0 ] || kill -TERM "${pids[@]}" 2>/dev/null || true
+}
+trap stop_jobs EXIT
+
+# --- What is printed, in suite order ---
+#
+# PRINTS holds "<kind>:<suite index>" entries in the order they print; print_ready prints from NEXT_PRINT on, as far as
+# the jobs have ended. refused: a suite whose test file declares what can't be (no compile job); compile: a suite's
+# compile; run: its binary's run.
+PRINTS=()
+NEXT_PRINT=0
+SUITE_NAME=()
+SUITE_REFUSAL=()
+SUITE_ALONE=()
+SUITE_BINARY=()
+
+print_ready() {
+    local entry kind i name
+    while [ "$NEXT_PRINT" -lt "${#PRINTS[@]}" ]; do
+        entry="${PRINTS[$NEXT_PRINT]}"
+        kind="${entry%%:*}"
+        i="${entry#*:}"
+        name="${SUITE_NAME[$i]}"
+        case "$kind" in
+            compile|run) job_done "$kind.$name" || return 0 ;;
+        esac
+        NEXT_PRINT=$((NEXT_PRINT + 1))
+        case "$kind" in
+            refused)
+                echo "ERROR: ${SUITE_REFUSAL[$i]}" >&2
+                fail_suite "$name"
+                ;;
+            compile)
+                cat "$LOG_DIR/compile.$name.log"
+                if [ -f "$LOG_DIR/compile.$name.deps" ]; then
+                    cat "$LOG_DIR/compile.$name.deps" >> "$CORE_DEPS_FILE"
+                fi
+                if [ "$(job_status "compile.$name")" = "0" ]; then
+                    BINARIES+=("${SUITE_BINARY[$i]}")
+                else
+                    fail_suite "$name"
+                fi
+                ;;
+            run)
+                cat "$LOG_DIR/run.$name.log"
+                if [ "$(job_status "run.$name")" = "0" ]; then
+                    echo "PASS $name"
+                else
+                    fail_suite "$name"
+                fi
+                ;;
+        esac
+    done
+}
+
+# --- The jobs ---
+
+# compile_suite <name> <module> <binary>: one suite's compile, with the arrays sources, compile_flags and link_flags as
+# they were when its job started.
+compile_suite() {
+    local name="$1" module="$2" out="$3" source
+    if [ "$COVERAGE" = "1" ]; then
+        # For the report: a file with no code can't show up in llvm-cov, compiled or not.
+        for source in "${sources[@]}"; do
+            clang++ "${compile_flags[@]}" -MM "$source" >> "$LOG_DIR/compile.$name.deps" 2>/dev/null || true
+        done
+    fi
+    rm -f "$out.profraw"
+    echo "==> Compiling unit tests ($module)..."
+    # link_flags is empty for most .cpp tests; expanding an empty array trips
+    # set -u on bash 3.2 (macOS), hence the +-form.
+    clang++ "${compile_flags[@]}" "${sources[@]}" ${link_flags[@]+"${link_flags[@]}"} -o "$out"
+}
+
+run_binary() {
+    # Only a coverage build reads the variable.
+    LLVM_PROFILE_FILE="$1.profraw" "$1"
+}
+
+TEST_FILES=()
 for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp; do
-    [ -e "$test_file" ] || continue
+    [ -e "$test_file" ] && TEST_FILES+=("$test_file")
+done
+if [ "${#TEST_FILES[@]}" -eq 0 ]; then
+    echo "ERROR: no tests discovered in $PROJECT_DIR/Tests" >&2
+    exit 1
+fi
+
+# The script suites first: check_sdk_free is as long as the longest compile. They print after the binaries, as before.
+start_job script.probe_report_check python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"
+start_job script.check_sdk_free "$SCRIPT_DIR/check_sdk_free.sh"
+start_job script.shared_versions "$SCRIPT_DIR/check_shared_versions.sh"
+
+for test_file in "${TEST_FILES[@]}"; do
     base="$(basename "$test_file")"
     name="${base%.*}"          # FooTests
     module="${base%Tests.*}"   # Foo
+    i=$SUITE_COUNT
     SUITE_COUNT=$((SUITE_COUNT + 1))
+    SUITE_NAME[$i]="$name"
+    SUITE_REFUSAL[$i]=""
+    SUITE_ALONE[$i]=0
+    SUITE_BINARY[$i]="$TEST_BUILD_DIR/$name"
 
     sources=("$test_file")
 
@@ -129,11 +343,10 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
 
     # Globbing is disabled for the splits so a literal * in a value cannot expand
     # to the working directory's contents.
-    missing_dep=""
     set -f
     for dep in $(directive_values TEST_DEPS "$test_file"); do
         if [ ! -f "$PROJECT_DIR/$dep" ]; then
-            missing_dep="$dep"
+            SUITE_REFUSAL[$i]="$base declares missing TEST_DEPS file: $dep"
             break
         fi
         sources+=("$PROJECT_DIR/$dep")
@@ -144,73 +357,66 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     for framework in $(directive_values TEST_FRAMEWORKS "$test_file"); do
         link_flags+=(-framework "$framework")
     done
-    set +f
-
-    if [ -n "$missing_dep" ]; then
-        echo "ERROR: $base declares missing TEST_DEPS file: $missing_dep" >&2
-        fail_suite "$name"
-        continue
-    fi
-
-    if [ "$COVERAGE" = "1" ]; then
-        # For the report: a file with no code can't show up in llvm-cov, compiled or not.
-        for source in "${sources[@]}"; do
-            clang++ "${compile_flags[@]}" -MM "$source" >> "$CORE_DEPS_FILE" 2>/dev/null || true
-        done
-    fi
-
-    out="$TEST_BUILD_DIR/$name"
-    rm -f "$out.profraw"
-    echo "==> Compiling unit tests ($module)..."
-    # link_flags is empty for most .cpp tests; expanding an empty array trips
-    # set -u on bash 3.2 (macOS), hence the +-form.
-    if clang++ "${compile_flags[@]}" "${sources[@]}" ${link_flags[@]+"${link_flags[@]}"} -o "$out"; then
-        BINARIES+=("$out")
-    else
-        fail_suite "$name"
-    fi
-done
-
-if [ "$SUITE_COUNT" -eq 0 ]; then
-    echo "ERROR: no tests discovered in $PROJECT_DIR/Tests" >&2
-    exit 1
-fi
-
-echo "==> Running unit tests..."
-if [ "${#BINARIES[@]}" -gt 0 ]; then
-    for bin in "${BINARIES[@]}"; do
-        # Only a coverage build reads the variable.
-        if LLVM_PROFILE_FILE="$bin.profraw" "$bin"; then
-            echo "PASS $(basename "$bin")"
-        else
-            fail_suite "$(basename "$bin")"
+    for value in $(directive_values TEST_RUN "$test_file"); do
+        if [ "$value" = "alone" ]; then
+            SUITE_ALONE[$i]=1
+        elif [ -z "${SUITE_REFUSAL[$i]}" ]; then
+            SUITE_REFUSAL[$i]="$base declares TEST_RUN: $value, and the only value is alone"
         fi
     done
-fi
+    set +f
 
-echo "==> Checking the probe report against its fixtures..."
-SUITE_COUNT=$((SUITE_COUNT + 1))
-if python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"; then
-    echo "PASS probe_report_check"
-else
-    fail_suite probe_report_check
-fi
+    if [ -n "${SUITE_REFUSAL[$i]}" ]; then
+        PRINTS+=("refused:$i")
+        continue
+    fi
+    PRINTS+=("compile:$i")
+    start_job "compile.$name" compile_suite "$name" "$module" "${SUITE_BINARY[$i]}"
+done
 
-echo "==> Checking the view compiles with no SDK..."
-SUITE_COUNT=$((SUITE_COUNT + 1))
-if "$SCRIPT_DIR/check_sdk_free.sh"; then
-    echo "PASS check_sdk_free"
-else
-    fail_suite check_sdk_free
-fi
+# Every compile, printed in suite order as it ends. The script suites may still be running.
+while [ "$NEXT_PRINT" -lt "${#PRINTS[@]}" ]; do
+    reap_jobs
+    print_ready
+    [ "$NEXT_PRINT" -lt "${#PRINTS[@]}" ] || break
+    sleep 0.05
+done
 
-echo "==> Checking two versions of a shared header keep their own in one process..."
-SUITE_COUNT=$((SUITE_COUNT + 1))
-if "$SCRIPT_DIR/check_shared_versions.sh"; then
-    echo "PASS shared_versions"
-else
-    fail_suite shared_versions
-fi
+echo "==> Running unit tests..."
+ALONE=()
+for i in $(seq 0 $((SUITE_COUNT - 1))); do
+    name="${SUITE_NAME[$i]}"
+    [ -z "${SUITE_REFUSAL[$i]}" ] && [ "$(job_status "compile.$name")" = "0" ] || continue
+    PRINTS+=("run:$i")
+    if [ "${SUITE_ALONE[$i]}" = "1" ]; then
+        ALONE+=("$i")
+    else
+        start_job "run.$name" run_binary "${SUITE_BINARY[$i]}"
+    fi
+done
+# Everything else ends first, the script suites too; then each that runs alone, by itself.
+wait_for_jobs
+for i in ${ALONE[@]+"${ALONE[@]}"}; do
+    run_job "run.${SUITE_NAME[$i]}" run_binary "${SUITE_BINARY[$i]}"
+    print_ready
+done
+
+# print_script_suite <job> <suite> <heading>: a script suite's output and verdict, where it printed when the suites ran
+# one after another.
+print_script_suite() {
+    SUITE_COUNT=$((SUITE_COUNT + 1))
+    echo "==> $3"
+    cat "$LOG_DIR/$1.log"
+    if [ "$(job_status "$1")" = "0" ]; then
+        echo "PASS $2"
+    else
+        fail_suite "$2"
+    fi
+}
+print_script_suite script.probe_report_check probe_report_check "Checking the probe report against its fixtures..."
+print_script_suite script.check_sdk_free check_sdk_free "Checking the view compiles with no SDK..."
+print_script_suite script.shared_versions shared_versions \
+    "Checking two versions of a shared header keep their own in one process..."
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
     echo "==> Coverage report (src/Core)..."

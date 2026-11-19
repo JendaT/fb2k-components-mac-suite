@@ -13,6 +13,9 @@
 //
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
+// By itself, after the other suites (run_tests.sh): an answer slower than 20 ms ends a drag's asking, so a quick one
+// has to come in under that.
+// TEST_RUN: alone
 
 #import "../src/UI/SimPlaylistDragItem.h"
 #include "../../../shared/jl_pasteboard.h"

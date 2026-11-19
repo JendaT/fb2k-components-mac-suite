@@ -12,6 +12,8 @@
 //
 
 // TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm
+// By itself, after the other suites (run_tests.sh): the walk over 50k runs is held to 20 ms and 100 ms.
+// TEST_RUN: alone
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistDelta.h"

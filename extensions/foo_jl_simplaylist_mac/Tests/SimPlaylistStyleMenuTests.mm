@@ -25,6 +25,9 @@
 //
 // TEST_DEPS: src/UI/SimPlaylistStyleMenu.mm
 // TEST_FRAMEWORKS: AppKit
+// By itself, after the other suites (run_tests.sh): the preview's 80 ms delay has to fire within run loop turns of
+// 0.15 s and 0.2 s.
+// TEST_RUN: alone
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistStyleMenu.h"
