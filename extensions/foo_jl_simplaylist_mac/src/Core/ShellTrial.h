@@ -2,7 +2,7 @@
 //  ShellTrial.h
 //  foo_simplaylist_mac
 //
-//  The shell trial's rules (p9-design P9-9, P9-D17, P9-D18, corrections N7 and N14): the record a switch leaves in
+//  The shell trial's rules (p9-design P9-9, P9-D17, P9-D18, corrections N7, N14 and N17): the record a switch leaves in
 //  <profile>/simplaylist_shell/state.txt, the one-line JL Shell layout a switch writes, whether a layout already uses
 //  the shell, the loaded shell's version, and the trial's mode as a function of the files alone.
 //
@@ -225,16 +225,30 @@ inline std::optional<std::string> shellVersionFrom(const std::vector<ComponentVe
     return std::nullopt;
 }
 
-// The trial's mode (P9-9, N7):
+// The trial's mode (P9-9, N7, N17):
 //   Ready          no record, and the layout doesn't use the shell: Switch is offered.
 //   AlreadyShell   no record, and the layout already uses the shell: nothing to switch.
 //   InShell        the layout is the line the switch wrote: Back is offered.
-//   InShellEdited  the layout is neither the written line nor the saved one: Back keeps it first.
+//   InShellEdited  the layout uses the shell and is neither the written line nor the saved one, or there is no layout
+//                  file where the switch saved one: Back keeps the layout first, when there is one.
+//   LayoutChanged  the layout doesn't use the shell and is neither the written line nor the saved one: the user changed
+//                  a classic layout after a record was left behind (a manual restore, a crash after the record was
+//                  written, or a state.txt that couldn't be removed). Both are offered: Switch keeps the older saved
+//                  copy as UI-Layout.saved.previous.txt first, Back keeps the current layout first (N17, D297).
 //   OwnLayout      the layout is the saved one: a switch that never wrote the layout, or a restore that crashed before
 //                  removing state.txt. Both are safe, it shows as Ready, and the next switch replaces the record.
 //   BackupDamaged  the record can't be read, or the saved copy is missing or doesn't match it: nothing is restored.
 //   Error          the current layout can't be read (a symbolic link, not a regular file, too large, unreadable).
-enum class ShellTrialMode : uint8_t { Ready, AlreadyShell, InShell, InShellEdited, OwnLayout, BackupDamaged, Error };
+enum class ShellTrialMode : uint8_t {
+    Ready,
+    AlreadyShell,
+    InShell,
+    InShellEdited,
+    LayoutChanged,
+    OwnLayout,
+    BackupDamaged,
+    Error
+};
 
 inline const char *shellTrialModeName(ShellTrialMode mode) {
     switch (mode) {
@@ -242,6 +256,7 @@ inline const char *shellTrialModeName(ShellTrialMode mode) {
         case ShellTrialMode::AlreadyShell: return "already_shell";
         case ShellTrialMode::InShell: return "in_shell";
         case ShellTrialMode::InShellEdited: return "in_shell_edited";
+        case ShellTrialMode::LayoutChanged: return "layout_changed";
         case ShellTrialMode::OwnLayout: return "own_layout";
         case ShellTrialMode::BackupDamaged: return "backup_damaged";
         case ShellTrialMode::Error: return "error";
@@ -286,15 +301,21 @@ inline ShellTrialMode shellTrialMode(const ShellTrialFacts &facts) {
                                    ? (facts.layout == ShellFileState::Present && facts.layoutSha256 == record.savedSha256)
                                    : facts.layout == ShellFileState::Absent;
     if (layoutIsSaved) return ShellTrialMode::OwnLayout;
+    // N17: a classic layout that is neither is the user's own change after a record was left behind, not an edited
+    // shell layout. No layout file where the switch saved one stays InShellEdited: nothing of SimPlaylist's removes it,
+    // and Back then has nothing to keep (N7).
+    if (facts.layout == ShellFileState::Present && !facts.layoutUsesShell) return ShellTrialMode::LayoutChanged;
     return ShellTrialMode::InShellEdited;
 }
 
-// A switch may start from these modes only, and a restore from the two after them.
+// A switch may start from Ready, OwnLayout or LayoutChanged only, and a restore from InShell, InShellEdited or
+// LayoutChanged.
 inline bool shellTrialCanSwitch(ShellTrialMode mode) {
-    return mode == ShellTrialMode::Ready || mode == ShellTrialMode::OwnLayout;
+    return mode == ShellTrialMode::Ready || mode == ShellTrialMode::OwnLayout || mode == ShellTrialMode::LayoutChanged;
 }
 inline bool shellTrialCanRestore(ShellTrialMode mode) {
-    return mode == ShellTrialMode::InShell || mode == ShellTrialMode::InShellEdited;
+    return mode == ShellTrialMode::InShell || mode == ShellTrialMode::InShellEdited ||
+           mode == ShellTrialMode::LayoutChanged;
 }
 
 }  // namespace simplaylist

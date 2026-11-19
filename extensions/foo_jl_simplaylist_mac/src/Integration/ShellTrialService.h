@@ -28,6 +28,8 @@ namespace simplaylist {
 std::string shellTrialProfileDirectory();
 
 // The trial's files in that folder. With no local profile their mode is Error, and every switch and restore refuses.
+// Their switchToShell and restoreLayout outcomes reach the caller as they are: a Back whose state.txt couldn't be
+// removed is RecordNotRemoved, never Done, for the card to say so (N17; P9-10 shows it).
 ShellTrialFiles shellTrialFiles();
 
 // Whether a ui_element_mac answers to jl_shell.

@@ -2,10 +2,11 @@
 //  ShellTrialTests.cpp
 //  foo_simplaylist_mac
 //
-//  Core/ShellTrial.h (p9-design P9-9, N7, N14): the state.txt record's codec, the shell line for each set of installed
-//  panels (P9-D18), which layouts already use the shell, the loaded shell's version through componentversion entries,
-//  and every row of the trial's mode, including each crash point of a switch and a restore. Pure C++, compiled
-//  standalone; run by Scripts/build.sh.
+//  Core/ShellTrial.h (p9-design P9-9, N7, N14, N17): the state.txt record's codec, the shell line for each set of
+//  installed panels (P9-D18), which layouts already use the shell, the loaded shell's version through componentversion
+//  entries, and every row of the trial's mode, including each crash point of a switch and a restore and a classic
+//  layout changed after a record was left behind (LayoutChanged, D297). Pure C++, compiled standalone; run by
+//  Scripts/build.sh.
 //
 
 #include "../src/Core/ShellTrial.h"
@@ -33,11 +34,14 @@ ShellTrialRecord recordOf(const std::string &saved, const std::string &written, 
     return record;
 }
 
-// A trial in its usual state after a switch: a record, a saved copy that matches it, and the layout given.
-ShellTrialFacts switched(ShellFileState layout, const std::string &layoutSha, bool existed = true) {
+// A trial in its usual state after a switch: a record, a saved copy that matches it, and the layout given, which uses
+// the shell when usesShell says so.
+ShellTrialFacts switched(ShellFileState layout, const std::string &layoutSha, bool existed = true,
+                         bool usesShell = false) {
     ShellTrialFacts facts;
     facts.layout = layout;
     facts.layoutSha256 = layout == ShellFileState::Present ? layoutSha : std::string();
+    facts.layoutUsesShell = layout == ShellFileState::Present && usesShell;
     facts.stateFile = ShellFileState::Present;
     facts.record = recordOf(kShaA, kShaB, existed);
     facts.saved = ShellFileState::Present;
@@ -225,15 +229,22 @@ int main() {
     {
         checkMode(switched(ShellFileState::Present, kShaB), ShellTrialMode::InShell, "the layout is the written line");
         checkMode(switched(ShellFileState::Present, kShaA), ShellTrialMode::OwnLayout, "the layout is the saved one");
-        checkMode(switched(ShellFileState::Present, kShaD), ShellTrialMode::InShellEdited, "neither");
+        checkMode(switched(ShellFileState::Present, kShaD, true, true), ShellTrialMode::InShellEdited,
+                  "neither, and it uses the shell");
+        checkMode(switched(ShellFileState::Present, kShaD), ShellTrialMode::LayoutChanged,
+                  "neither, and it doesn't use the shell (N17)");
+        // No layout file uses no shell, but nothing of SimPlaylist's removes it where the switch saved one, so it stays
+        // InShellEdited (D297): Back has nothing to keep (N7).
         checkMode(switched(ShellFileState::Absent, ""), ShellTrialMode::InShellEdited,
                   "no layout file when there was one: Back has nothing to keep (N7)");
         checkMode(switched(ShellFileState::Absent, "", false), ShellTrialMode::OwnLayout,
                   "no layout file, and there was none");
         checkMode(switched(ShellFileState::Present, kShaB, false), ShellTrialMode::InShell,
                   "the written line where there was no file");
-        checkMode(switched(ShellFileState::Present, kShaD, false), ShellTrialMode::InShellEdited,
-                  "an edited line where there was no file");
+        checkMode(switched(ShellFileState::Present, kShaD, false, true), ShellTrialMode::InShellEdited,
+                  "an edited shell line where there was no file");
+        checkMode(switched(ShellFileState::Present, kShaD, false), ShellTrialMode::LayoutChanged,
+                  "a classic layout where there was no file (N17)");
 
         ShellTrialFacts refused = switched(ShellFileState::Refused, "");
         refused.layoutReason = "UI-Layout.txt is larger than 64 KiB";
@@ -262,6 +273,24 @@ int main() {
         ShellTrialFacts damagedWhileOwn = switched(ShellFileState::Present, kShaA);
         damagedWhileOwn.savedSha256 = kShaC;
         checkMode(damagedWhileOwn, ShellTrialMode::BackupDamaged, "a damaged copy wins over OwnLayout");
+        ShellTrialFacts damagedWhileChanged = switched(ShellFileState::Present, kShaD);
+        damagedWhileChanged.savedSha256 = kShaC;
+        checkMode(damagedWhileChanged, ShellTrialMode::BackupDamaged, "a damaged copy wins over LayoutChanged");
+    }
+
+    g_context = "a classic layout changed after a record was left behind (N17, D297)";
+    {
+        // A manual restore leaves the record with the saved layout in place (OwnLayout), as do a crash after the
+        // record was written (after_state), a crash after a restore (back_after_restore) and a state.txt that couldn't
+        // be removed. The user's next ordinary classic edit is neither the written line nor the saved copy.
+        checkMode(switched(ShellFileState::Present, kShaA), ShellTrialMode::OwnLayout, "the record left behind");
+        checkMode(switched(ShellFileState::Present, kShaC), ShellTrialMode::LayoutChanged, "then a classic edit");
+        checkMode(switched(ShellFileState::Present, kShaC, true, true), ShellTrialMode::InShellEdited,
+                  "an edit that names the shell is still an edited shell layout");
+        ShellTrialFacts refused = switched(ShellFileState::Refused, "");
+        refused.layoutReason = "UI-Layout.txt is a symbolic link";
+        checkMode(refused, ShellTrialMode::Error, "a layout that can't be read is an Error, not LayoutChanged");
+        CHECK(std::string(shellTrialModeName(ShellTrialMode::LayoutChanged)) == "layout_changed", "its name");
     }
 
     g_context = "the mode at each crash point";
@@ -275,8 +304,10 @@ int main() {
                   "after_state: the record, the layout unchanged");
         checkMode(switched(ShellFileState::Present, kShaB), ShellTrialMode::InShell, "after_layout: the line written");
         // A restore: the edited copy kept, then the layout restored, then state.txt removed.
-        checkMode(switched(ShellFileState::Present, kShaD), ShellTrialMode::InShellEdited,
+        checkMode(switched(ShellFileState::Present, kShaD, true, true), ShellTrialMode::InShellEdited,
                   "back_after_edited_copy: the edited layout still in place");
+        checkMode(switched(ShellFileState::Present, kShaD), ShellTrialMode::LayoutChanged,
+                  "back_after_edited_copy from LayoutChanged: the changed classic layout still in place");
         checkMode(switched(ShellFileState::Present, kShaA), ShellTrialMode::OwnLayout,
                   "back_after_restore: the layout restored, state.txt still there");
         checkMode(switched(ShellFileState::Absent, "", false), ShellTrialMode::OwnLayout,
@@ -291,14 +322,16 @@ int main() {
 
     g_context = "what each mode allows";
     {
-        CHECK(shellTrialCanSwitch(ShellTrialMode::Ready) && shellTrialCanSwitch(ShellTrialMode::OwnLayout),
-              "a switch from Ready and OwnLayout");
+        CHECK(shellTrialCanSwitch(ShellTrialMode::Ready) && shellTrialCanSwitch(ShellTrialMode::OwnLayout) &&
+                  shellTrialCanSwitch(ShellTrialMode::LayoutChanged),
+              "a switch from Ready, OwnLayout and LayoutChanged");
         for (ShellTrialMode mode : {ShellTrialMode::AlreadyShell, ShellTrialMode::InShell, ShellTrialMode::InShellEdited,
                                     ShellTrialMode::BackupDamaged, ShellTrialMode::Error}) {
             CHECK(!shellTrialCanSwitch(mode), shellTrialModeName(mode));
         }
-        CHECK(shellTrialCanRestore(ShellTrialMode::InShell) && shellTrialCanRestore(ShellTrialMode::InShellEdited),
-              "a restore from InShell and InShellEdited");
+        CHECK(shellTrialCanRestore(ShellTrialMode::InShell) && shellTrialCanRestore(ShellTrialMode::InShellEdited) &&
+                  shellTrialCanRestore(ShellTrialMode::LayoutChanged),
+              "a restore from InShell, InShellEdited and LayoutChanged");
         for (ShellTrialMode mode : {ShellTrialMode::Ready, ShellTrialMode::AlreadyShell, ShellTrialMode::OwnLayout,
                                     ShellTrialMode::BackupDamaged, ShellTrialMode::Error}) {
             CHECK(!shellTrialCanRestore(mode), shellTrialModeName(mode));

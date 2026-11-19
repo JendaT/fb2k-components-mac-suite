@@ -5796,7 +5796,7 @@ check("shell trial: the main run passes", st_case(ST_MAIN), "pass")
 check("shell trial: the main run's checks", [what for what, _, _ in report.shell_trial_checks(st_main_launches)], [
     report.ST_SWITCH, report.ST_SAVED, report.ST_R2, report.ST_RESTART % 1, report.ST_HOSTED, report.ST_BACK % "in_shell",
     report.ST_RESTART % 2, report.ST_AFTER_BACK, report.ST_L3_LAYOUT, report.ST_L3_MODE, report.ST_L3_PANELS,
-    report.ST_L3_SMOKE, report.ST_L3_CENSUS, report.ST_PREFS, report.ST_MANIFEST, report.ST_PLAYED])
+    report.ST_L3_SMOKE, report.ST_L3_CENSUS, report.ST_WORDS, report.ST_PREFS, report.ST_MANIFEST, report.ST_PLAYED])
 check("shell trial: R2 not holding, the host's layout back at quit", st_case(ST_MAIN, {1: [
     st_census("after", "layout", "vh", ST_PRE), st_census("after", "layout", "bytes", "993")]}), "fail: " + report.ST_R2)
 check("shell trial: a saved copy that isn't the layout before", st_case(ST_MAIN, {1: [
@@ -5824,6 +5824,27 @@ check("shell trial: launch 3 writes a trial file", st_case(ST_MAIN, {3: [
     st_census("after", "shell_trial file=edited", "vh", "6f" * 32)]}), "fail: " + report.ST_L3_MODE)
 check("shell trial: launch 3 reads another mode", st_case(ST_MAIN, {3: [st_line("shell_trial", mode="own_layout")]}),
       "fail: " + report.ST_L3_MODE)
+# N17 (D297): a line can carry layout_changed and record_not_removed, words the report knows; a word it doesn't know fails
+# ST_WORDS as well.
+check("shell trial: launch 3 reads layout_changed", st_case(ST_MAIN, {3: [st_line("shell_trial", mode="layout_changed")]}),
+      "fail: " + report.ST_L3_MODE)
+check("shell trial: launch 3 reads a mode the probe doesn't have", st_case(ST_MAIN, {3: [
+    st_line("shell_trial", mode="in_shell_changed")]}), "fail: " + report.ST_L3_MODE + "; " + report.ST_WORDS)
+check("shell trial: a Back that couldn't remove state.txt", st_case(ST_MAIN, {2: [
+    st_line("shell_trial", result="record_not_removed")]}), "fail: " + report.ST_BACK % "in_shell")
+check("shell trial: a result the probe doesn't have", st_case(ST_MAIN, {2: [st_line("shell_trial", result="restored")]}),
+      "fail: " + report.ST_BACK % "in_shell" + "; " + report.ST_WORDS)
+# The words are the sources': ShellTrial.h's mode names, and the results the probe's shell trial writes.
+with open(os.path.join(HERE, "..", "src", "Core", "ShellTrial.h"), encoding="utf-8") as f:
+    ST_SOURCE_MODES = re.findall(r'case ShellTrialMode::\w+: return "([a-z_]+)";', f.read())
+with open(os.path.join(HERE, "..", "src", "Integration", "OpenPathProbe.mm"), encoding="utf-8") as f:
+    ST_PROBE = f.read()
+ST_PROBE = ST_PROBE[ST_PROBE.index('// --- Trial kind "shell_trial"'):ST_PROBE.index("void runShellTrialTrial(")]
+ST_SOURCE_RESULTS = set(re.findall(r'\bresult = "([a-z_]+)"', ST_PROBE))
+check("shell trial: the report's modes are ShellTrial.h's", sorted(report.SHELL_TRIAL_MODES), sorted(ST_SOURCE_MODES))
+check_true("with layout_changed among them (N17)", "layout_changed" in report.SHELL_TRIAL_MODES)
+check("shell trial: the report's results are the probe's", sorted(report.SHELL_TRIAL_RESULTS), sorted(ST_SOURCE_RESULTS))
+check_true("with record_not_removed among them (N17)", "record_not_removed" in report.SHELL_TRIAL_RESULTS)
 check("shell trial: launch 3's panels not a plain launch's", st_case(ST_MAIN, {3: [
     st_line("shell_trial_panel", host="1", slot="page")]}), "fail: " + report.ST_L3_PANELS)
 check("shell trial: listops failed in launch 3", st_case(ST_MAIN, {3: [edit_file("events-1.tsv", lambda lines: [

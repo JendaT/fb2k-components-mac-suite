@@ -14023,14 +14023,16 @@ void runSortTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 //   # trial_begin        index= kind=shell_trial run= action= fault=<fault>|- mode= layout_sha=<sha>|none|refused shell=0|1 shell_version=<v>|unknown elements=<names>|-
 //   # shell_trial_panel  index= when=start|after_write i= host= slot= chrome= bind= hidden=0|1
 //   # shell_trial_panels index= when=start|after_write settle=ok|timeout waited_ms= panels= visible= hosted=
-//   # shell_trial        index= action= fault= step=end|<fault> result=done|refused|backup_damaged|failed|stopped|read mode_before= mode= layout_sha= saved_sha=<sha>|- saved_bytes=<n>|- written_sha=<sha>|- line_hash= layout_changed=0|1 kept_edited=0|1 restart=recorded|none restarts= layout_id_h=<sha>|none reason=<token>|-
+//   # shell_trial        index= action= fault= step=end|<fault> result=done|refused|backup_damaged|failed|stopped|record_not_removed|read mode_before= mode= layout_sha= saved_sha=<sha>|- saved_bytes=<n>|- written_sha=<sha>|- line_hash= layout_changed=0|1 kept_edited=0|1 restart=recorded|none restarts= layout_id_h=<sha>|none reason=<token>|-
 //   # fault_exit         index= point=<fault> code=70
 //   # trial_end          index= kind=shell_trial status=ok|error elapsed_ms= guard_stops=
 //
-// mode_before is the mode at the trial's start (before corrupt_saved's flip), mode the one after. saved_sha, saved_bytes and
-// written_sha are the switch's record (state.txt): the one written, or for a Back the one it restored from, "-" with none.
-// line_hash is the SHA-256 of the line a switch writes now. layout_id_h is the SHA-256 of the host's Mac.UI.layoutID, read
-// and never written. hosted counts the panels in a window with host=1.
+// mode_before is the mode at the trial's start (before corrupt_saved's flip), mode the one after, each by ShellTrial.h's name
+// (shellTrialModeName: ready, already_shell, in_shell, in_shell_edited, layout_changed, own_layout, backup_damaged, error).
+// record_not_removed is a Back that restored the layout but couldn't remove state.txt (N17); its restart isn't counted, as
+// only a done Back's is. saved_sha, saved_bytes and written_sha are the switch's record (state.txt): the one written, or for
+// a Back the one it restored from, "-" with none. line_hash is the SHA-256 of the line a switch writes now. layout_id_h is
+// the SHA-256 of the host's Mac.UI.layoutID, read and never written. hosted counts the panels in a window with host=1.
 
 constexpr uint64_t kShellTrialWaitNs = 10ull * NSEC_PER_SEC;
 constexpr int64_t kShellTrialPollMs = 50;
@@ -14164,7 +14166,8 @@ void shellTrialFinish(const ShellTrialRunPtr &run, const char *status) {
     line.modeBefore = modeBefore;
     line.record = files.facts().record;
     line.layoutChanged = step == simplaylist::ShellTrialStep::AfterLayout || step == simplaylist::ShellTrialStep::BackAfterRestore;
-    line.keptEdited = modeBefore == simplaylist::ShellTrialMode::InShellEdited &&
+    line.keptEdited = (modeBefore == simplaylist::ShellTrialMode::InShellEdited ||
+                       modeBefore == simplaylist::ShellTrialMode::LayoutChanged) &&
                       (step == simplaylist::ShellTrialStep::BackAfterEditedCopy ||
                        step == simplaylist::ShellTrialStep::BackAfterRestore);
     shellTrialNoteLine(run, files, line);
@@ -14183,6 +14186,7 @@ void shellTrialTakeOutcome(ShellTrialLine &line, const simplaylist::ShellTrialFi
         case Result::BackupDamaged: line.result = "backup_damaged"; break;
         case Result::Failed: line.result = "failed"; break;
         case Result::Stopped: line.result = "stopped"; break;
+        case Result::RecordNotRemoved: line.result = "record_not_removed"; break;
     }
     line.layoutChanged = outcome.layoutChanged;
     line.keptEdited = outcome.keptEdited;

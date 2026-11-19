@@ -190,6 +190,7 @@ std::string ShellTrialFiles::folderPath() const { return profile_ + "/" + kFolde
 std::string ShellTrialFiles::savedPath() const { return folderPath() + "/" + kSavedName; }
 std::string ShellTrialFiles::statePath() const { return folderPath() + "/" + kStateName; }
 std::string ShellTrialFiles::editedPath() const { return folderPath() + "/" + kEditedName; }
+std::string ShellTrialFiles::previousPath() const { return folderPath() + "/" + kPreviousName; }
 
 ShellFileRead ShellTrialFiles::readLayout() const {
     // No profile path (the host's isn't a file:// URL): nothing under the root folder is ever read or written.
@@ -250,6 +251,7 @@ std::string refusalReason(ShellTrialMode mode, const ShellTrialFacts &facts) {
         case ShellTrialMode::AlreadyShell: return "the layout already uses JL Shell";
         case ShellTrialMode::InShell:
         case ShellTrialMode::InShellEdited: return "the layout was already switched to JL Shell";
+        case ShellTrialMode::LayoutChanged: return "the layout changed since the last trial";
         case ShellTrialMode::OwnLayout: return "UI-Layout.txt is already the saved layout";
         case ShellTrialMode::BackupDamaged:
             return facts.record ? "the saved layout doesn't match its checksum" : "the trial's state.txt can't be read";
@@ -293,6 +295,24 @@ ShellTrialFiles::Outcome ShellTrialFiles::switchToShell(const std::string &line,
         out.result = Result::Failed;
         out.reason = std::string(kFolderName) + ": " + errorText(error);
         return out;
+    }
+
+    // N17: from LayoutChanged, the older saved copy (it matches its record, or the mode would be BackupDamaged) is kept
+    // as UI-Layout.saved.previous.txt first, replacing any earlier one. Then the record left behind goes: it describes
+    // that older copy, so after the new saved copy below it would read as BackupDamaged. Without it a crash at any
+    // later step reads as a switch from Ready would. Until the record is gone nothing has changed but the kept copy.
+    if (out.modeBefore == ShellTrialMode::LayoutChanged) {
+        const DurableWriteResult previous = writeFileDurably(folder, kPreviousName, s.saved.bytes, trace_);
+        if (!previous.ok()) {
+            out.result = Result::Failed;
+            out.reason = describeFailure(kPreviousName, previous);
+            return out;
+        }
+        if (const int error = removeFileDurably(folder, kStateName, trace_)) {
+            out.result = Result::Failed;
+            out.reason = std::string(kStateName) + ": remove failed: " + errorText(error);
+            return out;
+        }
     }
 
     // 2. The layout as it is, durable before anything else changes.
@@ -372,8 +392,11 @@ ShellTrialFiles::Outcome ShellTrialFiles::restoreLayout() {
         return out;
     }
 
-    // 2. A shell layout edited since the switch is kept. No UI-Layout.txt is nothing to keep (N7).
-    if (out.modeBefore == ShellTrialMode::InShellEdited && s.layout.state == ShellFileState::Present) {
+    // 2. A shell layout edited since the switch, or a classic layout changed after a record was left behind (N17), is
+    // kept. No UI-Layout.txt is nothing to keep (N7).
+    const bool keep =
+        out.modeBefore == ShellTrialMode::InShellEdited || out.modeBefore == ShellTrialMode::LayoutChanged;
+    if (keep && s.layout.state == ShellFileState::Present) {
         const DurableWriteResult edited = writeFileDurably(folder, kEditedName, s.layout.bytes, trace_);
         if (!edited.ok()) {
             out.result = Result::Failed;
@@ -417,9 +440,18 @@ ShellTrialFiles::Outcome ShellTrialFiles::restoreLayout() {
         return out;
     }
 
-    // 4. The record last. If it can't go, the layout is still restored, and the mode reads OwnLayout, which is safe.
+    // 4. The record last. If it can't go, the layout is still restored and the mode reads OwnLayout, which is safe, but
+    // the caller is told (N17): a record left behind is what makes a later classic edit read as LayoutChanged. A record
+    // removed whose folder sync failed is gone as far as anything can tell, so that stays Done, with the reason.
     if (const int error = removeFileDurably(folder, kStateName, trace_)) {
-        out.reason = std::string(kStateName) + ": remove failed: " + errorText(error);
+        struct stat info;
+        const bool stillThere = lstat(statePath().c_str(), &info) == 0 || errno != ENOENT;
+        if (stillThere) {
+            out.result = Result::RecordNotRemoved;
+            out.reason = std::string(kStateName) + ": remove failed: " + errorText(error);
+            return out;
+        }
+        out.reason = std::string(kStateName) + ": removed, but the folder sync failed: " + errorText(error);
     }
     out.result = Result::Done;
     return out;

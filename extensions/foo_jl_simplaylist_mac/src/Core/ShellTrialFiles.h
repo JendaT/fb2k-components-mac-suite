@@ -2,12 +2,15 @@
 //  ShellTrialFiles.h
 //  foo_simplaylist_mac
 //
-//  The shell trial's files (p9-design P9-9, P9-D17, corrections N7 and N9), in a profile folder given to it:
+//  The shell trial's files (p9-design P9-9, P9-D17, corrections N7, N9 and N17), in a profile folder given to it:
 //
-//    <profile>/UI-Layout.txt                                 the host's layout file
-//    <profile>/simplaylist_shell/UI-Layout.saved.txt         the layout as it was before the switch, byte for byte
-//    <profile>/simplaylist_shell/state.txt                   the switch's record (ShellTrial.h)
-//    <profile>/simplaylist_shell/UI-Layout.shell-edited.txt  a shell layout edited after the switch, kept by a restore
+//    <profile>/UI-Layout.txt                                    the host's layout file
+//    <profile>/simplaylist_shell/UI-Layout.saved.txt            the layout as it was before the switch, byte for byte
+//    <profile>/simplaylist_shell/state.txt                      the switch's record (ShellTrial.h)
+//    <profile>/simplaylist_shell/UI-Layout.shell-edited.txt     the layout a restore found in place and kept: an edited
+//                                                               shell layout, or a changed classic one (N17)
+//    <profile>/simplaylist_shell/UI-Layout.saved.previous.txt   the older saved copy a switch from LayoutChanged kept
+//                                                               (N17), one slot, replaced by the next such switch
 //
 //  The folder is outside simplaylist_layout/, so the layout cache's sweeps never touch it, and nothing makes it before
 //  the first switch. Reading the mode only reads.
@@ -92,6 +95,7 @@ public:
     static constexpr const char *kSavedName = "UI-Layout.saved.txt";
     static constexpr const char *kStateName = "state.txt";
     static constexpr const char *kEditedName = "UI-Layout.shell-edited.txt";
+    static constexpr const char *kPreviousName = "UI-Layout.saved.previous.txt";
     static constexpr size_t kMaxStateBytes = 4096;
 
     // profileDirectory: the foobar2000 profile folder, as a plain path (no file://). An empty one, where the host's
@@ -103,6 +107,7 @@ public:
     std::string savedPath() const;
     std::string statePath() const;
     std::string editedPath() const;
+    std::string previousPath() const;
 
     // The current layout: refuses a symbolic link, a non-regular file or more than 64 KiB. A missing file is Absent,
     // a valid state (the host then uses its default layout).
@@ -119,25 +124,31 @@ public:
             BackupDamaged,  // restore only: the saved copy doesn't match its record; nothing was written
             Failed,         // a step failed; layoutChanged says whether UI-Layout.txt was touched
             Stopped,        // the step hook stopped it, as a crash at that point would (tests and faults)
+            RecordNotRemoved,  // restore only: the layout restored and read back, but state.txt couldn't be removed
+                               // (N17); the mode then reads OwnLayout, and reason says why
         };
         Result result = Result::Refused;
         ShellTrialMode modeBefore = ShellTrialMode::Error;
         bool layoutChanged = false;  // UI-Layout.txt was replaced or removed
         bool keptEdited = false;     // restore: the current layout was kept as UI-Layout.shell-edited.txt
-        std::string reason;          // for Refused, BackupDamaged and Failed
+        std::string reason;          // for Refused, BackupDamaged, Failed and RecordNotRemoved
         ShellTrialRecord record;     // switch: the record written; restore: the record restored from
     };
 
     // Saves the current layout, writes the record, then writes line as UI-Layout.txt (P9-9, steps 1-4). Only from
-    // Ready or OwnLayout, and only a one-line ASCII layout that uses the shell. If the line can't be written, state.txt
-    // is removed again and nothing was changed. If the line was written but can't be confirmed, state.txt stays, so
-    // the mode, and a restore, still work from the files. now is the record's switched_at.
+    // Ready, OwnLayout or LayoutChanged, and only a one-line ASCII layout that uses the shell. From LayoutChanged the
+    // older saved copy is first written to UI-Layout.saved.previous.txt and the record left behind is removed, each
+    // durably, so nothing is overwritten that isn't kept and a crash at any later step reads as from Ready (N17). If
+    // the line can't be written, state.txt is removed again and nothing was changed. If the line was written but can't
+    // be confirmed, state.txt stays, so the mode, and a restore, still work from the files. now is the record's
+    // switched_at.
     Outcome switchToShell(const std::string &line, int64_t now);
 
-    // Puts the saved layout back (P9-9 restore steps 1-4, N7): only from InShell or InShellEdited, and only when the
-    // saved copy matches its record. An edited shell layout is kept first; a missing UI-Layout.txt is nothing to keep.
-    // The saved bytes go back, or UI-Layout.txt is removed when there was none; state.txt goes last, and the saved
-    // copy stays until the next switch replaces it.
+    // Puts the saved layout back (P9-9 restore steps 1-4, N7, N17): only from InShell, InShellEdited or LayoutChanged,
+    // and only when the saved copy matches its record. An edited shell layout or a changed classic one is kept first;
+    // a missing UI-Layout.txt is nothing to keep. The saved bytes go back, or UI-Layout.txt is removed when there was
+    // none; state.txt goes last, and the saved copy stays until the next switch replaces it. A state.txt still there
+    // after its removal failed is RecordNotRemoved, not Done.
     Outcome restoreLayout();
 
     // Called after each step; returning false stops there, leaving the files as a crash at that point would. The

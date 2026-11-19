@@ -8221,6 +8221,12 @@ SHELL_TRIAL_FAULT_FILES = {
     "back_after_restore": (True, "pre"),
 }
 SHELL_TRIAL_PANEL_KEYS = ("host", "slot", "chrome", "bind", "hidden")
+# The words a shell_trial line can carry: mode and mode_before are ShellTrial.h's shellTrialModeName (layout_changed since
+# N17, D297), result the probe's own (OpenPathProbe.mm; record_not_removed since N17). probe_report_check.py holds both to
+# the sources, so a mode or a result added there and not here fails there first.
+SHELL_TRIAL_MODES = ("ready", "already_shell", "in_shell", "in_shell_edited", "layout_changed", "own_layout",
+                     "backup_damaged", "error")
+SHELL_TRIAL_RESULTS = ("done", "refused", "backup_damaged", "failed", "stopped", "record_not_removed", "read")
 ST_SWITCH = "Launch 1's switch ran to its end from ready, and the mode reads in_shell"
 ST_SAVED = "The saved copy is the layout as it was before the run, byte for byte"
 ST_R2 = "R2: after launch 1's quit UI-Layout.txt still holds the line the switch wrote"
@@ -8245,6 +8251,7 @@ ST_SHOWN = "Launch %d: the shell hosts SimPlaylist (host=1 slot=page)"
 ST_PREFS = "Prefs: only frame and tab keys in every launch (prefs-diff --allow-added-tabs --fail-removed)"
 ST_MANIFEST = "The daily files untouched in every launch (manifest-diff)"
 ST_PLAYED = "Nothing played: no guard stop (K2)"
+ST_WORDS = "Every launch's shell_trial line names a mode and a result the probe knows"
 
 
 def shell_trial_of(launch):
@@ -8483,6 +8490,13 @@ def shell_trial_checks(launches):
                                                      "%d fields" % len(third.smoke) if third.smoke else "none")))
             census3 = census_verdict_of(third, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
             checks.append((ST_L3_CENSUS, census3["word"] == "untouched", census3["text"]))
+    # A launch with no line fails the checks above; here, the words of the lines there are.
+    unknown = ["launch %d %s" % (i + 1, shell_got(l.shell_trial, "mode_before", "mode", "result"))
+               for i, l in enumerate(launches) if l.shell_trial and (
+                   l.shell_trial.get("mode_before") not in SHELL_TRIAL_MODES or
+                   l.shell_trial.get("mode") not in SHELL_TRIAL_MODES or
+                   l.shell_trial.get("result") not in SHELL_TRIAL_RESULTS)]
+    checks.append((ST_WORDS, not unknown, "; ".join(unknown) or "every line's words known"))
     prefs = [l.done.get("prefs", "-") for l in launches]
     checks.append((ST_PREFS, all(value in ("clean", "frames") for value in prefs),
                    ", ".join("launch %d %s" % (i + 1, value) for i, value in enumerate(prefs))))

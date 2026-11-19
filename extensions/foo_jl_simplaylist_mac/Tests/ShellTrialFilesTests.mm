@@ -2,11 +2,13 @@
 //  ShellTrialFilesTests.mm
 //  foo_simplaylist_mac
 //
-//  Core/ShellTrialFiles.h (p9-design P9-9, N7, N9) on real files in a temporary folder of its own: the durable write
-//  and its order (N9), byte-identical round trips, a missing layout restored as missing, an edited shell layout kept,
-//  a damaged saved copy refused with nothing written, symbolic link, non-regular and size refusals, an unwritable
-//  folder changing nothing, the order of a switch's and a restore's writes, each crash point's files and mode, and no
-//  folder made before the first switch.
+//  Core/ShellTrialFiles.h (p9-design P9-9, N7, N9, N17) on real files in a temporary folder of its own: the durable
+//  write and its order (N9), byte-identical round trips, a missing layout restored as missing, an edited shell layout
+//  kept, a damaged saved copy refused with nothing written, symbolic link, non-regular and size refusals, an unwritable
+//  folder changing nothing, the order of a switch's and a restore's writes, each crash point's files and mode, no
+//  folder made before the first switch, and a classic layout changed after a record was left behind (LayoutChanged,
+//  D297): its Switch keeps the older saved copy as UI-Layout.saved.previous.txt, durably and first, its Back keeps the
+//  current layout, and a restore whose state.txt can't be removed says so (RecordNotRemoved).
 //
 
 #import <Foundation/Foundation.h>
@@ -32,6 +34,8 @@ using Result = ShellTrialFiles::Outcome::Result;
 
 const std::string kLine = shellLayoutLine(ShellElements{});
 const std::string kClassic = "splitter vertical style=thin\n simplaylist\n playlist-picker";  // no trailing newline
+// The user's own classic edit.
+const std::string kClassicEdited = "splitter horizontal style=thin\n playlist-picker\n simplaylist\n";
 
 std::string readBytes(const std::string &path) {
     std::ifstream file(path, std::ios::binary);
@@ -82,6 +86,7 @@ struct Profile {
     std::string saved() const { return folder() + "/UI-Layout.saved.txt"; }
     std::string state() const { return folder() + "/state.txt"; }
     std::string edited() const { return folder() + "/UI-Layout.shell-edited.txt"; }
+    std::string previous() const { return folder() + "/UI-Layout.saved.previous.txt"; }
 };
 
 void checkModeImpl(const ShellTrialFiles &files, ShellTrialMode expected, const char *what, const char *file,
@@ -93,6 +98,16 @@ void checkModeImpl(const ShellTrialFiles &files, ShellTrialMode expected, const 
     }
 }
 #define checkMode(...) checkModeImpl(__VA_ARGS__, __FILE__, __LINE__)
+
+// N17's starting point: a switch from kClassic, then a manual restore (N8: the saved copy copied over UI-Layout.txt,
+// state.txt not deleted), which leaves the record behind, then the user's own classic edit.
+void leaveRecordThenEdit(const Profile &profile, ShellTrialFiles &files, const std::string &edit) {
+    CHECK(files.switchToShell(kLine, 1).result == Result::Done, "switched");
+    writeBytes(profile.layout(), readBytes(profile.saved()));
+    checkMode(files, ShellTrialMode::OwnLayout, "a manual restore leaves the record behind");
+    writeBytes(profile.layout(), edit);
+    checkMode(files, ShellTrialMode::LayoutChanged, "then a classic edit");
+}
 
 // The switch and the restore of one layout, byte for byte.
 void roundTrip(const std::string &original, const char *what) {
@@ -557,6 +572,191 @@ int main() {
                 files.setStepHook(nullptr);
                 checkMode(files, ShellTrialMode::OwnLayout, "no layout file, as before the switch");
             }
+        }
+
+        {
+            g_context = "LayoutChanged: Switch keeps the older saved copy first (N17)";
+            Profile profile;
+            writeBytes(profile.layout(), kClassic);
+            ShellTrialFiles files = profile.files();
+            leaveRecordThenEdit(profile, files, kClassicEdited);
+            CHECK(files.facts().layoutUsesShell == false, "the edit doesn't use the shell");
+            std::vector<std::string> trace;
+            files.setTraceForTesting(&trace);
+            const auto switched = files.switchToShell(kLine, 9);
+            CHECK(switched.result == Result::Done, "the switch is done");
+            CHECK(switched.modeBefore == ShellTrialMode::LayoutChanged, "from LayoutChanged");
+            CHECK(readBytes(profile.previous()) == kClassic, "UI-Layout.saved.previous.txt holds the older saved copy");
+            CHECK(readBytes(profile.saved()) == kClassicEdited, "the saved copy is the current layout");
+            CHECK(readBytes(profile.layout()) == kLine, "the line written");
+            const auto record = decodeShellTrialRecord(readBytes(profile.state()));
+            CHECK(record && record->savedSha256 == shellTrialSha256(kClassicEdited) && record->switchedAt == 9,
+                  "a record of its own, for the current layout");
+            const std::vector<std::string> switchTrace = {
+                "write:UI-Layout.saved.previous.txt", "fullfsync:UI-Layout.saved.previous.txt",
+                "rename:UI-Layout.saved.previous.txt", "folder-sync:simplaylist_shell",
+                "read-back:UI-Layout.saved.previous.txt",
+                "unlink:state.txt", "folder-sync:simplaylist_shell",
+                "write:UI-Layout.saved.txt", "fullfsync:UI-Layout.saved.txt", "rename:UI-Layout.saved.txt",
+                "folder-sync:simplaylist_shell", "read-back:UI-Layout.saved.txt",
+                "write:state.txt", "fullfsync:state.txt", "rename:state.txt", "folder-sync:simplaylist_shell",
+                "read-back:state.txt",
+                "write:UI-Layout.txt", "fullfsync:UI-Layout.txt", "rename:UI-Layout.txt", "folder-sync:profile",
+                "read-back:UI-Layout.txt",
+            };
+            CHECK(trace == switchTrace,
+                  "the older copy kept durably, then the old record removed, before the normal switch's writes");
+            if (trace != switchTrace) {
+                for (const std::string &entry : trace) printf("  trace: %s\n", entry.c_str());
+            }
+            CHECK((folderEntries(profile.folder()) ==
+                   std::vector<std::string>{"UI-Layout.saved.previous.txt", "UI-Layout.saved.txt", "state.txt"}),
+                  "no temp file left");
+            checkMode(files, ShellTrialMode::InShell, "InShell");
+
+            files.setTraceForTesting(nullptr);
+            CHECK(files.restoreLayout().result == Result::Done, "Back");
+            CHECK(readBytes(profile.layout()) == kClassicEdited, "Back puts the current layout back, not the older");
+            CHECK(readBytes(profile.previous()) == kClassic, "the older copy still kept");
+
+            // One slot: the next switch from LayoutChanged replaces it.
+            const std::string again = "splitter vertical\n simplaylist\n";
+            leaveRecordThenEdit(profile, files, again);
+            CHECK(files.switchToShell(kLine, 10).result == Result::Done, "a second switch from LayoutChanged");
+            CHECK(readBytes(profile.previous()) == kClassicEdited, "the slot now holds the copy it replaced");
+            CHECK(readBytes(profile.saved()) == again, "the saved copy the current layout");
+        }
+
+        {
+            g_context = "LayoutChanged: a Switch stopped at each point reads as from Ready (N17)";
+            const std::pair<ShellTrialStep, ShellTrialMode> switchPoints[] = {
+                {ShellTrialStep::AfterSaved, ShellTrialMode::Ready},
+                {ShellTrialStep::AfterState, ShellTrialMode::OwnLayout},
+                {ShellTrialStep::AfterLayout, ShellTrialMode::InShell},
+            };
+            for (const auto &[stop, expected] : switchPoints) {
+                g_context = std::string("LayoutChanged: a Switch stopped at ") + shellTrialStepName(stop);
+                Profile profile;
+                writeBytes(profile.layout(), kClassic);
+                ShellTrialFiles files = profile.files();
+                leaveRecordThenEdit(profile, files, kClassicEdited);
+                files.setStepHook([stop = stop](ShellTrialStep step) { return step != stop; });
+                CHECK(files.switchToShell(kLine, 2).result == Result::Stopped, "stopped");
+                files.setStepHook(nullptr);
+                checkMode(files, expected, "the mode the files give, never BackupDamaged");
+                CHECK(readBytes(profile.previous()) == kClassic, "the older copy kept");
+                CHECK(readBytes(profile.saved()) == kClassicEdited, "the current layout saved");
+                const bool lineIn = stop == ShellTrialStep::AfterLayout;
+                if (lineIn) {
+                    CHECK(files.restoreLayout().result == Result::Done, "Back works");
+                } else {
+                    CHECK(readBytes(profile.layout()) == kClassicEdited, "the layout untouched");
+                    CHECK(files.switchToShell(kLine, 3).result == Result::Done, "a new switch works");
+                    CHECK(readBytes(profile.previous()) == kClassic, "and leaves the kept copy alone");
+                    CHECK(files.restoreLayout().result == Result::Done, "and Back after it");
+                }
+                CHECK(readBytes(profile.layout()) == kClassicEdited, "the current layout back");
+                checkMode(files, ShellTrialMode::Ready, "Ready");
+            }
+        }
+
+        {
+            g_context = "LayoutChanged: a kept copy that can't be written changes nothing (N17)";
+            Profile profile;
+            writeBytes(profile.layout(), kClassic);
+            ShellTrialFiles files = profile.files();
+            leaveRecordThenEdit(profile, files, kClassicEdited);
+            const std::string stateBefore = readBytes(profile.state());
+            // A folder under the temp name: the durable write fails at its open.
+            const std::string blocker = profile.folder() + "/.UI-Layout.saved.previous.txt.simplaylist-tmp";
+            mkdir(blocker.c_str(), 0755);
+            const auto switched = files.switchToShell(kLine, 2);
+            rmdir(blocker.c_str());
+            CHECK(switched.result == Result::Failed && !switched.layoutChanged, "the switch fails");
+            CHECK(switched.reason.find("UI-Layout.saved.previous.txt: open failed") == 0, "and says which step");
+            CHECK(readBytes(profile.saved()) == kClassic, "the older saved copy untouched");
+            CHECK(readBytes(profile.state()) == stateBefore, "the record untouched");
+            CHECK(readBytes(profile.layout()) == kClassicEdited, "the layout untouched");
+            CHECK(!exists(profile.previous()), "no kept copy");
+            checkMode(files, ShellTrialMode::LayoutChanged, "still LayoutChanged");
+        }
+
+        {
+            g_context = "LayoutChanged: Back keeps the current layout first (N17)";
+            Profile profile;
+            writeBytes(profile.layout(), kClassic);
+            ShellTrialFiles files = profile.files();
+            leaveRecordThenEdit(profile, files, kClassicEdited);
+            std::vector<std::string> trace;
+            files.setTraceForTesting(&trace);
+            const auto restored = files.restoreLayout();
+            CHECK(restored.result == Result::Done, "the restore is done");
+            CHECK(restored.modeBefore == ShellTrialMode::LayoutChanged, "from LayoutChanged");
+            CHECK(restored.keptEdited && restored.layoutChanged, "the current layout kept, the layout replaced");
+            CHECK(readBytes(profile.edited()) == kClassicEdited, "UI-Layout.shell-edited.txt holds the current layout");
+            CHECK(readBytes(profile.layout()) == kClassic, "the saved layout back");
+            CHECK(!exists(profile.state()), "state.txt gone");
+            CHECK(!exists(profile.previous()), "Back keeps no older copy");
+            const std::vector<std::string> restoreTrace = {
+                "write:UI-Layout.shell-edited.txt", "fullfsync:UI-Layout.shell-edited.txt",
+                "rename:UI-Layout.shell-edited.txt", "folder-sync:simplaylist_shell",
+                "read-back:UI-Layout.shell-edited.txt",
+                "write:UI-Layout.txt", "fullfsync:UI-Layout.txt", "rename:UI-Layout.txt", "folder-sync:profile",
+                "read-back:UI-Layout.txt",
+                "unlink:state.txt", "folder-sync:simplaylist_shell",
+            };
+            CHECK(trace == restoreTrace, "the current layout kept before the saved one goes back");
+            checkMode(files, ShellTrialMode::Ready, "Ready");
+
+            // Stopped after the kept copy: still LayoutChanged, and Back again finishes it.
+            Profile second;
+            writeBytes(second.layout(), kClassic);
+            ShellTrialFiles files2 = second.files();
+            leaveRecordThenEdit(second, files2, kClassicEdited);
+            files2.setStepHook([](ShellTrialStep step) { return step != ShellTrialStep::BackAfterEditedCopy; });
+            CHECK(files2.restoreLayout().result == Result::Stopped, "stopped after the kept copy");
+            files2.setStepHook(nullptr);
+            checkMode(files2, ShellTrialMode::LayoutChanged, "the current layout still in place");
+            CHECK(readBytes(second.edited()) == kClassicEdited, "and kept");
+            CHECK(files2.restoreLayout().result == Result::Done, "Back again");
+            CHECK(readBytes(second.layout()) == kClassic, "the saved layout back");
+        }
+
+        {
+            g_context = "a restore whose state.txt can't be removed says so (N17)";
+            Profile profile;
+            writeBytes(profile.layout(), kClassic);
+            ShellTrialFiles files = profile.files();
+            CHECK(files.switchToShell(kLine, 1).result == Result::Done, "switched");
+            std::vector<std::string> trace;
+            files.setTraceForTesting(&trace);
+            // After the layout is restored, the trial's folder turns read-only, so state.txt's unlink fails.
+            const std::string folder = profile.folder();
+            files.setStepHook([folder](ShellTrialStep step) {
+                if (step == ShellTrialStep::BackAfterRestore) chmod(folder.c_str(), 0555);
+                return true;
+            });
+            const auto restored = files.restoreLayout();
+            chmod(folder.c_str(), 0755);
+            files.setStepHook(nullptr);
+            CHECK(restored.result == Result::RecordNotRemoved, "not Done");
+            CHECK(restored.layoutChanged, "the layout was restored");
+            CHECK(restored.reason.find("state.txt: remove failed: ") == 0, "and says what failed");
+            CHECK(std::find(trace.begin(), trace.end(), "unlink:state.txt") == trace.end(), "no unlink noted");
+            CHECK(trace.size() >= 5 && trace[trace.size() - 1] == "read-back:UI-Layout.txt",
+                  "the layout's read-back is the last step that took");
+            CHECK(readBytes(profile.layout()) == kClassic, "the layout back");
+            CHECK(exists(profile.state()), "state.txt still there");
+            checkMode(files, ShellTrialMode::OwnLayout, "OwnLayout, which is safe");
+
+            // The chain D297 names: the user's next classic edit is LayoutChanged, not InShellEdited, and Switch works.
+            files.setTraceForTesting(nullptr);
+            writeBytes(profile.layout(), kClassicEdited);
+            checkMode(files, ShellTrialMode::LayoutChanged, "a classic edit after it");
+            const auto switched = files.switchToShell(kLine, 2);
+            CHECK(switched.result == Result::Done && switched.modeBefore == ShellTrialMode::LayoutChanged,
+                  "Switch is offered and done");
+            CHECK(readBytes(profile.previous()) == kClassic, "the older saved copy kept");
         }
 
         {

@@ -835,7 +835,10 @@ def st_mode():
     if layout is not None and st_sha(layout) == record.get("written_sha256"):
         return "in_shell"
     saved_now = (layout is not None and st_sha(layout) == record.get("saved_sha256")) if record.get("existed") == "1" else layout is None
-    return "own_layout" if saved_now else "in_shell_edited"
+    if saved_now:
+        return "own_layout"
+    # N17: a classic layout that is neither is the user's change after a record was left behind.
+    return "layout_changed" if layout is not None and not layout.lstrip().startswith(b"jl_shell") else "in_shell_edited"
 
 ST_STARTED_IN_SHELL = (st_read(ST_LAYOUT) or b"").lstrip().startswith(b"jl_shell")
 
@@ -876,9 +879,14 @@ def shell_trial(index, trial):
     panels("start")
     result, restart, kept, changed, record = "read", "none", 0, 0, None
     if action == "switch":
-        if mode_before not in ("ready", "own_layout"):
+        if mode_before not in ("ready", "own_layout", "layout_changed"):
             result = "refused"
         else:
+            if mode_before == "layout_changed":
+                # N17: the older saved copy kept, then the record left behind removed, before the normal switch.
+                st_write(os.path.join(ST_FOLDER, "UI-Layout.saved.previous.txt"),
+                         st_read(os.path.join(ST_FOLDER, "UI-Layout.saved.txt")))
+                os.remove(os.path.join(ST_FOLDER, "state.txt"))
             original = st_read(ST_LAYOUT)
             st_write(os.path.join(ST_FOLDER, "UI-Layout.saved.txt"), original or b"")
             if fault == "after_saved":
@@ -904,11 +912,11 @@ def shell_trial(index, trial):
             now_mode = st_mode()
             if now_mode == "backup_damaged":
                 result = "backup_damaged"
-            elif now_mode not in ("in_shell", "in_shell_edited"):
+            elif now_mode not in ("in_shell", "in_shell_edited", "layout_changed"):
                 result = "refused"
             else:
                 record, layout = st_record(), st_read(ST_LAYOUT)
-                if now_mode == "in_shell_edited" and layout is not None:
+                if now_mode in ("in_shell_edited", "layout_changed") and layout is not None:
                     st_write(os.path.join(ST_FOLDER, "UI-Layout.shell-edited.txt"), layout)
                     kept = 1
                 if fault == "back_after_edited_copy":
