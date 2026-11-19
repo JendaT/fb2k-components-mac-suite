@@ -127,6 +127,27 @@ int main() {
                 checkPreconditionsAndWalk(*back, "a good file");
             }
 
+            // P9-5: a key with a group pattern is longer, with four NULs, and comes back whole.
+            GroupLayout keyed = sampleLayout();
+            GroupSpec keyedSpec;
+            keyedSpec.headerPattern = "[%artist% - ][%album%]";
+            keyedSpec.subgroupPattern = "[Disc %discnumber%]";
+            keyedSpec.showFirstSubgroup = false;
+            keyedSpec.groupPattern = "['['%date%']' ][%album%]";
+            keyed.specKey = keyedSpec.key();
+            NSData *keyedData = encodeGroupCache(keyed);
+            CHECK(keyedData != nil, "a group pattern's key encodes");
+            NSString *keyedText = [[NSString alloc] initWithData:keyedData encoding:NSUTF8StringEncoding];
+            CHECK([keyedText containsString:@"\"spec\":\"[%artist% - ][%album%]\\u0000[Disc %discnumber%]\\u00000\\u0000g\\u0000['['%date%']' ][%album%]\""],
+                  "as the old key, then \\u0000g\\u0000 and the pattern");
+            GroupLayoutPtr keyedBack = decodeGroupCache(keyedData);
+            CHECK(keyedBack != nullptr, "decodes");
+            if (keyedBack) {
+                checkEqualLayout(*keyedBack, keyed, "all of it");
+                CHECK(keyedBack->specKey == keyedSpec.key(), "the longer key, byte for byte");
+                CHECK(keyedBack->specKey != sampleLayout().specKey, "not the key without it");
+            }
+
             GroupLayout noSubgroups = makeGroupLayout(5, 5, @[@0], @[@"Only"], @[], @[]);
             noSubgroups.groupDurations = @[@12.5];
             noSubgroups.specKey = "x";

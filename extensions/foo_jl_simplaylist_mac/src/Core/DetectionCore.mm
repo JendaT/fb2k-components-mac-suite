@@ -87,12 +87,13 @@ public:
           m_detector(spec.showFirstSubgroup) {
         m_callbacks.formatHeader = [&source](size_t i) { return source.header(i); };
         if (m_hasSubgroups) m_callbacks.formatSubgroup = [&source](size_t i) { return source.subgroup(i); };
+        if (spec.hasGroupPattern()) m_callbacks.formatGroupKey = [&source](size_t i) { return source.key(i); };
     }
 
     // [begin, end) has to be prepared.
     void add(size_t begin, size_t end) {
         const bool first = m_totals.empty();
-        buildGroups(begin, end, m_hasSubgroups, first, m_currentHeader, m_detector, m_callbacks, m_groupStarts,
+        buildGroups(begin, end, m_hasSubgroups, first, m_currentKey, m_detector, m_callbacks, m_groupStarts,
                     m_groupHeaders, m_subgroupStarts, m_subgroupHeaders);
 
         // A running total per group, in doubles and in list order, as the walk that made these
@@ -110,8 +111,8 @@ public:
     }
 
     // Whether track i, the one after those added and prepared, would start a group: buildGroups'
-    // own test, as it can't be the first.
-    bool startsGroupAt(size_t i) { return m_currentHeader != m_source.header(i); }
+    // own test, as it can't be the first. Its key is the header without a group pattern.
+    bool startsGroupAt(size_t i) { return m_currentKey != m_source.key(i); }
 
     // cutFirst and cutLast: that group goes on past what's read. Its time would be for only part of
     // it, so it has none, which is what a header shows as no time.
@@ -156,7 +157,7 @@ private:
     const GroupSpec &m_spec;
     const bool m_hasSubgroups;
     GroupBuildCallbacks m_callbacks;
-    std::string m_currentHeader;
+    std::string m_currentKey;  // the last group's key: its header, or its group pattern's text
     SubgroupDetector m_detector;
     std::vector<double> m_totals;
     NSMutableArray<NSNumber *> *m_groupStarts = [NSMutableArray array];
@@ -170,7 +171,8 @@ private:
 // goes over all of it.
 class WindowReads final : public TrackSource {
 public:
-    WindowReads(TrackSource &source, bool hasSubgroups) : m_source(source), m_hasSubgroups(hasSubgroups) {}
+    WindowReads(TrackSource &source, bool hasSubgroups, bool hasGroupKey)
+        : m_source(source), m_hasSubgroups(hasSubgroups), m_hasGroupKey(hasGroupKey) {}
 
     size_t count() const override { return m_source.count(); }
 
@@ -192,11 +194,16 @@ public:
     const char *header(size_t i) override { return m_tracks[i - m_begin].header.c_str(); }
     const char *subgroup(size_t i) override { return m_tracks[i - m_begin].subgroup.c_str(); }
     double length(size_t i) override { return m_tracks[i - m_begin].length; }
+    const char *key(size_t i) override {
+        const Read &read = m_tracks[i - m_begin];
+        return m_hasGroupKey ? read.key.c_str() : read.header.c_str();
+    }
 
 private:
     struct Read {
         std::string header;
         std::string subgroup;
+        std::string key;  // only with a group pattern
         double length = 0;
     };
 
@@ -208,6 +215,7 @@ private:
             Read &read = reads[i - begin];
             read.header = m_source.header(i);
             if (m_hasSubgroups) read.subgroup = m_source.subgroup(i);
+            if (m_hasGroupKey) read.key = m_source.key(i);
             read.length = m_source.length(i);
         }
         m_tracks.insert(atFront ? m_tracks.begin() : m_tracks.end(), std::make_move_iterator(reads.begin()),
@@ -216,6 +224,7 @@ private:
 
     TrackSource &m_source;
     const bool m_hasSubgroups;
+    const bool m_hasGroupKey;
     size_t m_begin = 0;
     std::deque<Read> m_tracks;
 };
@@ -248,24 +257,24 @@ GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t t
 
     const IndexRange limit{from - std::min(kWindowWalkCap, from), to + std::min(kWindowWalkCap, count - to)};
 
-    WindowReads reads(source, !spec.subgroupPattern.empty());
+    WindowReads reads(source, !spec.subgroupPattern.empty(), spec.hasGroupPattern());
     reads.prepare(from - std::min(kWindowMargin, from), to + std::min(kWindowMargin, count - to));
 
-    // Out from [from, to) to where the header changes. A walk that reaches what's read hasn't found
-    // the change, unless that's as far as it may go.
+    // Out from [from, to) to where the key changes (the header, or the group pattern's text). A walk
+    // that reaches what's read hasn't found the change, unless that's as far as it may go.
     IndexRange edges{from, to};
-    const std::string firstHeader = reads.header(from);
+    const std::string firstKey = reads.key(from);
     for (size_t margin = kWindowMargin;; margin = std::min(margin * 2, kWindowWalkCap)) {
         const size_t reach = from - std::min(margin, from);
         reads.prepare(reach, to);
-        while (edges.begin > reach && firstHeader == reads.header(edges.begin - 1)) edges.begin--;
+        while (edges.begin > reach && firstKey == reads.key(edges.begin - 1)) edges.begin--;
         if (edges.begin > reach || reach == limit.begin) break;
     }
-    const std::string lastHeader = reads.header(to - 1);
+    const std::string lastKey = reads.key(to - 1);
     for (size_t margin = kWindowMargin;; margin = std::min(margin * 2, kWindowWalkCap)) {
         const size_t reach = to + std::min(margin, count - to);
         reads.prepare(edges.begin, reach);
-        while (edges.end < reach && lastHeader == reads.header(edges.end)) edges.end++;
+        while (edges.end < reach && lastKey == reads.key(edges.end)) edges.end++;
         if (edges.end < reach || reach == limit.end) break;
     }
 

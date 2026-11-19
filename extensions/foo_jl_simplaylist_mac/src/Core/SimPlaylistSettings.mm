@@ -14,6 +14,7 @@ GroupSpec groupSpec(const SimPlaylistSettings &settings) {
     spec.headerPattern = settings.headerPattern;
     spec.subgroupPattern = settings.subgroupPattern;
     spec.showFirstSubgroup = settings.showFirstSubgroup;
+    spec.groupPattern = settings.groupPattern;
     return spec;
 }
 
@@ -31,11 +32,12 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b) {
     // Fails on a new field, whose diff line would otherwise be easy to forget: give it a
     // class here and a row in Tests/SimPlaylistSettingsTests.mm, then update the number.
-    static_assert(sizeof(SimPlaylistSettings) == 160, "A settings field changed: see the comment above");
+    static_assert(sizeof(SimPlaylistSettings) == 184, "A settings field changed: see the comment above");
 
     unsigned classes = 0;
     if (a.headerPattern != b.headerPattern ||
         a.subgroupPattern != b.subgroupPattern ||
+        a.groupPattern != b.groupPattern ||
         a.showFirstSubgroup != b.showFirstSubgroup) {
         classes |= kGrouping;
     }

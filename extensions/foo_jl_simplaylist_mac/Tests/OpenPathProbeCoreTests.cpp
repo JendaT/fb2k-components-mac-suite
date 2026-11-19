@@ -1677,6 +1677,81 @@ void testPrefsRuleBack() {
     }
 }
 
+// P9-5: a plan's group_preset pins a string key for the whole launch (ConfigOverlay's pinString).
+void testConfigOverlayStringPin() {
+    g_context = "config overlay string pin";
+    ConfigOverlay overlay;
+    std::string text = "before";
+    int64_t number = 7;
+    overlay.pinString("group_presets", "B");
+    CHECK(overlay.readString("group_presets", &text) && text == "B", "off: the pin answers");
+    text = "before";
+    CHECK(!overlay.readString("columns", &text) && text == "before", "an unpinned key: the real store's");
+    CHECK(!overlay.readInt("group_presets", &number) && number == 7, "a string pin never answers an int read");
+    CHECK(!overlay.writeString("group_presets", "x"), "off: a write goes on to the real store");
+    CHECK(overlay.readString("group_presets", &text) && text == "B", "which the pin hides");
+    overlay.setOn(true);
+    CHECK(overlay.readString("group_presets", &text) && text == "B", "on, without the key: the pin");
+    CHECK(overlay.writeString("group_presets", "trial") && overlay.readString("group_presets", &text) && text == "trial",
+          "on, holding the key: the overlay's");
+    overlay.remove("group_presets");
+    CHECK(overlay.readString("group_presets", &text) && text == "B", "taken out: the pin again");
+    overlay.setOn(false);
+    overlay.pinInt("display_style", 1);
+    text = "before";
+    CHECK(!overlay.readString("display_style", &text) && text == "before", "an int pin never answers a string read");
+}
+
+// P9-5's group_pattern trial: the plan's group_preset, the gate on the fixture's split and next tracks, the hashes and the
+// sampled groups.
+void testGroupPatternTrial() {
+    using spl_probe::GroupPresetPlan;
+    g_context = "group_pattern trial";
+    CHECK(spl_probe::groupPresetPlan("") == GroupPresetPlan::None, "none");
+    CHECK(spl_probe::groupPresetPlan("invariant") == GroupPresetPlan::Invariant, "the invariant's B");
+    CHECK(spl_probe::groupPresetPlan("Invariant") == GroupPresetPlan::Unknown, "exactly");
+    CHECK(spl_probe::groupPresetPlan("other") == GroupPresetPlan::Unknown, "anything else");
+
+    CHECK(spl_probe::joinStarts({}) == "-", "no starts");
+    CHECK(spl_probe::joinStarts({0, 2, 4, 6, 9}) == "0,2,4,6,9", "joined");
+    CHECK(spl_probe::startsBelow({0, 2, 4, 6, 9, 11}, 9) == std::vector<size_t>({0, 2, 4, 6}), "below the gate's end");
+
+    CHECK_EQ(spl_probe::kGroupFixtureGateEnd, 9, "split's 6 and next's 3");
+    CHECK(spl_probe::groupFixtureGatePasses({0, 2, 4, 6, 9}, false), "off: split three ways, next its own, tagged as one");
+    CHECK(spl_probe::groupFixtureGatePasses({0, 2, 4, 6, 9, 11, 13}, false), "off: tagged per artist is logged only");
+    CHECK(!spl_probe::groupFixtureGatePasses({0, 6, 9}, false), "off: split as one fails");
+    CHECK(!spl_probe::groupFixtureGatePasses({0, 2, 4, 9}, false), "off: next joined to split fails");
+    CHECK(spl_probe::groupFixtureGatePasses({0, 6, 9}, true), "on: split one group, next at 6");
+    CHECK(spl_probe::groupFixtureGatePasses({0, 6}, true), "on: tagged joined to next is logged only");
+    CHECK(!spl_probe::groupFixtureGatePasses({0, 2, 4, 6, 9}, true), "on: still split fails");
+    CHECK(!spl_probe::groupFixtureGatePasses({0, 9}, true), "on: next joined to split fails");
+    CHECK(!spl_probe::groupFixtureGatePasses({}, true), "no starts fail");
+
+    CHECK(spl_probe::groupFixtureSupported(15, 3), "15 items, three artists on split");
+    CHECK(!spl_probe::groupFixtureSupported(14, 3), "an item short");
+    CHECK(!spl_probe::groupFixtureSupported(15, 1), "the track PERFORMER not read as the artist");
+    CHECK(!spl_probe::groupFixtureSupported(0, 0), "nothing loaded");
+
+    CHECK(spl_probe::textHash("") == 0xcbf29ce484222325ULL, "FNV-1a's offset for nothing");
+    CHECK(spl_probe::textHash("a") == 0xaf63dc4c8601ec8cULL, "FNV-1a 64 of a");
+    CHECK(spl_probe::textHash("Artist A - Album") != spl_probe::textHash("Artist B - Album"), "texts apart");
+
+    CHECK(spl_probe::sampledGroups(0).empty(), "no groups, none sampled");
+    CHECK(spl_probe::sampledGroups(3) == std::vector<size_t>({0, 1, 2}), "few: all of them");
+    CHECK_EQ(spl_probe::sampledGroups(200).size(), 200, "200: all");
+    const std::vector<size_t> many = spl_probe::sampledGroups(5000);
+    CHECK_EQ(many.size(), 200, "5,000: 200");
+    CHECK(many.front() == 0 && many.back() == 4999, "the first and the last");
+    bool rising = true;
+    for (size_t i = 1; i < many.size(); i++) rising = rising && many[i] > many[i - 1];
+    CHECK(rising, "each once, in order");
+    const std::vector<size_t> just = spl_probe::sampledGroups(201);
+    CHECK(just.size() == 200 && just.back() == 200, "201: 200 of them, the last included");
+    CHECK(spl_probe::sampledGroups(10, 1) == std::vector<size_t>({0}), "one: the first");
+
+    CHECK(spl_probe::invariantHeaderB() == std::string(spl_probe::kInvariantHeader) + " | %title%", "B names by A's header and the title");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -1722,5 +1797,7 @@ int main() {
     testFormatted();
     testPrefsDrive();
     testPrefsRuleBack();
+    testConfigOverlayStringPin();
+    testGroupPatternTrial();
     TEST_MAIN_END();
 }

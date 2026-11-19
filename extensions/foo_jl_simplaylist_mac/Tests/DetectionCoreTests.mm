@@ -172,6 +172,53 @@ Tracks randomTracks(uint32_t seed, size_t count, uint32_t longRunEvery) {
     return tracks;
 }
 
+// What a group pattern makes of a list, written out on its own (P9-5): a group starts at 0 and wherever
+// the key differs from the track before's, its header is its first track's, and the subgroup detector
+// starts over at each group as buildGroups' does.
+GroupLayout wholeListWithKeys(const Tracks &tracks, const GroupSpec &spec) {
+    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
+    const bool hasSubgroups = !spec.subgroupPattern.empty();
+    SubgroupDetector detector(spec.showFirstSubgroup);
+    double total = 0;
+    for (size_t i = 0; i < tracks.size(); i++) {
+        const bool isNew = i == 0 || tracks[i].key != tracks[i - 1].key;
+        if (isNew) {
+            if (i > 0) [durations addObject:@(keptGroupDuration(total))];
+            total = 0;
+            [groupStarts addObject:@(i)];
+            [groupHeaders addObject:[NSString stringWithUTF8String:tracks[i].header.c_str()] ?: @""];
+            detector.enterNewGroup();
+        }
+        if (hasSubgroups) detector.shouldAddSubgroup(tracks[i].subgroup.c_str(), isNew, subgroupStarts, subgroupHeaders, i);
+        if (tracks[i].length > 0) total += tracks[i].length;
+    }
+    if (!tracks.empty()) [durations addObject:@(keptGroupDuration(total))];
+    GroupLayout layout =
+        makeGroupLayout(tracks.size(), tracks.size(), groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+    layout.groupDurations = durations;
+    layout.specKey = spec.key();
+    return layout;
+}
+
+// randomTracks with keys in runs of their own, apart from the headers', so a walk crosses a key's edge
+// where the header goes on, and the other way round. One run in longRunEvery is past a window's margin.
+Tracks withRandomKeys(Tracks tracks, uint32_t seed, uint32_t longRunEvery) {
+    std::mt19937 random(seed * 7919u + 1u);
+    const std::vector<std::string> keys = {"Key 1", "Key 2", "Key 3", ""};
+    size_t i = 0;
+    while (i < tracks.size()) {
+        const std::string &key = keys[random() % keys.size()];
+        size_t run = 1 + random() % 15;
+        if (longRunEvery > 0 && random() % longRunEvery == 0) run = 65 + random() % 60;
+        for (size_t r = 0; r < run && i < tracks.size(); r++, i++) tracks[i].key = key;
+    }
+    return tracks;
+}
+
 struct SeamCase {
     const char *name;
     Tracks tracks;
@@ -847,6 +894,140 @@ int main() {
             CHECK_EQ(whole.prepares.size(), 25, "a prepare per chunk");
             CHECK_EQ(whole.preparedTracks, 50000, "nothing prepared twice");
             CHECK_EQ(whole.outside, 0, "reads stay in the range prepared last");
+        }
+
+        // ---- A group pattern (P9-5, P9-D10): boundaries on the key, names from each group's first track.
+        {
+            g_context = "group pattern: a key equal to the header is no group pattern";
+            for (uint32_t seed = 1; seed <= 20; seed++) {
+                Tracks tracks = randomTracks(seed, 40 + seed, 5);
+                for (Track &track : tracks) track.key = track.header;
+                for (const bool subgroups : {false, true}) {
+                    const GroupSpec plain = specOf(subgroups, seed % 2 == 0);
+                    const GroupSpec keyed = keyedSpecOf(subgroups, seed % 2 == 0);
+                    FakeSource plainSource(tracks);
+                    FakeSource keyedSource(tracks, true);
+                    GroupLayoutPtr without = detectFull(plainSource, plain, nullptr, 7);
+                    GroupLayoutPtr with = detectFull(keyedSource, keyed, nullptr, 7);
+                    CHECK(without && with, "both");
+                    if (!without || !with) continue;
+                    CHECK(equalRaw(*with, *without), "the same groups");
+                    CHECK([with->groupDurations isEqualToArray:without->groupDurations], "the same durations");
+                    CHECK(with->specKey != without->specKey, "under another spec key");
+                    CHECK_EQ(keyedSource.keyCalls, tracks.size(), "each key once");
+                    CHECK(keyedSource.headerCalls < tracks.size() || without->groupStarts.count == tracks.size(),
+                          "headers only at a group's first track");
+                    CHECK_EQ(keyedSource.headerCalls, with->groupStarts.count, "one per group");
+                }
+            }
+        }
+
+        {
+            g_context = "group pattern: the fixture's split album";
+            // split, then next: six tracks of three artists on one album, then another album.
+            Tracks tracks = tracksOf({"Artist A - Fixture Album One", "Artist A - Fixture Album One",
+                                      "Artist B - Fixture Album One", "Artist B - Fixture Album One",
+                                      "Artist C - Fixture Album One", "Artist C - Fixture Album One",
+                                      "Artist D - Fixture Album Two", "Artist D - Fixture Album Two",
+                                      "Artist D - Fixture Album Two"});
+            for (size_t i = 0; i < tracks.size(); i++) tracks[i].key = i < 6 ? "[2001] Fixture Album One" : "[2002] Fixture Album Two";
+            FakeSource off(tracks);
+            GroupLayoutPtr split = detectFull(off, specOf(false, true), nullptr);
+            CHECK(split != nullptr, "off");
+            if (split) checkArray(split->groupStarts, (@[@0, @2, @4, @6]), "off: one group per artist");
+            FakeSource on(tracks, true);
+            GroupLayoutPtr joined = detectFull(on, keyedSpecOf(false, true), nullptr);
+            CHECK(joined != nullptr, "on");
+            if (joined) {
+                checkArray(joined->groupStarts, (@[@0, @6]), "on: the album is one group");
+                checkArray(joined->groupHeaders, (@[@"Artist A - Fixture Album One", @"Artist D - Fixture Album Two"]),
+                           "named by its first track");
+                checkArray(joined->groupDurations, (@[@60, @30]), "the whole album's time");
+            }
+        }
+
+        {
+            g_context = "group pattern: any chunk size is the whole list";
+            for (uint32_t seed = 1; seed <= 30; seed++) {
+                const Tracks tracks = withRandomKeys(randomTracks(seed, 60 + seed * 3, 0), seed, 0);
+                for (const GroupSpec &spec : {keyedSpecOf(false, true), keyedSpecOf(true, true), keyedSpecOf(true, false)}) {
+                    const GroupLayout oracle = wholeListWithKeys(tracks, spec);
+                    for (const size_t chunk : {(size_t)1, (size_t)2, (size_t)7, kDetectionChunk}) {
+                        FakeSource source(tracks, true);
+                        GroupLayoutPtr found = detectFull(source, spec, nullptr, chunk);
+                        CHECK(found != nullptr, "not cancelled");
+                        if (found) checkSameLayout(*found, oracle, "chunked");
+                        CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
+                        CHECK_EQ(source.keyCalls, tracks.size(), "each key once");
+                    }
+                }
+            }
+        }
+
+        {
+            g_context = "group pattern: a window equals the full scan inside it";
+            struct Reach {
+                size_t before, after;
+            };
+            const Reach reaches[] = {{0, 0}, {3, 0}, {1, 3}, {8, 20}, {64, 40}};
+            const std::vector<std::pair<uint32_t, uint32_t>> lists = {{201, 0}, {202, 0}, {203, 6}, {204, 3}};
+            for (const auto &[seed, longRunEvery] : lists) {
+                const Tracks tracks = withRandomKeys(randomTracks(seed, 240, longRunEvery), seed, longRunEvery);
+                for (const GroupSpec &spec : {keyedSpecOf(true, true), keyedSpecOf(false, false)}) {
+                    const GroupLayout full = wholeListWithKeys(tracks, spec);
+                    NSSet<NSNumber *> *fullStarts = [NSSet setWithArray:full.groupStarts];
+                    for (const Reach &reach : reaches) {
+                        for (size_t target = 0; target < tracks.size(); target++) {
+                            FakeSource source(tracks, true);
+                            GroupLayoutPtr window = detectWindow(source, spec, target, reach.before, reach.after);
+                            CHECK(window != nullptr, "a layout");
+                            if (!window) continue;
+                            const size_t from = target >= reach.before ? target - reach.before : 0;
+                            const size_t to = std::min(target + reach.after + 1, tracks.size());
+                            CHECK(window->detectedBegin <= from, "covers what was asked before");
+                            CHECK(window->detectedEnd >= to, "and after");
+                            CHECK([fullStarts containsObject:@(window->detectedBegin)], "begins where a group does");
+                            CHECK(window->detectedEnd == tracks.size() || [fullStarts containsObject:@(window->detectedEnd)],
+                                  "ends where a group does");
+                            checkSameLayout(*window, sliceOf(full, window->detectedBegin, window->detectedEnd), "the slice");
+                            CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
+                            CHECK_EQ(source.preparedTracks, distinctTracks(source.prepares), "no track read twice");
+                            CHECK_EQ(source.keyCalls, source.preparedTracks, "each key asked for once");
+                        }
+                    }
+                }
+            }
+        }
+
+        {
+            // Long runs either way, so the walks go past the first prepare on the key and not the header.
+            g_context = "group pattern: walks go by the key";
+            Tracks tracks(600);
+            for (size_t i = 0; i < tracks.size(); i++) {
+                // The header changes every 50 tracks; the key runs 100..399 as one, and 0..99 and 400.. by tens.
+                tracks[i].header = "Header " + std::to_string(i / 50);
+                tracks[i].key = i >= 100 && i < 400 ? "One" : "Key " + std::to_string(i / 10);
+                tracks[i].length = 1;
+            }
+            const GroupSpec spec = keyedSpecOf(false, true);
+            FakeSource across(tracks, true);
+            GroupLayoutPtr window = detectWindow(across, spec, 250, 0, 0);
+            CHECK(window != nullptr, "a layout");
+            if (window) {
+                CHECK_EQ(window->detectedBegin, 100, "back past three header changes to the key's start");
+                CHECK_EQ(window->detectedEnd, 400, "on past three more to its end");
+                checkArray(window->groupStarts, @[@100], "one group");
+                checkArray(window->groupHeaders, @[@"Header 2"], "named by its first track");
+                checkArray(window->groupDurations, @[@300], "whole");
+            }
+            FakeSource within(tracks, true);
+            window = detectWindow(within, spec, 25, 0, 0);
+            CHECK(window != nullptr, "a layout");
+            if (window) {
+                CHECK_EQ(window->detectedBegin, 20, "a key's edge inside a header's run");
+                CHECK_EQ(window->detectedEnd, 30, "both sides");
+                checkArray(window->groupHeaders, @[@"Header 0"], "the header it's in");
+            }
         }
 
         // Last: it closes the process's gate.

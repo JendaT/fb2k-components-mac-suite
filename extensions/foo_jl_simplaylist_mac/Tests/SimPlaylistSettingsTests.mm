@@ -27,12 +27,13 @@ struct FieldRow {
 
 // One row per field. The same check as in SimPlaylistSettings.mm, so that a new field stops
 // the tests from compiling here too, next to the table it needs a row in.
-static_assert(sizeof(SimPlaylistSettings) == 160, "A settings field changed: add its row below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 184, "A settings field changed: add its row below, then update this");
 
 std::vector<FieldRow> fieldRows() {
     return {
         {"headerPattern", kGrouping, [](SimPlaylistSettings &s) { s.headerPattern += "x"; }},
         {"subgroupPattern", kGrouping, [](SimPlaylistSettings &s) { s.subgroupPattern += "x"; }},
+        {"groupPattern", kGrouping, [](SimPlaylistSettings &s) { s.groupPattern += "x"; }},
         {"showFirstSubgroup", kGrouping, [](SimPlaylistSettings &s) { s.showFirstSubgroup = !s.showFirstSubgroup; }},
 
         {"hideSingleSubgroup", kLayout, [](SimPlaylistSettings &s) { s.hideSingleSubgroup = !s.hideSingleSubgroup; }},
@@ -61,7 +62,7 @@ std::vector<FieldRow> fieldRows() {
 
 bool sameSpec(const GroupSpec &a, const GroupSpec &b) {
     return a.headerPattern == b.headerPattern && a.subgroupPattern == b.subgroupPattern &&
-           a.showFirstSubgroup == b.showFirstSubgroup;
+           a.showFirstSubgroup == b.showFirstSubgroup && a.groupPattern == b.groupPattern;
 }
 
 bool samePolicy(const DisplayPolicy &a, const DisplayPolicy &b) {
@@ -80,7 +81,7 @@ int main() {
         CHECK_EQ(diffSettings(base, base), 0, "nothing differs");
 
         const std::vector<FieldRow> rows = fieldRows();
-        CHECK_EQ(rows.size(), 23, "a row per field");
+        CHECK_EQ(rows.size(), 24, "a row per field");
         for (const FieldRow &row : rows) {
             g_context = row.name;
             SimPlaylistSettings changed = base;
@@ -116,6 +117,7 @@ int main() {
         SimPlaylistSettings projected;
         projected.headerPattern = "%album%";
         projected.subgroupPattern = "%discnumber%";
+        projected.groupPattern = "%album%|%date%";
         projected.showFirstSubgroup = false;
         projected.hideSingleSubgroup = true;
         projected.albumArtSize = 154;
@@ -127,6 +129,9 @@ int main() {
         CHECK(spec.headerPattern == "%album%", "header pattern");
         CHECK(spec.subgroupPattern == "%discnumber%", "subgroup pattern");
         CHECK(!spec.showFirstSubgroup, "show first");
+        CHECK(spec.groupPattern == "%album%|%date%", "group pattern");
+        CHECK(spec.hasGroupPattern(), "a group pattern is in the spec");
+        CHECK(!groupSpec(base).hasGroupPattern(), "none by default");
         CHECK(spec.grouped(), "a header pattern groups");
         CHECK(!groupSpec(base).grouped(), "no header pattern doesn't");
         const DisplayPolicy policy = displayPolicy(projected);
@@ -188,6 +193,7 @@ int main() {
         CHECK_EQ(base.displaySize, 1, "display size");
         CHECK_EQ(base.groupHeaderSpacing, 1, "header spacing");
         CHECK(base.headerPattern.empty(), "no pattern, no grouping, until loaded");
+        CHECK(base.groupPattern.empty(), "no group pattern");
         CHECK(base.showFirstSubgroup, "show first subgroup");
         CHECK(!base.hideSingleSubgroup, "hide single subgroup");
         CHECK(base.nowPlayingShading, "shading");

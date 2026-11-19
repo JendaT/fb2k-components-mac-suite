@@ -138,6 +138,16 @@ int main() {
             GroupSpec hidden = album;
             hidden.showFirstSubgroup = false;
             CHECK(!buildSpecFor({album, hidden}).has_value(), "showFirst is in the key, so that differs too");
+            // P9-5: the full key, group pattern and all.
+            GroupSpec keyed = album;
+            keyed.groupPattern = "['['%date%']' ][%album%]";
+            CHECK(!buildSpecFor({album, keyed}).has_value(), "only the group pattern differs: none");
+            const auto bothKeyed = buildSpecFor({keyed, keyed});
+            CHECK(bothKeyed && bothKeyed->key() == keyed.key() && bothKeyed->groupPattern == keyed.groupPattern,
+                  "two with the same group pattern: theirs, pattern and all");
+            GroupSpec otherKeyed = keyed;
+            otherKeyed.groupPattern = "[%album%]";
+            CHECK(!buildSpecFor({keyed, otherKeyed}).has_value(), "two group patterns: none");
         }
 
         {

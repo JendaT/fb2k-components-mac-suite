@@ -16,6 +16,7 @@ Usage:
     probe_report.py --role-panels-verdict <a launch's folder>
     probe_report.py --styles-pinned-verdict <a launch's folder>
     probe_report.py --browser-verdict <a launch's folder>
+    probe_report.py --group-pattern-verdict <launch 1's folder> <launch 2's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -536,6 +537,11 @@ class Launch:
         self.prefs_controls = []      # of each "# prefs_control", in order
         self.prefs_rules = []         # of each "# prefs_rule", in order
         self.prefs_drive = None       # of "# prefs_drive", None with none
+        self.group_fixture = None     # of "# group_fixture", None with none (P9-5)
+        self.group_patterns = []      # of each "# group_pattern", in order
+        self.group_invariants = []    # of each "# group_invariant", in order
+        self.group_b_opens = []       # of each "# group_b_open", in order
+        self.group_preset = None      # of "# group_preset", None with none
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -707,6 +713,16 @@ def read_events(launch):
                     launch.prefs_rules.append(key_values(parts[2]))
                 elif tag == "prefs_drive" and len(parts) > 2:
                     launch.prefs_drive = key_values(parts[2])
+                elif tag == "group_fixture" and len(parts) > 2:
+                    launch.group_fixture = key_values(parts[2])
+                elif tag == "group_pattern" and len(parts) > 2:
+                    launch.group_patterns.append(key_values(parts[2]))
+                elif tag == "group_invariant" and len(parts) > 2:
+                    launch.group_invariants.append(key_values(parts[2]))
+                elif tag == "group_b_open" and len(parts) > 2:
+                    launch.group_b_opens.append(key_values(parts[2]))
+                elif tag == "group_preset" and len(parts) > 2:
+                    launch.group_preset = key_values(parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
@@ -2751,13 +2767,14 @@ def shadow_lines(launches):
     if not rows:
         return []
     columns = (("Tracks compared", "compared"), ("With no info", "no_info"), ("Mismatches", "mismatches"),
-               ("Header", "header"), ("Subgroup", "subgroup"), ("Length", "length"), ("queryMulti", "batch"),
+               ("Header", "header"), ("Subgroup", "subgroup"), ("Key", "key"), ("Length", "length"), ("queryMulti", "batch"),
                ("No answer", "unanswered"), ("First at", "first"))
     lines = ["## Shadow check", "",
              "Every track of each playlist, and %s more the host has no info for, through detection's own reads and through "
              "format_title and get_length on one thread. Header, Subgroup and Length are queryMultiParallel with "
              "formatTitle_v2 against those, queryMulti is the same in any field, and First at is by index, as no string "
-             "from the library is written. Panel is the panel's own patterns, wide a pattern with every kind of field."
+             "from the library is written. Panel is the panel's own patterns, wide a pattern with every kind of field. Key "
+             "is the group pattern's text under a preset with one in effect (P9-5), 0 without one, - from a probe before it."
              % rows[0].get("added_no_info", "some"), "",
              "| Target | Patterns | " + " | ".join(c[0] for c in columns) + " |",
              "|---|---|" + "---|" * len(columns)]
@@ -7367,6 +7384,186 @@ def prefs_flags(launches):
     return flags
 
 
+# A group pattern (P9-5, N6; measure_open_path.sh --group-pattern, "Group pattern" in docs/OPEN_PATH_PROBE.md): launch 1's
+# group_pattern trial holds the fixture's split and next tracks to N6's gate with the option off and on, in List, Rows and
+# Grid, unless the fixture is unsupported, and the invariant on the 10k and 50k fixtures; launch 2 pins the invariant's B and
+# must hit the layout files launch 1 wrote under B's key, put its edits back and read keys equal in the shadow check.
+GROUP_STYLES = ("list", "rows", "grid")
+GROUP_TARGETS = ("10k", "50k")
+GROUP_GATE_END = 9          # split's 6 tracks and next's 3 (OpenPathProbeCore.h's kGroupFixtureGateEnd)
+GROUP_GATE = {"0": [0, 2, 4, 6], "1": [0, 6]}
+
+
+def group_starts(text):
+    """A group_pattern line's starts, as numbers; [] for "-" or nothing readable."""
+    if not text or text == "-":
+        return []
+    out = []
+    for part in text.split(","):
+        number = to_int(part)
+        if number is None:
+            return []
+        out.append(number)
+    return out
+
+
+def group_gate_passes(record):
+    """N6's gate on one group_pattern line, read again from its starts rather than its own gate= field."""
+    want = GROUP_GATE.get(record.get("on"))
+    return want is not None and [s for s in group_starts(record.get("starts")) if s < GROUP_GATE_END] == want
+
+
+def group_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "group_pattern"), None)
+
+
+def group_fixture_supported(launch):
+    return (launch.group_fixture or {}).get("fixture") == "ok"
+
+
+def group_got(record, *keys):
+    return " ".join("%s=%s" % (key, (record or {}).get(key, "-")) for key in keys)
+
+
+def group_first_checks(launch):
+    """Launch 1's checks: (what, passed, what it rests on)."""
+    trial = group_trial_of(launch)
+    if trial is None:
+        return [("The group_pattern trial ran", False, "no group_pattern trial in this launch")]
+    status = trial.end_fields.get("status")
+    checks = [("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished"))]
+    fixture = launch.group_fixture
+    checks.append(("The fixture's self-check ran: ok, or unsupported and said so (N6)",
+                   fixture is not None and fixture.get("fixture") in ("ok", "unsupported"),
+                   group_got(fixture, "items", "split_artists", "split_album_artists", "tagged_album_artist", "fixture",
+                             "reason") if fixture is not None else "no group_fixture line"))
+    if group_fixture_supported(launch):
+        by_step = {(r.get("on"), r.get("style")): r for r in launch.group_patterns}
+        for on, word in (("0", "off"), ("1", "on")):
+            for style in GROUP_STYLES:
+                record = by_step.get((on, style))
+                want = ",".join(str(n) for n in GROUP_GATE[on])
+                passed = (record is not None and record.get("settle") == "ok" and record.get("shown") == "1" and
+                          record.get("header0_ok") == "1" and group_gate_passes(record))
+                checks.append(("Option %s, %s: split and next start at %s, group 0 named by track 0 (N6)" % (word, style, want),
+                               passed, group_got(record, "starts", "settle", "shown", "header0_ok") if record else "no line"))
+        hashes = {on: {r.get("spec_hash") for r in launch.group_patterns if r.get("on") == on} for on in ("0", "1")}
+        checks.append(("The spec key differs with the option on (one hash each way)",
+                       len(hashes["0"]) == 1 and len(hashes["1"]) == 1 and hashes["0"] != hashes["1"],
+                       "off %s, on %s" % (",".join(sorted(h or "-" for h in hashes["0"])) or "-",
+                                          ",".join(sorted(h or "-" for h in hashes["1"])) or "-")))
+    by_target = {r.get("target"): r for r in launch.group_invariants}
+    for target in GROUP_TARGETS:
+        record = by_target.get(target)
+        sampled = to_int((record or {}).get("sampled"), -1)
+        passed = (record is not None and record.get("status") == "ok" and record.get("window_same") == "1" and
+                  record.get("full_same") == "1" and sampled > 0 and record.get("headers_ok") == record.get("sampled") and
+                  record.get("off_ge") == "1" and record.get("spec_a") != record.get("spec_b"))
+        checks.append(("The invariant on %s: B's starts are A's, after the window and in full, each sampled B header its "
+                       "first track's, B off has at least A's groups" % target, passed,
+                       group_got(record, "status", "items", "window_a", "window_b", "window_same", "full_a", "full_b",
+                                 "full_same", "sampled", "headers_ok", "off_groups", "off_ge") if record else "no line"))
+    opened = {r.get("target"): r for r in launch.group_b_opens}
+    hashes = {r.get("spec_hash") for r in launch.group_b_opens}
+    passed = (all((opened.get(t) or {}).get("settle") == "ok" and (opened.get(t) or {}).get("shown") == "1"
+                  for t in GROUP_TARGETS) and len(hashes) == 1)
+    checks.append(("B opened on 10k and 50k until quiet, under one spec key, so their files are written under it", passed,
+                   "; ".join("%s %s" % (t, group_got(opened.get(t), "settle", "shown", "groups")) for t in GROUP_TARGETS)))
+    checks.append(("Nothing played: no guard stop (K2)",
+                   launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
+                   "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops, trial.end_fields.get("guard_stops", "-"))))
+    return checks
+
+
+def group_second_checks(launch, first):
+    """Launch 2's checks under the pinned B: (what, passed, what it rests on)."""
+    pinned = launch.group_preset
+    hashes = {r.get("spec_hash") for r in first.group_b_opens} if first is not None else set()
+    checks = [("The plan's group_preset pinned the invariant's B, the spec launch 1 opened under",
+               pinned is not None and pinned.get("status") == "pinned" and len(hashes) == 1 and
+               pinned.get("spec_hash") in hashes,
+               group_got(pinned, "name", "status", "spec_hash") + " (launch 1: %s)" % (",".join(sorted(h or "-" for h in hashes)) or "-"))]
+    for kind, target in (("cold", "10k"), ("switch", "50k")):
+        trial = next((t for t in launch.trials if t.fields.get("kind") == kind and t.fields.get("label") == target), None)
+        checks.append(("The %s open of %s under B hits the file launch 1 wrote under B's key" % (kind, target),
+                       trial is not None and trial.cache == "hit",
+                       "cache=%s" % (trial.cache or "-") if trial is not None else "no such trial"))
+    edits = next((t for t in launch.trials if t.fields.get("kind") == "edits"), None)
+    put_back = (edits.put_back or {}) if edits is not None else {}
+    checks.append(("The edits trial under B: settled with no timeout, and its list put back as it was",
+                   edits is not None and edits.end_fields.get("status") == "settled" and
+                   edits.end_fields.get("timeouts") == "0" and put_back.get("same") == "1",
+                   group_got(edits.end_fields, "status", "steps", "timeouts") + " " + group_got(put_back, "same", "count")
+                   if edits is not None else "no edits trial"))
+    for target in GROUP_TARGETS:
+        panel = next((r for r in launch.shadow if r.get("label") == target and r.get("patterns") == "panel"), None)
+        checks.append(("The shadow check on %s under B: tracks compared, 0 mismatches, keys equal" % target,
+                       panel is not None and to_int(panel.get("compared"), 0) > 0 and panel.get("mismatches") == "0" and
+                       panel.get("key") == "0",
+                       group_got(panel, "compared", "mismatches", "header", "subgroup", "key") if panel
+                       else "no panel shadow line"))
+    checks.append(("Nothing played: no guard stop (K2)", launch.guard_stops == 0, "%d guard stops" % launch.guard_stops))
+    return checks
+
+
+def group_verdict(first_folder, second_folder):
+    """The pair: pass, or fail and which checks. An unsupported fixture says so: the gate then rests on the invariant."""
+    first = verdict_launch(first_folder)
+    second = verdict_launch(second_folder)
+    analyse_launch(second)
+    if group_trial_of(first) is None:
+        return "fail: no group_pattern trial in launch 1"
+    failed = [what for what, passed, _ in group_first_checks(first) + group_second_checks(second, first) if not passed]
+    if failed:
+        return "fail: " + "; ".join(failed)
+    if not group_fixture_supported(first):
+        return ("pass: the fixture is unsupported (%s), so the gate rests on the invariant alone and hands-on item 4 is "
+                "required before 2.0" % (first.group_fixture or {}).get("reason", "-"))
+    return "pass"
+
+
+def group_lines(launches):
+    """The group_pattern pair's checks, or nothing for a label with none."""
+    firsts = [l for l in launches if group_trial_of(l) is not None]
+    if not firsts:
+        return []
+    lines = ["## Group pattern", "",
+             "A group pattern decides where groups break (P9-5, N6, \"Group pattern\" in docs/OPEN_PATH_PROBE.md): the "
+             "fixture's split album is three groups with the option off and one with it on, in List, Rows and Grid, while the "
+             "next album keeps its own; on the 10k and 50k fixtures B's starts are A's; and with B pinned the next launch hits "
+             "B's files, puts its edits back and reads keys equal. Counts and hashes only.", ""]
+    seconds = [l for l in launches if l.group_preset is not None]
+    for first in firsts:
+        second = next((l for l in seconds if l.rep == first.rep + 1), None)
+        checks = group_first_checks(first) + (group_second_checks(second, first) if second is not None else
+                                              [("Launch 2 under B ran", False, "no launch with a group_preset")])
+        failed = [what for what, passed, _ in checks if not passed]
+        word = "FAIL" if failed else ("pass, fixture unsupported" if not group_fixture_supported(first) else "pass")
+        lines.extend(["%s: %s." % (first.describe(), word), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+        if first.group_fixture is not None:
+            lines.append("tagged.cue, logged only: album artist read from the disc PERFORMER=%s; all starts off %s, on %s."
+                         % (first.group_fixture.get("tagged_album_artist", "-"),
+                            next((r.get("starts") for r in first.group_patterns if r.get("on") == "0"), "-"),
+                            next((r.get("starts") for r in first.group_patterns if r.get("on") == "1"), "-")))
+            lines.append("")
+    return lines
+
+
+def group_flags(launches):
+    """A failing group_pattern launch 1's checks."""
+    flags = []
+    for launch in launches:
+        if group_trial_of(launch) is None:
+            continue
+        flags.extend("group pattern, %s: %s" % (launch.describe(), what)
+                     for what, passed, _ in group_first_checks(launch) if not passed)
+    return flags
+
+
 # The profile census (W1): what the run copy held before a launch and after it (probe_sandbox.sh census), and what the
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
@@ -7929,13 +8126,14 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(welcome_lines(launches))
     lines.extend(browsing_hidden_lines(launches))
     lines.extend(prefs_lines(launches))
+    lines.extend(group_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas, spl_allow))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
-             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
+             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) + group_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -8030,6 +8228,8 @@ def main():
                         "(P9-1): pass, or fail and which checks")
     parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4): pass, or "
                         "fail and which checks")
+    parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
+                        "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -8057,6 +8257,12 @@ def main():
         if not os.path.isdir(args.prefs_verdict):
             sys.exit("no such folder: " + args.prefs_verdict)
         print(prefs_verdict(args.prefs_verdict))
+        return
+    if args.group_pattern_verdict:
+        for folder in args.group_pattern_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print(group_verdict(*args.group_pattern_verdict))
         return
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):

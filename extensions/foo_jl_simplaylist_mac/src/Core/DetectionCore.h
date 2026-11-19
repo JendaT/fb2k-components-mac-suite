@@ -42,6 +42,9 @@ public:
     virtual const char *header(size_t i) = 0;            // never null
     virtual const char *subgroup(size_t i) = 0;          // only asked if the spec has a subgroup pattern
     virtual double length(size_t i) = 0;                 // seconds; 0 or less adds nothing to a group
+    // What a group boundary compares (P9-D10): the group pattern's text when the spec has one,
+    // otherwise the header. Good until the next call, as header's is.
+    virtual const char *key(size_t i) { return header(i); }
 };
 
 // Null means never cancelled.
@@ -52,8 +55,12 @@ using Cancelled = std::function<bool()>;
 // holds the list adds it before caching. With no items or no grouping it's flatLayout, and the
 // source isn't read.
 
+// Every detection below starts a group where the source's key changes (TrackSource::key: the
+// header, or the group pattern's text when the spec has one), and names it with its first track's
+// header.
+
 // The whole list, a chunk at a time, on any thread. Null if cancelled, which is looked at before
-// each chunk. The same result at any chunkSize: the header and the subgroup detector carry across
+// each chunk. The same result at any chunkSize: the key and the subgroup detector carry across
 // chunks.
 GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Cancelled &cancelled,
                           size_t chunkSize = kDetectionChunk);

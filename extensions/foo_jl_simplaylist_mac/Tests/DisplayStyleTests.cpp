@@ -22,7 +22,7 @@ namespace {
 
 // Every field, so a new one stops this compiling, next to the comparison it needs a line in. The same size as the checks in
 // SimPlaylistSettings.mm and its test.
-static_assert(sizeof(SimPlaylistSettings) == 160, "A settings field changed: compare it below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 184, "A settings field changed: compare it below, then update this");
 
 void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings &want, const char *file, int line) {
     struct Mismatch {
@@ -32,6 +32,7 @@ void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings
     const Mismatch fields[] = {
         {"headerPattern", got.headerPattern == want.headerPattern},
         {"subgroupPattern", got.subgroupPattern == want.subgroupPattern},
+        {"groupPattern", got.groupPattern == want.groupPattern},
         {"rowHeight", got.rowHeight == want.rowHeight},
         {"albumArtSize", got.albumArtSize == want.albumArtSize},
         {"headerHeight", got.headerHeight == want.headerHeight},
@@ -54,7 +55,7 @@ void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings
         {"debugRendering", got.debugRendering == want.debugRendering},
         {"dragToFinderMove", got.dragToFinderMove == want.dragToFinderMove},
     };
-    static_assert(sizeof(fields) / sizeof(fields[0]) == 23, "a line per field");
+    static_assert(sizeof(fields) / sizeof(fields[0]) == 24, "a line per field");
     for (const Mismatch &field : fields) {
         g_checks++;
         if (!field.same) FAIL_AT(file, line, "%s differs", field.field);
@@ -68,6 +69,7 @@ SimPlaylistSettings loaded(long displaySize, long headerStyle, long spacing, dou
     SimPlaylistSettings s;
     s.headerPattern = "%album artist% - %album%";
     s.subgroupPattern = "%discnumber%";
+    s.groupPattern = "[%album%]";
     s.showFirstSubgroup = false;
     s.displaySize = displaySize;
     s.groupHeaderSpacing = spacing;

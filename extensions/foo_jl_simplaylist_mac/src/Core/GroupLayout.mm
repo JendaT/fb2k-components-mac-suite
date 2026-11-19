@@ -21,6 +21,12 @@ std::string GroupSpec::key() const {
     key += subgroupPattern;
     key += '\0';
     key += showFirstSubgroup ? '1' : '0';
+    if (hasGroupPattern()) {
+        key += '\0';
+        key += 'g';
+        key += '\0';
+        key += groupPattern;
+    }
     return key;
 }
 

@@ -27,6 +27,7 @@ struct Track {
     std::string header;
     std::string subgroup;
     double length = 0;
+    std::string key;  // the group pattern's text (P9-5), read only by a source made with keys
 };
 using Tracks = std::vector<Track>;
 
@@ -34,7 +35,9 @@ using Tracks = std::vector<Track>;
 // and a string is freed at the next call, so a pointer kept past that is an ASan failure.
 class FakeSource final : public TrackSource {
 public:
-    explicit FakeSource(const Tracks &tracks) : m_tracks(tracks) {}
+    // keys: the source answers key() with each track's key, as one with a group pattern does.
+    // Otherwise key() is header(), as TrackSource's own is.
+    explicit FakeSource(const Tracks &tracks, bool keys = false) : m_tracks(tracks), m_keys(keys) {}
 
     size_t count() const override { return m_tracks.size(); }
     void prepare(size_t begin, size_t end) override {
@@ -58,12 +61,19 @@ public:
         check(i);
         return m_tracks[i].length;
     }
+    const char *key(size_t i) override {
+        if (!m_keys) return header(i);
+        keyCalls++;
+        check(i);
+        return handOut(m_tracks[i].key);
+    }
 
     std::vector<IndexRange> prepares;
     size_t preparedTracks = 0;
     size_t headerCalls = 0;
     size_t subgroupCalls = 0;
     size_t lengthCalls = 0;
+    size_t keyCalls = 0;
     size_t outside = 0;
 
 private:
@@ -76,6 +86,7 @@ private:
     }
 
     const Tracks &m_tracks;
+    const bool m_keys;
     IndexRange m_prepared;
     std::unique_ptr<std::string> m_handedOut;
 };
@@ -86,6 +97,23 @@ GroupSpec specOf(bool subgroups, bool showFirst) {
     spec.subgroupPattern = subgroups ? "%discnumber%" : "";
     spec.showFirstSubgroup = showFirst;
     return spec;
+}
+
+// The same with a group pattern, which a FakeSource made with keys answers from each track's key.
+inline GroupSpec keyedSpecOf(bool subgroups, bool showFirst) {
+    GroupSpec spec = specOf(subgroups, showFirst);
+    spec.groupPattern = "['['%date%']' ][%album%]";
+    return spec;
+}
+
+// Keys from what a track already has, so an edit that changes a track changes its key with it: A and
+// B share one (the header changes where the key doesn't), and C's carries its subgroup (the key
+// changes where the header doesn't).
+inline Tracks withDerivedKeys(Tracks tracks) {
+    for (Track &track : tracks) {
+        track.key = track.header == "A" || track.header == "B" ? "AB" : track.header + "|" + track.subgroup;
+    }
+    return tracks;
 }
 
 void checkSameLayoutImpl(const GroupLayout &got, const GroupLayout &want, const char *what, const char *file, int line) {

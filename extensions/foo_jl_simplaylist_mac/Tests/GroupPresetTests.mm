@@ -18,6 +18,36 @@
 // enabled for real code while the hostile-input tests still pass nil.
 static NSString *nilString(void) { return nil; }
 
+static NSDictionary *rootOf(NSString *json) {
+    id root = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    return [root isKindOfClass:[NSDictionary class]] ? root : nil;
+}
+
+// getDefaultGroupPresetsJSON's text, read from ConfigHelper.h beside this file: that header includes the
+// SDK, so it can't be compiled here. Nil if it can't be found.
+static NSString *defaultPresetsJSONText(void) {
+    NSString *here = [NSString stringWithUTF8String:__FILE__];
+    NSString *path = [[[here stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"../src/Core/ConfigHelper.h"]
+        stringByStandardizingPath];
+    NSString *header = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    NSRange function = [header rangeOfString:@"getDefaultGroupPresetsJSON()"];
+    if (function.location == NSNotFound) return nil;
+    NSRange open = [header rangeOfString:@"R\"JSON(" options:0 range:NSMakeRange(NSMaxRange(function), header.length - NSMaxRange(function))];
+    if (open.location == NSNotFound) return nil;
+    NSRange close = [header rangeOfString:@")JSON\"" options:0 range:NSMakeRange(NSMaxRange(open), header.length - NSMaxRange(open))];
+    if (close.location == NSNotFound) return nil;
+    return [header substringWithRange:NSMakeRange(NSMaxRange(open), close.location - NSMaxRange(open))];
+}
+
+static uint64_t fnv1a(NSString *text) {
+    uint64_t hash = 0xcbf29ce484222325ULL;
+    for (const char *c = text.UTF8String; c && *c; c++) {
+        hash ^= (uint8_t)*c;
+        hash *= 0x100000001b3ULL;
+    }
+    return hash;
+}
+
 static NSArray<NSString *> *namesOf(NSArray<GroupPreset *> *presets) {
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (GroupPreset *p in presets) [names addObject:p.name];
@@ -398,6 +428,159 @@ int main(void) {
             CHECK(![GroupPreset isWholePresetsJSON:bad], bad.UTF8String);
         }
         CHECK(![GroupPreset isWholePresetsJSON:nilString()], "nil");
+    }
+
+    // ---------------------------------------------------------------- the group pattern (P9-5, P9-D9, N5)
+    {
+        g_context = "group pattern: defaults";
+        GroupPreset *p = [GroupPreset presetWithName:@"A"];
+        CHECK([p.groupingPattern isEqualToString:@""], "empty");
+        CHECK(!p.groupingPatternEnabled, "off");
+        CHECK([p.effectiveGroupingPattern isEqualToString:@""], "nothing in effect");
+    }
+
+    {
+        g_context = "group pattern: reading";
+        NSString *absent = @"{\"presets\":[{\"name\":\"A\",\"header\":{\"pattern\":\"h\"}}]}";
+        GroupPreset *none = [GroupPreset presetsFromJSON:absent][0];
+        CHECK([none.groupingPattern isEqualToString:@""], "absent keys: empty");
+        CHECK(!none.groupingPatternEnabled, "absent keys: off");
+
+        NSString *patternOnly = @"{\"presets\":[{\"name\":\"A\",\"header\":{\"pattern\":\"h\"},\"grouping_pattern\":\"g\"}]}";
+        GroupPreset *pr = [GroupPreset presetsFromJSON:patternOnly][0];
+        CHECK([pr.groupingPattern isEqualToString:@"g"], "pattern only: the pattern");
+        CHECK(pr.groupingPatternEnabled, "pattern only: on, as PR #26's builds wrote it");
+        CHECK([pr.effectiveGroupingPattern isEqualToString:@"g"], "pattern only: in effect");
+
+        NSString *flagOff = @"{\"presets\":[{\"name\":\"A\",\"header\":{\"pattern\":\"h\"},\"grouping_pattern\":\"g\","
+                            @"\"grouping_pattern_enabled\":false}]}";
+        GroupPreset *off = [GroupPreset presetsFromJSON:flagOff][0];
+        CHECK(!off.groupingPatternEnabled, "flag false: off");
+        CHECK([off.groupingPattern isEqualToString:@"g"], "flag false: the pattern kept");
+        CHECK([off.effectiveGroupingPattern isEqualToString:@""], "flag false: nothing in effect");
+
+        NSString *flagOnly = @"{\"presets\":[{\"name\":\"A\",\"grouping_pattern_enabled\":true}]}";
+        GroupPreset *flagged = [GroupPreset presetsFromJSON:flagOnly][0];
+        CHECK(flagged.groupingPatternEnabled, "a flag with no pattern reads as stored");
+        CHECK([flagged.effectiveGroupingPattern isEqualToString:@""], "but nothing is in effect");
+
+        NSString *hostile = @"{\"presets\":[{\"name\":\"A\",\"header\":{\"pattern\":\"h\"},\"grouping_pattern\":3,"
+                            @"\"grouping_pattern_enabled\":\"yes\"}]}";
+        GroupPreset *bad = [GroupPreset presetsFromJSON:hostile][0];
+        CHECK([bad.groupingPattern isEqualToString:@""], "a pattern that isn't a string reads as none");
+        CHECK(!bad.groupingPatternEnabled, "a flag that isn't a number reads as missing: off with no pattern");
+        NSString *stringFlag = @"{\"presets\":[{\"name\":\"A\",\"grouping_pattern\":\"g\",\"grouping_pattern_enabled\":\"no\"}]}";
+        CHECK([GroupPreset presetsFromJSON:stringFlag][0].groupingPatternEnabled, "and on with one");
+    }
+
+    {
+        g_context = "group pattern: in effect";
+        GroupPreset *p = [GroupPreset presetWithName:@"A"];
+        p.headerPattern = @"[%album artist% - ][%album%]";
+        p.groupingPattern = @"['['%date%']' ][%album%]";
+        p.groupingPatternEnabled = YES;
+        CHECK([p.effectiveGroupingPattern isEqualToString:@"['['%date%']' ][%album%]"], "ticked, both set and different");
+        p.groupingPatternEnabled = NO;
+        CHECK([p.effectiveGroupingPattern isEqualToString:@""], "unticked");
+        p.groupingPatternEnabled = YES;
+        p.headerPattern = @"";
+        CHECK([p.effectiveGroupingPattern isEqualToString:@""], "no header pattern: no grouping at all");
+        p.headerPattern = p.groupingPattern;
+        CHECK([p.effectiveGroupingPattern isEqualToString:@""], "the same as the header: nothing to split");
+        p.headerPattern = @"h";
+        p.groupingPattern = @"";
+        CHECK([p.effectiveGroupingPattern isEqualToString:@""], "an empty pattern");
+    }
+
+    {
+        g_context = "group pattern: writing";
+        GroupPreset *p = [GroupPreset presetWithName:@"A"];
+        p.headerPattern = @"h";
+        NSDictionary *plain = rootOf([GroupPreset presetsToJSON:@[p] activeIndex:0])[@"presets"][0];
+        CHECK(plain[@"grouping_pattern"] == nil, "no pattern: no key");
+        CHECK(plain[@"grouping_pattern_enabled"] == nil, "no pattern: no flag");
+
+        p.groupingPatternEnabled = YES;
+        NSDictionary *flagOnly = rootOf([GroupPreset presetsToJSON:@[p] activeIndex:0])[@"presets"][0];
+        CHECK(flagOnly[@"grouping_pattern_enabled"] == nil, "a flag with no pattern isn't written");
+
+        p.groupingPattern = @"g";
+        NSString *onJSON = [GroupPreset presetsToJSON:@[p] activeIndex:0];
+        NSDictionary *on = rootOf(onJSON)[@"presets"][0];
+        CHECK([on[@"grouping_pattern"] isEqualToString:@"g"], "the pattern");
+        CHECK([on[@"grouping_pattern_enabled"] isEqual:@YES], "the flag beside it");
+        GroupPreset *back = [GroupPreset presetsFromJSON:onJSON][0];
+        CHECK([back.groupingPattern isEqualToString:@"g"] && back.groupingPatternEnabled, "round trip, on");
+
+        p.groupingPatternEnabled = NO;
+        NSString *offJSON = [GroupPreset presetsToJSON:@[p] activeIndex:0];
+        NSDictionary *off = rootOf(offJSON)[@"presets"][0];
+        CHECK([off[@"grouping_pattern"] isEqualToString:@"g"], "unticked keeps the pattern");
+        CHECK([off[@"grouping_pattern_enabled"] isEqual:@NO], "with the flag false");
+        GroupPreset *offBack = [GroupPreset presetsFromJSON:offJSON][0];
+        CHECK([offBack.groupingPattern isEqualToString:@"g"] && !offBack.groupingPatternEnabled, "round trip, off");
+    }
+
+    {
+        g_context = "group pattern: clear, save, reload (N5)";
+        NSString *stored = @"{\"schema\":1,\"active_index\":0,\"presets\":[{\"name\":\"A\",\"header\":{\"pattern\":\"h\"},"
+                           @"\"grouping_pattern\":\"g\",\"grouping_pattern_enabled\":true,\"later_preset\":5}]}";
+        NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:stored];
+        CHECK(presets[0].groupingPatternEnabled, "on as stored");
+        presets[0].groupingPattern = @"";
+        NSString *saved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:stored];
+        NSDictionary *first = rootOf(saved)[@"presets"][0];
+        CHECK(first[@"grouping_pattern"] == nil, "the stored pattern is gone");
+        CHECK(first[@"grouping_pattern_enabled"] == nil, "the stored flag is gone");
+        CHECK([first[@"later_preset"] isEqual:@5], "an unknown sibling survives");
+        GroupPreset *reloaded = [GroupPreset presetsFromJSON:saved][0];
+        CHECK([reloaded.groupingPattern isEqualToString:@""], "reloaded: empty");
+        CHECK(!reloaded.groupingPatternEnabled, "reloaded: off");
+        // Saved again from the objects that still carry the old storedFields, the keys stay out.
+        NSString *again = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:saved];
+        CHECK(rootOf(again)[@"presets"][0][@"grouping_pattern"] == nil, "a second save doesn't bring it back");
+    }
+
+    {
+        g_context = "group pattern: untick, save, reload (N5)";
+        NSString *stored = @"{\"presets\":[{\"name\":\"A\",\"header\":{\"pattern\":\"h\"},\"grouping_pattern\":\"g\","
+                           @"\"later_preset\":[1,2]}]}";
+        NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:stored];
+        presets[0].groupingPatternEnabled = NO;
+        NSString *saved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:stored];
+        GroupPreset *reloaded = [GroupPreset presetsFromJSON:saved][0];
+        CHECK(!reloaded.groupingPatternEnabled, "reloaded: off");
+        CHECK([reloaded.groupingPattern isEqualToString:@"g"], "reloaded: the pattern kept");
+        CHECK([rootOf(saved)[@"presets"][0][@"later_preset"] isEqual:(@[@1, @2])], "an unknown sibling survives");
+    }
+
+    {
+        g_context = "group pattern: the prefill round-trips";
+        GroupPreset *p = [GroupPreset presetWithName:@"A"];
+        p.headerPattern = @"[%album artist% - ][%album%]";
+        p.groupingPattern = @"['['%date%']' ][%album%]";
+        p.groupingPatternEnabled = YES;
+        GroupPreset *back = [GroupPreset presetsFromJSON:[GroupPreset presetsToJSON:@[p] activeIndex:0]][0];
+        CHECK([back.groupingPattern isEqualToString:p.groupingPattern], "the pattern, quotes and brackets and all");
+        CHECK([back.effectiveGroupingPattern isEqualToString:p.groupingPattern], "in effect");
+    }
+
+    {
+        g_context = "group pattern: the default presets are unchanged";
+        NSString *defaults = defaultPresetsJSONText();
+        CHECK(defaults != nil, "found in ConfigHelper.h");
+        if (defaults) {
+            // The literal bytes as P8 left them: P9-D9 keeps the default presets as they are.
+            CHECK(fnv1a(defaults) == 0xa219e68b8fa42706ULL, "byte for byte");
+            CHECK([defaults rangeOfString:@"grouping_pattern"].location == NSNotFound, "no group pattern in them");
+            NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:defaults];
+            CHECK_EQ(presets.count, 2, "two presets");
+            for (GroupPreset *preset in presets) {
+                CHECK(!preset.groupingPatternEnabled && preset.groupingPattern.length == 0, preset.name.UTF8String);
+            }
+            NSString *saved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:defaults];
+            CHECK([rootOf(saved)[@"presets"] isEqual:rootOf(defaults)[@"presets"]], "a save writes them field for field");
+        }
     }
 
     }

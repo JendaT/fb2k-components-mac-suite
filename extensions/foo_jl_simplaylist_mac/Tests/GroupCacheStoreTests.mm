@@ -160,6 +160,21 @@ int main() {
             CHECK(store->lookup(a, kSpec, 50, 0).has_value(), "the right ones");
             CHECK(!store->lookup(a, kOtherSpec, 50, 0).has_value(), "another spec, memory");
             CHECK(!store->lookup(a, kSpec, 51, 0).has_value(), "another count, memory");
+
+            // P9-5: the same header and subgroup with a group pattern is another spec, and the file written under it
+            // is no hit for the spec without one.
+            GroupSpec plain;
+            plain.headerPattern = "H";
+            plain.subgroupPattern = "S";
+            GroupSpec keyed = plain;
+            keyed.groupPattern = "G";
+            CHECK(plain.key() == kSpec, "the plain spec is kSpec");
+            CHECK(!store->lookup(a, keyed.key(), 50, 0).has_value(), "only the group pattern differs: a miss, memory");
+            Sandbox keyedBox;
+            keyedBox.store()->put(a, layoutOf(50, 1, keyed.key()), 0, 0);
+            auto keyedStore = keyedBox.store();
+            CHECK(!keyedStore->lookup(a, plain.key(), 50, 0).has_value(), "the file under the group pattern's key: no hit without it");
+            CHECK(keyedStore->lookup(a, keyed.key(), 50, 0).has_value(), "and a hit with it");
         }
 
         {

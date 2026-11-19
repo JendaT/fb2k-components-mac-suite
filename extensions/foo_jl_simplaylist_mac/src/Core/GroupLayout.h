@@ -25,13 +25,20 @@ struct GroupSpec {
     std::string headerPattern;
     std::string subgroupPattern;
     bool showFirstSubgroup = true;
+    // The group pattern (P9-D10): set only while the preset's option is in effect
+    // (GroupPreset's effectiveGroupingPattern). Then a group starts where its text changes, and the
+    // header pattern only names the group, from its first track.
+    std::string groupPattern;
 
     bool grouped() const { return !headerPattern.empty(); }
+    bool hasGroupPattern() const { return !groupPattern.empty(); }
 
     // What a cached layout was detected under, literally, so there are no collisions and a file
     // can be read by eye. Patterns can't hold a NUL, so this can't be two specs at once. Nothing
     // of the display policy is in it: padding and hideSingle come from the raw layout, so
-    // changing those never invalidates a cache.
+    // changing those never invalidates a cache. The group pattern adds '\0' 'g' '\0' and itself,
+    // only when there is one: without it the key is byte for byte what it was before, so every
+    // layout file still hits, and with it the key has four NULs where an old one has two.
     std::string key() const;
 };
 

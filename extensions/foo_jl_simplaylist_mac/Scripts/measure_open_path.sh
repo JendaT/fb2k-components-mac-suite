@@ -31,6 +31,7 @@
 #   ./Scripts/measure_open_path.sh --browsing-hidden <run> --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --prefs --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --group-pattern --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -295,6 +296,21 @@
 #                  Album spacing and back Group header spacing; nothing played. The copy is the label's: no --reuse-run
 #                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Preferences" in
 #                  docs/OPEN_PATH_PROBE.md.
+#   --group-pattern
+#                  A group pattern decides where groups break (P9-5, N6), with no playback: two launches on one run copy,
+#                  the first fresh, each with the 10k fixture active. First Scripts/fixtures/make_group_fixture.py makes
+#                  the fixture under the probe root, once (never written after): a silent WAV and three cue sheets with no
+#                  personal data. Launch 1's group_pattern trial loads them, split, next, tagged, into a scratch playlist,
+#                  checks their tags, and through the probe's config overlay installs its own preset with the group
+#                  pattern off and on, in List, Rows and Grid; then the invariant on the 10k and 50k fixtures through
+#                  detection itself (A's starts are B's, B's headers its first tracks'); then B through the overlay and both
+#                  fixtures opened under it, so their layout files are written under B's key. Launch 2's plan pins B
+#                  (group_preset: invariant): a cold 10k and a switch to 50k must hit those files, then an edits trial on
+#                  10k and the shadow check on both. The verdict is probe_report.py --group-pattern-verdict: N6's gate on
+#                  split and next (off 0,2,4,6; on 0,6) in each style, or the fixture unsupported and the gate on the
+#                  invariant alone; the invariant on both; the hits; the edits put back; shadow keys equal; nothing played.
+#                  The copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
+#                  nothing else. See "Group pattern" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -474,6 +490,11 @@ BROWSING_HIDDEN=""
 BROWSING_OFFERED_PLAN=0
 # --prefs (P9-4).
 PREFS=0
+# --group-pattern (P9-5); the fixture's folder, from make_group_fixture.py; and a launch's plan group_preset (step 7), "" for
+# none.
+GROUP_PATTERN=0
+GROUP_FIXTURE=""
+GROUP_PRESET_PLAN=""
 # Its launches, each on a fresh copy: X1's 3 of 3 (p7-design section 5's exit item 4).
 readonly BROWSER_SAMPLES=3
 STYLES=0
@@ -610,7 +631,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1088,7 +1109,7 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
@@ -1211,12 +1232,13 @@ set_run_owner() {
 
 # A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
 # one --router (W12) or --roles (W13) had holds the router's owner keys; one --browser had (W18), both; one --welcome had
-# (Z6), welcome_seen and what the sheet wrote; one --prefs had (P9-4), the layout files of settings its drive tried.
+# (Z6), welcome_seen and what the sheet wrote; one --prefs had (P9-4), the layout files of settings its drive tried; one
+# --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs) return 0 ;;
+        *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
     esac
     return 1
 }
@@ -2628,6 +2650,91 @@ run_prefs() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the prefs trial failed. See the report's \"Preferences\"."
 }
 
+# ---------------------------------------------------------------------------------- the group pattern
+
+# P9-5: the fixture's folder under the probe root, made once and never written after (make_group_fixture.py refuses a folder
+# that differs). A dry run only says what it would run.
+group_fixture() {
+    local made
+    if [ "$DRY_RUN" = 1 ]; then
+        GROUP_FIXTURE="$ROOT/fixtures/group"
+        say "  python3 -I $SCRIPT_DIR/fixtures/make_group_fixture.py --root $ROOT"
+        return 0
+    fi
+    made="$(python3 -I "$SCRIPT_DIR/fixtures/make_group_fixture.py" --root "$ROOT")" || die "the group fixture couldn't be made under $ROOT/fixtures"
+    [ "$made" = "$ROOT/fixtures/group" ] || die "the group fixture isn't where it should be: $made"
+    case "$made" in *'"'*|*'\'*) die "the group fixture's path can't go in a plan: $made" ;; esac
+    GROUP_FIXTURE="$made"
+}
+
+# One of the pair, with the 10k fixture active. Part 1 is the trial; part 2 pins B and reads what part 1 left: the hits under
+# B's key, then the edits trial and the shadow check under it (step 7).
+group_pattern_launch() {
+    local part="$1" index status=0
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    if [ "$part" = 1 ]; then
+        GROUP_PRESET_PLAN=""
+        TRIALS_JSON="{\"kind\": \"group_pattern\", \"fixture\": \"$GROUP_FIXTURE\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+        TRIALS_TEXT="group_pattern: the fixture off and on in List, Rows and Grid, the invariant on 10k and 50k, B opened on both"
+    else
+        GROUP_PRESET_PLAN=invariant
+        add_trial cold 10k top cold hit
+        add_trial switch 50k top first hit
+        add_trial switch 10k top revisit hit
+        add_trial edits 10k top edits any "" ", \"replace_with\": {$(target_fields 50k)}"
+        add_trial shadow 10k shadow shadow any
+        add_trial shadow 50k shadow shadow any
+        TRIALS_TEXT="group_preset invariant: $TRIALS_TEXT"
+    fi
+    run_launch "$LABEL.group_pattern.r$part.app" group_pattern "$part" app || status=$?
+    GROUP_PRESET_PLAN=""
+    return "$status"
+}
+
+# Both launches, the first on a fresh copy, owned at once: part 2 reads what part 1 left in it, so a failed launch of either
+# runs the pair again from a fresh copy.
+group_pattern_attempt() {
+    reset_run || return $?
+    set_run_owner "$LABEL.group_pattern"
+    group_pattern_launch 1 || return $?
+    group_pattern_launch 2
+}
+
+run_group_pattern() {
+    local first second verdict
+    preflight
+    LAUNCHES_LEFT=2
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    group_fixture
+    if launch_done "$LABEL.group_pattern.r1.app" && launch_done "$LABEL.group_pattern.r2.app"; then
+        say "Nothing to run."
+    else
+        say "Two launches on one run copy, the first fresh, each with the 10k fixture active. Estimate: about 3 min in all, not measured yet."
+        EDITS_TRIAL=1
+        with_retry group_pattern_attempt
+        EDITS_TRIAL=0
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --group-pattern-verdict $OUTS/$LABEL.group_pattern.r1.app.a<n> $OUTS/$LABEL.group_pattern.r2.app.a<n>"
+        return 0
+    fi
+    first="$(roles_latest "$LABEL.group_pattern.r1.app")"
+    second="$(roles_latest "$LABEL.group_pattern.r2.app")"
+    [ -n "$first" ] && [ -n "$second" ] || fail_exit "no finished pair of group_pattern launches for $LABEL"
+    verdict="$("$REPORT" --group-pattern-verdict "$first" "$second")" || fail_exit "the report couldn't read $first and $second"
+    say "Group pattern: $verdict"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the group_pattern trial failed. See the report's \"Group pattern\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -2922,6 +3029,7 @@ main() {
             --welcome) [ $# -ge 2 ] || die "--welcome needs a run: $WELCOME_RUNS"; WELCOME="$2"; shift ;;
             --welcome-fault) [ $# -ge 2 ] || die "--welcome-fault needs pinned or extra_write"; WELCOME_FAULT="$2"; shift ;;
             --prefs) PREFS=1 ;;
+            --group-pattern) GROUP_PATTERN=1 ;;
             --browsing-hidden)
                 [ $# -ge 2 ] || die "--browsing-hidden needs a run: $BROWSING_HIDDEN_RUNS"
                 BROWSING_HIDDEN="$2"
@@ -2960,6 +3068,24 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --group-pattern (P9-5) is a mode of its own: a label and nothing else.
+    if [ "$GROUP_PATTERN" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--group-pattern takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=group_pattern
+        run_group_pattern
+        return
+    fi
     # --prefs (P9-4) is a mode of its own: a label and nothing else.
     if [ "$PREFS" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

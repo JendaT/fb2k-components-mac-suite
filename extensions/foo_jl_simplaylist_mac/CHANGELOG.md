@@ -91,6 +91,7 @@ All notable changes to SimPlaylist will be documented in this file.
 
 ### Technical
 - **Browsing**: Router, role playlists, bands, echo and Show stay built and probe-tested but switched off; the switch, now `jl.browsing.enabled`, counts only when a probe sets it.
+- **Grouping**: Group boundaries compare a group key; the layout cache key includes the group pattern only while it is on.
 
 ## [1.6.2] - 2026-11-05
 

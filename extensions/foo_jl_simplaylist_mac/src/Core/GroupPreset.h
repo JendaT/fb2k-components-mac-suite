@@ -42,6 +42,14 @@ typedef NS_ENUM(NSInteger, GroupDisplayType) {
 @property (nonatomic, copy) NSString *headerPattern;
 @property (nonatomic, assign) GroupDisplayType headerDisplayType;
 
+// The group pattern (P9-D9, after PR #26 by Scannou): with it in effect, where its text changes from
+// one track to the next decides where a group starts, and the header pattern only names the group.
+// Stored under "grouping_pattern" and "grouping_pattern_enabled", both only while the pattern isn't
+// empty. A stored pattern with no flag reads as on, as PR #26's builds wrote it. Unticking keeps the
+// pattern; clearing it removes both keys at the next save.
+@property (nonatomic, copy) NSString *groupingPattern;
+@property (nonatomic, assign) BOOL groupingPatternEnabled;
+
 // Group column (album art area) configuration
 @property (nonatomic, copy) NSString *groupColumnPattern;
 @property (nonatomic, assign) GroupDisplayType groupColumnDisplayType;
@@ -69,6 +77,10 @@ typedef NS_ENUM(NSInteger, GroupDisplayType) {
 // Whether every preset in it can be read, so re-encoding it would lose nothing. Not so for
 // malformed JSON, or for an entry +presetsFromJSON: would skip.
 + (BOOL)isWholePresetsJSON:(nullable NSString *)jsonString;
+
+// The group pattern detection uses (P9-D10): the pattern while it's enabled, isn't empty, the
+// header pattern isn't empty and the two differ. Otherwise @"", and the header decides as before.
+- (NSString *)effectiveGroupingPattern;
 
 // Get subgroup pattern (first subgroup or empty)
 - (NSString *)subgroupPattern;

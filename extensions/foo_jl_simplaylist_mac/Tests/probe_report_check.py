@@ -1126,7 +1126,7 @@ shadow_launches, shadow_text = label_report("shadowok")
 check("every line of a launch", len(shadow_launches[0].shadow), 4)
 check("a line's fields", shadow_launches[0].shadow[2]["no_info"], "17")
 check_true("it has its table", "## Shadow check" in shadow_text)
-check_true("a row, by its counts", "| 10k | panel | 10016 | 17 | 0 | 0 | 0 | 0 | 0 | 0 | none |" in shadow_text)
+check_true("a row, by its counts", "| 10k | panel | 10016 | 17 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | none |" in shadow_text)
 check_true("what's added to each", "16 more the host has no info for" in shadow_text)
 check_true("what S18 can do, on the panel's patterns", "Panel's patterns: 60032 tracks compared, 0 mismatches. S18 can read through metadb_v2." in shadow_text)
 check_true("nothing to flag", "## Flags\n\nNone." in shadow_text)
@@ -1138,7 +1138,8 @@ bad_launches, bad_text = label_report("shadowbad")
 check_true("mismatches are a FLAG", "FLAG: panel's patterns: 50016 tracks compared, 3 mismatches." in bad_text)
 check_true("and name the switch", "kBatchedMetadbReads" in bad_text)
 check_true("the wide pattern on its own line", "FLAG: the wide pattern has 5 mismatches" in bad_text)
-check_true("first at, by index", "| 50k | panel | 50016 | 16 | 3 | 2 | 1 | 0 | 0 | 0 | 12,70,4097 |" in bad_text)
+check_true("first at, by index; a line from before P9-5 has no key, -",
+           "| 50k | panel | 50016 | 16 | 3 | 2 | 1 | - | 0 | 0 | 0 | 12,70,4097 |" in bad_text)
 check_true("no strings in it", "SENTINEL" not in bad_text)
 check("the flags", report.shadow_flags(bad_launches), [
     "shadow check, 50k, panel patterns: 3 mismatches, the first at 12,70,4097",
@@ -5221,6 +5222,144 @@ check_true("preferences: the report's section", "## Preferences" in pf_text and 
 check("preferences: no flag for a passing launch", report.prefs_flags(pf_launches), [])
 for arguments, wanted in ((["--prefs-verdict", os.path.join(FIXTURES, PREFS_OK)], (0, "pass")),
                           (["--prefs-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
+# A group pattern (P9-5; measure_open_path.sh --group-pattern): gpok's pair passes; each failing case is a copy of it with
+# one thing broken in launch 1 or launch 2.
+GP_FIRST = "gpok.group_pattern.r1.app.a1"
+GP_SECOND = "gpok.group_pattern.r2.app.a1"
+GP_RAN = "The trial ran to its end"
+GP_FIXTURE = "The fixture's self-check ran: ok, or unsupported and said so (N6)"
+GP_OFF_LIST = "Option off, list: split and next start at 0,2,4,6, group 0 named by track 0 (N6)"
+GP_OFF_GRID = "Option off, grid: split and next start at 0,2,4,6, group 0 named by track 0 (N6)"
+GP_ON_ROWS = "Option on, rows: split and next start at 0,6, group 0 named by track 0 (N6)"
+GP_SPEC = "The spec key differs with the option on (one hash each way)"
+GP_INV_10K = ("The invariant on 10k: B's starts are A's, after the window and in full, each sampled B header its first "
+              "track's, B off has at least A's groups")
+GP_INV_50K = GP_INV_10K.replace("10k", "50k")
+GP_B = "B opened on 10k and 50k until quiet, under one spec key, so their files are written under it"
+GP_PLAYED = "Nothing played: no guard stop (K2)"
+GP_PINNED = "The plan's group_preset pinned the invariant's B, the spec launch 1 opened under"
+GP_COLD = "The cold open of 10k under B hits the file launch 1 wrote under B's key"
+GP_SWITCH = "The switch open of 50k under B hits the file launch 1 wrote under B's key"
+GP_EDITS = "The edits trial under B: settled with no timeout, and its list put back as it was"
+GP_SHADOW_10K = "The shadow check on 10k under B: tracks compared, 0 mismatches, keys equal"
+GP_SHADOW_50K = GP_SHADOW_10K.replace("10k", "50k")
+GP_UNSUPPORTED = ("pass: the fixture is unsupported (tags), so the gate rests on the invariant alone and hands-on item 4 is "
+                  "required before 2.0")
+
+
+def gp_case(first=None, second=None):
+    """The group pattern verdict of a copy of gpok's pair after the changes, one for each launch."""
+    with tempfile.TemporaryDirectory() as folder:
+        copies = []
+        for name, change in ((GP_FIRST, first), (GP_SECOND, second)):
+            copied = os.path.join(folder, name)
+            shutil.copytree(os.path.join(FIXTURES, name), copied)
+            if change:
+                change(copied)
+            copies.append(copied)
+        return report.group_verdict(*copies)
+
+
+def gp_replace(old, new):
+    return edit_file("events-1.tsv", lambda lines: [l.replace(old, new) for l in lines])
+
+
+def gp_drop(holding):
+    return edit_file("events-1.tsv", lambda lines: [l for l in lines if holding not in l])
+
+
+check("group pattern: gpok passes", gp_case(), "pass")
+check("group pattern: launch 1's checks", [what for what, _, _ in report.group_first_checks(
+    report.verdict_launch(os.path.join(FIXTURES, GP_FIRST)))],
+      [GP_RAN, GP_FIXTURE, GP_OFF_LIST, "Option off, rows: split and next start at 0,2,4,6, group 0 named by track 0 (N6)",
+       GP_OFF_GRID, "Option on, list: split and next start at 0,6, group 0 named by track 0 (N6)", GP_ON_ROWS,
+       "Option on, grid: split and next start at 0,6, group 0 named by track 0 (N6)", GP_SPEC, GP_INV_10K, GP_INV_50K, GP_B,
+       GP_PLAYED])
+check("group pattern: tagged per artist past the gate is logged only", gp_case(gp_replace(
+    "starts=0,2,4,6,9 groups=5", "starts=0,2,4,6,9,11,13 groups=7")), "pass")
+check("group pattern: tagged joined to next with the option on is logged only", gp_case(gp_replace(
+    "starts=0,6,9 groups=3", "starts=0,6 groups=2")), "pass")
+check("group pattern: the split album as one group with the option off", gp_case(gp_replace(
+    "style=list settle=ok shown=1 starts=0,2,4,6,9", "style=list settle=ok shown=1 starts=0,6,9")), "fail: " + GP_OFF_LIST)
+check("group pattern: the gate read again from the starts, not the line's gate=", gp_case(gp_replace(
+    "style=grid settle=ok shown=1 starts=0,2,4,6,9 groups=5 header0_ok=1 spec_hash=1234567890abcdef gate=1",
+    "style=grid settle=ok shown=1 starts=0,2,4,9 groups=4 header0_ok=1 spec_hash=1234567890abcdef gate=1")), "fail: " + GP_OFF_GRID)
+check("group pattern: the split album still split with the option on", gp_case(gp_replace(
+    "on=1 style=rows settle=ok shown=1 starts=0,6,9", "on=1 style=rows settle=ok shown=1 starts=0,2,4,6,9")), "fail: " + GP_ON_ROWS)
+check("group pattern: next joined to split", gp_case(gp_replace(
+    "on=1 style=rows settle=ok shown=1 starts=0,6,9", "on=1 style=rows settle=ok shown=1 starts=0,9")), "fail: " + GP_ON_ROWS)
+check("group pattern: group 0 not named by track 0", gp_case(gp_replace(
+    "style=list settle=ok shown=1 starts=0,2,4,6,9 groups=5 header0_ok=1", "style=list settle=ok shown=1 starts=0,2,4,6,9 groups=5 header0_ok=0")),
+      "fail: " + GP_OFF_LIST)
+check("group pattern: a step that didn't settle", gp_case(gp_replace(
+    "on=1 style=rows settle=ok", "on=1 style=rows settle=timeout")), "fail: " + GP_ON_ROWS)
+check("group pattern: the panel showing another playlist", gp_case(gp_replace(
+    "on=1 style=rows settle=ok shown=1", "on=1 style=rows settle=ok shown=0")), "fail: " + GP_ON_ROWS)
+check("group pattern: a style's line missing", gp_case(gp_drop("on=0 style=grid")), "fail: " + GP_OFF_GRID)
+check("group pattern: the same spec key on and off", gp_case(gp_replace("spec_hash=fedcba0987654321", "spec_hash=1234567890abcdef")),
+      "fail: " + GP_SPEC)
+check("group pattern: an unsupported fixture rests on the invariant", gp_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("split_artists=3", "split_artists=1").replace("fixture=ok reason=-", "fixture=unsupported reason=tags")
+    for l in lines if "# group_pattern\t" not in l])), GP_UNSUPPORTED)
+check("group pattern: unsupported, the invariant still gates", gp_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("fixture=ok reason=-", "fixture=unsupported reason=tags").replace("target=50k status=ok", "target=50k status=failed")
+    for l in lines if "# group_pattern\t" not in l])), "fail: " + GP_INV_50K)
+check("group pattern: no fixture line", gp_case(gp_drop("# group_fixture")), "fail: " + GP_FIXTURE)
+check("group pattern: the invariant's window differs", gp_case(gp_replace("window_b=14 window_same=1", "window_b=15 window_same=0")),
+      "fail: " + GP_INV_10K)
+check("group pattern: the invariant's full layouts differ", gp_case(gp_replace("full_b=4021 full_same=1", "full_b=4020 full_same=0")),
+      "fail: " + GP_INV_50K)
+check("group pattern: a sampled header not its first track's", gp_case(gp_replace("sampled=200 headers_ok=200 off_groups=9874",
+                                                                                  "sampled=200 headers_ok=199 off_groups=9874")),
+      "fail: " + GP_INV_10K)
+check("group pattern: B off with fewer groups than A", gp_case(gp_replace("off_groups=9874 off_ge=1", "off_groups=800 off_ge=0")),
+      "fail: " + GP_INV_10K)
+check("group pattern: no fixture of 50k", gp_case(gp_replace("target=50k status=ok items=50000", "target=50k status=not_found items=0")),
+      "fail: " + GP_INV_50K)
+check("group pattern: B not quiet on 50k", gp_case(gp_replace("target=50k settle=ok", "target=50k settle=timeout")), "fail: " + GP_B)
+check("group pattern: B under two spec keys", gp_case(gp_replace("groups=4021 spec_hash=bbbbbbbbbbbbbbb2",
+                                                                 "groups=4021 spec_hash=bbbbbbbbbbbbbbb3")), "fail: " + GP_B + "; " + GP_PINNED)
+check("group pattern: an error", gp_case(gp_replace("kind=group_pattern status=ok", "kind=group_pattern status=error")),
+      "fail: " + GP_RAN)
+check("group pattern: a guard stop", gp_case(gp_replace("fixture=ok elapsed_ms=40000 guard_stops=0",
+                                                         "fixture=ok elapsed_ms=40000 guard_stops=1")), "fail: " + GP_PLAYED)
+check("group pattern: launch 2 not pinned", gp_case(second=gp_drop("# group_preset")), "fail: " + GP_PINNED)
+check("group pattern: launch 2 pinned under another spec", gp_case(second=gp_replace(
+    "status=pinned spec_hash=bbbbbbbbbbbbbbb2", "status=pinned spec_hash=bbbbbbbbbbbbbbb1")), "fail: " + GP_PINNED)
+check("group pattern: the cold open missed", gp_case(second=edit_file("events-1.tsv", lambda lines: [
+    l.replace("cache_e\t259\t1", "cache_e\t259\t0") if l.startswith("1000308000000") else l for l in lines])), "fail: " + GP_COLD)
+check("group pattern: the switch to 50k missed", gp_case(second=edit_file("events-1.tsv", lambda lines: [
+    l.replace("cache_e\t259\t1", "cache_e\t259\t0") if l.startswith("1002000300000") else l for l in lines])), "fail: " + GP_SWITCH)
+check("group pattern: the edits not put back", gp_case(second=gp_replace("index=3 same=1", "index=3 same=0")), "fail: " + GP_EDITS)
+check("group pattern: an edits step timed out", gp_case(second=gp_replace("steps=5 timeouts=0", "steps=5 timeouts=1")),
+      "fail: " + GP_EDITS)
+check("group pattern: a key mismatch in the shadow check", gp_case(second=gp_replace(
+    "label=50k patterns=panel compared=50016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0",
+    "label=50k patterns=panel compared=50016 no_info=16 added_no_info=16 mismatches=2 header=0 subgroup=0 key=2")),
+      "fail: " + GP_SHADOW_50K)
+check("group pattern: a shadow check from a probe with no key", gp_case(second=gp_replace(
+    "label=10k patterns=panel compared=10016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0 ",
+    "label=10k patterns=panel compared=10016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 ")),
+      "fail: " + GP_SHADOW_10K)
+check("group pattern: launch 2 played", gp_case(second=edit_file("events-1.tsv", lambda lines: lines + [
+    "# guard\t1012000000001\twhen=start stopped=1"])), "fail: " + GP_PLAYED)
+check("group pattern: a launch without the trial", report.group_verdict(os.path.join(FIXTURES, PREFS_OK),
+                                                                        os.path.join(FIXTURES, GP_SECOND)),
+      "fail: no group_pattern trial in launch 1")
+gp_launches, gp_text = label_report("gpok")
+check_true("group pattern: the report's section", "## Group pattern" in gp_text and "group_pattern r1 app: pass." in gp_text)
+check_true("group pattern: tagged.cue logged", "tagged.cue, logged only: album artist read from the disc PERFORMER=1" in gp_text)
+check("group pattern: no flag for a passing launch", report.group_flags(gp_launches), [])
+check_true("group pattern: the shadow table's Key column", "| 10k | panel | 10016 | 16 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | none |" in gp_text)
+check_true("group pattern: no strings in it", "SENTINEL" not in gp_text)
+for arguments, wanted in ((["--group-pattern-verdict", os.path.join(FIXTURES, GP_FIRST), os.path.join(FIXTURES, GP_SECOND)],
+                           (0, "pass")),
+                          (["--group-pattern-verdict", os.path.join(FIXTURES, GP_FIRST), os.path.join(FIXTURES, "nothing-here")],
+                           (1, ""))):
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)

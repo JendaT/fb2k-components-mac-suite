@@ -68,6 +68,7 @@ struct DetectionShadow {
     size_t mismatches = 0;          // of those, tracks that differ in any way
     size_t headerMismatches = 0;    // queryMultiParallel and formatTitle_v2 against format_title
     size_t subgroupMismatches = 0;
+    size_t keyMismatches = 0;       // the group pattern's text, 0 for a spec without one (P9-D10)
     size_t lengthMismatches = 0;    // its info's length against get_length
     size_t batchMismatches = 0;     // queryMulti, what the window and small spans use, in any field
     size_t unanswered = 0;          // no callback came for the track

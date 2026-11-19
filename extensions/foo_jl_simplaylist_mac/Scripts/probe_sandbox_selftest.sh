@@ -4220,7 +4220,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden or --prefs)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs or --group-pattern)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -4262,7 +4262,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -4362,7 +4362,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -4434,7 +4434,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run" "--label wdo --compare p4-base"
@@ -4546,7 +4546,7 @@ if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has 
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden or --prefs): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs or --group-pattern): no timing runs on its layout or with its keys"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
 output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
@@ -4554,6 +4554,32 @@ output_has "and exits" "a check of the prefs trial failed"
 if report_of pf2 | grep -q '^- preferences, prefs r1 app: '; then ok; else bad "the report doesn't flag the failed prefs launch"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: group pattern (P9-5)"
+expect_measure "it needs a label" 1 -- --group-pattern
+expect_measure "not with the router" 1 -- --group-pattern --router --label gp0
+output_has "says so" "--group-pattern takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the edits trial, which it runs itself" 1 -- --group-pattern --edits --label gp0
+expect_measure "nor Preferences" 1 -- --group-pattern --prefs --label gp0
+expect_measure "nor a reused copy" 1 -- --group-pattern --reuse-run --label gp0
+expect_measure "nor a style" 1 -- --group-pattern --style grid --label gp0
+expect_measure "a dry run" 0 -- --group-pattern --label gpdry --dry-run
+output_has "the fixture to make, under the probe root" "fixtures/make_group_fixture.py --root $ROOT"
+output_has "launch 1" "gpdry.group_pattern.r1.app.a1: group_pattern: the fixture off and on in List, Rows and Grid"
+output_has "launch 2, under B" "gpdry.group_pattern.r2.app.a1: group_preset invariant: cold 10k top cold"
+output_has "the verdict to come" "probe_report.py --group-pattern-verdict"
+same "it writes nothing" "$(launch_folders gpdry)" "0"
+same "nor the fixture" "$([ -e "$ROOT/fixtures" ] && echo there || echo none)" "none"
+GROUP_FIXTURE_SCRIPT="$(dirname "$DRIVER")/fixtures/make_group_fixture.py"
+same "the fixture: made under the probe root" "$(python3 -I "$GROUP_FIXTURE_SCRIPT" --root "$ROOT")" "$ROOT/fixtures/group"
+same "its files" "$(ls "$ROOT/fixtures/group" | tr '\n' ' ')" "fixture.wav next.cue split.cue tagged.cue "
+same "made again: already there, nothing written" "$(python3 -I "$GROUP_FIXTURE_SCRIPT" --root "$ROOT")" "$ROOT/fixtures/group"
+printf 'x' >> "$ROOT/fixtures/group/next.cue"
+python3 -I "$GROUP_FIXTURE_SCRIPT" --root "$ROOT" > /dev/null 2>&1
+same "a fixture that differs is refused, never written after it's made" "$?" "2"
+python3 -I "$GROUP_FIXTURE_SCRIPT" --root "$(dirname "$DRIVER")" > /dev/null 2>&1
+same "a root in the repo is refused" "$?" "2"
+/bin/rm -rf "${ROOT:?}/fixtures"
 
 section "measure_open_path.sh: role panels (W14)"
 plan_role() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print(t.get("role_panels"), t.get("role_steps"), t.get("bound_steps"), p.get("pin_settings"))' "$1"; }

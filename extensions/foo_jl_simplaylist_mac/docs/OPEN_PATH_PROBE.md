@@ -1266,7 +1266,8 @@ One launch on a fresh run copy, with a `quiet` first for the host's own switch, 
 - **What it compares.** `runDetectionShadow`, in `GroupDetectionService.mm`: per chunk of 2,048, as detection reads, one source with
   `queryMultiParallel` and `formatTitle_v2`, one with `queryMulti` and one with a loop over `format_title` and `get_length`. These are detection's own
   `SdkTrackSource`, so it's the code that runs that's checked and the fallback is what it's compared with. Strings and lengths are compared with `==`.
-- **Which patterns.** `panel` is the panel's own header and subgroup. `wide` is one pattern with every kind of field, as a user can change the panel's:
+- **Which patterns.** `panel` is the panel's own header and subgroup, and its group pattern when one is in effect (P9-5: `key=` counts its
+  text's mismatches, 0 without one). `wide` is one pattern with every kind of field, as a user can change the panel's:
   tags, technical info, file stats, the path, and a function. A mismatch only there doesn't change the verdict on the panel's patterns, and is flagged.
 - **Off main, in the gate.** It runs in a `GateHeld`, on a worker of its own, in no trial's timed window. Timing trials don't pay for it: it's its own kind.
 - **What it writes.** `# shadow` lines, counts and the first 5 mismatches by index, so nothing from the library reaches the file. A failed run writes
@@ -2789,6 +2790,9 @@ which the report flags.
 Browsing would (`browsingModeRead` with offered true), the negative control of `--browsing-hidden` ("Browsing hidden"). The
 probe logs `# browsing_offered on`, and `# browsing_offered_error reason=not_a_bool` for a value that is neither `true` nor
 `false`, which changes nothing. A normal build has no such field: it never offers Browsing (`kBrowsingOffered`).
+`group_preset` is optional, from P9-5: `"invariant"` pins the group pattern trial's preset B as `group_presets` for the whole
+launch, before any panel reads its settings ("Group pattern"). The probe logs `# group_preset name=invariant status=pinned
+spec_hash=`, and `# group_preset status=unknown` for any other value, which pins nothing.
 `sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
@@ -2925,7 +2929,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
 # trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
 # trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset= round_trip_diff_px= round_trip_scroller_diff_px=
-# shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
+# shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= key= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
 
@@ -3580,6 +3584,88 @@ narrowed past its title.
 
 **Not verified in the host**: all of it, until the orchestrator runs `--prefs`. Whether a borderless window that is never
 ordered in gives the field's editor first responder is what `editor` and `ended` show.
+
+## Group pattern
+
+P9-5 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D9, P9-D10, N5, N6, after PR #26 by Scannou): a preset's group pattern, while
+it is in effect (ticked, not empty, the header not empty and different from it: `GroupPreset`'s `effectiveGroupingPattern`),
+decides where groups break, and the header pattern only names each group from its first track. Every boundary comparison goes
+by `TrackSource::key`, which is the header without a group pattern. The spec key gains `\0g\0<pattern>` only while one is in
+effect, so with it off every layout file still hits.
+
+`measure_open_path.sh --group-pattern --label <name>` checks it, with no playback: two launches on one run copy, the first
+fresh, each with the 10k fixture active. First `Scripts/fixtures/make_group_fixture.py` (standard library only, run with
+`python3 -I`) makes the fixture under the probe root, `<probe root>/fixtures/group/`, once: one 30 s silent 8 kHz mono WAV and
+three cue sheets on it with no personal data, never written after it's made (a run that finds other bytes there refuses).
+
+- `split.cue`: `REM DATE 2001`, `TITLE "Fixture Album One"`, no disc PERFORMER, 6 tracks with track PERFORMER Artist A, A, B,
+  B, C, C;
+- `next.cue`: `REM DATE 2002`, `TITLE "Fixture Album Two"`, disc PERFORMER Artist D, 3 tracks;
+- `tagged.cue`: `REM DATE 2003`, `TITLE "Fixture Album Three"`, disc PERFORMER "Various Artists", split's 6 track performers.
+
+Launch 1's plan is `{"kind": "group_pattern", "fixture": "<folder>", "f10k": {...}, "f50k": {...}}`. From the first draw the
+trial (`group_pattern`):
+
+1. Loads the cues in the order split, next, tagged through `process_locations_async` (`op_flag_no_filter | op_flag_delay_ui`)
+   into a scratch playlist, `spl group fixture`, made active, and checks their tags: 15 items and three distinct `%artist%`
+   on split's tracks, or the fixture is unsupported (N6) and the trial goes on to 3. Whether tagged's disc PERFORMER reads as
+   `$meta(album artist)` is logged only.
+2. Installs its own preset through the config overlay with `[GroupPreset savePresets:activeIndex:]`, whatever the clone's
+   active one is: header `[%album artist% - ][%album%]`, no subgroups, and with the option on the group pattern
+   `['['%date%']' ][%album%]`. Off, then on, each in List, Rows and Grid (`display_style` in the overlay), it posts
+   `SimPlaylistSettingsChangedNotification`, waits for the panel to be quiet and reads its starts, group 0's header against
+   track 0's formatted with the header (hashes), and the spec key's hash. Then back to the playlist active before, and the
+   scratch playlist removed.
+3. The invariant on the 10k and 50k fixtures, through detection itself: spec A is the default preset's header H
+   (`kInvariantHeader`, subgroup `[Disc %discnumber%]`), spec B names its groups `H | %title%` and groups by H. A window
+   (`detectWindowNow` at the middle) and the full layout (`BackgroundDetection`, off main in a place in the gate) must give B
+   A's starts; up to 200 of B's groups, spread evenly, have their header held to their first track's formatted with B's
+   header; B with its option off has at least A's groups.
+4. Installs B through the overlay and opens the 10k, then the 50k fixture under it until the panel is quiet, so their layout
+   files are written under B's key. The overlay stays on with B to the quit: putting A back would make the panel write A's
+   file over B's.
+
+Launch 2's plan has `"group_preset": "invariant"`: before any panel reads its settings, the probe pins B's presets as
+`group_presets` for the whole launch (`ConfigOverlay::pinString`, so a read answers it whether the overlay is on or not, and
+nothing is written to `config.sqlite`), and logs `# group_preset name=invariant status=pinned spec_hash=`. Then a cold open of
+10k and a switch to 50k, which must hit the files launch 1 wrote; a switch back; the edits trial on 10k, which replaces the list
+with 50k's tracks and puts it back; and the shadow check on 10k and 50k, whose `key=` counts the group pattern's text
+mismatches between `queryMultiParallel` with `formatTitle_v2` and `format_title` (in `mismatches` too, and 0 for a spec without
+one). Any other `group_preset` value logs `# group_preset status=unknown` and pins nothing.
+
+```
+# trial_begin     <t_ns>  index= kind=group_pattern fixture=given|none
+# group_fixture   <t_ns>  index= items= split_artists= split_album_artists= tagged_album_artist=0|1 fixture=ok|unsupported reason=-|tags|missing|aborted|timeout|no_playlist
+# group_pattern   <t_ns>  index= on=0|1 style=list|rows|grid settle=ok|timeout shown=0|1 starts= groups= header0_ok=0|1 spec_hash= gate=0|1
+# group_invariant <t_ns>  index= target=10k|50k status=ok|not_found|failed items= window_a= window_b= window_same=0|1 full_a= full_b= full_same=0|1 sampled= headers_ok= off_groups= off_ge=0|1 spec_a= spec_b=
+# group_b_open    <t_ns>  index= target=10k|50k settle=ok|timeout|not_found shown=0|1 groups= spec_hash=
+# trial_end       <t_ns>  index= kind=group_pattern status=ok|error fixture=ok|unsupported elapsed_ms= guard_stops=
+# group_preset    <t_ns>  name=invariant status=pinned|failed spec_hash=     (launch 2's plan; status=unknown for another value)
+```
+
+Counts and hashes only: no tag text or path reaches the events file. `starts` lists every start; N6's gate looks at split's and
+next's tracks only, below 9: off `0,2,4,6`, on `0,6`. What tagged makes past them is in the report, logged only.
+
+`probe_report.py --group-pattern-verdict <launch 1's folder> <launch 2's folder>` passes when: the trial ended `ok`; the
+fixture's self-check ran; with the fixture supported, each of the six steps settled with the scratch playlist shown, group 0
+named by track 0 and the gate held (read again from `starts`), and the spec key one hash off and another on; the invariant held
+on both fixtures; B opened on both until quiet under one spec key; nothing played; launch 2 pinned that same spec, its cold
+open of 10k and switch to 50k hit, its edits trial settled with no timeout and put the list back, and its shadow check on both
+compared tracks with 0 mismatches and `key=0`; nothing played there either. With the fixture unsupported it says `pass: the
+fixture is unsupported (<reason>), so the gate rests on the invariant alone and hands-on item 4 is required before 2.0`.
+
+The census of launch 1 sees a scratch playlist made and removed, and the copy's metadb gains the fixture's entries; the verdict
+doesn't hold launch 1's census to untouched, and `census_host_deltas.txt` has no `group_pattern` line yet: the first run shows
+what it changes.
+
+The unit side: `GroupPresetTests` (reading, writing, N5's clear and untick, the default presets byte for byte),
+`GroupBuilderTests` (PR #26's group-key case on v2's signature, a key equal to the header), `DetectionCoreTests` and
+`PlaylistDeltaTests` (full, window and span with keys, against a whole-list oracle), `GroupLayoutTests` (the key's golden
+bytes), `GroupCacheCodecTests`, `GroupCacheStoreTests`, `BackgroundBuildPolicyTests`, `SimPlaylistSettingsTests`, and
+`OpenPathProbeCoreTests` (the gate, the hashes, the sampled groups, the string pin).
+
+**Not verified in the host**: all of it, until the orchestrator runs `--group-pattern`. Whether foobar2000 on macOS expands the
+cue sheets and maps a track PERFORMER to `%artist%` is what the fixture's self-check shows first.
 
 ## Census
 

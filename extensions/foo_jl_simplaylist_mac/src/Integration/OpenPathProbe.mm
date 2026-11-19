@@ -52,6 +52,8 @@
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
+#import "../Core/GroupPreset.h"
+#import "../Core/GroupPresetStore.h"
 #import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
@@ -2575,10 +2577,11 @@ void noteShadow(NSUInteger index, NSDictionary *spec, const char *patterns, cons
     std::string first;
     for (size_t at : shadow.firstMismatches) first += (first.empty() ? "" : ",") + std::to_string(at);
     note("shadow",
-         "index=%lu label=%s patterns=%s compared=%zu no_info=%zu added_no_info=%d mismatches=%zu header=%zu subgroup=%zu length=%zu batch=%zu unanswered=%zu first=%s",
+         "index=%lu label=%s patterns=%s compared=%zu no_info=%zu added_no_info=%d mismatches=%zu header=%zu subgroup=%zu key=%zu length=%zu batch=%zu unanswered=%zu first=%s",
          (unsigned long)index, tokenField(spec, @"label").c_str(), patterns, shadow.compared, shadow.noInfo,
          kShadowNoInfoTracks, shadow.mismatches, shadow.headerMismatches, shadow.subgroupMismatches,
-         shadow.lengthMismatches, shadow.batchMismatches, shadow.unanswered, first.empty() ? "none" : first.c_str());
+         shadow.keyMismatches, shadow.lengthMismatches, shadow.batchMismatches, shadow.unanswered,
+         first.empty() ? "none" : first.c_str());
 }
 
 void runShadowOnActive(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
@@ -12406,6 +12409,512 @@ void runPrefsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
     });
 }
 
+// --- Trial kind "group_pattern" (p9-design P9-5, N6, P9-D9, P9-D10): a group pattern decides where groups break. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Group pattern". measure_open_path.sh --group-pattern runs it in its first launch on a fresh run
+// copy with the 10k fixture active, and Scripts/fixtures/make_group_fixture.py makes the fixture outside the repo, under the
+// probe root: one silent WAV and three cue sheets on it, with no personal data. Settings go through the config overlay, so
+// nothing reaches config.sqlite: [GroupPreset savePresets:activeIndex:] goes through it, then
+// SimPlaylistSettingsChangedNotification as Preferences posts it.
+//   1. The fixture's cues, split, next, tagged (N6), through process_locations_async into a scratch playlist made active,
+//      and a self-check of their tags. With other than 15 items or other than three artists on split's tracks, the
+//      fixture is unsupported and the trial goes on to 3.
+//   2. The trial's own preset (OpenPathProbeCore.h's kGroupTrialHeader, no subgroups) with the option off, then on
+//      (kGroupTrialPattern), each in List, Rows and Grid: the panel's starts once it's quiet, group 0's header against
+//      track 0's formatted with the header, the spec key's hash. Then back to the playlist active before, the scratch
+//      playlist removed.
+//   3. The invariant on the 10k and 50k fixtures, through detection itself: spec A (kInvariantHeader) and B (A's header
+//      and " | %title%", grouped by A's header) give the same window and the same full layout, and each sampled B header
+//      is its first track's; B with the option off has at least A's groups.
+//   4. B through the overlay, and the 10k then the 50k fixture opened under it until quiet, so their layout files are
+//      written under B's key for the next launch's hit (its plan's group_preset). The overlay stays on with B to the quit:
+//      putting A back would make the panel write A's file over B's.
+// Counts and hashes only: no tag text or path reaches the events file.
+//
+//   # trial_begin     index= kind=group_pattern fixture=given|none
+//   # group_fixture   index= items= split_artists= split_album_artists= tagged_album_artist=0|1 fixture=ok|unsupported
+//                     reason=-|missing|aborted|timeout|no_playlist
+//   # group_pattern   index= on=0|1 style=list|rows|grid settle=ok|timeout shown=0|1 starts= groups= header0_ok=0|1
+//                     spec_hash= gate=0|1
+//   # group_invariant index= target=10k|50k status=ok|not_found|failed items= window_a= window_b= window_same=0|1 full_a=
+//                     full_b= full_same=0|1 sampled= headers_ok= off_groups= off_ge=0|1 spec_a= spec_b=
+//   # group_b_open    index= target=10k|50k settle=ok|timeout|not_found shown=0|1 groups= spec_hash=
+//   # trial_end       index= kind=group_pattern status=ok|error fixture=ok|unsupported elapsed_ms= guard_stops=
+
+constexpr int64_t kGroupLoadTimeoutMs = 20000;
+constexpr const char *kGroupScratchName = "spl group fixture";
+
+struct GroupRun {
+    NSUInteger index = 0;
+    NSDictionary *spec = nil;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    size_t previousActive = SIZE_MAX;
+    size_t scratch = SIZE_MAX;
+    metadb_handle_list items;
+    bool loaded = false;
+    bool supported = false;
+    bool overlaySet = false;
+    size_t step = 0;    // of the panel steps: on 0 then 1, each in List, Rows, Grid
+    size_t target = 0;  // of the invariant's and B's targets: f10k, f50k
+    simplaylist::TrackListPtr invariantTracks;  // the target's, while its full detections run
+};
+using GroupRunPtr = std::shared_ptr<GroupRun>;
+
+// The run while the invariant's full detections are off main: their blocks capture no host object, and find it here. Main
+// thread.
+GroupRunPtr g_groupRun;
+
+const char *const kGroupStyleNames[] = {"list", "rows", "grid"};
+const long kGroupStyles[] = {simplaylist::kDisplayStyleList, simplaylist::kDisplayStyleRows, simplaylist::kDisplayStyleGrid};
+constexpr size_t kGroupPanelSteps = 6;
+NSString *const kGroupTargets[] = {@"f10k", @"f50k"};
+const char *const kGroupTargetNames[] = {"10k", "50k"};
+
+void groupInvariant(GroupRunPtr run);
+void groupOpenB(GroupRunPtr run);
+
+std::string groupFormat(const metadb_handle_ptr &track, const char *pattern) {
+    titleformat_object::ptr script = simplaylist::TitleFormatHelper::compileWithFallback(pattern, nullptr);
+    pfc::string8 text;
+    track->format_title(nullptr, text, script, nullptr);
+    return text.c_str();
+}
+
+std::vector<size_t> groupStartsOf(NSArray<NSNumber *> *starts) {
+    std::vector<size_t> out;
+    out.reserve(starts.count);
+    for (NSNumber *start in starts) out.push_back((size_t)start.integerValue);
+    return out;
+}
+
+// waitForPanelQuiet, with what it came to.
+void groupWaitQuiet(uint64_t startNs, void (^done)(bool quiet)) {
+    const uint64_t now = nowNs();
+    const bool quiet = isSettled(progressOf(TimedTrial(), now));
+    if (quiet || now - startNs >= kTrialTimeoutNs) {
+        afterMs(kBetweenTrialsMs, ^{
+            done(quiet);
+        });
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        groupWaitQuiet(startNs, done);
+    });
+}
+
+// The trial's preset through the overlay, as Preferences saves one, and the panels told.
+void groupInstallPreset(GroupRunPtr run, GroupPreset *preset) {
+    if (!run->overlaySet) {
+        configOverlay().setOn(true);
+        run->overlaySet = true;
+    }
+    if (![GroupPreset savePresets:@[preset] activeIndex:0]) note("trial_error", "index=%lu reason=preset_not_saved", (unsigned long)run->index);
+}
+
+GroupPreset *groupTrialPreset(bool on) {
+    GroupPreset *preset = [GroupPreset presetWithName:@"probe group pattern"];
+    preset.headerPattern = @(spl_probe::kGroupTrialHeader);
+    preset.groupingPattern = @(spl_probe::kGroupTrialPattern);
+    preset.groupingPatternEnabled = on;
+    return preset;
+}
+
+// The invariant's B as a preset: what the trial installs in its step 4 and a plan's group_preset pins.
+GroupPreset *groupInvariantPresetB() {
+    GroupPreset *preset = [GroupPreset presetWithName:@"probe invariant B"];
+    preset.headerPattern = @(spl_probe::invariantHeaderB().c_str());
+    preset.groupingPattern = @(spl_probe::kInvariantHeader);
+    preset.groupingPatternEnabled = YES;
+    preset.groupColumnPattern = @"[%album%]";
+    preset.subgroups = @[[SubgroupDefinition subgroupWithPattern:@(spl_probe::kInvariantSubgroup) displayType:GroupDisplayTypeText]];
+    return preset;
+}
+
+std::string groupSpecHash() {
+    return formatted("%016llx", (unsigned long long)spl_probe::textHash(simplaylist::groupSpec(simplaylist::loadSettings()).key()));
+}
+
+void groupFinish(const GroupRunPtr &run, const char *status) {
+    // The overlay stays on with what it holds (B, after step 4): see step 4. Only the panel steps' style goes, which a
+    // trial that ended in its panel steps still has to tell the panels.
+    configOverlay().remove(simplaylist_config::kDisplayStyle);
+    if (run->overlaySet) [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    note("trial_end", "index=%lu kind=group_pattern status=%s fixture=%s elapsed_ms=%llu guard_stops=%u",
+         (unsigned long)run->index, status, run->supported ? "ok" : "unsupported", (nowNs() - run->startNs) / NSEC_PER_MSEC,
+         g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+// Back to the playlist active before, and the scratch playlist gone, if it's still the trial's.
+void groupRemoveScratch(const GroupRunPtr &run) {
+    auto manager = playlist_manager::get();
+    if (run->previousActive != SIZE_MAX && run->previousActive < manager->get_playlist_count()) {
+        manager->set_active_playlist(run->previousActive);
+    }
+    if (run->scratch != SIZE_MAX && run->scratch < manager->get_playlist_count()) {
+        pfc::string8 name;
+        manager->playlist_get_name(run->scratch, name);
+        if (strcmp(name.c_str(), kGroupScratchName) == 0) manager->remove_playlist(run->scratch);
+    }
+    run->scratch = SIZE_MAX;
+}
+
+void groupPanelStep(GroupRunPtr run) {
+    try {
+        if (run->step >= kGroupPanelSteps) {
+            configOverlay().remove(simplaylist_config::kDisplayStyle);
+            groupRemoveScratch(run);
+            afterMs(kFirstSettledPollMs, ^{
+                groupInvariant(run);
+            });
+            return;
+        }
+        const bool on = run->step >= kGroupPanelSteps / 2;
+        const size_t style = run->step % (kGroupPanelSteps / 2);
+        groupInstallPreset(run, groupTrialPreset(on));
+        configOverlay().writeInt(simplaylist_config::kDisplayStyle, kGroupStyles[style]);
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        afterMs(kFirstSettledPollMs, ^{
+            groupWaitQuiet(nowNs(), ^(bool quiet) {
+                try {
+                    SimPlaylistController *controller = g_controller;
+                    SimPlaylistView *view = controller.playlistView;
+                    const std::vector<size_t> starts = groupStartsOf(view.groupStarts);
+                    NSString *first = view.groupHeaders.firstObject;
+                    const bool shown = controller && (size_t)[controller probeShownPlaylistIndex] == run->scratch;
+                    bool headerOk = false;
+                    if (first && run->items.get_count() > 0) {
+                        headerOk = spl_probe::textHash(first.UTF8String ?: "") ==
+                                   spl_probe::textHash(groupFormat(run->items[0], spl_probe::kGroupTrialHeader));
+                    }
+                    note("group_pattern", "index=%lu on=%d style=%s settle=%s shown=%d starts=%s groups=%zu header0_ok=%d spec_hash=%s gate=%d",
+                         (unsigned long)run->index, on ? 1 : 0, kGroupStyleNames[style], quiet ? "ok" : "timeout", shown ? 1 : 0,
+                         spl_probe::joinStarts(starts).c_str(), starts.size(), headerOk ? 1 : 0, groupSpecHash().c_str(),
+                         spl_probe::groupFixtureGatePasses(starts, on) ? 1 : 0);
+                    run->step++;
+                    groupPanelStep(run);
+                } catch (const std::exception &e) {
+                    note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+                    groupRemoveScratch(run);
+                    groupFinish(run, "error");
+                }
+            });
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        groupRemoveScratch(run);
+        groupFinish(run, "error");
+    }
+}
+
+void groupNoteFixture(const GroupRunPtr &run, size_t splitArtists, size_t splitAlbumArtists, bool taggedAlbumArtist,
+                      const char *reason) {
+    note("group_fixture", "index=%lu items=%zu split_artists=%zu split_album_artists=%zu tagged_album_artist=%d fixture=%s reason=%s",
+         (unsigned long)run->index, run->items.get_count(), splitArtists, splitAlbumArtists, taggedAlbumArtist ? 1 : 0,
+         run->supported ? "ok" : "unsupported", reason);
+}
+
+// 1's end: the items in, or nothing. Main thread.
+void groupLoaded(GroupRunPtr run, const char *reason) {
+    if (run->loaded) return;
+    run->loaded = true;
+    try {
+        const size_t count = run->items.get_count();
+        std::set<std::string> artists;
+        std::set<std::string> albumArtists;
+        bool taggedAlbumArtist = false;
+        if (count >= spl_probe::kGroupFixtureSplitTracks) {
+            for (size_t i = 0; i < spl_probe::kGroupFixtureSplitTracks; i++) {
+                artists.insert(groupFormat(run->items[i], "%artist%"));
+                const std::string albumArtist = groupFormat(run->items[i], "$meta(album artist)");
+                if (!albumArtist.empty()) albumArtists.insert(albumArtist);
+            }
+        }
+        if (count > spl_probe::kGroupFixtureGateEnd) {
+            taggedAlbumArtist = !groupFormat(run->items[spl_probe::kGroupFixtureGateEnd], "$meta(album artist)").empty();
+        }
+        run->supported = strcmp(reason, "-") == 0 && spl_probe::groupFixtureSupported(count, artists.size());
+        if (!run->supported) {
+            groupNoteFixture(run, artists.size(), albumArtists.size(), taggedAlbumArtist, strcmp(reason, "-") == 0 ? "tags" : reason);
+            groupInvariant(run);
+            return;
+        }
+        auto manager = playlist_manager::get();
+        run->scratch = manager->create_playlist(kGroupScratchName, pfc_infinite, pfc_infinite);
+        if (run->scratch == SIZE_MAX) {
+            run->supported = false;
+            groupNoteFixture(run, artists.size(), albumArtists.size(), taggedAlbumArtist, "no_playlist");
+            groupInvariant(run);
+            return;
+        }
+        manager->playlist_add_items(run->scratch, run->items, pfc::bit_array_false());
+        manager->set_active_playlist(run->scratch);
+        groupNoteFixture(run, artists.size(), albumArtists.size(), taggedAlbumArtist, "-");
+        afterMs(kFirstSettledPollMs, ^{
+            groupWaitQuiet(nowNs(), ^(bool) {
+                groupPanelStep(run);
+            });
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        groupRemoveScratch(run);
+        groupFinish(run, "error");
+    }
+}
+
+class GroupFixtureNotify : public process_locations_notify {
+public:
+    explicit GroupFixtureNotify(GroupRunPtr run) : m_run(std::move(run)) {}
+    void on_completion(metadb_handle_list_cref items) override {
+        GroupRunPtr run = m_run;
+        metadb_handle_list copy(items);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (run->loaded) return;
+            run->items = copy;
+            groupLoaded(run, "-");
+        });
+    }
+    void on_aborted() override {
+        GroupRunPtr run = m_run;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            groupLoaded(run, "aborted");
+        });
+    }
+
+private:
+    GroupRunPtr m_run;
+};
+
+void startGroupPattern(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<GroupRun>();
+    run->index = index;
+    run->spec = spec;
+    run->next = next;
+    run->startNs = nowNs();
+    NSString *fixture = stringField(spec, @"fixture");
+    note("trial_begin", "index=%lu kind=group_pattern fixture=%s", (unsigned long)index, fixture.length > 0 ? "given" : "none");
+    try {
+        auto manager = playlist_manager::get();
+        run->previousActive = manager->get_active_playlist();
+        NSArray<NSString *> *names = @[@"split.cue", @"next.cue", @"tagged.cue"];
+        pfc::string_list_impl paths;
+        bool present = fixture.length > 0;
+        for (NSString *name in names) {
+            NSString *path = [fixture stringByAppendingPathComponent:name];
+            if (!present || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+                present = false;
+                break;
+            }
+            paths.add_item(path.fileSystemRepresentation);
+        }
+        if (!present) {
+            groupLoaded(run, "missing");
+            return;
+        }
+        pfc::list_t<const char *> pointers;
+        for (t_size i = 0; i < paths.get_count(); i++) pointers.add_item(paths[i]);
+        playlist_incoming_item_filter_v2::get()->process_locations_async(
+            pointers, playlist_incoming_item_filter_v2::op_flag_no_filter | playlist_incoming_item_filter_v2::op_flag_delay_ui,
+            nullptr, nullptr, nullptr, fb2k::service_new<GroupFixtureNotify>(run));
+        afterMs(kGroupLoadTimeoutMs, ^{
+            groupLoaded(run, "timeout");
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+        groupFinish(run, "error");
+    }
+}
+
+// 3: what detection makes of a fixture under A, B and B with its option off. Built on main, read off main in a place in
+// the gate, as the background builder's reads are.
+struct GroupInvariantWork {
+    std::unique_ptr<simplaylist::BackgroundDetection> a;
+    std::unique_ptr<simplaylist::BackgroundDetection> b;
+    std::unique_ptr<simplaylist::BackgroundDetection> off;
+
+    GroupInvariantWork(const simplaylist::TrackListPtr &tracks, const simplaylist::GroupSpec &specA,
+                       const simplaylist::GroupSpec &specB, const simplaylist::GroupSpec &specOff)
+        : a(std::make_unique<simplaylist::BackgroundDetection>(tracks, specA)),
+          b(std::make_unique<simplaylist::BackgroundDetection>(tracks, specB)),
+          off(std::make_unique<simplaylist::BackgroundDetection>(tracks, specOff)) {}
+};
+
+void groupInvariant(GroupRunPtr run) {
+    try {
+        if (run->target >= 2) {
+            run->target = 0;
+            groupOpenB(run);
+            return;
+        }
+        const char *name = kGroupTargetNames[run->target];
+        NSDictionary *fields = [run->spec[kGroupTargets[run->target]] isKindOfClass:[NSDictionary class]]
+                                   ? run->spec[kGroupTargets[run->target]] : nil;
+        std::string resolvedBy;
+        const size_t playlist = fields ? resolvePlaylist(fields, &resolvedBy) : SIZE_MAX;
+        if (playlist == SIZE_MAX) {
+            note("group_invariant", "index=%lu target=%s status=not_found", (unsigned long)run->index, name);
+            run->target++;
+            groupInvariant(run);
+            return;
+        }
+        simplaylist::GroupSpec specA;
+        specA.headerPattern = spl_probe::kInvariantHeader;
+        specA.subgroupPattern = spl_probe::kInvariantSubgroup;
+        simplaylist::GroupSpec specB = specA;
+        specB.headerPattern = spl_probe::invariantHeaderB();
+        specB.groupPattern = spl_probe::kInvariantHeader;
+        simplaylist::GroupSpec specOff = specB;
+        specOff.groupPattern.clear();
+
+        simplaylist::SdkPlaylistHost host;
+        const simplaylist::TrackListPtr tracks = host.snapshotAt(playlist);
+        const size_t count = tracks->count();
+        simplaylist::GroupDetectionService detector;
+        const simplaylist::GroupLayoutPtr windowA = detector.detectWindowNow(tracks, specA, count / 2, 64, 100);
+        const simplaylist::GroupLayoutPtr windowB = detector.detectWindowNow(tracks, specB, count / 2, 64, 100);
+        const bool windowSame = windowA && windowB && windowA->detectedBegin == windowB->detectedBegin &&
+                                windowA->detectedEnd == windowB->detectedEnd &&
+                                [windowA->groupStarts isEqualToArray:windowB->groupStarts];
+        const size_t windowGroupsA = windowA ? windowA->groupStarts.count : 0;
+        const size_t windowGroupsB = windowB ? windowB->groupStarts.count : 0;
+        const std::string specHashA = formatted("%016llx", (unsigned long long)spl_probe::textHash(specA.key()));
+        const std::string specHashB = formatted("%016llx", (unsigned long long)spl_probe::textHash(specB.key()));
+
+        auto work = std::make_shared<simplaylist::GateHeld<GroupInvariantWork>>(simplaylist::hostShutdownGate(), tracks, specA,
+                                                                              specB, specOff);
+        const NSUInteger index = run->index;
+        run->invariantTracks = tracks;
+        g_groupRun = run;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            __block simplaylist::GroupLayoutPtr fullA, fullB, fullOff;
+            const bool finished = simplaylist::runGuarded("Group invariant", ^{
+                if (!*work) return;
+                const simplaylist::Cancelled quitting = [] { return simplaylist::hostIsShuttingDown(); };
+                fullA = work->value().a->run(simplaylist::kDetectionChunk, quitting);
+                fullB = work->value().b->run(simplaylist::kDetectionChunk, quitting);
+                fullOff = work->value().off->run(simplaylist::kDetectionChunk, quitting);
+            });
+            const simplaylist::GroupLayoutPtr a = fullA, b = fullB, off = fullOff;
+            // Captures no part of the work, nor any host object: its place in the gate would then wait for main.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                GroupRunPtr run = g_groupRun;
+                g_groupRun = nullptr;
+                if (!run) return;
+                const simplaylist::TrackListPtr tracks = run->invariantTracks;
+                run->invariantTracks = nullptr;
+                try {
+                    if (!finished || !a || !b || !off || !tracks) {
+                        note("group_invariant", "index=%lu target=%s status=failed items=%zu", (unsigned long)index, name, count);
+                    } else {
+                        const bool fullSame = [a->groupStarts isEqualToArray:b->groupStarts];
+                        const std::vector<size_t> sampled = spl_probe::sampledGroups(b->groupStarts.count);
+                        size_t headersOk = 0;
+                        // The tracks the snapshot holds, which the playlist may no longer: the sampled ones are read from it.
+                        const metadb_handle_list &handles = simplaylist::handlesOf(*tracks);
+                        titleformat_object::ptr headerB =
+                            simplaylist::TitleFormatHelper::compileWithFallback(spl_probe::invariantHeaderB().c_str(), nullptr);
+                        for (size_t g : sampled) {
+                            const size_t start = (size_t)b->groupStarts[g].integerValue;
+                            if (start >= handles.get_count()) continue;
+                            pfc::string8 text;
+                            handles[start]->format_title(nullptr, text, headerB, nullptr);
+                            if (spl_probe::textHash(text.c_str()) == spl_probe::textHash(b->groupHeaders[g].UTF8String ?: "")) {
+                                headersOk++;
+                            }
+                        }
+                        note("group_invariant",
+                             "index=%lu target=%s status=ok items=%zu window_a=%zu window_b=%zu window_same=%d full_a=%lu full_b=%lu full_same=%d sampled=%zu headers_ok=%zu off_groups=%lu off_ge=%d spec_a=%s spec_b=%s",
+                             (unsigned long)index, name, count, windowGroupsA, windowGroupsB, windowSame ? 1 : 0,
+                             (unsigned long)a->groupStarts.count, (unsigned long)b->groupStarts.count, fullSame ? 1 : 0,
+                             sampled.size(), headersOk, (unsigned long)off->groupStarts.count,
+                             off->groupStarts.count >= a->groupStarts.count ? 1 : 0, specHashA.c_str(), specHashB.c_str());
+                    }
+                } catch (const std::exception &e) {
+                    note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                }
+                run->target++;
+                groupInvariant(run);
+            });
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        groupFinish(run, "error");
+    }
+}
+
+// 4: B through the overlay, then each fixture opened under it until the panel is quiet.
+void groupOpenB(GroupRunPtr run) {
+    try {
+        if (run->target == 0) {
+            groupInstallPreset(run, groupInvariantPresetB());
+            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        }
+        if (run->target >= 2) {
+            groupFinish(run, "ok");
+            return;
+        }
+        const char *name = kGroupTargetNames[run->target];
+        NSDictionary *fields = [run->spec[kGroupTargets[run->target]] isKindOfClass:[NSDictionary class]]
+                                   ? run->spec[kGroupTargets[run->target]] : nil;
+        std::string resolvedBy;
+        const size_t playlist = fields ? resolvePlaylist(fields, &resolvedBy) : SIZE_MAX;
+        if (playlist == SIZE_MAX) {
+            note("group_b_open", "index=%lu target=%s settle=not_found shown=0 groups=0 spec_hash=-", (unsigned long)run->index, name);
+            run->target++;
+            groupOpenB(run);
+            return;
+        }
+        auto manager = playlist_manager::get();
+        if (manager->get_active_playlist() != playlist) manager->set_active_playlist(playlist);
+        afterMs(kFirstSettledPollMs, ^{
+            groupWaitQuiet(nowNs(), ^(bool quiet) {
+                SimPlaylistController *controller = g_controller;
+                const bool shown = controller && (size_t)[controller probeShownPlaylistIndex] == playlist;
+                note("group_b_open", "index=%lu target=%s settle=%s shown=%d groups=%lu spec_hash=%s", (unsigned long)run->index,
+                     name, quiet ? "ok" : "timeout", shown ? 1 : 0, (unsigned long)controller.playlistView.groupStarts.count,
+                     groupSpecHash().c_str());
+                run->target++;
+                groupOpenB(run);
+            });
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        groupFinish(run, "error");
+    }
+}
+
+void runGroupPatternTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startGroupPattern(index, spec, next);
+    });
+}
+
+// A plan's group_preset (P9-5 step 7), before any panel reads its settings: the invariant's B pinned as group_presets for the
+// whole launch (ConfigOverlay's pinString), so --edits and --shadow run under it with nothing written to config.sqlite.
+void applyGroupPreset(id field) {
+    if (!field) return;
+    NSString *value = [field isKindOfClass:[NSString class]] ? (NSString *)field : nil;
+    switch (spl_probe::groupPresetPlan(value ? std::string(value.UTF8String ?: "") : std::string("?"))) {
+        case spl_probe::GroupPresetPlan::None:
+            return;
+        case spl_probe::GroupPresetPlan::Unknown:
+            note("group_preset", "status=unknown");
+            return;
+        case spl_probe::GroupPresetPlan::Invariant:
+            break;
+    }
+    NSString *json = [GroupPreset presetsToJSON:@[groupInvariantPresetB()] activeIndex:0];
+    if (!json) {
+        note("group_preset", "name=invariant status=failed");
+        return;
+    }
+    configOverlay().pinString(simplaylist_config::kGroupPresets, json.UTF8String);
+    note("group_preset", "name=invariant status=pinned spec_hash=%s", groupSpecHash().c_str());
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -12490,6 +12999,8 @@ void runNextTrial() {
         runBrowsingHiddenTrial(index, trial, next);
     } else if ([name isEqualToString:@"prefs"]) {
         runPrefsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"group_pattern"]) {
+        runGroupPatternTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -12580,6 +13091,7 @@ void startPlan() {
     NSDictionary *plan = readPlan(g_planPath);
     // First, before any panel reads its settings: on_init comes before any panel (D19).
     pinStyleSettings(plan[@"pin_settings"]);
+    applyGroupPreset(plan[@"group_preset"]);
     id trials = plan[@"trials"];
     id then = plan[@"then"];
     g_trials = [trials isKindOfClass:[NSArray class]] ? trials : @[];
@@ -12971,9 +13483,9 @@ bool configOverlayReadInt(const char *key, int64_t *out) {
     return configOverlay().readInt(key, out);
 }
 
+// The overlay's own strings only while it's on; a pinned string (a plan's group_preset) either way.
 bool configOverlayReadString(const char *key, std::string *out) {
-    const ConfigOverlay &overlay = configOverlay();
-    return overlay.isOn() && overlay.readString(key, out);
+    return configOverlay().readString(key, out);
 }
 
 // Every write of the component's comes here first, diverted to the overlay or not: noteConfigWrite counts it (Y14).

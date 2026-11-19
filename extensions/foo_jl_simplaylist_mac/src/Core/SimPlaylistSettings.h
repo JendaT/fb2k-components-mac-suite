@@ -37,8 +37,8 @@ constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
     return width < albumArtSize + 12 ? albumArtSize + 12 : width;
 }
 
-// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 160 bytes since
-// the three display style fields: the bools come last and there are exactly 8 of them, so one
+// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 184 bytes since
+// the group pattern (160 before it): the bools come last and there are exactly 8 of them, so one
 // more can't hide in padding.
 //
 // rowHeight and headerHeight are computed from displaySize, groupHeaderSpacing and
@@ -48,6 +48,8 @@ struct SimPlaylistSettings {
     // kGrouping
     std::string headerPattern;
     std::string subgroupPattern;
+    // The group pattern while it's in effect, otherwise empty (GroupPreset's effectiveGroupingPattern).
+    std::string groupPattern;
 
     // kLayout
     double rowHeight = simplaylist_config::kDefaultRowHeight;

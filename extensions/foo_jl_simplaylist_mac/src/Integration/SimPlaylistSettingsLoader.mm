@@ -61,6 +61,7 @@ SimPlaylistSettings loadSettings() {
     GroupPreset *active = index < (NSInteger)presets.count ? presets[index] : nil;
     s.headerPattern = active.headerPattern.UTF8String ?: "";
     s.subgroupPattern = active.subgroupPattern.UTF8String ?: "";
+    s.groupPattern = active.effectiveGroupingPattern.UTF8String ?: "";
     s.showFirstSubgroup = getConfigBool(kShowFirstSubgroupHeader, kDefaultShowFirstSubgroupHeader);
 
     s.displaySize = getConfigInt(kDisplaySize, kDefaultDisplaySize);

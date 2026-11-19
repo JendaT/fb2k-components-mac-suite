@@ -114,8 +114,9 @@ Tracks lettered(const std::string &letters, const std::string &digits = "") {
     return tracks;
 }
 
+// With a group pattern, the source answers each track's key (FakeTrackSource.h's withDerivedKeys).
 GroupLayoutPtr detected(const Tracks &tracks, const GroupSpec &spec) {
-    FakeSource source(tracks);
+    FakeSource source(tracks, spec.hasGroupPattern());
     return detectFull(source, spec, nullptr);
 }
 
@@ -339,7 +340,10 @@ void checkDelta(const GroupLayout &old, const PlaylistDelta &delta, const Random
     g_context += " " + describe(notes);
 
     const AppliedDelta applied = applyDelta(old, delta);
-    GroupLayoutPtr whole = detected(list.tracks, spec);
+    // A group pattern's keys come from each track's own fields, so an edit that changes a track changes its key too.
+    const bool keyed = spec.hasGroupPattern();
+    const Tracks tracks = keyed ? withDerivedKeys(list.tracks) : list.tracks;
+    GroupLayoutPtr whole = detected(tracks, spec);
     tally.deltas++;
     if (delta.replaceAll) {
         CHECK(applied.shifted == nullptr, "nothing to shift");
@@ -351,7 +355,7 @@ void checkDelta(const GroupLayout &old, const PlaylistDelta &delta, const Random
             GroupLayoutPtr result = applied.shifted;
             if (applied.dirty) {
                 CHECK(applied.dirty->begin <= applied.dirty->end && applied.dirty->end <= list.tracks.size(), "dirty fits");
-                FakeSource source(list.tracks);
+                FakeSource source(tracks, keyed);
                 result = detectSpan(source, spec, *applied.shifted, *applied.dirty, nullptr, chunk);
                 CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
                 CHECK(source.preparedTracks <= spanReadBound(*applied.shifted, *applied.dirty), "within spanReadBound");
@@ -1643,6 +1647,36 @@ int main() {
             CHECK(tally.readFewerTracksThanHalf * 4 > tally.deltas, "many much less");
             CHECK(pointersChecked > 1000, "plenty of tracks followed");
             CHECK(patchesChecked > 1000, "plenty of lists patched");
+        }
+
+        {
+            // P9-5: the same with a group pattern, whose keys change where the header doesn't (C's subgroups) and stay
+            // where it does (A and B).
+            g_context = "P6, random, with a group pattern";
+            Tally tally;
+            for (uint32_t seed = 1; seed <= 150; seed++) {
+                ListEditor editor(seed + 5000);
+                RandomList list = editor.randomList(editor.below(4) == 0 ? editor.below(8) : 20 + editor.below(300));
+                const GroupSpec spec = keyedSpecOf(seed % 2 == 0, seed % 3 != 0);
+                GroupLayoutPtr old = detected(withDerivedKeys(list.tracks), spec);
+                for (size_t round = 0; round < 6; round++) {
+                    g_context = "P6, random, with a group pattern, seed " + std::to_string(seed) + " round " + std::to_string(round);
+                    const size_t size = editor.below(10);
+                    const size_t edits = size == 0 ? 25 + editor.below(40) : size < 6 ? 1 : 1 + editor.below(6);
+                    std::vector<PlaylistEdit> notes;
+                    for (size_t e = 0; e < edits; e++) {
+                        const std::optional<PlaylistEdit> note = editor.edit(list);
+                        if (note) notes.push_back(*note);
+                    }
+                    const size_t chunk = 1 + editor.below(editor.below(2) == 0 ? 4 : 200);
+                    checkDelta(*old, accumulated(notes), list, spec, chunk, notes, tally);
+                    checkDelta(*old, unmerged(notes), list, spec, chunk, notes, tally);
+                    old = detected(withDerivedKeys(list.tracks), spec);
+                }
+            }
+            g_context = "P6, random, with a group pattern: that it tried what it's for";
+            CHECK(tally.deltas > 1000, "plenty of deltas");
+            CHECK(tally.readLess * 2 > tally.deltas, "most read less than the list");
         }
 
         {

@@ -37,6 +37,8 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
     preset.sortingPattern = @"%path_sort%";
     preset.headerPattern = @"";
     preset.headerDisplayType = GroupDisplayTypeText;
+    preset.groupingPattern = @"";
+    preset.groupingPatternEnabled = NO;
     preset.groupColumnPattern = @"";
     preset.groupColumnDisplayType = GroupDisplayTypeFront;
     preset.subgroups = @[];
@@ -127,6 +129,13 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
             if ([display isKindOfClass:[NSString class]]) preset.headerDisplayType = [self displayTypeFromString:display];
         }
 
+        // Group pattern (P9-D9). A flag that isn't a number reads as missing: on with a pattern.
+        NSString *groupingPattern = presetDict[@"grouping_pattern"];
+        if ([groupingPattern isKindOfClass:[NSString class]]) preset.groupingPattern = groupingPattern;
+        NSNumber *groupingEnabled = presetDict[@"grouping_pattern_enabled"];
+        preset.groupingPatternEnabled = [groupingEnabled isKindOfClass:[NSNumber class]] ? groupingEnabled.boolValue
+                                                                                         : preset.groupingPattern.length > 0;
+
         // Group column
         NSDictionary *groupColDict = presetDict[@"group_column"];
         if ([groupColDict isKindOfClass:[NSDictionary class]]) {
@@ -181,7 +190,7 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
             })];
         }
 
-        [presetsArray addObject:mergedOverStored(preset.storedFields, @{
+        NSMutableDictionary *presetDict = mergedOverStored(preset.storedFields, @{
             // nil field would crash the dictionary literal
             @"name": preset.name ?: @"",
             @"sorting_pattern": preset.sortingPattern ?: @"",
@@ -194,7 +203,17 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
                 @"display": [self stringFromDisplayType:preset.groupColumnDisplayType]
             }),
             @"subgroups": subgroupsArray
-        })];
+        });
+        // The group pattern's two keys only alongside a pattern (P9-D9). An empty one takes both out of
+        // what's stored too (N5): the merge keeps a stored key nothing sets, which would bring a cleared
+        // pattern back at the next load.
+        if (preset.groupingPattern.length > 0) {
+            presetDict[@"grouping_pattern"] = preset.groupingPattern;
+            presetDict[@"grouping_pattern_enabled"] = @(preset.groupingPatternEnabled);
+        } else {
+            [presetDict removeObjectsForKeys:@[@"grouping_pattern", @"grouping_pattern_enabled"]];
+        }
+        [presetsArray addObject:presetDict];
     }
 
     NSDictionary *storedRoot = nil;
@@ -236,6 +255,15 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
 
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets {
     return [self presetsToJSON:presets activeIndex:0];
+}
+
+- (NSString *)effectiveGroupingPattern {
+    NSString *pattern = self.groupingPattern;
+    if (!self.groupingPatternEnabled || pattern.length == 0 || self.headerPattern.length == 0 ||
+        [pattern isEqualToString:self.headerPattern]) {
+        return @"";
+    }
+    return pattern;
 }
 
 - (NSString *)subgroupPattern {

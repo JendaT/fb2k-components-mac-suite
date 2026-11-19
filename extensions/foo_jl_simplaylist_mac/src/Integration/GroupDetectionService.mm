@@ -56,12 +56,16 @@ struct ReadPlan {
 struct CompiledSpec {
     titleformat_object::ptr header;
     titleformat_object::ptr subgroup;  // empty if the spec has none
+    titleformat_object::ptr group;     // the group pattern (P9-D10), empty if the spec has none
     metadb_v2::ptr metadb;             // empty on a host without it, which reads in a loop
 
     explicit CompiledSpec(const GroupSpec &spec) {
         header = TitleFormatHelper::compileWithFallback(spec.headerPattern.c_str(), nullptr);
         if (!spec.subgroupPattern.empty()) {
             subgroup = TitleFormatHelper::compileWithFallback(spec.subgroupPattern.c_str(), nullptr);
+        }
+        if (spec.hasGroupPattern()) {
+            group = TitleFormatHelper::compileWithFallback(spec.groupPattern.c_str(), nullptr);
         }
         metadb_v2::tryGet(metadb);
     }
@@ -120,8 +124,10 @@ public:
         m_begin = begin;
         m_headers.resize(tracks);
         m_subgroups.resize(m_compiled.subgroup.is_valid() ? tracks : 0);
+        m_keys.resize(m_compiled.group.is_valid() ? tracks : 0);
         for (std::string &text : m_headers) text.clear();
         for (std::string &text : m_subgroups) text.clear();
+        for (std::string &text : m_keys) text.clear();
         m_lengths.assign(tracks, 0);
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
         m_answered.assign(tracks, 0);
@@ -145,6 +151,9 @@ public:
     const char *header(size_t i) override { return m_headers[i - m_begin].c_str(); }
     const char *subgroup(size_t i) override { return m_subgroups[i - m_begin].c_str(); }
     double length(size_t i) override { return m_lengths[i - m_begin]; }
+    const char *key(size_t i) override {
+        return m_compiled.group.is_valid() ? m_keys[i - m_begin].c_str() : m_headers[i - m_begin].c_str();
+    }
 
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
     bool answered(size_t i) const { return m_answered[i - m_begin] != 0; }
@@ -161,6 +170,10 @@ private:
         if (m_compiled.subgroup.is_valid()) {
             handle->formatTitle_v2_(record, nullptr, buffer, m_compiled.subgroup, nullptr);
             m_subgroups[slot] = buffer.c_str();
+        }
+        if (m_compiled.group.is_valid()) {
+            handle->formatTitle_v2_(record, nullptr, buffer, m_compiled.group, nullptr);
+            m_keys[slot] = buffer.c_str();
         }
         m_lengths[slot] = record.info.is_valid() ? record.info->info().get_length() : 0;
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
@@ -204,6 +217,10 @@ private:
                 handle->format_title(nullptr, buffer, m_compiled.subgroup, nullptr);
                 m_subgroups[slot] = buffer.c_str();
             }
+            if (m_compiled.group.is_valid()) {
+                handle->format_title(nullptr, buffer, m_compiled.group, nullptr);
+                m_keys[slot] = buffer.c_str();
+            }
             m_lengths[slot] = handle->get_length();
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
             m_answered[slot] = 1;
@@ -218,6 +235,7 @@ private:
     size_t m_begin = 0;
     std::vector<std::string> m_headers;
     std::vector<std::string> m_subgroups;
+    std::vector<std::string> m_keys;  // the group pattern's text, only with one
     std::vector<double> m_lengths;
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
     std::vector<char> m_answered;
@@ -483,6 +501,7 @@ DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const Group
     if (compiled.metadb.is_empty()) return shadow;
 
     const bool hasSubgroup = compiled.subgroup.is_valid();
+    const bool hasKey = compiled.group.is_valid();
     SdkTrackSource parallel(tracks, compiled, {Reads::Parallel, kQueryParallel});
     SdkTrackSource batch(tracks, compiled, {Reads::Batch, kQueryBatch});
     SdkTrackSource loop(tracks, compiled, {Reads::Loop, kQueryBatch});
@@ -497,9 +516,11 @@ DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const Group
         for (size_t i = begin; i < end; i++) {
             const bool headerSame = strcmp(parallel.header(i), loop.header(i)) == 0;
             const bool subgroupSame = !hasSubgroup || strcmp(parallel.subgroup(i), loop.subgroup(i)) == 0;
+            const bool keySame = !hasKey || strcmp(parallel.key(i), loop.key(i)) == 0;
             const bool lengthSame = parallel.length(i) == loop.length(i);
             const bool batchSame = strcmp(batch.header(i), loop.header(i)) == 0 &&
                                    (!hasSubgroup || strcmp(batch.subgroup(i), loop.subgroup(i)) == 0) &&
+                                   (!hasKey || strcmp(batch.key(i), loop.key(i)) == 0) &&
                                    batch.length(i) == loop.length(i);
             const bool answered = parallel.answered(i) && batch.answered(i);
 
@@ -507,10 +528,11 @@ DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const Group
             if (parallel.noInfo(i)) shadow.noInfo++;
             if (!headerSame) shadow.headerMismatches++;
             if (!subgroupSame) shadow.subgroupMismatches++;
+            if (!keySame) shadow.keyMismatches++;
             if (!lengthSame) shadow.lengthMismatches++;
             if (!batchSame) shadow.batchMismatches++;
             if (!answered) shadow.unanswered++;
-            if (!headerSame || !subgroupSame || !lengthSame || !batchSame || !answered) {
+            if (!headerSame || !subgroupSame || !keySame || !lengthSame || !batchSame || !answered) {
                 shadow.mismatches++;
                 if (shadow.firstMismatches.size() < 5) shadow.firstMismatches.push_back(i);
             }

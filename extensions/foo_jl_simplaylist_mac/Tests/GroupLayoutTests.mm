@@ -18,6 +18,7 @@
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "TestHarness.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -269,6 +270,51 @@ static int shownSeconds(double seconds) {
 
 int main() {
     @autoreleasepool {
+        {
+            // P9-D10: with no group pattern the key is byte for byte what every layout file was written under.
+            g_context = "the spec key, golden";
+            GroupSpec spec;
+            spec.headerPattern = "[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]";
+            spec.subgroupPattern = "[Disc %discnumber%]";
+            spec.showFirstSubgroup = true;
+            const std::string off = spec.key();
+            const char golden[] = "[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]\0[Disc %discnumber%]\0" "1";
+            CHECK(off == std::string(golden, sizeof(golden) - 1), "the literal bytes, option off");
+            CHECK_EQ(std::count(off.begin(), off.end(), '\0'), 2, "two NULs");
+            CHECK(!spec.hasGroupPattern(), "no group pattern");
+            spec.showFirstSubgroup = false;
+            CHECK(spec.key() == std::string("[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]\0[Disc %discnumber%]\0" "0",
+                                            sizeof(golden) - 1),
+                  "the flag's byte");
+            spec.showFirstSubgroup = true;
+
+            g_context = "the spec key, with a group pattern";
+            spec.groupPattern = "['['%date%']' ][%album%]";
+            CHECK(spec.hasGroupPattern(), "a group pattern");
+            const std::string on = spec.key();
+            CHECK(on != off, "differs with it on");
+            CHECK(on == off + std::string("\0g\0", 3) + "['['%date%']' ][%album%]", "the old key, then NUL g NUL and the pattern");
+            CHECK_EQ(std::count(on.begin(), on.end(), '\0'), 4, "four NULs");
+
+            // A header that ends in what the suffix holds still has two NULs, so it can't be the same key.
+            GroupSpec tricky;
+            tricky.headerPattern = "H";
+            tricky.subgroupPattern = "";
+            GroupSpec withG = tricky;
+            withG.groupPattern = "g";
+            GroupSpec headerHasG = tricky;
+            headerHasG.headerPattern = std::string("H") + "g";
+            CHECK(withG.key() != headerHasG.key(), "distinct from a header that contains g");
+            GroupSpec subgroupHasG = tricky;
+            subgroupHasG.subgroupPattern = "g";
+            CHECK(withG.key() != subgroupHasG.key(), "and from a subgroup pattern that does");
+            GroupSpec other = withG;
+            other.groupPattern = "h";
+            CHECK(withG.key() != other.key(), "another group pattern, another key");
+            other.groupPattern.clear();
+            CHECK(other.key() == tricky.key(), "an empty group pattern is none");
+        }
+
         {
             g_context = "keptGroupDuration";
             CHECK_FLOAT_EQ(keptGroupDuration(2412.39), 2412.3, "cut, not rounded");

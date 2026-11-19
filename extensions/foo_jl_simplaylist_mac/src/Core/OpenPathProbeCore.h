@@ -1113,6 +1113,14 @@ public:
         m_pinned[key] = value;
     }
 
+    // The same for a string key (P9-5's group_preset): its reads answer the pinned value for the whole run, whether the
+    // overlay is on or not, unless it's on and holds the key itself. An int pin never answers a string read, nor this an
+    // int read.
+    void pinString(const std::string &key, const std::string &value) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pinnedStrings[key] = value;
+    }
+
     // The key's reads go back to the overlay or the real store, as for a key never pinned (a plan's null, Z5).
     void unpinInt(const std::string &key) {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -1135,11 +1143,17 @@ public:
     }
 
     bool readString(const std::string &key, std::string *out) const {
-        if (!isOn()) return false;
         std::lock_guard<std::mutex> lock(m_mutex);
-        const auto found = m_strings.find(key);
-        if (found == m_strings.end()) return false;
-        *out = found->second;
+        if (isOn()) {
+            const auto found = m_strings.find(key);
+            if (found != m_strings.end()) {
+                *out = found->second;
+                return true;
+            }
+        }
+        const auto pinned = m_pinnedStrings.find(key);
+        if (pinned == m_pinnedStrings.end()) return false;
+        *out = pinned->second;
         return true;
     }
 
@@ -1171,6 +1185,7 @@ private:
     std::map<std::string, int64_t> m_ints;
     std::map<std::string, std::string> m_strings;
     std::map<std::string, int64_t> m_pinned;
+    std::map<std::string, std::string> m_pinnedStrings;
 };
 
 // The run-wide pins (D183, pinStyleSettings in Integration/OpenPathProbe.mm): one row per key a plan's pin_settings may
@@ -1353,6 +1368,91 @@ inline int64_t prefsRuleBackStyle(int64_t held, int64_t count) {
         if (!simplaylist::spacingSlotShowsAlbumSpacing(item)) return item;
     }
     return -1;
+}
+
+// --- The group_pattern trial (p9-design P9-5, N6, docs/OPEN_PATH_PROBE.md "Group pattern"). ---
+
+// The trial's own preset, installed through the overlay whatever the clone's active one is (N6): this header, no subgroups,
+// and with the option on this group pattern (PR #26's).
+inline constexpr const char *kGroupTrialHeader = "[%album artist% - ][%album%]";
+inline constexpr const char *kGroupTrialPattern = "['['%date%']' ][%album%]";
+// The fixture, loaded in this order (N6): split.cue (6 tracks), next.cue (3), tagged.cue (6).
+inline constexpr size_t kGroupFixtureItems = 15;
+inline constexpr size_t kGroupFixtureSplitTracks = 6;
+inline constexpr size_t kGroupFixtureNextTracks = 3;
+// The gate rests on split's and next's tracks only, [0, 9): tagged.cue is logged.
+inline constexpr size_t kGroupFixtureGateEnd = kGroupFixtureSplitTracks + kGroupFixtureNextTracks;
+
+// The invariant's specs (step 6): A is the default preset's header H; B names its groups H | %title% and groups by H, so
+// B's starts must be A's on any list, and with B's option off it has at least as many groups.
+inline constexpr const char *kInvariantHeader = "[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]";
+inline constexpr const char *kInvariantSubgroup = "[Disc %discnumber%]";
+inline std::string invariantHeaderB() { return std::string(kInvariantHeader) + " | %title%"; }
+// At most this many of B's groups have their header held to their first track's.
+inline constexpr size_t kInvariantSampledGroups = 200;
+
+// The plan's group_preset values: the invariant's B, pinned for the whole launch (P9-5 step 7), or none.
+enum class GroupPresetPlan { None, Invariant, Unknown };
+inline GroupPresetPlan groupPresetPlan(const std::string &value) {
+    if (value.empty()) return GroupPresetPlan::None;
+    if (value == "invariant") return GroupPresetPlan::Invariant;
+    return GroupPresetPlan::Unknown;
+}
+
+// Starts as the trial logs them: "0,2,4,6", "-" for none.
+inline std::string joinStarts(const std::vector<size_t> &starts) {
+    std::string text;
+    for (size_t start : starts) text += (text.empty() ? "" : ",") + std::to_string(start);
+    return text.empty() ? "-" : text;
+}
+
+// The starts below end.
+inline std::vector<size_t> startsBelow(const std::vector<size_t> &starts, size_t end) {
+    std::vector<size_t> below;
+    for (size_t start : starts) {
+        if (start < end) below.push_back(start);
+    }
+    return below;
+}
+
+// N6's gate on the fixture's split and next tracks: off, split is three groups (0, 2, 4) and next starts its own at 6; on,
+// split is one group (0) and next still starts at 6. Whatever tagged.cue makes past them is logged only.
+inline bool groupFixtureGatePasses(const std::vector<size_t> &starts, bool on) {
+    const std::vector<size_t> want = on ? std::vector<size_t>{0, 6} : std::vector<size_t>{0, 2, 4, 6};
+    return startsBelow(starts, kGroupFixtureGateEnd) == want;
+}
+
+// Whether the fixture loaded as the trial needs it: 15 items whose split tracks read three artists. Otherwise the trial is
+// unsupported (N6) and the gate rests on the invariant alone.
+inline bool groupFixtureSupported(size_t items, size_t splitArtists) {
+    return items == kGroupFixtureItems && splitArtists == 3;
+}
+
+// FNV-1a 64 of a text, which the trial logs in place of any formatted header, so no tag text reaches the events file.
+inline uint64_t textHash(const std::string &text) {
+    uint64_t hash = 0xcbf29ce484222325ULL;
+    for (unsigned char c : text) {
+        hash ^= c;
+        hash *= 0x100000001b3ULL;
+    }
+    return hash;
+}
+
+// Which of a layout's groups the invariant samples: all of them up to most, otherwise most spread evenly from the first to
+// the last, each once.
+inline std::vector<size_t> sampledGroups(size_t groups, size_t most = kInvariantSampledGroups) {
+    std::vector<size_t> sampled;
+    if (groups == 0 || most == 0) return sampled;
+    if (groups <= most) {
+        for (size_t g = 0; g < groups; g++) sampled.push_back(g);
+        return sampled;
+    }
+    if (most == 1) return {0};
+    for (size_t i = 0; i < most; i++) {
+        const size_t g = (size_t)((unsigned long long)i * (groups - 1) / (most - 1));
+        if (sampled.empty() || sampled.back() != g) sampled.push_back(g);
+    }
+    return sampled;
 }
 
 }  // namespace spl_probe

@@ -1,0 +1,52 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+# group_preset	600000000	name=invariant status=pinned spec_hash=bbbbbbbbbbbbbbb2
+# trial_begin	1000010000000	index=0 kind=cold label=10k anchor=top visit=cold expect=hit expect_art=any target=39 items=10000 resolved_by=name	loadavg=1.00 1.00 1.00
+1000300000000	load_view_b	259	0	0	0
+1000301000000	rebuild_b	259	0	0	0
+1000308000000	cache_e	259	1	2	0
+1000312000000	rebuild_e	259	0	0	0
+1000350000000	draw_b	259	0	0	0
+1000360000000	draw_e	259	0	0	0
+# trial_end	1000820000000	index=0 kind=cold status=settled elapsed_ms=820 draws=1 rebuilds=1 completions=0 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=0 anchor_offset=0.00 first_rebuild_ok=1 first_rebuild_on=39 switch_first=0 host_switched=0 host_switch_ms=none
+# trial	index=1 kind=switch	loadavg=1.00 1.00 1.00
+# trial_begin	1002000000000	index=1 kind=switch label=50k anchor=top visit=first expect=hit expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
+1002000100000	switch_req	259	0	0	0
+1002000200000	rebuild_b	259	0	0	0
+1002000300000	cache_e	259	1	2	0
+1002000400000	rebuild_e	259	0	0	0
+1002000500000	draw_b	259	0	0	0
+1002000600000	draw_e	259	0	0	0
+# trial_end	1002500000000	index=1 kind=switch status=settled elapsed_ms=500 draws=1 rebuilds=1 completions=0 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=0 anchor_offset=0.00
+# trial	index=2 kind=switch	loadavg=1.00 1.00 1.00
+# trial_begin	1003000000000	index=2 kind=switch label=10k anchor=top visit=revisit expect=hit expect_art=any target=39 items=10000 resolved_by=name	loadavg=1.00 1.00 1.00
+1003000100000	switch_req	259	0	0	0
+1003000200000	rebuild_b	259	0	0	0
+1003000300000	cache_e	259	1	2	0
+1003000400000	rebuild_e	259	0	0	0
+1003000500000	draw_b	259	0	0	0
+1003000600000	draw_e	259	0	0	0
+# trial_end	1003500000000	index=2 kind=switch status=settled elapsed_ms=500 draws=1 rebuilds=1 completions=0 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=0 anchor_offset=0.00
+# trial	index=3 kind=edits	loadavg=1.00 1.00 1.00
+# trial_begin	1004000000000	index=3 kind=edits label=10k anchor=top visit=edits expect=any expect_art=any target=39 items=10000 resolved_by=name	loadavg=1.00 1.00 1.00
+# edits_put_back	1009000000000	index=3 same=1 count=10000 focus_same=1 top=0 offset=0.00 top_before=0 offset_before=0.00 at_start=1 timed=1
+# trial_end	1009500000000	index=3 kind=edits status=settled elapsed_ms=5500 steps=5 timeouts=0 skipped=0 active_ok=1
+# trial	index=4 kind=shadow	loadavg=1.00 1.00 1.00
+# shadow	1010000000000	index=4 label=10k patterns=panel compared=10016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0 length=0 batch=0 unanswered=0 first=none
+# shadow	1010000000001	index=4 label=10k patterns=wide compared=10016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0 length=0 batch=0 unanswered=0 first=none
+# trial	index=5 kind=shadow	loadavg=1.00 1.00 1.00
+# shadow	1011000000000	index=5 label=50k patterns=panel compared=50016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0 length=0 batch=0 unanswered=0 first=none
+# shadow	1011000000001	index=5 label=50k patterns=wide compared=50016 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 key=0 length=0 batch=0 unanswered=0 first=none
+# plan_done	1012000000000	trials=6 then=quit
+# census_pl	90000000004	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	90000000005	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	90000000006	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	90000000007	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	90000000008	jl_browsing=1 playlists=4 us=180
