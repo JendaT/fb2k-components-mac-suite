@@ -159,6 +159,23 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/download_link_tests"
 
+echo "==> Compiling unit tests (PKCEAuth)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/PKCEAuthTests.mm" \
+    "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
+    "$PROJECT_DIR/src/API/TidalSession.mm" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/pkce_auth_tests"
+
+# Codec only: the test never calls the Keychain functions linked alongside.
+echo "==> Compiling unit tests (KeychainCodec)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/KeychainCodecTests.mm" \
+    "$PROJECT_DIR/src/Core/KeychainHelper.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/keychain_codec_tests"
+
 echo "==> Compiling unit tests (SaveCancelState)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SaveCancelStateTests.mm" \
@@ -182,3 +199,5 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/track_matcher_tests"
 "$TEST_BUILD_DIR/download_link_tests"
 "$TEST_BUILD_DIR/save_cancel_state_tests"
+"$TEST_BUILD_DIR/pkce_auth_tests"
+"$TEST_BUILD_DIR/keychain_codec_tests"

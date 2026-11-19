@@ -25,3 +25,7 @@
 
 1. **PKCE sign-in.** Browser login with the PKCE client, paste back the redirect URL, refresh with the same client. This is an auth change: a second sign-in path, migration of the stored session, and the client id/secret pair stays accepted risk.
 2. **Tag .m4a files through foobar2000.** After a file is final, write `TIDAL_TRACK_ID` with foobar2000's own tag writer (MP4 freeform atom), so AAC downloads are protected too. This is independent of option 1.
+
+## Status
+
+- **Option 1 built 2026-11-19** (browser sign-in, `src/Core/PKCEAuth`, `TidalAuthService`). The session's client kind is stored with the refresh token and picks the refresh client. Whether TIDAL then serves LOSSLESS and HI_RES_LOSSLESS needs the live check after a real sign-in.

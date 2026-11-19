@@ -109,6 +109,10 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
         return;
     }
 
+    // Taken before the request: a sign-in clears the cache meanwhile, and
+    // this answer, resolved with the previous session, must not return.
+    uint64_t cacheEpoch = tidal::StreamCache::shared().currentEpoch();
+
     // Ensure we have a valid token
     [[JLTidalAuthService shared] ensureValidTokenWithCompletion:^(NSError *tokenError) {
         if (tokenError) {
@@ -120,7 +124,7 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                            startingQuality:quality
                                 completion:^(JLTidalPlaybackInfo *info, NSError *error) {
             if (info) {
-                tidal::StreamCache::shared().set(trackKey, quality, info);
+                tidal::StreamCache::shared().set(trackKey, quality, info, cacheEpoch);
             }
             completion(info, error);
         }];

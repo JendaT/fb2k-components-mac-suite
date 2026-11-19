@@ -20,6 +20,7 @@
 #import "../Core/PaginationPolicy.h"
 #import "../Core/ResponseParser.h"
 #import "../Core/FolderTreeWalker.h"
+#import "../Core/PKCEAuth.h"
 
 #pragma mark - Pagination
 
@@ -325,7 +326,8 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
         }
 
         // Parse successful token response
-        JLTidalSession *session = [JLTidalResponseParser sessionFromTokenResponse:json];
+        JLTidalSession *session = [JLTidalResponseParser sessionFromTokenResponse:json
+                                                                       clientKind:JLTidalClientKindDeviceCode];
         if (session) {
             [[JLTidalRateLimiter shared] recordSuccess];
             tidal::logInfo("Successfully obtained access token");
@@ -337,13 +339,27 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 }
 
 - (void)refreshTokenWithCompletion:(JLTidalSessionCompletion)completion {
-    // Snapshot: the session may be swapped by AuthService mid-request.
+    // Snapshot: the session may be swapped by AuthService mid-request. The
+    // client is chosen from this snapshot, never from a later session.
     JLTidalSession *currentSession = self.session;
     if (!currentSession.refreshToken) {
         completion(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"No refresh token available"));
         return;
     }
+    [self postRefreshForSession:currentSession
+                     clientKind:currentSession.clientKind
+                     isFallback:NO
+                     completion:completion];
+}
 
+// A refresh token only refreshes with the client that issued it. The
+// fallback is a safety net for a session whose stored kind is wrong: one
+// retry with the other client on invalid_client / unauthorized_client, and
+// the kind that worked travels with the new session from then on.
+- (void)postRefreshForSession:(JLTidalSession *)currentSession
+                   clientKind:(JLTidalClientKind)clientKind
+                   isFallback:(BOOL)isFallback
+                   completion:(JLTidalSessionCompletion)completion {
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@",
                                        kTidalAuthBaseURL, kTidalTokenEndpoint]];
 
@@ -351,13 +367,13 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
     request.HTTPMethod = @"POST";
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
 
-    request.HTTPBody = JLTidalOAuthFormBody(@[@"client_id", kTidalClientID,
-                                              @"client_secret", kTidalClientSecret,
-                                              @"refresh_token", currentSession.refreshToken,
-                                              @"grant_type", @"refresh_token",
-                                              @"scope", kTidalOAuthScopes]);
+    request.HTTPBody = JLTidalOAuthFormBody(
+        [JLTidalPKCEAuth refreshFormFieldsForRefreshToken:currentSession.refreshToken
+                                               clientKind:clientKind]);
 
-    tidal::logDebug("Refreshing access token...");
+    tidal::logInfo([[NSString stringWithFormat:@"Token refresh: using the %@ client%@",
+                     JLTidalClientKindLogName(clientKind),
+                     isFallback ? @" (retry after the other client was refused)" : @""] UTF8String]);
 
     NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
                                                     completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -387,8 +403,20 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
                                    errorJson[@"error_description"] ?: errorJson[@"sub_status"] ?: @""];
                 }
             }
-            tidal::logError([[NSString stringWithFormat:@"Token refresh HTTP %ld%@",
-                              (long)httpResponse.statusCode, errorDetail] UTF8String]);
+            tidal::logError([[NSString stringWithFormat:@"Token refresh HTTP %ld%@ (%@ client)",
+                              (long)httpResponse.statusCode, errorDetail,
+                              JLTidalClientKindLogName(clientKind)] UTF8String]);
+
+            BOOL clientRefused = ([oauthError isEqualToString:@"invalid_client"] ||
+                                  [oauthError isEqualToString:@"unauthorized_client"]) &&
+                                 (httpResponse.statusCode == 400 || httpResponse.statusCode == 401);
+            if (clientRefused && !isFallback) {
+                [self postRefreshForSession:currentSession
+                                 clientKind:[JLTidalPKCEAuth otherClientKind:clientKind]
+                                 isFallback:YES
+                                 completion:completion];
+                return;
+            }
 
             // The five codes TIDAL's Auth.md names as logout triggers. Anything
             // else -- including every 5xx and 429 -- stays recoverable.
@@ -417,10 +445,16 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
 
         // Parse refreshed token (handles refresh-token rotation)
         JLTidalSession *newSession = [JLTidalResponseParser sessionFromRefreshResponse:json
-                                                                        currentSession:currentSession];
+                                                                        currentSession:currentSession
+                                                                            clientKind:clientKind];
         if (!newSession) {
             completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"Missing access token"));
             return;
+        }
+        if (isFallback) {
+            tidal::logInfo([[NSString stringWithFormat:
+                             @"Token refresh: the %@ client worked; the session refreshes with it from now on",
+                             JLTidalClientKindLogName(clientKind)] UTF8String]);
         }
         // Transport only: the new session is handed to the completion.
         // AuthService persists it and pushes it back via -updateSession:.
@@ -430,6 +464,130 @@ static NSArray *JLTidalItemsArray(id json, NSString *key) {
         completion(newSession, nil);
     }];
 
+    [task resume];
+}
+
+#pragma mark - OAuth Browser Sign-in (PKCE)
+
+// Classify a failed token-endpoint answer for the browser sign-in: only
+// transport trouble, 429 and 5xx leave the code worth trying again. The
+// detail names the OAuth error and numeric sub_status only: free-text
+// error_description could echo the code back, and this goes to the log.
+static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
+    NSString *oauthError = nil;
+    NSNumber *subStatus = nil;
+    if (data.length > 0) {
+        NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([json isKindOfClass:[NSDictionary class]]) {
+            if ([json[@"error"] isKindOfClass:[NSString class]] &&
+                ((NSString *)json[@"error"]).length <= 64) {
+                oauthError = json[@"error"];
+            }
+            if ([json[@"sub_status"] isKindOfClass:[NSNumber class]]) subStatus = json[@"sub_status"];
+        }
+    }
+    NSString *detail = [NSString stringWithFormat:@"HTTP %ld", (long)status];
+    if (oauthError) detail = [detail stringByAppendingFormat:@", %@", oauthError];
+    if (subStatus) detail = [detail stringByAppendingFormat:@" (%@)", subStatus];
+    JLTidalErrorCode code;
+    if (status == 429) {
+        code = JLTidalErrorRateLimited;
+    } else if (status >= 500) {
+        code = JLTidalErrorServerError;
+    } else {
+        code = JLTidalErrorInvalidGrant;
+    }
+    return JLTidalError(code, detail);
+}
+
+- (void)exchangeAuthorizationCode:(NSString *)code
+                        pkceState:(JLTidalPKCEState *)state
+                       completion:(JLTidalSessionCompletion)completion {
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@",
+                                       kTidalAuthBaseURL, kTidalTokenEndpoint]];
+
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = JLTidalOAuthFormBody([JLTidalPKCEAuth exchangeFormFieldsForCode:code
+                                                                                  state:state]);
+
+    tidal::logInfo("Browser sign-in: exchanging the authorization code");
+
+    NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
+                                                    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        if (error) {
+            tidal::logError([[NSString stringWithFormat:@"Browser sign-in: token request failed: %@",
+                              error.localizedDescription] UTF8String]);
+            completion(nil, JLTidalError(JLTidalErrorNetworkFailure, error.localizedDescription));
+            return;
+        }
+        NSHTTPURLResponse *httpResponse = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? (NSHTTPURLResponse *)response : nil;
+        if (httpResponse.statusCode != 200) {
+            NSError *exchangeError = JLTidalExchangeError(httpResponse.statusCode, data);
+            tidal::logError([[NSString stringWithFormat:@"Browser sign-in: token exchange failed (%@)",
+                              exchangeError.localizedDescription] UTF8String]);
+            completion(nil, exchangeError);
+            return;
+        }
+
+        NSDictionary *json = data.length
+            ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (![json isKindOfClass:[NSDictionary class]]) json = nil;
+        JLTidalSession *session = json
+            ? [JLTidalResponseParser sessionFromTokenResponse:json clientKind:JLTidalClientKindPKCE]
+            : nil;
+        if (!session) {
+            tidal::logError("Browser sign-in: token response had no tokens");
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"TIDAL's answer had no tokens"));
+            return;
+        }
+        [[JLTidalRateLimiter shared] recordSuccess];
+
+        if (session.userId.length > 0 && session.countryCode.length > 0) {
+            completion(session, nil);
+            return;
+        }
+        // python-tidal reads both from GET /sessions after the exchange.
+        [self fetchSessionInfoForSession:session completion:completion];
+    }];
+
+    [task resume];
+}
+
+// GET /v1/sessions with the new token. It is not the API's session yet, so
+// this goes around requestWithURL (which reads self.session).
+- (void)fetchSessionInfoForSession:(JLTidalSession *)session
+                        completion:(JLTidalSessionCompletion)completion {
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@/v1/sessions", kTidalAPIBaseURL]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"GET";
+    [request setValue:[NSString stringWithFormat:@"Bearer %@", session.accessToken]
+   forHTTPHeaderField:@"Authorization"];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+
+    tidal::logInfo("Browser sign-in: reading userId and countryCode from /v1/sessions");
+
+    NSURLSessionDataTask *task = [self.urlSession dataTaskWithRequest:request
+                                                    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSHTTPURLResponse *httpResponse = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? (NSHTTPURLResponse *)response : nil;
+        id json = (!error && httpResponse.statusCode == 200 && data.length)
+            ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        JLTidalSession *filled = [JLTidalResponseParser session:session byApplyingSessionsResponse:json];
+        if (filled.userId.length == 0) {
+            // Without a userId favourites and playlists cannot be addressed.
+            NSString *why = error ? error.localizedDescription
+                                  : [NSString stringWithFormat:@"HTTP %ld", (long)httpResponse.statusCode];
+            tidal::logError([[NSString stringWithFormat:@"Browser sign-in: /v1/sessions gave no userId (%@)",
+                              why] UTF8String]);
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                                         @"TIDAL did not say which account signed in"));
+            return;
+        }
+        completion(filled, nil);
+    }];
     [task resume];
 }
 

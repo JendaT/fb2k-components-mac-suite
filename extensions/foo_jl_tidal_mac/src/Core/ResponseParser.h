@@ -46,16 +46,30 @@ NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - OAuth token responses
 
-/// Parse a token response (device-code grant). Returns nil when
-/// access_token or refresh_token is missing.
-+ (nullable JLTidalSession *)sessionFromTokenResponse:(NSDictionary *)json;
+/// Parse a token response (device-code poll or PKCE code exchange). The
+/// session carries `clientKind`, the client that was granted the tokens.
+/// Returns nil when access_token or refresh_token is missing.
++ (nullable JLTidalSession *)sessionFromTokenResponse:(NSDictionary *)json
+                                           clientKind:(JLTidalClientKind)clientKind;
 
 /// Parse a refresh response, handling refresh-token rotation: Tidal issues
 /// a new refresh token with each refresh, revoking the old one; when the
-/// response carries none, the current session's token is kept. Returns nil
-/// when access_token is missing.
+/// response carries none, the current session's token is kept. The client
+/// kind is the current session's. Returns nil when access_token is missing.
 + (nullable JLTidalSession *)sessionFromRefreshResponse:(NSDictionary *)json
                                          currentSession:(JLTidalSession *)currentSession;
+
+/// As above, but the new session carries `clientKind`: the client that
+/// actually answered the refresh (the invalid_client fallback may have used
+/// the other one).
++ (nullable JLTidalSession *)sessionFromRefreshResponse:(NSDictionary *)json
+                                         currentSession:(JLTidalSession *)currentSession
+                                             clientKind:(JLTidalClientKind)clientKind;
+
+/// `GET /v1/sessions`: fills userId and countryCode where `session` has
+/// none. Returns `session` itself when the response adds nothing.
++ (JLTidalSession *)session:(JLTidalSession *)session
+    byApplyingSessionsResponse:(nullable id)json;
 
 #pragma mark - Item lists
 

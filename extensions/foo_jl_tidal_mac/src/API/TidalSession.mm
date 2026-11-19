@@ -42,6 +42,24 @@
                            username:(NSString *)username
                               email:(NSString *)email
                         countryCode:(NSString *)countryCode {
+    return [self initWithAccessToken:accessToken
+                        refreshToken:refreshToken
+                           expiresIn:expiresIn
+                              userId:userId
+                            username:username
+                               email:email
+                         countryCode:countryCode
+                          clientKind:JLTidalClientKindDeviceCode];
+}
+
+- (instancetype)initWithAccessToken:(NSString *)accessToken
+                       refreshToken:(NSString *)refreshToken
+                          expiresIn:(NSTimeInterval)expiresIn
+                             userId:(NSString *)userId
+                           username:(NSString *)username
+                              email:(NSString *)email
+                        countryCode:(NSString *)countryCode
+                         clientKind:(JLTidalClientKind)clientKind {
     self = [super init];
     if (self) {
         _accessToken = [accessToken copy];
@@ -51,6 +69,7 @@
         _username = [username copy];
         _email = [email copy];
         _countryCode = [countryCode copy];
+        _clientKind = clientKind;
     }
     return self;
 }
@@ -77,7 +96,24 @@
                                                 userId:self.userId
                                               username:self.username
                                                  email:self.email
-                                           countryCode:self.countryCode];
+                                           countryCode:self.countryCode
+                                            clientKind:self.clientKind];
+}
+
+- (JLTidalSession *)sessionByFillingUserId:(NSString *)userId
+                               countryCode:(NSString *)countryCode {
+    JLTidalSession *copy = [[JLTidalSession alloc]
+        initWithAccessToken:self.accessToken
+               refreshToken:self.refreshToken
+                  expiresIn:0
+                     userId:(self.userId.length > 0 ? self.userId : userId)
+                   username:self.username
+                      email:self.email
+                countryCode:(self.countryCode.length > 0 ? self.countryCode : countryCode)
+                 clientKind:self.clientKind];
+    // Same instant, not "now + remaining": keeps the expiry exact.
+    copy->_expiryDate = self.expiryDate;
+    return copy;
 }
 
 @end

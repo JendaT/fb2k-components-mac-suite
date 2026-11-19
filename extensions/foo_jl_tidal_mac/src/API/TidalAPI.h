@@ -30,6 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
                           interval:(NSTimeInterval)interval;
 @end
 
+@class JLTidalPKCEState;
 @class JLTidalTrack;
 @class JLTidalAlbum;
 @class JLTidalArtist;
@@ -78,8 +79,23 @@ typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Null
 - (void)pollForTokenWithDeviceCode:(NSString *)deviceCode
                         completion:(JLTidalSessionCompletion)completion;
 
-/// Refresh access token using refresh token
+/// Refresh the access token with the client that issued the current
+/// session (its clientKind). A refresh answered with invalid_client or
+/// unauthorized_client is retried once with the other client; the session
+/// handed back carries the kind of the client that answered.
 - (void)refreshTokenWithCompletion:(JLTidalSessionCompletion)completion;
+
+#pragma mark - OAuth Browser Sign-in (PKCE)
+
+/// Exchange an authorization code from the browser sign-in for tokens.
+/// The session handed back has clientKind PKCE; when the token response
+/// lacks userId or countryCode they are read from GET /v1/sessions.
+/// Errors: NetworkFailure, RateLimited and ServerError are transient (the
+/// same code may be tried again); anything else means the code was rejected
+/// or used up.
+- (void)exchangeAuthorizationCode:(NSString *)code
+                        pkceState:(JLTidalPKCEState *)state
+                       completion:(JLTidalSessionCompletion)completion;
 
 #pragma mark - Track API
 

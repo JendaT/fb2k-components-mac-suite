@@ -997,6 +997,10 @@ Display P3 colors contributed by @Scannou (#55).
 - **Download window**: Progress with Cancel, then counts and the reason for each skipped or failed track.
 - **Library > TIDAL menu**: Pull and Push without the browser panel, assignable to keyboard shortcuts.
 - **Downloaded files stay**: Pull and Push recognise saved FLAC files by their `TIDAL_TRACK_ID` tag.
+- **Browser sign-in**: Sign in with the browser for FLAC and hi-res; the device-code sign-in gets AAC 320 at most.
+
+#### Changed
+- **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.
 
 #### Fixed
 - **Half-written downloads**: Files appear only once complete.

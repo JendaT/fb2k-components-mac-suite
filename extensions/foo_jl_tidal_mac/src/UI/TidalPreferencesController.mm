@@ -51,6 +51,17 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 @property (nonatomic, strong, readwrite) NSButton *reconnectButton;
 @property (nonatomic, strong) NSProgressIndicator *authSpinner;
 @property (nonatomic, strong) NSTextField *userCodeLabel;
+@property (nonatomic, strong) NSTextField *signInTypeLabel;
+
+// Browser sign-in (PKCE)
+@property (nonatomic, strong) NSStackView *authButtonRow;
+@property (nonatomic, strong) NSButton *browserButton;
+@property (nonatomic, strong) NSStackView *browserPanel;
+@property (nonatomic, strong) NSTextField *browserPasteField;
+@property (nonatomic, strong) NSButton *browserFinishButton;
+@property (nonatomic, strong) NSButton *browserCancelButton;
+@property (nonatomic, strong) NSProgressIndicator *browserSpinner;
+@property (nonatomic, strong) NSTextField *browserMessageLabel;
 
 // Settings
 @property (nonatomic, strong) NSPopUpButton *qualityPopup;
@@ -111,13 +122,17 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     __block CGFloat currentY = 20;
     CGFloat rowHeight = 24;
     CGFloat sectionGap = 16;
+    // Rows are placed `currentY` below this anchor. The account section is a
+    // stack whose height follows what it shows (device code, browser sign-in
+    // panel), so everything after it hangs off its bottom instead.
+    __block NSLayoutYAxisAnchor *topRef = container.topAnchor;
 
     // Helper to add a view
     void (^addRow)(NSView *, CGFloat) = ^(NSView *view, CGFloat height) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [container addSubview:view];
         [NSLayoutConstraint activateConstraints:@[
-            [view.topAnchor constraintEqualToAnchor:container.topAnchor constant:currentY],
+            [view.topAnchor constraintEqualToAnchor:topRef constant:currentY],
             [view.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:leftMargin],
             [view.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-leftMargin],
         ]];
@@ -128,7 +143,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [container addSubview:view];
         [NSLayoutConstraint activateConstraints:@[
-            [view.topAnchor constraintEqualToAnchor:container.topAnchor constant:currentY],
+            [view.topAnchor constraintEqualToAnchor:topRef constant:currentY],
             [view.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:leftMargin + 16],
             [view.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-leftMargin],
         ]];
@@ -198,6 +213,12 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     [self.tokenStatusLabel.cell setWraps:YES];
     [infoStack addArrangedSubview:self.tokenStatusLabel];
 
+    self.signInTypeLabel = [NSTextField labelWithString:@""];
+    self.signInTypeLabel.font = [NSFont systemFontOfSize:10];
+    self.signInTypeLabel.textColor = [NSColor secondaryLabelColor];
+    self.signInTypeLabel.hidden = YES;
+    [infoStack addArrangedSubview:self.signInTypeLabel];
+
     [profileRow addArrangedSubview:infoStack];
 
     self.authSpinner = [[NSProgressIndicator alloc] init];
@@ -206,18 +227,27 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     [self.authSpinner setHidden:YES];
     [profileRow addArrangedSubview:self.authSpinner];
 
-    addIndentedRow(profileRow, 56);
+    // Account section: one vertical stack. Hidden parts (device code,
+    // browser sign-in panel, message) take no space.
+    NSStackView *accountStack = [[NSStackView alloc] init];
+    accountStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    accountStack.alignment = NSLayoutAttributeLeading;
+    accountStack.spacing = 8;
+    [profileRow.heightAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
+    [accountStack addArrangedSubview:profileRow];
 
     // User code label (shown during auth)
     self.userCodeLabel = [NSTextField labelWithString:@""];
     self.userCodeLabel.font = [NSFont monospacedSystemFontOfSize:24 weight:NSFontWeightMedium];
     self.userCodeLabel.hidden = YES;
-    addIndentedRow(self.userCodeLabel, 36);
+    [accountStack addArrangedSubview:self.userCodeLabel];
 
     // Auth buttons row (Reconnect + Disconnect side by side when expired)
     NSStackView *authButtonRow = [[NSStackView alloc] init];
     authButtonRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    authButtonRow.alignment = NSLayoutAttributeLeading;
     authButtonRow.spacing = 8;
+    self.authButtonRow = authButtonRow;
 
     self.reconnectButton = [NSButton buttonWithTitle:@"Reconnect"
                                               target:self
@@ -225,12 +255,80 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     self.reconnectButton.hidden = YES;
     [authButtonRow addArrangedSubview:self.reconnectButton];
 
-    self.authButton = [NSButton buttonWithTitle:@"Connect to Tidal"
+    self.browserButton = [NSButton buttonWithTitle:@"Sign in with browser (FLAC)"
+                                            target:self
+                                            action:@selector(browserButtonClicked:)];
+    [authButtonRow addArrangedSubview:self.browserButton];
+
+    self.authButton = [NSButton buttonWithTitle:@"Sign in with device code (AAC only)"
                                          target:self
                                          action:@selector(authButtonClicked:)];
     [authButtonRow addArrangedSubview:self.authButton];
 
-    addIndentedRow(authButtonRow, 32 + sectionGap);
+    [accountStack addArrangedSubview:authButtonRow];
+
+    // Browser sign-in panel (shown while a browser sign-in is pending)
+    self.browserPanel = [[NSStackView alloc] init];
+    self.browserPanel.orientation = NSUserInterfaceLayoutOrientationVertical;
+    self.browserPanel.alignment = NSLayoutAttributeLeading;
+    self.browserPanel.spacing = 6;
+    self.browserPanel.hidden = YES;
+
+    NSTextField *browserInstruction = [NSTextField wrappingLabelWithString:
+        @"Sign in in the browser. When TIDAL shows a page that says it can't be found or "
+        @"similar, copy that page's address and paste it here."];
+    browserInstruction.font = [NSFont systemFontOfSize:11];
+    browserInstruction.textColor = [NSColor labelColor];
+    browserInstruction.preferredMaxLayoutWidth = 380;
+    [browserInstruction.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
+    [self.browserPanel addArrangedSubview:browserInstruction];
+
+    self.browserPasteField = [NSTextField textFieldWithString:@""];
+    self.browserPasteField.placeholderString = @"https://tidal.com/android/login/auth?code=...";
+    self.browserPasteField.font = [NSFont systemFontOfSize:11];
+    self.browserPasteField.usesSingleLineMode = YES;
+    self.browserPasteField.cell.scrollable = YES;
+    self.browserPasteField.cell.wraps = NO;
+    self.browserPasteField.target = self;
+    self.browserPasteField.action = @selector(browserFinishClicked:);
+    // Return finishes; leaving the field must not.
+    self.browserPasteField.cell.sendsActionOnEndEditing = NO;
+    [self.browserPasteField.widthAnchor constraintEqualToConstant:380].active = YES;
+    [self.browserPanel addArrangedSubview:self.browserPasteField];
+
+    NSStackView *browserButtonRow = [[NSStackView alloc] init];
+    browserButtonRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    browserButtonRow.spacing = 8;
+    self.browserFinishButton = [NSButton buttonWithTitle:@"Finish sign-in"
+                                                  target:self
+                                                  action:@selector(browserFinishClicked:)];
+    [browserButtonRow addArrangedSubview:self.browserFinishButton];
+    self.browserCancelButton = [NSButton buttonWithTitle:@"Cancel"
+                                                  target:self
+                                                  action:@selector(browserCancelClicked:)];
+    [browserButtonRow addArrangedSubview:self.browserCancelButton];
+    self.browserSpinner = [[NSProgressIndicator alloc] init];
+    self.browserSpinner.style = NSProgressIndicatorStyleSpinning;
+    self.browserSpinner.controlSize = NSControlSizeSmall;
+    self.browserSpinner.hidden = YES;
+    [browserButtonRow addArrangedSubview:self.browserSpinner];
+    [self.browserPanel addArrangedSubview:browserButtonRow];
+
+    [accountStack addArrangedSubview:self.browserPanel];
+
+    // Why the last browser sign-in step failed (stays after the panel closes,
+    // e.g. for a rejected code, until the next attempt)
+    self.browserMessageLabel = [NSTextField wrappingLabelWithString:@""];
+    self.browserMessageLabel.font = [NSFont systemFontOfSize:11];
+    self.browserMessageLabel.textColor = [NSColor systemRedColor];
+    self.browserMessageLabel.preferredMaxLayoutWidth = 380;
+    [self.browserMessageLabel.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
+    self.browserMessageLabel.hidden = YES;
+    [accountStack addArrangedSubview:self.browserMessageLabel];
+
+    addIndentedRow(accountStack, 0);
+    topRef = accountStack.bottomAnchor;
+    currentY = sectionGap;
 
     // ===== Audio Quality Section =====
     NSTextField *qualityLabel = [NSTextField labelWithString:@"Audio Quality"];
@@ -457,13 +555,37 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 
     // Hide token detail label in non-authenticated states; will be re-shown if needed below
     self.tokenStatusLabel.hidden = YES;
+    self.signInTypeLabel.hidden = YES;
+
+    // Browser sign-in panel: independent of `state`, so it shows over a
+    // signed-in account too (switching from the device code).
+    JLTidalAuthService *auth = [JLTidalAuthService shared];
+    BOOL browserPending = auth.browserSignInPending;
+    BOOL browserExchanging = auth.browserExchangeInFlight;
+    NSString *browserMessage = auth.browserSignInMessage;
+    self.browserPanel.hidden = !browserPending;
+    self.browserPasteField.enabled = !browserExchanging;
+    self.browserFinishButton.enabled = !browserExchanging;
+    self.browserSpinner.hidden = !browserExchanging;
+    if (browserExchanging) {
+        [self.browserSpinner startAnimation:nil];
+    } else {
+        [self.browserSpinner stopAnimation:nil];
+    }
+    self.browserMessageLabel.stringValue = browserMessage ?: @"";
+    self.browserMessageLabel.hidden = browserMessage.length == 0;
+    // Shown again below for the states that offer it.
+    self.browserButton.hidden = YES;
+    self.authButton.hidden = NO;
+    self.authButtonRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    self.authButtonRow.alignment = NSLayoutAttributeCenterY;
 
     switch (state) {
         case JLTidalAuthStateIdle:
             self.usernameLabel.stringValue = @"Not signed in";
             self.authStatusLabel.stringValue = @"Sign in to play Tidal music";
-            [self.authButton setTitle:@"Connect to Tidal"];
-            self.authButton.enabled = YES;
+            self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
+            [self showSignedOutButtonsWhileBrowserPending:browserPending];
             self.userCodeLabel.hidden = YES;
             self.reconnectButton.hidden = YES;
             [self.authSpinner setHidden:YES];
@@ -473,6 +595,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
         case JLTidalAuthStateRequestingDeviceCode:
             self.usernameLabel.stringValue = @"Connecting...";
             self.authStatusLabel.stringValue = @"";
+            [self.authButton setTitle:@"Sign in with device code (AAC only)"];
             self.authButton.enabled = NO;
             self.userCodeLabel.hidden = YES;
             self.reconnectButton.hidden = YES;
@@ -497,6 +620,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
         case JLTidalAuthStateExchangingToken:
             self.usernameLabel.stringValue = @"Completing...";
             self.authStatusLabel.stringValue = @"";
+            [self.authButton setTitle:@"Sign in with device code (AAC only)"];
             self.authButton.enabled = NO;
             self.userCodeLabel.hidden = YES;
             self.reconnectButton.hidden = YES;
@@ -542,6 +666,18 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
                 self.tokenStatusLabel.textColor = [NSColor tertiaryLabelColor];
             }
 
+            BOOL viaBrowser = session.clientKind == JLTidalClientKindPKCE;
+            self.signInTypeLabel.stringValue = viaBrowser
+                ? @"Sign-in type: Browser (FLAC)"
+                : @"Sign-in type: Device code (AAC only)";
+            self.signInTypeLabel.hidden = NO;
+            // The device-code session stays until the browser one is stored.
+            if (!viaBrowser && !browserPending) {
+                [self.browserButton setTitle:@"Switch to browser sign-in"];
+                self.browserButton.enabled = YES;
+                self.browserButton.hidden = NO;
+            }
+
             [self.authButton setTitle:@"Disconnect"];
             self.authButton.enabled = YES;
             self.userCodeLabel.hidden = YES;
@@ -553,8 +689,8 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
         case JLTidalAuthStateCancelled:
             self.usernameLabel.stringValue = @"Cancelled";
             self.authStatusLabel.stringValue = @"Authentication cancelled";
-            [self.authButton setTitle:@"Connect to Tidal"];
-            self.authButton.enabled = YES;
+            self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
+            [self showSignedOutButtonsWhileBrowserPending:browserPending];
             self.userCodeLabel.hidden = YES;
             self.reconnectButton.hidden = YES;
             [self.authSpinner setHidden:YES];
@@ -566,8 +702,9 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
             self.usernameLabel.stringValue = @"Error";
             self.authStatusLabel.stringValue = error;
             self.authStatusLabel.textColor = [NSColor systemRedColor];
-            [self.authButton setTitle:@"Try Again"];
-            self.authButton.enabled = YES;
+            // Both sign-in buttons, not one "Try Again": a retry is an
+            // explicit choice of flow, never a silent drop to the device code.
+            [self showSignedOutButtonsWhileBrowserPending:browserPending];
             self.userCodeLabel.hidden = YES;
             self.reconnectButton.hidden = YES;
             [self.authSpinner setHidden:YES];
@@ -575,6 +712,21 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
             break;
         }
     }
+}
+
+// Signed out: browser sign-in first, device code as the AAC-only fallback.
+// While a browser sign-in is pending its panel is the way forward, so both
+// are hidden (the panel's Cancel brings them back).
+- (void)showSignedOutButtonsWhileBrowserPending:(BOOL)browserPending {
+    // One above the other: side by side the two titles are wider than the page.
+    self.authButtonRow.orientation = NSUserInterfaceLayoutOrientationVertical;
+    self.authButtonRow.alignment = NSLayoutAttributeLeading;
+    [self.browserButton setTitle:@"Sign in with browser (FLAC)"];
+    self.browserButton.enabled = YES;
+    self.browserButton.hidden = browserPending;
+    [self.authButton setTitle:@"Sign in with device code (AAC only)"];
+    self.authButton.enabled = YES;
+    self.authButton.hidden = browserPending;
 }
 
 - (NSString *)formatTokenStatus:(JLTidalSession *)session {
@@ -687,6 +839,17 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
                 return;
             }
 
+            // A browser session signs in with the browser again; dropping it
+            // to the device code would silently cap it at AAC.
+            JLTidalSession *rejected = [[JLTidalAuthService shared] session];
+            if (rejected.clientKind == JLTidalClientKindPKCE) {
+                tidal::logInfo("Reconnect: refresh token rejected, starting the browser sign-in");
+                [[JLTidalAuthService shared] signOut];
+                [[JLTidalAuthService shared] beginBrowserSignIn];
+                [strongSelf updateAuthUI];
+                return;
+            }
+
             {
                 // Refresh rejected - sign out cleanly, then start full OAuth flow
                 tidal::logInfo("Reconnect: refresh token rejected, starting full OAuth flow");
@@ -706,6 +869,36 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
             }
         });
     }];
+}
+
+- (void)browserButtonClicked:(id)sender {
+    self.browserPasteField.stringValue = @"";
+    if ([[JLTidalAuthService shared] beginBrowserSignIn]) {
+        [self.view.window makeFirstResponder:self.browserPasteField];
+    }
+    [self updateAuthUI];
+}
+
+- (void)browserFinishClicked:(id)sender {
+    JLTidalAuthService *auth = [JLTidalAuthService shared];
+    if (!auth.browserSignInPending || auth.browserExchangeInFlight) return;
+    __weak typeof(self) weakSelf = self;
+    [auth finishBrowserSignInWithPastedText:self.browserPasteField.stringValue
+                                 completion:^(BOOL success, NSString *message) {
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (success) {
+            strongSelf.browserPasteField.stringValue = @"";
+        }
+        [strongSelf updateAuthUI];
+    }];
+    [self updateAuthUI];
+}
+
+- (void)browserCancelClicked:(id)sender {
+    self.browserPasteField.stringValue = @"";
+    [[JLTidalAuthService shared] cancelBrowserSignIn];
+    [self updateAuthUI];
 }
 
 - (void)qualityChanged:(id)sender {

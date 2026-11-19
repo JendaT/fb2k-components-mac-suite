@@ -36,6 +36,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Country code for content availability
 @property (nonatomic, copy, readonly, nullable) NSString *countryCode;
 
+/// OAuth client that issued the tokens. Refresh must use the same client.
+/// Every initializer without a `clientKind:` argument means DeviceCode.
+@property (nonatomic, readonly) JLTidalClientKind clientKind;
+
 /// Initialize with tokens from OAuth response
 - (instancetype)initWithAccessToken:(NSString *)accessToken
                        refreshToken:(NSString *)refreshToken
@@ -49,7 +53,8 @@ NS_ASSUME_NONNULL_BEGIN
                            username:(nullable NSString *)username
                         countryCode:(nullable NSString *)countryCode;
 
-/// Designated initializer including the email address
+/// Initialize with all fields including the email address (client kind
+/// DeviceCode)
 - (instancetype)initWithAccessToken:(NSString *)accessToken
                        refreshToken:(NSString *)refreshToken
                           expiresIn:(NSTimeInterval)expiresIn
@@ -57,6 +62,18 @@ NS_ASSUME_NONNULL_BEGIN
                            username:(nullable NSString *)username
                               email:(nullable NSString *)email
                         countryCode:(nullable NSString *)countryCode;
+
+/// Designated initializer
+- (instancetype)initWithAccessToken:(NSString *)accessToken
+                       refreshToken:(NSString *)refreshToken
+                          expiresIn:(NSTimeInterval)expiresIn
+                             userId:(nullable NSString *)userId
+                           username:(nullable NSString *)username
+                              email:(nullable NSString *)email
+                        countryCode:(nullable NSString *)countryCode
+                         clientKind:(JLTidalClientKind)clientKind NS_DESIGNATED_INITIALIZER;
+
+- (instancetype)init NS_UNAVAILABLE;
 
 /// Check if access token has expired or will expire soon
 @property (nonatomic, readonly, getter=isExpired) BOOL expired;
@@ -67,9 +84,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// Check if session is valid (has tokens and not expired)
 @property (nonatomic, readonly, getter=isValid) BOOL valid;
 
-/// Create updated session with new access token
+/// Create updated session with new access token (keeps the client kind)
 - (JLTidalSession *)sessionByUpdatingAccessToken:(NSString *)newAccessToken
                                        expiresIn:(NSTimeInterval)expiresIn;
+
+/// Copy with userId and countryCode filled in where this session has none
+/// (the PKCE exchange falls back to GET /v1/sessions for them).
+- (JLTidalSession *)sessionByFillingUserId:(nullable NSString *)userId
+                               countryCode:(nullable NSString *)countryCode;
 
 @end
 

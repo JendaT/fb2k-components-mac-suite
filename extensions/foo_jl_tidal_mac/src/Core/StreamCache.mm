@@ -19,7 +19,8 @@ StreamCache& StreamCache::shared() {
 StreamCache::StreamCache()
     : m_queue(dispatch_queue_create("com.foobar2000.tidal.streamcache", DISPATCH_QUEUE_SERIAL))
     , m_cache([[NSMutableDictionary alloc] init])
-    , m_shutdown(false) {
+    , m_shutdown(false)
+    , m_epoch(0) {
     logDebug("StreamCache initialized");
 }
 
@@ -71,12 +72,26 @@ JLTidalPlaybackInfo* StreamCache::get(const std::string& trackID, JLTidalQuality
 }
 
 void StreamCache::set(const std::string& trackID, JLTidalQuality quality, JLTidalPlaybackInfo* info) {
-    setWithTTL(trackID, quality, info, static_cast<int>(kTidalStreamCacheTTL));
+    store(trackID, quality, info, static_cast<int>(kTidalStreamCacheTTL), false, 0);
+}
+
+void StreamCache::set(const std::string& trackID, JLTidalQuality quality, JLTidalPlaybackInfo* info,
+                      uint64_t epoch) {
+    store(trackID, quality, info, static_cast<int>(kTidalStreamCacheTTL), true, epoch);
 }
 
 void StreamCache::setWithTTL(const std::string& trackID, JLTidalQuality quality,
                              JLTidalPlaybackInfo* info, int ttlSeconds) {
+    store(trackID, quality, info, ttlSeconds, false, 0);
+}
+
+void StreamCache::store(const std::string& trackID, JLTidalQuality quality,
+                        JLTidalPlaybackInfo* info, int ttlSeconds, bool checkEpoch, uint64_t epoch) {
     if (m_shutdown || trackID.empty() || !info) {
+        return;
+    }
+    if (checkEpoch && m_epoch.load() != epoch) {
+        logDebug(std::string("StreamCache set dropped (cleared since the resolve started): ") + trackID);
         return;
     }
 
@@ -88,6 +103,9 @@ void StreamCache::setWithTTL(const std::string& trackID, JLTidalQuality quality,
     NSString* key = cacheKey(trackID, quality);
 
     dispatch_async(m_queue, ^{
+        // Checked again on the queue: a clear() between the check above and
+        // this block bumps the epoch first, so the stale entry stays out.
+        if (checkEpoch && m_epoch.load() != epoch) return;
         JLTidalStreamCacheEntry* entry = [[JLTidalStreamCacheEntry alloc]
             initWithPlaybackInfo:info
                              ttl:ttlSeconds];
@@ -116,6 +134,8 @@ void StreamCache::removeTrack(const std::string& trackID) {
 
 void StreamCache::clear() {
     if (m_shutdown) return;
+
+    m_epoch.fetch_add(1);
 
     dispatch_async(m_queue, ^{
         [m_cache removeAllObjects];

@@ -61,6 +61,24 @@ static void testTokenUpdatePreservesIdentity(void) {
     CHECK(!s.isValid, "original session untouched (immutable)");
 }
 
+static void testClientKind(void) {
+    JLTidalSession *legacy = [[JLTidalSession alloc] initWithAccessToken:@"t" refreshToken:@"r"
+                                                               expiresIn:3600];
+    CHECK_EQ(legacy.clientKind, JLTidalClientKindDeviceCode, "initializers without a kind mean DeviceCode");
+
+    JLTidalSession *browser = [[JLTidalSession alloc] initWithAccessToken:@"t" refreshToken:@"r"
+                                                                expiresIn:3600 userId:@"u" username:nil
+                                                                    email:nil countryCode:@"CZ"
+                                                               clientKind:JLTidalClientKindPKCE];
+    CHECK_EQ(browser.clientKind, JLTidalClientKindPKCE, "designated initializer keeps PKCE");
+    JLTidalSession *updated = [browser sessionByUpdatingAccessToken:@"t2" expiresIn:3600];
+    CHECK_EQ(updated.clientKind, JLTidalClientKindPKCE, "access-token update keeps PKCE");
+    JLTidalSession *filled = [browser sessionByFillingUserId:@"other" countryCode:@"US"];
+    CHECK_EQ(filled.clientKind, JLTidalClientKindPKCE, "filling keeps PKCE");
+    CHECK_STREQ(filled.userId, @"u", "filling never overwrites a userId");
+    CHECK_STREQ(filled.countryCode, @"CZ", "filling never overwrites a countryCode");
+}
+
 int main(void) {
     @autoreleasepool {
         testFreshSession();
@@ -68,6 +86,7 @@ int main(void) {
         testExpired();
         testEmptyToken();
         testTokenUpdatePreservesIdentity();
+        testClientKind();
     }
     return testHarnessFinish("TidalSession");
 }

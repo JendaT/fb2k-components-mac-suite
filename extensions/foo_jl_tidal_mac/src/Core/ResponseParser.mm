@@ -57,7 +57,8 @@ static BOOL JLTidalIsString(id obj) {
 
 #pragma mark - OAuth token responses
 
-+ (JLTidalSession *)sessionFromTokenResponse:(NSDictionary *)json {
++ (JLTidalSession *)sessionFromTokenResponse:(NSDictionary *)json
+                                  clientKind:(JLTidalClientKind)clientKind {
     NSString *accessToken = json[@"access_token"];
     NSString *refreshToken = json[@"refresh_token"];
     NSNumber *expiresIn = json[@"expires_in"] ?: @(86400);
@@ -80,14 +81,23 @@ static BOOL JLTidalIsString(id obj) {
                                                 userId:userId
                                               username:username
                                                  email:email
-                                           countryCode:countryCode];
+                                           countryCode:countryCode
+                                            clientKind:clientKind];
 }
 
 + (JLTidalSession *)sessionFromRefreshResponse:(NSDictionary *)json
                                 currentSession:(JLTidalSession *)currentSession {
-    NSString *accessToken = json[@"access_token"];
-    NSString *newRefreshToken = json[@"refresh_token"];
-    NSNumber *expiresIn = json[@"expires_in"] ?: @(86400);
+    return [self sessionFromRefreshResponse:json
+                             currentSession:currentSession
+                                 clientKind:currentSession.clientKind];
+}
+
++ (JLTidalSession *)sessionFromRefreshResponse:(NSDictionary *)json
+                                currentSession:(JLTidalSession *)currentSession
+                                    clientKind:(JLTidalClientKind)clientKind {
+    NSString *accessToken = JLTidalIsString(json[@"access_token"]) ? json[@"access_token"] : nil;
+    NSString *newRefreshToken = JLTidalIsString(json[@"refresh_token"]) ? json[@"refresh_token"] : nil;
+    NSNumber *expiresIn = [json[@"expires_in"] isKindOfClass:[NSNumber class]] ? json[@"expires_in"] : @(86400);
 
     if (!accessToken) {
         return nil;
@@ -95,16 +105,37 @@ static BOOL JLTidalIsString(id obj) {
 
     if (newRefreshToken.length > 0) {
         tidal::logDebug("Refresh token rotated");
-        return [[JLTidalSession alloc] initWithAccessToken:accessToken
-                                              refreshToken:newRefreshToken
-                                                 expiresIn:expiresIn.doubleValue
-                                                    userId:currentSession.userId
-                                                  username:currentSession.username
-                                                     email:currentSession.email
-                                               countryCode:currentSession.countryCode];
     }
-    return [currentSession sessionByUpdatingAccessToken:accessToken
-                                              expiresIn:expiresIn.doubleValue];
+    // Rotation or not, the kind is carried explicitly: a session rebuilt
+    // without it would refresh with the device-code client next time.
+    return [[JLTidalSession alloc] initWithAccessToken:accessToken
+                                          refreshToken:(newRefreshToken.length > 0
+                                                        ? newRefreshToken
+                                                        : currentSession.refreshToken)
+                                             expiresIn:expiresIn.doubleValue
+                                                userId:currentSession.userId
+                                              username:currentSession.username
+                                                 email:currentSession.email
+                                           countryCode:currentSession.countryCode
+                                            clientKind:clientKind];
+}
+
++ (JLTidalSession *)session:(JLTidalSession *)session
+    byApplyingSessionsResponse:(id)json {
+    if (!JLTidalIsDictionary(json)) return session;
+    id rawUserId = ((NSDictionary *)json)[@"userId"];
+    NSString *userId = nil;
+    if ([rawUserId isKindOfClass:[NSNumber class]] || JLTidalIsString(rawUserId)) {
+        userId = [rawUserId description];
+        if (userId.length == 0) userId = nil;
+    }
+    id rawCountry = ((NSDictionary *)json)[@"countryCode"];
+    NSString *countryCode = (JLTidalIsString(rawCountry) && ((NSString *)rawCountry).length > 0)
+        ? rawCountry : nil;
+    BOOL addsUserId = session.userId.length == 0 && userId != nil;
+    BOOL addsCountry = session.countryCode.length == 0 && countryCode != nil;
+    if (!addsUserId && !addsCountry) return session;
+    return [session sessionByFillingUserId:userId countryCode:countryCode];
 }
 
 #pragma mark - Item lists

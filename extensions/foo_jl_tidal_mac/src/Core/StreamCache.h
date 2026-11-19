@@ -12,6 +12,7 @@
 #include <string>
 #include <optional>
 #include <atomic>
+#include <cstdint>
 
 namespace tidal {
 
@@ -31,6 +32,16 @@ public:
 
     /// Store playback info with default TTL
     void set(const std::string& trackID, JLTidalQuality quality, JLTidalPlaybackInfo* info);
+
+    /// As above, but only if the cache has not been cleared since `epoch`
+    /// (a value from currentEpoch() taken when the resolve started). A
+    /// resolve still in flight across a sign-in must not put the previous
+    /// session's answer back after the clear.
+    void set(const std::string& trackID, JLTidalQuality quality, JLTidalPlaybackInfo* info,
+             uint64_t epoch);
+
+    /// Bumped by every clear().
+    uint64_t currentEpoch() const { return m_epoch.load(); }
 
     /// Store with custom TTL (seconds)
     void setWithTTL(const std::string& trackID, JLTidalQuality quality,
@@ -63,6 +74,10 @@ private:
     dispatch_queue_t m_queue;
     NSMutableDictionary<NSString*, JLTidalStreamCacheEntry*>* m_cache;
     std::atomic<bool> m_shutdown;
+    std::atomic<uint64_t> m_epoch;
+
+    void store(const std::string& trackID, JLTidalQuality quality,
+               JLTidalPlaybackInfo* info, int ttlSeconds, bool checkEpoch, uint64_t epoch);
 };
 
 } // namespace tidal

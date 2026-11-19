@@ -10,6 +10,10 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Download window**: Progress with Cancel while downloads run, then saved, skipped and failed counts with the reason for each skipped or failed track.
 - **Library > TIDAL menu**: Pull from TIDAL… and Push to TIDAL… work without the browser panel and can take a keyboard shortcut.
 - **Downloaded files stay**: Saved FLAC files carry a `TIDAL_TRACK_ID` tag; Pull counts them as their TIDAL track and keeps them in place, Push uses the tag before ISRC. `.m4a` downloads (High, Normal) cannot carry it.
+- **Browser sign-in**: "Sign in with browser (FLAC)" in preferences opens TIDAL's login page; paste back the address it lands on. Needed for FLAC and hi-res: TIDAL caps the device-code sign-in at AAC 320.
+
+### Changed
+- **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.
 
 ### Fixed
 - **Half-written downloads**: Files are written under a hidden name and renamed when complete, so Finder, intake and folder watchers never see a partial file; Cancel and quit also stop ffmpeg.

@@ -2,7 +2,7 @@
 //  TidalAuthService.mm
 //  foo_jl_tidal_mac
 //
-//  OAuth Device Code authentication implementation
+//  Sign-in (device code and browser PKCE), session storage and refresh
 //
 
 #import "TidalAuthService.h"
@@ -12,6 +12,8 @@
 #import "../Core/TidalErrors.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/KeychainHelper.h"
+#import "../Core/PKCEAuth.h"
+#import "../Core/StreamCache.h"
 #import <AppKit/AppKit.h>
 
 NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthStateDidChange";
@@ -36,6 +38,13 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 @property (nonatomic, strong, nullable) NSTimer *refreshTimer;
 @property (nonatomic, copy, nullable) NSString *pendingDeviceCode;
 @property (nonatomic, copy, nullable) JLTidalAuthCompletion pendingCompletion;
+
+@property (nonatomic, readwrite) BOOL browserSignInPending;
+@property (nonatomic, readwrite) BOOL browserExchangeInFlight;
+@property (nonatomic, copy, readwrite, nullable) NSString *browserSignInMessage;
+/// Verifier and unique key of the pending browser sign-in. Main thread only;
+/// its identity tells a current exchange result from a stale one.
+@property (nonatomic, strong, nullable) JLTidalPKCEState *pendingPKCE;
 @end
 
 @implementation JLTidalAuthService {
@@ -43,8 +52,9 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
     // @synchronized(self); never touch them outside that lock.
     BOOL _isRefreshing;
     NSMutableArray<void (^)(BOOL)> *_pendingRefreshCompletions;
-    // Bumped by signOut to invalidate an in-flight refresh so its result
-    // cannot resurrect a session after sign-out.
+    // Bumped by signOut and by a session replacement to invalidate an
+    // in-flight refresh, so its result can neither resurrect a session after
+    // sign-out nor overwrite a newer sign-in with the old session's tokens.
     NSUInteger _refreshGeneration;
 }
 
@@ -123,7 +133,9 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 
 - (void)loadStoredSession {
     NSString *accessToken = [JLTidalKeychainHelper loadAccessToken];
-    NSString *refreshToken = [JLTidalKeychainHelper loadRefreshToken];
+    // A value stored before the browser sign-in existed loads as DeviceCode.
+    JLTidalClientKind clientKind = JLTidalClientKindDeviceCode;
+    NSString *refreshToken = [JLTidalKeychainHelper loadRefreshTokenWithClientKind:&clientKind];
     NSDate *expiry = [JLTidalKeychainHelper loadTokenExpiry];
     NSString *userId = [JLTidalKeychainHelper loadUserId];
     NSString *username = [JLTidalKeychainHelper loadUsername];
@@ -149,10 +161,13 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
                                                                        userId:userId
                                                                      username:username
                                                                         email:email
-                                                                  countryCode:countryCode];
+                                                                  countryCode:countryCode
+                                                                   clientKind:clientKind];
         self.session = session;
         [[JLTidalAPI shared] updateSession:session];
 
+        tidal::logInfo([[NSString stringWithFormat:@"TIDAL session: %@",
+                         JLTidalClientKindLogName(clientKind)] UTF8String]);
         tidal::logDebug([[NSString stringWithFormat:@"Loaded session: userId=%@, countryCode=%@",
                          userId ?: @"(nil)", countryCode ?: @"(nil)"] UTF8String]);
 
@@ -188,16 +203,24 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
     }
 }
 
-- (void)storeSession:(JLTidalSession *)session {
-    BOOL accessStored = [JLTidalKeychainHelper storeAccessToken:session.accessToken];
-    BOOL refreshStored = [JLTidalKeychainHelper storeRefreshToken:session.refreshToken];
-    if (!accessStored || !refreshStored) {
-        tidal::logError([[NSString stringWithFormat:
-                          @"AuthService: failed to persist session tokens (access=%@, refresh=%@) — user may be signed out after restart",
-                          accessStored ? @"ok" : @"FAILED",
-                          refreshStored ? @"ok" : @"FAILED"] UTF8String]);
+// Returns NO when the refresh token (with its client kind) could not be
+// written; nothing else is written then, so the stored session is the old one
+// intact. The refresh token goes first because it is what a restart needs: if
+// only the access token then fails, the stored expiry is set in the past so
+// the next launch refreshes with the new refresh token instead of trusting an
+// access token from the previous session.
+- (BOOL)storeSession:(JLTidalSession *)session {
+    BOOL refreshStored = [JLTidalKeychainHelper storeRefreshToken:session.refreshToken
+                                                       clientKind:session.clientKind];
+    if (!refreshStored) {
+        tidal::logError("AuthService: failed to store the refresh token in the Keychain; the stored session is unchanged");
+        return NO;
     }
-    [JLTidalKeychainHelper storeTokenExpiry:session.expiryDate];
+    BOOL accessStored = [JLTidalKeychainHelper storeAccessToken:session.accessToken];
+    if (!accessStored) {
+        tidal::logError("AuthService: failed to store the access token in the Keychain; the next launch refreshes first");
+    }
+    [JLTidalKeychainHelper storeTokenExpiry:accessStored ? session.expiryDate : [NSDate distantPast]];
     [JLTidalKeychainHelper storeUserId:session.userId];
     [JLTidalKeychainHelper storeUsername:session.username];
     // Only overwrite a stored email when the response actually carried one:
@@ -207,6 +230,73 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
         [JLTidalKeychainHelper storeEmail:session.email];
     }
     [JLTidalKeychainHelper storeCountryCode:session.countryCode];
+    return YES;
+}
+
+// Make `session` the current one: store it first, and only then switch the
+// in-memory and API sessions. Replacing the session also invalidates any
+// refresh of the previous one still in flight (its result is dropped) and
+// releases that refresh's waiters with YES, since a valid token is now in
+// place. Main thread. Returns NO, changing nothing, when storing fails.
+- (BOOL)installSession:(JLTidalSession *)session {
+    JLTidalSession *previous = self.session;
+    if (![self storeSession:session]) {
+        return NO;
+    }
+
+    BOOL differentAccount = previous.userId.length > 0 && session.userId.length > 0 &&
+                            ![previous.userId isEqualToString:session.userId];
+    if (differentAccount) {
+        // storeSession keeps a stored email when the response has none; the
+        // previous account's must not be shown for this one.
+        if (session.email.length == 0) [JLTidalKeychainHelper storeEmail:nil];
+        if (session.username.length == 0) [JLTidalKeychainHelper storeUsername:nil];
+        tidal::logInfo("TIDAL sign-in: a different account than before. Pulled playlists and their "
+                       "sync records are kept; Pull's preview lists any removals before it changes anything");
+    }
+
+    NSArray<void (^)(BOOL)> *waiters;
+    @synchronized (self) {
+        _refreshGeneration++;
+        _isRefreshing = NO;
+        waiters = [_pendingRefreshCompletions copy];
+        [_pendingRefreshCompletions removeAllObjects];
+    }
+
+    self.session = session;
+    [[JLTidalAPI shared] updateSession:session];
+    self.lastRefreshError = nil;
+    self.lastRefreshWasTerminal = NO;
+    self.lastRefreshAttempt = nil;
+
+    // Stream URLs resolved with the previous session may carry its quality
+    // cap; resolve again with this one.
+    tidal::StreamCache::shared().clear();
+
+    [self scheduleProactiveRefresh];
+
+    BOOL wasAuthenticated = (_state == JLTidalAuthStateAuthenticated);
+    self.state = JLTidalAuthStateAuthenticated;
+    if (wasAuthenticated) {
+        // setState: does not notify Authenticated -> Authenticated, but the
+        // account and sign-in type shown may have changed.
+        [self postAuthStateChange];
+    }
+
+    tidal::logInfo([[NSString stringWithFormat:@"TIDAL session: %@ (new sign-in)",
+                     JLTidalClientKindLogName(session.clientKind)] UTF8String]);
+
+    for (void (^waiter)(BOOL) in waiters) {
+        waiter(YES);
+    }
+    return YES;
+}
+
+- (void)postAuthStateChange {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:JLTidalAuthStateDidChangeNotification
+                                                            object:self];
+    });
 }
 
 - (void)clearStoredSession {
@@ -274,6 +364,12 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 - (void)startAuthenticationWithCompletion:(JLTidalAuthCompletion)completion {
     // Cancel any existing auth attempt
     [self cancelAuthentication];
+    // One sign-in at a time: a pending browser sign-in is abandoned.
+    if (self.browserSignInPending) {
+        [self clearPendingBrowserSignIn];
+        self.browserSignInMessage = nil;
+        [self postAuthStateChange];
+    }
 
     _pendingCompletion = [completion copy];
     self.errorMessage = nil;
@@ -389,16 +485,16 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
     }
     [self stopTimers];
 
-    self.session = session;
-    [[JLTidalAPI shared] updateSession:session];
-    [self storeSession:session];
+    if (![self installSession:session]) {
+        [self handleAuthError:JLTidalError(JLTidalErrorKeychainStore,
+            @"Signed in, but the sign-in could not be saved to the Keychain. Try again.")];
+        return;
+    }
 
-    self.state = JLTidalAuthStateAuthenticated;
     _pendingDeviceCode = nil;
     self.userCode = nil;
     self.verificationURL = nil;
 
-    [self scheduleProactiveRefresh];
     tidal::logInfo("Authentication successful");
 
     JLTidalAuthCompletion completion = _pendingCompletion;
@@ -495,6 +591,8 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
     [[JLTidalAPI shared] updateSession:nil];
     _pendingDeviceCode = nil;
     _pendingCompletion = nil;
+    [self clearPendingBrowserSignIn];
+    self.browserSignInMessage = nil;
     self.errorMessage = nil;
     self.userCode = nil;
     self.verificationURL = nil;
@@ -505,6 +603,139 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
     }
 
     tidal::logInfo("Signed out");
+}
+
+#pragma mark - Browser Sign-in (PKCE)
+
+- (void)clearPendingBrowserSignIn {
+    self.pendingPKCE = nil;
+    self.browserSignInPending = NO;
+    self.browserExchangeInFlight = NO;
+}
+
+- (BOOL)beginBrowserSignIn {
+    // One sign-in at a time: a device-code flow in progress is abandoned.
+    if (_state == JLTidalAuthStateRequestingDeviceCode ||
+        _state == JLTidalAuthStateWaitingForApproval ||
+        _state == JLTidalAuthStateExchangingToken) {
+        [self stopTimers];
+        _pendingDeviceCode = nil;
+        _pendingCompletion = nil;
+        self.userCode = nil;
+        self.verificationURL = nil;
+        self.state = JLTidalAuthStateIdle;
+    }
+
+    JLTidalPKCEState *pkce = [JLTidalPKCEState freshState];
+    if (!pkce) {
+        [self clearPendingBrowserSignIn];
+        self.browserSignInMessage = @"Could not start the sign-in: the system random generator failed.";
+        tidal::logError("Browser sign-in: could not create the PKCE verifier");
+        [self postAuthStateChange];
+        return NO;
+    }
+    self.pendingPKCE = pkce;
+    self.browserSignInPending = YES;
+    self.browserExchangeInFlight = NO;
+    self.browserSignInMessage = nil;
+
+    NSURL *url = [JLTidalPKCEAuth authorizeURLForState:pkce];
+    BOOL opened = url != nil && [[NSWorkspace sharedWorkspace] openURL:url];
+    if (opened) {
+        tidal::logInfo("Browser sign-in: opened login.tidal.com in the default browser");
+    } else {
+        [self clearPendingBrowserSignIn];
+        self.browserSignInMessage = @"Could not open the default browser.";
+        tidal::logError("Browser sign-in: could not open the default browser");
+    }
+    [self postAuthStateChange];
+    return opened;
+}
+
+- (void)cancelBrowserSignIn {
+    if (!self.browserSignInPending && !self.browserSignInMessage) return;
+    [self clearPendingBrowserSignIn];
+    self.browserSignInMessage = nil;
+    tidal::logInfo("Browser sign-in: cancelled");
+    [self postAuthStateChange];
+}
+
+- (void)finishBrowserSignInWithPastedText:(NSString *)text
+                               completion:(JLTidalBrowserSignInCompletion)completion {
+    if (![NSThread isMainThread]) {
+        [self onMain:^{ [self finishBrowserSignInWithPastedText:text completion:completion]; }];
+        return;
+    }
+    if (self.browserExchangeInFlight) {
+        if (completion) completion(NO, @"The sign-in is already being finished.");
+        return;
+    }
+
+    void (^finish)(BOOL, NSString *) = ^(BOOL success, NSString *message) {
+        self.browserSignInMessage = success ? nil : message;
+        [self postAuthStateChange];
+        if (completion) completion(success, success ? nil : message);
+    };
+
+    NSString *code = nil;
+    JLTidalPastedCodeStatus status = [JLTidalPKCEAuth parsePastedText:text
+                                                         pendingState:self.pendingPKCE
+                                                                  now:[NSDate date]
+                                                                 code:&code];
+    if (status != JLTidalPastedCodeOK) {
+        if (status == JLTidalPastedCodeExpired) {
+            [self clearPendingBrowserSignIn];
+        }
+        tidal::logInfo([[NSString stringWithFormat:@"Browser sign-in: pasted text not accepted (reason %ld)",
+                         (long)status] UTF8String]);
+        finish(NO, [JLTidalPKCEAuth messageForPastedCodeStatus:status]);
+        return;
+    }
+
+    JLTidalPKCEState *pkce = self.pendingPKCE;
+    self.browserExchangeInFlight = YES;
+    self.browserSignInMessage = nil;
+    [self postAuthStateChange];
+
+    [[JLTidalAPI shared] exchangeAuthorizationCode:code
+                                         pkceState:pkce
+                                        completion:^(JLTidalSession *session, NSError *error) {
+        [self onMain:^{
+            if (self.pendingPKCE != pkce) {
+                tidal::logInfo("Browser sign-in: result dropped (the sign-in was cancelled or restarted)");
+                return;
+            }
+            self.browserExchangeInFlight = NO;
+
+            if (session) {
+                BOOL hadSession = self.session != nil;
+                [self clearPendingBrowserSignIn];
+                if (![self installSession:session]) {
+                    finish(NO, hadSession
+                        ? @"Signed in, but the sign-in could not be saved to the Keychain. "
+                          @"The previous sign-in stays active."
+                        : @"Signed in, but the sign-in could not be saved to the Keychain. Try again.");
+                    return;
+                }
+                tidal::logInfo("Browser sign-in: finished");
+                finish(YES, nil);
+                return;
+            }
+
+            if (JLTidalErrorIsRetryable(error)) {
+                // The code was not spent: keep the attempt for another click.
+                finish(NO, [NSString stringWithFormat:
+                    @"Could not reach TIDAL (%@). Check the connection and click Finish sign-in again.",
+                    error.localizedDescription ?: @"unknown error"]);
+                return;
+            }
+            [self clearPendingBrowserSignIn];
+            finish(NO, [NSString stringWithFormat:
+                @"TIDAL did not accept the sign-in (%@). Each address works once and only for a few "
+                @"minutes: start again with the browser sign-in button.",
+                error.localizedDescription ?: @"unknown error"]);
+        }];
+    }];
 }
 
 #pragma mark - Token Refresh
@@ -557,10 +788,10 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
     NSArray<void (^)(BOOL)> *waiters = nil;
     @synchronized (self) {
         if (generation != _refreshGeneration) {
-            // signOut ran while this refresh was in flight: it already failed
-            // the waiters and cleared the session. Discard the result so a
-            // refreshed session cannot resurrect after sign-out.
-            tidal::logInfo("refreshToken: result discarded (signed out during refresh)");
+            // signOut or a new sign-in ran while this refresh was in flight:
+            // it already released the waiters. Discard the result so it can
+            // neither resurrect a signed-out session nor replace the new one.
+            tidal::logInfo("refreshToken: result discarded (signed out or signed in again during refresh)");
             return;
         }
         _isRefreshing = NO;
