@@ -13,7 +13,9 @@
 //  one-time prompt) -> stream download (DASH blobs come from
 //  JLTidalDashCache, so an already-prefetched track is not re-downloaded)
 //  -> ffmpeg stream-copy remux to .flac with tags -> cover.jpg. Without
-//  ffmpeg the raw container is saved untagged.
+//  ffmpeg the raw container is saved untagged. An .m4a (AAC tiers) then
+//  gets TIDAL_TRACK_ID and ISRC through foobar2000's tag writer, which
+//  ffmpeg's mp4 muxer cannot write, before its playlist rows swap.
 //
 //  Every file is written under a hidden ".<name>.part.<ext>" name in its
 //  target folder and renamed only once complete, so nothing that watches or

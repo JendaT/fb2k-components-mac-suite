@@ -6,6 +6,7 @@
 #import "TidalLibrarySaver.h"
 #import <AppKit/AppKit.h>
 #include <atomic>
+#include <memory>
 #include <signal.h>
 #include <string>
 #include <vector>
@@ -39,9 +40,13 @@ struct TrackResult {
     NSString *name = nil;  // "Artist - Title" once known, else "Track <id>"
     NSString *reason = nil;
     NSString *path = nil;
-    // The file has no TIDAL_TRACK_ID tag: an .m4a (ffmpeg's mp4 muxer drops
-    // unknown tags) or a raw container saved without ffmpeg.
+    // ffmpeg wrote no tags: a raw container saved without ffmpeg. (An .m4a
+    // from ffmpeg has its tags but not TIDAL_TRACK_ID or ISRC, which the mp4
+    // muxer drops; those go in afterwards through foobar2000.)
     bool untagged = false;
+    // What foobar2000's tag writer puts into an .m4a, once the track is known.
+    NSString *tagTrackID = nil;
+    NSString *tagISRC = nil;
 };
 
 enum class RemuxResult { OK, Failed, Interrupted };
@@ -52,6 +57,20 @@ TrackResult makeResult(JLTidalSaveOutcome outcome, NSString *reason, NSString *p
     r.reason = reason;
     r.path = path;
     return r;
+}
+
+// Main thread. The metadb handle of a local file. An SMB share gives the
+// mac-volume://<UUID>/ form here; a bare file:// path would make a second
+// metadb entry for the same file. Empty when the path cannot be converted.
+metadb_handle_ptr handleForNativePath(const std::string &native) {
+    pfc::string8 canonical;
+    try {
+        filesystem::g_get_canonical_path(("file://" + native).c_str(), canonical);
+    } catch (...) {
+        canonical.reset();
+    }
+    if (canonical.is_empty()) return metadb_handle_ptr();
+    return metadb::get()->handle_create(canonical.c_str(), 0);
 }
 
 // Main thread. Replaces every row of the playlist whose path is one of
@@ -88,19 +107,11 @@ void swapRowsInPlaylist(const GUID &guid, const std::vector<std::string> &wanted
         return;
     }
 
-    // An SMB share gives the mac-volume://<UUID>/ form here; a bare
-    // file:// path would make a second metadb entry for the same file.
-    pfc::string8 canonical;
-    try {
-        filesystem::g_get_canonical_path(("file://" + native).c_str(), canonical);
-    } catch (...) {
-        canonical.reset();
-    }
-    if (canonical.is_empty()) {
+    metadb_handle_ptr handle = handleForNativePath(native);
+    if (handle.is_empty()) {
         logError(("Library save: swap could not convert the path, entries left as they are: " + native).c_str());
         return;
     }
-    metadb_handle_ptr handle = metadb::get()->handle_create(canonical.c_str(), 0);
 
     // One undo point per track, before its rows change.
     pm->playlist_undo_backup(playlist);
@@ -357,6 +368,26 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                         flatWidth:flatWidth
                                             index:i
                                               seq:seq];
+        // An .m4a gets its TIDAL id through foobar2000 before its rows swap,
+        // so Pull sees the tag the moment the row changes. One already there
+        // (skipped) is tagged too; the filter leaves a tagged file alone.
+        bool unprotected = false;
+        const bool landed = result.path &&
+            (result.outcome == JLTidalSaveOutcomeSaved || result.outcome == JLTidalSaveOutcomeSkipped);
+        if (landed && [result.path.pathExtension.lowercaseString isEqualToString:@"m4a"]) {
+            const BOOL tagged = [self writeIDTagsToFile:result.path
+                                                trackID:result.tagTrackID
+                                                   isrc:result.tagISRC];
+            unprotected = !tagged;
+            if (!tagged && !_quitting.load()) {
+                saverError([NSString stringWithFormat:
+                            @"could not write the TIDAL_TRACK_ID tag, not protected from Pull: %@",
+                            [self relPath:result.path root:root]]);
+            }
+        } else if (result.outcome == JLTidalSaveOutcomeSaved && result.untagged) {
+            unprotected = true;
+        }
+        if (landed && unprotected) untagged++;
         {
             const NSUInteger batchID = (NSUInteger)seq;
             NSString *name = result.name ?: [NSString stringWithFormat:@"Track %@", trackID];
@@ -368,7 +399,6 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                 }
             }];
         }
-        if (result.outcome == JLTidalSaveOutcomeSaved && result.untagged) untagged++;
         switch (result.outcome) {
             case JLTidalSaveOutcomeSaved: saved++; break;
             case JLTidalSaveOutcomeSkipped: skipped++; break;
@@ -385,12 +415,12 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     if (cancelled > 0) summary = [summary stringByAppendingFormat:@", %ld cancelled", (long)cancelled];
     saverLog(summary);
     if (untagged > 0) {
-        // Once per batch. Pull and Push recognise a saved file by its
-        // TIDAL_TRACK_ID tag; without it, a Pull that updates the playlist
-        // puts the tidal:// entry back in its place.
+        // Once per batch, only for failures. Pull and Push recognise a saved
+        // file by its TIDAL_TRACK_ID tag; without it, a Pull that updates the
+        // playlist puts the tidal:// entry back in its place.
         saverLog([NSString stringWithFormat:
-                  @"%ld saved file(s) have no TIDAL_TRACK_ID tag (.m4a, or saved without ffmpeg); "
-                  @"a Pull that updates their playlist replaces them with the tidal:// entries again",
+                  @"%ld file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without "
+                  @"ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again",
                   (long)untagged]);
     }
     // After every swap of the batch was queued, so it arrives after them.
@@ -428,6 +458,8 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                flatWidth:flatWidth
                                      seq:seq];
     result.name = displayName;
+    result.tagTrackID = track.trackID.length ? track.trackID : trackID;
+    result.tagISRC = track.isrc;
     return result;
 }
 
@@ -611,7 +643,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     saverLog([NSString stringWithFormat:@"saved (%@): %@",
               info.qualityDescription, [self relPath:finalPath root:root]]);
     TrackResult saved = makeResult(JLTidalSaveOutcomeSaved, nil, finalPath);
-    saved.untagged = !wroteTagged || [finalPath.pathExtension.lowercaseString isEqualToString:@"m4a"];
+    saved.untagged = !wroteTagged;
     return saved;
 }
 
@@ -629,6 +661,86 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 - (NSString *)relPath:(NSString *)path root:(NSString *)root {
     NSString *prefix = [root stringByAppendingString:@"/"];
     return [path hasPrefix:prefix] ? [path substringFromIndex:prefix.length] : path;
+}
+
+#pragma mark - Tags through foobar2000
+
+// Worker queue. Writes TIDAL_TRACK_ID (and ISRC when known) into a finished
+// file with foobar2000's own tag writer: ffmpeg's mp4 muxer drops both, and
+// without the id a Pull that updates the playlist puts the tidal:// entry
+// back. Waits for the write (at most 30 s, less on quit), so the swap and
+// the batch end stay after it. YES when the file carries the tag afterwards.
+- (BOOL)writeIDTagsToFile:(NSString *)nativePath
+                  trackID:(NSString *)trackID
+                     isrc:(NSString *)isrc {
+    if (trackID.length == 0 || nativePath.length == 0 || _quitting.load()) return NO;
+
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    auto succeeded = std::make_shared<std::atomic<bool>>(false);
+    auto alreadyTagged = std::make_shared<std::atomic<bool>>(false);
+    // Copies only: the filter runs on the tag writer's thread.
+    const std::string native(nativePath.UTF8String);
+    const std::string tid(trackID.UTF8String);
+    const std::string isrcValue(isrc.length ? isrc.UTF8String : "");
+
+    fb2k::inMainThread([self, done, succeeded, alreadyTagged, native, tid, isrcValue]() {
+        if ([self isQuitting]) {
+            dispatch_semaphore_signal(done);
+            return;
+        }
+        metadb_handle_ptr handle = handleForNativePath(native);
+        if (handle.is_empty()) {
+            logError(("Library save: tag write could not convert the path: " + native).c_str());
+            dispatch_semaphore_signal(done);
+            return;
+        }
+        auto filter = file_info_filter::create(
+            [tid, isrcValue, alreadyTagged](trackRef, t_filestats, file_info &info) -> bool {
+                bool changed = false;
+                const char *currentID = info.meta_get("TIDAL_TRACK_ID", 0);
+                if (currentID == nullptr || tid != currentID) {
+                    info.meta_set("TIDAL_TRACK_ID", tid.c_str());
+                    changed = true;
+                }
+                if (!isrcValue.empty()) {
+                    const char *currentISRC = info.meta_get("ISRC", 0);
+                    if (currentISRC == nullptr || isrcValue != currentISRC) {
+                        info.meta_set("ISRC", isrcValue.c_str());
+                        changed = true;
+                    }
+                }
+                if (!changed) alreadyTagged->store(true);
+                return changed;
+            });
+        // on_completion always runs on the main thread.
+        auto notify = fb2k::makeCompletionNotify([done, succeeded, alreadyTagged](unsigned status) {
+            succeeded->store(status == metadb_io_v2::update_info_success || alreadyTagged->load());
+            dispatch_semaphore_signal(done);
+        });
+        metadb_handle_list list;
+        list.add_item(handle);
+        try {
+            metadb_io_v2::get()->update_info_async(
+                list, filter, core_api::get_main_window(),
+                metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_no_errors |
+                    metadb_io_v2::op_flag_delay_ui,
+                notify);
+        } catch (const std::exception &e) {
+            logError((std::string("Library save: tag write did not start: ") + e.what()).c_str());
+            dispatch_semaphore_signal(done);
+        }
+    });
+
+    // 30 s in half-second steps, so a quit does not wait out the rest.
+    for (int step = 0; step < 60; step++) {
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC)) == 0) {
+            if (alreadyTagged->load()) logDebug(("Library save: tag already present: " + native).c_str());
+            return succeeded->load();
+        }
+        if (_quitting.load()) return NO;
+    }
+    saverError([NSString stringWithFormat:@"tag write did not finish within 30 s: %@", nativePath]);
+    return NO;
 }
 
 #pragma mark - Playlist swap

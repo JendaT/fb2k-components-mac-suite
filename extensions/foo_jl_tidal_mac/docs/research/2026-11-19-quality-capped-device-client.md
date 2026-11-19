@@ -29,3 +29,4 @@
 ## Status
 
 - **Option 1 built 2026-11-19** (browser sign-in, `src/Core/PKCEAuth`, `TidalAuthService`). The session's client kind is stored with the refresh token and picks the refresh client. Whether TIDAL then serves LOSSLESS and HI_RES_LOSSLESS needs the live check after a real sign-in.
+- **Option 2 built 2026-11-19** (`TidalLibrarySaver`). After an `.m4a` is final, `metadb_io_v2::update_info_async` with a `file_info_filter` sets `TIDAL_TRACK_ID` and `ISRC`; the worker waits for it (30 s cap) before the row swap. Not yet checked in the app.

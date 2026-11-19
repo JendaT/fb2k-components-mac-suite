@@ -996,7 +996,7 @@ Display P3 colors contributed by @Scannou (#55).
 - **Flat Save to folder**: Optional `NN - Artist - Title` files straight in the chosen folder, no album folders.
 - **Download window**: Progress with Cancel, then counts and the reason for each skipped or failed track.
 - **Library > TIDAL menu**: Pull and Push without the browser panel, assignable to keyboard shortcuts.
-- **Downloaded files stay**: Pull and Push recognise saved FLAC files by their `TIDAL_TRACK_ID` tag.
+- **Downloaded files stay**: Pull and Push recognise saved files by their `TIDAL_TRACK_ID` tag.
 - **Browser sign-in**: Sign in with the browser for FLAC and hi-res; the device-code sign-in gets AAC 320 at most.
 
 #### Changed
@@ -1004,6 +1004,7 @@ Display P3 colors contributed by @Scannou (#55).
 
 #### Fixed
 - **Half-written downloads**: Files appear only once complete.
+- **AAC downloads keep their TIDAL id**: `.m4a` files are tagged through foobar2000, so Pull keeps them.
 
 ### [0.4.1] - 2026-11-15
 
