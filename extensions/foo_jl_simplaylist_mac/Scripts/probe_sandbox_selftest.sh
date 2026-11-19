@@ -798,6 +798,7 @@ def prefs_trial(index, trial):
 # panel in the shell when the layout the process started with names jl_shell), the action, the line. A step fault notes
 # # fault_exit and the plan ends there, with no plan end and nothing the host writes at quit, as the probe's _exit(70).
 # shell_rewrite (app_mode): the host writes the saved layout back over the switch's line at quit (R2 not holding).
+# shell_switch_fails (app_mode): the switch writes nothing and says failed, so R2 is never measured.
 shell_plan = any(t.get("kind") == "shell_trial" for t in plan["trials"])
 fault_exited = False
 ST_PROFILE = os.path.join(home, "Library/foobar2000-v2")
@@ -865,9 +866,9 @@ def shell_trial(index, trial):
                         record.get("saved_sha256", "-"), record.get("saved_bytes", "-"), record.get("written_sha256", "-"),
                         st_sha(ST_LINE), changed, kept, restart, 1 if restart == "recorded" else 0, "ab" * 32))
 
-    def stop(point, mode_before, changed=0):
+    def stop(point, mode_before, changed=0, kept=0):
         global fault_exited
-        line(point, "stopped", mode_before, st_record(), "none", changed=changed)
+        line(point, "stopped", mode_before, st_record(), "none", kept, changed)
         lines.append("# fault_exit\t%d\tindex=%d point=%s code=70" % (now, index, point))
         fault_exited = True
 
@@ -881,6 +882,8 @@ def shell_trial(index, trial):
     if action == "switch":
         if mode_before not in ("ready", "own_layout", "layout_changed"):
             result = "refused"
+        elif mode == "shell_switch_fails":
+            result = "failed"
         else:
             if mode_before == "layout_changed":
                 # N17: the older saved copy kept, then the record left behind removed, before the normal switch.
@@ -920,7 +923,7 @@ def shell_trial(index, trial):
                     st_write(os.path.join(ST_FOLDER, "UI-Layout.shell-edited.txt"), layout)
                     kept = 1
                 if fault == "back_after_edited_copy":
-                    return stop(fault, mode_before)
+                    return stop(fault, mode_before, kept=kept)
                 if record.get("existed") == "1":
                     st_write(ST_LAYOUT, st_read(os.path.join(ST_FOLDER, "UI-Layout.saved.txt")))
                 elif os.path.exists(ST_LAYOUT):
@@ -5056,6 +5059,7 @@ output_has "launch 3, then listops and smoke" "stdry.shell_trial.r3.app.a1: shel
 output_has "prefs-diff takes tabs and fails on a removed key (N14)" "probe_sandbox.sh prefs-diff stdry.shell_trial.r1.app.a1 --restore --allow-added-tabs --fail-removed"
 output_has "launch 3's smoke-check" "probe_sandbox.sh smoke-check stdry.shell_trial.r3.app.a<n>"
 output_has "the verdict to come" "probe_report.py --shell-trial-verdict"
+output_has "and what it says of R2" "probe_report.py --shell-trial-r2 on the same launches"
 same "no wait takes a fault exit" "$(printf '%s\n' "$OUTPUT" | grep -c -- '--fault-exit')" "0"
 same "it writes nothing" "$(launch_folders stdry)" "0"
 expect_measure "a dry run of a step fault" 0 -- --shell-trial after_state --label stdry --dry-run
@@ -5063,8 +5067,15 @@ output_has "two launches" "The shell trial run after_state: 2 launches on one fr
 output_has "the fault's launch" "stdry.shell_trial.r1.app.a1: shell_trial switch with the fault after_state, which exits there (70) as a crash would"
 output_has "its wait takes the fault exit" "probe_sandbox.sh wait stdry.shell_trial.r1.app.a1 --timeout 720 --fault-exit"
 same "and only its" "$(printf '%s\n' "$OUTPUT" | grep -c -- '--fault-exit')" "1"
+same "a switch stopped at its fault takes no R2" "$(printf '%s\n' "$OUTPUT" | grep -c -- '--shell-trial-r2')" "0"
 expect_measure "a dry run of the edit" 0 -- --shell-trial edited --label stdry --dry-run
 output_has "the edit between launches 1 and 2" "probe_sandbox.sh prepare-run --layout $PL/shell-trial-edited.txt"
+expect_measure "a dry run of back_after_edited_copy (N7)" 0 -- --shell-trial back_after_edited_copy --label stdry --dry-run
+output_has "three launches, the last a Back" "The shell trial run back_after_edited_copy: 3 launches on one fresh run copy with JL Shell added (switch back back)"
+output_has "the edit between launches 1 and 2" "probe_sandbox.sh prepare-run --layout $PL/shell-trial-edited.txt"
+output_has "launch 2's Back stops at the fault" "stdry.shell_trial.r2.app.a1: shell_trial back with the fault back_after_edited_copy, which exits there (70) as a crash would"
+output_has "launch 3's Back has none" "stdry.shell_trial.r3.app.a1: shell_trial back"
+same "only launch 2's wait takes a fault exit" "$(printf '%s\n' "$OUTPUT" | grep -c -- '--fault-exit')" "1"
 expect_measure "a dry run of the negative control" 0 -- --shell-trial skip_restore --label stdry --dry-run
 output_has "its Back" "stdry.shell_trial.r2.app.a1: shell_trial back with the fault skip_restore"
 
@@ -5094,10 +5105,25 @@ output_has "its verdict" "Shell trial (after_layout): pass"
 same "launch 1 ended at its fault, with no plan_done" \
     "$(cat "$ROOT/out/stal.shell_trial.r1.app.a1"/events-*.tsv | grep -c '^# plan_done') $(cat "$ROOT/out/stal.shell_trial.r1.app.a1"/events-*.tsv | grep -c '^# fault_exit')" "0 1"
 same "the copy left in the shell" "$(cat "$RUN_SHELL/UI-Layout.txt" | cut -d' ' -f1)" "jl_shell"
-for fault in after_saved after_state corrupt_saved back_after_edited_copy back_after_restore; do
+for fault in after_saved after_state corrupt_saved back_after_restore; do
     expect_measure "$fault" 0 -- --shell-trial "$fault" --label "st_$fault"
     output_has "its verdict" "Shell trial ($fault): pass"
 done
+# N7's back_after_edited_copy state: the edit's copy written, the layout not yet restored. Launch 3's Back from there ends.
+expect_measure "back_after_edited_copy" 0 -- --shell-trial back_after_edited_copy --label st_back_after_edited_copy
+output_has "its verdict" "Shell trial (back_after_edited_copy): pass"
+same "launch 2: back, stopped at the fault" "$(st_plan_of st_back_after_edited_copy.shell_trial.r2.app.a1)" \
+    "['shell_trial'] back_after_edited_copy back back_after_edited_copy"
+same "launch 3: back" "$(st_plan_of st_back_after_edited_copy.shell_trial.r3.app.a1)" "['shell_trial'] back_after_edited_copy back -"
+same "launch 2's line: stopped from in_shell_edited with the edit kept" \
+    "$(cat "$ROOT/out/st_back_after_edited_copy.shell_trial.r2.app.a1"/events-*.tsv | grep '^# shell_trial	' | grep -o 'step=[a-z_]* result=[a-z]* mode_before=[a-z_]* mode=[a-z_]*\|kept_edited=[01]' | tr '\n' ' ')" \
+    "step=back_after_edited_copy result=stopped mode_before=in_shell_edited mode=in_shell_edited kept_edited=1 "
+same "launch 3 read in_shell_edited and ended ready" \
+    "$(cat "$ROOT/out/st_back_after_edited_copy.shell_trial.r3.app.a1"/events-*.tsv | grep '^# shell_trial	' | grep -o 'result=[a-z]* mode_before=[a-z_]* mode=[a-z_]*')" \
+    "result=done mode_before=in_shell_edited mode=ready"
+same_file "the copy's layout as base's again" "$ROOT/base/Library/foobar2000-v2/UI-Layout.txt" "$RUN_SHELL/UI-Layout.txt"
+same_file "the edit kept as UI-Layout.shell-edited.txt" "$PL/shell-trial-edited.txt" "$RUN_SHELL/simplaylist_shell/UI-Layout.shell-edited.txt"
+same "state.txt gone" "$(ls "$RUN_SHELL/simplaylist_shell" | tr '\n' ' ')" "UI-Layout.saved.txt UI-Layout.shell-edited.txt "
 expect_measure "the negative control fails" 2 -- --shell-trial skip_restore --label stsk
 output_has "says which" "Shell trial (skip_restore): fail: Launch 2's Back ran to its end from in_shell and put the saved bytes back: the mode reads ready"
 output_has "and the file check" "Launch 3: UI-Layout.txt is the layout as it was before the run, byte for byte"
@@ -5107,8 +5133,16 @@ if report_of stsk | grep -q '^- the shell trial run'; then bad "the report flags
 echo shell_rewrite > "$FAKE/app_mode"
 expect_measure "R2 not holding fails, and says the stop condition" 2 -- --shell-trial main --label str2
 output_has "the R2 check" "R2: after launch 1's quit UI-Layout.txt still holds the line the switch wrote"
-output_has "the stop condition" "R2 doesn't hold: the host rewrote UI-Layout.txt at launch 1's quit. P9-10 doesn't start"
+output_has "the stop condition" "R2 doesn't hold: the host rewrote UI-Layout.txt at launch 1's quit ("
+output_has "and P9-10 waits" "P9-10 doesn't start; report to the user"
 if report_of str2 | grep -q "^- the shell trial run: R2"; then ok; else bad "the report doesn't flag R2"; fi
+# A switch that never wrote the line measures nothing of R2: a plain failure, not the stop condition.
+echo shell_switch_fails > "$FAKE/app_mode"
+expect_measure "R2 not measured fails, without the stop condition" 2 -- --shell-trial main --label str2n
+output_has "the check" "R2 was measured: launch 1's switch is shown to have written the line"
+output_has "says R2 wasn't measured, and why" "R2 was not measured: launch 1's switch didn't run to its end: action=switch step=end result=failed"
+if printf '%s\n' "$OUTPUT" | grep -q "R2 doesn't hold"; then bad "a switch that never wrote said the stop condition"; else ok; fi
+output_has "and exits as a plain failure" "a check of the shell trial failed"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

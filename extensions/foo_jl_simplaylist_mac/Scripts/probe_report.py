@@ -22,6 +22,7 @@ Usage:
     probe_report.py --sort-quit-verdict <launch 1's folder> <launch 2's folder>
     probe_report.py --sort-ab <a launch's folder> <a launch's folder>...
     probe_report.py --shell-trial-verdict <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
+    probe_report.py --shell-trial-r2 <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -114,8 +115,10 @@ The shell trial (P9-9, measure_open_path.sh --shell-trial): a run's two or three
 one shell_trial action each. --shell-trial-verdict prints the run's, pass or fail and which: the files from the census (from
 version 5 it holds the copy's UI-Layout.txt and the trial's simplaylist_shell/ files by hash, so a launch that changes them
 reads changed, but in a shell_trial launch, where they are the trial's own files), the trial's line, its panels census and
-the fault runs' table; skip_restore is the negative control, which must fail. The report's "Shell trial" section holds the
-checks and notes (the window after the outside write, Mac.UI.layoutID, the shell's version).
+the fault runs' table; skip_restore is the negative control, which must fail. --shell-trial-r2 prints what the same launches
+say of R2 (the stop condition): held, rewritten (launch 1's switch is shown to have written the line and the layout launch 2
+found isn't it), not measured with the reason, or not taken (a run whose launch 1 stops at its fault). The report's "Shell
+trial" section holds the checks and notes (the window after the outside write, Mac.UI.layoutID, the shell's version).
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -8196,30 +8199,34 @@ SHELL_TRIAL_RUN_ACTIONS = {
     "after_state": ("switch", "mode"),
     "after_layout": ("switch", "mode"),
     "corrupt_saved": ("switch", "back", "mode"),
-    "back_after_edited_copy": ("switch", "back", "mode"),
+    "back_after_edited_copy": ("switch", "back", "back"),
     "back_after_restore": ("switch", "back", "mode"),
 }
 SHELL_TRIAL_SWITCH_FAULTS = ("after_saved", "after_state", "after_layout")
 SHELL_TRIAL_BACK_FAULTS = ("back_after_edited_copy", "back_after_restore")
-# The fault runs' table (p9-design P9-9, N7): the mode the last launch reads, and what UI-Layout.txt then holds: pre, the
-# layout as it was before the run, or written, the line the switch wrote.
+# The runs whose driver writes Scripts/layouts/shell-trial-edited.txt over the switch's line between launches 1 and 2.
+SHELL_TRIAL_EDIT_RUNS = ("edited", "back_after_edited_copy")
+# The fault runs' table (p9-design P9-9, N7; ShellTrialTests' "the mode at each crash point"): the mode the last launch reads,
+# and what UI-Layout.txt then holds: pre, the layout as it was before the run; written, the line the switch wrote; edit, the
+# driver's edit. back_after_edited_copy's launch 3 reads its mode, then a Back from there runs to its end.
 SHELL_TRIAL_FAULT_TABLE = {
     "after_saved": ("ready", "pre"),
     "after_state": ("own_layout", "pre"),
     "after_layout": ("in_shell", "written"),
     "corrupt_saved": ("backup_damaged", "written"),
-    "back_after_edited_copy": ("in_shell", "written"),
+    "back_after_edited_copy": ("in_shell_edited", "edit"),
     "back_after_restore": ("own_layout", "pre"),
 }
 # What a step fault leaves, from that launch's census after: whether state.txt is there, and what UI-Layout.txt holds. The
-# saved copy is the layout before the run in every one.
+# saved copy is the layout before the run in every one; at back_after_edited_copy the edit's copy is the edit too.
 SHELL_TRIAL_FAULT_FILES = {
     "after_saved": (False, "pre"),
     "after_state": (True, "pre"),
     "after_layout": (True, "written"),
-    "back_after_edited_copy": (True, "written"),
+    "back_after_edited_copy": (True, "edit"),
     "back_after_restore": (True, "pre"),
 }
+SHELL_TRIAL_LAYOUT_WORDS = {"pre": "as before the run", "written": "the written line", "edit": "the edit"}
 SHELL_TRIAL_PANEL_KEYS = ("host", "slot", "chrome", "bind", "hidden")
 # The words a shell_trial line can carry: mode and mode_before are ShellTrial.h's shellTrialModeName (layout_changed since
 # N17, D297), result the probe's own (OpenPathProbe.mm; record_not_removed since N17). probe_report_check.py holds both to
@@ -8230,6 +8237,9 @@ SHELL_TRIAL_RESULTS = ("done", "refused", "backup_damaged", "failed", "stopped",
 ST_SWITCH = "Launch 1's switch ran to its end from ready, and the mode reads in_shell"
 ST_SAVED = "The saved copy is the layout as it was before the run, byte for byte"
 ST_R2 = "R2: after launch 1's quit UI-Layout.txt still holds the line the switch wrote"
+ST_R2_MEASURED = ("R2 was measured: launch 1's switch is shown to have written the line (its line read it back, and the census "
+                  "after launch 1 holds its saved copy and state.txt), and the censuses after launch 1 and before launch 2 "
+                  "read the layout")
 ST_RESTART = "Launch %d's restart was recorded and never run (P9-D19, N14)"
 ST_HOSTED = "Launch 2: the shell hosts SimPlaylist (host=1 slot=page)"
 ST_EDIT = "The edit between launches 1 and 2 took: UI-Layout.txt is neither the written line nor the layout before the run"
@@ -8248,6 +8258,10 @@ ST_FAULT = "Launch %d stopped at %s and exited there as a crash would (70)"
 ST_FAULT_FILES = "The files at %s: the saved copy the layout before the run, state.txt %s, UI-Layout.txt %s"
 ST_MODE = "Launch %d reads %s with UI-Layout.txt %s, and writes nothing"
 ST_SHOWN = "Launch %d: the shell hosts SimPlaylist (host=1 slot=page)"
+ST_RESUME_MODE = ("Launch %d reads %s, the table's mode for what the fault left: the edit in place, its copy kept, state.txt "
+                  "there")
+ST_RESUME_BACK = ("Launch %d's Back from there ran to its end: ready, the layout before the run back, state.txt gone, the saved "
+                  "copy and the edit's copy kept")
 ST_PREFS = "Prefs: only frame and tab keys in every launch (prefs-diff --allow-added-tabs --fail-removed)"
 ST_MANIFEST = "The daily files untouched in every launch (manifest-diff)"
 ST_PLAYED = "Nothing played: no guard stop (K2)"
@@ -8330,8 +8344,9 @@ def shell_unchanged(launch):
         before["shell_trial"].get("folder", {}).get("folder", "-"), after["shell_trial"].get("folder", {}).get("folder", "-"))
 
 
-def shell_fault_checks(launch, number, fault, pre, written):
-    """A launch stopped by a step fault: its line and # fault_exit at that point, no trial_end, and the files it left."""
+def shell_fault_checks(launch, number, fault, pre, written, edit=None):
+    """A launch stopped by a step fault: its line and # fault_exit at that point, no trial_end, and the files it left. edit is
+    the driver's edit as (vh, bytes), from the census before launch 2, in a run that has one."""
     record = launch.shell_trial or {}
     exited = launch.fault_exit or {}
     trial = shell_trial_of(launch)
@@ -8344,17 +8359,21 @@ def shell_fault_checks(launch, number, fault, pre, written):
     _, after = shell_censuses(launch)
     state_there, layout_kind = SHELL_TRIAL_FAULT_FILES[fault]
     saved, state, layout = shell_file(after, "saved"), shell_file(after, "state"), shell_layout(after)
-    want = (pre[0] if pre else None) if layout_kind == "pre" else written
+    want = {"pre": pre[0] if pre else None, "written": written,
+            "edit": edit[0] if shell_there(edit) else None}[layout_kind]
     ok = (pre is not None and saved == pre and (shell_there(state) if state_there else state is not None and state[0] == "none")
-          and layout is not None and layout[0] == want)
+          and layout is not None and want is not None and layout[0] == want)
     if fault == "back_after_edited_copy":
+        # The edit's copy written before the fault: N7's crash point, the layout not yet restored.
         edited = shell_file(after, "edited")
-        ok = ok and edited is not None and edited[0] == "none"
+        ok = ok and shell_there(edited) and edited == edit
     checks.append((ST_FAULT_FILES % (fault, "there" if state_there else "not there",
-                                     "as before the run" if layout_kind == "pre" else "the written line"), ok,
+                                     SHELL_TRIAL_LAYOUT_WORDS[layout_kind] +
+                                     (", its copy kept" if fault == "back_after_edited_copy" else "")), ok,
                    "the layout before the run %s; after launch %d: saved %s, state %s, UI-Layout.txt %s%s" % (
                        shell_text(pre), number, shell_text(saved), shell_text(state), shell_text(layout),
-                       (", edited %s" % shell_text(shell_file(after, "edited"))) if fault == "back_after_edited_copy" else "")))
+                       (", edited %s; the edit %s" % (shell_text(shell_file(after, "edited")), shell_text(edit)))
+                       if fault == "back_after_edited_copy" else "")))
     return checks
 
 
@@ -8367,13 +8386,102 @@ def shell_mode_checks(launch, number, run, pre, written):
     layout = shell_layout(before)
     want = (pre[0] if pre else None) if layout_kind == "pre" else written
     same, said = shell_unchanged(launch)
-    checks = [(ST_MODE % (number, want_mode, "as before the run" if layout_kind == "pre" else "the written line"),
+    checks = [(ST_MODE % (number, want_mode, SHELL_TRIAL_LAYOUT_WORDS[layout_kind]),
                record.get("action") == "mode" and record.get("result") == "read" and record.get("mode") == want_mode and
                layout is not None and layout[0] == want and same,
                "%s; %s" % (shell_got(record, "result", "mode"), said))]
     if run == "after_layout":
         checks.append((ST_SHOWN % number, shell_hosted(launch), shell_panels_text(shell_panels(launch, "start"))))
     return checks
+
+
+def shell_resume_checks(launch, number, run, pre, edit):
+    """back_after_edited_copy's launch 3: what the fault left reads the table's mode, and a Back from there runs to its end,
+    the edit's copy still the edit."""
+    want_mode, _ = SHELL_TRIAL_FAULT_TABLE[run]
+    record = launch.shell_trial or {}
+    before, after = shell_censuses(launch)
+    files_before = (shell_layout(before), shell_file(before, "edited"), shell_file(before, "state"), shell_file(before, "saved"))
+    files_after = (shell_layout(after), shell_file(after, "edited"), shell_file(after, "state"), shell_file(after, "saved"))
+    layout_b, edited_b, state_b, saved_b = files_before
+    layout_a, edited_a, state_a, saved_a = files_after
+
+    def files_text(files):
+        return "UI-Layout.txt %s, edited %s, state %s, saved %s" % tuple(shell_text(found) for found in files)
+
+    checks = [(ST_RESUME_MODE % (number, want_mode),
+               record.get("action") == "back" and record.get("mode_before") == want_mode and shell_there(edit) and
+               layout_b == edit and edited_b == edit and shell_there(state_b) and pre is not None and saved_b == pre,
+               "%s; before launch %d: %s; the edit %s, the layout before the run %s" % (
+                   shell_got(record, "action", "mode_before"), number, files_text(files_before), shell_text(edit),
+                   shell_text(pre)))]
+    trial = shell_trial_of(launch)
+    ended = trial.end_fields.get("status", "unfinished") if trial else "no trial"
+    checks.append((ST_RESUME_BACK % number,
+                   record.get("step") == "end" and record.get("result") == "done" and record.get("mode") == "ready" and
+                   pre is not None and record.get("layout_sha") == pre[0] and record.get("kept_edited") == "1" and
+                   ended == "ok" and layout_a == pre and state_a is not None and state_a[0] == "none" and saved_a == pre and
+                   shell_there(edit) and edited_a == edit,
+                   "%s; ended %s; after launch %d: %s" % (
+                       shell_got(record, "step", "result", "mode", "layout_sha", "kept_edited"), ended, number,
+                       files_text(files_after))))
+    checks.append((ST_RESTART % number, record.get("restart") == "recorded" and record.get("restarts") == "1",
+                   shell_got(record, "restart", "restarts")))
+    return checks
+
+
+def shell_edit_check(layout_before2, pre, written):
+    """The driver's edit between launches 1 and 2 took: launch 2 found neither the written line nor the layout before."""
+    return (ST_EDIT, shell_there(layout_before2) and layout_before2[0] != written and
+            (pre is None or layout_before2[0] != pre[0]),
+            "UI-Layout.txt before launch 2 %s; the written line %s" % (shell_text(layout_before2), shell_hash_text(written)))
+
+
+def shell_trial_r2(launches):
+    """R2 (p9-design P9-9, the stop condition) from a run's launches in order: (state, what it rests on). held: UI-Layout.txt
+    after launch 1's quit is the line the switch wrote. rewritten: launch 1's switch is shown to have written the line (its
+    line read the written line back at its end, and the census after launch 1 holds its saved copy and state.txt, so it
+    wrote the profile the census reads), and the layout launch 1's quit left for launch 2 is another, as the census before
+    launch 2 agrees (in a run with the driver's edit that census holds the edit, which isn't the line either). not
+    measured: what isn't shown, the reason. not taken: a run whose launch 1 stops at its fault, before the switch's end."""
+    if not launches:
+        return "not measured", "no launch"
+    run = shell_trial_spec(launches[0]).get("run")
+    if run in SHELL_TRIAL_SWITCH_FAULTS:
+        return "not taken", "launch 1 of %s stops at its fault before the switch's end" % run
+    first = launches[0]
+    record = first.shell_trial
+    if not record:
+        return "not measured", "launch 1 has no shell_trial line"
+    if record.get("action") != "switch" or record.get("step") != "end" or record.get("result") != "done":
+        return "not measured", "launch 1's switch didn't run to its end: %s" % shell_got(record, "action", "step", "result",
+                                                                                        "reason")
+    written = record.get("written_sha", "-")
+    if written in ("-", "") or written != record.get("line_hash") or record.get("layout_sha") != written:
+        return "not measured", "launch 1's line doesn't read the line it wrote back: %s" % shell_got(
+            record, "layout_sha", "written_sha", "line_hash")
+    _, after1 = shell_censuses(first)
+    layout1 = shell_layout(after1)
+    if layout1 is None or layout1[0] in ("error", "-"):
+        return "not measured", "the census after launch 1 doesn't read UI-Layout.txt: %s" % shell_text(layout1)
+    # The switch's files in the profile the census reads; whether the saved copy is the layout before is ST_SAVED's.
+    saved1, state1 = shell_file(after1, "saved"), shell_file(after1, "state")
+    if not shell_there(saved1) or not shell_there(state1):
+        return "not measured", "the census after launch 1 doesn't hold the switch's files: saved %s, state %s" % (
+            shell_text(saved1), shell_text(state1))
+    if len(launches) < 2:
+        return "not measured", "no launch 2"
+    before2, _ = shell_censuses(launches[1])
+    layout2 = shell_layout(before2)
+    if layout2 is None or layout2[0] in ("error", "-"):
+        return "not measured", "the census before launch 2 doesn't read UI-Layout.txt: %s" % shell_text(layout2)
+    said = "UI-Layout.txt after launch 1's quit %s, before launch 2 %s; the line written %s" % (
+        shell_text(layout1), shell_text(layout2), shell_hash_text(written))
+    if layout1[0] == written:
+        return "held", said
+    if layout2[0] == written:
+        return "not measured", "the census after launch 1 and the one before launch 2 disagree: " + said
+    return "rewritten", said
 
 
 def shell_trial_checks(launches):
@@ -8413,10 +8521,12 @@ def shell_trial_checks(launches):
                        rec1.get("saved_bytes") == pre[1],
                        "the layout before the run %s; the saved copy after launch 1 %s; the record's %s" % (
                            shell_text(pre), shell_text(saved), shell_got(rec1, "saved_sha", "saved_bytes"))))
-        layout1 = shell_layout(after1)
-        checks.append((ST_R2, layout1 is not None and layout1[0] == rec1.get("written_sha") == rec1.get("line_hash"),
-                       "UI-Layout.txt after launch 1's quit %s; %s" % (shell_text(layout1),
-                                                                      shell_got(rec1, "written_sha", "line_hash"))))
+        # R2 is judged only where it was measured; where it wasn't, the run fails on that, not on R2 (the stop condition).
+        r2, r2_said = shell_trial_r2(launches)
+        if r2 in ("held", "rewritten"):
+            checks.append((ST_R2, r2 == "held", r2_said))
+        else:
+            checks.append((ST_R2_MEASURED, False, r2_said))
         checks.append((ST_RESTART % 1, rec1.get("restart") == "recorded" and rec1.get("restarts") == "1",
                        shell_got(rec1, "restart", "restarts")))
         second = launches[1]
@@ -8438,17 +8548,21 @@ def shell_trial_checks(launches):
                                shell_text(shell_file(after2, "state")))))
             checks += shell_mode_checks(launches[2], 3, run, pre, written)
         elif run in SHELL_TRIAL_BACK_FAULTS:
-            checks += shell_fault_checks(second, 2, run, pre, written)
-            checks += shell_mode_checks(launches[2], 3, run, pre, written)
+            edit = None
+            if run in SHELL_TRIAL_EDIT_RUNS:
+                edit = shell_layout(before2)
+                checks.append(shell_edit_check(edit, pre, written))
+            checks += shell_fault_checks(second, 2, run, pre, written, edit)
+            if run == "back_after_edited_copy":
+                checks += shell_resume_checks(launches[2], 3, run, pre, edit)
+            else:
+                checks += shell_mode_checks(launches[2], 3, run, pre, written)
         else:
             edited = run == "edited"
             checks.append((ST_HOSTED, shell_hosted(second), shell_panels_text(shell_panels(second, "start"))))
             layout_before2 = shell_layout(before2)
             if edited:
-                checks.append((ST_EDIT, shell_there(layout_before2) and layout_before2[0] != written and
-                               (pre is None or layout_before2[0] != pre[0]),
-                               "UI-Layout.txt before launch 2 %s; the written line %s" % (shell_text(layout_before2),
-                                                                                         shell_hash_text(written))))
+                checks.append(shell_edit_check(layout_before2, pre, written))
             want_before = "in_shell_edited" if edited else "in_shell"
             trial2 = shell_trial_of(second)
             ended2 = trial2.end_fields.get("status", "unfinished") if trial2 else "no trial"
@@ -9285,6 +9399,9 @@ def main():
                         "launches (N15): a table by step and arm, then \"result: gain\" or \"result: no gain: <why>\"")
     parser.add_argument("--shell-trial-verdict", metavar="FOLDER", nargs="+", help="prints what a --shell-trial run came to "
                         "(P9-9), its launches' folders in order, two or three: pass, or fail and which checks")
+    parser.add_argument("--shell-trial-r2", metavar="FOLDER", nargs="+", help="prints what the same launches say of R2, the "
+                        "stop condition: \"held: \", \"rewritten: \", \"not measured: \" or \"not taken: \" and what it "
+                        "rests on")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--spl-allow", metavar="FILE", default=DEFAULT_SPL_ALLOW,
@@ -9342,6 +9459,14 @@ def main():
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
         print(shell_trial_verdict(args.shell_trial_verdict))
+        return
+    if args.shell_trial_r2:
+        if len(args.shell_trial_r2) not in (2, 3):
+            parser.error("--shell-trial-r2 takes the run's two or three launches' folders, in order")
+        for folder in args.shell_trial_r2:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print("%s: %s" % shell_trial_r2([shell_verdict_launch(folder) for folder in args.shell_trial_r2]))
         return
     if args.sort_ab:
         for folder in args.sort_ab:

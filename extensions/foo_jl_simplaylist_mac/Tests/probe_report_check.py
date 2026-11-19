@@ -5745,8 +5745,9 @@ ST_FAULT = ["stfault.shell_trial.r%d.app.a1" % n for n in (1, 2)]
 ST_PRE, ST_WRITTEN = "1a" * 32, "2b" * 32
 
 
-def st_case(names, changes=None):
-    """The shell trial verdict of copies of the fixtures names, after changes: {launch number: [change(folder), ...]}."""
+def st_case(names, changes=None, judge=None):
+    """The shell trial verdict of copies of the fixtures names, after changes: {launch number: [change(folder), ...]}. judge,
+    given, takes the copies' folders instead of the verdict."""
     with tempfile.TemporaryDirectory() as folder:
         copies = []
         for name in names:
@@ -5756,7 +5757,17 @@ def st_case(names, changes=None):
         for number, edits in (changes or {}).items():
             for edit in edits:
                 edit(copies[number - 1])
-        return report.shell_trial_verdict(copies)
+        return (judge or report.shell_trial_verdict)(copies)
+
+
+def st_r2(folders):
+    """What a run's launches say of R2, by its state alone."""
+    return report.shell_trial_r2([report.shell_verdict_launch(folder) for folder in folders])[0]
+
+
+def st_checks(folders):
+    """The names of a run's checks, in order."""
+    return [what for what, _, _ in report.shell_trial_checks([report.shell_verdict_launch(folder) for folder in folders])]
 
 
 def st_line(tag, **fields):
@@ -5797,8 +5808,31 @@ check("shell trial: the main run's checks", [what for what, _, _ in report.shell
     report.ST_SWITCH, report.ST_SAVED, report.ST_R2, report.ST_RESTART % 1, report.ST_HOSTED, report.ST_BACK % "in_shell",
     report.ST_RESTART % 2, report.ST_AFTER_BACK, report.ST_L3_LAYOUT, report.ST_L3_MODE, report.ST_L3_PANELS,
     report.ST_L3_SMOKE, report.ST_L3_CENSUS, report.ST_WORDS, report.ST_PREFS, report.ST_MANIFEST, report.ST_PLAYED])
-check("shell trial: R2 not holding, the host's layout back at quit", st_case(ST_MAIN, {1: [
-    st_census("after", "layout", "vh", ST_PRE), st_census("after", "layout", "bytes", "993")]}), "fail: " + report.ST_R2)
+# R2 (the stop condition) is judged only where launch 1's switch is shown to have written the line: its line read the line
+# back and the census after launch 1 holds its saved copy and state.txt; and rewritten only when the layout launch 2 found
+# isn't the line either. Anything else is "not measured", which fails the run on ST_R2_MEASURED, never on ST_R2.
+st_rewritten = [st_census(when, "layout", field, value) for when in ("after",) for field, value in (("vh", ST_PRE),
+                                                                                                   ("bytes", "993"))]
+st_rewritten_2 = [st_census("before", "layout", "vh", ST_PRE), st_census("before", "layout", "bytes", "993")]
+check("shell trial: R2 not holding, the host's layout back at quit", st_case(ST_MAIN, {1: st_rewritten, 2: st_rewritten_2}),
+      "fail: " + report.ST_R2)
+check("shell trial: R2 not holding reads rewritten", st_case(ST_MAIN, {1: st_rewritten, 2: st_rewritten_2}, st_r2),
+      "rewritten")
+check("shell trial: R2 holding reads held", st_case(ST_MAIN, judge=st_r2), "held")
+check("shell trial: a switch stopped at its fault doesn't take R2", st_case(ST_FAULT, judge=st_r2), "not taken")
+check("shell trial: R2 with the censuses after launch 1 and before launch 2 disagreeing: not measured",
+      st_case(ST_MAIN, {1: st_rewritten}), "fail: " + report.ST_R2_MEASURED)
+check("shell trial: R2 where launch 1's switch failed: not measured", st_case(ST_MAIN, {
+    1: [st_line("shell_trial", result="failed"), st_census("after", "layout", "vh", ST_PRE),
+        st_census("after", "layout", "bytes", "993")], 2: st_rewritten_2}), "fail: " + "; ".join([
+            report.ST_SWITCH, report.ST_R2_MEASURED]))
+check("shell trial: R2 where launch 1's line never read the written line back: not measured", st_case(ST_MAIN, {
+    1: [st_line("shell_trial", layout_sha=ST_PRE)] + st_rewritten, 2: st_rewritten_2}), "fail: " + report.ST_R2_MEASURED)
+check("shell trial: R2 where the census after launch 1 has no state.txt: not measured", st_case(ST_MAIN, {
+    1: [st_census("after", "shell_trial file=state", "vh", "none"), st_census("after", "shell_trial file=state", "bytes", "-")]
+    + st_rewritten, 2: st_rewritten_2}), "fail: " + report.ST_R2_MEASURED)
+check("shell trial: R2 where the census after launch 1 can't read the layout: not measured", st_case(ST_MAIN, {
+    1: [st_census("after", "layout", "vh", "error")]}), "fail: " + report.ST_R2_MEASURED)
 check("shell trial: a saved copy that isn't the layout before", st_case(ST_MAIN, {1: [
     st_census("after", "shell_trial file=saved", "vh", "5e" * 32)]}), "fail: " + report.ST_SAVED)
 check("shell trial: a saved copy one byte short", st_case(ST_MAIN, {1: [
@@ -5807,6 +5841,8 @@ check("shell trial: a switch from another mode", st_case(ST_MAIN, {1: [st_line("
       "fail: " + report.ST_SWITCH)
 check("shell trial: a restart that ran, or none", st_case(ST_MAIN, {1: [st_line("shell_trial", restart="none")]}),
       "fail: " + report.ST_RESTART % 1)
+check("shell trial: launch 2's Back with no restart recorded", st_case(ST_MAIN, {2: [
+    st_line("shell_trial", restart="none", restarts="0")]}), "fail: " + report.ST_RESTART % 2)
 check("shell trial: the shell not hosting SimPlaylist", st_case(ST_MAIN, {2: [
     st_line("shell_trial_panel", host="0", slot="-")]}), "fail: " + report.ST_HOSTED)
 check("shell trial: hosted in another slot", st_case(ST_MAIN, {2: [st_line("shell_trial_panel", slot="main")]}),
@@ -5936,6 +5972,186 @@ check("shell trial: after_saved with state.txt there fails: it comes after the s
       st_case(ST_FAULT, st_saved), "fail: " + "; ".join([
           report.ST_FAULT_FILES % ("after_saved", "not there", "as before the run"),
           report.ST_MODE % (2, "ready", "as before the run")]))
+# corrupt_saved, back_after_restore and back_after_edited_copy, built from stmain's launches and stfault's (a launch that
+# stopped at its fault, and a mode launch). Each file in a census is (vh, bytes).
+ST_PRE_F, ST_WRITTEN_F, ST_STATE_F, ST_NONE_F = (ST_PRE, "993"), (ST_WRITTEN, "124"), ("3c" * 32, "200"), ("none", "-")
+ST_EDIT_F, ST_FLIPPED_F = ("7a" * 32, "37"), ("5f" * 32, "993")
+
+
+def st_files(when, layout=None, saved=None, state=None, edited=None):
+    """census-<when>.txt with UI-Layout.txt and the trial's files set, None leaving one as it is, and a present folder's
+    entries counted again."""
+    def edit(lines):
+        for start, found in (("layout ", layout), ("shell_trial file=saved ", saved), ("shell_trial file=state ", state),
+                             ("shell_trial file=edited ", edited)):
+            if found is not None:
+                lines = set_field(set_field(lines, start, "vh", found[0]), start, "bytes", found[1])
+        entries = sum(1 for l in lines if l.startswith("shell_trial file=") and " vh=none " not in l)
+        return set_field(lines, "shell_trial folder=present", "entries", str(entries))
+    return edit_file("census-%s.txt" % when, edit)
+
+
+def st_plan(**fields):
+    """plan.json with fields set on its shell_trial, a None one removed."""
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        for field, value in fields.items():
+            if value is None:
+                plan["trials"][0].pop(field, None)
+            else:
+                plan["trials"][0][field] = value
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+def st_with(case, number, *edits):
+    """A copy of case with edits after launch number's own."""
+    out = dict(case)
+    out[number] = case[number] + list(edits)
+    return out
+
+
+ST_IN_SHELL_FILES = dict(layout=ST_WRITTEN_F, saved=ST_PRE_F, state=ST_STATE_F, edited=ST_NONE_F)
+
+# corrupt_saved: launch 2's Back with a byte of the saved copy flipped refuses it; launch 3 reads backup_damaged.
+ST_CORRUPT_RUN = [ST_MAIN[0], ST_MAIN[1], ST_FAULT[1]]
+st_corrupt = {
+    1: [st_plan_run("corrupt_saved")],
+    2: [st_plan(run="corrupt_saved", fault="corrupt_saved"),
+        st_line("shell_trial", fault="corrupt_saved", result="backup_damaged", mode="backup_damaged", layout_sha=ST_WRITTEN,
+                layout_changed="0", restart="none", restarts="0"),
+        st_files("after", layout=ST_WRITTEN_F, saved=ST_FLIPPED_F, state=ST_STATE_F, edited=ST_NONE_F)],
+    3: [st_plan_run("corrupt_saved"),
+        st_line("shell_trial", mode_before="backup_damaged", mode="backup_damaged", layout_sha=ST_WRITTEN)] + [
+        st_files(when, layout=ST_WRITTEN_F, saved=ST_FLIPPED_F, state=ST_STATE_F, edited=ST_NONE_F)
+        for when in ("before", "after")],
+}
+check("shell trial: corrupt_saved passes: Back refused, launch 3 reads backup_damaged", st_case(ST_CORRUPT_RUN, st_corrupt),
+      "pass")
+check("shell trial: corrupt_saved's checks", st_case(ST_CORRUPT_RUN, st_corrupt, st_checks)[4:6],
+      [report.ST_CORRUPT, report.ST_MODE % (3, "backup_damaged", "the written line")])
+check("shell trial: corrupt_saved's Back that didn't refuse", st_case(ST_CORRUPT_RUN, st_with(st_corrupt, 2, st_line(
+    "shell_trial", result="done"))), "fail: " + report.ST_CORRUPT)
+check("shell trial: corrupt_saved's Back that wrote the layout anyway", st_case(ST_CORRUPT_RUN, st_with(st_corrupt, 2, st_files(
+    "after", layout=ST_PRE_F))), "fail: " + report.ST_CORRUPT)
+check("shell trial: corrupt_saved's flip that didn't take", st_case(ST_CORRUPT_RUN, st_with(st_corrupt, 2, st_files(
+    "after", saved=ST_PRE_F))), "fail: " + report.ST_CORRUPT)
+check("shell trial: corrupt_saved's Back that removed state.txt", st_case(ST_CORRUPT_RUN, st_with(st_corrupt, 2, st_files(
+    "after", state=ST_NONE_F))), "fail: " + report.ST_CORRUPT)
+check("shell trial: corrupt_saved's launch 3 reads in_shell", st_case(ST_CORRUPT_RUN, st_with(st_corrupt, 3, st_line(
+    "shell_trial", mode="in_shell"))), "fail: " + report.ST_MODE % (3, "backup_damaged", "the written line"))
+
+# back_after_restore: launch 2's Back stops once the layout is restored, state.txt still there; launch 3 reads own_layout.
+ST_BACK_RUN = [ST_MAIN[0], ST_FAULT[0], ST_FAULT[1]]
+st_back_restore = {
+    1: [st_plan_run("back_after_restore")],
+    2: [st_plan(run="back_after_restore", action="back", fault="back_after_restore"),
+        st_line("trial_begin", action="back", fault="back_after_restore", mode="in_shell", layout_sha=ST_WRITTEN),
+        st_line("shell_trial_panel", host="1", slot="page"),
+        st_line("shell_trial", action="back", fault="back_after_restore", step="back_after_restore", mode_before="in_shell",
+                mode="own_layout", layout_sha=ST_PRE),
+        st_line("fault_exit", point="back_after_restore"),
+        st_files("before", **ST_IN_SHELL_FILES),
+        st_files("after", layout=ST_PRE_F, saved=ST_PRE_F, state=ST_STATE_F, edited=ST_NONE_F)],
+    3: [st_plan_run("back_after_restore"),
+        st_line("trial_begin", mode="own_layout", layout_sha=ST_PRE),
+        st_line("shell_trial_panel", host="0", slot="-"),
+        st_line("shell_trial", mode_before="own_layout", mode="own_layout", layout_sha=ST_PRE)] + [
+        st_files(when, layout=ST_PRE_F, saved=ST_PRE_F, state=ST_STATE_F, edited=ST_NONE_F) for when in ("before", "after")],
+}
+check("shell trial: back_after_restore passes: stopped with the layout back, launch 3 reads own_layout",
+      st_case(ST_BACK_RUN, st_back_restore), "pass")
+check("shell trial: back_after_restore's checks", st_case(ST_BACK_RUN, st_back_restore, st_checks)[4:7], [
+    report.ST_FAULT % (2, "back_after_restore"), report.ST_FAULT_FILES % ("back_after_restore", "there", "as before the run"),
+    report.ST_MODE % (3, "own_layout", "as before the run")])
+check("shell trial: back_after_restore with no fault exit", st_case(ST_BACK_RUN, st_with(st_back_restore, 2, edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# fault_exit")]))),
+      "fail: " + report.ST_FAULT % (2, "back_after_restore"))
+check("shell trial: back_after_restore stopped before the layout was restored", st_case(ST_BACK_RUN, st_with(
+    st_back_restore, 2, st_files("after", layout=ST_WRITTEN_F))),
+      "fail: " + report.ST_FAULT_FILES % ("back_after_restore", "there", "as before the run"))
+check("shell trial: back_after_restore with state.txt gone at the fault", st_case(ST_BACK_RUN, st_with(
+    st_back_restore, 2, st_files("after", state=ST_NONE_F))),
+      "fail: " + report.ST_FAULT_FILES % ("back_after_restore", "there", "as before the run"))
+check("shell trial: back_after_restore's launch 3 reads ready", st_case(ST_BACK_RUN, st_with(st_back_restore, 3, st_line(
+    "shell_trial", mode="ready"))), "fail: " + report.ST_MODE % (3, "own_layout", "as before the run"))
+check("shell trial: back_after_restore's launch 3 writes", st_case(ST_BACK_RUN, st_with(st_back_restore, 3, st_files(
+    "after", state=ST_NONE_F))), "fail: " + report.ST_MODE % (3, "own_layout", "as before the run"))
+
+# back_after_edited_copy (N7): the driver's edit between launches 1 and 2; launch 2's Back writes the edit's copy and stops
+# there, the layout not yet restored; launch 3 reads in_shell_edited (ShellTrialTests' row for that crash point) with the edit
+# in place and its copy kept, and its Back runs to its end.
+ST_EDITED_COPY_RUN = [ST_MAIN[0], ST_FAULT[0], ST_MAIN[1]]
+ST_EDITED_FILES = dict(layout=ST_EDIT_F, saved=ST_PRE_F, state=ST_STATE_F, edited=ST_EDIT_F)
+st_edited_copy = {
+    1: [st_plan_run("back_after_edited_copy")],
+    2: [st_plan(run="back_after_edited_copy", action="back", fault="back_after_edited_copy"),
+        st_line("trial_begin", action="back", fault="back_after_edited_copy", mode="in_shell_edited", layout_sha=ST_EDIT_F[0]),
+        st_line("shell_trial_panel", host="1", slot="page"),
+        st_line("shell_trial", action="back", fault="back_after_edited_copy", step="back_after_edited_copy",
+                mode_before="in_shell_edited", mode="in_shell_edited", layout_sha=ST_EDIT_F[0], layout_changed="0",
+                kept_edited="1"),
+        st_line("fault_exit", point="back_after_edited_copy"),
+        st_files("before", layout=ST_EDIT_F, saved=ST_PRE_F, state=ST_STATE_F, edited=ST_NONE_F),
+        st_files("after", **ST_EDITED_FILES)],
+    3: [st_plan_run("back_after_edited_copy"),
+        st_line("trial_begin", mode="in_shell_edited", layout_sha=ST_EDIT_F[0]),
+        st_line("shell_trial", mode_before="in_shell_edited", kept_edited="1"),
+        st_files("before", **ST_EDITED_FILES),
+        st_files("after", layout=ST_PRE_F, saved=ST_PRE_F, state=ST_NONE_F, edited=ST_EDIT_F)],
+}
+check("shell trial: back_after_edited_copy passes: the edit's copy written at the fault, launch 3's Back ends",
+      st_case(ST_EDITED_COPY_RUN, st_edited_copy), "pass")
+check("shell trial: back_after_edited_copy's checks", st_case(ST_EDITED_COPY_RUN, st_edited_copy, st_checks)[4:10], [
+    report.ST_EDIT, report.ST_FAULT % (2, "back_after_edited_copy"),
+    report.ST_FAULT_FILES % ("back_after_edited_copy", "there", "the edit, its copy kept"),
+    report.ST_RESUME_MODE % (3, "in_shell_edited"), report.ST_RESUME_BACK % 3, report.ST_RESTART % 3])
+ST_EDITED_COPY_FILES = report.ST_FAULT_FILES % ("back_after_edited_copy", "there", "the edit, its copy kept")
+check("shell trial: back_after_edited_copy as P9-9b ran it, with no edit, fails", st_case(ST_EDITED_COPY_RUN, {
+    1: st_edited_copy[1],
+    2: [st_plan(run="back_after_edited_copy", action="back", fault="back_after_edited_copy"),
+        st_line("shell_trial", action="back", fault="back_after_edited_copy", step="back_after_edited_copy",
+                mode_before="in_shell", mode="in_shell", layout_sha=ST_WRITTEN, layout_changed="0"),
+        st_line("fault_exit", point="back_after_edited_copy"),
+        st_files("before", **ST_IN_SHELL_FILES), st_files("after", **ST_IN_SHELL_FILES)],
+    3: [st_plan_run("back_after_edited_copy"), st_files("before", **ST_IN_SHELL_FILES),
+        st_files("after", layout=ST_PRE_F, saved=ST_PRE_F, state=ST_NONE_F, edited=ST_NONE_F)]}), "fail: " + "; ".join([
+            report.ST_EDIT, ST_EDITED_COPY_FILES, report.ST_RESUME_MODE % (3, "in_shell_edited"),
+            report.ST_RESUME_BACK % 3]))
+check("shell trial: back_after_edited_copy stopped before the edit's copy was written", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 2, st_files("after", edited=ST_NONE_F))), "fail: " + ST_EDITED_COPY_FILES)
+check("shell trial: back_after_edited_copy with another copy than the edit", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 2, st_files("after", edited=ST_WRITTEN_F))), "fail: " + ST_EDITED_COPY_FILES)
+check("shell trial: back_after_edited_copy stopped after the layout was restored", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 2, st_files("after", layout=ST_PRE_F))), "fail: " + ST_EDITED_COPY_FILES)
+check("shell trial: back_after_edited_copy's launch 2 that ended its trial", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 2, st_line("shell_trial", step="end"))), "fail: " + report.ST_FAULT % (2, "back_after_edited_copy"))
+check("shell trial: back_after_edited_copy's launch 3 reads another mode", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_line("shell_trial", mode_before="layout_changed"))),
+      "fail: " + report.ST_RESUME_MODE % (3, "in_shell_edited"))
+check("shell trial: back_after_edited_copy's launch 3 finds no copy of the edit", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_files("before", edited=ST_NONE_F))), "fail: " + report.ST_RESUME_MODE % (3, "in_shell_edited"))
+check("shell trial: back_after_edited_copy's launch 3 finds the layout restored", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_files("before", layout=ST_PRE_F))), "fail: " + report.ST_RESUME_MODE % (3, "in_shell_edited"))
+check("shell trial: back_after_edited_copy's launch 3 Back that left state.txt", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_files("after", state=ST_STATE_F))), "fail: " + report.ST_RESUME_BACK % 3)
+check("shell trial: back_after_edited_copy's launch 3 Back that lost the edit's copy", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_files("after", edited=ST_NONE_F))), "fail: " + report.ST_RESUME_BACK % 3)
+check("shell trial: back_after_edited_copy's launch 3 Back that kept no edit", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_line("shell_trial", kept_edited="0"))), "fail: " + report.ST_RESUME_BACK % 3)
+check("shell trial: back_after_edited_copy's launch 3 Back with no restart recorded", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_line("shell_trial", restart="none", restarts="0"))), "fail: " + report.ST_RESTART % 3)
+check("shell trial: back_after_edited_copy's launch 3 reading mode, as before P9-9d", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 3, st_plan(action="mode"))), "fail: The run's launches, one action each: switch, back, back")
+# R2 in a run with the driver's edit: the census before launch 2 holds the edit, which isn't the line either.
+check("shell trial: R2 not holding in back_after_edited_copy reads rewritten", st_case(ST_EDITED_COPY_RUN, st_with(
+    st_edited_copy, 1, *st_rewritten), st_r2), "rewritten")
+check("shell trial: and fails on R2", st_case(ST_EDITED_COPY_RUN, st_with(st_edited_copy, 1, *st_rewritten)),
+      "fail: " + report.ST_R2)
+
 st_lines, st_text = label_report("stmain")
 check_true("shell trial: the report's section", "## Shell trial" in st_text and "Run main: pass." in st_text)
 check_true("shell trial: the window after the outside write, noted",
@@ -5955,6 +6171,16 @@ for arguments, wanted in ((["--shell-trial-verdict"] + [os.path.join(FIXTURES, n
                           universal_newlines=True)
     check("the command line: --shell-trial-verdict with %d folders, %s" % (len(arguments) - 1, arguments[-1][-28:]),
           (done.returncode, done.stdout.strip()), wanted)
+for arguments, wanted in ((["--shell-trial-r2"] + [os.path.join(FIXTURES, n) for n in ST_MAIN], (0, "held: UI-Layout.txt")),
+                          (["--shell-trial-r2"] + [os.path.join(FIXTURES, n) for n in ST_FAULT],
+                           (0, "not taken: launch 1 of after_layout stops at its fault")),
+                          (["--shell-trial-r2", os.path.join(FIXTURES, ST_MAIN[0])], (2, "")),
+                          (["--shell-trial-r2", os.path.join(FIXTURES, ST_MAIN[0]), os.path.join(FIXTURES, "nothing-here")],
+                           (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: --shell-trial-r2 with %d folders, %s" % (len(arguments) - 1, arguments[-1][-28:]),
+          (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
 
 
 # P9-9's census lines (version 5) on a launch that isn't a shell trial's: censusok as version 5, with the layout as before.

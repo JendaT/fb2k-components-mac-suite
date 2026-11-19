@@ -368,14 +368,22 @@
 #                                     (the switch never wrote it), in_shell with the shell showing
 #                    corrupt_saved    launch 1 switch; launch 2 back with one byte of the saved copy flipped: refused, the
 #                                     file unchanged; launch 3 mode: backup_damaged
-#                    back_after_edited_copy, back_after_restore
-#                                     launch 1 switch; launch 2 back, stopped at that point (N7); launch 3 mode: in_shell
-#                                     with the written line, own_layout with the layout as before
+#                    back_after_edited_copy
+#                                     launch 1 switch; edited's edit between launches 1 and 2; launch 2 back, stopped once
+#                                     the edit's copy is written, the layout not yet restored (N7); launch 3 back: it reads
+#                                     in_shell_edited with the edit in place and its copy kept, then runs to its end
+#                    back_after_restore
+#                                     launch 1 switch; launch 2 back, stopped once the layout is restored (N7); launch 3
+#                                     mode: own_layout with the layout as before
 #                    skip_restore     main with a Back that writes nothing and says done: the negative control, whose verdict
 #                                     must fail (the driver exits 2)
 #                  The verdict is probe_report.py --shell-trial-verdict on the run's launches, and the driver exits 2 if it
-#                  fails. If R2 doesn't hold (the host rewrote the file at quit), it says so: P9-10 doesn't start (p9-design
-#                  P9-9, the stop condition). The copy is the label's: no --reuse-run runs on it. A run, a label,
+#                  fails. In a run whose launch 1 is a whole switch, probe_report.py --shell-trial-r2 then says what the
+#                  launches show of R2: only when launch 1's switch is shown to have written the line (its line read it
+#                  back and the census after launch 1 holds its files) and the layout its quit left for launch 2 is
+#                  another does the driver say R2 doesn't hold: P9-10 doesn't start (p9-design P9-9, the stop condition).
+#                  Otherwise a failed run says R2 was not measured, and why. The copy is the label's: no --reuse-run runs
+#                  on it. A run, a label,
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Shell trial" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
@@ -2935,6 +2943,7 @@ readonly SHELL_TRIAL_RUNS="main edited after_saved after_state after_layout corr
 shell_trial_actions() {
     case "$1" in
         after_saved|after_state|after_layout) say "switch mode" ;;
+        back_after_edited_copy) say "switch back back" ;;
         *) say "switch back mode" ;;
     esac
 }
@@ -2989,21 +2998,28 @@ shell_trial_attempt() {
             ;;
         *)
             shell_trial_launch 1 switch || return $?
-            # The negative control's edit (p9-design P9-9): another JL Shell layout over the one the switch wrote.
-            if [ "$SHELL_TRIAL" = edited ]; then
-                sandbox prepare-run --layout "$SCRIPT_DIR/layouts/shell-trial-edited.txt" || return $?
-            fi
+            # The edit (p9-design P9-9's negative control, and N7's back_after_edited_copy state): another JL Shell layout
+            # over the one the switch wrote, so launch 2's Back has an edit to keep.
+            case "$SHELL_TRIAL" in
+                edited|back_after_edited_copy)
+                    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/shell-trial-edited.txt" || return $? ;;
+            esac
             case "$SHELL_TRIAL" in
                 main|edited) shell_trial_launch 2 back || return $? ;;
                 *) shell_trial_launch 2 back "$SHELL_TRIAL" || return $? ;;
             esac
-            shell_trial_launch 3 mode
+            # back_after_edited_copy: a Back from what the fault left, which must run to its end.
+            if [ "$SHELL_TRIAL" = back_after_edited_copy ]; then
+                shell_trial_launch 3 back
+            else
+                shell_trial_launch 3 mode
+            fi
             ;;
     esac
 }
 
 run_shell_trial() {
-    local actions count rep done_all=1 verdict
+    local actions count rep done_all=1 verdict r2
     local -a dirs=()
     preflight
     actions="$(shell_trial_actions "$SHELL_TRIAL")"
@@ -3025,6 +3041,10 @@ run_shell_trial() {
     run_report
     if [ "$DRY_RUN" = 1 ]; then
         say "  probe_report.py --shell-trial-verdict $(for rep in $(seq 1 "$count"); do printf '%s ' "$OUTS/$LABEL.shell_trial.r$rep.app.a<n>"; done)"
+        case "$SHELL_TRIAL" in
+            after_saved|after_state|after_layout) ;;
+            *) say "  probe_report.py --shell-trial-r2 on the same launches" ;;
+        esac
         return 0
     fi
     for rep in $(seq 1 "$count"); do
@@ -3033,9 +3053,21 @@ run_shell_trial() {
     done
     verdict="$("$REPORT" --shell-trial-verdict "${dirs[@]}")" || fail_exit "the report couldn't read ${dirs[*]}"
     say "Shell trial ($SHELL_TRIAL): $verdict"
-    case "$verdict" in
-        *"R2: after launch 1's quit"*)
-            say "R2 doesn't hold: the host rewrote UI-Layout.txt at launch 1's quit. P9-10 doesn't start; report to the user (p9-design P9-9, the stop condition)." ;;
+    # R2, the stop condition, said only where it was measured: launch 1's switch shown to have written the line, and the
+    # layout its quit left for launch 2 another. A run whose launch 1 stops at its fault doesn't take it.
+    case "$SHELL_TRIAL" in
+        after_saved|after_state|after_layout) ;;
+        *)
+            r2="$("$REPORT" --shell-trial-r2 "${dirs[@]}")" || fail_exit "the report couldn't read ${dirs[*]}"
+            case "$r2" in
+                "rewritten: "*)
+                    say "R2 doesn't hold: the host rewrote UI-Layout.txt at launch 1's quit (${r2#rewritten: }). P9-10 doesn't start; report to the user (p9-design P9-9, the stop condition)." ;;
+                "held: "*) ;;
+                "not measured: "*)
+                    say "R2 was not measured: ${r2#not measured: }. This run says nothing of the stop condition." ;;
+                *) fail_exit "the report said of R2: $r2" ;;
+            esac
+            ;;
     esac
     [ "$SHELL_TRIAL" != skip_restore ] || say "skip_restore is the negative control: its verdict must fail."
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the shell trial failed. See the report's \"Shell trial\"."

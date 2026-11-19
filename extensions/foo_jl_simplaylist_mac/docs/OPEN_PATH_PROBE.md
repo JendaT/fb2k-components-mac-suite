@@ -3848,7 +3848,7 @@ no `--reuse-run` runs on it.
 | `after_state` | switch, stopped after `state.txt` | mode | | mode own_layout (N7's name for p9-design's NotTaken), the layout as before |
 | `after_layout` | switch, stopped after the line | mode | | mode in_shell, with the shell showing |
 | `corrupt_saved` | switch | back with one byte of the saved copy flipped | mode | Back refuses (backup_damaged) with nothing written; mode backup_damaged |
-| `back_after_edited_copy` | switch | back, stopped after the edited copy (none to keep here) | mode | mode in_shell, the written line still there (N7) |
+| `back_after_edited_copy` | switch | back, after `edited`'s edit, stopped once the edit's copy is written and before the layout is restored | back | launch 3 reads in_shell_edited (ShellTrialTests' row for this crash point) with the edit in place and its copy kept, then its Back runs to its end: ready, the layout before the run back, the edit's copy kept (N7) |
 | `back_after_restore` | switch | back, stopped after the layout is restored | mode | mode own_layout, the layout as before (N7) |
 | `skip_restore` | switch | back that writes nothing and says done | mode, listops, smoke | the negative control: its verdict must fail (the driver exits 2) |
 
@@ -3908,16 +3908,27 @@ census and the census, "byte for byte" by SHA-256 and size:
   census is untouched.
 - the step faults: the faulty launch's line and `# fault_exit` at that point, no `trial_end`, and the files the table says (the
   saved copy the layout before the run; `state.txt` there from `after_state` on; `UI-Layout.txt` the written line from
-  `after_layout`, back as before at `back_after_restore`; no edited copy at `back_after_edited_copy`); then the mode launch reads
-  the table's mode with the table's layout and writes nothing, and after `after_layout` the shell hosts SimPlaylist.
+  `after_layout`, back as before at `back_after_restore`, the edit at `back_after_edited_copy`, whose edit must have taken and
+  whose `UI-Layout.shell-edited.txt` must hold it); then the mode launch reads the table's mode with the table's layout and
+  writes nothing, and after `after_layout` the shell hosts SimPlaylist. `back_after_edited_copy`'s launch 3 is a Back instead:
+  it finds the edit in place, its copy kept and `state.txt` there, reads in_shell_edited, and runs to its end (ready, the
+  layout before the run back, `state.txt` gone, the saved copy and the edit's copy kept, its restart recorded).
 - `corrupt_saved`: launch 2 flipped the saved copy (its hash after differs), Back refused it as backup_damaged with no restart,
   `UI-Layout.txt` unchanged and `state.txt` kept; launch 3 reads backup_damaged.
 - every run: each launch's line names a mode and a result the report knows (`SHELL_TRIAL_MODES`, `SHELL_TRIAL_RESULTS`, held
   to `ShellTrial.h` and the probe by `probe_report_check.py`), prefs clean or frames in every launch, the manifest clean, no guard
   stop.
 
-The driver prints the verdict and exits 2 if it fails; if the R2 check failed it says so (**the stop condition**: P9-10 doesn't
-start, and the orchestrator reports to the user). The report's `## Shell trial` holds the checks, then notes that aren't gated:
+**R2** is judged only where it was measured (`probe_report.py --shell-trial-r2`, the same launches): launch 1's switch is shown
+to have written the line (its line, written at the switch's end, read the line back, and the census after launch 1 holds its
+saved copy and `state.txt`), and the censuses after launch 1 and before launch 2 read the layout. Then R2 holds when the layout
+after launch 1's quit is the line, and doesn't (`rewritten`) when it isn't and the layout launch 2 found isn't the line either
+(in `edited` and `back_after_edited_copy` that is the driver's edit). Anything else is `not measured`, and the run fails on
+"R2 was measured", never on R2 itself; a run whose launch 1 stops at its fault doesn't take R2 (`not taken`).
+
+The driver prints the verdict and exits 2 if it fails. Only when R2 is `rewritten` does it say R2 doesn't hold (**the stop
+condition**: P9-10 doesn't start, and the orchestrator reports to the user); when R2 wasn't measured it says so, with the reason,
+and the run is a plain failure. The report's `## Shell trial` holds the checks, then notes that aren't gated:
 launch 1's window after the outside write, `Mac.UI.layoutID`'s hash by launch, whether JL Shell resolved and its version, the
 line's elements, and each launch's census. A failing run is flagged, the negative control's not.
 
