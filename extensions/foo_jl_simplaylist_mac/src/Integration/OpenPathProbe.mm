@@ -12011,7 +12011,8 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
 //      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
 //      keys taken out of the overlay. sort_library_selection isn't driven: it sorts the library selection playlist.
-//   3. The rule: Header display set to Inline must show Album spacing in the slot, and set back Group header spacing.
+//   3. The rule: Header display set to Inline must show Album spacing in the slot, and set back Group header spacing
+//      (back to the item it held, or to the first other item when it held Inline, then to the item it held).
 // Then the overlay off and SimPlaylistSettingsChangedNotification posted, so every panel reads the real settings again.
 // The trial's lines:
 //
@@ -12223,19 +12224,25 @@ const char *prefsSpacingShown(SimPlaylistPrefsControls *controls) {
     return groupShown && albumShown ? "both" : albumShown ? "album" : groupShown ? "group" : "none";
 }
 
-// 3. The rule: Inline puts Album spacing in the slot, and back puts Group header spacing.
+// 3. The rule: Inline puts Album spacing in the slot, and back puts Group header spacing. Back is the item the page held,
+// or another when it held Inline (prefsRuleBackStyle); then the item it held again, before its key leaves the overlay.
 void prefsRule(PrefsRunPtr run) {
     SimPlaylistPrefsControls *controls = [run->controller probeControls];
     NSPopUpButton *header = (NSPopUpButton *)[controls viewWithIdentifier:@"header_display_style"];
     if ([header isKindOfClass:[NSPopUpButton class]] && header.numberOfItems > 2) {
         const NSInteger original = header.indexOfSelectedItem;
+        const NSInteger back = (NSInteger)spl_probe::prefsRuleBackStyle(original, header.numberOfItems);
         [header selectItemAtIndex:2];
         [NSApp sendAction:header.action to:header.target from:header];
         note("prefs_rule", "index=%lu header_display=2 spacing=%s", (unsigned long)run->index, prefsSpacingShown(controls));
-        [header selectItemAtIndex:original];
+        [header selectItemAtIndex:back];
         [NSApp sendAction:header.action to:header.target from:header];
-        note("prefs_rule", "index=%lu header_display=%ld spacing=%s", (unsigned long)run->index, (long)original,
+        note("prefs_rule", "index=%lu header_display=%ld spacing=%s", (unsigned long)run->index, (long)back,
              prefsSpacingShown(controls));
+        if (original >= 0 && back != original) {
+            [header selectItemAtIndex:original];
+            [NSApp sendAction:header.action to:header.target from:header];
+        }
         configOverlay().remove(simplaylist_config::kHeaderDisplayStyle);
     } else {
         note("prefs_rule", "index=%lu header_display=- spacing=none", (unsigned long)run->index);

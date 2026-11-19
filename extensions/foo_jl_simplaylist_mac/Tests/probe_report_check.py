@@ -5200,6 +5200,16 @@ check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rul
 check("preferences: the slot not back", pf_case(pf_field("prefs_rule", "spacing", "album", "header_display=0")),
       "fail: " + PF_RULE)
 check("preferences: no rule lines", pf_case(pf_drop("# prefs_rule")), "fail: " + PF_RULE)
+# A profile that stores Inline: the trial sets back the first other item (prefsok's lines); the one before this fix set
+# Inline again and showed Album spacing twice. Back must be another item than Inline, whichever it is.
+check("preferences: back at another item than the first", pf_case(pf_field("prefs_rule", "header_display", "3",
+                                                                           "spacing=group")), "pass")
+check("preferences: back at Inline again, from a profile that stores it", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("header_display=0 spacing=group", "header_display=2 spacing=album") for l in lines])), "fail: " + PF_RULE)
+check("preferences: back at Inline showing Group header spacing", pf_case(pf_field("prefs_rule", "header_display", "2",
+                                                                                   "spacing=group")), "fail: " + PF_RULE)
+check("preferences: back with no item", pf_case(pf_field("prefs_rule", "header_display", "-", "spacing=group")),
+      "fail: " + PF_RULE)
 check("preferences: an error", pf_case(pf_field("trial_end", "status", "error")), "fail: " + PF_RAN)
 check("preferences: a guard stop", pf_case(pf_field("trial_end", "guard_stops", "1")), "fail: " + PF_PLAYED)
 check("preferences: a plan that doesn't drive", pf_case(edit_file("plan.json", lambda lines: [

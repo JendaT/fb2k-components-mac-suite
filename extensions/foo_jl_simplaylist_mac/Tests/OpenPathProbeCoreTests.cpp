@@ -1659,6 +1659,24 @@ void testPrefsDrive() {
     CHECK(prefsDriveKeysMatch("glass_background", "glass_background"), "the same key");
 }
 
+// P9-4: the rule's back step sets an item whose slot shows Group header spacing: the one the page held, or the first
+// other one when it held Inline (a profile that stores Inline).
+void testPrefsRuleBack() {
+    g_context = "prefs rule back";
+    using spl_probe::prefsRuleBackStyle;
+    CHECK_EQ(prefsRuleBackStyle(0, 4), 0, "above tracks stays");
+    CHECK_EQ(prefsRuleBackStyle(1, 4), 1, "album art aligned stays");
+    CHECK_EQ(prefsRuleBackStyle(3, 4), 3, "under album art stays");
+    CHECK_EQ(prefsRuleBackStyle(simplaylist::kHeaderDisplayInline, 4), 0, "Inline goes to the first other item");
+    CHECK_EQ(prefsRuleBackStyle(-1, 4), 0, "no item selected");
+    CHECK_EQ(prefsRuleBackStyle(7, 4), 0, "an item past the list");
+    CHECK_EQ(prefsRuleBackStyle(0, 0), -1, "no items");
+    for (int64_t held = -1; held < 5; held++) {
+        const int64_t back = prefsRuleBackStyle(held, 4);
+        CHECK(back >= 0 && back < 4 && !simplaylist::spacingSlotShowsAlbumSpacing(back), "never Inline");
+    }
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -1703,5 +1721,6 @@ int main() {
     testListopsConsoleLine();
     testFormatted();
     testPrefsDrive();
+    testPrefsRuleBack();
     TEST_MAIN_END();
 }

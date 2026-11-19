@@ -7213,8 +7213,8 @@ def browsing_hidden_flags(launches):
 # whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
 # field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
 # untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the three renders are
-# there; each driven control wrote exactly its key; Inline shows Album spacing in the slot and back Group header spacing;
-# nothing played.
+# there; each driven control wrote exactly its key; Inline shows Album spacing in the slot and back (another item, the
+# first other one when the profile stores Inline) Group header spacing; nothing played.
 PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
 # The controls the drive leaves alone, as it says why: they act beyond their key.
 PREFS_NOT_DRIVEN = ("sort_library_selection",)
@@ -7305,10 +7305,11 @@ def prefs_checks(launch):
         checks.append(("Each control driven wrote exactly its key, through the overlay (P9-D7)", not problems,
                        "; ".join(problems[:4]) + ("; and %d more" % (len(problems) - 4) if len(problems) > 4 else "")
                        if problems else got(launch.prefs_drive, "rows", "driven", "skipped", "ok")))
+        # Back is another item than Inline even when the profile stores Inline: the trial then sets the first other one.
         rules = [r.get("spacing", "-") for r in launch.prefs_rules]
-        inline = launch.prefs_rules[0].get("header_display") if launch.prefs_rules else "-"
+        styles = [r.get("header_display", "-") for r in launch.prefs_rules]
         checks.append(("Header display Inline shows Album spacing in the slot, and back Group header spacing",
-                       inline == "2" and rules == ["album", "group"],
+                       rules == ["album", "group"] and styles[0] == "2" and styles[1] not in ("2", "-"),
                        "; ".join("header_display=%s spacing=%s" % (r.get("header_display", "-"), r.get("spacing", "-"))
                                  for r in launch.prefs_rules) or "no prefs_rule line"))
     checks.append(("Nothing played: no guard stop (K2)",

@@ -3541,7 +3541,9 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
    `group_column_width` when the fit changed it); then sets it back the same way and takes its keys out of the overlay.
    `sort_library_selection` isn't driven: its handler sorts the library selection playlist.
-3. Sets Header display to Inline and reads which spacing pair the slot shows, then sets it back.
+3. Sets Header display to Inline and reads which spacing pair the slot shows, then sets it back and reads again. Back is
+   the item the page held, or the first other item when it held Inline (a profile that stores Inline would otherwise
+   show Album spacing twice; `prefsRuleBackStyle`), and then the item it held again.
 
 Then the overlay goes off and `SimPlaylistSettingsChangedNotification` is posted, so every panel reads the real settings
 again.
@@ -3570,7 +3572,7 @@ responder and `ended` counts its end-of-editing notices, so a zero can't come fr
 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
 nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
 written; every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; Inline showed
-`album` and back `group`; nothing played. A plan whose trial doesn't drive fails it.
+`album` and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
 
 The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, in every
 state of the spacing slot, and a report that fails on a control moved onto another, off the page, between the columns or
