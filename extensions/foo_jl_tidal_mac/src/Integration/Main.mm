@@ -20,6 +20,7 @@
 #include "../Services/TidalStreamResolver.h"
 #import "../UI/TidalPreferencesController.h"
 #import "../UI/TidalBrowserController.h"
+#import "../UI/TidalDownloadPanel.h"
 
 #ifdef DEBUG
 // Early static initialization check (runs when dylib loads)
@@ -82,6 +83,9 @@ public:
 
         // Load stored session from Keychain
         [[JLTidalAuthService shared] loadStoredSession];
+
+        // The downloads window follows the saver from here on.
+        [JLTidalDownloadPanel install];
 
         if ([[JLTidalAuthService shared] isAuthenticated]) {
             logInfo("Component loaded (authenticated)");

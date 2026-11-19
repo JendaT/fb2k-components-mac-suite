@@ -57,9 +57,47 @@ typedef NS_ENUM(NSInteger, JLTidalSaveTarget) {
 @property (nonatomic, strong, nullable) JLTidalSwapContext *swap;
 @end
 
+typedef NS_ENUM(NSInteger, JLTidalSaveOutcome) {
+    JLTidalSaveOutcomeSaved = 0,
+    JLTidalSaveOutcomeSkipped = 1,    // e.g. the file exists
+    JLTidalSaveOutcomeFailed = 2,
+    JLTidalSaveOutcomeCancelled = 3,  // Cancel or quit
+};
+
+/// Progress of the saver, delivered on the main thread in the order it
+/// happens (fb2k::inMainThread is FIFO, and the swaps of a batch go the
+/// same way, so a batch's end arrives after its swaps). Batches are
+/// identified by a number unique for the session.
+@protocol JLTidalSaverObserver <NSObject>
+@optional
+/// A batch was queued; it runs after the ones before it.
+- (void)saverDidQueueBatch:(NSUInteger)batchID trackCount:(NSUInteger)count;
+/// The batch started saving into `destination`.
+- (void)saverDidStartBatch:(NSUInteger)batchID destination:(NSString *)destination;
+/// The current track, by position in its batch. Sent again once the name
+/// is known ("Track <id>" first, then "Artist - Title").
+- (void)saverBatch:(NSUInteger)batchID didStartTrack:(NSUInteger)index name:(NSString *)name;
+- (void)saverBatch:(NSUInteger)batchID
+       didEndTrack:(NSUInteger)index
+              name:(NSString *)name
+           outcome:(JLTidalSaveOutcome)outcome
+            reason:(nullable NSString *)reason;
+/// Every queued batch ends exactly once. `unprocessed` tracks never
+/// started: dropped by a Cancel (outcome Cancelled), or the batch could not
+/// run at all (outcome Failed, `reason` says why).
+- (void)saverDidEndBatch:(NSUInteger)batchID
+             unprocessed:(NSUInteger)unprocessed
+                 outcome:(JLTidalSaveOutcome)outcome
+                  reason:(nullable NSString *)reason;
+@end
+
 @interface JLTidalLibrarySaver : NSObject
 
 + (instancetype)shared;
+
+/// Main thread. Observers are held weakly.
+- (void)addObserver:(id<JLTidalSaverObserver>)observer;
+- (void)removeObserver:(id<JLTidalSaverObserver>)observer;
 
 /// Queue the given track IDs for export. Returns immediately; work happens
 /// on a serial background queue. Safe to call repeatedly — batches append.
