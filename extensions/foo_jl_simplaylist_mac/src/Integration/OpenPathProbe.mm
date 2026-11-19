@@ -13666,8 +13666,10 @@ void sortAbort(const SortRunPtr &run, const char *reason) {
 
 void sortRunStep(SortRunPtr run);
 
-// The step's line, once its check (a sort step's) is in: -1 none, 0 not sorted that way, 1 sorted.
-void sortNoteStep(const SortRunPtr &run, int verified, bool settled, uint64_t gapNs) {
+// The step's line, once its check (a sort step's) is in: -1 none, 0 not sorted that way, 1 sorted. The run is taken by
+// value, as in every function here that hands it to a block: a block captures a C++ reference as a reference, and the
+// caller's pointer is gone by the time the block runs.
+void sortNoteStep(SortRunPtr run, int verified, bool settled, uint64_t gapNs) {
     SimPlaylistController *panel = run->panel;
     const SortStep &step = run->steps[run->step];
     const SortTarget *t = sortTargetOf(*run, step.target);
@@ -13742,7 +13744,8 @@ void sortNoteStep(const SortRunPtr &run, int verified, bool settled, uint64_t ga
 
 // A sort step's check, off main in a place in the shutdown gate: the host's v2 sort over the list as it now is, by the
 // column's sort pattern, in the step's direction. Sorted that way when it gives the identity (ties keep their order).
-void sortCheckThenNote(const SortRunPtr &run, bool settled, uint64_t gapNs) {
+// By value for the same reason as sortNoteStep: its blocks outlive sortWaitForStep's parameter.
+void sortCheckThenNote(SortRunPtr run, bool settled, uint64_t gapNs) {
     const SortStep &step = run->steps[run->step];
     const SortTarget *t = sortTargetOf(*run, step.target);
     const size_t at = sortTargetIndex(*run, step.target);
