@@ -48,6 +48,11 @@ typedef NS_ENUM(NSInteger, JLTidalSaveTarget) {
 
 @interface JLTidalSaveOptions : NSObject
 @property (nonatomic) JLTidalSaveTarget target;
+/// Folder target only: every track straight into the folder as
+/// "NN - Artist - Title.ext" (NN = position in the batch), no album folders
+/// and no cover.jpg. Library and Intake keep album folders, which intake
+/// needs to tell albums apart.
+@property (nonatomic) BOOL flat;
 /// Replace each saved track's playlist rows with the saved file. nil: none.
 @property (nonatomic, strong, nullable) JLTidalSwapContext *swap;
 @end

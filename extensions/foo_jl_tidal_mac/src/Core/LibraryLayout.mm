@@ -145,6 +145,27 @@ static const NSUInteger kMaxComponentLength = 180;
     return [NSString stringWithFormat:@"%@%@.%@", prefix, safeTitle, extension];
 }
 
++ (NSUInteger)flatPositionWidthForCount:(NSUInteger)count {
+    NSUInteger width = 1;
+    for (NSUInteger n = count; n >= 10; n /= 10) width++;
+    return MAX(width, (NSUInteger)2);
+}
+
++ (NSString *)flatFileNameForArtist:(NSString *)artist
+                              title:(NSString *)title
+                           position:(NSUInteger)position
+                              width:(NSUInteger)width
+                          extension:(NSString *)extension {
+    NSString *body = [NSString stringWithFormat:@"%@ - %@",
+                      [self sanitizeComponent:artist], [self sanitizeComponent:title]];
+    // Each part is capped on its own; together they could still exceed one
+    // component's limit.
+    if (body.length > kMaxComponentLength) body = [self sanitizeComponent:body];
+    NSString *number = [NSString stringWithFormat:@"%0*lu", (int)MAX(width, (NSUInteger)1),
+                        (unsigned long)position];
+    return [NSString stringWithFormat:@"%@ - %@.%@", number, body, extension];
+}
+
 + (NSString *)partFileNameForFileName:(NSString *)fileName {
     NSString *ext = fileName.pathExtension;
     if (ext.length == 0) return [NSString stringWithFormat:@".%@.part", fileName];

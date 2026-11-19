@@ -129,6 +129,46 @@ static void testPartFileNames(void) {
     CHECK(![part isEqualToString:@"07 - Song.flac"], "never the final name");
 }
 
+static void testFlatFileNames(void) {
+    CHECK_EQ([Layout flatPositionWidthForCount:0], 2u, "width at least 2");
+    CHECK_EQ([Layout flatPositionWidthForCount:1], 2u, "1 track: 2 digits");
+    CHECK_EQ([Layout flatPositionWidthForCount:99], 2u, "99 tracks: 2 digits");
+    CHECK_EQ([Layout flatPositionWidthForCount:100], 3u, "100 tracks: 3 digits");
+    CHECK_EQ([Layout flatPositionWidthForCount:1000], 4u, "1000 tracks: 4 digits");
+
+    CHECK_STREQ([Layout flatFileNameForArtist:@"Björk" title:@"Joga" position:1 width:2 extension:@"flac"],
+                @"01 - Björk - Joga.flac", "basic name");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"B" position:12 width:2 extension:@"m4a"],
+                @"12 - A - B.m4a", "two-digit position");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"B" position:7 width:3 extension:@"flac"],
+                @"007 - A - B.flac", "padded to the batch width");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"B" position:123 width:2 extension:@"flac"],
+                @"123 - A - B.flac", "a wider position is not cut");
+
+    CHECK_STREQ([Layout flatFileNameForArtist:@"AC/DC" title:@"What?" position:3 width:2 extension:@"flac"],
+                @"03 - AC-DC - What-.flac", "artist and title sanitized");
+    CHECK_STREQ([Layout flatFileNameForArtist:nil title:@"Song" position:1 width:2 extension:@"flac"],
+                @"01 - Unknown - Song.flac", "missing artist");
+    CHECK_STREQ([Layout flatFileNameForArtist:@"A" title:@"Vol. 2..." position:1 width:2 extension:@"flac"],
+                @"01 - A - Vol. 2.flac", "trailing dots of the title stripped");
+
+    NSString *a = [Layout flatFileNameForArtist:@"Same" title:@"Song" position:4 width:2 extension:@"flac"];
+    NSString *b = [Layout flatFileNameForArtist:@"Same" title:@"Song" position:9 width:2 extension:@"flac"];
+    CHECK(![a isEqualToString:b], "same artist and title twice: the position keeps them apart");
+
+    NSMutableString *longArtist = [NSMutableString string];
+    NSMutableString *longTitle = [NSMutableString string];
+    for (int i = 0; i < 17; i++) {
+        [longArtist appendString:@"artistname"];
+        [longTitle appendString:@"titlewords"];
+    }
+    NSString *capped = [Layout flatFileNameForArtist:longArtist title:longTitle position:1 width:2
+                                           extension:@"flac"];
+    CHECK(capped.length <= 180 + 5 + 5, "long artist plus long title stays one component long (%lu)",
+          (unsigned long)capped.length);
+    CHECK([capped hasPrefix:@"01 - "] && [capped hasSuffix:@".flac"], "capping keeps prefix and extension");
+}
+
 static void testCollectionScanning(void) {
     NSArray *listing = @[@"[Psytrance & Goa]", @"[Ambient]", @"Solar Fields", @"[Releases]",
                          @"[Compilations]", @".DS_Store", @"loose file.txt", @"[Electronic & Berlin School]"];
@@ -181,6 +221,7 @@ int main(void) {
         testCollectionScanning();
         testFfmpegArguments();
         testPartFileNames();
+        testFlatFileNames();
     }
     return testHarnessFinish("LibraryLayout");
 }

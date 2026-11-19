@@ -24,6 +24,30 @@
 #import "../Core/DownloadLink.h"
 #import "../Core/TidalConfig.h"
 
+// The folder picker's "no album folders" checkbox: keeps the panel's
+// message in step with it.
+@interface JLTidalFlatToggle : NSObject
+@property (nonatomic, weak) NSOpenPanel *panel;
+@property (nonatomic) NSUInteger trackCount;
+- (void)update:(NSButton *)sender;
+@end
+
+@implementation JLTidalFlatToggle
+- (void)update:(NSButton *)sender {
+    BOOL flat = sender.state == NSControlStateValueOn;
+    if (self.trackCount == 1) {
+        self.panel.message = flat ? @"Choose the folder to save the track into"
+                                  : @"Choose the folder to save the track's album folder into";
+    } else {
+        self.panel.message = flat
+            ? [NSString stringWithFormat:@"Choose the folder to save %lu tracks into, without album folders",
+               (unsigned long)self.trackCount]
+            : [NSString stringWithFormat:@"Choose the folder to save the album folders of %lu tracks into",
+               (unsigned long)self.trackCount];
+    }
+}
+@end
+
 NSArray<NSString *> *JLTidalSaveKeysFromHandles(metadb_handle_list_cref data) {
     NSMutableArray<NSString *> *keys = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
@@ -94,19 +118,32 @@ static const GUID g_saveToIntakeGUID =
 
 enum : unsigned { kItemLibrary = 0, kItemFolder = 1, kItemIntake = 2, kItemCount = 3 };
 
-// Asks where to save. Opens at the last folder used, else the library root.
+// Asks where to save, and whether without album folders (remembered in
+// tidal.save_flat). Opens at the last folder used, else the library root.
 // nil when cancelled.
-static NSString *chooseDestinationFolder(NSUInteger trackCount) {
+static NSString *chooseDestinationFolder(NSUInteger trackCount, BOOL *outFlat) {
     NSOpenPanel *panel = [NSOpenPanel openPanel];
     panel.canChooseFiles = NO;
     panel.canChooseDirectories = YES;
     panel.canCreateDirectories = YES;
     panel.allowsMultipleSelection = NO;
     panel.prompt = @"Save Here";
-    panel.message = trackCount == 1
-        ? @"Choose the folder to save the track's album folder into"
-        : [NSString stringWithFormat:@"Choose the folder to save the album folders of %lu tracks into",
-           (unsigned long)trackCount];
+
+    JLTidalFlatToggle *toggle = [[JLTidalFlatToggle alloc] init];
+    toggle.panel = panel;
+    toggle.trackCount = trackCount;
+    NSButton *flatBox = [NSButton checkboxWithTitle:@"Put all tracks directly in this folder (no album folders)"
+                                             target:toggle
+                                             action:@selector(update:)];
+    flatBox.state = tidal::TidalConfig::isSaveFlat() ? NSControlStateValueOn : NSControlStateValueOff;
+    [flatBox sizeToFit];
+    NSView *accessory = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, NSWidth(flatBox.frame) + 40,
+                                                                 NSHeight(flatBox.frame) + 16)];
+    [flatBox setFrameOrigin:NSMakePoint(20, 8)];
+    [accessory addSubview:flatBox];
+    panel.accessoryView = accessory;
+    panel.accessoryViewDisclosed = YES;
+    [toggle update:flatBox];
 
     std::string start = tidal::TidalConfig::getLastSaveFolder();
     if (start.empty()) start = tidal::TidalConfig::getLibraryRoot();
@@ -115,9 +152,15 @@ static NSString *chooseDestinationFolder(NSUInteger trackCount) {
                                         isDirectory:YES];
     }
 
-    if ([panel runModal] != NSModalResponseOK || panel.URL.path.length == 0) return nil;
+    NSModalResponse response = [panel runModal];
+    // The checkbox is remembered even when the panel is cancelled; a
+    // deliberate click on it is a preference either way.
+    const bool flat = flatBox.state == NSControlStateValueOn;
+    tidal::TidalConfig::setSaveFlat(flat);
+    if (response != NSModalResponseOK || panel.URL.path.length == 0) return nil;
     NSString *folder = panel.URL.path;
     tidal::TidalConfig::setLastSaveFolder(std::string(folder.UTF8String));
+    if (outFlat) *outFlat = flat;
     return folder;
 }
 
@@ -193,8 +236,13 @@ public:
             JLTidalLibrarySaver *saver = [JLTidalLibrarySaver shared];
             switch (p_index) {
                 case kItemFolder: {
-                    NSString *folder = chooseDestinationFolder(ids.count);
-                    if (folder) [saver saveTrackIDs:ids toFolder:folder];
+                    BOOL flat = NO;
+                    NSString *folder = chooseDestinationFolder(ids.count, &flat);
+                    if (!folder) return;
+                    JLTidalSaveOptions *options = [[JLTidalSaveOptions alloc] init];
+                    options.target = JLTidalSaveTargetFolder;
+                    options.flat = flat;
+                    [saver saveTrackIDs:ids toFolder:folder options:options];
                     return;
                 }
                 case kItemIntake: {

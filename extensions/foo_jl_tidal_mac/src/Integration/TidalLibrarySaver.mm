@@ -219,6 +219,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     // change a queued batch.
     JLTidalSaveOptions *batchOptions = [[JLTidalSaveOptions alloc] init];
     batchOptions.target = options.target;
+    batchOptions.flat = options.flat && options.target == JLTidalSaveTargetFolder;
     batchOptions.swap = options.swap;
     NSArray<NSString *> *entries = [trackIDs copy];
     NSString *destination = [folder copy];
@@ -264,6 +265,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
               (unsigned long)trackIDs.count, root]);
 
     NSInteger saved = 0, skipped = 0, failed = 0, cancelled = 0, untagged = 0;
+    const NSUInteger flatWidth = [JLTidalLibraryLayout flatPositionWidthForCount:trackIDs.count];
     // Entries arrive as "<trackID>" or "<trackID>|<QUALITY>" (see the save menu).
     for (NSUInteger i = 0; i < trackIDs.count; i++) {
         if ([self shouldStopBatch:seq]) {
@@ -281,6 +283,8 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                           quality:pinned
                                        hasQuality:hasPin
                                            target:options.target
+                                     flatPosition:options.flat ? i + 1 : 0
+                                        flatWidth:flatWidth
                                               seq:seq];
         if (result.outcome == SaveOutcome::Saved && result.untagged) untagged++;
         switch (result.outcome) {
@@ -311,12 +315,15 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 
 // `target` Library: the music.hq layout under `root`. Folder and Intake:
 // `root` is the destination and the album goes straight into it -- no
-// genre collection, no artist level, no prompt.
+// genre collection, no artist level, no prompt. `flatPosition` > 0 (Folder
+// only): the file goes straight into `root` as "NN - Artist - Title".
 - (TrackResult)saveOneTrackID:(NSString *)trackID
                          root:(NSString *)root
                       quality:(JLTidalQuality)quality
                    hasQuality:(BOOL)hasQuality
                        target:(JLTidalSaveTarget)target
+                 flatPosition:(NSUInteger)flatPosition
+                    flatWidth:(NSUInteger)flatWidth
                           seq:(uint64_t)seq {
     JLTidalTrack *track = [self fetchMetadataForTrackID:trackID];
     if (!track) {
@@ -330,7 +337,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     NSString *year = [JLTidalLibraryLayout yearStringFromDate:track.releaseDate];
     NSString *albumDir;
 
-    if (target != JLTidalSaveTargetLibrary) {
+    if (flatPosition > 0) {
+        albumDir = root;
+    } else if (target != JLTidalSaveTargetLibrary) {
         albumDir = [root stringByAppendingPathComponent:
                     [JLTidalLibraryLayout albumFolderNameForArtist:albumArtist
                                                               year:year
@@ -393,10 +402,20 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
         ext = codecIsFLAC ? @"flac" : @"m4a";
     }
 
-    NSString *fileName = [JLTidalLibraryLayout trackFileNameForNumber:track.trackNumber
-                                                           discNumber:track.discNumber
-                                                                title:track.displayTitle
-                                                            extension:ext];
+    NSString *(^nameWithExtension)(NSString *) = ^NSString *(NSString *extension) {
+        if (flatPosition > 0) {
+            return [JLTidalLibraryLayout flatFileNameForArtist:track.artist
+                                                         title:track.displayTitle
+                                                      position:flatPosition
+                                                         width:flatWidth
+                                                     extension:extension];
+        }
+        return [JLTidalLibraryLayout trackFileNameForNumber:track.trackNumber
+                                                 discNumber:track.discNumber
+                                                      title:track.displayTitle
+                                                  extension:extension];
+    };
+    NSString *fileName = nameWithExtension(ext);
     NSString *finalPath = [albumDir stringByAppendingPathComponent:fileName];
     NSFileManager *fm = [NSFileManager defaultManager];
     if ([fm fileExistsAtPath:finalPath]) {
@@ -451,10 +470,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     if (!wroteTagged) {
         // Raw fallback: correct container extension, no tags
         NSString *rawExt = (isDASH || !codecIsFLAC) ? @"m4a" : @"flac";
-        NSString *rawName = [JLTidalLibraryLayout trackFileNameForNumber:track.trackNumber
-                                                              discNumber:track.discNumber
-                                                                   title:track.displayTitle
-                                                               extension:rawExt];
+        NSString *rawName = nameWithExtension(rawExt);
         finalPath = [albumDir stringByAppendingPathComponent:rawName];
         if ([fm fileExistsAtPath:finalPath]) {
             saverLog([NSString stringWithFormat:@"exists, skipping: %@", [self relPath:finalPath root:root]]);
@@ -479,7 +495,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
         }
     }
 
-    [self ensureCoverInAlbumDir:albumDir track:track seq:seq];
+    // A flat folder holds many albums: one cover.jpg would show one album's
+    // art for all of them. The tags are the same either way.
+    if (flatPosition == 0) [self ensureCoverInAlbumDir:albumDir track:track seq:seq];
     saverLog([NSString stringWithFormat:@"saved (%@): %@",
               info.qualityDescription, [self relPath:finalPath root:root]]);
     TrackResult saved = makeResult(SaveOutcome::Saved, nil, finalPath);

@@ -25,6 +25,7 @@ static const char* const kDASHEnabled = "dash_enabled";
 static const char* const kLibraryRoot = "library_root";
 static const char* const kLastSaveFolder = "last_save_folder";
 static const char* const kIncomeFolder = "income_folder";
+static const char* const kSaveFlat = "save_flat";
 static const char* const kGenreMap = "genre_map";
 static const char* const kSignInDisplay = "signin_display";
 static const char* const kUseReplayGain = "use_replaygain";
@@ -100,6 +101,10 @@ public:
     // Where "Save to folder..." last saved, so the picker opens there.
     static std::string getLastSaveFolder();
     static void setLastSaveFolder(const std::string& path);
+
+    // "Save to folder..." without album folders (the picker's checkbox).
+    static bool isSaveFlat();
+    static void setSaveFlat(bool flat);
 
     // Intake's income folder for "Save to intake folder". Empty hides that
     // command. Set in the preferences' download section.

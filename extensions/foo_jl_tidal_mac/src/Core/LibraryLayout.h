@@ -75,6 +75,21 @@ extern NSString *const JLTidalLibraryCompilationsSlot;  // "[Compilations]"
                                title:(nullable NSString *)title
                            extension:(NSString *)extension;
 
+/// Digits of the position prefix in a flat batch of `count` tracks: at
+/// least 2, more for 100 tracks and up.
++ (NSUInteger)flatPositionWidthForCount:(NSUInteger)count;
+
+/// "NN - Artist - Title.ext" for "Save to folder..." without album folders.
+/// NN is the 1-based position in the batch, zero-padded to `width`, which
+/// also keeps two tracks with the same artist and title apart. Artist and
+/// title are sanitized like every other component, and the whole name is
+/// capped like one.
++ (NSString *)flatFileNameForArtist:(nullable NSString *)artist
+                              title:(nullable NSString *)title
+                           position:(NSUInteger)position
+                              width:(NSUInteger)width
+                          extension:(NSString *)extension;
+
 /// The hidden name a file is written under until it is complete:
 /// "01 - Title.flac" -> ".01 - Title.part.flac". The leading dot keeps
 /// Finder, intake (which skips dot-prefixed names) and folder watchers away

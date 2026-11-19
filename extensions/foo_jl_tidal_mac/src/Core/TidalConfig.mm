@@ -156,6 +156,14 @@ void TidalConfig::setLastSaveFolder(const std::string& path) {
     setConfigString(kLastSaveFolder, path);
 }
 
+bool TidalConfig::isSaveFlat() {
+    return getConfigBool(kSaveFlat, false);
+}
+
+void TidalConfig::setSaveFlat(bool flat) {
+    setConfigBool(kSaveFlat, flat);
+}
+
 std::string TidalConfig::getIncomeFolder() {
     return getConfigString(kIncomeFolder, "");
 }
