@@ -16,7 +16,9 @@
 //
 //  The welcome sheet previews through the same session (D310, SimPlaylistController.h's welcomePreviewShow: and
 //  welcomePreviewEndKeeping:): begun as the column header menu's rule pins it, with the sheet as its owner, so the menu's
-//  calls leave it alone (Core/StylePreview.h), and ended by the sheet, kept after Done's writes or reverted.
+//  calls leave it alone (Core/StylePreview.h), and ended by the sheet, kept after Done's writes or reverted. The panels
+//  stay in use while the sheet is up, so its pin is read again before a step once the panel has scrolled, resized,
+//  reloaded its rows or switched playlists since the last one (StylePreview::pinHolds).
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
 //
@@ -54,7 +56,8 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
     simplaylist::StyleSwitchPin _styleSwitchPin;
     SimPlaylistStylePinFrom _stylePinFrom;
     NSInteger _stylePinTrack;
-    // Whether the switch pin held when the preview began, and where the viewport was: a revert that puts it back keeps it.
+    // Whether the switch pin held when the preview's pin was read, and where the viewport was: a revert that puts it back
+    // keeps it.
     BOOL _switchPinHeldAtPreview;
     simplaylist::ViewportMark _viewportAtPreview;
     // The playlist the preview's pin was read in (the view's playlistToken): in another, a step applies no anchor.

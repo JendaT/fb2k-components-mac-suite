@@ -21,7 +21,10 @@
 //  stored settings, at the pin, with nothing written. Each session has one owner, the menu or the welcome sheet, and
 //  only its owner's calls change it: a menu opened on a panel the sheet previews on begins nothing, shows nothing, commits
 //  no step and neither reverts nor ends the sheet's session. Done ends it on the settings as then stored (keep): they
-//  hold what it showed, so its step finds nothing to apply. Skip, closing and the quit revert it.
+//  hold what it showed, so its step finds nothing to apply. Skip, closing and the quit revert it. The sheet's session lasts
+//  as long as the sheet is up and leaves the panels in use, so its pin holds only while the viewport is where its last step
+//  left it in the playlist it was read in (pinHolds, D190's rule); after a scroll, a resize, a reload of the rows or a
+//  playlist switch, the next step, the keep or the revert goes by a pin read again where the panel is (repin).
 //
 //  StyleSwitchPin is D190's: a committed switch from or to Rows or Grid (isStyleSwitch) takes a fresh pin from the capture,
 //  and keeps it while the viewport is where that switch left it (no scroll, no resize, no push between: ViewportMark). The
@@ -120,6 +123,26 @@ inline SimPlaylistSettings applyLook(const SimPlaylistSettings &settings, const 
     return next;
 }
 
+// Where the viewport stands, as far as a held pin cares: its top, the clip's size, the document's height, and the layout's
+// generation, which moves on with every reload of the rows (a push, an edit's refresh, a correction). Anything else that
+// moves the viewport moves one of the first four.
+struct ViewportMark {
+    double top = 0;
+    double width = 0;
+    double height = 0;
+    double documentHeight = 0;
+    uint64_t generation = 0;
+};
+
+// The same viewport: every field the same, the points within kViewportMarkSlopPt, which is far below a pixel and above
+// what a round trip through an offset leaves in a double.
+inline constexpr double kViewportMarkSlopPt = 0.01;
+inline bool sameViewport(const ViewportMark &a, const ViewportMark &b) {
+    return a.generation == b.generation && std::fabs(a.top - b.top) <= kViewportMarkSlopPt &&
+           std::fabs(a.width - b.width) <= kViewportMarkSlopPt && std::fabs(a.height - b.height) <= kViewportMarkSlopPt &&
+           std::fabs(a.documentHeight - b.documentHeight) <= kViewportMarkSlopPt;
+}
+
 // What a preview step applies: the settings, and where the pinned item lands.
 struct StylePreviewStep {
     SimPlaylistSettings settings;
@@ -150,6 +173,7 @@ public:
         m_owner = owner;
         m_choice = -1;
         m_look.reset();
+        m_landed.reset();
         m_pin = pin;
         return true;
     }
@@ -218,6 +242,29 @@ public:
         return stepTo(stored, headerTop);
     }
 
+    // Where the welcome sheet's step left the viewport, once it has applied. Nothing in the menu's session.
+    void landed(const ViewportMark &mark) {
+        if (m_active && m_owner == StylePreviewOwner::Welcome) m_landed = mark;
+    }
+
+    // The pin still names what the panel shows: in the welcome sheet's session, the playlist on screen is the one it was
+    // read in and the viewport is where the last step left it (D190's rule: no scroll, no resize, no push between). The
+    // sheet leaves the panels in use while it is up, where a menu tracks every event while it is open, so the menu's
+    // session always holds it, and so does no session.
+    bool pinHolds(const ViewportMark &now, bool samePlaylist) const {
+        if (!m_active || m_owner != StylePreviewOwner::Welcome) return true;
+        return samePlaylist && m_landed && sameViewport(*m_landed, now);
+    }
+
+    // The welcome sheet's pin read again where the panel is now, as the session began, when it no longer holds
+    // (pinHolds): its next step, the keep or the revert goes by it, so nothing jumps back to where the session began. The
+    // look shown stays. Nothing in the menu's session, after a keep, or with no session.
+    void repin(const StylePin &pin) {
+        if (!m_active || m_committed || m_owner != StylePreviewOwner::Welcome) return;
+        m_pin = pin;
+        m_landed.reset();
+    }
+
     // An edit to the playlist the pin was read in, while the session is under way: the pin follows the tracks it names,
     // as the session's held position does (PlaylistViewportSession::holdPositionThrough), translate giving where a track
     // is now (translateIndex through the edit's deltas for that playlist). The offsets stay, as the session keeps the
@@ -238,6 +285,7 @@ public:
         m_owner = StylePreviewOwner::Menu;
         m_choice = -1;
         m_look.reset();
+        m_landed.reset();
     }
 
 private:
@@ -255,28 +303,9 @@ private:
     StylePreviewOwner m_owner = StylePreviewOwner::Menu;
     long m_choice = -1;
     std::optional<PreviewLook> m_look;
+    std::optional<ViewportMark> m_landed;  // the welcome sheet's: where its last step left the viewport
     StylePin m_pin;
 };
-
-// Where the viewport stands, as far as a held pin cares: its top, the clip's size, the document's height, and the layout's
-// generation, which moves on with every reload of the rows (a push, an edit's refresh, a correction). Anything else that
-// moves the viewport moves one of the first four.
-struct ViewportMark {
-    double top = 0;
-    double width = 0;
-    double height = 0;
-    double documentHeight = 0;
-    uint64_t generation = 0;
-};
-
-// The same viewport: every field the same, the points within kViewportMarkSlopPt, which is far below a pixel and above
-// what a round trip through an offset leaves in a double.
-inline constexpr double kViewportMarkSlopPt = 0.01;
-inline bool sameViewport(const ViewportMark &a, const ViewportMark &b) {
-    return a.generation == b.generation && std::fabs(a.top - b.top) <= kViewportMarkSlopPt &&
-           std::fabs(a.width - b.width) <= kViewportMarkSlopPt && std::fabs(a.height - b.height) <= kViewportMarkSlopPt &&
-           std::fabs(a.documentHeight - b.documentHeight) <= kViewportMarkSlopPt;
-}
 
 // A settings change the switch pin goes by: it changes the display style or one of the style options (List's header style,
 // Rows' group headers, Grid's tile size), and List isn't on both sides of it. A change within List keeps List's own path,

@@ -130,7 +130,8 @@ auto headerTopOf(SimPlaylistController *controller) {
 // The sheet's look, over the stored settings, at the pin: the session begins first on a visible panel that follows the
 // global style, pinned as the column header menu's rule pins it (_stylePinFrom is back on it once any menu has returned).
 // A look the session shows already applies nothing, and marks nothing; nor does a look that shows nothing over the stored
-// settings on a panel with no session yet.
+// settings on a panel with no session yet. A later look goes by the pin read again where the panel is if it has moved
+// since the last step (welcomePreviewRepinIfMoved).
 - (void)welcomePreviewShow:(const simplaylist::PreviewLook &)look {
     switch (simplaylist::welcomePreviewStep([self welcomePreviewPanel])) {
         case simplaylist::WelcomePreviewStep::None:
@@ -141,19 +142,24 @@ auto headerTopOf(SimPlaylistController *controller) {
             break;
         case simplaylist::WelcomePreviewStep::Show:
             if (_stylePreview.look() && *_stylePreview.look() == look) return;
+            [self welcomePreviewRepinIfMoved];
             break;
     }
     const simplaylist::StylePreviewStep step =
         _stylePreview.previewLook(simplaylist::loadSettings(), look, headerTopOf(self));
     [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Look choice:-1];
+    _stylePreview.landed([self viewportMark]);
 }
 
 // The sheet ended. Kept (Done, its keys written and posted, the SettingsChanged load having kept the look over them): the
 // settings as now stored, at the pin, which find nothing to apply where they hold the look, and the switch pin held as a
 // menu's commit holds it (D190). Reverted (Skip, Escape, closing, the quit): the stored settings at the pin, as the menu's
-// revert. Nothing for a panel with no welcome session.
+// revert. Either way at the pin read again where the panel is if it has moved since the last step, so the revert keeps
+// what the user scrolled or switched to and Done holds no pin the viewport has left. Nothing for a panel with no welcome
+// session.
 - (void)welcomePreviewEndKeeping:(BOOL)keep {
     if (!_stylePreview.active() || _stylePreview.owner() != simplaylist::StylePreviewOwner::Welcome) return;
+    [self welcomePreviewRepinIfMoved];
     if (!keep) {
         [self revertStylePreviewOf:simplaylist::StylePreviewOwner::Welcome];
         return;
@@ -167,15 +173,23 @@ auto headerTopOf(SimPlaylistController *controller) {
     [_columnsController releaseColumnWidthsForPreview];
 }
 
+// The welcome sheet's session lasts as long as the sheet is up, and the panels stay in use meanwhile: Preferences' sheet
+// sits on the Preferences window, and panels in other windows never wait for a sheet. So before each of its steps after
+// the first, its pin is read again, as the session began, where the panel is now, unless the viewport is where the last
+// step left it in the playlist the pin was read in (StylePreview::pinHolds): after a scroll a step would jump back to the
+// pin, and after a playlist switch apply no anchor at all, the pixel offset kept under the new geometry. A menu's session
+// needs none of this: its tracking takes every event while it is open.
+- (void)welcomePreviewRepinIfMoved {
+    if (_stylePreview.pinHolds([self viewportMark], [self stylePreviewInSamePlaylist])) return;
+    _stylePreview.repin([self readStylePreviewPin]);
+}
+
 #pragma mark - The session
 
 // A session begins for its owner, pinned where _stylePinFrom says, with the columns' widths held as they are (a step back
 // at their room puts them back), and in List its horizontal scroll. The caller has checked that none is under way.
 - (void)beginStylePreviewFor:(simplaylist::StylePreviewOwner)owner {
-    _viewportAtPreview = [self viewportMark];
-    _switchPinHeldAtPreview = _styleSwitchPin.holds(_viewportAtPreview);
-    _stylePreviewToken = [_playlistView.playlistToken copy];
-    _stylePreview.begin([self stylePreviewPin], owner);
+    _stylePreview.begin([self readStylePreviewPin], owner);
     [_columnsController holdColumnWidthsForPreview];
     // List scrolls sideways; Rows and Grid, as wide as the clip, take x to 0. A step back in List puts it back.
     if ([self appliedSettings].displayStyle == simplaylist::kDisplayStyleList) {
@@ -258,7 +272,16 @@ auto headerTopOf(SimPlaylistController *controller) {
 
 #pragma mark - Helpers
 
-// The playlist on screen is the one the session's pin was read in (the view's playlistToken at its begin).
+// The pin where the panel is now (stylePreviewPin), with what a revert keeps of the switch pin (whether it holds here, and
+// the viewport it found) and the playlist it names: as a session begins, and as the welcome sheet's reads its pin again.
+- (simplaylist::StylePin)readStylePreviewPin {
+    _viewportAtPreview = [self viewportMark];
+    _switchPinHeldAtPreview = _styleSwitchPin.holds(_viewportAtPreview);
+    _stylePreviewToken = [_playlistView.playlistToken copy];
+    return [self stylePreviewPin];
+}
+
+// The playlist on screen is the one the session's pin was read in (the view's playlistToken when it was read).
 - (BOOL)stylePreviewInSamePlaylist {
     NSString *token = _playlistView.playlistToken;
     return token == _stylePreviewToken || [token isEqualToString:_stylePreviewToken];
@@ -267,7 +290,7 @@ auto headerTopOf(SimPlaylistController *controller) {
 // What the preview keeps in place: the item its menu names (_stylePinFrom), where it is on screen, so it keeps its screen y;
 // else the pin a committed switch still holds (D190: the viewport where that switch left it), so a switch chosen here
 // re-bases from the same first pin as one Preferences or another panel's choice sets off; else the viewport's capture;
-// else, with no track in view, the first track at the top. Called as the session begins, after _viewportAtPreview.
+// else, with no track in view, the first track at the top. Called as the pin is read, after _viewportAtPreview.
 - (simplaylist::StylePin)stylePreviewPin {
     const simplaylist::SimPlaylistSettings &shown = [self appliedSettings];
     const double headerTop = [self columnHeaderTopFor:shown];

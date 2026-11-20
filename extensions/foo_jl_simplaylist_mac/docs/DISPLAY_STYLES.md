@@ -273,8 +273,14 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   nor ends the sheet's session, and the sheet's calls leave a menu's session alone. Done writes its keys as before; their
   SettingsChanged finds each previewing panel showing what's now stored (the load keeps the look over it), and the keep
   (`StylePreview::keep`, a commit step) applies nothing, so nothing is drawn again. Skip, Escape, closing the window and the
-  quit revert each preview to the pin exactly and write nothing; at the quit before the panels save their positions. A
-  panel that lands or comes into view while the sheet is up joins at the next change; one that goes leaves nothing behind.
+  quit revert each preview to the pin and write nothing; at the quit before the panels save their positions. A panel that
+  lands or comes into view while the sheet is up joins at the next change; one that goes leaves nothing behind. Unlike a
+  menu, whose tracking takes every event, the sheet leaves the panels in use while it is up (Preferences' sheet sits on
+  the Preferences window; panels in other windows never wait for a sheet). So the pin holds only while the viewport is
+  where the last step left it, in the playlist it was read in (`StylePreview::pinHolds`, D190's `ViewportMark` rule). After
+  a scroll, a resize, a reload of the rows or a playlist switch, the next change, the revert or the keep goes by a pin read
+  again where the panel is (`repin`, by the column header menu's rule), so no step jumps back to where the session began or
+  applies no anchor in another playlist, and Done holds as the switch pin the one read where the panel is.
 - **Preferences** (Y15): a Display Style box with a Style pop-up and the Rows and Grid option pop-ups, each enabled only
   while Style is its style, and a note pointing to Display Settings for List's Header Display. Each pop-up writes one key,
   the menu choice's own write, then posts SettingsChanged. No hover preview. From P9-4 the box is the Display Style card,

@@ -18,8 +18,9 @@
 //  previewing already); the coordinator's session (a change with nothing new shows nothing, Done keeps, anything else
 //  reverts); and a sheet's life over panels run as the controller runs them: Done draws nothing again and reverts nothing,
 //  Skip and the quit put each previewing panel back at its pin exactly, a panel that lands or comes into view joins at the
-//  next change, one that goes leaves nothing, jl_style and a menu's session are left alone. Compiled standalone (no SDK);
-//  gating phase of Scripts/build.sh.
+//  next change, one that goes leaves nothing, jl_style and a menu's session are left alone; a panel scrolled or showing
+//  another playlist between changes keeps what it shows through the next change, Skip and Done, which holds the pin read
+//  where the panel is as the switch pin. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
 
@@ -208,15 +209,22 @@ std::string describe(const PreviewLook &look) {
 }
 
 // A panel as the controller runs the welcome sheet's preview on it (SimPlaylistController+Styles.mm's welcomePreviewShow:
-// and welcomePreviewEndKeeping:), its session the menu's StylePreview, its draws counted.
+// and welcomePreviewEndKeeping:), its session the menu's StylePreview, its draws counted. The panel stays in use while the
+// sheet is up: it can scroll or show another playlist between two changes, and its pin is read again then
+// (welcomePreviewRepinIfMoved). Done's keep holds the session's pin as D190's switch pin.
 struct PreviewPanel {
     std::optional<DisplayStyle> layoutStyle;  // jl_style
     bool visible = true;
     StylePreview session;
+    StyleSwitchPin switchPin;
     SimPlaylistSettings shown;
     ScrollAnchor at{10, -40};
+    int playlist = 0;     // the playlist on screen
+    int pinPlaylist = 0;  // the one the session's pin was read in
+    ViewportMark mark;    // where the viewport stands: a push moves its generation, a scroll its top
     int applies = 0;
     int reverts = 0;
+    int anchorless = 0;   // steps applied with no anchor, the pin read in another playlist: they land on other tracks
 
     explicit PreviewPanel(const SimPlaylistSettings &stored, bool inView = true,
                           std::optional<DisplayStyle> layout = std::nullopt)
@@ -230,18 +238,43 @@ struct PreviewPanel {
         panel.visible = visible;
         return panel;
     }
+    // A step through the settings path with the pin's anchor, none in another playlist than the pin's.
     void apply(const StylePreviewStep &step) {
         if (diffSettings(shown, step.settings) == 0) return;
         applies++;
         shown = step.settings;
+        mark.generation++;
+        if (playlist != pinPlaylist) {
+            anchorless++;
+            return;
+        }
         at = step.anchor;
     }
-    // A SettingsChanged: the load through the session's overlay, folded through jl_style.
+    // A SettingsChanged: the load through the session's overlay, folded through jl_style, at the capture.
     void load(const SimPlaylistSettings &stored) {
         const SimPlaylistSettings next = withLayoutStyle(session.overlay(stored), layoutStyle);
         if (diffSettings(shown, next) == 0) return;
         applies++;
         shown = next;
+        mark.generation++;
+    }
+    // The user scrolls the panel, or shows another playlist on it, which opens where it was left.
+    void scroll(const ScrollAnchor &to) {
+        at = to;
+        mark.top += 1000;
+    }
+    void showPlaylist(int list, const ScrollAnchor &restored) {
+        playlist = list;
+        at = restored;
+        mark.generation++;
+    }
+    // The pin where the panel is, in the playlist on screen.
+    StylePin readPin() {
+        pinPlaylist = playlist;
+        return pinOfItem(at, shown.displayStyle, headerTop(shown));
+    }
+    void repinIfMoved() {
+        if (!session.pinHolds(mark, playlist == pinPlaylist)) session.repin(readPin());
     }
     void show(const PreviewLook &look, const SimPlaylistSettings &stored) {
         switch (welcomePreviewStep(state())) {
@@ -249,18 +282,22 @@ struct PreviewPanel {
                 return;
             case WelcomePreviewStep::Begin:
                 if (look == PreviewLook{}) return;
-                session.begin(pinOfItem(at, shown.displayStyle, headerTop(shown)), StylePreviewOwner::Welcome);
+                session.begin(readPin(), StylePreviewOwner::Welcome);
                 break;
             case WelcomePreviewStep::Show:
                 if (session.look() && *session.look() == look) return;
+                repinIfMoved();
                 break;
         }
         apply(session.previewLook(stored, look, headerTop));
+        session.landed(mark);
     }
     void end(bool keep, const SimPlaylistSettings &stored) {
         if (!state().previewing) return;
+        repinIfMoved();
         if (keep) {
             if (const std::optional<StylePreviewStep> step = session.keep(stored, headerTop)) apply(*step);
+            switchPin.holdCommitted(session.pin(), mark, playlist == pinPlaylist);
             session.end(StylePreviewOwner::Welcome);
             return;
         }
@@ -981,6 +1018,80 @@ int main() {
         CHECK(a.reverts == 1 && hidden.reverts == 1 && pinned.reverts == 0, "one revert each, none where nothing previewed");
         CHECK(!a.session.active() && !hidden.session.active(), "nothing left under way");
         CHECK_EQ(pinned.applies, 0, "the pinned panel never moved");
+    }
+
+    // The panels stay in use while the sheet is up (Preferences' sheet sits on its own window; panels in other windows never
+    // wait for a sheet): a scroll or another playlist between two changes, and the pin read again where the panel is.
+    for (const bool done : {false, true}) {
+        g_context = done ? "a sheet's life: scrolled while it's up, then Done" : "a sheet's life: scrolled while it's up, then Skip";
+        const WelcomeStored snapshot = stored(kDisplayStyleList, 1, 1);
+        const SimPlaylistSettings before = loaded(snapshot);
+        PreviewPanel a(before);
+        std::vector<PreviewPanel *> panels{&a};
+        WelcomePreview preview;
+        change(preview, panels, values(kDisplayStyleRows, 1, 1), snapshot, before);
+        CHECK_EQ(a.at.index, 10, "Rows at the pin the session began with");
+        a.scroll(ScrollAnchor{500, -12});
+        change(preview, panels, values(kDisplayStyleRows, 2, 1), snapshot, before);
+        CHECK_EQ(a.shown.displaySize, 2, "Large rows shown");
+        CHECK_EQ(a.at.index, 500, "where the panel was scrolled to, not back at track 10");
+        CHECK_DOUBLE_EQ(a.at.offset, -12.0, "at its offset: Rows to Rows applies the pin as read");
+        a.scroll(ScrollAnchor{800, -60});
+        const WelcomeOutcome outcome = done ? WelcomeOutcome::Done : WelcomeOutcome::Skip;
+        const WelcomeWritePlan plan = welcomeWrites(outcome, values(kDisplayStyleRows, 2, 1), snapshot, 0);
+        int64_t seen = 0;
+        const SimPlaylistSettings after = loaded(applied(snapshot, plan, &seen));
+        const std::optional<WelcomePreviewEnd> end = preview.end(outcome, false);
+        a.load(after);
+        const int drawn = a.applies;
+        a.end(end == WelcomePreviewEnd::Keep, after);
+        CHECK(!a.session.active(), "over");
+        if (done) {
+            CHECK_EQ(a.applies, drawn, "Done draws nothing again");
+            CHECK(a.at.index == 800 && a.at.offset == -60, "the panel stays where it was scrolled to");
+            CHECK(a.switchPin.pin() && a.switchPin.pin()->anchor.index == 800,
+                  "the switch pin Done holds is read where the panel is, not the one the session began with");
+            const StylePin fresh = pinOfItem(a.at, a.shown.displayStyle, headerTop(a.shown));
+            CHECK_EQ(a.switchPin.pinFor(a.mark, fresh).anchor.index, 800,
+                     "a style switch next with no scroll re-bases from the track in view (D190)");
+        } else {
+            CHECK(diffSettings(a.shown, before) == 0, "back on the stored settings");
+            CHECK_EQ(a.at.index, 800, "on the track scrolled to, not back at track 10");
+            CHECK_DOUBLE_EQ(a.at.offset, -32.0, "where it was on screen, the header back above it (D177)");
+        }
+    }
+
+    for (const bool done : {false, true}) {
+        g_context = done ? "a sheet's life: another playlist while it's up, then Done"
+                         : "a sheet's life: another playlist while it's up, then Skip";
+        const WelcomeStored snapshot = stored(kDisplayStyleList, 1, 1);
+        const SimPlaylistSettings before = loaded(snapshot);
+        PreviewPanel a(before);
+        std::vector<PreviewPanel *> panels{&a};
+        WelcomePreview preview;
+        change(preview, panels, values(kDisplayStyleGrid, 1, 1), snapshot, before);
+        a.showPlaylist(1, ScrollAnchor{800, -20});  // opened under the look, where it was left
+        change(preview, panels, values(kDisplayStyleGrid, 1, 2), snapshot, before);
+        CHECK_EQ(a.shown.gridTileSize, 2, "Large tiles shown");
+        CHECK_EQ(a.anchorless, 0, "the step goes by a pin in the playlist on screen, not with no anchor");
+        CHECK(a.at.index == 800 && a.at.offset == -20, "on the track the playlist opened at");
+        const WelcomeOutcome outcome = done ? WelcomeOutcome::Done : WelcomeOutcome::Skip;
+        const WelcomeWritePlan plan = welcomeWrites(outcome, values(kDisplayStyleGrid, 1, 2), snapshot, 0);
+        int64_t seen = 0;
+        const SimPlaylistSettings after = loaded(applied(snapshot, plan, &seen));
+        a.showPlaylist(2, ScrollAnchor{300, -50});  // and another, right before the answer
+        const std::optional<WelcomePreviewEnd> end = preview.end(outcome, false);
+        a.load(after);
+        a.end(end == WelcomePreviewEnd::Keep, after);
+        CHECK_EQ(a.anchorless, 0, "nor the end");
+        CHECK_EQ(a.at.index, 300, "on the track the last playlist opened at");
+        if (done) {
+            CHECK(a.switchPin.pin() && a.switchPin.pin()->anchor.index == 300 && a.switchPin.holds(a.mark),
+                  "Done holds the pin read in the playlist on screen");
+        } else {
+            CHECK(diffSettings(a.shown, before) == 0, "back on the stored settings");
+            CHECK_DOUBLE_EQ(a.at.offset, -22.0, "where it was on screen, the header back above it (D177)");
+        }
     }
 
     // --- The texts (4.2, one wording, L1) ---

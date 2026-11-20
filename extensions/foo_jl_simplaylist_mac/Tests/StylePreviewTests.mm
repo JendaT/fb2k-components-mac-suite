@@ -23,8 +23,10 @@
 //  one between two config switches, comes back too: each session begins with the held pin (StyleSwitchPin::heldOr), and
 //  each from its own capture (the controller at Y14) lands elsewhere. The welcome sheet's look (D310): applyLook reads each
 //  key as the loader does; its session shows the look at the pin, keeps it over a load, ignores the menu's calls (and the
-//  menu's session the sheet's), keeps after Done's writes with nothing applied, and reverts to the pin exactly. Run by
-//  Scripts/build.sh.
+//  menu's session the sheet's), keeps after Done's writes with nothing applied, and reverts to the pin exactly; its pin
+//  holds while the viewport is where the last step left it in its playlist, and read again after a scroll, a resize, a
+//  push or a playlist switch, the next look, Skip's revert and Done's keep go by it (the menu's session never reads it
+//  again). Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -460,6 +462,84 @@ void testWelcomeSession() {
     menu.end(StylePreviewOwner::Welcome);
     CHECK(menu.active() && menu.choice() == kGridMedium, "nor an end: the menu's choice still shown");
     CHECK(!StylePreview().keep(base, headerTop).has_value(), "no keep with no session");
+}
+
+// The welcome sheet's session lasts while the sheet is up, and its panels stay in use: its pin holds only while the
+// viewport is where the last step left it in the playlist it was read in (pinHolds); otherwise the controller reads it
+// again where the panel is (repin), and the next step, the keep and the revert go by that, not by the begin's.
+void testWelcomeRepin() {
+    g_context = "welcome: the pin while the panel stays put";
+    const SimPlaylistSettings stored = storedDefaults();
+    PreviewLook rows;
+    rows.displayStyle = kDisplayStyleRows;
+    PreviewLook large = rows;
+    large.displaySize = 2;
+    large.rowHeight = rowHeightOf(2);
+    const ViewportMark at{1200, 400, 300, 90000, 7};
+    StylePreview preview;
+    FakePanel panel;
+    preview.begin(pinOfItem(ScrollAnchor{10, -40}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
+    CHECK(!preview.pinHolds(at, true), "nothing landed yet: no step to hold it by");
+    panel.apply(preview.previewLook(stored, rows, headerTop));
+    preview.landed(at);
+    CHECK(preview.pinHolds(at, true), "where the step left it: held");
+    ViewportMark slop = at;
+    slop.top += kViewportMarkSlopPt / 2;
+    CHECK(preview.pinHolds(slop, true), "within the slop: held");
+    ViewportMark scrolled = at;
+    scrolled.top += 9000;
+    CHECK(!preview.pinHolds(scrolled, true), "a scroll: not held");
+    ViewportMark resized = at;
+    resized.width -= 20;
+    CHECK(!preview.pinHolds(resized, true), "a resize: not held");
+    ViewportMark pushed = at;
+    pushed.generation++;
+    CHECK(!preview.pinHolds(pushed, true), "a push: not held");
+    CHECK(!preview.pinHolds(at, false), "another playlist on screen: not held");
+
+    g_context = "welcome: a scroll between two looks";
+    // The capture there: track 500 starting 12 points above the top, the next 40 below it.
+    preview.repin(pinOfCapture(ScrollAnchor{500, 12}, -40.0, kDisplayStyleRows, 0));
+    CHECK_EQ(preview.pin().anchor.index, 500, "read again where the panel is");
+    CHECK(preview.look() && *preview.look() == rows, "the look shown stays");
+    CHECK(!preview.pinHolds(scrolled, true), "nothing landed since: not held until the next step lands");
+    panel.apply(preview.previewLook(stored, large, headerTop));
+    CHECK_ANCHOR(panel.at, 500, 12, "Large rows where the panel was scrolled to, not back at track 10");
+    preview.landed(scrolled);
+    CHECK(preview.pinHolds(scrolled, true), "held again where that step left it");
+
+    g_context = "welcome: Skip after a scroll";
+    const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop, StylePreviewOwner::Welcome);
+    CHECK(back.has_value(), "the sheet's revert");
+    if (back) panel.apply(*back);
+    CHECK(diffSettings(panel.shown, stored) == 0, "the stored settings");
+    CHECK_ANCHOR(panel.at, 501, -12, "List from the first track at or below the top there, the header back above it");
+    CHECK(!preview.active() && preview.pinHolds(scrolled, false), "over: nothing left to hold");
+
+    g_context = "welcome: Done after a playlist switch";
+    StylePreview done;
+    done.begin(pinOfItem(ScrollAnchor{10, -40}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
+    done.previewLook(stored, rows, headerTop);
+    done.landed(at);
+    CHECK(!done.pinHolds(at, false), "the panel shows another playlist: not held");
+    done.repin(pinOfItem(ScrollAnchor{800, -60}, kDisplayStyleRows, 0));
+    SimPlaylistSettings written = stored;
+    written.displayStyle = kDisplayStyleRows;
+    const std::optional<StylePreviewStep> kept = done.keep(written, headerTop);
+    CHECK(kept.has_value(), "a keep step");
+    if (kept) CHECK_ANCHOR(kept->anchor, 800, -60, "at the track in the playlist on screen");
+    CHECK_EQ(done.pin().anchor.index, 800, "the pin Done holds as the switch pin");
+    done.repin(pinOfItem(ScrollAnchor{1, 0}, kDisplayStyleRows, 0));
+    CHECK_EQ(done.pin().anchor.index, 800, "after the keep: no repin");
+
+    g_context = "welcome: the menu's session never reads its pin again";
+    StylePreview menu;
+    menu.begin(pinOfItem(ScrollAnchor{12, -60}, kDisplayStyleList, kHeader));
+    menu.landed(at);
+    CHECK(menu.pinHolds(scrolled, false), "always held: its tracking takes every event");
+    menu.repin(pinOfItem(ScrollAnchor{1, 0}, kDisplayStyleRows, 0));
+    CHECK_EQ(menu.pin().anchor.index, 12, "no repin");
+    CHECK(StylePreview().pinHolds(scrolled, false), "no session: nothing to read again");
 }
 
 // An edit to the pin's playlist while the menu is open: the pin follows the tracks it names, through the edit's deltas
@@ -902,6 +982,7 @@ int main() {
         testLoadMidPreview();
         testApplyLook();
         testWelcomeSession();
+        testWelcomeRepin();
         testEditMidPreview();
         testIsStyleSwitch();
         testSwitchPinTable();
