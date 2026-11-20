@@ -5492,3 +5492,32 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   switch handler, as before the fix, four checks fail (the active undo's and redo's).
 - **Classic**: unchanged. With no header sort there is no mark, and the session's paths are the same (benchmark checksum
   4419639474). Untested in the host until `--sort` runs again.
+
+## 2026-11-20: the sort quit trial waits out the art loads; its verdict checks the sort's own end (P9-F2, D303)
+
+- **Found in the sandbox** (`p9u-sort-quit`, d3f3505a's archive): a quit while the 200k header sort ran waited the shutdown
+  gate's whole 1000 ms (`still_in=4`, `quit_wait` 1002 ms), against N3's "none left, well under".
+- **Measured** (the same launch's events): the four places were overscan art loads, not the sort. Four `art_host` and
+  `art_mgr_over` spans were begun and never ended (three 592 ms before `gate_closed`, from the scrolled 200k list's
+  overscan, one 3.9 s before), and no other span was open. The sort's work ended 32.7 ms after `gate_closed`,
+  `sort_order_e` with b = 2 (aborted); on its own the 200k order takes about 1.3 s
+  (`p9u-sort`). `stopHeaderSortsForQuit` runs right after `beginShutdown`, 0.9 ms before `quit_wait_b`. The SDK's
+  `sort_by_format_get_order_v2` checks the abort per track while it formats (inside `queryMultiParallelEx_` for a pattern
+  that reads tags) and at each partition of its sort (foosort.cpp), so it has no long stretch without a check. All 11
+  launches of batch B and P8's welcome runs that left workers in at quit had exactly as many `art_host` spans open as
+  `still_in` (1 to 5, begun 0.3 s to 45 s before the gate closed). That is D70's exposure: an art call on a slow mount
+  that doesn't answer its abort.
+- **Fix, in the tooling only**: the quit variant waited for settled, which covers only keys in view, so the click came about
+  400 ms after the 200k list's overscan loads went out. It now waits as a plan's end does before its click
+  (`sortQuitWaitForArt`: every load out back, overscan's too, and the rechecks stopped, up to 60 s), and `# sort_quit` gains
+  `loads_out`, `rechecks_out` and `art_waited_ms`. `--sort-quit-verdict` adds two checks, no art load or recheck out at the
+  click, and the sort's work ended at the quit's abort within 500 ms of `gate_closed`, or came back first, before the wait
+  ended. The wait check's evidence names who was in when it ended (`art=` open `art_host` spans by thread, `sort=` a
+  `sort_order_b` with no end). On `p9u-sort-quit` it now reads: no art fields (a label from before), the sort's end
+  passes (`outcome=aborted after_gate=32.7 ms`), the wait fails with `art=4 sort=0`.
+- **Not changed**: the product. The sort's abort already ends its work well inside the wait, and an art load stuck in a host
+  call on the share can't be ended from here; the gate leaks its `GateHeld` after the wait as before.
+- **Tests**: probe_report_check.py, 14 new checks (art out at the click, a recheck, a label from before; the sort aborted
+  before the quit, failed, late, still in at the wait's end; art loads in at the wait's end; and each check's evidence).
+  The self-test's simulated quit line carries the new fields.
+- **Untested in the host** until `--sort --quit` runs again on this archive.

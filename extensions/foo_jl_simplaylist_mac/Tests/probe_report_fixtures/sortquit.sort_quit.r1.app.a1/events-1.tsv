@@ -15,7 +15,7 @@ t_ns	event	thread	a	b	c
 6000000000	sort_snapshot_b	259	0	0	0
 6006000000	sort_snapshot_e	259	200000	0	0
 6007000000	sort_order_b	300	0	0	0
-# sort_quit	6008000000	index=0 count=200000 order=2002002002002002 order_begun=1 running=1 waited_ms=8
+# sort_quit	6008000000	index=0 count=200000 order=2002002002002002 order_begun=1 running=1 waited_ms=8 loads_out=0 rechecks_out=0 art_waited_ms=120
 # trial_end	6008000001	index=0 kind=sort variant=quit status=ok elapsed_ms=5000 steps=3 driven=3 not_driven=0 guard_stops=0 finder_acts=0 left=1
 # census_pl	6008000002	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	6008000003	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0

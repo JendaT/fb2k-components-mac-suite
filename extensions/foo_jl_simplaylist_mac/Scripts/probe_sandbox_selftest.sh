@@ -755,7 +755,8 @@ def sort_trial(index, trial):
         ev("sort_snapshot_e", 200000)
         ev("sort_order_b")
         now += 1000000
-        lines.append("# sort_quit\t%d\tindex=%d count=200000 order=2002002002002002 order_begun=1 running=1 waited_ms=8" % (now, index))
+        lines.append("# sort_quit\t%d\tindex=%d count=200000 order=2002002002002002 order_begun=1 running=1 waited_ms=8 "
+                     "loads_out=0 rechecks_out=0 art_waited_ms=120" % (now, index))
         left = "1"
     lines.append("# trial_end\t%d\tindex=%d kind=sort variant=%s status=ok elapsed_ms=4000 steps=%d driven=%d not_driven=0 "
                  "guard_stops=0 finder_acts=0 left=%s" % (now, index, variant, number[0], number[0], left))

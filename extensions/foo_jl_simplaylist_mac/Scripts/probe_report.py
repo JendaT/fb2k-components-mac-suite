@@ -7930,6 +7930,56 @@ def sort_bound_checks(launch):
     ] + sort_common_checks(launch, trial)
 
 
+SORT_ORDER_OUTCOMES = {1: "done", 2: "aborted", 3: "failed", 4: "skipped"}  # sort_order_e's b (OpenPathTimers.h)
+
+
+def sort_quit_holders(events):
+    """Who was in the host when the quit's wait ended (F2, D303): art loads and rechecks, as art_host spans begun and not
+    ended, counted by thread, and the sort's work, as a sort_order_b with no sort_order_e. (art, sort), or None with no
+    quit_wait_e."""
+    wait = next((e for e in events if e.name == "quit_wait_e"), None)
+    if wait is None:
+        return None
+    art, sort = {}, 0
+    for e in events:
+        if e.t > wait.t:
+            break
+        if e.name in ("art_host_b", "art_host_e"):
+            art[e.thread] = art.get(e.thread, 0) + (1 if e.name == "art_host_b" else -1)
+        elif e.name == "sort_order_b":
+            sort += 1
+        elif e.name == "sort_order_e":
+            sort -= 1
+    return sum(n for n in art.values() if n > 0), max(sort, 0)
+
+
+def sort_quit_end(events):
+    """How the click's sort work ended at the quit: (outcome, ms from the gate closing to its end, whether it ended before the
+    quit's wait did), from the first sort_order_e after the last sort_order_b, or None with none."""
+    begun = [e for e in events if e.name == "sort_order_b"]
+    if not begun:
+        return None
+    end = next((e for e in events if e.name == "sort_order_e" and e.t >= begun[-1].t), None)
+    if end is None:
+        return None
+    gate = next((e for e in events if e.name == "gate_closed"), None)
+    wait = next((e for e in events if e.name == "quit_wait_e"), None)
+    return (SORT_ORDER_OUTCOMES.get(end.b, str(end.b)), None if gate is None else (end.t - gate.t) / 1e6,
+            wait is None or end.t <= wait.t)
+
+
+def sort_quit_ended_in_time(end):
+    """N3: the sort's work ended at the quit's abort well inside the gate's wait, or came back before the wait was over."""
+    if end is None:
+        return False
+    outcome, after_gate_ms, before_wait_end = end
+    if not before_wait_end:
+        return False
+    if outcome == "done":
+        return True
+    return outcome == "aborted" and after_gate_ms is not None and 0 <= after_gate_ms < SORT_QUIT_WAIT_MS / 2
+
+
 def sort_quit_checks(first, second):
     """The quit variant's checks, across its two launches."""
     trial = sort_trial_of(first)
@@ -7939,17 +7989,27 @@ def sort_quit_checks(first, second):
     wait = next((e for e in first.events if e.name == "quit_wait_e"), None)
     wait_ms = span_ms(first.events, "quit_wait")
     orders = [e for e in first.events if e.name == "sort_order_e"]
+    holders = sort_quit_holders(first.events)
+    end = sort_quit_end(first.events)
     check = second.sort_quit_check or {} if second is not None else {}
     smoke = second.smoke if second is not None else {}
     checks = [
         ("Launch 1: the 200k scratch playlist sorted by a click, its work in the host when the plan quit (N3)",
          first.sort_quit is not None and quit.get("order_begun") == "1" and trial.end_fields.get("status") == "ok",
          sort_got(first.sort_quit, "count", "order_begun", "running", "waited_ms")),
+        ("Launch 1: no art load or recheck out at the click, so the quit's wait is the sort's (F2)",
+         quit.get("loads_out") == "0" and quit.get("rechecks_out") == "0",
+         sort_got(first.sort_quit, "loads_out", "rechecks_out", "art_waited_ms")),
         ("Launch 1 quit clean: on_quit reached, its wait ended, no crash (quit-check)", first.done.get("quit") == "clean",
          "quit=%s" % first.done.get("quit", "-")),
+        ("The sort's work ended at the quit's abort within half the gate's %d ms, or came back first (N3)" %
+         SORT_QUIT_WAIT_MS, sort_quit_ended_in_time(end),
+         "no sort_order_e after its sort_order_b" if end is None else "outcome=%s after_gate=%s before_wait_end=%d" % (
+             end[0], "-" if end[1] is None else "%.1f ms" % end[1], 1 if end[2] else 0)),
         ("The quit's wait for workers: none left, well under the gate's %d ms (N3)" % SORT_QUIT_WAIT_MS,
          wait is not None and wait.a == 0 and wait_ms is not None and wait_ms < SORT_QUIT_WAIT_MS / 2,
-         "still_in=%s wait=%s" % ("-" if wait is None else wait.a, "-" if wait_ms is None else "%.1f ms" % wait_ms)),
+         "still_in=%s wait=%s%s" % ("-" if wait is None else wait.a, "-" if wait_ms is None else "%.1f ms" % wait_ms,
+                                    "" if holders is None else "; in the host then: art=%d sort=%d" % holders)),
         ("Launch 2: smoke ran: the playlists read, nothing playing, a draw",
          to_int(smoke.get("playlists"), 0) > 0 and "read_error" not in smoke and smoke.get("is_playing") == "0" and
          smoke.get("draw_fired") == "1",

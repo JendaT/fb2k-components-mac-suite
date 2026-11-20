@@ -3737,9 +3737,12 @@ From the first draw the trial (`sort`):
   `playlist_add_items` (`replaced`), as listops fills its own.
 - **bound**: bound-pair's panel on the 50k fixture is opened and scrolled, clicked and its ⌘Z sent, while the 10k fixture stays
   active and untouched (`a_order` on every line).
-- **quit**: the scratch playlist made, opened and scrolled; its order noted (`# sort_quit`), a click, and the trial ends as soon
-  as the sort's work is in the host (`sort_order_b`), so the plan's quit comes while it runs. Launch 2 runs smoke, then
-  `quit_check`, which notes the scratch playlist's order and removes it.
+- **quit**: the scratch playlist made, opened and scrolled; then, from P9-F2, every art load out comes back, overscan's too, and
+  the rechecks stop, what's queued cancelled and the running one aborted, as a plan's end does (`sortQuitWaitForArt`, up to 60 s),
+  so the quit's wait is the sort's alone; its order noted (`# sort_quit`, with `loads_out` and `rechecks_out` still out when that
+  wait ended and `art_waited_ms`), a click, and the trial ends as soon as the sort's work is in the host (`sort_order_b`), so the
+  plan's quit comes while it runs. Launch 2 runs smoke, then `quit_check`, which notes the scratch playlist's order and removes
+  it.
 
 **Each step settles** (`SortSettle`, OpenPathProbeCore.h): looks on the main queue until, three in a row, no sort of the panel's
 is out, no note waits for its flush, nothing of the panel's is out and the panel is settled as a trial settles. A sort step is
@@ -3759,7 +3762,7 @@ opens that were the panel's own reorder opening a window (the session's `Counts:
                           ind_desc= menu= groups_before= groups_after= top_before= top_after= main_gap_ms= first_grouped_ms=
                           stale_draws= stale_ms= stale_checked= own_windows= verified=1|0|- descending=0|1|- a_order=
                           settle=ok|timeout waited_ms= put_back=-|same|restored|replaced
-# sort_quit       <t_ns>  index= count= order= order_begun=0|1 running=0|1 waited_ms=
+# sort_quit       <t_ns>  index= count= order= order_begun=0|1 running=0|1 waited_ms= loads_out= rechecks_out= art_waited_ms=
 # sort_quit_check <t_ns>  index= found=0|1 count= order= removed=0|1
 # trial_end       <t_ns>  index= kind=sort variant= status=ok|error elapsed_ms= steps= driven= not_driven= guard_stops= finder_acts= left=
 ```
@@ -3786,10 +3789,24 @@ lock's click sorted nothing with `A-_D-` and the undo history as it was, the cha
 point, and the added track taken off; the scratch playlist removed with none left; every step driven; the census untouched but
 the fixtures' content; the Finder-open policy never acted; nothing played. `--sort-bound-verdict` holds the bound steps the same
 way, with 10k active and its order the same on every line. `--sort-quit-verdict <launch 1> <launch 2>` passes when launch 1's
-sort was in the host at the quit, its quit was clean (`quit-check`), its wait for workers had none left and took under half the
-gate's 1000 ms (N3: a sort's abort ends it within a track's format, not at the timeout), launch 2's smoke read the playlists with
-nothing playing, and the scratch playlist was found in the order launch 1 noted, then removed; it says whether the sort's work
-was aborted by the quit or came back first.
+sort was in the host at the quit, no art load or recheck was out at its click (`loads_out=0 rechecks_out=0`), its quit was
+clean (`quit-check`), the sort's work ended at the quit's abort under half the gate's 1000 ms after `gate_closed`, or came back
+first, either way before the wait ended (the first `sort_order_e` after the last `sort_order_b`), its wait for workers had none
+left and took under half the gate's 1000 ms (N3: a sort's abort ends it within a track's format, not at the timeout), launch 2's
+smoke read the playlists with nothing playing, and the scratch playlist was found in the order launch 1 noted, then removed; it
+says whether the sort's work was aborted by the quit or came back first. The wait's evidence names who was in the host when it
+ended: `art=` the `art_host` spans begun and not ended, by thread (art loads and rechecks), and `sort=` a `sort_order_b` with no
+`sort_order_e`. A label from before P9-F2 has no `loads_out` and fails that check.
+
+**What held the quit's wait in `p9u-sort-quit`** (D303's F2, d3f3505a's archive, measured): `still_in=4`, the wait 1002 ms. The
+four were overscan art loads inside the host's album art manager on the music share (`art_host` and `art_mgr_over` begun, never
+ended; three begun 592 ms before the gate closed, one 3.9 s before), not the sort: its `sort_order_e` came 32.7 ms after
+`gate_closed`, aborted (the 200k order on its own takes about 1.3 s, `p9u-sort`). The click came about 400 ms after the scrolled
+200k list's overscan loads went out, and settled doesn't wait for overscan. All 11 launches of batch B (`p9u-*`) and P8's
+welcome runs (`p8c-w-*`) that left workers in at quit (welcome runs, a smoke, an A/B sort launch and this one) had exactly as
+many `art_host` spans open as `still_in`, 1 to 5, begun 0.3 s to 45 s before the gate closed; batch A (`p9t-*`) left none in.
+That is the art exposure at quit the gate's 1000 ms was sized for (D70: "only a call that ignores its abort on a slow mount
+reaches it"), not a header sort's.
 
 **The host's undo on the active playlist** (D303, measured on d3f3505a's archive in `p9u-sort`, and the same in listops'
 undo and redo steps): Cmd+Z, Undo Sort and Redo on the active playlist reach the panels' own callback

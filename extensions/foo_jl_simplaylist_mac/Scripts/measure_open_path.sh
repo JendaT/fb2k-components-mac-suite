@@ -337,10 +337,11 @@
 #   --sort --bound One launch with Scripts/layouts/bound-pair.txt and the 10k fixture active: the panel bound to the 50k fixture
 #                  sorts it by its own header, and its Cmd+Z undoes it, while the 10k fixture stays as it was and active.
 #                  probe_report.py --sort-bound-verdict.
-#   --sort --quit  Two launches on one run copy: the first makes and opens the 200k scratch playlist, clicks its header and
-#                  quits as soon as the sort's work is in the host (N3), checked as an in-flight quit is (quit-check); the
-#                  second runs smoke, then reads the scratch playlist's order and removes it. probe_report.py
-#                  --sort-quit-verdict: the quit's wait for workers under 1000 ms with none left in it, and the playlist's
+#   --sort --quit  Two launches on one run copy: the first makes and opens the 200k scratch playlist, waits for the art loads
+#                  and rechecks out to end (P9-F2), clicks its header and quits as soon as the sort's work is in the host (N3),
+#                  checked as an in-flight quit is (quit-check); the second runs smoke, then reads the scratch playlist's
+#                  order and removes it. probe_report.py --sort-quit-verdict: no art out at the click, the sort's work ended
+#                  at the quit's abort, the quit's wait for workers under 1000 ms with none left in it, and the playlist's
 #                  order the same after the quit.
 #   --sort --own-window on|off
 #                  P9-8's A/B (N15): the plan's probe-only "own_window", true or false. off leaves a header sort and its undo
@@ -2861,7 +2862,7 @@ sort_launch() {
             if [ "$part" = 1 ]; then
                 QUIT_CHECK=1
                 TRIALS_JSON="{\"kind\": \"sort\", \"variant\": \"quit\", $fixtures}"
-                TRIALS_TEXT="sort quit: the 200k scratch playlist made and opened, a header click, the quit with its sort out"
+                TRIALS_TEXT="sort quit: the 200k scratch playlist made and opened, the art loads out waited for, a header click, the quit with its sort out"
                 sort_trials_text
                 run_launch "$LABEL.sort_quit.r1.app" sort_quit 1 app || status=$?
                 QUIT_CHECK=0

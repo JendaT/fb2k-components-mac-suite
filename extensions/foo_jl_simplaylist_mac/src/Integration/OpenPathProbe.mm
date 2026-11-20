@@ -13062,8 +13062,10 @@ void applyGroupPreset(id field) {
 //               added right after it, which the sort drops. A fixture is put back if it doesn't end in its starting order.
 //   bound       bound-pair's panels (Scripts/layouts/bound-pair.txt) with the 10k fixture active: the panel bound to the
 //               50k fixture sorts it by a click on its own header, and its Cmd+Z undoes it; the 10k fixture is untouched.
-//   quit        the 200k scratch playlist made and opened, its order hash noted, a click, and the trial ends as soon as the
-//               sort's work is in the host (sort_order_b): the plan's quit comes while it runs (N3).
+//   quit        the 200k scratch playlist made and opened; every art load out back, overscan's too, and the rechecks
+//               stopped as a plan's end stops them (F2: so the quit's wait is the sort's alone); its order hash noted, a
+//               click, and the trial ends as soon as the sort's work is in the host (sort_order_b): the plan's quit comes
+//               while it runs (N3).
 //   quit_check  the second launch on that copy: the scratch playlist's order hash noted, then it's removed.
 // The column is the panel's built-in title, else artist, else the first that can sort, logged by kind only. Each step
 // waits until the panel's sort is back, nothing noted waits for its flush and the panel is settled (SortSettle). A sort
@@ -13080,7 +13082,7 @@ void applyGroupPreset(id field) {
 //                  active= mark_col=same|other|- mark_desc= mark_undo= ind_col= ind_desc= menu= groups_before= groups_after=
 //                  top_before= top_after= main_gap_ms= first_grouped_ms= stale_draws= stale_ms= stale_checked= own_windows=
 //                  verified=1|0|- descending=0|1|- a_order= settle=ok|timeout waited_ms= put_back=-|same|restored|replaced
-//   # sort_quit    index= count= order= order_begun=0|1 running=0|1 waited_ms=
+//   # sort_quit    index= count= order= order_begun=0|1 running=0|1 waited_ms= loads_out= rechecks_out= art_waited_ms=
 //   # sort_quit_check index= found=0|1 count= order= removed=0|1
 //   # trial_end    index= kind=sort variant= status=ok|error elapsed_ms= steps= driven= not_driven= guard_stops= finder_acts=
 //                  left=
@@ -13093,6 +13095,9 @@ constexpr size_t kSortStaleGroups = 50;
 constexpr uint64_t kSortStepTimeoutNs = 120 * NSEC_PER_SEC;
 // How long the quit variant waits for the sort's work to reach the host before it ends anyway.
 constexpr uint64_t kSortQuitWaitNs = 10 * NSEC_PER_SEC;
+// How long the quit variant waits for the art loads and rechecks out before its click, as long as a plan's end waits for
+// loads: a cover's host call on the music share has stayed in for seconds (D303's runs: up to about 45 s).
+constexpr uint64_t kSortQuitArtWaitNs = kTrialTimeoutNs;
 
 // What the trial reads of the product's sort marks, from mark(): sort_snapshot_b (a sort asked for past the commands'
 // gate and lock), sort_apply_e (its order back on main, with ColumnSortResult in a), sort_order_b (its work in the host)
@@ -13278,6 +13283,10 @@ struct SortRun {
     unsigned noted = 0;
     uint64_t finderActsAtStart = 0;
     bool finished = false;
+    // The quit variant's art wait before its click (F2): the loads and rechecks still out when it ended, and its length.
+    NSUInteger quitLoadsOut = 0;
+    NSUInteger quitRechecksOut = 0;
+    uint64_t quitArtWaitedNs = 0;
 };
 using SortRunPtr = std::shared_ptr<SortRun>;
 
@@ -13828,10 +13837,58 @@ void sortQuitWhenBegun(SortRunPtr run, uint64_t ordersBefore, uint64_t clickNs, 
         return;
     }
     SimPlaylistController *panel = run->panel;
-    note("sort_quit", "index=%lu count=%lu order=%016llx order_begun=%d running=%d waited_ms=%llu", (unsigned long)run->index,
-         (unsigned long)count, (unsigned long long)order, begun ? 1 : 0, [panel probeSortRunning] ? 1 : 0,
-         (now - clickNs) / NSEC_PER_MSEC);
+    note("sort_quit",
+         "index=%lu count=%lu order=%016llx order_begun=%d running=%d waited_ms=%llu loads_out=%lu rechecks_out=%lu "
+         "art_waited_ms=%llu",
+         (unsigned long)run->index, (unsigned long)count, (unsigned long long)order, begun ? 1 : 0,
+         [panel probeSortRunning] ? 1 : 0, (now - clickNs) / NSEC_PER_MSEC, (unsigned long)run->quitLoadsOut,
+         (unsigned long)run->quitRechecksOut, run->quitArtWaitedNs / NSEC_PER_MSEC);
     sortEnd(run, begun ? "ok" : "error");
+}
+
+// The quit variant's click: the scratch playlist as it is now, then the click, and the end once its sort is in the host.
+void sortQuitClick(SortRunPtr run) {
+    if (run->finished) return;
+    SimPlaylistController *panel = run->panel;
+    if (!panel) {
+        sortAbort(run, "no_panel");
+        return;
+    }
+    size_t count = 0;
+    const uint64_t order = sortOrderOf(sortTargetIndex(*run, 2), &count);
+    const uint64_t ordersBefore = g_sortOrdersBegun.load(std::memory_order_relaxed);
+    const std::string why = sortClick(*run, panel, 2);
+    if (!why.empty()) {
+        note("trial_error", "index=%lu reason=%s step=%lu name=quit_click", (unsigned long)run->index, why.c_str(),
+             (unsigned long)run->step);
+        sortEnd(run, "error");
+        return;
+    }
+    sortQuitWhenBegun(run, ordersBefore, nowNs(), order, count);
+}
+
+// Before the quit variant's click (F2, D303): on d3f3505a the quit's wait ran to the gate's 1000 ms with four places still
+// in it, and they were overscan art loads inside the host's album art manager on the music share, not the sort, whose work
+// ended at its abort 33 ms after the gate closed. Settled covers only keys in view, so this waits as a plan's end does:
+// every load out back, overscan's too, and the rechecks stopped, what's queued cancelled and the running one aborted, as
+// the quit would a moment later. The quit's wait is then the sort's. The click comes after kSortQuitArtWaitNs anyway, and
+// # sort_quit says what was still out.
+void sortQuitWaitForArt(SortRunPtr run, uint64_t startNs) {
+    if (simplaylist::hostIsShuttingDown() || run->finished) return;
+    AlbumArtCache *cache = [AlbumArtCache sharedCache];
+    const NSUInteger loads = [cache probeLoadsOutCount];
+    const NSUInteger rechecks = [cache probeStopRechecks];
+    const uint64_t waitedNs = nowNs() - startNs;
+    if ((loads == 0 && rechecks == 0) || waitedNs >= kSortQuitArtWaitNs) {
+        run->quitLoadsOut = loads;
+        run->quitRechecksOut = rechecks;
+        run->quitArtWaitedNs = waitedNs;
+        sortQuitClick(run);
+        return;
+    }
+    afterMs(kSortPollMs, ^{
+        sortQuitWaitForArt(run, startNs);
+    });
 }
 
 void sortRunStep(SortRunPtr run) {
@@ -13843,18 +13900,8 @@ void sortRunStep(SortRunPtr run) {
     }
     if (run->step >= run->steps.size()) {
         if (run->variant == "quit") {
-            // The scratch playlist as it is now, then the click, and the end once its sort is in the host.
-            size_t count = 0;
-            const uint64_t order = sortOrderOf(sortTargetIndex(*run, 2), &count);
-            const uint64_t ordersBefore = g_sortOrdersBegun.load(std::memory_order_relaxed);
-            const std::string why = sortClick(*run, panel, 2);
-            if (!why.empty()) {
-                note("trial_error", "index=%lu reason=%s step=%lu name=quit_click", (unsigned long)run->index, why.c_str(),
-                     (unsigned long)run->step);
-                sortEnd(run, "error");
-                return;
-            }
-            sortQuitWhenBegun(run, ordersBefore, nowNs(), order, count);
+            // The art loads and rechecks out first, then the click (sortQuitClick).
+            sortQuitWaitForArt(run, nowNs());
             return;
         }
         sortCleanup(*run);

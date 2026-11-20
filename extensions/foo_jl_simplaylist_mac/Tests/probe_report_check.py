@@ -5638,7 +5638,9 @@ check("sort bound: the main launch isn't bound", report.sort_bound_verdict(os.pa
       "fail: the sort trial's variant is main, not bound")
 
 SQ_FIRST = "Launch 1: the 200k scratch playlist sorted by a click, its work in the host when the plan quit (N3)"
+SQ_ART = "Launch 1: no art load or recheck out at the click, so the quit's wait is the sort's (F2)"
 SQ_CLEAN = "Launch 1 quit clean: on_quit reached, its wait ended, no crash (quit-check)"
+SQ_END = "The sort's work ended at the quit's abort within half the gate's 1000 ms, or came back first (N3)"
 SQ_WAIT = "The quit's wait for workers: none left, well under the gate's 1000 ms (N3)"
 SQ_SMOKE = "Launch 2: smoke ran: the playlists read, nothing playing, a draw"
 SQ_SAME = "Launch 2: the scratch playlist found, in the order launch 1 left it before the click, then removed"
@@ -5668,6 +5670,52 @@ check("sort quit: the playlist not found", sq_case(None, pf_field("sort_quit_che
 check("sort quit: no smoke", sq_case(None, pf_drop("# smoke")), so_fails(SQ_SMOKE))
 check("sort quit: smoke saw playback", sq_case(None, edit_file("events-1.tsv", lambda lines: [
     l.replace("is_playing=0", "is_playing=1") for l in lines])), so_fails(SQ_SMOKE))
+# F2 (D303): the quit's wait held by art loads in the host, not the sort. The trial waits them out before its click and
+# says what was still out; the sort's own end is checked from its sort_order_e; a failed wait names who was in.
+check("sort quit: an art load out at the click", sq_case(pf_field("sort_quit", "loads_out", "3")), so_fails(SQ_ART))
+check("sort quit: a recheck out at the click", sq_case(pf_field("sort_quit", "rechecks_out", "1")), so_fails(SQ_ART))
+check("sort quit: a launch from before F2, with no art wait noted", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" loads_out=0 rechecks_out=0 art_waited_ms=120", "") for l in lines])), so_fails(SQ_ART))
+check("sort quit: the sort aborted before the quit", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("6024000000\tsort_order_e", "6010000000\tsort_order_e") for l in lines])), so_fails(SQ_END))
+check("sort quit: the sort's work failed", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("\tsort_order_e\t300\t200000\t2\t0", "\tsort_order_e\t300\t200000\t3\t0") for l in lines])), so_fails(SQ_END))
+check("sort quit: the abort ended the sort late", sq_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("6024000000\tsort_order_e", "6620000000\tsort_order_e").replace("6026000000\tquit_wait_e", "6622000000\tquit_wait_e")
+    for l in lines])), so_fails(SQ_END + "; " + SQ_WAIT))
+SQ_STILL_IN = edit_file("events-1.tsv", lambda lines: [
+    l.replace("6024000000\tsort_order_e", "7030000000\tsort_order_e").replace("6026000000\tquit_wait_e\t259\t0",
+                                                                             "7021000000\tquit_wait_e\t259\t1")
+    for l in lines])
+check("sort quit: the sort's work still in at the wait's end", sq_case(SQ_STILL_IN), so_fails(SQ_END + "; " + SQ_WAIT))
+SQ_ART_IN = edit_file("events-1.tsv", lambda lines: [l for l in lines if "quit_wait_e" not in l] + [
+    "6000500000\tart_host_b\t401\t0\t0\t0", "6000600000\tart_host_b\t402\t0\t0\t0", "6000700000\tart_host_b\t403\t0\t0\t0",
+    "6000800000\tart_host_e\t403\t0\t0\t0", "7021000000\tquit_wait_e\t259\t2\t0\t0"])
+check("sort quit: art loads in the host at quit fail the wait", sq_case(SQ_ART_IN), so_fails(SQ_WAIT))
+
+
+def sq_evidence(what, change):
+    """A check's evidence on a copy of launch 1 after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, SORT_QUIT_1)
+        shutil.copytree(os.path.join(FIXTURES, SORT_QUIT_1), copied)
+        if change:
+            change(copied)
+        launch = report.verdict_launch(copied)
+        launch.done = report.read_done(copied)
+        checks, _ = report.sort_quit_checks(launch, report.verdict_launch(os.path.join(FIXTURES, SORT_QUIT_2)))
+        return next(evidence for name, _, evidence in checks if name == what)
+
+
+check("sort quit: the wait's evidence names the art loads in the host, the one that came back left out",
+      sq_evidence(SQ_WAIT, SQ_ART_IN), "still_in=2 wait=1000.0 ms; in the host then: art=2 sort=0")
+check("sort quit: the wait's evidence names the sort still in", sq_evidence(SQ_WAIT, SQ_STILL_IN),
+      "still_in=1 wait=1000.0 ms; in the host then: art=0 sort=1")
+check("sort quit: the passing pair's wait evidence", sq_evidence(SQ_WAIT, None),
+      "still_in=0 wait=5.0 ms; in the host then: art=0 sort=0")
+check("sort quit: the sort's end, from the gate", sq_evidence(SQ_END, None), "outcome=aborted after_gate=4.0 ms before_wait_end=1")
+check("sort quit: the sort's end, none", sq_evidence(SQ_END, pf_drop("\tsort_order_e\t")), "no sort_order_e after its sort_order_b")
+check("sort quit: the art wait's evidence", sq_evidence(SQ_ART, None), "loads_out=0 rechecks_out=0 art_waited_ms=120")
 check("sort quit: launch 1 not the quit variant",
       report.sort_quit_verdict(os.path.join(FIXTURES, SORT_OK), os.path.join(FIXTURES, SORT_QUIT_2)),
       "fail: no sort trial of variant quit in launch 1")
