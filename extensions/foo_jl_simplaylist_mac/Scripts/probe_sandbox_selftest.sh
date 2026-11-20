@@ -821,9 +821,9 @@ def sort_trial(index, trial):
     lines.append("# trial_end\t%d\tindex=%d kind=sort variant=%s status=ok elapsed_ms=4000 steps=%d driven=%d not_driven=0 "
                  "guard_stops=0 finder_acts=0 left=%s" % (now, index, variant, number[0], number[0], left))
 
-# P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: nothing written on open, each
-# control writing its key (Album Art's size also group_column_width), the group pattern's box ticked and unticked (P9-6),
-# the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
+# P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: the launch settled before the
+# count (D309), nothing written on open, each control writing its key (Album Art's size also group_column_width), the
+# group pattern's box ticked and unticked (P9-6), the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
 # Shell (P9-10) as the copy opens it (no jl_shell: the gate, no row), in each of the probe's 17 cases with its layout line,
 # its row and two renders, then back as it opened; jl_dependency's keys and folder as before, by value and by entry (P9-L).
 # With app_mode prefs_shell_cut LayoutChanged's card cuts a text.
@@ -859,6 +859,7 @@ def prefs_trial(index, trial):
     global now
     drive = trial.get("drive") is True
     now += 1000000
+    lines.append("# prefs_settle\t%d\tindex=%d status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1" % (now, index))
     lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
     lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
     lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))

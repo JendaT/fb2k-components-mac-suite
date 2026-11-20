@@ -548,6 +548,7 @@ class Launch:
                                       # welcome_return, D292, D303)
         self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
         self.prefs_open = None        # of "# prefs_open", None with none (P9-4)
+        self.prefs_settle = None      # of "# prefs_settle", None with none (D309, P9-PQ)
         self.prefs_layouts = {}       # each "# prefs_layout" by its page: main, columns
         self.prefs_pngs = []          # of each "# prefs_png"
         self.prefs_controls = []      # of each "# prefs_control", in order
@@ -729,6 +730,8 @@ def read_events(launch):
                     launch.browsing_hidden = key_values(parts[2])
                 elif tag == "prefs_open" and len(parts) > 2:
                     launch.prefs_open = key_values(parts[2])
+                elif tag == "prefs_settle" and len(parts) > 2:
+                    launch.prefs_settle = key_values(parts[2])
                 elif tag == "prefs_layout" and len(parts) > 2:
                     fields = key_values(parts[2])
                     launch.prefs_layouts[fields.get("page", "-")] = fields
@@ -7679,6 +7682,10 @@ def prefs_checks(launch):
     opened = launch.prefs_open or {}
     def got(record, *keys):
         return " ".join("%s=%s" % (key, (record or {}).get(key, "-")) for key in keys)
+    settle = launch.prefs_settle
+    checks.append((PREFS_SETTLE, settle is not None and settle.get("status") == "ok",
+                   got(settle, "status", "waited_ms", "panels", "work", "changes", "quiet") if settle is not None
+                   else "no prefs_settle line: a build from before P9-PQ"))
     checks.append(("Opening both pages writes nothing, the header field's end of editing included (P9-D8)",
                    launch.prefs_open is not None and opened.get("writes") == "0" and opened.get("keys") == "-" and
                    opened.get("field") == "1" and opened.get("editor") == "1" and to_int(opened.get("ended"), 0) >= 1 and
@@ -7747,6 +7754,8 @@ def prefs_checks(launch):
     return checks
 
 
+PREFS_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
+                "nothing is left out of the count after it (D309)")
 PREFS_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
                     "(P9-10)")
 PREFS_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "

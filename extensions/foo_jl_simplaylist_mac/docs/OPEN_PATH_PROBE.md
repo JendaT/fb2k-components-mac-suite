@@ -3617,6 +3617,14 @@ sorts again only when its pattern changed), so a field the window focuses by its
 `measure_open_path.sh --prefs --label <name>` shows it, with no playback: one launch on a fresh run copy with the 10k fixture
 active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the trial (`prefs`):
 
+0. Waits for the launch to settle before anything opens or counts (D309, P9-PQ): every `kSettledPollMs` until
+   `OpenPathProbeCore.h`'s `isPrefsLaunchSettled` holds, up to the trial timeout (60 s), then `# prefs_settle`. It holds when
+   no panel has work out (`workPending` on every panel: the job whose answer holds the viewport to its anchor and saves it,
+   `cont_save`), no host note waits for its flush (a switch saves the outgoing anchor) and the panel from the first draw
+   has settled as `waitForPanelQuiet` waits (`isSettled`). Before P9-PQ the count began at the first draw, and on some
+   builds (0014d62a three times of three) the panel's continuation saved its anchor 64 ms into it: the launch's write, not
+   the page's. A timeout or an error goes on to the count all the same, and nothing is left out of the count: a write the
+   pages cause, an anchor's included, still fails the open.
 1. With the overlay off and `g_recordConfigWrites` on, makes `SimPlaylistPreferencesController` and
    `SimPlaylistCustomColumnsController`, each in a borderless window far off screen at its page's size (never ordered in),
    makes the header pattern field first responder and lets it go (`makeFirstResponder:nil`), watching for its
@@ -3665,6 +3673,8 @@ Then the overlay goes off and `SimPlaylistSettingsChangedNotification` is posted
 again.
 
 ```
+# prefs_settle   <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
+                         (or status=error waited_ms=, after a trial_error)
 # trial_begin    <t_ns>  index= kind=prefs drive=0|1
 # prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
                          preview_cut=
@@ -3688,6 +3698,9 @@ again.
 # trial_end      <t_ns>  index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
 ```
 
+`prefs_settle` is step 0's last look: `waited_ms` since the first draw's wait ended, `panels` how many it looked at, `work`
+a panel's work out, `changes` a host note waiting and `quiet` the panel from the first draw settled; `status=ok` says none
+was out and it was. `trial_begin` is where the count begins.
 `prefs_layout` is `-layoutReport`: `overlaps` counts pairs of shown controls whose frames intersect and pairs of cards;
 `outside` views past the page's edges and controls in no card (the title row aside); `cut` labels, checkboxes and buttons
 that show less than their whole text: a line too narrow, wrapped lines too low, or more lines than a label limited to some
@@ -3713,8 +3726,9 @@ buttons in order (`-` for none) against `want_buttons`; `card_h` the card's heig
 date and no version reaches the events file. A case's `prefs_layout` line is the whole page's report after the card was
 laid out in that case: the rest of the page doesn't move (the card is the page's last), so what it counts is the card's.
 
-`probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the open wrote nothing, with `field=1
-editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
+`probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the launch settled before the count
+(`prefs_settle` with `status=ok`; a launch with no such line, from a build before P9-PQ, fails); the open wrote nothing,
+with `field=1 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
 nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
 written; both layout lines carry `preview_cut` (a line without it comes from a build whose `cut` was blind to a label cut at
 its last line); Try JL Shell opened on the page with its row's lines, texts and buttons and the gate as its inputs give; the

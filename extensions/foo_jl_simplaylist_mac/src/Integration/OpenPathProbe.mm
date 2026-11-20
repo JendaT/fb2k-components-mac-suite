@@ -12199,6 +12199,10 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //
 // docs/OPEN_PATH_PROBE.md, "Preferences". measure_open_path.sh --prefs runs it in one launch on a fresh run copy with the
 // 10k fixture active (so the pattern previews have a track). From the first draw:
+//   0. The launch settles first (D309, P9-PQ): the panels' first opens end in a job whose answer saves the anchor, which
+//      came inside the count on some builds. Up to the trial timeout, until spl_probe::isPrefsLaunchSettled: no panel's
+//      work out, no host note waiting for its flush, the panel from the first draw settled as waitForPanelQuiet waits.
+//      Then the count begins; nothing is left out of it.
 //   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController) and the Custom Columns page, each
 //      in a borderless window far off screen at the page's size. The header pattern field is made first responder and let
 //      go (makeFirstResponder:nil), its end of editing watched: the case P9-D8 is for, a field the window focuses by itself
@@ -12231,6 +12235,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // Then the overlay off and SimPlaylistSettingsChangedNotification posted, so every panel reads the real settings again.
 // The trial's lines:
 //
+//   # prefs_settle   index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error waited_ms=)
 //   # trial_begin    index= kind=prefs drive=0|1
 //   # prefs_layout   index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
 //                    preview_cut=
@@ -12253,6 +12258,8 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_drive    index= rows= driven= skipped= ok=
 //   # trial_end      index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
 //
+// prefs_settle is 0's last look: waited_ms since the first draw's wait ended, panels how many it looked at, work a panel's
+// work out, changes a host note waiting, quiet the panel from the first draw settled; status=ok says none was out and it was.
 // cut and preview_cut are the layout report's (UI/SimPlaylistPrefsPage.h): cut counts labels limited to their lines too
 // (P9-Q), so the line under a pattern field that cuts its note or the library sort note counts; preview_cut counts the
 // pattern lines whose preview, the focused track's text, is longer than the line, cut on purpose. An events file with no
@@ -13011,9 +13018,49 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     }
 }
 
+// 0. Before anything opens or counts, the launch's own work (D309): spl_probe::isPrefsLaunchSettled, looked at every
+// kSettledPollMs, up to kTrialTimeoutNs, then one prefs_settle line. A timeout or an error goes on to the count all the
+// same: what the launch still writes then counts against the open, and the line says why.
+void prefsWaitForLaunch(NSUInteger index, uint64_t startNs, dispatch_block_t then) {
+    bool done = false;
+    // As in waitUntilSettled: libdispatch isn't exception-transparent.
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        const uint64_t now = nowNs();
+        spl_probe::PrefsLaunchSettle settle;
+        settle.changesPending = SimPlaylistCallbackManager::instance().changesPending();
+        for (SimPlaylistController *controller in panels) {
+            if ([controller probeEditWorkPending]) settle.workPending = true;
+        }
+        settle.panelSettled = isSettled(progressOf(TimedTrial(), now));
+        const bool settled = spl_probe::isPrefsLaunchSettled(settle);
+        if (settled || now - startNs >= kTrialTimeoutNs) {
+            note("prefs_settle", "index=%lu status=%s waited_ms=%llu panels=%lu work=%d changes=%d quiet=%d",
+                 (unsigned long)index, settled ? "ok" : "timeout", (now - startNs) / NSEC_PER_MSEC,
+                 (unsigned long)panels.count, settle.workPending ? 1 : 0, settle.changesPending ? 1 : 0,
+                 settle.panelSettled ? 1 : 0);
+            done = true;
+        }
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+        note("prefs_settle", "index=%lu status=error waited_ms=%llu", (unsigned long)index,
+             (nowNs() - startNs) / NSEC_PER_MSEC);
+        done = true;
+    }
+    if (done) {
+        then();
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        prefsWaitForLaunch(index, startNs, then);
+    });
+}
+
 void runPrefsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
-        startPrefs(index, spec, next);
+        prefsWaitForLaunch(index, nowNs(), ^{
+            startPrefs(index, spec, next);
+        });
     });
 }
 

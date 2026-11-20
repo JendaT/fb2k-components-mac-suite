@@ -8,6 +8,7 @@ t_ns	event	thread	a	b	c
 # pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
 1000000000	instantiate	259	0	0	0
 # trial	index=0 kind=prefs	loadavg=1.00 1.00 1.00
+# prefs_settle	1999999999	index=0 status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1
 # trial_begin	2000000000	index=0 kind=prefs drive=1
 # prefs_layout	3000000000	index=0 page=main page_w=660 page_h=1316 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_layout	3000000001	index=0 page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0

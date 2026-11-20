@@ -5379,6 +5379,8 @@ for arguments, wanted in ((["--browsing-hidden-verdict", os.path.join(FIXTURES, 
 # Preferences (P9-4; measure_open_path.sh --prefs): prefsok passes; each failing case is a copy of it with one thing broken.
 PREFS_OK = "prefsok.prefs.r1.app.a1"
 PF_RAN = "The trial ran to its end"
+PF_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
+             "nothing is left out of the count after it (D309)")
 PF_OPEN = "Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
 PF_CENSUS = "The census: profile untouched"
 PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) with its "
@@ -5438,8 +5440,8 @@ def pf_drop(holding):
 check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
-      [PF_RAN, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK, PF_DEP,
-       PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
+      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK,
+       PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5448,6 +5450,33 @@ check("preferences: its end of editing never came", pf_case(pf_field("prefs_open
 check("preferences: no field", pf_case(pf_field("prefs_open", "field", "0")), "fail: " + PF_OPEN)
 check("preferences: no Custom Columns page", pf_case(pf_field("prefs_open", "columns", "0")), "fail: " + PF_OPEN)
 check("preferences: no open line", pf_case(pf_drop("# prefs_open")), "fail: " + PF_OPEN)
+# D309 (P9-PQ): the trial counts only once the launch has settled (prefs_settle), and nothing is left out of the count after
+# it: the launch's anchor save written inside the window, as 0014d62a's was, still fails the open whatever the settle says.
+PF_ANCHOR = edit_file("events-1.tsv", lambda lines: [
+    l.replace("writes=0 keys=-", "writes=1 keys=scroll_anchor.g.SENTINEL") for l in lines])
+check("preferences: the settle's evidence", pf_evidence(lambda folder: None, PF_SETTLE),
+      ["status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1"])
+check("preferences: an anchor write inside the window fails, the launch settled", pf_case(PF_ANCHOR), "fail: " + PF_OPEN)
+check("preferences: and the open's evidence names its key", pf_evidence(PF_ANCHOR, PF_OPEN),
+      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 columns=1"])
+check("preferences: an anchor write among the page's own fails too", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("writes=0 keys=-", "writes=2 keys=group_presets,scroll_anchor.g.SENTINEL") for l in lines])),
+      "fail: " + PF_OPEN)
+PF_UNSETTLED = both(pf_field("prefs_settle", "status", "timeout"), pf_field("prefs_settle", "work", "1"),
+                    pf_field("prefs_settle", "quiet", "0"), pf_field("prefs_settle", "waited_ms", "60000"))
+check("preferences: the launch never settled", pf_case(PF_UNSETTLED), "fail: " + PF_SETTLE)
+check("preferences: and its evidence says what was out", pf_evidence(PF_UNSETTLED, PF_SETTLE),
+      ["status=timeout waited_ms=60000 panels=1 work=1 changes=0 quiet=0"])
+check("preferences: unsettled with the anchor written in the window, both fail", pf_case(both(PF_UNSETTLED, PF_ANCHOR)),
+      "fail: " + PF_SETTLE + "; " + PF_OPEN)
+check("preferences: a host note still waiting", pf_case(both(pf_field("prefs_settle", "status", "timeout"),
+                                                             pf_field("prefs_settle", "changes", "1"))), "fail: " + PF_SETTLE)
+check("preferences: the wait threw", pf_case(edit_file("events-1.tsv", lambda lines: [
+    "# prefs_settle\t1999999999\tindex=0 status=error waited_ms=0" if l.startswith("# prefs_settle\t") else l
+    for l in lines])), "fail: " + PF_SETTLE)
+check("preferences: no settle line, a build from before P9-PQ", pf_case(pf_drop("# prefs_settle")), "fail: " + PF_SETTLE)
+check("preferences: and its evidence says so", pf_evidence(pf_drop("# prefs_settle"), PF_SETTLE),
+      ["no prefs_settle line: a build from before P9-PQ"])
 check("preferences: the census changed", pf_case(edit_after(
     lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
     "fail: " + PF_CENSUS), True)

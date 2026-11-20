@@ -1753,6 +1753,27 @@ void testPrefsDrive() {
     CHECK(prefsDriveKeysMatch("glass_background", "glass_background"), "the same key");
 }
 
+// D309 (P9-PQ): the prefs trial counts only once the launch has settled: the panel from the first draw settled, no
+// panel's work out (the job whose answer saves the anchor) and no host note waiting for its flush. Each alone holds it.
+void testPrefsLaunchSettle() {
+    g_context = "prefs launch settle";
+    using spl_probe::isPrefsLaunchSettled;
+    using spl_probe::PrefsLaunchSettle;
+    PrefsLaunchSettle settle;
+    CHECK(!isPrefsLaunchSettled(settle), "nothing settled yet");
+    settle.panelSettled = true;
+    CHECK(isPrefsLaunchSettled(settle), "settled, nothing out, no note");
+    PrefsLaunchSettle working = settle;
+    working.workPending = true;
+    CHECK(!isPrefsLaunchSettled(working), "a panel's job out: its answer saves the anchor (D309)");
+    PrefsLaunchSettle noted = settle;
+    noted.changesPending = true;
+    CHECK(!isPrefsLaunchSettled(noted), "a note waiting for its flush can switch, which saves the anchor");
+    PrefsLaunchSettle unsettled;
+    unsettled.panelSettled = false;
+    CHECK(!isPrefsLaunchSettled(unsettled), "the panel not settled, though nothing is out");
+}
+
 // P9-4: the rule's back step sets an item whose slot shows Group header spacing: the one the page held, or the first
 // other one when it held Inline (a profile that stores Inline).
 void testPrefsRuleBack() {
@@ -2121,6 +2142,7 @@ int main() {
     testListopsConsoleLine();
     testFormatted();
     testPrefsDrive();
+    testPrefsLaunchSettle();
     testPrefsRuleBack();
     testConfigOverlayStringPin();
     testGroupPatternTrial();

@@ -1412,6 +1412,23 @@ inline int64_t prefsRuleBackStyle(int64_t held, int64_t count) {
     return -1;
 }
 
+// When the launch has settled, so the trial's count can begin (D309, P9-PQ): the launch's own writes are over. A panel's
+// first open ends in a job (the continuation, or validation) whose answer holds the viewport to its anchor and saves it
+// (cont_save: scroll_anchor.g.<GUID>), and a host note waiting for its flush can switch, which saves the outgoing anchor
+// (out_save). So: no panel has work out (PlaylistViewportSession::workPending, every panel), no note waits for its flush,
+// and the panel from the first draw has settled as waitForPanelQuiet waits (isSettled from the process's start: its rebuild
+// and completion, its art in and drawn, and kSettledQuietNs with no draw). Nothing is left out of the count afterwards: a
+// write the pages cause still counts.
+struct PrefsLaunchSettle {
+    bool panelSettled = false;    // isSettled on the panel from the first draw
+    bool workPending = false;     // any panel's job, edit span or lookup out
+    bool changesPending = false;  // a host note waiting for its flush
+};
+
+inline bool isPrefsLaunchSettled(const PrefsLaunchSettle &s) {
+    return s.panelSettled && !s.workPending && !s.changesPending;
+}
+
 // --- Try JL Shell in the prefs trial (p9-design P9-10's Sandbox part, docs/OPEN_PATH_PROBE.md "Preferences"). ---
 
 // The words the trial's prefs_shell lines give a notice and a button (Core/ShellTrialCard.h); a mode is ShellTrial.h's

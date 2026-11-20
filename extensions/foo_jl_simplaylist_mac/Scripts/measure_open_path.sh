@@ -291,7 +291,8 @@
 #                  played. The copy is the label's: no --reuse-run runs on it. A run, a label, --component, --dry-run and
 #                  --no-daily-ok, nothing else. See "Browsing hidden" in docs/OPEN_PATH_PROBE.md.
 #   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run copy
-#                  with the 10k fixture active. The prefs trial opens SimPlaylist's page and the Custom Columns page in
+#                  with the 10k fixture active. Once the launch has settled (no panel's work out, no host note waiting,
+#                  the panel quiet: D309), the prefs trial opens SimPlaylist's page and the Custom Columns page in
 #                  borderless windows off screen, makes the header pattern field first responder and lets it go, and takes
 #                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png and
 #                  prefs-columns-light.png in the launch's folder: they show the clone's playlist names, so they stay there.
@@ -302,9 +303,9 @@
 #                  opened. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
 #                  another value and back by its own action (all but sort_library_selection, which sorts the library
 #                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
-#                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: opening wrote nothing (the
-#                  field's end of editing included) and the census reads untouched; both pages lay out with no overlap,
-#                  nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
+#                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: the launch settled before
+#                  the count, opening wrote nothing (the field's end of editing included) and the census reads
+#                  untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
 #                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
 #                  as it opened; jl_dependency's keys (names and values) and install folder (entries by name and size)
 #                  are as before the open; each control wrote
