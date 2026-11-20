@@ -3987,7 +3987,8 @@ that flush no item event (above), so until P9-8b the list opened again unarmed o
 undo steps read `own_windows` 0 in both arms (d3f3505a, 16410813; only `bound_undo` read 1). From P9-8b the controller opens it
 again right after the undo, still armed, through `openIfDifferent`, so in the on arm the A/B's undo steps on the active
 playlist (`10k_undo`, `10k_undo_sort`, the 50k ones, `200k_undo`) should read `own_windows` 1 too, and the off arm 0 as before
-(untested in the host until the A/B runs again). Other panels on the
+(confirmed in the host on fa071d33's A/B, D315: every step, the undo steps included, read `own_windows` 2 of 2 in the on arm
+and 0 in the off arm, with no stale header draw in the on arm). Other panels on the
 playlist, other components' sorts, Randomize, Reverse, the Sort submenu, a second ⌘Z and Redo keep today's path. Until its
 correction lands, that window stands for the groups P9-7 kept: an undo then (armed or not, a second ⌘Z and Redo too), and any
 replaceAll that keeps the count, lands on the row that was on top, as the kept groups showed it, not on the first track where

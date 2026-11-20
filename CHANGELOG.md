@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Preferences**: Redesigned as two columns of cards; display settings grouped into Headers and Groups, Track Lines, Album Art and Display Style; help buttons explain patterns, the group pattern and layout lines.
 - **Layout Lines**: The note now says the panel always shows the chosen playlist; a help button explains how to try a line.
 - **Pattern fields**: %albumartist%, %albumartists% and %year% get a note saying which tag each reads and what %album artist% or %date% does, instead of an "Unknown field" warning; untested in the app.
+- **Album art, cold covers**: Up to 8 covers load at once instead of 4, with loads ahead of the view still held to 4; measured in the sandbox, a cold scroll in a 10k playlist fills in about a third sooner and a cold style switch about 10% sooner.
 
 #### Fixed
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.

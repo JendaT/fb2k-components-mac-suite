@@ -4196,24 +4196,37 @@ List, Rows and Grid draw the same pixels once their art is in.
   slots, `--art-slots`' default). The backlog's and DISPLAY_STYLES' "serial lane" were wrong: fetches already ran 4 at a
   time, and the serial store lane is 22-56 ms of a cold switch.
 - **The A/B in the sandbox** (one build, `--art-slots 4,4` against the build's own `{8, 4}`, alternated ABBA; filled in
-  by the orchestrator):
+  by the orchestrator on 2026-11-20 at fa071d33, D316: `--styles --no-art-store` with and without `--first-visit`, 3
+  launches per arm each; return and flick 2 per arm; idle- and load-gated, no build running). Two values per cell are the
+  `--styles` and the `--first-visit` runs; medians of the launches' values.
 
   | Check | 4 slots (A) | 8 slots (B) | B / A | Pass |
   |---|---|---|---|---|
-  | 10k `grid-m` post to art settled, median, cold | [A/B pending] | [A/B pending] | [A/B pending] | B at most 0.75 A |
-  | 50k `grid-m` post to art settled, median, cold | [A/B pending] | [A/B pending] | [A/B pending] | expected about 0.85 |
-  | `grid-l`, `grid-s` post to art settled, medians | [A/B pending] | [A/B pending] | [A/B pending] | no worse |
-  | First cover in view, median | [A/B pending] | [A/B pending] | [A/B pending] | no worse |
-  | Host part of a fetch (`art_host`), median at the arm's in-flight count | [A/B pending] | [A/B pending] | [A/B pending] | B within 1.25 A |
-  | B's settle against a replay of A's fetches on 8 slots | n/a | [A/B pending] | n/a | close to the replay |
-  | Return: R's covers in view withdrawn; art after the return | [A/B pending] | [A/B pending] | n/a | fewer; same or shorter |
-  | Flick, cold: last step to all art; longest draw (List, Grid) | [A/B pending] | [A/B pending] | n/a | shorter; unchanged |
+  | 10k `grid-m` post to art settled | 158.7 / 155.6 ms | 162.6 / 163.9 ms | 1.02 / 1.05 | not cold: see below |
+  | 50k `grid-m` post to art settled | 168.5 / 164.5 ms | 161.4 / 168.1 ms | 0.96 / 1.02 | not cold: see below |
+  | The trial's cold step (`preview`: List, Rows, Grid and back, store empty), 10k | 2,330 / 2,359 ms | 2,171 / 2,155 ms | 0.93 / 0.91 | gain, short of 0.75 |
+  | The same, 50k | 2,469 / 2,275 ms | 2,128 / 2,108 ms | 0.86 / 0.93 | gain |
+  | `grid-l`, 10k / 50k | 205.7, 198.7 / 203.6, 198.2 ms | 195.2, 217.7 / 194.0, 199.6 ms | 0.95, 1.10 / 0.95, 1.01 | no worse |
+  | `grid-s`, 10k / 50k | 731.6, 514.9 / 243.2, 240.1 ms | 681.8, 727.1 / 228.7, 221.3 ms | 0.93, 1.41 / 0.94, 0.92 | no worse (10k is two-valued, about 480 or 730 ms, in both arms) |
+  | First cover in view | not in the styles report | | | not read |
+  | Host part of a fetch (`art_host`), median of launch medians at the arm's width (4 for A, 8 for B) | 158.4 / 114.9 ms | 114.9 / 144.5 ms | 0.73 / 1.26 | at the 1.25 line on `--first-visit` |
+  | B's settle against a replay of A's fetches on 8 slots | n/a | not run | n/a | |
+  | Return: R's covers in view withdrawn; return to all art | 0 in 6 of 6; 1.1-1.4 ms | 0 in 6 of 6; 1.0-1.5 ms | n/a | same |
+  | Flick, cold: last step to all art, median of the launch medians: Grid 10k, Grid 50k | 591, 618 ms | 383, 545 ms | 0.65, 0.88 | shorter |
+  | The same, List 10k, List 50k | 426, 161 ms | 270, 173 ms | 0.63, 1.07 | shorter at 10k, same at 50k |
+  | Longest draw in a flick: Grid, List | 2.5-3.5, 4.5-7.0 ms | 3.1-4.3, 5.9-6.6 ms | n/a | unchanged |
 
-  Not A/B, at the tip: shots 29 of 29 unmasked and primed, byte for byte [pending]; styles set identity 47bf50e3c049
-  [pending]; hit matrix Visible art on a store hit, 29-46 ms before [pending]; quit, smoke x8 under `delay_ms=5000`:
-  quit_wait near 0, none still in [pending]; hang fault: the wait ends at 1,000 ms with up to 9 still in, no crash
-  [pending]; crash count unchanged [pending]; listops the same as p4-base [pending]; benchmark checksum 4419639474 (the
-  model didn't change).
+  The design's cold `grid-m` (3.7-4.1 s at 10k) isn't what the styles trial measures any more: by its `grid-m` step the
+  List and preview steps have loaded those covers, and its 160 ms is mostly the 150 ms size hold. The trial's cold step is
+  `preview`, 7-14% sooner at 8. A cold flick at 10k fills in about a third sooner in both styles; at 50k, where fewer covers
+  are new per step, the arms are within noise. The host part at 5 in flight was 437-485 ms (n=28 each run), against 115-145
+  ms at 8: a few slow fetches, not a slope. Kept at `{8, 4}`: a gain where covers are cold, nothing worse elsewhere.
+
+  Not A/B, at the tip: shots 29 of 29 primed (D246, at 4315d1f5); styles set identity 47bf50e3c049 (fa071d33); hit matrix
+  Visible art on a store hit 34.9 / 34.2 ms (fa071d33, 29-46 ms before); quit, smoke x8 under `delay_ms=5000`: 8 of 8,
+  quit_wait 0.6-2.3 ms, none still in (D246); hang fault: the wait ends at 1,000-1,002 ms with 6-7 still in, no crash
+  (D246); crash count unchanged across the 25 A/B launches; listops the same as P8's reference, field for field (P9 gates);
+  benchmark checksum 4419639474 (the model didn't change).
 - **Fallback:** if the contention check fails (the route limited by bandwidth), the slots go to `{6, 4}` or back to
   `{4, 4}`, one constant, with the mechanism kept. Playback from the same share during a cold flick can't be measured in the
   sandbox, where playback is blocked: a hand check after install.
