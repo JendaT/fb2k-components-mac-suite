@@ -5461,7 +5461,93 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
 - **Tests**: `SimPlaylistWelcomeSheetTests` "nothing empty": Done is the default button and the window doesn't prevent
   termination; with the line taken out, both style rows fail. The sandbox's classic and quit runs are the host check.
 
-## 2026-11-20: a header sort's mark goes when its sort is undone (P9-F1, D303)
+## 2026-11-20: P9 in the sandbox: what it measured, and what it found in the host
+
+P9 (`code-reviews/2026-11-05-v2/p9-design.md`, D250-D252) hid Browsing, rebuilt Preferences in cards, added the group pattern,
+the header sort and its own window (P9-8), and the shell trial with its Try JL Shell card. The orchestrator's gate batches ran
+from the frozen gate checkout, each on its commit's archive: A on 9d9ef06d (`p9t-*`, D301), B on d3f3505a (`p9u-*`, D303), C on
+16410813 (`p9v-*`, D306). What each trial checks, and each one's results, are under its own heading in `docs/OPEN_PATH_PROBE.md`;
+the group pattern's rules are in `docs/GROUP_SUBGROUP_DETECTION.md` and the shell trial's in `docs/SHELL_HOSTING.md`. The fix
+steps' own entries follow as subsections.
+
+### A header sort's cost (P9-7, `p9v-sort`, D306)
+
+By Title, at three quarters down each fixture, own_window on (the shipped behaviour). Times in ms; the main-thread spans are
+`sort_snapshot` (the list taken), `sort_apply` (the list taken again and compared, the lock, `undoBackup` and the host's
+`reorderItems`, which is `sort_reorder` inside it) and `sort_flush` (the panels' flush of the reorder, with P9-8's window read),
+the order is `sort_order` off main, the gap the longest on main while the order was out:
+
+| Step | snapshot | apply | reorder | flush | order (off main) | longest gap | first grouped paint | groups |
+|---|---|---|---|---|---|---|---|---|
+| 10k, first click | 0.3 | 0.3 | 0.1 | 0.8 | 40 | 10.2 | 2.1 | 1,011 → 9,360 |
+| 10k, second click | 0.1 | 0.3 | 0.1 | 1.0 | 27 | 3.5 | 3.6 | 9,360 → 9,368 |
+| 50k, first click | 1.3 | 1.9 | 0.4 | 2.1 | 277 | 7.5 | 3.8 | 6,877 → 46,143 |
+| 50k, second click | 0.6 | 1.8 | 0.3 | 3.4 | 242 | 6.2 | 5.0 | 46,143 → 46,166 |
+| 200k, first click (repeated items) | 2.5 | 7.5 | 3.0 | 5.5 | 1,287 | 14.8 | 10.2 | 27,508 → 81,033 |
+
+- **The order off main** took 27-40 ms at 10k, 242-277 ms at 50k and 1.3 s at 200k, against p9-design section 4's estimate
+  (warm, about 130 ms at 50k; cold tags, about 1.1 s). The 200k list repeats the 50k one four times, so its cold reads
+  undercount.
+- **Main's part** is at most 15.5 ms in all at 200k (snapshot 2.5, apply 7.5 with the reorder's 3.0 in it, flush 5.5), and the
+  longest gap on main while the order was out was 14.8 ms. The host's `playlist_sort_by_format` would have put the whole
+  format pass on main.
+- **Groups split** as N13 said: by Title nearly every group holds one track (10k: 1,011 groups to 9,360). The first grouped
+  paint after the reorder stayed at 2.1-10.2 ms with them.
+- **Stale headers, P9-8's A/B** (`p9v-ab-*`, ABBA, D306): the stale header time per launch, median, was 300.1 ms with own_window
+  off against 115.2 ms on; the on arm's first grouped paint 5.2 ms, against D11's 12.3-14.1 ms for count-changing replaces.
+  `result: gain`, so P9-8 stays (N15). In `p9v-sort` (on) no sort step drew a stale header; what stayed was the undo steps on
+  the active playlist, one stale draw of 10.2 to 51.0 ms each, which P9-8b's subsection below takes on (untested in the host).
+- **Quit while sorting** (`p9v-sort-quit`): the 200k sort aborted 38 ms after the shutdown gate closed and the wait was 37.9 ms
+  with nothing left in, once the trial waited out the art loads (P9-F2 below).
+
+### The shell trial in the host (P9-9; D301, D303, D306)
+
+- **R2 holds**: a `UI-Layout.txt` written from outside while foobar2000 runs is still there after a normal quit, so the core
+  doesn't rewrite the file at quit when the layout wasn't edited. `main` passed in all three batches: the line launch 1 wrote
+  survived its quit, and Back put the layout back byte for byte. So P9-10 went ahead (N15).
+- **The live window doesn't react** to the outside write: launch 1's panels a second after it were the same. The new layout
+  takes effect at the next launch only.
+- **`Mac.UI.layoutID`** (read in probe builds through `configStore::getConfigString`, hashed, never written): the same in every
+  launch of every shell run, the shell's launch and Back's included. It doesn't follow `UI-Layout.txt`, and a switch needn't
+  touch it.
+- **Splitter frames**: the shared `com.foobar2000.mac` defaults read clean (added 0, changed 0, removed 0) in all 30 launches of
+  the shell runs, so nothing of the window's frames moved through a switch, the shell's launch and Back.
+- **`componentversion`** reports JL Shell under the file name `foo_jl_shell` on the Mac, with its version (0.1.3 for the daily
+  build), so the card's gate can compare versions rather than fall back to `jl_shell` resolving.
+- **Crash points**: each step fault exited where it should, and the next launch on the same copy ran its plan with nothing of the
+  host's in its way and read the mode the table says. `main_restart()` is only counted in probe builds: whether it returns true
+  on the Mac, and whether its quit rewrites the file, stay hands-on checks (N14).
+
+### Host facts the fix steps found (D303, D305)
+
+Each is measured in its subsection below; in short:
+- **The host's undo and redo on the active playlist arrive as two switches**: `playlist_callback_single` hears two
+  `on_playlist_switch` calls and no item event, while a `playlist_callback` hears a clear and an add. So what a panel keeps
+  about the list has to end at the reopen the switch handler makes (P9-F1), or the panel reopens the list itself (P9-8b).
+- **AppKit parks a default button's Return while its window isn't key**: ordering a window in and `-resignKeyWindow` set the
+  default button cell's key equivalent to empty, and `-becomeKeyWindow` gives Return back. A background app's sheet, as in the
+  sandbox, never gets it; a user's key sheet does (P9-F3).
+- **Art loads stuck in the host's album art manager on a slow share hold the quit's gate** to its 1000 ms limit, not the
+  header sort, whose abort ends its work within about 40 ms (P9-F2; D70's known exposure, in the backlog).
+
+### Build speed (D295, D296)
+
+- **Where a builder's time went**, measured on P9-6's six-hour step: the tools took 49 min (three `build.sh` runs of about
+  4.5 min, four probe builds of about 4.5 min, self-tests up to 12 min) and the agent's own turns 5.2 h, each turn reading again a
+  context full of the probe's large files. So faster builds save little; context size is the lever, and from the next run a step
+  with large probe work gets two builders, the code first and its probe trial after.
+- **`run_tests.sh` runs the suites in parallel** (7b6c6ce0, 9d9ef06d): up to `SPL_TEST_JOBS` jobs at once (default the CPU count,
+  `SPL_TEST_JOBS=1` the old serial run), every suite compiled in parallel with the three script suites alongside, then the
+  binaries in parallel; a suite marked `// TEST_RUN: alone` (three, which hold code to millisecond bounds) runs by itself after the
+  rest. Each job logs to `build/tests/logs` and prints in suite order, so the output, the PASS and FAIL lines, the exit status and
+  `core-deps.txt` read as the serial run's. The test step inside `build.sh` went from about 5.5 min to about 1 min, and
+  `build_probe.sh`'s likewise. The sorted PASS list and the whole output with timestamps removed were the serial script's, also
+  with `SPL_TEST_JOBS=1`, and the negative controls failed as before. An interrupt stops each process before the kill, and
+  `TestHarness.h` line-buffers stdout so a suite's FAIL lines print before a sanitizer's report.
+- **Not done**: the self-test's sections in parallel (its 79 sections share one fake tree and depend on each other), each source
+  compiled as its own job, and `check_sdk_free.sh`'s two variants side by side, all in the backlog.
+
+### A header sort's mark goes when its sort is undone (P9-F1, D303)
 
 - **Found in the sandbox** (`p9u-sort`, d3f3505a's archive): on the active panel, Cmd+Z and Undo Sort put the order back
   exactly (each undo's order hash equals the earlier step's), but the mark and the chevron stayed (`mark_col=same` after
@@ -5493,7 +5579,7 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
 - **Classic**: unchanged. With no header sort there is no mark, and the session's paths are the same (benchmark checksum
   4419639474). Untested in the host until `--sort` runs again.
 
-## 2026-11-20: the sort quit trial waits out the art loads; its verdict checks the sort's own end (P9-F2, D303)
+### The sort quit trial waits out the art loads; its verdict checks the sort's own end (P9-F2, D303)
 
 - **Found in the sandbox** (`p9u-sort-quit`, d3f3505a's archive): a quit while the 200k header sort ran waited the shutdown
   gate's whole 1000 ms (`still_in=4`, `quit_wait` 1002 ms), against N3's "none left, well under".
@@ -5522,7 +5608,7 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   The self-test's simulated quit line carries the new fields.
 - **Untested in the host** until `--sort --quit` runs again on this archive.
 
-## 2026-11-20: the welcome probe's Return takes AppKit's key step first; a user's Return already works (P9-F3, D303)
+### The welcome probe's Return takes AppKit's key step first; a user's Return already works (P9-F3, D303)
 
 - **Found in the sandbox** (`p9u-w-done`, `p9u-w-mode`, d3f3505a's archive): `welcome_return` read `event=0
   default_before=done key_before=none enabled=1 pressed=0 ended=0`: Done was still the window's default button but had
@@ -5560,7 +5646,7 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
 - **Untested in the host** until the welcome runs (done, style, mode-one) run again on this archive. Not checked: the real
   foobar2000 with an active window (a hands-on Return on the welcome sheet), beyond the standalone program above.
 
-## 2026-11-20: a header sort's undo opens its own window on the active playlist too (P9-8b, D305)
+### A header sort's undo opens its own window on the active playlist too (P9-8b, D305)
 
 - **Found** (P9-F1's note, measured in batch C's A/B on 16410813, `p9v-ab-*`): with `own_window` on, every sort step read
   `own_windows` 1, but the undo steps on the active playlist (`10k_undo`, `10k_undo_sort`, the 50k ones, `200k_undo`) read 0

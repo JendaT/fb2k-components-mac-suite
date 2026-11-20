@@ -2,7 +2,8 @@
 
 How SimPlaylist behaves when JL Shell hosts it, or when its own layout line carries the shell's parameters. This describes
 the code as it is after phase 5's build; the design is `code-reviews/2026-11-05-v2/p5-design.md`, and what every JL
-component owes a host is `knowledge_base/15_SHELL_READINESS.md` at the repo root.
+component owes a host is `knowledge_base/15_SHELL_READINESS.md` at the repo root. "Try JL Shell" below is P9's card that
+installs the shell and switches the window to it and back (`code-reviews/2026-11-05-v2/p9-design.md`, P9-9 and P9-10).
 
 What the sandbox's panels runs showed in the real host is marked [measured] with its date. Everything else is read in code,
 some of it pinned by the unit tests named here. None of it has been tried by hand in the app.
@@ -247,6 +248,105 @@ the columns fill the width for display. Nothing it saves differs: the fill is a 
 the user's (read in code; the P5-1 panels run, D156, showed only that no layout adds a prefs key). With the parameter taken off the line, the next instantiate makes a classic
 panel.
 
+## Try JL Shell
+
+A full-width card at the bottom of SimPlaylist's Preferences page, "TRY JL SHELL · EXPERIMENTAL" (P9-10, P9-D20). It installs
+JL Shell through jl_dependency, switches the window to a one-line JL Shell layout, and puts the user's own layout back. The
+SDK has no layout call (`ui_element_mac` has only `instantiate`, `match_name`, `get_name` and `get_guid`; `ui_control` has
+nothing about layouts), so a switch is the layout file plus a restart: `docs/macos-layout-switching.md` at the repo root has
+the host facts. Opening the page reads three files and asks the gate's `refresh`: no write, no network (P9-D8). Nothing of
+the trial runs at launch but jl_dependency's `resumeAfterLaunch` in `on_init`, which only reads its own resume note (P9-D17).
+
+| File | SDK | What it does |
+|---|---|---|
+| `Core/ShellTrial.h` | no | The record (`state.txt`) and its codec, the line a switch writes (`shellLayoutLine`), `layoutUsesShell`, the loaded shell's version from `componentversion` entries, and the mode as a function of the files |
+| `Core/ShellTrialFiles.{h,mm}` | no (Foundation, POSIX, CommonCrypto) | The files: reads (no symlink, regular files only, at most 64 KiB), durable writes, Switch and Back with their step order |
+| `Core/ShellTrialCard.h`, `Core/PrefsText.h` | no | What the card says and offers for each mode and note; the words, the confirmations and the way back by hand |
+| `Core/ShellDependencyRules.h` | no | The shell as a jl_dependency dependency: tag `shell-v`, asset `foo_jl_shell.fb2k-component`, `kShellMinVersion`, `shellServiceAvailable` |
+| `Integration/ShellTrialService.{h,mm}` | yes | The profile folder (`core_api::get_profile_path`), which elements resolve, JL Shell's version, the restart (`standard_commands::main_restart`, counted only in probe builds), the probe's `Mac.UI.layoutID` read |
+| `Integration/ShellDependency.{h,mm}`, `JLComponentInstallerUnit.mm`, `JLDependencyGateUnit.mm`, `JLDependencyPrefix.h` | yes | jl_dependency's manager for the shell, compiled with prefix `SimPl`, every include of a jl_dependency header under `#pragma GCC visibility push(hidden)` (N10: no `jl_dep::` symbol exported) |
+| `UI/SimPlaylistPrefsPage.mm`, `UI/SimPlaylistPreferences.mm` | no / yes | The card's layout, SDK-free; the controller fills it, runs the sheets and the actions |
+
+`shared/jl_dependency/` and `docs/jl-dependency.md` are byte for byte origin/main's (P9-D16).
+
+**The files**, in the profile folder:
+
+| File | What it holds |
+|---|---|
+| `UI-Layout.txt` | The host's layout. A switch writes the shell line here; Back writes the saved bytes back, or removes it when there was none |
+| `simplaylist_shell/UI-Layout.saved.txt` | The layout before the switch, byte for byte. Stays after Back until the next switch replaces it |
+| `simplaylist_shell/state.txt` | The record: version, the saved copy's SHA-256 and size, whether a layout existed, the written line's SHA-256, the time. Removed last by Back |
+| `simplaylist_shell/UI-Layout.shell-edited.txt` | The layout Back found in place and kept before restoring: an edited shell layout, or a changed classic one |
+| `simplaylist_shell/UI-Layout.saved.previous.txt` | The older saved copy a Switch from LayoutChanged kept (N17), one slot |
+
+The folder sits outside `simplaylist_layout/`, so the layout cache's sweeps never touch it, and nothing makes it before the first
+switch. Every write goes to a temp file in the same folder, `F_FULLFSYNC` (plain `fsync` where the volume refuses), a rename, an
+`fsync` of the folder and a read-back compare (N9). A switch writes the saved copy, then `state.txt`, then the line. If the line
+fails before its rename, `state.txt` goes again and the card says nothing was changed; after the rename the record stays, and the
+card says the layout was written but couldn't be checked. Back checks the saved copy against the record, keeps a layout that is
+neither the line nor the saved one, writes the saved bytes (or removes `UI-Layout.txt` when none existed), and removes `state.txt`
+last. A crash between any two steps
+leaves files whose mode is safe to act on, which the sandbox's fault runs showed for each step ("Shell trial" in
+`docs/OPEN_PATH_PROBE.md`).
+
+**The line**, from the elements that resolve (P9-D18), one line with no newline:
+`jl_shell mode=window chrome=standard meter=0 pages=simplaylist[,albumart_ext][,spectrum] sidebar=plorg|none
+inspector=biography|none controls=playback_controls|none seekbar=waveform-seekbar|none`. The shell passes a hosted panel only
+`jl_host` and `jl_slot`, so a SimPlaylist page there follows the global display style.
+
+**The mode table** (`shellTrialMode`, from the files alone; the card's row from `shellCardRow`):
+
+| Mode | When | Card | Switch | Back |
+|---|---|---|---|---|
+| Ready | no record; the layout doesn't use the shell | "JL Shell <version> is installed…" and [Switch to JL Shell…], only when `jl_shell` resolves; otherwise the install gate alone | yes | no |
+| OwnLayout | a record, and the layout is the saved one: a switch that never wrote the line, or a Back that crashed before removing `state.txt` (N7) | as Ready, no note | yes, replacing the record | no |
+| AlreadyShell | no record; the layout already uses the shell | "This window already uses JL Shell…", no button | no | no |
+| InShell | the layout is the line the switch wrote | "Using JL Shell since <date>…", "JL Shell isn't loaded…" when it doesn't resolve, the way back by hand; [Back to My Layout…] [Show Saved Layout in Finder] | no | yes |
+| InShellEdited | the layout uses the shell and is neither the line nor the saved one, or there's no layout where one was saved | as InShell, plus "Going back keeps that version as UI-Layout.shell-edited.txt" | no | yes, keeping the layout first |
+| LayoutChanged | the layout doesn't use the shell and is neither the line nor the saved one: the user changed a classic layout after a record was left behind (a manual restore, a crash, a `state.txt` that couldn't be removed) (N17, D297) | "Your layout changed since the last trial" and what each button keeps; [Switch] when `jl_shell` resolves, [Back], [Show Saved Layout in Finder] | yes, keeping the older saved copy as `UI-Layout.saved.previous.txt` first | yes, keeping the current layout as `UI-Layout.shell-edited.txt` first |
+| BackupDamaged | the record can't be read, or the saved copy is missing or doesn't match it | the saved layout doesn't match its checksum; [Show in Finder] | no | no |
+| Error | `UI-Layout.txt` can't be read: a symlink, not a regular file, over 64 KiB, unreadable | "Couldn't read the current layout: <reason>", no button | no | no |
+
+After the page's own action a note comes first: `main_restart()` returned false ("Layout switched. Quit and reopen foobar2000
+to finish.", or restored), or Back restored the layout but couldn't remove `state.txt` (RecordNotRemoved), with [Restart
+foobar2000]. Switch and Back confirm in sheets on the Preferences window, and the Switch sheet, the (?) and the InShell row carry
+the way back by hand with the profile's real paths, worked out at run time and shown only in the app (N8): quit foobar2000, copy
+`simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`, then delete `simplaylist_shell/state.txt`. A launch guard that
+restores after a crashed shell launch is not built (N8, question 7).
+
+**The install.** `simplaylistShellDependency()` describes `foo_jl_shell` to jl_dependency: tags `shell-v<version>`, asset
+`foo_jl_shell.fb2k-component`, the suite's repository, `minVersion` `kShellMinVersion` (0.2.0, the design's example: it must be
+set to the shell's first release), dependent SimPlaylist, the page reopened after an install. `serviceAvailable` is `jl_shell`
+resolving and, when `componentversion` gives a version, that version at least the minimum: the gate says Available before it
+compares versions, so the check has to be here. The network is jl_dependency's own, off main, only after a click on Install: the
+GitHub API and the release's download hosts, drafts and prereleases skipped, a SHA256SUMS check, an archive listing, a tree walk
+and codesign, installed with `rename(2)` under a lock in `<profile>/.jl-install/`. The gate's fallback text names the releases
+page and Preferences › Components.
+
+**What the shell must provide** before the card can install it (p9-design section 5; nothing of it is on main or on any branch
+yet, checked 2026-11-20):
+1. The shell component committed (the spike is untracked).
+2. `SHELL_VERSION` in `shared/version.h`.
+3. `release_component.sh`'s entries (`COMPONENT_MAP`, `VERSION_MAP`, `DISPLAY_NAME_MAP`) and `package.sh`'s, and `--latest=false`
+   for the shell: the script runs `gh release create` without it, so a shell release would become the repository's Latest.
+4. The SHA256SUMS upload on main (787b75c, on dev/bpm only today): jl_dependency refuses a release without it.
+5. A normal release, neither draft nor prerelease, tagged `shell-v<version>` with `foo_jl_shell.fb2k-component` and SHA256SUMS:
+   an ad hoc signed bundle whose executable is `foo_jl_shell` and whose `CFBundleShortVersionString` is at least `kShellMinVersion`.
+6. The `FB2KUpdateSource` Info.plist key.
+7. A stable element name `jl_shell`, matched with its aliases ("JL Shell", "jl-shell", "foo_jl_shell"), accepting `mode=window`,
+   `pages=`, `sidebar`, `inspector`, `controls` and `seekbar` with `none`, `chrome=standard` and `meter=0`, as 0.1.3 does; the
+   page instantiating SimPlaylist with `jl_host=shell jl_slot=page`; and `componentversion` naming the file `foo_jl_shell`.
+   [measured 2026-11-19 and 2026-11-20, D301, D303, D306] The daily 0.1.3 build, added to a run copy, resolved as `jl_shell`,
+   reported version 0.1.3 under that file name, and hosted SimPlaylist with `host=1 slot=page`.
+
+Items 1-5, whether a shell release may become Latest, and the order (the shell's release, then the card's live install check,
+then SimPlaylist 2.0) need the user's approval (D251).
+
+Untested in the app: the card, the sheets, a real switch and restart, and the install, which has nothing to fetch until a shell
+release exists. The sandbox has run the switch and Back in the real host (R2 held: the host keeps an outside write to
+`UI-Layout.txt` through its quit) and lays the card out in every mode; `main_restart()`'s return on the Mac and whether its quit
+rewrites the file are hands-on checks (N14).
+
 ## Not done yet
 
 - `jl_slot`: parsed, no presentation per slot.
@@ -268,3 +368,8 @@ panel.
 - `docs/OPEN_PATH_PROBE.md`, "Panels": the panels trial, one launch per layout, which prints per panel its parameters,
   fill, blur, header, band, fill column and covers at four steps, and captures the real window without a permission prompt.
 - `docs/OPEN_PATH_PROBE.md`, "Shell sets": the reference shots with the shell's parameters.
+- `docs/OPEN_PATH_PROBE.md`, "Shell trial": Try JL Shell's switch and Back in the real host, three launches on a run copy with
+  JL Shell added, R2, and a fault run for each step of both. "Preferences": the card laid out in every mode, light and dark.
+- Tests: `ShellTrialTests` (the record, the line, `layoutUsesShell`, every mode and the card's rows), `ShellTrialFilesTests`
+  (round trips byte for byte, the write order, each crash point, refusals, in a temporary folder), `ShellDependencyTests` (the
+  release pick and the gate's rules on fixture JSON), `SimPlaylistPrefsPageTests` (the card fits in every mode).

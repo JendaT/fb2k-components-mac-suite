@@ -265,7 +265,29 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   Grid and leaving the menu leaves List's columns, its viewport and its horizontal scroll as they were.
 - **Preferences** (Y15): a Display Style box with a Style pop-up and the Rows and Grid option pop-ups, each enabled only
   while Style is its style, and a note pointing to Display Settings for List's Header Display. Each pop-up writes one key,
-  the menu choice's own write, then posts SettingsChanged. No hover preview.
+  the menu choice's own write, then posts SettingsChanged. No hover preview. From P9-4 the box is the Display Style card,
+  with Glass background and Show Welcome Sheet beside the style; its hint points to Headers and Groups for List's group
+  headers and says a panel whose layout line sets `jl_style` keeps its own style.
+
+## The group pattern in Rows and Grid
+
+P9-5 and P9-6 (`docs/GROUP_SUBGROUP_DETECTION.md`, "Group Pattern: Key Versus Header"): a preset's group pattern decides where
+groups break, and the header pattern only names each group, from its first track. Nothing in the styles changed for it. The
+styled derive takes the raw layout's own group starts and headers, so every style shows the same groups:
+
+- **List**: a group header per group, its text the first track's header, the group's cover from its first track (D174), and
+  subgroups as before inside each group.
+- **Rows**: with light headers, one header row per group, with the group's duration summed over all its tracks; every track row
+  carries the group's cover, the first track's. A compilation joined by the pattern shows one cover down all its rows.
+- **Grid**: one tile per group (D167), captioned with the first track's header and covered by its art. With the default header
+  `[%album artist% - ][%album%]`, a compilation's caption names its first track's album artist. Opening the tile lists all the
+  group's tracks.
+
+With the option on there are only fewer groups, so Grid has fewer tiles. The `--group-pattern` trial checks the fixture's
+starts in List, Rows and Grid with the option off and on (D301: the same in each, tiles equal to groups).
+
+Rows and Grid have no column header (D173), so P9-7's header sort has no click there. A list sorted by a track field and then
+shown in Grid has mostly one tile per track, as it has one group per track in List (N13).
 
 ## What is persisted
 

@@ -542,7 +542,7 @@ These need SimPlaylist 2.1 with Browsing on, or the debug override on a throwawa
 
 ## Appendix B. Cloud Streamer session
 
-**Where:** worktree cloud-streamer, branch dev/cloud-streamer. It was at 7b4fd06a when this was written, 3 ahead and 445 behind main. Follow that worktree's CLAUDE.md.
+**Where:** worktree cloud-streamer, branch dev/cloud-streamer. Its rebase is done: the branch stands on origin/main 5c7d7ff9, so it builds as gnu++20 on SDK 2026-10-01, and the search prep's four commits (59447965 to 5c1ffb46, checked 2026-11-20) sit on top. Follow that worktree's CLAUDE.md.
 
 **Goal:**
 - SoundCloud and Mixcloud play through the router and drag with entities.
@@ -552,10 +552,10 @@ These need SimPlaylist 2.1 with Browsing on, or the debug override on a throwawa
 
 **Read first:** `git show <sha>:docs/design/2026-11-17-play-router-and-drag-contract.md` from dev/simplaylist (this doc).
 
-**First step: rebase onto main** with the Safe Worktree Rebase Procedure.
-- Its 3 commits are already on main as identical patches (`git cherry` marks them `-`), so the rebase drops them and leaves the branch at main's tip.
-- The rebase moves the SDK to 2026-10-01 (`shared/sdk_config.rb`) and the language to gnu++20 (main's `Scripts/generate_xcode_project.rb` ~:483, ~:528; the branch's is gnu++17, ~:477, ~:522). The router needs C++20.
-- It also brings `src/Integration/ComponentInfo.h` with `JL_COMPONENT_FILE`.
+**First step, done: the rebase onto main.**
+- The rebase skipped the branch's 3 commits, which were already on main as patch-equivalent commits (`git cherry` marked them `-`), and left the branch at main's tip, origin/main 5c7d7ff9. The search prep came after it.
+- So the branch builds on SDK 2026-10-01 (`shared/sdk_config.rb`) as gnu++20 (`Scripts/generate_xcode_project.rb` ~:483, ~:528). The router needs C++20.
+- It also brought `src/Integration/ComponentInfo.h` with `JL_COMPONENT_FILE`.
 - The generator compiles every top-level `shared/*.{cpp,h,mm}` through `src/shared` (main ~:85) and skips headers (~:135), so the new headers add no compile unit.
 - Then branch `feature/cloud-streamer-router`.
 
@@ -573,9 +573,8 @@ All methods are in `src/UI/CloudBrowserController.mm` unless named otherwise.
    - Check the `playlist_insert_items` return (`SIZE_MAX` means refused). Play the returned base, not `m_insertAt`.
    - Call `cloudRouterQuitting()` (item 2's service) first, and write nothing when it is true.
 2. **One Instance**, in `src/Integration/CloudPlayRouter.mm`, with its service in `src/Integration/CloudPlayRouter.h`, as section 2.1 shows: `cloudRouterStart`, `cloudRouterStop`, `cloudRouterQuitting`, `cloudBrowsingOn`, `cloudBrowsingChanged`, `cloudPlay`, `cloudShow`, `cloudQueue`, `cloudPlayNext` and `cloudAddToCurrent`, with `CloudOrigin` and `CloudRouteResult`. Every other Cloud file calls these, never `instance()`.
-   - `cloudRouterStart()` in `CloudStreamerInit::on_init` (`src/Integration/Main.mm`, ~:57 after the rebase, :46 before).
-   - `cloudRouterStop()` comes first in `on_quit` (~:80 after, :69 before).
-   - `on_quit` also cancels `CloudSearchService` (`[[CloudSearchService shared] cancelSearch]`); it doesn't today.
+   - `cloudRouterStart()` in `CloudStreamerInit::on_init` (`src/Integration/Main.mm`, ~:58).
+   - `on_quit` (~:81) calls `cloudRouterStop()` first and then `[[CloudSearchService shared] shutdown]`, which the search prep already put first there. `cancelSearch` is gone: each panel owns its search job.
    - The debug override is `CLOUD_ROUTER_FORCE_ON=1`, on a throwaway profile only, launched from a terminal.
 3. **Two source GUIDs**, SoundCloud and Mixcloud, minted with `uuidgen` in a Cloud header. A drag entity's `src` is the GUID of the row's service. Later they are the two providers' `get_guid()`.
    - Origins use `source = JL_COMPONENT_FILE` (`"foo_jl_cloud_streamer"`), kind "search", label = the query.

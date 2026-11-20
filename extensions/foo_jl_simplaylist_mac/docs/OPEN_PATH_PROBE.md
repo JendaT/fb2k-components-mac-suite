@@ -3368,7 +3368,7 @@ Browsing's switch.
 - **The fault** (Z6, L5): with the plan's `"welcome_fault": "extra_write"`, Skip also writes `display_size`, a size other than
   the one read when the sheet showed, before `welcome_seen` (`WelcomeCoordinator.mm`, compiled into probe builds only). It
   is the welcome trial's negative control; no other plan has it.
-- **Not measured yet**: everything above in the host. "Welcome trial" has the runs and the negative controls.
+- **In the host**: "Welcome trial" has the runs and the negative controls, and what they have shown so far.
 
 ## Welcome trial
 
@@ -3513,16 +3513,17 @@ the census), and its launch 2 listops is the reference skip's and done's are hel
 reads back and `welcome_seen` follows (the verdict names both lists of writes, the store and the census); a plan with a
 wrong `expect.writes` is `probe_report_check.py`'s fixture.
 
-**Not verified in the host**: all of it. In particular: a quit with the sheet attached (`[NSApp terminate:nil]` with a
-window-modal sheet up, quit's two launches); key-downs sent through the sheet's window while it may not be key; whether
-the census's `*` allowances hold SimPlaylist's own writes at a second launch's quit; what `welcome_return` reads in the
-host since the key step (D303). At the P8 tip the classic run timed out: its Return, then a click on the default button
-cell read after the event, never ended the sheet. At d3f3505a the done and mode-one runs read `key_before=none
-default_before=done` and timed out too: AppKit's parked Return in a window that isn't key, which the unit test reproduces
-with the sheet attached in a process in the background; a user's key sheet has it back (D303). At 16410813 the style run
-failed only `applied` (D306): the panel drew Rows and marked `settings_applied` of classes 3 (the style's kLayout and the
-row size's kAppearance) 27 us before `welcome_end`, inside the coordinator's writes, where the check's window, then opened
-at `welcome_end`, didn't look. The product applied both; the window opens at the answer since.
+**In the host** (the gate checkout's runs): skip, quit and pair passed at d3f3505a (D303, `p9u-w-*`), quit's two launches with
+the sheet attached at the quit among them, and the pinned reference and `extra_write` failed as controls must; done and mode-one
+passed at 16410813 (D306, `p9v-w-*`), Return reaching Done after AppKit's key step (`key_window=0 unparked=1 ended=1`), done's
+listops the same as the pinned reference field for field. **Not verified in the host**: the style run, which has never passed
+(below), until it runs on an archive from P9-WS (f30a8184) on. At the P8 tip the classic run timed out: its Return, then a click
+on the default button cell read after the event, never ended the sheet. At d3f3505a the done and mode-one runs read
+`key_before=none default_before=done` and timed out too: AppKit's parked Return in a window that isn't key, which the unit test
+reproduces with the sheet attached in a process in the background; a user's key sheet has it back (D303). At 16410813 the style
+run failed only `applied` (D306): the panel drew Rows and marked `settings_applied` of classes 3 (the style's kLayout and the
+row size's kAppearance) 27 us before `welcome_end`, inside the coordinator's writes, where the check's window, then opened at
+`welcome_end`, didn't look. The product applied both; the window opens at the answer since.
 
 ## Browsing hidden
 
@@ -3566,7 +3567,8 @@ plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`,
 `opt_return=played`; the playlist count unchanged, no lock, no router lock install or property write (and no `router_lock` or
 `router_prop` mark); the census untouched (so no playlist added, no `jl:` delta); nothing played.
 
-**Not verified in the host**: all of it, until the orchestrator runs the four runs (three pass, `offered-new` fails).
+**In the host** (D301, 9d9ef06d's archive, `p9t-bh-*`): `legacy`, `new` and `offered-legacy` passed, and `offered-new` failed as
+the control must.
 
 ## Preferences
 
@@ -3697,9 +3699,14 @@ every kind of line, and that a case without `jl_shell` shows the gate.
 The live install isn't tried: no JL Shell release exists, so the gate's Install has nothing to fetch; a `shell_install`
 trial is a later step once one does. The prefs trial never presses a button of the card or the gate.
 
-**Not verified in the host**: all of it, until the orchestrator runs `--prefs`. Whether a borderless window that is never
-ordered in gives the field's editor first responder is what `editor` and `ended` show. Whether the card draws in a render
-cut from the page's whole render, with the gate's layer-backed view in it, is what the `prefs-shell-*` renders show.
+**In the host** (D301, 9d9ef06d's archive, `p9t-prefs`, before the card): the page passed. Opening both pages wrote nothing
+(`writes=0`), and a borderless window that is never ordered in does give the field's editor first responder and its end of
+editing (`editor=1 ended=1`); 7 cards and 4 (?) with no overlap and nothing outside; every driven control wrote exactly its key
+(22 of 23 rows driven, `sort_library_selection` not); the group pattern's tick and untick stored as P9-6 says; the Inline rule
+both ways; the census untouched. That run's "no text cut" was the check before P9-Q: the page's render showed a help text cut
+with an ellipsis (D306), which P9-Q's check now counts. **Not verified in the host** until `--prefs` runs on an archive from
+P9-10b (268bd0dd) on: P9-Q's cut check, and the Try JL Shell card, whether it draws in a render cut from the page's whole render
+with the gate's layer-backed view in it, as the `prefs-shell-*` renders show.
 
 ## Group pattern
 
@@ -3773,8 +3780,8 @@ with 0 mismatches and `key=0`; nothing played there either. With the fixture uns
 fixture is unsupported (<reason>), so the gate rests on the invariant alone and hands-on item 4 is required before 2.0`.
 
 The census of launch 1 sees a scratch playlist made and removed, and the copy's metadb gains the fixture's entries; the verdict
-doesn't hold launch 1's census to untouched, and `census_host_deltas.txt` has no `group_pattern` line yet: the first run shows
-what it changes.
+doesn't hold launch 1's census to untouched, and `census_host_deltas.txt` has no `group_pattern` line: the first run read
+untouched in both launches (below).
 
 The unit side: `GroupPresetTests` (reading, writing, N5's clear and untick, the default presets byte for byte),
 `GroupBuilderTests` (PR #26's group-key case on v2's signature, a key equal to the header), `DetectionCoreTests` and
@@ -3782,8 +3789,13 @@ The unit side: `GroupPresetTests` (reading, writing, N5's clear and untick, the 
 bytes), `GroupCacheCodecTests`, `GroupCacheStoreTests`, `BackgroundBuildPolicyTests`, `SimPlaylistSettingsTests`, and
 `OpenPathProbeCoreTests` (the gate, the hashes, the sampled groups, the string pin).
 
-**Not verified in the host**: all of it, until the orchestrator runs `--group-pattern`. Whether foobar2000 on macOS expands the
-cue sheets and maps a track PERFORMER to `%artist%` is what the fixture's self-check shows first.
+**In the host** (D301, 9d9ef06d's archive, `p9t-gp`): every check passed. foobar2000 on macOS expands the cue sheets
+(`items=15`, `fixture=ok`), reads a track PERFORMER as `%artist%` (3 artists on `split.cue`, none with an album artist) and the
+disc PERFORMER of `tagged.cue` as its album artist (logged only). Off, the starts were `0,2,4,6,9` and on `0,6,9` (9 is
+`tagged.cue`, one group either way, as its album artist is the disc's) in List, Rows and Grid, group 0 named by track 0; the
+invariant held on the 10k and 50k fixtures after the window and in full; launch 2 hit B's files, its edits settled with no flag
+and the shadow checks read no key mismatch. Both launches' censuses read untouched: the scratch playlist made and removed and
+the fixture's metadb entries leave nothing the census sees, so `census_host_deltas.txt` needs no `group_pattern` line.
 
 ## Header sort
 
@@ -3933,10 +3945,11 @@ stale time is lower, the on arm keeps the row on top wherever the off arm did, a
 none in an off launch); otherwise `result: no gain: <why>`. The first grouped paint is listed, not gated: the off arm's is the
 old groups at once, the on arm's a window's, which D11 measured at 12.3-14.1 ms for count-changing replaces.
 
-The census: the plan names the fixtures, so their playlist files aren't held (K11); a fixture's markers, which the sorts and undos
-move, are allowed on a sort trial by `census_host_deltas.txt`'s `sort markers:fixture`, from the design and unmeasured until the
-first run. The quit pair's census reads changed (the scratch playlist added by launch 1 and removed by launch 2); its verdict
-doesn't hold it.
+The census: the plan names the fixtures, so their playlist files aren't held (K11); a fixture's markers, which the sorts and
+undos move, are allowed on a sort trial by `census_host_deltas.txt`'s `sort markers:fixture`, from the design. No sort launch
+has needed it yet: the main, bound and A/B launches of batches B and C (`p9u-sort*`, `p9u-ab-*`, `p9v-sort*`, `p9v-ab-*`) read
+untouched with only the three `*` allowances. The quit pair's census reads changed (the scratch playlist added by launch 1 and
+removed by launch 2); its verdict doesn't hold it.
 
 The unit side: `ColumnSortTests` (plain C++: what each column sorts by, the direction, the identity, the titles, the menu's
 block, the mark's transitions in `SortMarkKeeper`), `PlaylistViewportSessionTests`' `tableSortMark` (the mark through the
@@ -3947,10 +3960,14 @@ undo point and one reorder, a bound ref, a second request, a pattern that compil
 cell, none drawn as before; the click table), `SimPlaylistHeaderSortMenuTests` (the items) and `OpenPathProbeCoreTests`
 (`SortSettle`, `MainGapTicks`, the menu text).
 
-**Not verified in the host**: all of it, until the orchestrator runs `--sort`, `--sort --bound` and `--sort --quit`: every
-timing, the host's undo and reorder costs at 200k, the stale header duration, and whether a real click in a background launch
-reaches the header bar as it reaches the view. P9-8's gain, until the A/B: kept only if `--sort-ab` says `result: gain`,
-otherwise reverted by a new commit.
+**In the host** (D306, 16410813's archive, `p9v-sort*`, `p9v-ab-*`): `--sort`, `--sort --bound` and `--sort --quit` passed. A
+real click in a background launch reaches the header bar as it reaches the view (every click step `driven=1`); every undo and
+Undo Sort read `mark_col=-` with the order back (P9-F1); the quit's sort aborted 38 ms after the gate closed, with the wait
+37.9 ms and nothing left in (`art=0 sort=0`, P9-F2). P9-8's A/B said `result: gain` (the stale header time per launch, median,
+off 300.1 ms against on 115.2 ms; the on arm's first grouped paint 5.2 ms), so P9-8 stays (N15). The timings are in
+`docs/DEVLOG.md`, 2026-11-20. Batch A's three sort runs crashed in the probe's own blocks (D301), fixed by d3f3505a; batch B's
+found P9-F1 and the art loads at quit (D303). **Not verified in the host** until `--sort` and the A/B run on an archive from
+P9-8b (f997f4a3) on: the active undo steps reading `own_windows` 1 in the on arm.
 
 ## Shell trial
 
@@ -3991,8 +4008,8 @@ A **step fault** (`after_saved`, `after_state`, `after_layout`, `back_after_edit
 point through `ShellTrialFiles`' step hook: the probe writes its line, then `# fault_exit`, and exits there with 70 (`_exit`), as a
 crash would: no `on_quit`, no host save, no `# plan_done`. `probe_sandbox.sh wait --fault-exit` takes that launch as ended; any
 other launch that ends before its plan finished fails as a crash, and with `--fault-exit` a launch that finished its plan fails
-(the fault never fired). Whether the host notes an unclean exit at the next launch on the same copy is unverified until the
-first fault run.
+(the fault never fired). In the fault runs so far (D301, D303) the next launch on the same copy ran its plan to its end with
+nothing of the host's in its way, so whatever the host notes of the unclean exit, it doesn't stop a launch.
 
 **Every launch's checks.** `prefs-diff --restore --allow-added-tabs --fail-removed`: the changed layout may add frame and
 `foo_ui_std-tabs-*` keys, and any removed key, a frame's too, is a stop (N14). `manifest-diff`: the daily `UI-Layout.txt`,
@@ -4067,10 +4084,21 @@ and the run is a plain failure. The report's `## Shell trial` holds the checks, 
 launch 1's window after the outside write, `Mac.UI.layoutID`'s hash by launch, whether JL Shell resolved and its version, the
 line's elements, and each launch's census. A failing run is flagged, the negative control's not.
 
-**Not verified in the host** until the orchestrator's runs: R2; whether the live window reacts to the outside write; what
-`Mac.UI.layoutID` does; whether splitter frames survive the round trip; what `componentversion` reports as JL Shell's file name;
-whether the host notes the step faults' unclean exit at the next launch. `main_restart()` itself is never called here: whether
-it returns true on the Mac, and whether its quit rewrites the file, stay a hands-on check (N14).
+**In the host** (D301 on 9d9ef06d's archive, `p9t-st-*`; D303 on d3f3505a's, `p9u-st-*`; D306 on 16410813's, `p9v-st-main`):
+- `main` passed all its checks in each batch: **R2 holds** (the line launch 1 wrote was still `UI-Layout.txt` after its normal
+  quit), and Back put the layout back byte for byte.
+- The live window doesn't react to the outside write: launch 1's panels a second after it were the same.
+- `Mac.UI.layoutID`'s hash was the same in every launch of every run, the shell's launch and Back's included: the switch
+  doesn't move it, and nothing here writes it.
+- Splitter frames: `prefs-diff` read clean, added 0, changed 0 and removed 0, in every launch of every shell run (30 in the
+  three batches), so the shared `com.foobar2000.mac` defaults came through the switch, the shell's launch and Back unchanged;
+  no frame or tab key was written at all.
+- `componentversion` names JL Shell's file `foo_jl_shell`: the daily 0.1.3 build reported version 0.1.3.
+- `edited`, `after_saved`, `after_state`, `after_layout`, `corrupt_saved`, `back_after_restore` (D301) and
+  `back_after_edited_copy` (D303) passed, and `skip_restore` failed as the control must.
+
+`main_restart()` itself is never called here: whether it returns true on the Mac, and whether its quit rewrites the file, stay
+a hands-on check (N14).
 
 ## Census
 

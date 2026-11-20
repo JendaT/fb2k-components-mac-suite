@@ -18,7 +18,8 @@ once shared, and nothing in it depends on a display setting.
 - `groupStarts`, `groupHeaders`: playlist index and header text per group
 - `subgroupStarts`, `subgroupHeaders`: per subgroup, single subgroups included whatever hideSingle says
 - `groupDurations`: seconds per group, cut to 0.1 s; 0 shows no time
-- `specKey` (the patterns and showFirstSubgroup, literally) and `fingerprint`: what a cached layout is checked by
+- `specKey` (the patterns and showFirstSubgroup, literally, and the group pattern when one is in effect: "Group Pattern"
+  below) and `fingerprint`: what a cached layout is checked by
 
 ### What the view shows (`DisplayLayout`, `deriveDisplayLayout`)
 The raw layout under the display settings, with estimated groups around a window: group starts and headers, `groupPaddingRows`
@@ -173,6 +174,58 @@ can't move the whole seconds a header shows. They're in the layout file (`gd`), 
   numbers and 0 elsewhere; with durations switched off the view shows none, and detection sums them anyway.
 - **On main** the report's Durations row is only the setting of the array: 0.0 to 0.2 ms in the exit run, where the walk it
   replaced took up to 3,289 ms at 50k OS-cold.
+
+## Group Pattern: Key Versus Header
+
+Since P9-5 and P9-6 (p9-design, P9-D9, P9-D10, N5; after PR #26 by Scannou) a preset can split the header pattern's two jobs.
+Without a group pattern the header text both names a group and decides where groups break. With one, the **key** (the group
+pattern's text for a track) decides where groups break, and the **header** (the header pattern's text) only names the group,
+from its first track. A compilation whose tracks carry their own album artists is then one group under a key such as
+`['['%date%']' ][%album%]`, named after its first track's `[%album artist% - ][%album%]`.
+
+**When it's in effect.** `GroupSpec::groupPattern` is set only from `GroupPreset`'s `effectiveGroupingPattern`: the option ticked,
+the pattern non-empty, the header pattern non-empty, and the two different. Otherwise it's empty and nothing below runs.
+`SimPlaylistSettingsLoader` copies it next to the header and subgroup patterns, and `diffSettings` counts it as kGrouping, so a
+change detects again.
+
+**Every boundary compares the key.** `TrackSource::key(i)` (`DetectionCore.h`) returns the group pattern's text when the spec has
+one and the header otherwise, valid until the next call as `header`'s is. The places that decide a boundary all ask it:
+- `buildGroups` (`GroupBuilder.h`): with `formatGroupKey` set, a group starts where the key differs from `currentKey`, the key is
+  copied into `currentKey` before `formatHeader` runs (the two may share a buffer), and the header is formatted only for a
+  group's first track. Without it the loop is the one from before P9, untouched;
+- `Scan` sets `formatGroupKey` only when `spec.hasGroupPattern()`, and `Scan::startsGroupAt` compares keys;
+- `detectWindow`'s two edge walks compare keys (`firstKey`, `lastKey`), through `WindowReads`, which reads a key per track only
+  with a group pattern;
+- `SdkTrackSource` (`GroupDetectionService.mm`) compiles the third pattern and formats it from the same metadb_v2 record, into
+  `m_keys`, which is sized only then; the shadow check compares keys too (`keyMismatches`).
+
+Subgroups are unchanged: `SubgroupDetector` starts afresh at every group the key starts. Grid, Rows, estimated groups and art
+need nothing: there are only fewer groups, each named and covered by its first track (D174).
+
+**The spec key rule.** `GroupSpec::key()` is `header '\0' subgroup '\0' showFirst`, and appends `'\0' 'g' '\0'` and the group
+pattern only when one is in effect. So with the option off the key is byte for byte the one from before P9, and every layout file
+written before still hits: the sandbox's hit rows read `cache=hit` on files that predate P9 (D301, D306). With it on, the key is
+longer, so each playlist misses once and writes a file under the new key; the background builder skips a playlist that has a file
+for any spec, as after a header edit. Patterns can't hold a NUL, so no key can be read as two specs. `GroupCacheCodec` stays
+version 2: an old key can never equal a new one.
+
+**How it's stored.** `grouping_pattern` and `grouping_pattern_enabled` sit in the preset's JSON only alongside a non-empty
+pattern. An empty pattern takes both out of what's stored, `storedFields` included (N5): the merge keeps a stored key nothing sets,
+which would bring a cleared pattern back at the next load. A missing flag reads as on when there's a pattern. Unticking keeps
+the pattern with the flag false; ticking with none fills in `['['%date%']' ][%album%]`.
+
+**Cost.** One more short format per track from the same record while the option is on (unmeasured, against a first read of
+a track of 47 to 65 us in DEVLOG's span sizing), none while it's off.
+
+**Limits.** Only neighbouring tracks can share a group, so the playlist's order still decides. A key without the artist also
+joins neighbouring albums that share a title and year. Preferences says the right fix is correct Album Artist tags.
+
+Measured in the sandbox (`--group-pattern`, D301): the cue fixture's split album is three groups off and one on, in List, Rows
+and Grid, with the next album keeping its own; on the 10k and 50k fixtures a spec whose header adds `%title%` with the default
+header as its group pattern gives exactly the default's starts, after the window and in full, and the shadow check reads no key
+mismatch ("Group pattern" in `docs/OPEN_PATH_PROBE.md`). Tests: `GroupPresetTests`, `GroupBuilderTests`, `DetectionCoreTests`,
+`PlaylistDeltaTests`, `GroupLayoutTests` (the key's golden bytes), `GroupCacheCodecTests`, `GroupCacheStoreTests`,
+`BackgroundBuildPolicyTests`, `SimPlaylistSettingsTests`.
 
 ## Background Builder
 
