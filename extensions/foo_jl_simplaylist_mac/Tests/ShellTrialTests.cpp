@@ -562,18 +562,65 @@ int main() {
         CHECK(std::string(prefs_text::kShellLayoutChanged) == "Your layout changed since the last trial.", "N17's words");
     }
 
-    g_context = "which way back the (?) gives (P9-L, P9-L2)";
+    g_context = "which way back the (?) gives (P9-L, P9-L2, P9-L3)";
     {
         for (ShellTrialMode mode : kAllModes) {
+            if (mode == ShellTrialMode::LayoutChanged) continue;  // a switch from now decides there: below
             for (bool present : {true, false}) {
                 ShellCardInputs in = cardInputs(mode, true);
                 in.hasRecord = true;
                 in.layoutPresent = present;
                 in.savedExisted = true;
-                CHECK(shellWayBackCopies(in), "a decoded record's existed=1, in any mode: copy");
+                CHECK(shellWayBackCopies(in), "a decoded record's existed=1, in every mode but LayoutChanged: copy");
                 in.savedExisted = false;
-                CHECK(!shellWayBackCopies(in), "a decoded record's existed=0, in any mode: delete");
+                CHECK(!shellWayBackCopies(in), "a decoded record's existed=0, in every mode but LayoutChanged: delete");
             }
+        }
+        // P9-L3: LayoutChanged offers Switch, so its (?) gives the way back after a switch from now, as the Switch sheet
+        // on the same card does, whatever the record's existed says.
+        for (bool existed : {true, false}) {
+            for (bool present : {true, false}) {
+                ShellCardInputs in = cardInputs(ShellTrialMode::LayoutChanged, true);
+                in.hasRecord = true;
+                in.savedExisted = existed;
+                in.layoutPresent = present;
+                CHECK(shellWayBackCopies(in) == present, "LayoutChanged: a switch from now decides, not the record");
+                const std::string wayBack = present ? manual : manualNoFile;
+                CHECK(shellTrialHelpText(kProfile, shellWayBackCopies(in)) ==
+                              std::string(prefs_text::kTryShellHelp) + "\n\n" + wayBack &&
+                          shellSwitchConfirmText(kProfile, in.layoutPresent) ==
+                              std::string(prefs_text::kSwitchConfirmText) + "\n\n" + wayBack,
+                      "LayoutChanged: the (?) and the Switch sheet give the same way back");
+            }
+        }
+        // The case the review found, from the files as the controller reads them: a record with existed=0 left behind,
+        // then a classic layout written. The (?) copies the saved copy over UI-Layout.txt, as the Switch sheet says, and
+        // doesn't delete the layout the user is on. OwnLayout, where a switch can run too, gives the same way back in
+        // both texts with either existed: shellTrialMode reads it only when UI-Layout.txt is there as existed says.
+        struct FromFiles {
+            ShellTrialFacts facts;
+            ShellTrialMode mode;
+            bool copies;
+        };
+        const FromFiles fromFiles[] = {
+            {switched(ShellFileState::Present, kShaD, false), ShellTrialMode::LayoutChanged, true},
+            {switched(ShellFileState::Present, kShaD, true), ShellTrialMode::LayoutChanged, true},
+            {switched(ShellFileState::Present, kShaA, true), ShellTrialMode::OwnLayout, true},
+            {switched(ShellFileState::Absent, "", false), ShellTrialMode::OwnLayout, false},
+        };
+        for (const FromFiles &each : fromFiles) {
+            checkMode(each.facts, each.mode, "the files' mode");
+            ShellCardInputs in = cardInputs(shellTrialMode(each.facts), true);
+            in.hasRecord = each.facts.record.has_value();
+            in.savedExisted = each.facts.record->existed;
+            in.layoutPresent = each.facts.layout != ShellFileState::Absent;
+            CHECK(shellWayBackCopies(in) == each.copies, "the (?)'s way back from the files");
+            const std::string wayBack = each.copies ? manual : manualNoFile;
+            CHECK(shellTrialHelpText(kProfile, shellWayBackCopies(in)) ==
+                          std::string(prefs_text::kTryShellHelp) + "\n\n" + wayBack &&
+                      shellSwitchConfirmText(kProfile, in.layoutPresent) ==
+                          std::string(prefs_text::kSwitchConfirmText) + "\n\n" + wayBack,
+                  "where a switch can run, the (?) and the Switch sheet give the same way back");
         }
         for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::InShellEdited}) {
             for (bool present : {true, false}) {

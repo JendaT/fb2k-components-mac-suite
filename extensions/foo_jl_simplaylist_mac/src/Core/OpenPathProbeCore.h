@@ -1518,7 +1518,8 @@ inline constexpr size_t kPrefsShellCaseCount = sizeof(kPrefsShellCases) / sizeof
 inline constexpr const char *kPrefsShellLayoutReason = "UI-Layout.txt is larger than 64 KiB";
 inline constexpr const char *kPrefsShellNoticeReason = "state.txt: remove failed: Operation not permitted";
 
-// Whether a mode comes from a trial record (state.txt), which gives the card its time and the (?) its way back (P9-L2).
+// Whether a mode comes from a trial record (state.txt), which gives the card its time and the (?) its way back (P9-L2),
+// except in LayoutChanged, whose (?) goes by a switch from now (P9-L3).
 inline bool prefsShellModeHasRecord(simplaylist::ShellTrialMode mode) {
     using simplaylist::ShellTrialMode;
     return mode == ShellTrialMode::InShell || mode == ShellTrialMode::InShellEdited || mode == ShellTrialMode::LayoutChanged ||

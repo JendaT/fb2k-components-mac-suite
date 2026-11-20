@@ -77,7 +77,8 @@ struct ShellCardInputs {
     bool shellResolves = false;
     std::string shellVersion;  // the loaded shell's version, "" when unknown (N14)
     std::string switchedAt;    // the record's time as the app shows it, "" with no record
-    bool hasRecord = false;    // state.txt decoded (ShellTrialFacts' record), in whatever mode: the (?) then follows it
+    bool hasRecord = false;    // state.txt decoded (ShellTrialFacts' record): the (?) then follows it, in every mode but
+                               // LayoutChanged (shellWayBackCopies)
     bool savedExisted = true;  // the record's existed: false when there was no UI-Layout.txt before the switch
     bool layoutPresent = true; // UI-Layout.txt is there now (ShellTrialFacts' layout isn't Absent): what a switch from
                                // now records as existed, and InShellEdited's two cases apart
@@ -131,12 +132,16 @@ inline std::string shellManualRestoreText(const std::string &profile, bool saved
                 {{"{saved}", base + saved}, {"{layout}", base + layout}, {"{state}", base + state}});
 }
 
-// Whether the card's way back by hand copies the saved copy back (true) or deletes UI-Layout.txt (false). Whenever a
-// record decoded, its existed says, in every mode: BackupDamaged and Error too, where no switch can run, and LayoutChanged
-// and OwnLayout, where the saved copy there is the record's. InShell and InShellEdited come only from a record, and their
-// row's way back goes by existed, so the (?) does there whatever hasRecord says. With no record the text is about a switch
-// from now, which records whether UI-Layout.txt is there.
+// Whether the card's way back by hand copies the saved copy back (true) or deletes UI-Layout.txt (false). LayoutChanged
+// offers Switch, and its Switch sheet gives the way back after the switch it starts, so its (?) gives the same: a
+// switch from now, which records whether UI-Layout.txt is there, whatever the record says. The user is on their own
+// classic layout there, and a record's existed=0 followed by hand would delete it (P9-L3). Otherwise, whenever a record
+// decoded, its existed says: in BackupDamaged and Error, where no switch can run, and in OwnLayout, which
+// shellTrialMode reads only when UI-Layout.txt is there exactly as the record's existed says, so its (?) and its Switch
+// sheet agree. InShell and InShellEdited come only from a record, and their row's way back goes by existed, so the (?)
+// does there whatever hasRecord says. With no record the text is about a switch from now.
 inline bool shellWayBackCopies(const ShellCardInputs &in) {
+    if (in.mode == ShellTrialMode::LayoutChanged) return in.layoutPresent;
     if (in.hasRecord || in.mode == ShellTrialMode::InShell || in.mode == ShellTrialMode::InShellEdited) {
         return in.savedExisted;
     }

@@ -318,9 +318,11 @@ foobar2000]. Switch and Back confirm in sheets on the Preferences window, and th
 the way back by hand with the profile's real paths, worked out at run time and shown only in the app (N8): quit foobar2000, copy
 `simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`, then delete `simplaylist_shell/state.txt`. When there was no
 `UI-Layout.txt` before the switch (the record's `existed=0`) it says to delete `UI-Layout.txt` instead, as Back does (P9-L): the
-InShell row goes by the record, and so does the (?) whenever `state.txt` decodes, in any mode, BackupDamaged and Error included
-(P9-L2); the Switch sheet, and the (?) with no record, go by whether `UI-Layout.txt` is there now, which the switch will record.
-A launch guard that restores after a crashed shell launch is not built (N8, question 7).
+InShell row goes by the record, and so does the (?) whenever `state.txt` decodes, in every mode but LayoutChanged, BackupDamaged
+and Error included (P9-L2); the Switch sheet, the (?) with no record, and the (?) in LayoutChanged, which offers Switch and
+where a record's `existed=0` followed by hand would delete the user's own classic layout (P9-L3), go by whether `UI-Layout.txt`
+is there now, which the switch will record. In OwnLayout both rules agree: its layout is there exactly when the record's
+`existed` says. A launch guard that restores after a crashed shell launch is not built (N8, question 7).
 
 **The install.** `simplaylistShellDependency()` describes `foo_jl_shell` to jl_dependency: tags `shell-v<version>`, asset
 `foo_jl_shell.fb2k-component`, the suite's repository, `minVersion` `kShellMinVersion` (0.2.0, the design's example: it must be
