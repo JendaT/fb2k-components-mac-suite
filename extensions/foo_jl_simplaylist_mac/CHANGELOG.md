@@ -26,6 +26,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.
 - **Preferences**: Redesigned as two columns of cards; display settings grouped into Headers and Groups, Track Lines, Album Art and Display Style; help buttons explain patterns, the group pattern and layout lines.
 - **Layout Lines**: The note now says the panel always shows the chosen playlist; a help button explains how to try a line.
+- **Pattern fields**: %albumartist%, %albumartists% and %year% get a note saying which tag each reads and what %album artist% or %date% does, instead of an "Unknown field" warning; untested in the app.
 
 ### Fixed
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.

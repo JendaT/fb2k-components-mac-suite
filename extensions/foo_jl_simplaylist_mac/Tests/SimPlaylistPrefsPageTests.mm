@@ -11,7 +11,10 @@
 //  for Inline and Group header spacing otherwise, in one frame. The group pattern block (P9-6): under the header pattern's
 //  line, the box with its action and (?), the field indented under it with PR #26's pattern as its placeholder, its line,
 //  the warning box with its lead and text, then the subgroup pattern. -layoutReport fails a page with a control moved onto
-//  another or out of its card. The Custom Columns page: one card, the table 592 by 300 with its columns, the +/- under its
+//  another or out of its card. Each card's labels fit (P9-Q): the library sort note shows whole, and every text a pattern's
+//  line can show but a preview (each field note of Core/PatternWarnings.h, each typo warning, the library note) fits in
+//  each line; the report counts a label cut at its last line, a one-line label too narrow and a hint too low, and counts a
+//  preview longer than its line apart. The Custom Columns page: one card, the table 592 by 300 with its columns, the +/- under its
 //  bottom-left corner. Light and dark renders of both pages go to the test build folder as PNGs, for eyes only (no pixel
 //  goldens: system fonts vary). Run by Scripts/build.sh.
 //
@@ -22,6 +25,7 @@
 #import "../src/UI/SimPlaylistPrefsCards.h"
 #import "../src/UI/SimPlaylistPrefsPage.h"
 #include "../src/Core/ConfigDefaults.h"
+#include "../src/Core/PatternWarnings.h"
 #include "../src/Core/PrefsControls.h"
 #include "../src/Core/PrefsText.h"
 #import "TestHarness.h"
@@ -269,7 +273,7 @@ void checkMainPage() {
         NSTextField *line = c.groupPatternLine;
         CHECK(NSMinX(line.frame) == NSMinX(field.frame) && NSWidth(line.frame) == NSWidth(field.frame), "its line, as wide");
         CHECK(NSMinY(line.frame) >= NSMaxY(field.frame), "under the field");
-        CHECK(line.maximumNumberOfLines == 2 && line.stringValue.length == 0, "two lines, empty until the controller sets it");
+        CHECK(line.maximumNumberOfLines >= 2 && line.stringValue.length == 0, "two lines or more, empty until the controller sets it");
 
         NSBox *warning = c.groupPatternWarning;
         CHECK([viewsWithIdentifier(page, SimPlaylistPrefsGroupPatternWarningId).firstObject isEqual:warning],
@@ -419,6 +423,92 @@ void checkMainPage() {
         CHECK([c layoutReport].cut > 0, "a checkbox too narrow for its title cuts it");
         c.dimParenthesesCheckbox.frame = saved;
         CHECK_EQ([c layoutReport].overlaps + [c layoutReport].outside + [c layoutReport].cut, 0u, "and back");
+    }
+
+    g_context = "each card's labels fit (P9-Q)";
+    {
+        // The library sort note, which its line holds from the start (D306: it was cut at its second line).
+        NSTextField *library = c.librarySortNote;
+        CHECK([library.stringValue isEqualToString:ns(prefs_text::kLibrarySortNote)], "the library line holds its note");
+        NSTextField *measure = [NSTextField wrappingLabelWithString:library.stringValue];
+        measure.font = library.font;
+        const CGFloat whole = [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(library.frame), 10000)].height;
+        CHECK(NSHeight(library.frame) + 0.5 >= whole, "its line as tall as the whole note");
+        CHECK(library.maximumNumberOfLines * 14.0 + 0.5 >= whole, "and allowed as many lines");
+        CHECK(library.maximumNumberOfLines >= 2 && library.cell.truncatesLastVisibleLine, "at least two, cut at the last");
+        printf("    library note: %ld lines, %.0f pt\n", (long)library.maximumNumberOfLines, NSHeight(library.frame));
+        CHECK_EQ([c layoutReport].cut, 0u, "no text cut with it");
+
+        // Every text a pattern's line can show but a preview, in every pattern line.
+        NSMutableArray<NSString *> *texts = [NSMutableArray array];
+        for (const simplaylist::PatternNote &entry : simplaylist::kPatternNotes) [texts addObject:ns(entry.note)];
+        for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
+            [texts addObject:ns(simplaylist::patternTypoWarning(entry.typo).c_str())];
+        }
+        [texts addObject:ns(simplaylist::patternFieldNote("[%albumartist% - ] [%album%]").c_str())];  // D306's pattern
+        [texts addObject:ns(prefs_text::kLibrarySortNote)];
+        NSArray<NSTextField *> *lines = @[c.headerPatternLine, c.groupPatternLine, c.subgroupPatternLine, library];
+        for (NSTextField *line in lines) {
+            NSString *saved = line.stringValue;
+            for (NSString *text in texts) {
+                if (line != library && [text isEqualToString:ns(prefs_text::kLibrarySortNote)]) continue;
+                line.stringValue = text;
+                const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+                CHECK(text.length > 0 && report.cut == 0 && report.previewsCut == 0, text.UTF8String);
+            }
+            line.stringValue = saved;
+        }
+        CHECK_EQ([c layoutReport].cut, 0u, "and back");
+    }
+
+    g_context = "the report sees a label cut at its last line (P9-Q)";
+    {
+        NSTextField *library = c.librarySortNote;
+        NSString *saved = library.stringValue;
+        NSString *longer = [NSString stringWithFormat:@"%@ %@", ns(prefs_text::kLibrarySortNote), ns(prefs_text::kCoverCacheHint)];
+        library.stringValue = longer;
+        CHECK_EQ([c layoutReport].cut, 1u, "a note longer than its line's lines");
+        library.stringValue = saved;
+        const NSRect frame = library.frame;
+        const NSInteger lines = library.maximumNumberOfLines;
+        library.frame = NSMakeRect(NSMinX(frame), NSMinY(frame), NSWidth(frame), 28);
+        library.maximumNumberOfLines = 2;
+        NSTextField *measure = [NSTextField wrappingLabelWithString:saved];
+        measure.font = library.font;
+        const bool needsThree = [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height > 28.5;
+        CHECK(!needsThree || [c layoutReport].cut == 1, "the library note in the two lines it had before P9-Q, when it needs more");
+        library.maximumNumberOfLines = 1;
+        library.frame = frame;
+        CHECK_EQ([c layoutReport].cut, 1u, "a tall label limited to one line");
+        library.maximumNumberOfLines = lines;
+        CHECK_EQ([c layoutReport].cut, 0u, "and back");
+
+        NSTextField *header = c.headerPatternLine;
+        header.stringValue = [ns(prefs_text::kPreviewPrefix) stringByAppendingString:longer];
+        SimPlaylistPrefsLayoutReport report = [c layoutReport];
+        CHECK(report.cut == 0 && report.previewsCut == 1, "a preview longer than its line is cut on purpose, counted apart");
+        header.stringValue = @"Preview: Short";
+        report = [c layoutReport];
+        CHECK(report.cut == 0 && report.previewsCut == 0, "a preview that fits isn't");
+        header.stringValue = @"";
+
+        NSTextField *heading = findLabel(page, ns(prefs_text::kRowSizeHeading));
+        CHECK(heading != nil && !heading.cell.wraps, "a one-line heading");
+        if (heading) {
+            const NSRect headingFrame = heading.frame;
+            heading.frame = NSMakeRect(NSMinX(headingFrame), NSMinY(headingFrame), 20, NSHeight(headingFrame));
+            CHECK_EQ([c layoutReport].cut, 1u, "a one-line label too narrow for its text");
+            heading.frame = headingFrame;
+        }
+        NSTextField *hint = findLabel(page, ns(prefs_text::kGlassBackgroundHint));
+        CHECK(hint != nil, "the glass background's hint");
+        if (hint) {
+            hint.stringValue = ns(prefs_text::kCoverCacheHint);
+            CHECK_EQ([c layoutReport].cut, 1u, "a hint too low for its text");
+            hint.stringValue = ns(prefs_text::kGlassBackgroundHint);
+        }
+        report = [c layoutReport];
+        CHECK_EQ(report.cut + report.previewsCut + report.overlaps + report.outside, 0u, "and back");
     }
 
     g_context = "renders";

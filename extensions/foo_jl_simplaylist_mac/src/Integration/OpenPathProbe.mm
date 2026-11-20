@@ -12043,6 +12043,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //
 //   # trial_begin    index= kind=prefs drive=0|1
 //   # prefs_layout   index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
+//                    preview_cut=
 //   # prefs_png      status=ok|failed file= w= h=     (one each: main light, main dark, columns light)
 //   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
@@ -12054,11 +12055,15 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_drive    index= rows= driven= skipped= ok=
 //   # trial_end      index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
 //
-// keys is "-" for none. editor says the field's editor took first responder; ended counts its end-of-editing notices. In
-// prefs_click, on is the state the click set, field_enabled whether the group pattern's field then takes input, flag the
-// stored flag (- for none), pattern_set a non-empty stored pattern, field_same the stored pattern the field's text, kept
-// the stored pattern the field's text before the click (non-empty), prefilled an empty field before and PR #26's pattern
-// stored after, completions the groups_complete since the click. No pattern text reaches the events file.
+// cut and preview_cut are the layout report's (UI/SimPlaylistPrefsPage.h): cut counts labels limited to their lines too
+// (P9-Q), so the line under a pattern field that cuts its note or the library sort note counts; preview_cut counts the
+// pattern lines whose preview, the focused track's text, is longer than the line, cut on purpose. An events file with no
+// preview_cut comes from a build whose cut didn't ask a limited label. keys is "-" for none. editor says the field's
+// editor took first responder; ended counts its end-of-editing notices. In prefs_click, on is the state the click set,
+// field_enabled whether the group pattern's field then takes input, flag the stored flag (- for none), pattern_set a
+// non-empty stored pattern, field_same the stored pattern the field's text, kept the stored pattern the field's text
+// before the click (non-empty), prefilled an empty field before and PR #26's pattern stored after, completions the
+// groups_complete since the click. No pattern text reaches the events file.
 
 constexpr int64_t kPrefsSettleMs = 1000;  // after the field lets go: past the 0.5 s debounced save and 0.4 s preview
 constexpr int64_t kPrefsHopMs = 50;       // between driven controls, so the panels' work doesn't pile up
@@ -12108,10 +12113,12 @@ void prefsCloseWindow(NSWindow *__strong &window) {
 }
 
 void notePrefsLayout(const PrefsRun &run, const char *page, const SimPlaylistPrefsLayoutReport &report) {
-    note("prefs_layout", "index=%lu page=%s page_w=%.0f page_h=%.0f cards=%lu help=%lu help_texts=%lu overlaps=%lu outside=%lu cut=%lu",
+    note("prefs_layout",
+         "index=%lu page=%s page_w=%.0f page_h=%.0f cards=%lu help=%lu help_texts=%lu overlaps=%lu outside=%lu cut=%lu "
+         "preview_cut=%lu",
          (unsigned long)run.index, page, report.width, report.height, (unsigned long)report.cards, (unsigned long)report.help,
          (unsigned long)report.helpTexts, (unsigned long)report.overlaps, (unsigned long)report.outside,
-         (unsigned long)report.cut);
+         (unsigned long)report.cut, (unsigned long)report.previewsCut);
 }
 
 // The page as a window shows it, its background filled, under an appearance, written next to the plan.

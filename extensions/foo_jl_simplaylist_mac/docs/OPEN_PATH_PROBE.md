@@ -3594,6 +3594,7 @@ again.
 ```
 # trial_begin    <t_ns>  index= kind=prefs drive=0|1
 # prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
+                         preview_cut=
 # prefs_png      <t_ns>  status=ok file=<name> w= h=          (or status=failed reason= file=)
 # prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 # prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
@@ -3608,8 +3609,12 @@ again.
 
 `prefs_layout` is `-layoutReport`: `overlaps` counts pairs of shown controls whose frames intersect and pairs of cards;
 `outside` views past the page's edges and controls in no card (the title row aside); `cut` labels, checkboxes and buttons
-whose text doesn't fit (a checkbox title too long for a card wraps onto a second line; a pattern's preview or typo line is
-limited to its two lines on purpose and not counted); `help_texts` the (?) buttons whose popover holds a text. In
+that show less than their whole text: a line too narrow, wrapped lines too low, or more lines than a label limited to some
+may show (a checkbox title too long for a card wraps onto a second line). Before P9-Q a label limited to its lines (the line
+under a pattern field) wasn't asked, so the library sort note, cut at its second line in the Behavior card, passed with
+`cut=0` (D306); now each pattern line reserves the lines its longest field note or fixed text needs, so those show whole.
+`preview_cut` counts the pattern lines whose preview, the focused track's text, is longer than the line: cut at its end on
+purpose, so it's shown and fails nothing. `help_texts` the (?) buttons whose popover holds a text. In
 `prefs_open`, `writes` and `keys` are the open's config writes (`-` for none); `editor` says the field's editor took first
 responder and `ended` counts its end-of-editing notices, so a zero can't come from an end of editing that never ran.
 `back` is what setting the control back wrote, for reading only. In `prefs_click`, `on` is the state the click set,
@@ -3621,7 +3626,8 @@ field's text before the click (and not empty), `prefilled` an empty field before
 `probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the open wrote nothing, with `field=1
 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
 nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
-written; every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; the group
+written; both layout lines carry `preview_cut` (a line without it comes from a build whose `cut` was blind to a label cut at
+its last line); every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; the group
 pattern's box was clicked once each way, each click writing only `group_presets` into the overlay with a pattern stored and
 shown in the field, the tick storing `flag=1` with the field taking input and the panels detecting again (`completions` at
 least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the field taking none; Inline showed `album`
@@ -3629,7 +3635,9 @@ and back, at another item than Inline, `group`; nothing played. A plan whose tri
 
 The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, in every
 state of the spacing slot, the group pattern block in its place, and a report that fails on a control moved onto another,
-off the page, between the columns or narrowed past its title. `Tests/PrefsRulesTests.cpp` holds the block's rules and
+off the page, between the columns or narrowed past its title; every text a pattern's line can show but a preview fits in
+each line, and the report counts a note longer than its line's lines, a one-line heading too narrow and a hint too low,
+while a long preview counts apart (P9-Q). `Tests/PrefsRulesTests.cpp` holds the block's rules and
 `Tests/GroupPresetTests.mm` the tick's fill-in round-tripped through what's stored.
 
 **Not verified in the host**: all of it, until the orchestrator runs `--prefs`. Whether a borderless window that is never

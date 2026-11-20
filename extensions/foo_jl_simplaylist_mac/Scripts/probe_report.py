@@ -7315,11 +7315,12 @@ def browsing_hidden_flags(launches):
 # Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one launch
 # whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
 # field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
-# untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the three renders are
-# there; each driven control wrote exactly its key; "Use different pattern for the group" (P9-6) ticked stores the option on
-# with a pattern and the panels detect again, unticked stores it off with the pattern kept; Inline shows Album spacing in
-# the slot and back (another item, the first other one when the profile stores Inline) Group header spacing; nothing
-# played.
+# untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut, by a check that asks
+# a label limited to its lines too (P9-Q: the layout line carries preview_cut, a preview longer than its pattern line, cut
+# on purpose and only shown); the three renders are there; each driven control wrote exactly its key; "Use different
+# pattern for the group" (P9-6) ticked stores the option on with a pattern and the panels detect again, unticked stores it
+# off with the pattern kept; Inline shows Album spacing in the slot and back (another item, the first other one when the
+# profile stores Inline) Group header spacing; nothing played.
 PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
 # The controls the drive leaves alone, as it says why: they act beyond their key.
 PREFS_NOT_DRIVEN = ("sort_library_selection",)
@@ -7331,7 +7332,9 @@ def prefs_trial_of(launch):
 
 def prefs_layout_problems(record, cards):
     """What a page's layout line says is wrong: 660 wide, no overlap, nothing outside, nothing cut, the cards, a text for
-    every (?) button."""
+    every (?) button. A line with no preview_cut comes from a build whose cut check didn't ask a label limited to its lines
+    (before P9-Q: it passed a library sort note cut at its second line), so its cut=0 shows nothing. preview_cut itself
+    fails nothing: a preview is the focused track's text, cut at its line's end on purpose."""
     if record is None:
         return ["no layout line"]
     problems = []
@@ -7340,6 +7343,8 @@ def prefs_layout_problems(record, cards):
     for key in ("overlaps", "outside", "cut"):
         if record.get(key) != "0":
             problems.append("%s=%s" % (key, record.get(key, "-")))
+    if to_int(record.get("preview_cut"), -1) < 0:
+        problems.append("no preview_cut: a cut check from before P9-Q, blind to a label cut at its last line")
     if cards is not None and record.get("cards") != str(cards):
         problems.append("cards=%s, not %d" % (record.get("cards", "-"), cards))
     if cards is None and to_int(record.get("cards"), 0) < 1:
@@ -7440,7 +7445,7 @@ def prefs_checks(launch):
     problems = prefs_layout_problems(main, None)
     checks.append(("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) "
                    "with its text", not problems,
-                   "; ".join(problems) if problems else got(main, "page_h", "cards", "help")))
+                   "; ".join(problems) if problems else got(main, "page_h", "cards", "help", "preview_cut")))
     columns = launch.prefs_layouts.get("columns")
     problems = prefs_layout_problems(columns, 1)
     checks.append(("Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut", not problems,

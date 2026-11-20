@@ -13,6 +13,7 @@
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/ConfigDefaults.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/PatternWarnings.h"
 #include "../Core/PrefsRules.h"
 #include "../Core/PrefsText.h"
 
@@ -45,7 +46,8 @@ constexpr CGFloat kCardsTop = kTitleY + 32;  // as Waveform's page
 constexpr CGFloat kNilHintAdvance = 8;       // what addCheckbox adds after a checkbox with no hint
 constexpr CGFloat kButtonGap = 8;            // between a pop-up or a label and the button right of it
 constexpr CGFloat kSliderHeight = 21;
-constexpr int kPatternLineLines = 2;         // a pattern's preview or typo line, and the library sort note
+constexpr int kPatternLineLines = 2;         // a pattern's line at least: its preview, typo warning or note
+constexpr CGFloat kHintLineHeight = 14;      // a line of an 11 pt hint, as addHint: reserves them
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
 constexpr CGFloat kCustomColumnsTableHeight = 300;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
@@ -105,26 +107,46 @@ NSString *textIn(NSView *view) {
     return nil;
 }
 
-// Whether a label, checkbox or push button shows less than its whole text: one line too narrow for it, or wrapped lines
-// too low. A label limited to a number of lines (a pattern's line) cuts on purpose, and a field, a pop-up or a button with
-// no title isn't asked.
+// The height a label's whole text takes wrapped at the label's width, however many lines the label may show: a fresh
+// wrapping label holding the same text measures it, as a label limited to some lines (maximumNumberOfLines) measures
+// only those.
+CGFloat wholeTextHeight(NSTextField *field) {
+    NSTextField *measure = [NSTextField wrappingLabelWithString:@""];
+    measure.font = field.font;
+    measure.attributedStringValue = field.attributedStringValue;
+    return [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(field.frame), 10000)].height;
+}
+
+// Whether a label, checkbox or push button shows less than its whole text: one line too narrow for it, wrapped lines
+// too low, or more lines than the label may show (a pattern's line, limited to its lines, cut at the end of its last
+// one). A field, a pop-up or a button with no title isn't asked.
 bool textCut(NSView *view) {
-    NSCell *cell = nil;
     if ([view isKindOfClass:[NSTextField class]]) {
         NSTextField *field = (NSTextField *)view;
-        if (field.editable || field.maximumNumberOfLines > 0) return false;
-        cell = field.cell;
-    } else if ([view isKindOfClass:[NSButton class]] && ![view isKindOfClass:[NSPopUpButton class]]) {
-        if (((NSButton *)view).title.length == 0) return false;  // a (?) button: a bezel, no text
-        cell = ((NSButton *)view).cell;
-    } else {
-        return false;
+        if (field.editable || field.stringValue.length == 0) return false;
+        const NSRect frame = field.frame;
+        if (field.cell.wraps || field.maximumNumberOfLines > 0) {
+            const CGFloat whole = wholeTextHeight(field);
+            const CGFloat shown = [field.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height;
+            return whole > NSHeight(frame) + 0.5 || whole > shown + 0.5;
+        }
+        return field.cell.cellSize.width > NSWidth(frame) + 0.5;
     }
-    const NSRect frame = view.frame;
-    if (cell.wraps) {
-        return [cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height > NSHeight(frame) + 0.5;
+    if (![view isKindOfClass:[NSButton class]] || [view isKindOfClass:[NSPopUpButton class]]) return false;
+    NSButton *button = (NSButton *)view;
+    if (button.title.length == 0) return false;  // a (?) button: a bezel, no text
+    const NSRect frame = button.frame;
+    if (button.cell.wraps) {
+        return [button.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height > NSHeight(frame) + 0.5;
     }
-    return cell.cellSize.width > NSWidth(frame) + 0.5;
+    return button.cell.cellSize.width > NSWidth(frame) + 0.5;
+}
+
+// A pattern's line showing its preview: the focused track's text, which may be longer than the line's lines on purpose.
+bool showsPreview(NSView *view) {
+    if (![view isKindOfClass:[NSTextField class]]) return false;
+    NSTextField *field = (NSTextField *)view;
+    return field.maximumNumberOfLines > 0 && [field.stringValue hasPrefix:ns(prefs_text::kPreviewPrefix)];
 }
 
 // -layoutReport of either page: the page's own subviews (each card's controls sit on the page, in front of its box).
@@ -146,7 +168,13 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
         if (!rectInside(bounds, view.frame)) report.outside++;
         if ([cards indexOfObjectIdenticalTo:(NSBox *)view] != NSNotFound) continue;
         [shown addObject:view];
-        if (textCut(view)) report.cut++;
+        if (textCut(view)) {
+            if (showsPreview(view)) {
+                report.previewsCut++;
+            } else {
+                report.cut++;
+            }
+        }
         if ([header indexOfObjectIdenticalTo:view] != NSNotFound) continue;
         bool inCard = false;
         for (NSBox *card in cards) inCard = inCard || rectInside(card.frame, view.frame);
@@ -372,11 +400,28 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
     [_help addObject:[_cards addHelpButtonAfter:anchor text:ns(text) topic:ns(topic)]];
 }
 
-// The line under a pattern field: a typo warning, or "Preview: ..." (the controller sets it); kPatternLineLines high,
-// longer text cut at the end of its last line.
-- (NSTextField *)addPatternLineAtX:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
+// The line under a pattern field: a typo warning, a field's note (Core/PatternWarnings.h's kPatternNotes, P9-Q), or
+// "Preview: ..."; the controller sets it. fixed, when given, is a text of the line's own that shows when the pattern
+// has neither warning nor note (the library sort note), and the line holds it until the controller sets it. The line
+// reserves kPatternLineLines, or as many lines as the longest note or fixed text needs at its width, so each of those
+// shows whole; a longer preview or list of typos is cut at the end of its last line.
+- (NSTextField *)addPatternLineAtX:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width fixed:(const char *)fixed {
+    const CGFloat top = *y;
     NSTextField *line = [_cards addHint:@"" x:x y:y width:width lines:kPatternLineLines];
-    line.maximumNumberOfLines = kPatternLineLines;
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    for (const simplaylist::PatternNote &entry : simplaylist::kPatternNotes) [texts addObject:ns(entry.note)];
+    if (fixed) [texts addObject:ns(fixed)];
+    CGFloat height = NSHeight(line.frame);
+    for (NSString *text in texts) {
+        line.stringValue = text;
+        height = std::max(height, std::ceil([line.cell cellSizeForBounds:NSMakeRect(0, 0, width, 10000)].height));
+    }
+    const int lines = std::max(kPatternLineLines, (int)std::ceil(height / kHintLineHeight - 0.01));
+    height = std::max(height, lines * kHintLineHeight);
+    line.stringValue = fixed ? ns(fixed) : @"";
+    line.frame = NSMakeRect(x, top, width, height);
+    *y = top + height;
+    line.maximumNumberOfLines = lines;
     line.cell.truncatesLastVisibleLine = YES;
     return line;
 }
@@ -422,7 +467,7 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
     [self addHelpAfter:headerHeading text:prefs_text::kPatternSyntaxHelp topic:prefs_text::kPatternSyntaxTopic];
     _c.headerPatternField = [_cards addTextField:@"" placeholder:ns(prefs_text::kHeaderPatternPlaceholder) x:x y:&y width:w];
     _c.headerPatternField.identifier = SimPlaylistPrefsHeaderPatternId;
-    _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w];
+    _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
     y += kRowGap;
 
     // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), the field indented under
@@ -441,7 +486,7 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
                                               y:&y
                                           width:w - kHintIndent];
     _c.groupPatternField.identifier = SimPlaylistPrefsGroupPatternId;
-    _c.groupPatternLine = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent];
+    _c.groupPatternLine = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent fixed:nullptr];
     y += kWarningGap;
     _c.groupPatternWarning = [_cards addWarningBox:ns(prefs_text::kGroupPatternWarning)
                                               lead:ns(prefs_text::kGroupPatternWarningLead)
@@ -458,7 +503,7 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
                                                  y:&y
                                              width:w];
     _c.subgroupPatternField.identifier = SimPlaylistPrefsSubgroupPatternId;
-    _c.subgroupPatternLine = [self addPatternLineAtX:x y:&y width:w];
+    _c.subgroupPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
     y += kRowGap;
     _c.showFirstSubgroupCheckbox = [self addCheckbox:prefs_text::kShowFirstSubgroupCheckbox
                                                 hint:nullptr
@@ -682,7 +727,10 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
                                                     y:&y
                                                 width:w - kHintIndent];
     _c.librarySortPatternField.identifier = SimPlaylistPrefsLibrarySortPatternId;
-    _c.librarySortNote = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent];
+    _c.librarySortNote = [self addPatternLineAtX:x + kHintIndent
+                                                y:&y
+                                            width:w - kHintIndent
+                                            fixed:prefs_text::kLibrarySortNote];
     y += kRowGap;
 
     [self addSubsection:prefs_text::kFinderSubsection x:x y:&y];

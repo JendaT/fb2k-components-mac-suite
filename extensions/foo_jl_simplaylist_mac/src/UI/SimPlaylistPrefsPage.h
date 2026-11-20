@@ -24,7 +24,9 @@
 //
 //  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every control lies
 //  inside a card (the title row aside) and everything inside the page; no label, checkbox or button cuts its text (a
-//  checkbox title too long for the card wraps onto a second line); every (?) button has a text.
+//  checkbox title too long for the card wraps onto a second line), a label limited to its lines included; every (?)
+//  button has a text. A pattern's line reserves the lines its longest note or fixed text needs (P9-Q), so the library
+//  sort note shows whole; only a preview, the focused track's text, may be longer than its line, and is counted apart.
 //
 //  No SDK (Scripts/check_sdk_free.sh): AppKit and pure Core headers only. Tested offscreen, with no window, by
 //  Tests/SimPlaylistPrefsPageTests.mm.
@@ -91,8 +93,10 @@ extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- con
 @end
 
 // What -layoutReport found. overlaps: pairs of shown controls whose frames intersect, and pairs of cards; outside: views
-// past the page's edges, and controls in no card (the title row aside); cut: shown labels, checkboxes and buttons whose
-// text doesn't fit their frame (a pattern's preview or typo line, limited to its lines, cuts on purpose and isn't counted).
+// past the page's edges, and controls in no card (the title row aside); cut: shown labels, checkboxes and buttons that
+// show less than their whole text: a line too narrow, wrapped lines too low, or more lines than a label limited to some
+// (maximumNumberOfLines, a pattern's line) may show (P9-Q: before it, a limited label wasn't asked); previewsCut: a
+// pattern's line showing a preview longer than its lines, cut at the end on purpose and not in cut.
 typedef struct {
     NSUInteger cards;
     NSUInteger help;       // (?) buttons
@@ -100,6 +104,7 @@ typedef struct {
     NSUInteger overlaps;
     NSUInteger outside;
     NSUInteger cut;
+    NSUInteger previewsCut;
     CGFloat width;
     CGFloat height;
 } SimPlaylistPrefsLayoutReport;
@@ -119,10 +124,10 @@ typedef struct {
 // Grouping
 @property (nonatomic, readonly) NSPopUpButton *presetPopup;
 @property (nonatomic, readonly) NSTextField *headerPatternField;
-@property (nonatomic, readonly) NSTextField *headerPatternLine;  // its typo warning, or "Preview: ..."
+@property (nonatomic, readonly) NSTextField *headerPatternLine;  // its typo warning, a field's note, or "Preview: ..."
 @property (nonatomic, readonly) NSButton *groupPatternCheckbox;    // "Use different pattern for the group"
 @property (nonatomic, readonly) NSTextField *groupPatternField;
-@property (nonatomic, readonly) NSTextField *groupPatternLine;     // its typo warning, or "Preview: ..."
+@property (nonatomic, readonly) NSTextField *groupPatternLine;     // its typo warning, a field's note, or "Preview: ..."
 @property (nonatomic, readonly) NSBox *groupPatternWarning;
 @property (nonatomic, readonly) NSTextField *subgroupPatternField;
 @property (nonatomic, readonly) NSTextField *subgroupPatternLine;
@@ -160,7 +165,7 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *keepPlayingPlaylistCheckbox;
 @property (nonatomic, readonly) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, readonly) NSTextField *librarySortPatternField;
-@property (nonatomic, readonly) NSTextField *librarySortNote;  // its note, or its typo warning
+@property (nonatomic, readonly) NSTextField *librarySortNote;  // its note, its typo warning, or a field's note
 @property (nonatomic, readonly) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, readonly) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, readonly) NSButton *debugRenderingCheckbox;

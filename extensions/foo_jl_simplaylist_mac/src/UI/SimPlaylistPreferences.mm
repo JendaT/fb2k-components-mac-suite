@@ -71,7 +71,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSButton *keepPlayingPlaylistCheckbox;
 @property (nonatomic, strong) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, strong) NSTextField *librarySortPatternField;
-@property (nonatomic, strong) NSTextField *librarySortNote;  // shows a pattern warning instead when there is one
+@property (nonatomic, strong) NSTextField *librarySortNote;  // or the pattern's typo warning, or a field's note (P9-Q)
 // The library sort pattern the selection was last sorted by from here, or as stored when the page opened (N14).
 @property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
@@ -430,6 +430,15 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     return [NSString stringWithUTF8String:warning.c_str()];
 }
 
+// The note for a pattern holding a field that reads a tag of its own name, such as %albumartist% (Core/PatternWarnings.h,
+// P9-Q): what it reads and what foobar2000's own field does. nil when there is none.
++ (NSString *)noteForPattern:(NSString *)pattern {
+    if (pattern.length == 0) return nil;
+    const std::string note = simplaylist::patternFieldNote(pattern.UTF8String ?: "");
+    if (note.empty()) return nil;
+    return [NSString stringWithUTF8String:note.c_str()];
+}
+
 // Resolve a pattern against a representative track from the active playlist —
 // prefers selected/focused item, falls back to first. This matches what the
 // user is likely looking at in the SimPlaylist panel.
@@ -481,12 +490,19 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
 // The line under a pattern field (P9-4): the typo warning in orange when there is one, at once as the pattern changes;
-// otherwise "Preview: " and the preview last computed, which the debounce brings up to date. Empty for an empty pattern.
+// otherwise a field's note in the hint colour (P9-Q), as at once; otherwise "Preview: " and the preview last computed,
+// which the debounce brings up to date. Empty for an empty pattern.
 - (void)showPatternLine:(NSTextField *)line pattern:(NSString *)pattern preview:(NSString *)preview {
     NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
     if (warning) {
         line.stringValue = warning;
         line.textColor = [NSColor systemOrangeColor];
+        return;
+    }
+    NSString *note = [SimPlaylistPreferencesController noteForPattern:pattern];
+    if (note) {
+        line.stringValue = note;
+        line.textColor = [NSColor secondaryLabelColor];
         return;
     }
     line.stringValue = preview.length > 0 ? [@(simplaylist::prefs_text::kPreviewPrefix) stringByAppendingString:preview] : @"";
@@ -897,9 +913,13 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }
 }
 
+// The library sort pattern's typo warning in orange; otherwise a field's note (P9-Q), or the library sort note, in the
+// hint colour.
 - (void)refreshLibrarySortNote {
-    NSString *warning = [SimPlaylistPreferencesController warningForPattern:_librarySortPatternField.stringValue];
-    _librarySortNote.stringValue = warning ?: @(simplaylist::prefs_text::kLibrarySortNote);
+    NSString *pattern = _librarySortPatternField.stringValue;
+    NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
+    NSString *note = warning ? nil : [SimPlaylistPreferencesController noteForPattern:pattern];
+    _librarySortNote.stringValue = warning ?: note ?: @(simplaylist::prefs_text::kLibrarySortNote);
     _librarySortNote.textColor = warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
 }
 

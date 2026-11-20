@@ -9,8 +9,8 @@ t_ns	event	thread	a	b	c
 1000000000	instantiate	259	0	0	0
 # trial	index=0 kind=prefs	loadavg=1.00 1.00 1.00
 # trial_begin	2000000000	index=0 kind=prefs drive=1
-# prefs_layout	3000000000	index=0 page=main page_w=660 page_h=1316 cards=7 help=4 help_texts=4 overlaps=0 outside=0 cut=0
-# prefs_layout	3000000001	index=0 page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0
+# prefs_layout	3000000000	index=0 page=main page_w=660 page_h=1316 cards=7 help=4 help_texts=4 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_layout	3000000001	index=0 page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_png	3000000002	status=ok file=prefs-main-light.png w=1320 h=2632
 # prefs_png	3000000003	status=ok file=prefs-main-dark.png w=1320 h=2632
 # prefs_png	3000000004	status=ok file=prefs-columns-light.png w=1320 h=972

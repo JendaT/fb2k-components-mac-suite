@@ -5250,6 +5250,16 @@ check("preferences: two controls overlap", pf_case(pf_field("prefs_layout", "ove
 check("preferences: a control outside its card", pf_case(pf_field("prefs_layout", "outside", "2", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: a text cut", pf_case(pf_field("prefs_layout", "cut", "1", "page=main")), "fail: " + PF_MAIN)
+# P9-Q: before it the cut check skipped a label limited to its lines, and passed the library sort note cut at its second
+# line with cut=0. A layout line with no preview_cut is from such a build; a preview longer than its line is cut on purpose.
+check("preferences: a layout line from before P9-Q", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" preview_cut=0", "") if "page=main" in l else l for l in lines])), "fail: " + PF_MAIN)
+check("preferences: Custom Columns' line from before P9-Q", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" preview_cut=0", "") if "page=columns" in l else l for l in lines])), "fail: " + PF_COLUMNS)
+check("preferences: a preview longer than its line", pf_case(pf_field("prefs_layout", "preview_cut", "1", "page=main")),
+      "pass")
+check("preferences: the page's evidence shows preview_cut", [evidence for what, _, evidence in report.prefs_checks(
+    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=7 help=4 preview_cut=0"])
 check("preferences: a (?) with no text", pf_case(pf_field("prefs_layout", "help_texts", "2", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: the old page's width", pf_case(pf_field("prefs_layout", "page_w", "820", "page=main")),
