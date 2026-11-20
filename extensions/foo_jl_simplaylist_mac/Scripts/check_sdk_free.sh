@@ -49,7 +49,8 @@ fi
 # SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, Core/WelcomeSheetPolicy.h.
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
 # SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and Core/PrefsText.h, PrefsRules.h and, through
-# BrowsingPrefs.h, the button title it takes from there. SimPlaylistHeaderSortMenu.mm, the header menu's sort items
+# BrowsingPrefs.h, the button title it takes from there, and Core/ShellTrialCard.h with ShellTrial.h and ShellTrialFiles.h,
+# the Try JL Shell card's rows (P9-10). SimPlaylistHeaderSortMenu.mm, the header menu's sort items
 # (p9-design P9-7), covers its header and Core/ColumnSort.h; SimPlaylistHeaderBar.mm draws the sort chevron with them. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
 # CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h and Core/ColumnSort.h through it),

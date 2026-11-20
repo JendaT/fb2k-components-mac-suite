@@ -26,9 +26,14 @@
 #include "../Integration/LibrarySelectionSort.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
+#import "../Integration/ShellDependency.h"
+#include "../Integration/ShellTrialService.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/WelcomeCoordinator.h"
 #import "SimPlaylistPrefsPage.h"
+
+#include <cmath>
+#include <ctime>
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
 static const double kNoArtDrag = -1;
@@ -97,7 +102,40 @@ static NSString *coverCacheText(uint64_t bytes) {
     return [NSString stringWithFormat:@(simplaylist::prefs_text::kCoverCacheFormat), (unsigned long long)(bytes >> 20)];
 }
 
-@implementation SimPlaylistPreferencesController
+static NSString *nsText(const std::string &text) {
+    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+// A trial record's time as the card and the Back confirmation show it: the date and the time, in the user's format.
+static std::string shellDateText(int64_t seconds) {
+    if (seconds <= 0) return std::string();
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.dateStyle = NSDateFormatterMediumStyle;
+    formatter.timeStyle = NSDateFormatterShortStyle;
+    NSString *text = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)seconds]];
+    return text.UTF8String ?: "";
+}
+
+// The profile folder as the card shows it, the home folder as ~ (N8: worked out here, shown only in the app). Empty when
+// the profile isn't a local folder.
+static std::string shellProfileForDisplay() {
+    const std::string profile = simplaylist::shellTrialProfileDirectory();
+    if (profile.empty()) return profile;
+    NSString *path = [nsText(profile) stringByAbbreviatingWithTildeInPath];
+    return path.UTF8String ?: profile;
+}
+
+@implementation SimPlaylistPreferencesController {
+    // Try JL Shell (P9-10)
+    JLDependencyGate *_shellGate;                 // made the first time the card shows it, kept while the page lives
+    simplaylist::ShellCardNotice _shellNotice;    // this page's last switch or restore, until the page closes
+    std::string _shellNoticeReason;
+    BOOL _shellLayoutQueued;                      // a layout after a gate change is on its way
+#if SIMPLAYLIST_PROBE
+    std::optional<simplaylist::ShellCardInputs> _probeShellInputs;
+    std::optional<bool> _probeShellGate;          // nullopt: as jl_dependency says
+#endif
+}
 
 - (void)dealloc {
     // performSelector:afterDelay: keeps a pending save or preview alive on the
@@ -161,6 +199,14 @@ static NSString *coverCacheText(uint64_t bytes) {
 
     // Load current settings
     [self loadSettings];
+
+    // Try JL Shell (P9-10): its mode from the trial's files, and the gate's refresh. Reads only (P9-D8): no network, no
+    // write. Then the gate's changes as an install goes on lay it out again.
+    [self layoutShellCardRefreshingGate:YES];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(shellDependencyChanged:)
+                                                 name:JLDependencyStateDidChange
+                                               object:simplaylistShellDependency()];
 }
 
 // Popup indices come from persisted config; an out-of-range value (corrupt or
@@ -972,9 +1018,223 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     JLShowComponentInfo(sender, JLComponentInfoRows());
 }
 
+#pragma mark - Try JL Shell (P9-10)
+
+// What the card goes by: the trial's files (ShellTrialFiles' facts: state.txt, and UI-Layout.txt and the saved copy read
+// and hashed, at most 64 KiB each; nothing written, no folder made), whether jl_shell resolves and its loaded version,
+// the profile folder, and this page's last action. In probe builds, the probe's inputs when it set some.
+- (simplaylist::ShellCardInputs)shellCardInputs {
+#if SIMPLAYLIST_PROBE
+    if (_probeShellInputs) return *_probeShellInputs;
+#endif
+    simplaylist::ShellCardInputs inputs;
+    const simplaylist::ShellTrialFacts facts = simplaylist::shellTrialFiles().facts();
+    inputs.mode = simplaylist::shellTrialMode(facts);
+    inputs.shellResolves = simplaylist::shellElementResolves();
+    inputs.shellVersion = simplaylist::loadedShellVersion().value_or(std::string());
+    if (facts.record) {
+        inputs.switchedAt = shellDateText(facts.record->switchedAt);
+        inputs.savedExisted = facts.record->existed;
+    }
+    inputs.layoutReason = facts.layoutReason;
+    inputs.profile = shellProfileForDisplay();
+    inputs.notice = _shellNotice;
+    inputs.noticeReason = _shellNoticeReason;
+    return inputs;
+}
+
+// Whether the card shows the install gate: whenever jl_dependency needs it (missing, older than the minimum version,
+// working, waiting for a restart, failed, busy elsewhere, or the note after an install). refresh asks the manager to look
+// at the disk, the lock and the service again, which only reads; otherwise its state as it last posted, so laying out
+// after a change it posted doesn't make it post again.
+- (BOOL)shellGateWantedRefreshing:(BOOL)refresh {
+    JLDependencyManager *dependency = simplaylistShellDependency();
+    BOOL needed = refresh ? [dependency needsGate]
+                          : (dependency.state != jl_dep::GateState::Available || dependency.installedNote != nil);
+#if SIMPLAYLIST_PROBE
+    if (_probeShellGate) needed = *_probeShellGate;
+#endif
+    return needed;
+}
+
+// The gate when the card shows it, made the first time, then the same view.
+- (NSView *)shellGateRefreshing:(BOOL)refresh {
+    if (![self shellGateWantedRefreshing:refresh]) return nil;
+    JLDependencyManager *dependency = simplaylistShellDependency();
+    if (!_shellGate) {
+        const CGFloat width = [SimPlaylistPrefsPage shellCardInnerWidth];
+        _shellGate = [[JLDependencyGate alloc] initWithFrame:NSMakeRect(0, 0, width, 62) manager:dependency];
+    }
+    return _shellGate;
+}
+
+- (void)layoutShellCardRefreshingGate:(BOOL)refresh {
+    if (!_controls) return;
+    const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
+    NSView *gate = [self shellGateRefreshing:refresh];
+    [_controls layoutShellCard:simplaylist::shellCardRow(inputs)
+                          help:nsText(simplaylist::shellTrialHelpText(inputs.profile))
+                          gate:gate];
+}
+
+// The manager posts each change of the gate's state, every step of a download included: on the next turn, after the gate
+// has updated itself, once however many came, the card is laid out again when the gate comes, goes or changes its height.
+// Nothing else on the card goes by the gate.
+- (void)shellDependencyChanged:(NSNotification *)notification {
+    if (_shellLayoutQueued) return;
+    _shellLayoutQueued = YES;
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        SimPlaylistPreferencesController *me = weakSelf;
+        if (!me) return;
+        me->_shellLayoutQueued = NO;
+        const BOOL wanted = [me shellGateWantedRefreshing:NO];
+        NSView *shown = me->_controls.shellGate;
+        if (wanted && shown && shown == me->_shellGate &&
+            std::fabs(std::ceil([me->_shellGate preferredHeight]) - NSHeight(shown.frame)) < 0.5) {
+            return;
+        }
+        if (!wanted && !shown) return;
+        [me layoutShellCardRefreshingGate:NO];
+    });
+}
+
+// An alert as a sheet on the Preferences window, then whether its first button was chosen. With no window the page isn't
+// showing, and nothing is asked or done.
+- (void)runShellAlert:(NSAlert *)alert then:(void (^)(BOOL first))then {
+    NSWindow *window = self.view.window;
+    if (!window) return;
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                      if (then) then(response == NSAlertFirstButtonReturn);
+                  }];
+}
+
+- (void)showShellFailureTitled:(const char *)title text:(const std::string &)text {
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
+    alert.messageText = @(title);
+    alert.informativeText = nsText(text);
+    [self runShellAlert:alert then:nil];
+}
+
+// [Switch to JL Shell…]: the confirmation, with the way back by hand (N8), then the switch.
+- (void)switchToShell:(id)sender {
+    const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @(simplaylist::prefs_text::kSwitchConfirmTitle);
+    alert.informativeText = nsText(simplaylist::shellSwitchConfirmText(inputs.profile));
+    [alert addButtonWithTitle:@(simplaylist::prefs_text::kSwitchConfirmButton)];
+    [alert addButtonWithTitle:@(simplaylist::prefs_text::kCancelButton)];
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    [self runShellAlert:alert then:^(BOOL confirmed) {
+        if (confirmed) [weakSelf performShellSwitch];
+    }];
+}
+
+// The switch (ShellTrialFiles, P9-9) with the line of the panels that resolve (P9-D18), then foobar2000's own restart
+// (P9-D19). The restart only resolving is all main_restart() tells; on false the card says to quit and reopen. Anything
+// but Done is said in a sheet, and the card shows the mode the files then read as.
+- (void)performShellSwitch {
+    using Result = simplaylist::ShellTrialFiles::Outcome::Result;
+    simplaylist::ShellTrialFiles files = simplaylist::shellTrialFiles();
+    const simplaylist::ShellTrialFiles::Outcome outcome =
+        files.switchToShell(simplaylist::shellTrialLayoutLine(), (int64_t)std::time(nullptr));
+    _shellNotice = simplaylist::ShellCardNotice::None;
+    _shellNoticeReason.clear();
+    if (outcome.result == Result::Done) {
+        if (!simplaylist::restartForShellTrial()) _shellNotice = simplaylist::ShellCardNotice::SwitchedRestartFailed;
+    } else {
+        [self showShellFailureTitled:simplaylist::prefs_text::kSwitchFailedTitle
+                                text:simplaylist::shellSwitchFailureText(outcome.reason, outcome.layoutChanged)];
+    }
+    [self layoutShellCardRefreshingGate:NO];
+}
+
+// [Back to My Layout…]: the confirmation, naming what is kept first, then the restore.
+- (void)backToMyLayout:(id)sender {
+    const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @(simplaylist::prefs_text::kBackConfirmTitle);
+    alert.informativeText =
+        nsText(simplaylist::shellBackConfirmText(inputs.mode, inputs.switchedAt, inputs.savedExisted));
+    [alert addButtonWithTitle:@(simplaylist::prefs_text::kBackConfirmButton)];
+    [alert addButtonWithTitle:@(simplaylist::prefs_text::kCancelButton)];
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    [self runShellAlert:alert then:^(BOOL confirmed) {
+        if (confirmed) [weakSelf performShellRestore];
+    }];
+}
+
+// The restore (ShellTrialFiles, P9-9, N17), then the restart. A restore whose state.txt couldn't be removed has put the
+// layout back all the same: the card says so and still offers the restart (RecordNotRemoved).
+- (void)performShellRestore {
+    using Result = simplaylist::ShellTrialFiles::Outcome::Result;
+    simplaylist::ShellTrialFiles files = simplaylist::shellTrialFiles();
+    const simplaylist::ShellTrialFiles::Outcome outcome = files.restoreLayout();
+    _shellNotice = simplaylist::ShellCardNotice::None;
+    _shellNoticeReason.clear();
+    if (outcome.result == Result::Done) {
+        if (!simplaylist::restartForShellTrial()) _shellNotice = simplaylist::ShellCardNotice::RestoredRestartFailed;
+    } else if (outcome.result == Result::RecordNotRemoved) {
+        _shellNotice = simplaylist::ShellCardNotice::RecordNotRemoved;
+        _shellNoticeReason = outcome.reason;
+    } else {
+        [self showShellFailureTitled:simplaylist::prefs_text::kBackFailedTitle
+                                text:simplaylist::shellBackFailureText(outcome.reason, outcome.layoutChanged)];
+    }
+    [self layoutShellCardRefreshingGate:NO];
+}
+
+// [Restart foobar2000], after a restore that left state.txt behind.
+- (void)restartForShell:(id)sender {
+    if (!simplaylist::restartForShellTrial()) {
+        _shellNotice = simplaylist::ShellCardNotice::RestoredRestartFailed;
+        _shellNoticeReason.clear();
+    }
+    [self layoutShellCardRefreshingGate:NO];
+}
+
+// Finder with the saved copy selected, or its folder when the copy isn't there. Reads only.
+- (void)revealShellSavedLayout {
+    const std::string profile = simplaylist::shellTrialProfileDirectory();
+    if (profile.empty()) return;
+    const simplaylist::ShellTrialFiles files(profile);
+    NSFileManager *manager = [NSFileManager defaultManager];
+    for (const std::string &path : {files.savedPath(), files.folderPath(), profile}) {
+        NSString *candidate = nsText(path);
+        if (![manager fileExistsAtPath:candidate]) continue;
+        [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:candidate] ]];
+        return;
+    }
+}
+
+- (void)showSavedLayout:(id)sender {
+    [self revealShellSavedLayout];
+}
+
+// BackupDamaged's [Show in Finder]: the copy that doesn't match, in its folder.
+- (void)showShellFolder:(id)sender {
+    [self revealShellSavedLayout];
+}
+
 #if SIMPLAYLIST_PROBE
 - (SimPlaylistPrefsControls *)probeControls {
     return _controls;
+}
+
+- (void)probeShowShellCardInputs:(const simplaylist::ShellCardInputs *)inputs gate:(int)gate {
+    if (inputs) {
+        _probeShellInputs = *inputs;
+    } else {
+        _probeShellInputs.reset();
+    }
+    if (gate < 0) {
+        _probeShellGate.reset();
+    } else {
+        _probeShellGate = gate == 1;
+    }
+    [self layoutShellCardRefreshingGate:NO];
 }
 #endif
 
@@ -1021,4 +1281,8 @@ void SimPlaylistShowPreferencesPage(void) {
         auto uiControl = ui_control::get();
         if (uiControl.is_valid()) uiControl->show_preferences(guid_simplaylist_preferences);
     });
+}
+
+NSString *SimPlaylistPreferencesPageGUIDString(void) {
+    return @(pfc::print_guid(guid_simplaylist_preferences).c_str());
 }

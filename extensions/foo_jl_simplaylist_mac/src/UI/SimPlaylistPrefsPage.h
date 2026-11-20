@@ -17,10 +17,16 @@
 //  is correct Album Artist tags.
 //
 //  Reading order. Left column: Grouping, Headers and Groups (Group headers, Column header), Album Art. Right column:
-//  Display Style, Track Lines, Behavior (Playback, Library, Finder, Troubleshooting), Layout Lines. The page is as tall as
-//  the taller column plus kMargin. The spacing slot holds Group header spacing and, for the Inline header display, Album
-//  spacing, in one frame with one of them hidden (-showSpacingForHeaderStyle:), so the page is never rebuilt and no field
-//  editor or pending save is lost (P9-D6).
+//  Display Style, Track Lines, Behavior (Playback, Library, Finder, Troubleshooting), Layout Lines. Under both, full width,
+//  Try JL Shell (P9-10). The page is as tall as that card's bottom plus kMargin. The spacing slot holds Group header
+//  spacing and, for the Inline header display, Album spacing, in one frame with one of them hidden
+//  (-showSpacingForHeaderStyle:), so the page is never rebuilt and no field editor or pending save is lost (P9-D6).
+//
+//  Try JL Shell: its title with the "· Experimental" badge and a (?), the intro, then what -layoutShellCard:help:gate:
+//  is given: the install gate (jl_dependency's JLDependencyGate, which the SDK controller makes) with its hint under it,
+//  and the switch row of Core/ShellTrialCard.h, its lines and then its buttons. It is the page's last card, so laying it
+//  out again for another mode moves nothing else: only its own views and the page's height change, and no field editor
+//  is in it.
 //
 //  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every control lies
 //  inside a card (the title row aside) and everything inside the page; no label, checkbox or button cuts its text (a
@@ -35,6 +41,8 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+
+#include "../Core/ShellTrialCard.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -52,6 +60,18 @@ extern NSString *const SimPlaylistPrefsLayoutLinePlaylistId;     // Layout Lines
 extern NSString *const SimPlaylistPrefsCopyLineId;               // [Copy Line]
 extern NSString *const SimPlaylistPrefsCustomColumnsTableId;     // the Custom Columns table
 extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- control
+extern NSString *const SimPlaylistPrefsShellGateId;              // Try JL Shell's install gate, as given
+extern NSString *const SimPlaylistPrefsShellSwitchId;            // [Switch to JL Shell…]
+extern NSString *const SimPlaylistPrefsShellBackId;              // [Back to My Layout…]
+extern NSString *const SimPlaylistPrefsShellShowSavedId;         // [Show Saved Layout in Finder]
+extern NSString *const SimPlaylistPrefsShellShowFolderId;        // [Show in Finder]
+extern NSString *const SimPlaylistPrefsShellRestartId;           // [Restart foobar2000]
+
+// A view that knows its height at the width it was given, such as jl_dependency's JLDependencyGate: the card sizes the gate
+// to it.
+@protocol SimPlaylistPrefsSizedView <NSObject>
+- (CGFloat)preferredHeight;
+@end
 
 // The actions SimPlaylist's page sends its target: SimPlaylistPreferencesController's handlers.
 @protocol SimPlaylistPrefsPageActions <NSObject>
@@ -84,6 +104,12 @@ extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- con
 - (void)dragToFinderMoveChanged:(id)sender;
 - (void)debugRenderingChanged:(id)sender;
 - (void)copyLayoutLine:(id)sender;
+// Try JL Shell's buttons
+- (void)switchToShell:(id)sender;
+- (void)backToMyLayout:(id)sender;
+- (void)showSavedLayout:(id)sender;
+- (void)showShellFolder:(id)sender;
+- (void)restartForShell:(id)sender;
 @end
 
 // The actions the Custom Columns page sends its target: SimPlaylistCustomColumnsController's.
@@ -113,7 +139,7 @@ typedef struct {
 @interface SimPlaylistPrefsControls : NSObject
 
 @property (nonatomic, readonly) NSView *page;
-@property (nonatomic, readonly) CGFloat pageHeight;  // the taller column plus kMargin
+@property (nonatomic, readonly) CGFloat pageHeight;  // Try JL Shell's bottom plus kMargin
 @property (nonatomic, readonly) CGFloat leftColumnBottom;
 @property (nonatomic, readonly) CGFloat rightColumnBottom;
 @property (nonatomic, readonly) NSArray<NSBox *> *cards;
@@ -172,6 +198,21 @@ typedef struct {
 // Layout Lines
 @property (nonatomic, readonly) NSPopUpButton *layoutLinePlaylistPopup;  // no items: the controller fills it
 @property (nonatomic, readonly) NSButton *layoutLineCopyButton;
+// Try JL Shell, as laid out last
+@property (nonatomic, readonly) NSBox *shellCard;
+@property (nonatomic, readonly) NSButton *shellHelpButton;
+@property (nonatomic, readonly, nullable) NSView *shellGate;            // the gate given, nil for none
+@property (nonatomic, readonly, nullable) NSTextField *shellGateHint;   // under the gate, nil with no gate
+@property (nonatomic, readonly) NSArray<NSTextField *> *shellRowLines;  // the row's lines, in order
+@property (nonatomic, readonly) NSArray<NSButton *> *shellButtons;      // the row's buttons, in order
+
+// Lays Try JL Shell out again under both columns, at the same place, with this row, this (?) text and this gate (nil for
+// none, otherwise sized at the card's width to its preferredHeight when it answers one). Its old views go; the cards,
+// the (?) buttons, the page's height and its frame follow. Writes nothing.
+- (void)layoutShellCard:(const simplaylist::ShellCardRow &)row help:(NSString *)helpText gate:(nullable NSView *)gate;
+
+// The row's button for that kind, nil when the row has none.
+- (nullable NSButton *)shellButton:(simplaylist::ShellCardButton)button;
 
 // The spacing slot: Album spacing for the Inline header display (Core/PrefsRules.h), Group header spacing for the others,
 // each pop-up with its heading; the other pair hidden.
@@ -210,8 +251,12 @@ typedef struct {
 + (NSScrollView *)scrollViewForPage:(NSView *)page;
 
 // Lays out SimPlaylist's page on page (flipped), every control's target the given one, and sets the page's frame to
-// pageWidth(2) by its height. Writes nothing and reads no setting: the controller loads the values after.
+// pageWidth(2) by its height. Writes nothing and reads no setting: the controller loads the values after. Try JL Shell
+// starts with no gate and no row, its (?) naming the files inside the profile folder, until the controller lays it out.
 + (SimPlaylistPrefsControls *)buildInto:(NSView *)page target:(nullable id)target;
+
+// The width of what Try JL Shell holds (the full-width card less its padding): a gate made for it is made this wide.
++ (CGFloat)shellCardInnerWidth;
 
 // The Custom Columns page the same way.
 + (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(nullable id)target;

@@ -37,6 +37,12 @@ NSString *const SimPlaylistPrefsLayoutLinePlaylistId = @"layout_line_playlist";
 NSString *const SimPlaylistPrefsCopyLineId = @"copy_layout_line";
 NSString *const SimPlaylistPrefsCustomColumnsTableId = @"custom_columns_table";
 NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId = @"custom_columns_add_remove";
+NSString *const SimPlaylistPrefsShellGateId = @"shell_gate";
+NSString *const SimPlaylistPrefsShellSwitchId = @"shell_switch";
+NSString *const SimPlaylistPrefsShellBackId = @"shell_back";
+NSString *const SimPlaylistPrefsShellShowSavedId = @"shell_show_saved";
+NSString *const SimPlaylistPrefsShellShowFolderId = @"shell_show_folder";
+NSString *const SimPlaylistPrefsShellRestartId = @"shell_restart";
 
 namespace {
 
@@ -53,6 +59,15 @@ constexpr CGFloat kCustomColumnsTableHeight = 300;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
 constexpr CGFloat kFieldUnderCheckbox = 4;  // a field that belongs to the checkbox above it sits this much closer
 constexpr CGFloat kWarningGap = 4;          // between the group pattern's line and the warning box under it
+constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
+constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
+constexpr CGFloat kShellLineGap = 4;        // between the switch row's lines
+constexpr CGFloat kShellButtonsGap = 8;     // between its lines and its buttons
+constexpr CGFloat kShellButtonStep = 4;     // between two of its buttons' frames, as the gate places its own
+
+// The full-width card: the page less its margins, and what it holds.
+constexpr CGFloat kWideCardWidth = pageWidth(2) - 2 * kMargin;  // 620
+constexpr CGFloat kWideInnerWidth = kWideCardWidth - 2 * kCardPad;  // 592
 
 NSString *ns(const char *text) {
     return [NSString stringWithUTF8String:text] ?: @"";
@@ -193,6 +208,57 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
     return report;
 }
 
+// Try JL Shell's buttons: each one's title, action and identifier.
+struct ShellButtonSpec {
+    const char *title;
+    SEL action;
+    NSString *identifier;
+};
+
+ShellButtonSpec shellButtonSpec(simplaylist::ShellCardButton button) {
+    using simplaylist::ShellCardButton;
+    switch (button) {
+        case ShellCardButton::Switch:
+            return {prefs_text::kSwitchToShellButton, @selector(switchToShell:), SimPlaylistPrefsShellSwitchId};
+        case ShellCardButton::Back:
+            return {prefs_text::kBackToLayoutButton, @selector(backToMyLayout:), SimPlaylistPrefsShellBackId};
+        case ShellCardButton::ShowSaved:
+            return {prefs_text::kShowSavedLayoutButton, @selector(showSavedLayout:), SimPlaylistPrefsShellShowSavedId};
+        case ShellCardButton::ShowFolder:
+            return {prefs_text::kShowInFinderButton, @selector(showShellFolder:), SimPlaylistPrefsShellShowFolderId};
+        case ShellCardButton::Restart:
+            return {prefs_text::kRestartButton, @selector(restartForShell:), SimPlaylistPrefsShellRestartId};
+    }
+    return {prefs_text::kRestartButton, @selector(restartForShell:), SimPlaylistPrefsShellRestartId};
+}
+
+// One line of the switch row, wrapped at width and as tall as its text: the row's sentence in 13 pt, a note and the way
+// back by hand in 11 pt hint colour, a warning in 11 pt orange.
+NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat width) {
+    using simplaylist::ShellCardLineKind;
+    NSTextField *label = [NSTextField wrappingLabelWithString:ns(line.text.c_str())];
+    switch (line.kind) {
+        case ShellCardLineKind::Status:
+            label.font = [NSFont systemFontOfSize:13];
+            label.textColor = [NSColor labelColor];
+            break;
+        case ShellCardLineKind::Note:
+        case ShellCardLineKind::Path:
+            label.font = [NSFont systemFontOfSize:11];
+            label.textColor = [NSColor secondaryLabelColor];
+            break;
+        case ShellCardLineKind::Warning:
+            label.font = [NSFont systemFontOfSize:11];
+            label.textColor = [NSColor systemOrangeColor];
+            break;
+    }
+    label.selectable = line.kind == ShellCardLineKind::Path;  // the paths, to copy
+    label.preferredMaxLayoutWidth = width;
+    const CGFloat height = std::ceil([label.cell cellSizeForBounds:NSMakeRect(0, 0, width, 10000)].height);
+    label.frame = NSMakeRect(0, 0, width, height);
+    return label;
+}
+
 }  // namespace
 
 // Both pages' document view: flipped, so cards lay out from the top.
@@ -260,9 +326,134 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
 @property (nonatomic, readwrite) NSButton *debugRenderingCheckbox;
 @property (nonatomic, readwrite) NSPopUpButton *layoutLinePlaylistPopup;
 @property (nonatomic, readwrite) NSButton *layoutLineCopyButton;
+@property (nonatomic, readwrite) NSBox *shellCard;
+@property (nonatomic, readwrite) NSButton *shellHelpButton;
+@property (nonatomic, readwrite) NSView *shellGate;
+@property (nonatomic, readwrite) NSTextField *shellGateHint;
+@property (nonatomic, readwrite) NSArray<NSTextField *> *shellRowLines;
+@property (nonatomic, readwrite) NSArray<NSButton *> *shellButtons;
+// The builder's helper, kept for Try JL Shell's layouts after it (its target is the page's).
+@property (nonatomic, strong) SimPlaylistPrefsCards *layoutHelper;
 @end
 
-@implementation SimPlaylistPrefsControls
+@implementation SimPlaylistPrefsControls {
+    NSMutableArray<NSView *> *_shellViews;  // Try JL Shell's views on the page, its box included
+}
+
+- (void)layoutShellCard:(const simplaylist::ShellCardRow &)row help:(NSString *)helpText gate:(NSView *)gate {
+    NSView *page = _page;
+    SimPlaylistPrefsCards *helper = _layoutHelper;
+
+    // The card as it was goes, with its box and its (?). A gate that stays is moved, not taken out: out of its window, it
+    // stops the timer it watches another component's install with.
+    for (NSView *view in _shellViews) {
+        if (view != gate) [view removeFromSuperview];
+    }
+    NSMutableArray<NSBox *> *cards = [_cards mutableCopy] ?: [NSMutableArray array];
+    NSMutableArray<NSButton *> *help = [_helpButtons mutableCopy] ?: [NSMutableArray array];
+    if (_shellCard) [cards removeObjectIdenticalTo:_shellCard];
+    if (_shellHelpButton) [help removeObjectIdenticalTo:_shellHelpButton];
+    NSSet<NSView *> *before = [NSSet setWithArray:page.subviews];
+
+    const CGFloat cardX = kMargin;
+    const CGFloat x = cardX + kCardPad, w = kWideInnerWidth;
+    const CGFloat top = std::max(_leftColumnBottom, _rightColumnBottom) + kCardGap;
+    CGFloat y = top + kCardPad;
+
+    // The title, its badge right after it in the same type, and the (?) after the badge.
+    y = [helper addCardTitle:ns(prefs_text::kTryShellCard) x:x y:y];
+    NSTextField *title = (NSTextField *)page.subviews.lastObject;
+    NSTextField *badge = [NSTextField labelWithAttributedString:[[NSAttributedString alloc]
+        initWithString:ns(prefs_text::kTryShellBadge).uppercaseString
+            attributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:11],
+                          NSForegroundColorAttributeName: [NSColor secondaryLabelColor],
+                          NSKernAttributeName: @0.6 }]];
+    [badge sizeToFit];
+    badge.frameOrigin = NSMakePoint(NSMaxX(title.frame) + kBadgeGap, NSMinY(title.frame));
+    [page addSubview:badge];
+    NSButton *helpButton = [helper addHelpButtonAfter:badge text:helpText topic:ns(prefs_text::kTryShellTopic)];
+    [help addObject:helpButton];
+    [helper addHint:ns(prefs_text::kTryShellIntro) x:x y:&y width:w lines:1];
+
+    // The gate, at the card's width and its own height, with its hint.
+    NSTextField *gateHint = nil;
+    if (gate) {
+        y += kRowGap;
+        [gate setFrameSize:NSMakeSize(w, NSHeight(gate.frame))];
+        CGFloat height = NSHeight(gate.frame);
+        if ([gate respondsToSelector:@selector(preferredHeight)]) {
+            height = std::ceil([(id<SimPlaylistPrefsSizedView>)gate preferredHeight]);
+        }
+        gate.frame = NSMakeRect(x, y, w, height);
+        gate.identifier = SimPlaylistPrefsShellGateId;
+        if (gate.superview != page) [page addSubview:gate];
+        y += height + kGateHintGap;
+        gateHint = [helper addHint:ns(prefs_text::kTryShellGateHint) x:x y:&y width:w lines:1];
+    }
+
+    // The switch row: its lines, then its buttons left to right from the card's inner edge, as the page's other buttons
+    // line up with it, onto another row when the card's width is used up.
+    NSMutableArray<NSTextField *> *lines = [NSMutableArray array];
+    for (size_t i = 0; i < row.lines.size(); i++) {
+        y += i == 0 ? kRowGap : kShellLineGap;
+        NSTextField *label = shellLineLabel(row.lines[i], w);
+        label.frameOrigin = NSMakePoint(x, y);
+        [page addSubview:label];
+        [lines addObject:label];
+        y += NSHeight(label.frame);
+    }
+    NSMutableArray<NSButton *> *buttons = [NSMutableArray array];
+    if (!row.buttons.empty()) {
+        y += row.lines.empty() ? kRowGap : kShellButtonsGap;
+        const CGFloat left = x, right = x + w;
+        CGFloat bx = left, rowTop = y, rowHeight = 0;
+        for (simplaylist::ShellCardButton kind : row.buttons) {
+            const ShellButtonSpec spec = shellButtonSpec(kind);
+            NSButton *button = [NSButton buttonWithTitle:ns(spec.title) target:helper.target action:spec.action];
+            [button sizeToFit];
+            const NSSize size = button.frame.size;
+            if (bx > left && bx + size.width > right) {
+                bx = left;
+                rowTop += rowHeight + kShellButtonStep;
+                rowHeight = 0;
+            }
+            button.frame = NSMakeRect(bx, rowTop, size.width, size.height);
+            button.identifier = spec.identifier;
+            [page addSubview:button];
+            [buttons addObject:button];
+            bx += size.width + kShellButtonStep;
+            rowHeight = std::max(rowHeight, size.height);
+        }
+        y = rowTop + rowHeight;
+    }
+
+    [helper closeCardAtX:cardX top:top bottom:y width:kWideCardWidth];
+    NSBox *box = (NSBox *)page.subviews.firstObject;
+    [cards addObject:box];
+
+    _shellViews = [NSMutableArray array];
+    for (NSView *view in page.subviews) {
+        if (![before containsObject:view] || view == gate) [_shellViews addObject:view];
+    }
+    _shellCard = box;
+    _shellHelpButton = helpButton;
+    _shellGate = gate;
+    _shellGateHint = gateHint;
+    _shellRowLines = [lines copy];
+    _shellButtons = [buttons copy];
+    _cards = [cards copy];
+    _helpButtons = [help copy];
+    _pageHeight = NSMaxY(box.frame) + kMargin;
+    page.frame = NSMakeRect(0, 0, pageWidth(2), _pageHeight);
+}
+
+- (NSButton *)shellButton:(simplaylist::ShellCardButton)button {
+    NSString *identifier = shellButtonSpec(button).identifier;
+    for (NSButton *candidate in _shellButtons) {
+        if ([candidate.identifier isEqualToString:identifier]) return candidate;
+    }
+    return nil;
+}
 
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle {
     const BOOL album = simplaylist::spacingSlotShowsAlbumSpacing(headerDisplayStyle);
@@ -444,10 +635,12 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
 
     _c.leftColumnBottom = left;
     _c.rightColumnBottom = right;
-    _c.pageHeight = std::max(left, right) + kMargin;
     _c.cards = [_cardBoxes copy];
     _c.helpButtons = [_help copy];
-    _page.frame = NSMakeRect(0, 0, pageWidth(2), _c.pageHeight);
+    // 8. Try JL Shell under both columns (P9-10): no gate and no row until the controller lays it out with its mode; it
+    // sets the page's height and frame.
+    _c.layoutHelper = _cards;
+    [_c layoutShellCard:simplaylist::ShellCardRow{} help:ns(simplaylist::shellTrialHelpText("").c_str()) gate:nil];
     [_c showSpacingForHeaderStyle:simplaylist_config::kDefaultHeaderDisplayStyle];
     return _c;
 }
@@ -897,6 +1090,10 @@ SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArra
 
 + (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(id)target {
     return [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildCustomColumns];
+}
+
++ (CGFloat)shellCardInnerWidth {
+    return kWideInnerWidth;
 }
 
 @end

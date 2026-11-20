@@ -7,7 +7,11 @@
 //  always shows the chosen playlist (no longer "whichever one is active"); Try a line names "View › Layout › Edit
 //  Layout…"; the Pattern syntax text gives N12's [Disc %discnumber%] example and %album artist%'s fallback, and the old
 //  claim that [%album artist% - ][%album%] gives just "Album" is gone; the group pattern's placeholder is PR #26's
-//  pattern; each pop-up has an item per stored value. Pure C++, compiled standalone; run by Scripts/build.sh.
+//  pattern; each pop-up has an item per stored value. Try JL Shell (P9-10, N8, N17): the design's intro and gate hint,
+//  its (?) naming Install, Switch to JL Shell and Back to My Layout, the way back by hand ending in deleting state.txt
+//  with its paths left as placeholders (no path is written here), N17's LayoutChanged sentence, the button titles the
+//  texts name, and no placeholder but the ones Core/ShellTrialCard.h fills. Pure C++, compiled standalone; run by
+//  Scripts/build.sh.
 //
 
 #include "../src/Core/PrefsText.h"
@@ -122,7 +126,7 @@ int main() {
     }
     g_context = "the list";
     CHECK_EQ(names.size(), std::size(kPrefsTexts), "each text listed once");
-    CHECK_EQ(helpTexts, 4, "four (?) texts: Pattern syntax, Group pattern, Try a line, Keep playback");
+    CHECK_EQ(helpTexts, 5, "five (?) texts: Pattern syntax, Group pattern, Try a line, Keep playback, Try JL Shell");
 
     for (const PrefsItemList &list : kPrefsItemLists) {
         g_context = list.name;
@@ -174,6 +178,57 @@ int main() {
 
     g_context = "the drag checkbox";
     CHECK(contains(kDragToFinderMoveCheckbox, "\xE2\x8C\xA5"), "names the Option key by its symbol");
+
+    g_context = "Try JL Shell (P9-10)";
+    CHECK(std::string(kTryShellIntro) ==
+              "JL Shell is a new full-window layout for foobar2000 with SimPlaylist at its centre. It's an early test "
+              "version and may change or break.",
+          "the design's intro");
+    CHECK(contains(kTryShellGateHint, "Nothing is downloaded until you click.") &&
+              contains(kTryShellGateHint, "Preferences \xE2\x80\xBA Components"),
+          "the gate's hint: nothing before a click, and the host's own page as the fallback");
+    CHECK(contains(kTryShellHelp, "Install") && contains(kTryShellHelp, "Switch to JL Shell") &&
+              contains(kTryShellHelp, "Back to My Layout") && contains(kTryShellHelp, "only after you click Install"),
+          "the (?) names Install, Switch and Back, and that only a click contacts GitHub");
+    CHECK(std::string(kTryShellCard) == "Try JL Shell" && std::string(kTryShellBadge) == "\xC2\xB7 Experimental",
+          "TRY JL SHELL \xC2\xB7 EXPERIMENTAL, once in capitals");
+    for (const char *manual : {kShellManualRestore, kShellManualRestoreInProfile}) {
+        const std::string text = manual;
+        CHECK(contains(manual, "quit foobar2000") && contains(manual, "{saved}") && contains(manual, "{layout}") &&
+                  contains(manual, "{state}"),
+              "the way back by hand: quit, then copy and delete, its paths placeholders (N8)");
+        const std::string last = "{state}.";
+        CHECK(text.size() > last.size() && text.compare(text.size() - last.size(), last.size(), last) == 0,
+              "deleting state.txt last (N17)");
+    }
+    CHECK(std::string(kShellLayoutChanged) == "Your layout changed since the last trial.", "N17's LayoutChanged words");
+    CHECK(contains(kShellRecordNotRemoved, "couldn't be removed") && contains(kShellRecordNotRemoved, "{reason}"),
+          "RecordNotRemoved says the trial record couldn't be removed, and why");
+    CHECK(contains(kShellSwitchedRestartFailed, "Quit and reopen foobar2000 to finish.") &&
+              contains(kShellRestoredRestartFailed, "Quit and reopen foobar2000 to finish."),
+          "main_restart() false: quit and reopen (P9-D19)");
+    CHECK(std::string(kSwitchRefused) == "Your layout file can't be saved safely ({reason}). Nothing was changed.",
+          "the design's refusal");
+    CHECK(contains(kSwitchConfirmText, "Back to My Layout") &&
+              std::string(kBackToLayoutButton).compare(0, 17, "Back to My Layout") == 0,
+          "the Switch confirmation names the Back button by its title");
+    CHECK(contains(kSwitchConfirmText, "Preferences \xE2\x80\xBA Display \xE2\x80\xBA SimPlaylist"),
+          "and where the page is");
+    CHECK(contains(kBackConfirmText, "{date}") && contains(kShellInShellSince, "{date}") &&
+              contains(kShellReadyVersion, "{version}") && contains(kShellError, "{reason}"),
+          "the placeholders Core/ShellTrialCard.h fills");
+    for (const PrefsTextEntry &entry : kPrefsTexts) {
+        g_context = entry.name;
+        CHECK(!contains(entry.text, "/Users/") && !contains(entry.text, "~/"), "no path written in a text (N8)");
+        const std::string text = entry.text;
+        for (size_t at = text.find('{'); at != std::string::npos; at = text.find('{', at + 1)) {
+            const size_t end = text.find('}', at);
+            const std::string name = end == std::string::npos ? text.substr(at) : text.substr(at, end - at + 1);
+            CHECK(name == "{version}" || name == "{date}" || name == "{reason}" || name == "{saved}" ||
+                      name == "{layout}" || name == "{state}",
+                  "only the placeholders the card fills");
+        }
+    }
 
     TEST_MAIN_END();
 }

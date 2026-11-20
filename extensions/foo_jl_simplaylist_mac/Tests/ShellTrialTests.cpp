@@ -5,11 +5,15 @@
 //  Core/ShellTrial.h (p9-design P9-9, N7, N14, N17): the state.txt record's codec, the shell line for each set of
 //  installed panels (P9-D18), which layouts already use the shell, the loaded shell's version through componentversion
 //  entries, and every row of the trial's mode, including each crash point of a switch and a restore and a classic
-//  layout changed after a record was left behind (LayoutChanged, D297). Pure C++, compiled standalone; run by
-//  Scripts/build.sh.
+//  layout changed after a record was left behind (LayoutChanged, D297). Then the Try JL Shell card's rows
+//  (Core/ShellTrialCard.h, P9-10, N7, N8, N17): each mode's lines and buttons with jl_shell resolving or not, the notes
+//  after this page's own switch or restore (main_restart() false, RecordNotRemoved), a button only where the mode allows
+//  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt,
+//  the (?) text and the confirmations. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/ShellTrial.h"
+#include "../src/Core/ShellTrialCard.h"
 #include "TestHarness.h"
 
 #include <string>
@@ -58,6 +62,62 @@ void checkMode(const ShellTrialFacts &facts, ShellTrialMode expected, const char
         printf("FAIL %s:%d [%s] %s: got %s, expected %s\n", __FILE__, __LINE__, g_context.c_str(), what,
                shellTrialModeName(got), shellTrialModeName(expected));
     }
+}
+
+// --- The Try JL Shell card (Core/ShellTrialCard.h) ---
+
+// A profile folder as the app would show it; no real one.
+const std::string kProfile = "/Users/example/Library/foobar2000-v2";
+const std::string kDate = "20 Nov 2026 at 10:15";
+
+const ShellTrialMode kAllModes[] = {ShellTrialMode::Ready,         ShellTrialMode::AlreadyShell,
+                                    ShellTrialMode::InShell,       ShellTrialMode::InShellEdited,
+                                    ShellTrialMode::LayoutChanged, ShellTrialMode::OwnLayout,
+                                    ShellTrialMode::BackupDamaged, ShellTrialMode::Error};
+
+ShellCardInputs cardInputs(ShellTrialMode mode, bool resolves, ShellCardNotice notice = ShellCardNotice::None) {
+    ShellCardInputs in;
+    in.mode = mode;
+    in.shellResolves = resolves;
+    in.shellVersion = "0.2.0";
+    in.switchedAt = kDate;
+    in.layoutReason = "UI-Layout.txt is a symbolic link";
+    in.profile = kProfile;
+    in.notice = notice;
+    in.noticeReason = "state.txt: remove failed: Operation not permitted";
+    return in;
+}
+
+ShellCardLine cardLine(ShellCardLineKind kind, const std::string &text) { return ShellCardLine{kind, text}; }
+
+std::string fillOne(const char *text, const std::string &key, const std::string &value) {
+    std::string out = text;
+    const size_t at = out.find(key);
+    if (at != std::string::npos) out.replace(at, key.size(), value);
+    return out;
+}
+
+void checkRow(const ShellCardRow &got, const std::vector<ShellCardLine> &lines, const std::vector<ShellCardButton> &buttons,
+              const char *what) {
+    g_checks++;
+    if (got.lines != lines || got.buttons != buttons) {
+        g_failures++;
+        printf("FAIL %s:%d [%s] %s: %zu lines, %zu buttons\n", __FILE__, __LINE__, g_context.c_str(), what,
+               got.lines.size(), got.buttons.size());
+        for (const ShellCardLine &line : got.lines) printf("    line %d: %s\n", (int)line.kind, line.text.c_str());
+        for (ShellCardButton button : got.buttons) printf("    button %d\n", (int)button);
+    }
+}
+
+bool has(const std::vector<ShellCardButton> &buttons, ShellCardButton button) {
+    for (ShellCardButton b : buttons) {
+        if (b == button) return true;
+    }
+    return false;
+}
+
+bool endsWith(const std::string &text, const std::string &end) {
+    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
 }
 
 }  // namespace
@@ -335,6 +395,176 @@ int main() {
         for (ShellTrialMode mode : {ShellTrialMode::Ready, ShellTrialMode::AlreadyShell, ShellTrialMode::OwnLayout,
                                     ShellTrialMode::BackupDamaged, ShellTrialMode::Error}) {
             CHECK(!shellTrialCanRestore(mode), shellTrialModeName(mode));
+        }
+    }
+
+    using Kind = ShellCardLineKind;
+    using Button = ShellCardButton;
+    const std::string manual = shellManualRestoreText(kProfile);
+
+    g_context = "the way back by hand (N8, N17)";
+    {
+        CHECK(manual == "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, copy " + kProfile +
+                            "/simplaylist_shell/UI-Layout.saved.txt over " + kProfile + "/UI-Layout.txt, then delete " +
+                            kProfile + "/simplaylist_shell/state.txt.",
+              "quit, copy the saved copy over UI-Layout.txt, then delete state.txt, with the profile's paths");
+        CHECK(shellManualRestoreText(kProfile + "/") == manual, "a profile path ending in a slash gives the same text");
+        const std::string inProfile = shellManualRestoreText("");
+        CHECK(inProfile == "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, then in the "
+                           "foobar2000 profile folder copy simplaylist_shell/UI-Layout.saved.txt over UI-Layout.txt and "
+                           "delete simplaylist_shell/state.txt.",
+              "no local profile folder: the files named inside it");
+        CHECK(endsWith(manual, "state.txt.") && endsWith(inProfile, "state.txt."), "deleting state.txt is the last step");
+        CHECK(manual.find('{') == std::string::npos && inProfile.find('{') == std::string::npos, "no placeholder left");
+    }
+
+    g_context = "the (?) text and the confirmations";
+    {
+        const std::string help = shellTrialHelpText(kProfile);
+        CHECK(help == std::string(prefs_text::kTryShellHelp) + "\n\n" + manual, "what the card does, then the way back");
+        const std::string confirm = shellSwitchConfirmText(kProfile);
+        CHECK(confirm == std::string(prefs_text::kSwitchConfirmText) + "\n\n" + manual,
+              "the Switch confirmation, then the way back (N8)");
+        CHECK(shellBackConfirmText(ShellTrialMode::InShell, kDate, true) ==
+                  "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops.",
+              "Back: the layout saved on the record's date");
+        CHECK(shellBackConfirmText(ShellTrialMode::InShellEdited, kDate, true) ==
+                  "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops. " +
+                      prefs_text::kBackConfirmEdited,
+              "Back from an edited shell layout: plus that it's kept");
+        CHECK(shellBackConfirmText(ShellTrialMode::LayoutChanged, kDate, true) ==
+                  "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops. " +
+                      prefs_text::kBackConfirmChanged,
+              "Back from a changed classic layout: plus that it's kept (N17)");
+        CHECK(shellBackConfirmText(ShellTrialMode::InShell, "", true) == prefs_text::kBackConfirmTextNoDate,
+              "no date: no date named");
+        CHECK(shellBackConfirmText(ShellTrialMode::InShell, kDate, false) == prefs_text::kBackConfirmTextNoFile,
+              "there was no layout file: the default layout comes back");
+        CHECK(shellSwitchFailureText("UI-Layout.txt is a symbolic link", false) ==
+                  "Your layout file can't be saved safely (UI-Layout.txt is a symbolic link). Nothing was changed.",
+              "a switch refused, the design's words");
+        CHECK(shellSwitchFailureText("UI-Layout.txt: read back differs", true).find("couldn't be checked") !=
+                  std::string::npos,
+              "a switch whose layout was written but not confirmed says so");
+        CHECK(shellBackFailureText("the saved layout doesn't match its checksum", false) ==
+                  "Your layout can't be restored safely (the saved layout doesn't match its checksum). Nothing was "
+                  "changed.",
+              "a restore refused");
+        CHECK(shellBackFailureText("x", true).find("couldn't be checked") != std::string::npos, "a restore unconfirmed");
+    }
+
+    g_context = "the card's rows, by mode (P9-10, P9-D20, N7)";
+    {
+        const std::string ready = fillOne(prefs_text::kShellReadyVersion, "{version}", "0.2.0");
+        const std::string since = fillOne(prefs_text::kShellInShellSince, "{date}", kDate);
+        for (ShellTrialMode mode : {ShellTrialMode::Ready, ShellTrialMode::OwnLayout}) {
+            checkRow(shellCardRow(cardInputs(mode, true)), {cardLine(Kind::Status, ready)}, {Button::Switch},
+                     "Ready (OwnLayout reads as Ready, no note): the version and [Switch]");
+            checkRow(shellCardRow(cardInputs(mode, false)), {}, {}, "Ready with no jl_shell: no row, the gate covers it");
+            ShellCardInputs unknown = cardInputs(mode, true);
+            unknown.shellVersion.clear();
+            checkRow(shellCardRow(unknown), {cardLine(Kind::Status, prefs_text::kShellReady)}, {Button::Switch},
+                     "an unknown version isn't named (N14)");
+        }
+        CHECK(shellCardRow(cardInputs(ShellTrialMode::Ready, false)).empty(), "an empty row says so");
+        for (bool resolves : {true, false}) {
+            checkRow(shellCardRow(cardInputs(ShellTrialMode::AlreadyShell, resolves)),
+                     {cardLine(Kind::Status, prefs_text::kShellAlready)}, {}, "AlreadyShell: Edit Layout, no button");
+        }
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::InShell, true)),
+                 {cardLine(Kind::Status, since), cardLine(Kind::Path, manual)}, {Button::Back, Button::ShowSaved},
+                 "InShell: since when, the way back by hand, [Back] [Show Saved Layout in Finder]");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::InShell, false)),
+                 {cardLine(Kind::Status, since), cardLine(Kind::Warning, prefs_text::kShellNotLoaded),
+                  cardLine(Kind::Path, manual)},
+                 {Button::Back, Button::ShowSaved}, "InShell with no jl_shell: the window may be empty");
+        ShellCardInputs noDate = cardInputs(ShellTrialMode::InShell, true);
+        noDate.switchedAt.clear();
+        checkRow(shellCardRow(noDate), {cardLine(Kind::Status, prefs_text::kShellInShell), cardLine(Kind::Path, manual)},
+                 {Button::Back, Button::ShowSaved}, "InShell with no date");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::InShellEdited, true)),
+                 {cardLine(Kind::Status, since), cardLine(Kind::Note, prefs_text::kShellEdited), cardLine(Kind::Path, manual)},
+                 {Button::Back, Button::ShowSaved}, "InShellEdited: as InShell, plus the edited version kept");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::InShellEdited, false)),
+                 {cardLine(Kind::Status, since), cardLine(Kind::Warning, prefs_text::kShellNotLoaded),
+                  cardLine(Kind::Note, prefs_text::kShellEdited), cardLine(Kind::Path, manual)},
+                 {Button::Back, Button::ShowSaved}, "InShellEdited with no jl_shell");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::LayoutChanged, true)),
+                 {cardLine(Kind::Status, prefs_text::kShellLayoutChanged),
+                  cardLine(Kind::Note, prefs_text::kShellLayoutChangedNote)},
+                 {Button::Switch, Button::Back, Button::ShowSaved},
+                 "LayoutChanged: \"Your layout changed since the last trial\", both buttons (N17)");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::LayoutChanged, false)),
+                 {cardLine(Kind::Status, prefs_text::kShellLayoutChanged),
+                  cardLine(Kind::Note, prefs_text::kShellLayoutChangedNote)},
+                 {Button::Back, Button::ShowSaved}, "LayoutChanged with no jl_shell: Switch only where it resolves");
+        for (bool resolves : {true, false}) {
+            checkRow(shellCardRow(cardInputs(ShellTrialMode::BackupDamaged, resolves)),
+                     {cardLine(Kind::Status, prefs_text::kShellBackupDamaged)}, {Button::ShowFolder},
+                     "BackupDamaged: not restored automatically, [Show in Finder]");
+            checkRow(shellCardRow(cardInputs(ShellTrialMode::Error, resolves)),
+                     {cardLine(Kind::Status, "Couldn't read the current layout: UI-Layout.txt is a symbolic link.")}, {},
+                     "Error: the reason, no button");
+        }
+        CHECK(std::string(prefs_text::kShellLayoutChanged) == "Your layout changed since the last trial.", "N17's words");
+    }
+
+    g_context = "the notes after this page's own action (P9-D19, N14, N17)";
+    {
+        const std::string since = fillOne(prefs_text::kShellInShellSince, "{date}", kDate);
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::InShell, true, ShellCardNotice::SwitchedRestartFailed)),
+                 {cardLine(Kind::Warning, prefs_text::kShellSwitchedRestartFailed), cardLine(Kind::Status, since),
+                  cardLine(Kind::Path, manual)},
+                 {Button::Back, Button::ShowSaved}, "switched, main_restart() false: quit and reopen, then the InShell row");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::OwnLayout, true, ShellCardNotice::RestoredRestartFailed)),
+                 {cardLine(Kind::Warning, prefs_text::kShellRestoredRestartFailed)}, {},
+                 "restored, main_restart() false: quit and reopen, nothing else");
+        const std::string notRemoved = fillOne(prefs_text::kShellRecordNotRemoved, "{reason}",
+                                               "state.txt: remove failed: Operation not permitted");
+        checkRow(shellCardRow(cardInputs(ShellTrialMode::OwnLayout, true, ShellCardNotice::RecordNotRemoved)),
+                 {cardLine(Kind::Warning, notRemoved)}, {Button::Restart},
+                 "RecordNotRemoved: the record couldn't be removed, the restart still offered");
+        CHECK(notRemoved.find("couldn't be removed") != std::string::npos && notRemoved.find("Restart") != std::string::npos,
+              "says the record couldn't be removed, and to restart");
+        for (ShellTrialMode mode : kAllModes) {
+            for (bool resolves : {true, false}) {
+                const ShellCardRow row = shellCardRow(cardInputs(mode, resolves, ShellCardNotice::RestoredRestartFailed));
+                CHECK(row.lines.size() == 1 && row.buttons.empty(), "after a restore only its note, whatever the files say");
+            }
+        }
+    }
+
+    g_context = "every row's buttons fit its mode, and no placeholder is left";
+    {
+        const ShellCardNotice notices[] = {ShellCardNotice::None, ShellCardNotice::SwitchedRestartFailed,
+                                           ShellCardNotice::RestoredRestartFailed, ShellCardNotice::RecordNotRemoved};
+        for (ShellTrialMode mode : kAllModes) {
+            for (bool resolves : {true, false}) {
+                for (ShellCardNotice notice : notices) {
+                    for (const std::string &profile : {kProfile, std::string()}) {
+                        ShellCardInputs in = cardInputs(mode, resolves, notice);
+                        in.profile = profile;
+                        const ShellCardRow row = shellCardRow(in);
+                        g_context = std::string("row ") + shellTrialModeName(mode) + (resolves ? " resolves" : " missing");
+                        CHECK(!has(row.buttons, Button::Switch) || (shellTrialCanSwitch(mode) && resolves),
+                              "Switch only where a switch may start and jl_shell resolves (P9-D20)");
+                        CHECK(!has(row.buttons, Button::Back) || shellTrialCanRestore(mode),
+                              "Back only where a restore may start");
+                        CHECK(!has(row.buttons, Button::Restart) || notice == ShellCardNotice::RecordNotRemoved,
+                              "Restart only after RecordNotRemoved");
+                        for (const ShellCardLine &line : row.lines) {
+                            CHECK(!line.text.empty() && line.text.find('{') == std::string::npos &&
+                                      line.text.find('}') == std::string::npos,
+                                  "a line with every placeholder filled");
+                        }
+                        for (size_t i = 0; i < row.buttons.size(); i++) {
+                            for (size_t j = i + 1; j < row.buttons.size(); j++) {
+                                CHECK(row.buttons[i] != row.buttons[j], "no button twice");
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

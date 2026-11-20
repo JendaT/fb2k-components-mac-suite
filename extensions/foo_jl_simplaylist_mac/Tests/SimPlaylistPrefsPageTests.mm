@@ -15,8 +15,13 @@
 //  line can show but a preview (each field note of Core/PatternWarnings.h, each typo warning, the library note) fits in
 //  each line; the report counts a label cut at its last line, a one-line label too narrow and a hint too low, and counts a
 //  preview longer than its line apart. The Custom Columns page: one card, the table 592 by 300 with its columns, the +/- under its
-//  bottom-left corner. Light and dark renders of both pages go to the test build folder as PNGs, for eyes only (no pixel
-//  goldens: system fonts vary). Run by Scripts/build.sh.
+//  bottom-left corner. Try JL Shell (P9-10): full width under both columns, the page's last card, its (?) the design's
+//  text with the way back by hand; for every mode of the trial, with jl_shell resolving or not, after each of this page's
+//  own actions, with no gate, a gate of its own height or one that sizes itself, and with a long profile path, its
+//  controls fit inside it (no overlap, nothing outside, no text cut), its lines and buttons are the row's in order, each
+//  button's action reaches the target, and laying it out again moves no other card. Light and dark renders of both pages,
+//  and of the card in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens: system fonts
+//  vary). Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistPrefsPage.mm src/UI/SimPlaylistPrefsCards.mm
 // TEST_FRAMEWORKS: AppKit
@@ -79,8 +84,32 @@ RECORD(finderOpenBehaviorChanged)
 RECORD(dragToFinderMoveChanged)
 RECORD(debugRenderingChanged)
 RECORD(copyLayoutLine)
+RECORD(switchToShell)
+RECORD(backToMyLayout)
+RECORD(showSavedLayout)
+RECORD(showShellFolder)
+RECORD(restartForShell)
 RECORD(addRemoveClicked)
 #undef RECORD
+@end
+
+// A gate that sizes itself as jl_dependency's JLDependencyGate does: its preferredHeight at the width it was given.
+// It counts its moves between superviews: the real gate's timer stops whenever it leaves its window.
+@interface ShellGateStandIn : NSView <SimPlaylistPrefsSizedView>
+@property (nonatomic) CGFloat height;
+@property (nonatomic) CGFloat widthAsked;
+@property (nonatomic) int moves;
+@end
+
+@implementation ShellGateStandIn
+- (CGFloat)preferredHeight {
+    _widthAsked = NSWidth(self.frame);
+    return _height;
+}
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    _moves++;
+}
 @end
 
 namespace {
@@ -295,7 +324,7 @@ void checkMainPage() {
     }
 
     g_context = "the cards";
-    CHECK_EQ(c.cards.count, 7u, "seven cards");
+    CHECK_EQ(c.cards.count, 8u, "eight cards: seven in the columns, Try JL Shell under them");
     struct Placed {
         const char *title;
         CGFloat x;
@@ -349,12 +378,21 @@ void checkMainPage() {
     g_context = "the page";
     CGFloat leftBottom = 0, rightBottom = 0;
     for (NSBox *card in c.cards) {
+        if (card == c.shellCard) continue;
         CGFloat &bottom = NSMinX(card.frame) == kMargin ? leftBottom : rightBottom;
         bottom = std::max(bottom, NSMaxY(card.frame));
     }
     CHECK_DOUBLE_EQ(c.leftColumnBottom, leftBottom, "the left column ends at its last card");
     CHECK_DOUBLE_EQ(c.rightColumnBottom, rightBottom, "the right column too");
-    CHECK_DOUBLE_EQ(c.pageHeight, std::max(leftBottom, rightBottom) + kMargin, "the taller column plus kMargin");
+    CHECK(c.shellCard != nil && [c.cards indexOfObjectIdenticalTo:c.shellCard] == c.cards.count - 1, "Try JL Shell last");
+    CHECK(c.shellCard != nil && NSEqualRects(c.shellCard.frame, NSMakeRect(kMargin, std::max(leftBottom, rightBottom) + kCardGap,
+                                                                          pageWidth(2) - 2 * kMargin,
+                                                                          NSHeight(c.shellCard.frame))),
+          "Try JL Shell full width, kCardGap under the taller column");
+    CHECK(cardTitled(page, c.cards, prefs_text::kTryShellCard) == c.shellCard, "its title in it");
+    CHECK_DOUBLE_EQ(c.pageHeight, NSMaxY(c.shellCard.frame) + kMargin, "the page ends kMargin under it");
+    CHECK(c.shellGate == nil && c.shellGateHint == nil && c.shellRowLines.count == 0 && c.shellButtons.count == 0,
+          "no gate and no row until the controller lays it out");
     CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(2), c.pageHeight)), "the page's frame, 660 wide");
     printf("    page %.0f x %.0f, columns end at %.0f and %.0f\n", NSWidth(page.frame), c.pageHeight, leftBottom,
            rightBottom);
@@ -366,9 +404,9 @@ void checkMainPage() {
         CHECK_EQ(report.overlaps, 0u, "no overlap");
         CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
         CHECK_EQ(report.cut, 0u, "no text cut");
-        CHECK_EQ(report.cards, 7u, "seven cards");
-        CHECK_EQ(report.help, 4u, "four (?) buttons");
-        CHECK_EQ(report.helpTexts, 4u, "each with a text");
+        CHECK_EQ(report.cards, 8u, "eight cards");
+        CHECK_EQ(report.help, 5u, "five (?) buttons");
+        CHECK_EQ(report.helpTexts, 5u, "each with a text");
         CHECK_DOUBLE_EQ(report.width, pageWidth(2), "660 wide");
         CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the page's height");
     }
@@ -389,6 +427,8 @@ void checkMainPage() {
     CHECK(NSEqualRects(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame), "and both headings");
 
     g_context = "the (?) buttons";
+    // Try JL Shell's (?) until the controller lays the card out: the files named inside the profile folder.
+    const std::string shellHelp = simplaylist::shellTrialHelpText("");
     struct Help {
         const char *topic;
         const char *text;
@@ -399,8 +439,10 @@ void checkMainPage() {
         {prefs_text::kGroupPatternTopic, prefs_text::kGroupPatternHelp, c.groupPatternCheckbox},
         {prefs_text::kKeepPlayingTopic, prefs_text::kKeepPlayingHelp, c.keepPlayingPlaylistCheckbox},
         {prefs_text::kTryALineTopic, prefs_text::kTryALineHelp, findLabel(page, ns(prefs_text::kLayoutLinesCard).uppercaseString)},
+        {prefs_text::kTryShellTopic, shellHelp.c_str(), findLabel(page, ns(prefs_text::kTryShellBadge).uppercaseString)},
     };
     CHECK_EQ(c.helpButtons.count, std::size(helps), "one each");
+    CHECK(c.helpButtons.lastObject == c.shellHelpButton, "Try JL Shell's last");
     for (size_t i = 0; i < std::size(helps) && i < c.helpButtons.count; i++) {
         NSButton *button = c.helpButtons[i];
         CHECK(button.bezelStyle == NSBezelStyleHelpButton, helps[i].topic);
@@ -566,6 +608,247 @@ void checkCustomColumnsPage() {
     CHECK(writePNG(light, "prefs-columns-light.png") && writePNG(dark, "prefs-columns-dark.png"), "written for eyes");
 }
 
+// Try JL Shell (P9-10): laid out for each mode and note, with each kind of gate, it fits its card and moves nothing else.
+const char *shellSelector(simplaylist::ShellCardButton button) {
+    using simplaylist::ShellCardButton;
+    switch (button) {
+        case ShellCardButton::Switch: return "switchToShell:";
+        case ShellCardButton::Back: return "backToMyLayout:";
+        case ShellCardButton::ShowSaved: return "showSavedLayout:";
+        case ShellCardButton::ShowFolder: return "showShellFolder:";
+        case ShellCardButton::Restart: return "restartForShell:";
+    }
+    return "";
+}
+
+const char *shellTitle(simplaylist::ShellCardButton button) {
+    using simplaylist::ShellCardButton;
+    switch (button) {
+        case ShellCardButton::Switch: return prefs_text::kSwitchToShellButton;
+        case ShellCardButton::Back: return prefs_text::kBackToLayoutButton;
+        case ShellCardButton::ShowSaved: return prefs_text::kShowSavedLayoutButton;
+        case ShellCardButton::ShowFolder: return prefs_text::kShowInFinderButton;
+        case ShellCardButton::Restart: return prefs_text::kRestartButton;
+    }
+    return "";
+}
+
+struct ShellLayoutCheck {
+    SimPlaylistPrefsControls *c;
+    PrefsPageTestTarget *target;
+    NSArray<NSValue *> *otherCards;  // the seven column cards' frames
+    CGFloat top;
+};
+
+// Lays the card out and checks it: what -layoutReport says, where everything is, and what the row put in it.
+void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardInputs &in, NSView *gate, const char *what) {
+    using namespace simplaylist;
+    SimPlaylistPrefsControls *c = k.c;
+    const ShellCardRow row = shellCardRow(in);
+    const std::string help = shellTrialHelpText(in.profile);
+    [c layoutShellCard:row help:ns(help.c_str()) gate:gate];
+    g_context = std::string("Try JL Shell: ") + what;
+
+    const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+    CHECK_EQ(report.overlaps, 0u, "no overlap");
+    CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
+    CHECK_EQ(report.cut, 0u, "no text cut");
+    CHECK(report.cards == 8 && report.help == 5 && report.helpTexts == 5, "eight cards, five (?) with their texts");
+    CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the report's height is the page's");
+
+    NSBox *card = c.shellCard;
+    CHECK(card != nil && c.cards.lastObject == card, "the card, last");
+    CHECK_DOUBLE_EQ(NSMinY(card.frame), k.top, "at the same place");
+    CHECK_DOUBLE_EQ(NSWidth(card.frame), pageWidth(2) - 2 * kMargin, "full width");
+    bool othersStill = c.cards.count == k.otherCards.count + 1;
+    for (NSUInteger i = 0; othersStill && i < k.otherCards.count; i++) {
+        othersStill = NSEqualRects(c.cards[i].frame, k.otherCards[i].rectValue);
+    }
+    CHECK(othersStill, "the other cards where they were");
+    CHECK_DOUBLE_EQ(c.pageHeight, NSMaxY(card.frame) + kMargin, "the page ends kMargin under the card");
+    CHECK_DOUBLE_EQ(NSHeight(c.page.frame), c.pageHeight, "and the page's frame with it");
+    CHECK([popoverText(c.shellHelpButton) isEqualToString:ns(help.c_str())], "the (?) text, the profile's paths in it");
+    CHECK(inside(card.frame, c.shellHelpButton.frame), "the (?) in the card");
+
+    CHECK(c.shellGate == gate, "the gate given, or none");
+    if (gate) {
+        CHECK(gate.superview == c.page && inside(card.frame, gate.frame), "the gate in the card");
+        CHECK_DOUBLE_EQ(NSWidth(gate.frame), [SimPlaylistPrefsPage shellCardInnerWidth], "at the card's inner width");
+        if ([gate isKindOfClass:[ShellGateStandIn class]]) {
+            ShellGateStandIn *standIn = (ShellGateStandIn *)gate;
+            CHECK_DOUBLE_EQ(NSHeight(gate.frame), standIn.height, "as tall as it says");
+            CHECK_DOUBLE_EQ(standIn.widthAsked, [SimPlaylistPrefsPage shellCardInnerWidth], "asked at that width");
+        }
+        CHECK([gate.identifier isEqualToString:SimPlaylistPrefsShellGateId], "the gate's id");
+        CHECK(c.shellGateHint != nil && [c.shellGateHint.stringValue isEqualToString:ns(prefs_text::kTryShellGateHint)] &&
+                  NSMinY(c.shellGateHint.frame) >= NSMaxY(gate.frame),
+              "the gate's hint under it");
+    } else {
+        CHECK(c.shellGateHint == nil, "no gate, no hint");
+    }
+
+    CHECK_EQ(c.shellRowLines.count, row.lines.size(), "a label per line");
+    CGFloat below = gate ? NSMaxY(c.shellGateHint.frame) : NSMinY(card.frame);
+    for (NSUInteger i = 0; i < c.shellRowLines.count && i < row.lines.size(); i++) {
+        NSTextField *label = c.shellRowLines[i];
+        CHECK([label.stringValue isEqualToString:ns(row.lines[i].text.c_str())], "the line's text");
+        CHECK(inside(card.frame, label.frame) && NSMinY(label.frame) >= below, "in the card, under what comes before");
+        CHECK(label.selectable == (row.lines[i].kind == ShellCardLineKind::Path), "only the way back by hand to select");
+        below = NSMaxY(label.frame);
+    }
+    CHECK_EQ(c.shellButtons.count, row.buttons.size(), "a button per button");
+    for (NSUInteger i = 0; i < c.shellButtons.count && i < row.buttons.size(); i++) {
+        NSButton *button = c.shellButtons[i];
+        CHECK([c shellButton:row.buttons[i]] == button, "found by its kind");
+        CHECK([button.title isEqualToString:ns(shellTitle(row.buttons[i]))], "its title");
+        CHECK(inside(card.frame, button.frame) && NSMinY(button.frame) >= below, "in the card, under the lines");
+        CHECK(button.target == k.target && [NSStringFromSelector(button.action) isEqualToString:@(shellSelector(row.buttons[i]))],
+              "its action");
+        const NSUInteger calls = k.target.calls.count;
+        CHECK([NSApp sendAction:button.action to:button.target from:button] && k.target.calls.count == calls + 1,
+              "reaching the target");
+    }
+    for (ShellCardButton kind : {ShellCardButton::Switch, ShellCardButton::Back, ShellCardButton::ShowSaved,
+                                 ShellCardButton::ShowFolder, ShellCardButton::Restart}) {
+        bool listed = false;
+        for (ShellCardButton b : row.buttons) listed = listed || b == kind;
+        CHECK(listed == ([c shellButton:kind] != nil), "no button the row doesn't have");
+    }
+}
+
+void checkShellCard() {
+    using namespace simplaylist;
+    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
+    [page layoutSubtreeIfNeeded];
+
+    g_context = "Try JL Shell";
+    CHECK_DOUBLE_EQ([SimPlaylistPrefsPage shellCardInnerWidth], pageWidth(2) - 2 * kMargin - 2 * kCardPad,
+                    "its inner width, 592");
+    NSTextField *title = findLabel(page, ns(prefs_text::kTryShellCard).uppercaseString);
+    NSTextField *badge = findLabel(page, ns(prefs_text::kTryShellBadge).uppercaseString);
+    CHECK(title != nil && badge != nil, "its title, then the badge");
+    if (title && badge) {
+        CHECK(NSMinX(badge.frame) > NSMaxX(title.frame) && NSMinY(badge.frame) == NSMinY(title.frame), "on the title's row");
+        NSDictionary *attributes = badge.attributedStringValue.length > 0
+                                       ? [badge.attributedStringValue attributesAtIndex:0 effectiveRange:nullptr]
+                                       : @{};
+        CHECK([attributes[NSFontAttributeName] pointSize] == 11 &&
+                  [attributes[NSForegroundColorAttributeName] isEqual:[NSColor secondaryLabelColor]],
+              "the badge an 11 pt secondary label");
+        CHECK(NSMinX(c.shellHelpButton.frame) >= NSMaxX(badge.frame), "the (?) after it");
+    }
+    CHECK(findLabel(page, ns(prefs_text::kTryShellIntro)) != nil, "the intro");
+    CHECK([c.shellHelpButton.accessibilityLabel isEqualToString:@"Help: Try JL Shell"], "Help: Try JL Shell");
+
+    ShellLayoutCheck k;
+    k.c = c;
+    k.target = target;
+    NSMutableArray<NSValue *> *others = [NSMutableArray array];
+    for (NSBox *card in c.cards) {
+        if (card != c.shellCard) [others addObject:[NSValue valueWithRect:card.frame]];
+    }
+    k.otherCards = others;
+    k.top = NSMinY(c.shellCard.frame);
+    const NSUInteger subviewsAtStart = page.subviews.count;
+
+    const ShellTrialMode modes[] = {ShellTrialMode::Ready,         ShellTrialMode::AlreadyShell,
+                                    ShellTrialMode::InShell,       ShellTrialMode::InShellEdited,
+                                    ShellTrialMode::LayoutChanged, ShellTrialMode::OwnLayout,
+                                    ShellTrialMode::BackupDamaged, ShellTrialMode::Error};
+    // A profile path longer than any real one, with spaces, to wrap.
+    const std::string longProfile =
+        "/Volumes/A Long Example Volume Name/Users/example-with-a-long-name/Library/Application Support/foobar2000-v2";
+    auto inputs = [&](ShellTrialMode mode, bool resolves, ShellCardNotice notice, const std::string &profile) {
+        ShellCardInputs in;
+        in.mode = mode;
+        in.shellResolves = resolves;
+        in.shellVersion = "0.2.0";
+        in.switchedAt = "20 Nov 2026 at 10:15";
+        in.layoutReason = "UI-Layout.txt is larger than 64 KiB";
+        in.profile = profile;
+        in.notice = notice;
+        in.noticeReason = "state.txt: remove failed: Operation not permitted";
+        return in;
+    };
+
+    for (ShellTrialMode mode : modes) {
+        for (bool resolves : {true, false}) {
+            for (int gateKind = 0; gateKind < 3; gateKind++) {
+                NSView *gate = nil;
+                if (gateKind == 1) gate = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 62)];
+                if (gateKind == 2) {
+                    ShellGateStandIn *standIn = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+                    standIn.height = 37;
+                    gate = standIn;
+                }
+                const std::string what = std::string(shellTrialModeName(mode)) + (resolves ? ", jl_shell" : ", no jl_shell") +
+                                         (gateKind == 0 ? ", no gate" : gateKind == 1 ? ", a gate" : ", a sized gate");
+                layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, longProfile), gate, what.c_str());
+                layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, ""), gate,
+                                        (what + ", no local profile").c_str());
+            }
+        }
+    }
+    for (ShellCardNotice notice : {ShellCardNotice::SwitchedRestartFailed, ShellCardNotice::RestoredRestartFailed,
+                                   ShellCardNotice::RecordNotRemoved}) {
+        for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::OwnLayout, ShellTrialMode::LayoutChanged}) {
+            ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+            gate.height = 62;
+            const std::string what = std::string("after this page's action, ") + shellTrialModeName(mode);
+            layoutAndCheckShellCard(k, inputs(mode, true, notice, longProfile), gate, what.c_str());
+            layoutAndCheckShellCard(k, inputs(mode, true, notice, longProfile), nil, (what + ", no gate").c_str());
+        }
+    }
+
+    g_context = "Try JL Shell laid out again";
+    layoutAndCheckShellCard(k, inputs(ShellTrialMode::Ready, false, ShellCardNotice::None, ""), nil, "as it started");
+    CHECK_EQ(page.subviews.count, subviewsAtStart, "its old views gone each time");
+    {
+        ShellGateStandIn *kept = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+        kept.height = 62;
+        layoutAndCheckShellCard(k, inputs(ShellTrialMode::Ready, false, ShellCardNotice::None, ""), kept, "a gate");
+        g_context = "Try JL Shell keeps its gate";
+        CHECK_EQ(kept.moves, 1, "put on the page once");
+        layoutAndCheckShellCard(k, inputs(ShellTrialMode::InShell, true, ShellCardNotice::None, ""), kept, "the same gate");
+        g_context = "Try JL Shell keeps its gate";
+        CHECK_EQ(kept.moves, 1, "a gate that stays is moved, never taken off the page");
+        kept.height = 30;
+        layoutAndCheckShellCard(k, inputs(ShellTrialMode::InShell, true, ShellCardNotice::None, ""), kept, "a shorter gate");
+        g_context = "Try JL Shell keeps its gate";
+        CHECK(kept.moves == 1 && NSHeight(kept.frame) == 30, "resized in place");
+        layoutAndCheckShellCard(k, inputs(ShellTrialMode::InShell, true, ShellCardNotice::None, ""), nil, "no gate");
+        g_context = "Try JL Shell keeps its gate";
+        CHECK(kept.moves == 2 && kept.superview == nil, "taken off when it goes");
+        CHECK_EQ(page.subviews.count, subviewsAtStart + 4, "InShell's two lines and two buttons, nothing left over");
+    }
+    {
+        // The report sees the card's own controls: a button moved out of it is outside.
+        layoutAndCheckShellCard(k, inputs(ShellTrialMode::InShell, true, ShellCardNotice::None, longProfile), nil, "InShell");
+        g_context = "Try JL Shell's report can fail";
+        NSButton *back = [c shellButton:ShellCardButton::Back];
+        const NSRect saved = back.frame;
+        back.frame = NSOffsetRect(saved, 0, NSHeight(c.shellCard.frame));
+        CHECK([c layoutReport].outside > 0, "a button moved under the card is outside");
+        back.frame = c.shellHelpButton.frame;
+        CHECK([c layoutReport].overlaps > 0, "a button moved onto the (?) overlaps");
+        back.frame = saved;
+        CHECK_EQ([c layoutReport].overlaps + [c layoutReport].outside, 0u, "and back");
+    }
+
+    g_context = "Try JL Shell renders";
+    ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+    gate.height = 62;
+    layoutAndCheckShellCard(k, inputs(ShellTrialMode::InShellEdited, false, ShellCardNotice::None,
+                                      "/Users/example/Library/foobar2000-v2"),
+                            gate, "InShellEdited for the render");
+    NSBitmapImageRep *light = render(page, NSAppearanceNameAqua);
+    NSBitmapImageRep *dark = render(page, NSAppearanceNameDarkAqua);
+    CHECK(light != nil && dark != nil && writePNG(light, "prefs-shell-light.png") && writePNG(dark, "prefs-shell-dark.png"),
+          "light and dark written for eyes");
+}
+
 void checkScrollView() {
     g_context = "the scroll view (N14)";
     NSView *page = [SimPlaylistPrefsPage newPage];
@@ -590,6 +873,7 @@ int main(int argc, char **argv) {
         }
         checkMainPage();
         checkCustomColumnsPage();
+        checkShellCard();
         checkScrollView();
         printf("    renders in %s/prefs-*.png\n", g_outDir.c_str());
     }

@@ -11,12 +11,14 @@
 //
 //  Card titles are written as words; UI/SimPlaylistPrefsCards.mm shows them in capitals. Header display's items are
 //  Core/DisplayStyleOptions.h's List titles, and the Display Style card's items that file's prefs* titles, so they
-//  aren't here. The Try JL Shell card's texts come with it (P9-10).
+//  aren't here. The Try JL Shell card's texts (P9-10, N8, N17) are here too; the ones that hold a value carry a
+//  placeholder in braces, {version}, {date}, {reason}, {saved}, {layout} or {state}, which Core/ShellTrialCard.h fills in.
+//  The profile folder's path is filled in at run time and shown only in the app, never written here (N8).
 //
 //  kPrefsTexts lists every text once, for the tests; kPrefsItemLists every pop-up's items.
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsTextsTests.cpp. UTF-8: "…", "›", "⌥" and "•" are typographic
-//  characters, not emoji.
+//  characters, not emoji, and so is "·".
 //
 
 #pragma once
@@ -39,6 +41,8 @@ inline constexpr const char *kTrackLinesCard = "Track Lines";
 inline constexpr const char *kBehaviorCard = "Behavior";
 inline constexpr const char *kLayoutLinesCard = "Layout Lines";
 inline constexpr const char *kCustomColumnsCard = "Custom Columns";
+inline constexpr const char *kTryShellCard = "Try JL Shell";
+inline constexpr const char *kTryShellBadge = "· Experimental";  // shown after the title, in capitals as the title is
 
 // Subsections
 inline constexpr const char *kGroupHeadersSubsection = "Group headers";
@@ -114,6 +118,84 @@ inline constexpr const char *kCustomColumnsHint =
 inline constexpr const char *kClearButton = "Clear";
 inline constexpr const char *kCopyLineButton = "Copy Line";
 
+// Try JL Shell (P9-10): the card's intro and the hint under the install gate.
+inline constexpr const char *kTryShellIntro =
+    "JL Shell is a new full-window layout for foobar2000 with SimPlaylist at its centre. It's an early test version and "
+    "may change or break.";
+inline constexpr const char *kTryShellGateHint =
+    "Install downloads the latest JL Shell release from this project's GitHub page, checks it and asks to restart "
+    "foobar2000. Nothing is downloaded until you click. If it fails, download the file from the releases page and add it "
+    "in Preferences › Components.";
+
+// The switch row, by the trial's mode (Core/ShellTrialCard.h picks them).
+inline constexpr const char *kShellReadyVersion =
+    "JL Shell {version} is installed. Switching saves your current layout first.";
+inline constexpr const char *kShellReady = "JL Shell is installed. Switching saves your current layout first.";
+inline constexpr const char *kShellAlready =
+    "This window already uses JL Shell. Change it in View › Layout › Edit Layout…";
+inline constexpr const char *kShellInShellSince = "Using JL Shell since {date}. Your previous layout is saved.";
+inline constexpr const char *kShellInShell = "Using JL Shell. Your previous layout is saved.";
+inline constexpr const char *kShellNotLoaded = "JL Shell isn't loaded, so this window may be empty.";
+inline constexpr const char *kShellEdited =
+    "The JL Shell layout was edited since the switch. Going back keeps that version as UI-Layout.shell-edited.txt.";
+inline constexpr const char *kShellLayoutChanged = "Your layout changed since the last trial.";
+inline constexpr const char *kShellLayoutChangedNote =
+    "Switching saves it first and keeps the older saved layout as UI-Layout.saved.previous.txt. Going back puts the "
+    "older saved layout back and keeps this one as UI-Layout.shell-edited.txt.";
+inline constexpr const char *kShellBackupDamaged =
+    "The saved layout doesn't match its checksum, so it isn't restored automatically. It's in the simplaylist_shell "
+    "folder of your foobar2000 profile.";
+inline constexpr const char *kShellError = "Couldn't read the current layout: {reason}.";
+// N8 and N17: the way back by hand, with the profile folder's real paths, or, when the profile isn't a local folder,
+// named inside it.
+inline constexpr const char *kShellManualRestore =
+    "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, copy {saved} over {layout}, then "
+    "delete {state}.";
+inline constexpr const char *kShellManualRestoreInProfile =
+    "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, then in the foobar2000 profile folder "
+    "copy {saved} over {layout} and delete {state}.";
+// After this page's own switch or restore, until the page closes.
+inline constexpr const char *kShellSwitchedRestartFailed = "Layout switched. Quit and reopen foobar2000 to finish.";
+inline constexpr const char *kShellRestoredRestartFailed = "Layout restored. Quit and reopen foobar2000 to finish.";
+inline constexpr const char *kShellRecordNotRemoved =
+    "Your layout is restored, but the trial record (simplaylist_shell/state.txt) couldn't be removed: {reason}. Restart "
+    "foobar2000 to use your layout.";
+
+// The card's buttons
+inline constexpr const char *kSwitchToShellButton = "Switch to JL Shell…";
+inline constexpr const char *kBackToLayoutButton = "Back to My Layout…";
+inline constexpr const char *kShowSavedLayoutButton = "Show Saved Layout in Finder";
+inline constexpr const char *kShowInFinderButton = "Show in Finder";
+inline constexpr const char *kRestartButton = "Restart foobar2000";
+
+// The confirmations and refusals, as sheets on the Preferences window.
+inline constexpr const char *kSwitchConfirmTitle = "Switch to JL Shell?";
+inline constexpr const char *kSwitchConfirmText =
+    "Your current layout is saved first. foobar2000 then restarts with JL Shell, and playback stops. To come back, open "
+    "Preferences › Display › SimPlaylist and click Back to My Layout.";
+inline constexpr const char *kSwitchConfirmButton = "Switch and Restart";
+inline constexpr const char *kBackConfirmTitle = "Go back to your layout?";
+inline constexpr const char *kBackConfirmText = "foobar2000 restores the layout saved on {date} and restarts. Playback stops.";
+inline constexpr const char *kBackConfirmTextNoDate = "foobar2000 restores your saved layout and restarts. Playback stops.";
+inline constexpr const char *kBackConfirmTextNoFile =
+    "foobar2000 removes the JL Shell layout, so it starts with its default layout as it did before the switch, and "
+    "restarts. Playback stops.";
+inline constexpr const char *kBackConfirmEdited =
+    "The JL Shell layout was edited since the switch; that version is kept as UI-Layout.shell-edited.txt.";
+inline constexpr const char *kBackConfirmChanged = "Your current layout is kept as UI-Layout.shell-edited.txt.";
+inline constexpr const char *kBackConfirmButton = "Restore and Restart";
+inline constexpr const char *kCancelButton = "Cancel";
+inline constexpr const char *kSwitchFailedTitle = "Couldn't switch to JL Shell";
+inline constexpr const char *kBackFailedTitle = "Couldn't go back to your layout";
+inline constexpr const char *kSwitchRefused = "Your layout file can't be saved safely ({reason}). Nothing was changed.";
+inline constexpr const char *kSwitchUnconfirmed =
+    "The JL Shell layout was written, but it couldn't be checked ({reason}). Nothing restarts; this page shows where the "
+    "trial stands.";
+inline constexpr const char *kBackRefused = "Your layout can't be restored safely ({reason}). Nothing was changed.";
+inline constexpr const char *kBackUnconfirmed =
+    "Your layout was written back, but it couldn't be checked ({reason}). Nothing restarts; this page shows where the "
+    "trial stands.";
+
 // The (?) buttons: each one's topic (its accessibility label is "Help: <topic>") and text.
 inline constexpr const char *kPatternSyntaxTopic = "Pattern syntax";
 inline constexpr const char *kPatternSyntaxHelp =
@@ -175,6 +257,21 @@ inline constexpr const char *kKeepPlayingHelp =
     "Double-clicking a track in ReFacets still starts playback from the selection "
     "as usual, and the playback queue always takes priority either way. Each "
     "restore is logged to the foobar2000 console.";
+
+// Try JL Shell's (?): this text, then the way back by hand (kShellManualRestore, with the profile folder's paths filled in
+// at run time, N8), as Core/ShellTrialCard.h's shellTrialHelpText puts them together.
+inline constexpr const char *kTryShellTopic = "Try JL Shell";
+inline constexpr const char *kTryShellHelp =
+    "JL Shell is a window layout from this suite, still experimental: a sidebar, pages with SimPlaylist at the centre, "
+    "an inspector and a transport bar.\n"
+    "\n"
+    "Install downloads the latest JL Shell release from the suite's GitHub releases, checks it, installs it and asks to "
+    "restart foobar2000. Only GitHub is contacted, and only after you click Install.\n"
+    "\n"
+    "Switch to JL Shell saves your layout file (UI-Layout.txt) in the simplaylist_shell folder of your foobar2000 "
+    "profile, writes a one-line JL Shell layout with the panels you have installed, and restarts.\n"
+    "\n"
+    "Back to My Layout puts the saved file back exactly as it was and restarts.";
 
 // The warning box under the group pattern block (P9-6), always shown: its lead in bold, then the rest.
 inline constexpr const char *kGroupPatternWarningLead = "The right fix is correct tags.";
@@ -272,6 +369,50 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kKeepPlayingHelp", kKeepPlayingHelp, true},
     {"kGroupPatternWarningLead", kGroupPatternWarningLead, false},
     {"kGroupPatternWarning", kGroupPatternWarning, false},
+    {"kTryShellCard", kTryShellCard, false},
+    {"kTryShellBadge", kTryShellBadge, false},
+    {"kTryShellIntro", kTryShellIntro, false},
+    {"kTryShellGateHint", kTryShellGateHint, false},
+    {"kShellReadyVersion", kShellReadyVersion, false},
+    {"kShellReady", kShellReady, false},
+    {"kShellAlready", kShellAlready, false},
+    {"kShellInShellSince", kShellInShellSince, false},
+    {"kShellInShell", kShellInShell, false},
+    {"kShellNotLoaded", kShellNotLoaded, false},
+    {"kShellEdited", kShellEdited, false},
+    {"kShellLayoutChanged", kShellLayoutChanged, false},
+    {"kShellLayoutChangedNote", kShellLayoutChangedNote, false},
+    {"kShellBackupDamaged", kShellBackupDamaged, false},
+    {"kShellError", kShellError, false},
+    {"kShellManualRestore", kShellManualRestore, false},
+    {"kShellManualRestoreInProfile", kShellManualRestoreInProfile, false},
+    {"kShellSwitchedRestartFailed", kShellSwitchedRestartFailed, false},
+    {"kShellRestoredRestartFailed", kShellRestoredRestartFailed, false},
+    {"kShellRecordNotRemoved", kShellRecordNotRemoved, false},
+    {"kSwitchToShellButton", kSwitchToShellButton, false},
+    {"kBackToLayoutButton", kBackToLayoutButton, false},
+    {"kShowSavedLayoutButton", kShowSavedLayoutButton, false},
+    {"kShowInFinderButton", kShowInFinderButton, false},
+    {"kRestartButton", kRestartButton, false},
+    {"kSwitchConfirmTitle", kSwitchConfirmTitle, false},
+    {"kSwitchConfirmText", kSwitchConfirmText, false},
+    {"kSwitchConfirmButton", kSwitchConfirmButton, false},
+    {"kBackConfirmTitle", kBackConfirmTitle, false},
+    {"kBackConfirmText", kBackConfirmText, false},
+    {"kBackConfirmTextNoDate", kBackConfirmTextNoDate, false},
+    {"kBackConfirmTextNoFile", kBackConfirmTextNoFile, false},
+    {"kBackConfirmEdited", kBackConfirmEdited, false},
+    {"kBackConfirmChanged", kBackConfirmChanged, false},
+    {"kBackConfirmButton", kBackConfirmButton, false},
+    {"kCancelButton", kCancelButton, false},
+    {"kSwitchFailedTitle", kSwitchFailedTitle, false},
+    {"kBackFailedTitle", kBackFailedTitle, false},
+    {"kSwitchRefused", kSwitchRefused, false},
+    {"kSwitchUnconfirmed", kSwitchUnconfirmed, false},
+    {"kBackRefused", kBackRefused, false},
+    {"kBackUnconfirmed", kBackUnconfirmed, false},
+    {"kTryShellTopic", kTryShellTopic, false},
+    {"kTryShellHelp", kTryShellHelp, true},
 };
 
 struct PrefsItemList {

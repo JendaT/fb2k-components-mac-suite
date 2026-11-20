@@ -9,8 +9,8 @@
 //  The SDK has no layout call: ui_element_mac has only instantiate, match_name, get_name and get_guid
 //  (ui_element_mac.h:10-16). So a switch is a file (Core/ShellTrialFiles.h) plus a restart.
 //
-//  Nothing here runs at launch or on a path a user reaches yet: Preferences' Try JL Shell card (P9-10) and the
-//  sandbox's shell_trial trial (P9-9b) are what will call it. Main thread only.
+//  Nothing here runs at launch. Preferences' Try JL Shell card (P9-10) calls it when the page opens, to read the mode
+//  (reading only), and from its buttons; the sandbox's shell_trial trial (P9-9b) calls it too. Main thread only.
 //
 
 #pragma once
@@ -29,7 +29,7 @@ std::string shellTrialProfileDirectory();
 
 // The trial's files in that folder. With no local profile their mode is Error, and every switch and restore refuses.
 // Their switchToShell and restoreLayout outcomes reach the caller as they are: a Back whose state.txt couldn't be
-// removed is RecordNotRemoved, never Done, for the card to say so (N17; P9-10 shows it).
+// removed is RecordNotRemoved, never Done, for the card to say so (N17; the card shows it).
 ShellTrialFiles shellTrialFiles();
 
 // Whether a ui_element_mac answers to jl_shell.
