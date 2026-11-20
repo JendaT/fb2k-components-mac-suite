@@ -3486,8 +3486,11 @@ when it fails, and the report's "Welcome sheet" section, check by check:
 - `real_mode` (mode-one's 1): the store held the switch at that value at the trial's start, so the seed took;
 - `router_marks` 0 (every run): Browsing off, either pinned to 0 or, in mode-one, unpinned with `router_on=0`, and no
   `router_lock` or `router_prop` mark (L2);
-- `applied`: the panel drew the chosen style, a `settings_applied` with classes between the end and `welcome_applied`, and
-  no `job_compile_b` or `rebuild_b` there;
+- `applied`: the panel drew the chosen style; from the answer (the probe's `welcome_choice`, which comes right before it)
+  to `welcome_applied`, a `settings_applied` whose classes hold every class the writes bring (`display_style` and
+  `grid_tile_size` kLayout, 2; `display_size` kAppearance and kLayout, 3), and no `job_compile_b` or `rebuild_b`. Not from
+  `welcome_end`: the coordinator posts SettingsChanged inside its writes, so the panel applies them and marks
+  `settings_applied` before it notes `welcome_end` (D306);
 - launch 2: its checks `answered`, no sheet, and its census untouched; in quit the sheet once more and its quit Closed with
   nothing written;
 - nothing played: no `# guard` line in any of the three, no Play recorded, each welcome trial's `guard_stops=0`.
@@ -3508,7 +3511,10 @@ the census's `*` allowances hold SimPlaylist's own writes at a second launch's q
 host since the key step (D303). At the P8 tip the classic run timed out: its Return, then a click on the default button
 cell read after the event, never ended the sheet. At d3f3505a the done and mode-one runs read `key_before=none
 default_before=done` and timed out too: AppKit's parked Return in a window that isn't key, which the unit test reproduces
-with the sheet attached in a process in the background; a user's key sheet has it back (D303).
+with the sheet attached in a process in the background; a user's key sheet has it back (D303). At 16410813 the style run
+failed only `applied` (D306): the panel drew Rows and marked `settings_applied` of classes 3 (the style's kLayout and the
+row size's kAppearance) 27 us before `welcome_end`, inside the coordinator's writes, where the check's window, then opened
+at `welcome_end`, didn't look. The product applied both; the window opens at the answer since.
 
 ## Browsing hidden
 

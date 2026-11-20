@@ -6828,6 +6828,10 @@ WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.brows
 # Events that mean a detection job or an open of the list (the styles verdict's): none may come between the style run's
 # answer and the panel drawing it.
 WELCOME_DETECTION_EVENTS = ("job_compile_b", "rebuild_b")
+# The settings classes (SimPlaylistSettings.h, settings_applied's a) a written key's change brings to a panel that applies
+# it: the style and the tile size are kLayout (2); the row size is kAppearance (1, displaySize) and kLayout (its row
+# height). So a style run whose classes lack 1 never applied the size it wrote (D306).
+WELCOME_WRITE_CLASSES = {"display_style": 2, "grid_tile_size": 2, "display_size": 3}
 # # welcome_return's fields after index, in the probe's order (D292; key_window and unparked, D303).
 WELCOME_RETURN_FIELDS = ("key_window", "unparked", "event", "default_before", "default_after", "key_before", "key_after",
                          "enabled", "pressed", "ended")
@@ -7085,17 +7089,27 @@ def welcome_checks(l0, l1, l2):
                        "pinned jl.browsing.enabled=%s; router_on=%s; %d router_lock, %d router_prop" % (
                            mode if mode is not None else "-", router_on, marks["router_lock"], marks["router_prop"])))
     if to_int(spec.get("applied")) == 1:
+        # From the answer, which the probe gives right after its welcome_choice line, to welcome_applied. Not from
+        # welcome_end: the coordinator posts SettingsChanged inside its writes, so each panel applies them and marks
+        # settings_applied before the coordinator notes welcome_end after them (D306). One mark must hold every class the
+        # writes bring: a panel that applied the style and the size.
         applied = (welcome_notes(l1, "welcome_applied") or [None])[0]
-        end_t = (welcome_times(l1, "welcome_end") or [None])[0]
+        answer_t = (welcome_times(l1, "welcome_choice") or [None])[0]
         applied_t = (welcome_times(l1, "welcome_applied") or [None])[0]
-        window = [e for e in l1.events if end_t is not None and applied_t is not None and end_t <= e.t <= applied_t]
+        window = [e for e in l1.events if answer_t is not None and applied_t is not None and answer_t <= e.t <= applied_t]
         jobs = Counter(e.name for e in window if e.name in WELCOME_DETECTION_EVENTS)
-        settings = sum(1 for e in window if e.name == "settings_applied" and e.a != 0)
+        marks = [e.a for e in window if e.name == "settings_applied" and e.a != 0]
+        want = 0
+        for key in writes:
+            want |= WELCOME_WRITE_CLASSES.get(key, 0)
         good = (applied is not None and applied.get("settle") == "ok" and applied.get("style") == applied.get("want_style")
-                and not jobs and settings >= 1)
+                and not jobs and any((mark & want) == want for mark in marks))
         checks.append(("The panel drew the chosen style, its settings applied, with no detection job or open", good,
-                       "no welcome_applied line" if applied is None else "settle=%s style=%s want_style=%s; %d settings_applied, %s" % (
-                           applied.get("settle", "-"), applied.get("style", "-"), applied.get("want_style", "-"), settings,
+                       "no welcome_applied line" if applied is None else
+                       "settle=%s style=%s want_style=%s; from the answer: %d settings_applied, classes %s, the writes "
+                       "want %d; %s" % (
+                           applied.get("settle", "-"), applied.get("style", "-"), applied.get("want_style", "-"), len(marks),
+                           ",".join(str(mark) for mark in marks) or "-", want,
                            ", ".join("%d %s" % (jobs[name], name) for name in WELCOME_DETECTION_EVENTS))))
 
     shown2 = welcome_notes(l2, "welcome_shown")

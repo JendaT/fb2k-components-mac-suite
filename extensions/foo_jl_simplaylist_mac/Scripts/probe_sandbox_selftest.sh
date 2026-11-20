@@ -475,7 +475,9 @@ if plan.get("background_builder"):
 # and writes no Browsing switch. Done by Return notes # welcome_return as the probe does (D292): the window wasn't key,
 # AppKit's key step gave Done its Return back (D303), and the key event ended the sheet. With app_mode
 # welcome_return_cleared, Done's key equivalent was cleared before the sheet showed, so the key step gave nothing back and
-# nothing pressed it: the trial times out with the sheet up, and the quit closes it.
+# nothing pressed it: the trial times out with the sheet up, and the quit closes it. Done's display writes post
+# SettingsChanged inside the writes, so the panel marks settings_applied before welcome_end (D306), with the classes they
+# bring: kLayout (2) for the style or the tile size, kAppearance and kLayout (3) for the row size.
 welcome_plan = plan.get("matrix") == "welcome"
 welcome_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
 welcome_state = {"up": False}
@@ -595,6 +597,12 @@ def welcome_trial(index, trial):
             break
     db.commit()
     db.close()
+    classes = 0
+    if trial["action"] == "done":
+        for key in made:
+            classes |= {"display_style": 2, "grid_tile_size": 2, "display_size": 3}.get(key, 0)
+    if classes:
+        ev("settings_applied", classes)
     welcome_state["up"] = False
     now += 1000000
     lines.append("# welcome_end\t%d\toutcome=%s via=%s writes=%s readback=%s" % (now, trial["action"], trial.get("via", "key"),
@@ -606,7 +614,6 @@ def welcome_trial(index, trial):
                     welcome_text(after["display_style"]), welcome_text(after["display_size"]), welcome_text(after["grid_tile_size"]),
                     1 if welcome_router_on() else 0))
     if trial.get("applied") == 1:
-        ev("settings_applied", 4)
         ev("draw_b")
         ev("draw_e")
         now += 300000000
@@ -4836,6 +4843,10 @@ same "Return, nothing changed" "$(welcome_plan_of wdo.welcome.r1.app.a1)" "['wel
 same "only the answer written" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "style" 0 -- --welcome style --label wst
 output_has "its verdict" "Welcome (style): pass"
+same "its settings_applied before welcome_end, posted inside the coordinator's writes (D306)" \
+    "$(awk -F'\t' '$2 == "settings_applied" { s = $1 } $1 == "# welcome_end" { e = $2 } END { print (s != "" && e != "" && s + 0 < e + 0) ? "before" : "not" }' "$ROOT/out/wst.welcome.r1.app.a1"/events-*.tsv)" "before"
+same "the report counts it from the answer, the style and the size applied (D306)" \
+    "$(report_of wst | grep -c '^| The panel drew the chosen style, its settings applied, with no detection job or open | pass | settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 3, the writes want 3; 0 job_compile_b, 0 rebuild_b |$')" "1"
 same "Rows and Large, then the answer" "$(welcome_db)" "foo_simplaylist_mac.display_size=2 foo_simplaylist_mac.display_style=1 foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "quit" 0 -- --welcome quit --label wqu
 output_has "its verdict" "Welcome (quit): pass"

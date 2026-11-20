@@ -5066,6 +5066,46 @@ check("welcome: style not drawn", welcome_case(
     welcome_fail(W_APPLIED))
 check("welcome: style's settings never applied", welcome_case(
     W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if "\tsettings_applied\t" not in l])), welcome_fail(W_APPLIED))
+# D306: the coordinator posts SettingsChanged inside its writes, so the panel's settings_applied comes before welcome_end
+# (27 us before it in the sandbox at 16410813, classes 3), and the window opens at the answer, the probe's welcome_choice.
+# One mark must hold the classes the writes bring: kLayout for the style, kAppearance and kLayout for the row size.
+W_APPLIED_MARK = "3649973000\tsettings_applied\t259\t3\t0\t0"
+
+
+def welcome_mark(*marks):
+    """Launch 1's settings_applied lines replaced by marks, each a (t_ns, classes)."""
+    return edit_file("events-1.tsv", lambda lines: [l for l in lines if "\tsettings_applied\t" not in l] + [
+        "%d\tsettings_applied\t259\t%d\t0\t0" % mark for mark in marks])
+
+
+check_true("welcome: style's fixture has its settings_applied inside the answer, before welcome_end", W_APPLIED_MARK in open(
+    os.path.join(welcome_folders(W_STYLE)[1], "events-1.tsv"), encoding="utf-8").read().splitlines())
+check("welcome: style's settings applied inside the answer, and what it rests on", welcome_evidence(W_STYLE, W_APPLIED),
+      "settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 3, the writes want 3; 0 job_compile_b, "
+      "0 rebuild_b")
+check("welcome: a settings_applied after welcome_end counts too", welcome_case(W_STYLE, 1, welcome_mark((3660000000, 3))), "pass")
+check("welcome: one before the answer isn't the answer's", welcome_case(W_STYLE, 1, welcome_mark((2950000000, 3))),
+      welcome_fail(W_APPLIED))
+check("welcome: and what it rests on says none came from the answer", welcome_evidence(
+    W_STYLE, W_APPLIED, welcome_mark((2950000000, 3))),
+    "settle=ok style=1 want_style=1; from the answer: 0 settings_applied, classes -, the writes want 3; 0 job_compile_b, "
+    "0 rebuild_b")
+check("welcome: the size never applied, kLayout alone (D306)", welcome_case(W_STYLE, 1, welcome_mark((3649973000, 2))),
+      welcome_fail(W_APPLIED))
+check("welcome: and what it rests on says the classes", welcome_evidence(W_STYLE, W_APPLIED, welcome_mark((3649973000, 2))),
+      "settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 2, the writes want 3; 0 job_compile_b, "
+      "0 rebuild_b")
+check("welcome: the style never applied, kAppearance alone", welcome_case(W_STYLE, 1, welcome_mark((3649973000, 1))),
+      welcome_fail(W_APPLIED))
+check("welcome: two marks that hold the style and the size only between them", welcome_case(
+    W_STYLE, 1, welcome_mark((3649973000, 2), (3649980000, 1))), welcome_fail(W_APPLIED))
+check("welcome: a second panel's mark beside one that holds both", welcome_case(
+    W_STYLE, 1, welcome_mark((3649973000, 3), (3649980000, 2))), "pass")
+check("welcome: a detection job inside the answer, before welcome_end", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3649990000\trebuild_b\t259\t0\t0\t0"])), welcome_fail(W_APPLIED))
+check("welcome: no welcome_choice to open the window", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_choice\t")])),
+    welcome_fail(W_STORE, W_APPLIED))
 check("welcome: quit wrote at the quit", welcome_case(
     W_QUIT, 1, welcome_line("welcome_end", "writes=-", "writes=welcome_seen"), welcome_line("welcome_writes", "keys=-",
                                                                                            "keys=welcome_seen")),

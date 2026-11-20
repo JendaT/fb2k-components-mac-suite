@@ -10,7 +10,7 @@ t_ns	event	thread	a	b	c
 # welcome_check	1500000000	reason=scheduled
 # trial	index=0 kind=welcome	loadavg=1.00 1.00 1.00
 # trial_begin	2000000000	index=0 kind=welcome action=done via=key style=other size=other playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
-3660000000	settings_applied	259	4	0	0
+3649973000	settings_applied	259	3	0	0
 3670000000	draw_b	259	0	0	0
 3671000000	draw_e	259	0	0	0
 # welcome_png	3000000000	status=ok file=welcome-done.png
