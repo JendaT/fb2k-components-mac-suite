@@ -322,7 +322,11 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path or on a `file://`
 volume first. A link to a share is the first symlink among a track's folders whose text names a place off the local volumes
 (`shareLinkOnPath`, `OpenPathProbeCore.h`): the base's and the daily profile's music paths since D293. Only folders on a local
 volume by their text are looked at, with `lstat`, and nothing past the link, so the walk can't wait on the share. Each link counts as
-a volume. Other `file://` tracks get a URL or nothing from the drag source, so they aren't sampled. The promises are the ones the app's
+a volume. Other `file://` tracks aren't sampled, though `dragOffer` (`VolumeLocality.h`) promises some of them too: one whose text is off
+the local volumes (a share's mount path in the track's own text), and a local one its check can't answer for (a folder it can't search, an
+I/O error, a symlink that stays local). The sample is for the tracks the base and the daily profile keep on the share, which reach it
+through the link since D293 (by `mac-volume://` before): a mount path in the text is how neither does, and a local track the check can't
+answer for has no share behind it for the read back and the stats to look at. The promises are the ones the app's
 drag source builds (`DragSourceBuilder.h`), for the sampled tracks as one drag, on main, so each carries the path and stats the builder
 pairs for its track. Its capture holds the playlists' own handles, made again from the tracks' locations: a panel's commands capture only
 from the playlist on screen while it's the active one, and the sample takes tracks from every playlist. Each is read without the drag's

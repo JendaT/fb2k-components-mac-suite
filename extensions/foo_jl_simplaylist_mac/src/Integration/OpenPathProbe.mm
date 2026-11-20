@@ -1461,8 +1461,12 @@ spl_probe::PathFolder lookFolder(const std::string &folder) {
 // A file:// track whose path reaches a share through a symlink (shareLinkOnPath), as the base's and the daily profile's
 // music paths do since D293, is sampled too, its link counting as its volume. Its text is its path, so text and resolver
 // are the same by their making, but the drag source still has to promise it, as the local check stops at the link
-// (dragOffer), and the read back, the stats on the share's file and the entity list are as for a mac-volume track. Any
-// other file:// track gets a URL or nothing from the drag source, so it isn't sampled.
+// (dragOffer), and the read back, the stats on the share's file and the entity list are as for a mac-volume track. Other
+// file:// tracks aren't sampled, though dragOffer promises some of them too: one whose text is off the local volumes (a
+// share's mount path in the track's own text) and a local one its check can't answer for (a folder it can't search, an I/O
+// error, a symlink that stays local). The sample is for the tracks the base and the daily profile keep on the share, which
+// reach it through the link since D293 (by mac-volume:// before): a mount path in the text is how neither does, and a local
+// track the check can't answer for has no share behind it for the read back and the stats to look at.
 DragPathList dragPathsToSample() {
     DragPathList list;
     std::vector<std::string> &paths = list.paths;
