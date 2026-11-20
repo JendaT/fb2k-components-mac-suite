@@ -3718,7 +3718,8 @@ editing (`editor=1 ended=1`); 7 cards and 4 (?) with no overlap and nothing outs
 both ways; the census untouched. That run's "no text cut" was the check before P9-Q: the page's render showed a help text cut
 with an ellipsis (D306), which P9-Q's check now counts. **Not verified in the host** until `--prefs` runs on an archive from
 P9-10b (268bd0dd) on: P9-Q's cut check, and the Try JL Shell card, whether it draws in a render cut from the page's whole render
-with the gate's layer-backed view in it, as the `prefs-shell-*` renders show.
+with the gate's layer-backed view in it, as the `prefs-shell-*` renders show; and from P9-L (0c63ba53) on, its two new cases and
+`prefs_dep`'s hashes.
 
 ## Group pattern
 

@@ -5522,7 +5522,8 @@ the order is `sort_order` off main, the gap the longest on main while the order 
 
 Each is measured in its subsection below; in short:
 - **The host's undo and redo on the active playlist arrive as two switches**: `playlist_callback_single` hears two
-  `on_playlist_switch` calls and no item event, while a `playlist_callback` hears a clear and an add. So what a panel keeps
+  `on_playlist_switch` calls and no item event. On a playlist that isn't active, a bound panel hears the undo as a clear and an
+  add through `playlist_callback`. So what a panel keeps
   about the list has to end at the reopen the switch handler makes (P9-F1), or the panel reopens the list itself (P9-8b).
 - **AppKit parks a default button's Return while its window isn't key**: ordering a window in and `-resignKeyWindow` set the
   default button cell's key equivalent to empty, and `-becomeKeyWindow` gives Return back. A background app's sheet, as in the
@@ -5544,7 +5545,7 @@ Each is measured in its subsection below; in short:
   `build_probe.sh`'s likewise. The sorted PASS list and the whole output with timestamps removed were the serial script's, also
   with `SPL_TEST_JOBS=1`, and the negative controls failed as before. An interrupt stops each process before the kill, and
   `TestHarness.h` line-buffers stdout so a suite's FAIL lines print before a sanitizer's report.
-- **Not done**: the self-test's sections in parallel (its 79 sections share one fake tree and depend on each other), each source
+- **Not done**: the self-test's sections in parallel (its sections, 81 at 0014d62a, share one fake tree and depend on each other), each source
   compiled as its own job, and `check_sdk_free.sh`'s two variants side by side, all in the backlog.
 
 ### A header sort's mark goes when its sort is undone (P9-F1, D303)

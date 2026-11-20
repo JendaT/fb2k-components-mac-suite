@@ -53,7 +53,7 @@ The idea and the default pattern come from PR #26 by Scannou.
 
 ### Sort by Clicking a Column Header
 
-Click a column header to sort the whole playlist by that column; click it again to reverse the order. A small chevron in the header shows the column and the direction. **Cmd+Z** undoes the sort. The header's right-click menu offers the same as **Sort Ascending by “Column”** and **Sort Descending by “Column”**, and **Undo Sort** right after a sort, until the playlist changes or the panel shows another one.
+Click a column header to sort the whole playlist by that column; click it again to reverse the order. A small chevron in the header shows the column and the direction. **Cmd+Z** undoes the sort. The header's right-click menu offers the same as **Sort Ascending by “Column”** and **Sort Descending by “Column”**, and **Undo Sort** after a sort that changed the order, until tracks are added, removed or moved in that playlist or the panel shows another one; a tag edit leaves it.
 
 - Tracks with equal values keep their order, in both directions. Duration sorts by length in seconds, so an hour-long track comes after a ten-minute one.
 - The Playing, Queue # and Item index columns, and custom columns whose pattern uses `%list_index%` or `%list_total%`, can't sort: a click there beeps and changes nothing. So does a click on a playlist locked against reordering.
@@ -114,7 +114,7 @@ To see the selection in SimPlaylist on a single click, turn on **Enabled** and *
 
 ## Configuration
 
-Access settings via **Preferences > Display > SimPlaylist**. The page is two columns of cards, scrolling vertically; the **(?)** buttons explain the pattern syntax, the group pattern, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
+Access settings via **Preferences > Display > SimPlaylist**. The page is two columns of cards, scrolling vertically; the **(?)** buttons explain the pattern syntax, the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
 
 <!-- Screenshot: Settings panel -->
 ![SimPlaylist Settings](images/simplaylist-settings.png)
@@ -124,8 +124,8 @@ Access settings via **Preferences > Display > SimPlaylist**. The page is two col
 | **Grouping** | The preset, the group header pattern with a preview of the focused track, the group pattern (see Group Pattern above), the subgroup pattern, and the subgroup checkboxes |
 | **Headers and Groups** | How List shows a group header and the spacing around it, the album duration in the header, and the column header's size and accent |
 | **Album Art** | The art size, and the size of the local cover cache with a Clear button |
-| **Display Style** | List, Rows or Grid with their options, Glass background, and Show Welcome Sheet |
-| **Track Lines** | Row size, the now playing highlight, dimmed text in brackets, and how the Queue # column shows a position |
+| **Display Style** | List, Rows or Grid with their options, Glass background, and **Welcome Sheet…** to show the welcome sheet again |
+| **Track Lines** | Row size, the now playing highlight, dimmed text in parentheses and brackets, and how the Queue # column shows a position |
 | **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
 | **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose |
 | **Try JL Shell** | Experimental: see Try JL Shell below |
@@ -164,8 +164,8 @@ JL Shell is a full-window layout from this suite with SimPlaylist at its centre:
 
 - **Install** downloads the latest JL Shell release from the suite's GitHub releases, checks its checksum and signature, installs it and asks to restart foobar2000. Nothing is downloaded until you click, and only GitHub is contacted. If it fails, download the `.fb2k-component` file from the releases page and add it in **Preferences > Components**.
 - **Switch to JL Shell…** saves your layout file, `UI-Layout.txt`, byte for byte as `simplaylist_shell/UI-Layout.saved.txt` in the foobar2000 profile folder, writes a one-line JL Shell layout with the panels you have installed, and restarts foobar2000. Playback stops.
-- **Back to My Layout…** puts the saved file back exactly as it was and restarts. If the JL Shell layout was edited since the switch, that version is kept as `simplaylist_shell/UI-Layout.shell-edited.txt` first.
-- If you changed your own layout after an earlier trial, the card says so and offers both buttons; neither overwrites a layout without keeping it (a Switch keeps the older saved copy as `UI-Layout.saved.previous.txt`).
+- **Back to My Layout…** puts the saved file back exactly as it was (or removes `UI-Layout.txt` if there was none before the switch) and restarts. If the JL Shell layout was edited since the switch, that version is kept as `simplaylist_shell/UI-Layout.shell-edited.txt` first.
+- If you changed your own layout after an earlier trial, the card says so and offers **Back to My Layout…**, and **Switch to JL Shell…** while JL Shell is loaded; neither overwrites a layout without keeping it (a Switch keeps the older saved copy as `UI-Layout.saved.previous.txt`, a Back keeps your current layout as `UI-Layout.shell-edited.txt`).
 - If the saved copy doesn't match its checksum, the card restores nothing and shows the file in Finder instead.
 
 foobar2000 has no command to change the layout of a running window, so every switch is the layout file plus a restart.
@@ -175,7 +175,7 @@ foobar2000 has no command to change the layout of a running window, so every swi
 2. In the profile folder, copy `simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`. If there was no `UI-Layout.txt` before the switch, delete `UI-Layout.txt` instead; the card's text says which.
 3. Delete `simplaylist_shell/state.txt`, the trial's record, so the card knows the trial is over.
 
-The card's (?) and the Switch confirmation show these steps with your profile folder's full paths. Until a JL Shell release exists, the download is untested in the app.
+The card's (?), the Switch confirmation and the card itself while JL Shell is in use show these steps with your profile folder's paths. Until a JL Shell release exists, the download is untested in the app.
 
 ## Requirements
 

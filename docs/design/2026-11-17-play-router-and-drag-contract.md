@@ -574,7 +574,7 @@ All methods are in `src/UI/CloudBrowserController.mm` unless named otherwise.
    - Call `cloudRouterQuitting()` (item 2's service) first, and write nothing when it is true.
 2. **One Instance**, in `src/Integration/CloudPlayRouter.mm`, with its service in `src/Integration/CloudPlayRouter.h`, as section 2.1 shows: `cloudRouterStart`, `cloudRouterStop`, `cloudRouterQuitting`, `cloudBrowsingOn`, `cloudBrowsingChanged`, `cloudPlay`, `cloudShow`, `cloudQueue`, `cloudPlayNext` and `cloudAddToCurrent`, with `CloudOrigin` and `CloudRouteResult`. Every other Cloud file calls these, never `instance()`.
    - `cloudRouterStart()` in `CloudStreamerInit::on_init` (`src/Integration/Main.mm`, ~:58).
-   - `on_quit` (~:81) calls `cloudRouterStop()` first and then `[[CloudSearchService shared] shutdown]`, which the search prep already put first there. `cancelSearch` is gone: each panel owns its search job.
+   - `on_quit` (~:81) calls `cloudRouterStop()` first and then `[[CloudSearchService shared] shutdown]`, which the search prep already put first there. `CloudSearchService` has no `cancelSearch` any more: each panel owns its search job and cancels it (`CloudBrowserController`'s own `-cancelSearch`).
    - The debug override is `CLOUD_ROUTER_FORCE_ON=1`, on a throwaway profile only, launched from a terminal.
 3. **Two source GUIDs**, SoundCloud and Mixcloud, minted with `uuidgen` in a Cloud header. A drag entity's `src` is the GUID of the row's service. Later they are the two providers' `get_guid()`.
    - Origins use `source = JL_COMPONENT_FILE` (`"foo_jl_cloud_streamer"`), kind "search", label = the query.

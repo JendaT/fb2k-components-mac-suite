@@ -215,7 +215,7 @@ which would bring a cleared pattern back at the next load. A missing flag reads 
 the pattern with the flag false; ticking with none fills in `['['%date%']' ][%album%]`.
 
 **Cost.** One more short format per track from the same record while the option is on (unmeasured, against a first read of
-a track of 47 to 65 us in DEVLOG's span sizing), none while it's off.
+a track of 8 to 65 us warm and 195 us OS-cold in DEVLOG's span sizing), none while it's off.
 
 **Limits.** Only neighbouring tracks can share a group, so the playlist's order still decides. A key without the artist also
 joins neighbouring albums that share a title and year. Preferences says the right fix is correct Album Artist tags.

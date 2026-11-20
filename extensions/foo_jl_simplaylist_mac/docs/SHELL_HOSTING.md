@@ -258,7 +258,9 @@ the host facts. Opening the page reads three files and asks the gate's `refresh`
 is in the Preferences window it asks the gate's `refresh` again (`SimPlaylistShellGate`, P9-L): `JLDependencyGate` starts its
 2 s poll of another component's install only from an update with a window, and the refresh on open runs before the page has
 one, so a card opened during such an install kept saying it was being installed after it ended. Nothing of the trial runs at
-launch but jl_dependency's `resumeAfterLaunch` in `on_init`, which only reads its own resume note (P9-D17).
+launch (P9-D17). Of the card, `on_init` runs only jl_dependency's `resumeAfterLaunch`: it removes bundles an earlier install
+set aside, if any, reads the resume note (one config read), and acts only on a note SimPlaylist wrote for JL Shell: it deletes
+it and, when it is fresh, reopens the page once the main window is up.
 
 | File | SDK | What it does |
 |---|---|---|
@@ -266,7 +268,7 @@ launch but jl_dependency's `resumeAfterLaunch` in `on_init`, which only reads it
 | `Core/ShellTrialFiles.{h,mm}` | no (Foundation, POSIX, CommonCrypto) | The files: reads (no symlink, regular files only, at most 64 KiB), durable writes, Switch and Back with their step order |
 | `Core/ShellTrialCard.h`, `Core/PrefsText.h` | no | What the card says and offers for each mode and note; the words, the confirmations and the way back by hand |
 | `Core/ShellDependencyRules.h` | no | The shell as a jl_dependency dependency: tag `shell-v`, asset `foo_jl_shell.fb2k-component`, `kShellMinVersion`, `shellServiceAvailable` |
-| `Integration/ShellTrialService.{h,mm}` | yes | The profile folder (`core_api::get_profile_path`), which elements resolve, JL Shell's version, the restart (`standard_commands::main_restart`, counted only in probe builds), the probe's `Mac.UI.layoutID` read |
+| `Integration/ShellTrialService.{h,mm}` | yes | The profile folder (`core_api::get_profile_path`), which elements resolve, JL Shell's version, the restart (`standard_commands::main_restart`; probe builds count it and never run it), the probe's `Mac.UI.layoutID` read |
 | `Integration/ShellDependency.{h,mm}`, `JLComponentInstallerUnit.mm`, `JLDependencyGateUnit.mm`, `JLDependencyPrefix.h` | yes | jl_dependency's manager for the shell, compiled with prefix `SimPl`, every include of a jl_dependency header under `#pragma GCC visibility push(hidden)` (N10: no `jl_dep::` symbol exported) |
 | `UI/SimPlaylistPrefsPage.mm`, `UI/SimPlaylistPreferences.mm` | no / yes | The card's layout, SDK-free; the controller fills it, runs the sheets and the actions |
 

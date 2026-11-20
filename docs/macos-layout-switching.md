@@ -14,8 +14,8 @@ Read in SDK 2026-10-01:
 - `ui_element_mac` (`ui_element_mac.h`) has `instantiate`, `match_name`, `get_name` and `get_guid`, nothing else. The host
   asks each element whether it matches a name on a layout line and instantiates it with the line's parameters as an
   `NSDictionary` of strings; an element can't ask for a layout.
-- `ui_control` (`ui.h`) has `is_visible`, `activate`, `hide`, `show_preferences` and `override_status_text_create`, and
-  `ui_control_v2` adds only status hosts: nothing about layouts.
+- `ui_control` (`ui.h`) has `is_visible`, `activate`, `hide`, `get_main_icon`, `load_main_icon`, `show_preferences` and
+  `override_status_text_create`, and `ui_control_v2` adds only status hosts: nothing about layouts.
 - The Layout editor (View › Layout › Edit Layout…) is the host's own; no service exposes it.
 
 So a component that wants another layout writes the file and has foobar2000 restart.
@@ -60,6 +60,6 @@ What SimPlaylist does, and why:
 - **Keep what you'd overwrite**: a layout edited since the switch, or changed by hand after an earlier trial, is saved aside
   before the restore writes over it.
 - **Give a way back by hand**, with the real paths shown in the app only: quit foobar2000, copy the saved copy over
-  `UI-Layout.txt`, delete the record.
+  `UI-Layout.txt` (or delete `UI-Layout.txt` when there was none before the switch), delete the record.
 - **Never call `main_restart()` from a test harness** that runs foobar2000 on a copied profile: the relaunch might not carry the
   copy's profile and arguments.
