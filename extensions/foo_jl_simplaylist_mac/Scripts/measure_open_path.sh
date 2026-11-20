@@ -302,7 +302,8 @@
 #                  field's end of editing included) and the census reads untouched; both pages lay out with no overlap,
 #                  nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
 #                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
-#                  as it opened; jl_dependency's keys and install folder are as before the open; each control wrote
+#                  as it opened; jl_dependency's keys (names and values) and install folder (entries by name and size)
+#                  are as before the open; each control wrote
 #                  exactly its key (Album Art's size also group_column_width when the fit changed it); the tick stored the
 #                  group pattern on and the panels detected again, the untick stored it off with the pattern kept; Inline
 #                  showed Album spacing and back Group header spacing; nothing played. The copy is the label's: no

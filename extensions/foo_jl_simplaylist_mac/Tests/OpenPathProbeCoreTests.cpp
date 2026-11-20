@@ -2039,6 +2039,43 @@ void testPrefsShellCases() {
           "LayoutChanged's three");
 }
 
+// P9-L: prefs_dep's hashes. A value or a size that changes while the count stays changes the hash; a name, a path or a
+// kind too; the order the store or the folder lists them in doesn't; an empty domain and an empty folder have one each.
+void testPrefsDepHashes() {
+    using spl_probe::PrefsDepEntry;
+    using spl_probe::PrefsDepValue;
+    using spl_probe::prefsDepEntriesHash;
+    using spl_probe::prefsDepValuesHash;
+    g_context = "prefs_dep hashes";
+    const std::vector<PrefsDepValue> values = {{"jl.dependency.resume", "s12:foo_jl_shell;i0"}, {"jl.dependency.x", "s-;i7"}};
+    const std::string hash = prefsDepValuesHash(values);
+    CHECK(hash.size() == 16 && hash.find_first_not_of("0123456789abcdef") == std::string::npos, "16 hex digits");
+    CHECK(prefsDepValuesHash({values[1], values[0]}) == hash, "the store's order doesn't matter");
+    std::vector<PrefsDepValue> changed = values;
+    changed[0].value = "s12:foo_jl_shelk;i0";
+    CHECK(prefsDepValuesHash(changed) != hash, "one value changed, the count the same: another hash");
+    changed = values;
+    changed[1].name = "jl.dependency.y";
+    CHECK(prefsDepValuesHash(changed) != hash, "a name changed: another hash");
+    CHECK(prefsDepValuesHash({{"ab", "c"}}) != prefsDepValuesHash({{"a", "bc"}}), "a name and its value kept apart");
+    CHECK(prefsDepValuesHash({}) == prefsDepValuesHash({}) && prefsDepValuesHash({}) != hash, "an empty domain");
+
+    const std::vector<PrefsDepEntry> entries = {{"lock", 'f', 0}, {"stage", 'd', 0}, {"stage/a.zip", 'f', 4096}};
+    const std::string folder = prefsDepEntriesHash(entries);
+    CHECK(folder.size() == 16, "16 hex digits");
+    CHECK(prefsDepEntriesHash({entries[2], entries[0], entries[1]}) == folder, "the folder's order doesn't matter");
+    std::vector<PrefsDepEntry> grown = entries;
+    grown[2].size = 8192;
+    CHECK(prefsDepEntriesHash(grown) != folder, "a file's size changed, the entries the same: another hash");
+    std::vector<PrefsDepEntry> renamed = entries;
+    renamed[2].path = "stage/b.zip";
+    CHECK(prefsDepEntriesHash(renamed) != folder, "an entry renamed: another hash");
+    std::vector<PrefsDepEntry> relinked = entries;
+    relinked[0].kind = 'l';
+    CHECK(prefsDepEntriesHash(relinked) != folder, "a file become a link: another hash");
+    CHECK(prefsDepEntriesHash({}) != folder, "an empty folder");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -2090,5 +2127,6 @@ int main() {
     testSortTrial();
     testShellTrialPlan();
     testPrefsShellCases();
+    testPrefsDepHashes();
     TEST_MAIN_END();
 }

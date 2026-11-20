@@ -1527,6 +1527,48 @@ inline simplaylist::ShellCardInputs prefsShellCaseInputs(const PrefsShellCase &s
     return inputs;
 }
 
+// --- jl_dependency's footprint in the prefs trial (P9-10b; values and entries since P9-L). ---
+
+// One value of jl_dependency's config domain (jl.dependency.*): its full name and what the probe read for it, each typed
+// read in one string, so it changes when the value does whatever its type.
+struct PrefsDepValue {
+    std::string name;
+    std::string value;
+};
+
+// One entry under jl_dependency's .jl-install folder: its path below the folder, its kind ('d' a folder, 'f' a file, 'l' a
+// symbolic link, 'o' anything else) and its size (lstat's, 0 for a folder).
+struct PrefsDepEntry {
+    std::string path;
+    char kind = 'o';
+    uint64_t size = 0;
+};
+
+// The prefs_dep line's hashes: FNV-1a 64 as 16 hex digits over the names in order with each one's value, or each entry's
+// path, kind and size. A value or a size that changes while the count stays changes it, and the order the store or the
+// folder lists them in doesn't. Nothing of a name, a value or a path reaches the line but this.
+inline std::string prefsDepValuesHash(std::vector<PrefsDepValue> values) {
+    std::sort(values.begin(), values.end(),
+              [](const PrefsDepValue &a, const PrefsDepValue &b) { return a.name < b.name; });
+    uint64_t hash = fnv1aWord(values.size(), kFnvOffset);
+    for (const PrefsDepValue &value : values) {
+        hash = fnv1a(value.name.data(), value.name.size(), fnv1aWord(value.name.size(), hash));
+        hash = fnv1a(value.value.data(), value.value.size(), fnv1aWord(value.value.size(), hash));
+    }
+    return formatted("%016llx", (unsigned long long)hash);
+}
+
+inline std::string prefsDepEntriesHash(std::vector<PrefsDepEntry> entries) {
+    std::sort(entries.begin(), entries.end(),
+              [](const PrefsDepEntry &a, const PrefsDepEntry &b) { return a.path < b.path; });
+    uint64_t hash = fnv1aWord(entries.size(), kFnvOffset);
+    for (const PrefsDepEntry &entry : entries) {
+        hash = fnv1a(entry.path.data(), entry.path.size(), fnv1aWord(entry.path.size(), hash));
+        hash = fnv1aWord(entry.size, fnv1aWord((uint64_t)(unsigned char)entry.kind, hash));
+    }
+    return formatted("%016llx", (unsigned long long)hash);
+}
+
 // --- The group_pattern trial (p9-design P9-5, N6, docs/OPEN_PATH_PROBE.md "Group pattern"). ---
 
 // The trial's own preset, installed through the overlay whatever the clone's active one is (N6): this header, no subgroups,

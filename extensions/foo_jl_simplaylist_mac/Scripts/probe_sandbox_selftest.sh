@@ -773,8 +773,8 @@ def sort_trial(index, trial):
 # control writing its key (Album Art's size also group_column_width), the group pattern's box ticked and unticked (P9-6),
 # the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
 # Shell (P9-10) as the copy opens it (no jl_shell: the gate, no row), in each of the probe's 17 cases with its layout line,
-# its row and two renders, then back as it opened; jl_dependency's keys and folder as before. With app_mode prefs_shell_cut
-# LayoutChanged's card cuts a text.
+# its row and two renders, then back as it opened; jl_dependency's keys and folder as before, by value and by entry (P9-L).
+# With app_mode prefs_shell_cut LayoutChanged's card cuts a text.
 PREFS_SHELL_CASES = [("ready", "ready", "none", 1, 0, 1, "switch"), ("ready_old_shell", "ready", "none", 1, 1, 1, "switch"),
                      ("ready_no_shell", "ready", "none", 0, 1, 0, "-"), ("own_layout", "own_layout", "none", 1, 0, 1, "switch"),
                      ("already_shell", "already_shell", "none", 1, 0, 1, "-"),
@@ -825,7 +825,8 @@ def prefs_trial(index, trial):
             open(os.path.join(os.path.dirname(events_path), name), "wb").close()
             lines.append("# prefs_png\t%d\tstatus=ok file=%s w=1320 h=432" % (now, name))
     lines.append(prefs_shell_line(index, "back", "ready", "none", 0, 1, 0, "-", 150))
-    lines.append("# prefs_dep\t%d\tindex=%d keys_before=0 keys_after=0 folder_before=none folder_after=none" % (now, index))
+    lines.append("# prefs_dep\t%d\tindex=%d keys_before=0 keys_after=0 keys_h_before=a8c7f832281a39c5 keys_h_after=a8c7f832281a39c5 "
+                 "folder_before=none folder_after=none folder_h_before=- folder_h_after=-" % (now, index))
     written = "writes=1 keys=group_presets" if mode == "prefs_bad" else "writes=0 keys=-"
     lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 columns=1" % (now, index, written))
     if drive:

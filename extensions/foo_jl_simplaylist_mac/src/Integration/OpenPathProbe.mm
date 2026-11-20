@@ -91,6 +91,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -12118,7 +12119,8 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_shell    index= case=<case> ...               (as above)
 //   # prefs_png      status=ok|failed file=prefs-shell-<case>-light.png w= h=      (and -dark.png)
 //   # prefs_shell    index= case=back ...                 (the override off)
-//   # prefs_dep      index= keys_before= keys_after= folder_before=none|present:<entries>|error folder_after=
+//   # prefs_dep      index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
+//                    folder_after= folder_h_before=<hash>|- folder_h_after=
 //   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 //   # prefs_control  index= id= kind= skipped=acts_beyond_config
@@ -12146,6 +12148,16 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 constexpr int64_t kPrefsSettleMs = 1000;  // after the field lets go: past the 0.5 s debounced save and 0.4 s preview
 constexpr int64_t kPrefsHopMs = 50;       // between driven controls, so the panels' work doesn't pile up
 
+// jl_dependency's footprint (P9-10b; values and entries since P9-L): what its config domain holds (jl.dependency.*: the
+// resume note an install leaves) and its work folder beside user-components as JLComponentInstaller finds it
+// (user-components resolved, then .jl-install beside it). Reads only.
+struct PrefsDepFootprint {
+    std::string keys = "-";        // how many values the domain holds; "-" when the store can't be read
+    std::string keysHash = "-";    // their names with their values (prefsDepValuesHash); "-" when unread
+    std::string folder = "error";  // none, present:<entries at its top>, or error
+    std::string folderHash = "-";  // every entry below it by path, kind and size (prefsDepEntriesHash); "-" unless present
+};
+
 struct PrefsRun {
     NSUInteger index = 0;
     dispatch_block_t next = nil;
@@ -12169,7 +12181,7 @@ struct PrefsRun {
     size_t shellCase = 0;     // of kPrefsShellCases (1b)
     std::string shellProfile;  // the profile folder as the card shows it, for the cases' way back by hand
     std::string shellDate;     // a record's time as the card shows it
-    std::string depBefore;     // jl_dependency's footprint at the start: keys and folder, "keys folder"
+    PrefsDepFootprint depBefore;  // jl_dependency's footprint at the start
 };
 using PrefsRunPtr = std::shared_ptr<PrefsRun>;
 
@@ -12276,34 +12288,103 @@ std::string prefsShellProfile() {
     return path.UTF8String ?: profile;
 }
 
-// jl_dependency's footprint, "<keys> <folder>": how many values its config domain holds (jl.dependency.*: the resume note
-// an install leaves; "-" when the store can't be read) and its work folder beside user-components as JLComponentInstaller
-// finds it (user-components resolved, then .jl-install beside it): none, present:<entries>, or error. Reads only.
-std::string prefsDependencyFootprint() {
-    std::string keys = "-";
+constexpr size_t kPrefsDepWalkLimit = 100000;  // entries under .jl-install past which the folder reads as error
+
+// What a config name holds whatever its type: each typed read in turn, a type it doesn't have giving the read's default, so
+// the text changes when the value does. A read that throws leaves a mark of its own.
+std::string prefsDepValueText(const fb2k::configStore::ptr &store, const char *name) {
+    std::string text;
+    try {
+        fb2k::stringRef string = store->getConfigString(name, nullptr);
+        text += string.is_valid() ? "s" + std::to_string(strlen(string->c_str())) + ":" + string->c_str() : "s-";
+    } catch (const std::exception &) {
+        text += "s!";
+    }
+    try {
+        text += formatted(";i%lld", (long long)store->getConfigInt(name, INT64_MIN));
+    } catch (const std::exception &) {
+        text += ";i!";
+    }
+    try {
+        const double value = store->getConfigFloat(name, std::numeric_limits<double>::quiet_NaN());
+        uint64_t bits = 0;
+        memcpy(&bits, &value, sizeof(bits));
+        text += formatted(";f%016llx", (unsigned long long)bits);
+    } catch (const std::exception &) {
+        text += ";f!";
+    }
+    try {
+        fb2k::memBlockRef blob = store->getConfigBlob(name, fb2k::memBlock::empty());
+        text += ";b";
+        if (blob.is_valid()) {
+            text += std::to_string(blob->size()) + ":";
+            text.append((const char *)blob->data(), blob->size());
+        }
+    } catch (const std::exception &) {
+        text += ";b!";
+    }
+    return text;
+}
+
+PrefsDepFootprint prefsDependencyFootprint() {
+    PrefsDepFootprint footprint;
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
             fb2k::arrayRef listed = store->listDomainValues("jl.dependency", true);
-            keys = std::to_string(listed.is_valid() ? listed->count() : 0);
+            std::vector<PrefsDepValue> values;
+            const size_t count = listed.is_valid() ? listed->count() : 0;
+            for (size_t i = 0; i < count; i++) {
+                fb2k::stringRef name;
+                // A listed item that isn't a name still counts, under a mark, as the count did before.
+                if (!(name &= listed->itemAt(i)) || name->c_str() == nullptr) {
+                    values.push_back({formatted("\x01item%zu", i), "?"});
+                    continue;
+                }
+                values.push_back({name->c_str(), prefsDepValueText(store, name->c_str())});
+            }
+            footprint.keys = std::to_string(count);
+            footprint.keysHash = prefsDepValuesHash(std::move(values));
         }
     } catch (const std::exception &) {
-        keys = "-";
+        footprint.keys = "-";
+        footprint.keysHash = "-";
     }
-    std::string folder = "error";
     const std::string profile = simplaylist::shellTrialProfileDirectory();
     if (!profile.empty()) {
         NSString *components = [[@(profile.c_str()) stringByAppendingPathComponent:@"user-components"] stringByResolvingSymlinksInPath];
         NSString *work = [[components stringByDeletingLastPathComponent] stringByAppendingPathComponent:@".jl-install"];
         struct stat info = {};
         if (lstat(work.fileSystemRepresentation, &info) != 0) {
-            folder = errno == ENOENT ? "none" : "error";
+            footprint.folder = errno == ENOENT ? "none" : "error";
         } else if (S_ISDIR(info.st_mode)) {
-            NSArray<NSString *> *entries = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:work error:nil];
-            folder = entries ? "present:" + std::to_string(entries.count) : "error";
+            NSArray<NSString *> *top = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:work error:nil];
+            // Every entry below, by lstat: a symbolic link is an entry, never followed.
+            NSDirectoryEnumerator<NSString *> *walk = [[NSFileManager defaultManager] enumeratorAtPath:work];
+            std::vector<PrefsDepEntry> entries;
+            bool whole = top != nil && walk != nil;
+            for (NSString *relative in walk) {
+                if (entries.size() >= kPrefsDepWalkLimit) {
+                    whole = false;
+                    break;
+                }
+                NSString *type = walk.fileAttributes[NSFileType];
+                PrefsDepEntry entry;
+                entry.path = relative.UTF8String ?: "";
+                entry.kind = [type isEqualToString:NSFileTypeDirectory]      ? 'd'
+                             : [type isEqualToString:NSFileTypeRegular]      ? 'f'
+                             : [type isEqualToString:NSFileTypeSymbolicLink] ? 'l'
+                                                                             : 'o';
+                entry.size = entry.kind == 'd' ? 0 : [walk.fileAttributes[NSFileSize] unsignedLongLongValue];
+                entries.push_back(std::move(entry));
+            }
+            if (whole) {
+                footprint.folder = "present:" + std::to_string(top.count);
+                footprint.folderHash = prefsDepEntriesHash(std::move(entries));
+            }
         }
     }
-    return keys + " " + folder;
+    return footprint;
 }
 
 // The card as laid out against the row and the gate its inputs give: one prefs_shell line. No text of the card reaches it.
@@ -12741,13 +12822,14 @@ void prefsOpenClose(PrefsRunPtr run) {
         // A hop, so whatever the controllers' release leaves on the run loop runs before the count.
         afterMs(kPrefsHopMs, ^{
             const uint64_t writes = g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart;
-            const std::string depAfter = prefsDependencyFootprint();
-            const size_t beforeSpace = run->depBefore.find(' '), afterSpace = depAfter.find(' ');
-            note("prefs_dep", "index=%lu keys_before=%s keys_after=%s folder_before=%s folder_after=%s",
-                 (unsigned long)run->index, run->depBefore.substr(0, beforeSpace).c_str(),
-                 depAfter.substr(0, afterSpace).c_str(),
-                 beforeSpace == std::string::npos ? "-" : run->depBefore.substr(beforeSpace + 1).c_str(),
-                 afterSpace == std::string::npos ? "-" : depAfter.substr(afterSpace + 1).c_str());
+            const PrefsDepFootprint depAfter = prefsDependencyFootprint();
+            const PrefsDepFootprint &depBefore = run->depBefore;
+            note("prefs_dep",
+                 "index=%lu keys_before=%s keys_after=%s keys_h_before=%s keys_h_after=%s folder_before=%s folder_after=%s "
+                 "folder_h_before=%s folder_h_after=%s",
+                 (unsigned long)run->index, depBefore.keys.c_str(), depAfter.keys.c_str(), depBefore.keysHash.c_str(),
+                 depAfter.keysHash.c_str(), depBefore.folder.c_str(), depAfter.folder.c_str(), depBefore.folderHash.c_str(),
+                 depAfter.folderHash.c_str());
             note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d",
                  (unsigned long)run->index, (unsigned long long)writes, configWriteKeysText().c_str(), run->field ? 1 : 0,
                  run->editor ? 1 : 0, run->ended, columns ? 1 : 0);

@@ -84,7 +84,7 @@ t_ns	event	thread	a	b	c
 # prefs_png	3000000072	status=ok file=prefs-shell-restored_restart_failed-light.png w=1320 h=292
 # prefs_png	3000000073	status=ok file=prefs-shell-restored_restart_failed-dark.png w=1320 h=292
 # prefs_shell	3000000074	index=0 case=back mode=ready notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=0 want_lines=0 texts=1 buttons=- want_buttons=- card_h=150
-# prefs_dep	3099999999	index=0 keys_before=0 keys_after=0 folder_before=none folder_after=none
+# prefs_dep	3099999999	index=0 keys_before=0 keys_after=0 keys_h_before=a8c7f832281a39c5 keys_h_after=a8c7f832281a39c5 folder_before=none folder_after=none folder_h_before=- folder_h_after=-
 # prefs_open	3100000000	index=0 writes=0 keys=- field=1 editor=1 ended=1 columns=1
 # prefs_control	3250000000	index=0 id=display_size kind=popup found=1 keys=display_size expect=display_size ok=1 back=display_size
 # prefs_control	3300000000	index=0 id=column_header_size kind=popup found=1 keys=column_header_size expect=column_header_size ok=1 back=column_header_size

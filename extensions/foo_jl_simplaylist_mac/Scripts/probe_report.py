@@ -7346,7 +7346,8 @@ def browsing_hidden_flags(launches):
 # of the probe's cases (OpenPathProbeCore.h's kPrefsShellCases: every mode of the trial and every note this page's own
 # switch or restore leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light
 # and dark; back on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither
-# the hooks nor the census see, the same after the open as before it.
+# the hooks nor the census see, the same after the open as before it: each key by name and value, each entry of the folder
+# by path, kind and size (P9-L; the counts alone could hide a change).
 PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
 # The notes this page's own action leaves on the card (OpenPathProbeCore.h's prefsShellNoticeName, but none), each of which
 # the cases must show, as they must show every mode (SHELL_TRIAL_MODES). probe_report_check.py holds both to the source.
@@ -7568,12 +7569,11 @@ def prefs_checks(launch):
                    "; ".join(problems) if problems else got(launch.prefs_shells.get("back"), "mode", "gate", "buttons",
                                                            "card_h")))
     dep = launch.prefs_dep
-    dep_same = (dep is not None and dep.get("keys_before", "-") == dep.get("keys_after", "?") and
-                dep.get("keys_before", "-") != "-" and dep.get("folder_before", "error") == dep.get("folder_after", "?") and
-                dep.get("folder_before", "error") not in ("error", "-"))
-    checks.append((PREFS_DEP, dep_same,
-                   got(dep, "keys_before", "keys_after", "folder_before", "folder_after") if dep is not None
-                   else "no prefs_dep line: a build from before P9-10b"))
+    problems = prefs_dep_problems(dep)
+    checks.append((PREFS_DEP, not problems,
+                   "; ".join(problems) if problems else
+                   got(dep, "keys_before", "keys_after", "folder_before", "folder_after") +
+                   "; values and entries the same"))
     if spec.get("drive") is True:
         problems = prefs_drive_problems(launch)
         checks.append(("Each control driven wrote exactly its key, through the overlay (P9-D7)", not problems,
@@ -7603,8 +7603,43 @@ PREFS_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, text
 PREFS_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
                      "cut, its row and gate as its inputs give, rendered light and dark (P9-10)")
 PREFS_SHELL_BACK = "Try JL Shell back on its own inputs after the cases, as it opened (P9-10)"
-PREFS_DEP = ("Opening writes no jl_dependency key and makes or changes no install folder, which the hooks and the census "
-             "don't see (P9-D8)")
+PREFS_DEP = ("Opening writes or changes no jl_dependency key, by name and value, and makes or changes no install folder, "
+             "by its entries' names and sizes, which the hooks and the census don't see (P9-D8)")
+
+
+def prefs_dep_problems(dep):
+    """What the prefs_dep line says is wrong (P9-10b; values and entries since P9-L): no line; the store or the folder
+    unread; a count-only line (before P9-L its check compared the number of jl.dependency values and of .jl-install's
+    entries, so a value that changed with its count passed); the values or the folder not the same after the open as
+    before it. keys_h hashes each value's name with its value, folder_h each entry's path, kind and size: "-" only for a
+    folder that isn't there."""
+    if dep is None:
+        return ["no prefs_dep line: a build from before P9-10b"]
+    if "keys_h_before" not in dep:
+        return ["no keys_h_before: a count-only line from a build before P9-L, which can't show a value that changed"]
+    problems = []
+    if "-" in (dep.get("keys_before", "-"), dep.get("keys_h_before", "-")):
+        problems.append("jl_dependency's keys unread: " + " ".join(
+            "%s=%s" % (key, dep.get(key, "-")) for key in ("keys_before", "keys_h_before")))
+    elif dep.get("keys_before") != dep.get("keys_after"):
+        problems.append("jl_dependency's keys changed: keys_before=%s keys_after=%s" % (dep.get("keys_before", "-"),
+                                                                                        dep.get("keys_after", "-")))
+    elif dep.get("keys_h_before") != dep.get("keys_h_after"):
+        problems.append("jl_dependency's values changed: keys_h_before=%s keys_h_after=%s" % (
+            dep.get("keys_h_before", "-"), dep.get("keys_h_after", "-")))
+    folder = dep.get("folder_before", "error")
+    present = folder.startswith("present:")
+    if folder not in ("none",) and not present:
+        problems.append("the install folder unread: folder_before=%s" % folder)
+    elif folder != dep.get("folder_after"):
+        problems.append("the install folder changed: folder_before=%s folder_after=%s" % (folder,
+                                                                                          dep.get("folder_after", "-")))
+    elif present and dep.get("folder_h_before", "-") == "-":
+        problems.append("the install folder there with no entries' hash: folder_h_before=-")
+    elif dep.get("folder_h_before", "-") != dep.get("folder_h_after", "?"):
+        problems.append("the install folder's entries changed: folder_h_before=%s folder_h_after=%s" % (
+            dep.get("folder_h_before", "-"), dep.get("folder_h_after", "-")))
+    return problems
 
 
 def prefs_failures(launch):

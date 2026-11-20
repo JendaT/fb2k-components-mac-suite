@@ -3604,8 +3604,11 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    - then the override off, and the card again on its own inputs.
 
    jl_dependency's own footprint, which neither the hooks nor the census see, is read at the trial's start and again at the
-   count: how many values its config domain holds (`jl.dependency.*`, the resume note an install leaves) and its work folder
-   beside user-components (`.jl-install`, found as JLComponentInstaller finds it). The gate's refresh on open only reads.
+   count: the values its config domain holds (`jl.dependency.*`, the resume note an install leaves), counted and hashed by
+   name with each typed read of each value, and its work folder beside user-components (`.jl-install`, found as
+   JLComponentInstaller finds it), its top entries counted and every entry below it hashed by path, kind and size (lstat,
+   no link followed). Before P9-L only the two counts were compared, so a value or a file size that changed while its count
+   stayed passed. The gate's refresh on open only reads.
 2. With `"drive": true`, turns the overlay on (nothing reaches `config.sqlite`), makes a new SimPlaylist page, and for each row
    finds the control by its id, sets another value (the next item, the other state, 40 px more) and sends its action, the
    keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
@@ -3636,7 +3639,8 @@ again.
 # prefs_shell    <t_ns>  index= case=<case> ...                 its card,
 # prefs_png      <t_ns>  status=ok file=prefs-shell-<case>-light.png w= h=      and its renders, -light and -dark)
 # prefs_shell    <t_ns>  index= case=back ...                   (the override off)
-# prefs_dep      <t_ns>  index= keys_before= keys_after= folder_before=none|present:<entries>|error folder_after=
+# prefs_dep      <t_ns>  index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
+                         folder_after= folder_h_before=<hash>|- folder_h_after=
 # prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 # prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 # prefs_control  <t_ns>  index= id= kind= skipped=acts_beyond_config
@@ -3681,7 +3685,9 @@ its last line); Try JL Shell opened on the page with its row's lines, texts and 
 cases show every mode of `SHELL_TRIAL_MODES` and every note, and each case's layout line passes the main page's check with
 the main page's cards, its card is on the page with its row and gate as its inputs give, and both its renders were
 written; the card went back on its own inputs as it opened (mode, row, gate and height); jl_dependency's keys and folder
-read the same after the open as before it, and both could be read; every row was driven but `sort_library_selection`,
+read the same after the open as before it, the keys by count and by `keys_h` (names with values) and the folder by state and
+by `folder_h` (every entry's path, kind and size, `-` only with no folder), and both could be read (a count-only line, from a
+build before P9-L, fails); every row was driven but `sort_library_selection`,
 each found with `ok=1`, and the counts add up; the group
 pattern's box was clicked once each way, each click writing only `group_presets` into the overlay with a pattern stored and
 shown in the field, the tick storing `flag=1` with the field taking input and the panels detecting again (`completions` at

@@ -5241,8 +5241,8 @@ PF_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts a
 PF_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
                   "cut, its row and gate as its inputs give, rendered light and dark (P9-10)")
 PF_SHELL_BACK = "Try JL Shell back on its own inputs after the cases, as it opened (P9-10)"
-PF_DEP = ("Opening writes no jl_dependency key and makes or changes no install folder, which the hooks and the census don't "
-          "see (P9-D8)")
+PF_DEP = ("Opening writes or changes no jl_dependency key, by name and value, and makes or changes no install folder, by "
+          "its entries' names and sizes, which the hooks and the census don't see (P9-D8)")
 PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D7)"
 PF_GROUP = ("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; unticked, "
             "stored off with the pattern kept (P9-6)")
@@ -5346,7 +5346,7 @@ check("preferences: the card's evidence", [evidence for what, _, evidence in rep
        "17 cases, 34 renders: modes already_shell backup_damaged error in_shell in_shell_edited layout_changed own_layout "
        "ready; notes record_not_removed restored_restart_failed switched_restart_failed",
        "mode=ready gate=1 buttons=- card_h=150",
-       "keys_before=0 keys_after=0 folder_before=none folder_after=none"])
+       "keys_before=0 keys_after=0 folder_before=none folder_after=none; values and entries the same"])
 check("preferences: a build from before P9-10b", pf_case(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not any(word in l for word in ("# prefs_shell\t", "page=shell_", "prefs-shell-", "# prefs_dep\t"))])),
       "fail: " + "; ".join((PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK, PF_DEP)))
@@ -5407,8 +5407,29 @@ check("preferences: the open changed the install folder", pf_case(edit_file("eve
     l.replace("folder_before=none folder_after=none", "folder_before=present:1 folder_after=present:2") for l in lines])),
       "fail: " + PF_DEP)
 check("preferences: a folder there before and after passes", pf_case(edit_file("events-1.tsv", lambda lines: [
-    l.replace("folder_before=none folder_after=none", "folder_before=present:1 folder_after=present:1") for l in lines])),
+    l.replace("folder_before=none folder_after=none folder_h_before=- folder_h_after=-",
+              "folder_before=present:1 folder_after=present:1 folder_h_before=0123456789abcdef "
+              "folder_h_after=0123456789abcdef") for l in lines])),
       "pass")
+# P9-L: a count that stays can hide a change. Before it the check compared only counts, so these passed.
+check("preferences: the open changed a jl_dependency value, the count the same", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("keys_h_after=a8c7f832281a39c5", "keys_h_after=837cf35bde661709") for l in lines])), "fail: " + PF_DEP)
+check("preferences: says which", pf_evidence(edit_file("events-1.tsv", lambda lines: [
+    l.replace("keys_h_after=a8c7f832281a39c5", "keys_h_after=837cf35bde661709") for l in lines]), PF_DEP),
+      ["jl_dependency's values changed: keys_h_before=a8c7f832281a39c5 keys_h_after=837cf35bde661709"])
+check("preferences: the open changed a file's size in the install folder, the count the same",
+      pf_case(edit_file("events-1.tsv", lambda lines: [
+          l.replace("folder_before=none folder_after=none folder_h_before=- folder_h_after=-",
+                    "folder_before=present:1 folder_after=present:1 folder_h_before=0123456789abcdef "
+                    "folder_h_after=fedcba9876543210") for l in lines])), "fail: " + PF_DEP)
+check("preferences: a folder there with no entries' hash", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("folder_before=none folder_after=none", "folder_before=present:1 folder_after=present:1") for l in lines])),
+      "fail: " + PF_DEP)
+check("preferences: a count-only line from before P9-L", pf_case(edit_file("events-1.tsv", lambda lines: [
+    re.sub(r" (keys|folder)_h_(before|after)=\S+", "", l) if "# prefs_dep\t" in l else l for l in lines])), "fail: " + PF_DEP)
+check("preferences: says so", pf_evidence(edit_file("events-1.tsv", lambda lines: [
+    re.sub(r" (keys|folder)_h_(before|after)=\S+", "", l) if "# prefs_dep\t" in l else l for l in lines]), PF_DEP),
+      ["no keys_h_before: a count-only line from a build before P9-L, which can't show a value that changed"])
 check("preferences: the folder unread", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("folder_before=none folder_after=none", "folder_before=error folder_after=error") for l in lines])),
       "fail: " + PF_DEP)
