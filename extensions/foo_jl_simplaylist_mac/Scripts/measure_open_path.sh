@@ -291,17 +291,23 @@
 #                  borderless windows off screen, makes the header pattern field first responder and lets it go, and takes
 #                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png and
 #                  prefs-columns-light.png in the launch's folder: they show the clone's playlist names, so they stay there.
-#                  Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to another value
-#                  and back by its own action (all but sort_library_selection, which sorts the library selection playlist),
-#                  ticks and unticks "Use different pattern for the group" (P9-6), and sets Header display to Inline and
-#                  back. The verdict is probe_report.py --prefs-verdict: opening wrote nothing (the field's end of editing
-#                  included) and the census reads untouched; both pages lay out with no overlap, nothing outside a card or
-#                  the page and no text cut; the renders are there; each control wrote exactly its key (Album Art's size
-#                  also group_column_width when the fit changed it); the tick stored the group pattern on and the panels
-#                  detected again, the untick stored it off with the pattern kept; Inline showed Album spacing and back
-#                  Group header spacing; nothing played. The copy is the label's: no --reuse-run
-#                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Preferences" in
-#                  docs/OPEN_PATH_PROBE.md.
+#                  Before the pages go, Try JL Shell (P9-10): the card as it opened, then laid out through the controller's
+#                  probe override in each of the probe's cases (every mode of the shell trial, LayoutChanged included, and
+#                  the notes the page's own switch or restore leaves, RecordNotRemoved included), each with its layout
+#                  report and prefs-shell-<case>-light.png and -dark.png (they show the profile's path), then back as it
+#                  opened. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
+#                  another value and back by its own action (all but sort_library_selection, which sorts the library
+#                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
+#                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: opening wrote nothing (the
+#                  field's end of editing included) and the census reads untouched; both pages lay out with no overlap,
+#                  nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
+#                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
+#                  as it opened; jl_dependency's keys and install folder are as before the open; each control wrote
+#                  exactly its key (Album Art's size also group_column_width when the fit changed it); the tick stored the
+#                  group pattern on and the panels detected again, the untick stored it off with the pattern kept; Inline
+#                  showed Album spacing and back Group header spacing; nothing played. The copy is the label's: no
+#                  --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See
+#                  "Preferences" in docs/OPEN_PATH_PROBE.md.
 #   --group-pattern
 #                  A group pattern decides where groups break (P9-5, N6), with no playback: two launches on one run copy,
 #                  the first fresh, each with the 10k fixture active. First Scripts/fixtures/make_group_fixture.py makes
@@ -2715,7 +2721,7 @@ prefs_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON=""
     TRIALS_JSON='{"kind": "prefs", "drive": true}'
-    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, every control driven"
+    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, every control driven"
     run_launch "$LABEL.prefs.r1.app" prefs 1 app
 }
 
@@ -2743,7 +2749,7 @@ run_prefs() {
     [ -n "$latest" ] || fail_exit "no finished prefs launch for $LABEL"
     verdict="$("$REPORT" --prefs-verdict "$latest")" || fail_exit "the report couldn't read $latest"
     say "Preferences: $verdict"
-    say "The renders: $latest/prefs-*.png (they show the clone's playlist names: look, don't publish)"
+    say "The renders: $latest/prefs-*.png (they show the clone's playlist names and the profile's path: look, don't publish)"
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the prefs trial failed. See the report's \"Preferences\"."
 }
 

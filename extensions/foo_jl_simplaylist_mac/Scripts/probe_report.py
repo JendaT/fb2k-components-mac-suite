@@ -554,6 +554,8 @@ class Launch:
         self.prefs_rules = []         # of each "# prefs_rule", in order
         self.prefs_clicks = []        # of each "# prefs_click", in order (P9-6)
         self.prefs_drive = None       # of "# prefs_drive", None with none
+        self.prefs_shells = {}        # each "# prefs_shell" by its case: open, back and each of kPrefsShellCases (P9-10)
+        self.prefs_dep = None         # of "# prefs_dep", None with none (P9-10)
         self.group_fixture = None     # of "# group_fixture", None with none (P9-5)
         self.group_patterns = []      # of each "# group_pattern", in order
         self.group_invariants = []    # of each "# group_invariant", in order
@@ -740,6 +742,11 @@ def read_events(launch):
                     launch.prefs_clicks.append(key_values(parts[2]))
                 elif tag == "prefs_drive" and len(parts) > 2:
                     launch.prefs_drive = key_values(parts[2])
+                elif tag == "prefs_shell" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    launch.prefs_shells[fields.get("case", "-")] = fields
+                elif tag == "prefs_dep" and len(parts) > 2:
+                    launch.prefs_dep = key_values(parts[2])
                 elif tag == "group_fixture" and len(parts) > 2:
                     launch.group_fixture = key_values(parts[2])
                 elif tag == "group_pattern" and len(parts) > 2:
@@ -7334,8 +7341,18 @@ def browsing_hidden_flags(launches):
 # on purpose and only shown); the three renders are there; each driven control wrote exactly its key; "Use different
 # pattern for the group" (P9-6) ticked stores the option on with a pattern and the panels detect again, unticked stores it
 # off with the pattern kept; Inline shows Album spacing in the slot and back (another item, the first other one when the
-# profile stores Inline) Group header spacing; nothing played.
+# profile stores Inline) Group header spacing; nothing played. Try JL Shell (P9-10's Sandbox part): the card on the page as
+# its own inputs give it when the page opens; laid out, before the controllers go and so inside the open's count, from each
+# of the probe's cases (OpenPathProbeCore.h's kPrefsShellCases: every mode of the trial and every note this page's own
+# switch or restore leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light
+# and dark; back on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither
+# the hooks nor the census see, the same after the open as before it.
 PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
+# The notes this page's own action leaves on the card (OpenPathProbeCore.h's prefsShellNoticeName, but none), each of which
+# the cases must show, as they must show every mode (SHELL_TRIAL_MODES). probe_report_check.py holds both to the source.
+PREFS_SHELL_NOTICES = ("switched_restart_failed", "restored_restart_failed", "record_not_removed")
+# The prefs_shell cases that aren't one of the probe's: the card as the page opened, and again with the override off.
+PREFS_SHELL_OWN = ("open", "back")
 # The controls the drive leaves alone, as it says why: they act beyond their key.
 PREFS_NOT_DRIVEN = ("sort_library_selection",)
 
@@ -7436,6 +7453,71 @@ def prefs_click_problems(launch):
     return problems
 
 
+def prefs_shell_row_problems(record):
+    """What a prefs_shell line says is wrong with the card as laid out: not on the page, its row's lines or their texts or
+    its buttons not the row Core/ShellTrialCard.h gives its inputs, or the install gate not as the inputs ask."""
+    problems = []
+    if record.get("card") != "1":
+        problems.append("not on the page")
+    if record.get("lines", "-") != record.get("want_lines", "-") or record.get("texts") != "1":
+        problems.append("lines=%s of want_lines=%s texts=%s" % (record.get("lines", "-"), record.get("want_lines", "-"),
+                                                                record.get("texts", "-")))
+    if record.get("buttons", "?") != record.get("want_buttons", "-"):
+        problems.append("buttons=%s, not %s" % (record.get("buttons", "-"), record.get("want_buttons", "-")))
+    if record.get("gate", "?") != record.get("want_gate", "-"):
+        problems.append("gate=%s want_gate=%s" % (record.get("gate", "-"), record.get("want_gate", "-")))
+    return problems
+
+
+def prefs_shell_cases(launch):
+    """The prefs_shell lines of the probe's cases, in the order they came: every one but the card as it opened and went
+    back."""
+    return [(case, record) for case, record in launch.prefs_shells.items() if case not in PREFS_SHELL_OWN]
+
+
+def prefs_shell_case_problems(launch):
+    """What the cases say is wrong (P9-10): none at all (a build from before P9-10b); a mode or a note no case shows; a case
+    whose layout line (page=shell_<case>) isn't clean by the main page's check with the main page's cards, whose row or gate
+    isn't as its inputs give, or with a render missing."""
+    cases = prefs_shell_cases(launch)
+    if not cases:
+        return ["no case's prefs_shell line: a build from before P9-10b"]
+    problems = []
+    modes = {record.get("mode") for _, record in cases}
+    notices = {record.get("notice") for _, record in cases}
+    missing = [mode for mode in SHELL_TRIAL_MODES if mode not in modes]
+    if missing:
+        problems.append("no case in mode %s" % ", ".join(missing))
+    missing = [notice for notice in PREFS_SHELL_NOTICES if notice not in notices]
+    if missing:
+        problems.append("no case with the note %s" % ", ".join(missing))
+    main_cards = to_int((launch.prefs_layouts.get("main") or {}).get("cards"), 0)
+    written = {r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"}
+    for case, record in cases:
+        found = prefs_layout_problems(launch.prefs_layouts.get("shell_" + case), main_cards or None)
+        found += prefs_shell_row_problems(record)
+        found += ["no %s render" % look for look in ("light", "dark")
+                  if "prefs-shell-%s-%s.png" % (case, look) not in written]
+        if found:
+            problems.append("%s: %s" % (case, ", ".join(found)))
+    return problems
+
+
+def prefs_shell_back_problems(launch):
+    """What the card back on its own inputs after the cases says is wrong: no line, its row or gate not as its inputs give,
+    or not as it opened (another mode, row, gate or height)."""
+    opened, back = launch.prefs_shells.get("open"), launch.prefs_shells.get("back")
+    if opened is None or back is None:
+        return ["no prefs_shell line case=%s" % ("open" if opened is None else "back")]
+    problems = prefs_shell_row_problems(back)
+    keys = ("mode", "notice", "resolves", "version", "gate", "lines", "texts", "buttons", "card_h")
+    changed = [key for key in keys if opened.get(key) != back.get(key)]
+    if changed:
+        problems.append("not as it opened: " + " ".join("%s=%s, opened %s" % (key, back.get(key, "-"), opened.get(key, "-"))
+                                                         for key in changed))
+    return problems
+
+
 def prefs_checks(launch):
     """The prefs launch's checks: (what, passed, what it rests on)."""
     trial = prefs_trial_of(launch)
@@ -7467,7 +7549,31 @@ def prefs_checks(launch):
     written = [r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"]
     missing = [name for name in PREFS_PNGS if name not in written]
     checks.append(("The renders: %s" % ", ".join(PREFS_PNGS), not missing,
-                   "missing " + ", ".join(missing) if missing else "%d written" % len(written)))
+                   "missing " + ", ".join(missing) if missing else
+                   "%d written" % len([name for name in written if name in PREFS_PNGS])))
+    opened = launch.prefs_shells.get("open")
+    problems = prefs_shell_row_problems(opened) if opened is not None else [
+        "no prefs_shell line case=open: a build from before P9-10b"]
+    checks.append((PREFS_SHELL_OPEN, not problems,
+                   "; ".join(problems) if problems else got(opened, "mode", "resolves", "gate", "lines", "buttons")))
+    problems = prefs_shell_case_problems(launch)
+    cases = prefs_shell_cases(launch)
+    checks.append((PREFS_SHELL_MODES, not problems,
+                   "; ".join(problems[:4]) + ("; and %d more" % (len(problems) - 4) if len(problems) > 4 else "")
+                   if problems else "%d cases, %d renders: modes %s; notes %s" % (
+                       len(cases), 2 * len(cases), " ".join(sorted({r.get("mode", "-") for _, r in cases})),
+                       " ".join(sorted({r.get("notice", "-") for _, r in cases} - {"none"})))))
+    problems = prefs_shell_back_problems(launch)
+    checks.append((PREFS_SHELL_BACK, not problems,
+                   "; ".join(problems) if problems else got(launch.prefs_shells.get("back"), "mode", "gate", "buttons",
+                                                           "card_h")))
+    dep = launch.prefs_dep
+    dep_same = (dep is not None and dep.get("keys_before", "-") == dep.get("keys_after", "?") and
+                dep.get("keys_before", "-") != "-" and dep.get("folder_before", "error") == dep.get("folder_after", "?") and
+                dep.get("folder_before", "error") not in ("error", "-"))
+    checks.append((PREFS_DEP, dep_same,
+                   got(dep, "keys_before", "keys_after", "folder_before", "folder_after") if dep is not None
+                   else "no prefs_dep line: a build from before P9-10b"))
     if spec.get("drive") is True:
         problems = prefs_drive_problems(launch)
         checks.append(("Each control driven wrote exactly its key, through the overlay (P9-D7)", not problems,
@@ -7490,6 +7596,15 @@ def prefs_checks(launch):
                    "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops,
                                                                   trial.end_fields.get("guard_stops", "-"))))
     return checks
+
+
+PREFS_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
+                    "(P9-10)")
+PREFS_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
+                     "cut, its row and gate as its inputs give, rendered light and dark (P9-10)")
+PREFS_SHELL_BACK = "Try JL Shell back on its own inputs after the cases, as it opened (P9-10)"
+PREFS_DEP = ("Opening writes no jl_dependency key and makes or changes no install folder, which the hooks and the census "
+             "don't see (P9-D8)")
 
 
 def prefs_failures(launch):
@@ -7519,9 +7634,10 @@ def prefs_lines(launches):
         return []
     lines = ["## Preferences", "",
              "The Preferences pages in cards (P9-4, \"Preferences\" in docs/OPEN_PATH_PROBE.md): opened offscreen, they write "
-             "nothing; laid out with no overlap, nothing outside, no text cut; each control writes exactly its key; the "
-             "group pattern's box (P9-6) stores the option on and off. The renders are in each launch's folder and show the "
-             "clone's playlist names: look, don't publish.", ""]
+             "nothing; laid out with no overlap, nothing outside, no text cut; Try JL Shell (P9-10) laid out in every mode, "
+             "light and dark; each control writes exactly its key; the group pattern's box (P9-6) stores the option on and "
+             "off. The renders are in each launch's folder and show the clone's playlist names and the profile's path: "
+             "look, don't publish.", ""]
     for launch in taken:
         checks = prefs_checks(launch)
         failed = [what for what, passed, _ in checks if not passed]
@@ -9505,8 +9621,8 @@ def main():
                         "to (Z6), launch 0's folder, launch 1's and launch 2's: pass, or fail and which checks")
     parser.add_argument("--browsing-hidden-verdict", metavar="FOLDER", help="prints what one --browsing-hidden launch came to "
                         "(P9-1): pass, or fail and which checks")
-    parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4): pass, or "
-                        "fail and which checks")
+    parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4, with Try JL "
+                        "Shell's card from P9-10): pass, or fail and which checks")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "

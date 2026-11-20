@@ -1236,6 +1236,14 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }
     [self layoutShellCardRefreshingGate:NO];
 }
+
+- (simplaylist::ShellCardInputs)probeShellCardInputs {
+    return [self shellCardInputs];
+}
+
+- (BOOL)probeShellGateWanted {
+    return [self shellGateWantedRefreshing:NO];
+}
 #endif
 
 @end

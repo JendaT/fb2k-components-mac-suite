@@ -14,6 +14,7 @@
 
 #include "PrefsControls.h"
 #include "PrefsRules.h"
+#include "ShellTrialCard.h"
 #include "VolumeLocality.h"
 
 #include <algorithm>
@@ -1409,6 +1410,111 @@ inline int64_t prefsRuleBackStyle(int64_t held, int64_t count) {
         if (!simplaylist::spacingSlotShowsAlbumSpacing(item)) return item;
     }
     return -1;
+}
+
+// --- Try JL Shell in the prefs trial (p9-design P9-10's Sandbox part, docs/OPEN_PATH_PROBE.md "Preferences"). ---
+
+// The words the trial's prefs_shell lines give a notice and a button (Core/ShellTrialCard.h); a mode is ShellTrial.h's
+// shellTrialModeName. probe_report.py holds these words, and probe_report_check.py holds it to this file.
+inline const char *prefsShellNoticeName(simplaylist::ShellCardNotice notice) {
+    switch (notice) {
+        case simplaylist::ShellCardNotice::None: return "none";
+        case simplaylist::ShellCardNotice::SwitchedRestartFailed: return "switched_restart_failed";
+        case simplaylist::ShellCardNotice::RestoredRestartFailed: return "restored_restart_failed";
+        case simplaylist::ShellCardNotice::RecordNotRemoved: return "record_not_removed";
+    }
+    return "none";
+}
+
+inline const char *prefsShellButtonName(simplaylist::ShellCardButton button) {
+    switch (button) {
+        case simplaylist::ShellCardButton::Switch: return "switch";
+        case simplaylist::ShellCardButton::Back: return "back";
+        case simplaylist::ShellCardButton::ShowSaved: return "show_saved";
+        case simplaylist::ShellCardButton::ShowFolder: return "show_folder";
+        case simplaylist::ShellCardButton::Restart: return "restart";
+    }
+    return "restart";
+}
+
+// Buttons by their words, in order, joined by commas; "-" for none.
+inline std::string prefsShellButtonsText(const std::vector<simplaylist::ShellCardButton> &buttons) {
+    if (buttons.empty()) return "-";
+    std::string text;
+    for (simplaylist::ShellCardButton button : buttons) {
+        if (!text.empty()) text += ",";
+        text += prefsShellButtonName(button);
+    }
+    return text;
+}
+
+// One way the trial lays the card out, through the Preferences controller's probe override: the mode, whether jl_shell
+// resolves and the version it reports ("" for none), this page's last action's note, and whether the install gate shows
+// (jl_dependency's gate as its manager says, with whatever state the copy gives it). When jl_shell doesn't resolve the
+// gate shows, as jl_dependency's service is then unavailable; with an older shell loaded the gate offers the update while
+// the row still offers Switch, as the card does today with 0.1.3 and a minimum of 0.2.0.
+struct PrefsShellCase {
+    const char *name;  // in the lines and the renders' file names: lower case and underscores
+    simplaylist::ShellTrialMode mode;
+    bool resolves;
+    const char *version;
+    simplaylist::ShellCardNotice notice;
+    bool gate;
+};
+
+inline constexpr PrefsShellCase kPrefsShellCases[] = {
+    {"ready", simplaylist::ShellTrialMode::Ready, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"ready_old_shell", simplaylist::ShellTrialMode::Ready, true, "0.1.3", simplaylist::ShellCardNotice::None, true},
+    {"ready_no_shell", simplaylist::ShellTrialMode::Ready, false, "", simplaylist::ShellCardNotice::None, true},
+    {"own_layout", simplaylist::ShellTrialMode::OwnLayout, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"already_shell", simplaylist::ShellTrialMode::AlreadyShell, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"in_shell", simplaylist::ShellTrialMode::InShell, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"in_shell_not_loaded", simplaylist::ShellTrialMode::InShell, false, "", simplaylist::ShellCardNotice::None, true},
+    {"in_shell_edited", simplaylist::ShellTrialMode::InShellEdited, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"layout_changed", simplaylist::ShellTrialMode::LayoutChanged, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"layout_changed_no_shell", simplaylist::ShellTrialMode::LayoutChanged, false, "", simplaylist::ShellCardNotice::None,
+     true},
+    {"backup_damaged", simplaylist::ShellTrialMode::BackupDamaged, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    {"error", simplaylist::ShellTrialMode::Error, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    // After this page's own restore or switch: the restore that couldn't remove state.txt (N17), and main_restart() false
+    // after either (N14). A restore leaves the layout the saved copy with the record there, which reads as OwnLayout.
+    {"record_not_removed", simplaylist::ShellTrialMode::OwnLayout, true, "0.2.0",
+     simplaylist::ShellCardNotice::RecordNotRemoved, false},
+    {"switched_restart_failed", simplaylist::ShellTrialMode::InShell, true, "0.2.0",
+     simplaylist::ShellCardNotice::SwitchedRestartFailed, false},
+    {"restored_restart_failed", simplaylist::ShellTrialMode::OwnLayout, true, "0.2.0",
+     simplaylist::ShellCardNotice::RestoredRestartFailed, false},
+};
+inline constexpr size_t kPrefsShellCaseCount = sizeof(kPrefsShellCases) / sizeof(kPrefsShellCases[0]);
+
+// The texts a case fills in where the files would: ShellTrialFiles' own wording for a layout too large to read and for a
+// state.txt that couldn't be removed.
+inline constexpr const char *kPrefsShellLayoutReason = "UI-Layout.txt is larger than 64 KiB";
+inline constexpr const char *kPrefsShellNoticeReason = "state.txt: remove failed: Operation not permitted";
+
+// Whether a mode comes from a trial record (state.txt), which gives the card its time.
+inline bool prefsShellModeHasRecord(simplaylist::ShellTrialMode mode) {
+    using simplaylist::ShellTrialMode;
+    return mode == ShellTrialMode::InShell || mode == ShellTrialMode::InShellEdited || mode == ShellTrialMode::LayoutChanged ||
+           mode == ShellTrialMode::OwnLayout || mode == ShellTrialMode::BackupDamaged;
+}
+
+// A case's inputs. profile and switchedAt are what the app shows (the probe works them out at run time, as the controller
+// does, so they reach only the renders, never a line).
+inline simplaylist::ShellCardInputs prefsShellCaseInputs(const PrefsShellCase &shellCase, const std::string &profile,
+                                                         const std::string &switchedAt) {
+    simplaylist::ShellCardInputs inputs;
+    inputs.mode = shellCase.mode;
+    inputs.shellResolves = shellCase.resolves;
+    inputs.shellVersion = shellCase.version;
+    inputs.switchedAt = prefsShellModeHasRecord(shellCase.mode) ? switchedAt : std::string();
+    inputs.savedExisted = true;
+    inputs.layoutReason = shellCase.mode == simplaylist::ShellTrialMode::Error ? kPrefsShellLayoutReason : "";
+    inputs.profile = profile;
+    inputs.notice = shellCase.notice;
+    inputs.noticeReason =
+        shellCase.notice == simplaylist::ShellCardNotice::RecordNotRemoved ? kPrefsShellNoticeReason : "";
+    return inputs;
 }
 
 // --- The group_pattern trial (p9-design P9-5, N6, docs/OPEN_PATH_PROBE.md "Group pattern"). ---

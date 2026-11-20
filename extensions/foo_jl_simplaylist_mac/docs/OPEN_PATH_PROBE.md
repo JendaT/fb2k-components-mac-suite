@@ -3586,6 +3586,22 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    the renders `prefs-main-light.png`, `prefs-main-dark.png` and `prefs-columns-light.png` next to the plan, then lets both
    controllers go and counts every config write the hooks saw since the first was made. The renders show the clone's
    playlist names and a track preview: they stay in the probe's out folder and are never committed or quoted.
+   Before the controllers go, Try JL Shell (P9-10's Sandbox part), all of it inside that count:
+   - the card as the page opened with it, against the row `Core/ShellTrialCard.h` gives its own inputs (the trial's files,
+     the shell's services; `probeShellCardInputs`) and the gate jl_dependency asks for (`probeShellGateWanted`);
+   - then, a hop apart, the card laid out from each of `OpenPathProbeCore.h`'s `kPrefsShellCases` through the controller's
+     probe override (`probeShowShellCardInputs:gate:`): every mode of the shell trial, LayoutChanged included, with and
+     without `jl_shell` resolving, an older shell loaded beside the gate's update, and the notes the page's own switch or
+     restore leaves (main_restart() false after either, and RecordNotRemoved with [Restart foobar2000]). Each case gives the
+     whole page's layout report (the window follows the page's height), the card against its row and gate, and the card
+     cut from the page's render light and dark, `prefs-shell-<case>-light.png` and `-dark.png`. Its inputs fill in what the
+     files would with ShellTrialFiles' own wording, and the profile folder and a record's time as the app shows them,
+     worked out at run time: the renders show the profile's path, so they stay in the out folder too;
+   - then the override off, and the card again on its own inputs.
+
+   jl_dependency's own footprint, which neither the hooks nor the census see, is read at the trial's start and again at the
+   count: how many values its config domain holds (`jl.dependency.*`, the resume note an install leaves) and its work folder
+   beside user-components (`.jl-install`, found as JLComponentInstaller finds it). The gate's refresh on open only reads.
 2. With `"drive": true`, turns the overlay on (nothing reaches `config.sqlite`), makes a new SimPlaylist page, and for each row
    finds the control by its id, sets another value (the next item, the other state, 40 px more) and sends its action, the
    keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
@@ -3610,6 +3626,13 @@ again.
 # prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
                          preview_cut=
 # prefs_png      <t_ns>  status=ok file=<name> w= h=          (or status=failed reason= file=)
+# prefs_shell    <t_ns>  index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
+                         want_lines= texts=0|1 buttons= want_buttons= card_h=
+# prefs_layout   <t_ns>  index= page=shell_<case> ...          (then for each case: its layout line,
+# prefs_shell    <t_ns>  index= case=<case> ...                 its card,
+# prefs_png      <t_ns>  status=ok file=prefs-shell-<case>-light.png w= h=      and its renders, -light and -dark)
+# prefs_shell    <t_ns>  index= case=back ...                   (the override off)
+# prefs_dep      <t_ns>  index= keys_before= keys_after= folder_before=none|present:<entries>|error folder_after=
 # prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 # prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 # prefs_control  <t_ns>  index= id= kind= skipped=acts_beyond_config
@@ -3637,11 +3660,25 @@ non-empty stored pattern, `field_same` the stored pattern equal to the field's t
 field's text before the click (and not empty), `prefilled` an empty field before and PR #26's pattern stored after, and
 `completions` the `groups_complete` since the click. No pattern text reaches the events file.
 
+In `prefs_shell`, `mode` is `ShellTrial.h`'s `shellTrialModeName`, `notice` and the button words `OpenPathProbeCore.h`'s
+(`none`, `switched_restart_failed`, `restored_restart_failed`, `record_not_removed`; `switch`, `back`, `show_saved`,
+`show_folder`, `restart`); `version` says the inputs carry the loaded shell's version; `card` that the card is on the page;
+`gate` that the install gate shows and `want_gate` that the inputs ask for it; `lines` the row's labels and `texts` whether
+each holds its row line's text, against `want_lines`, the row `Core/ShellTrialCard.h` gives the inputs; `buttons` the row's
+buttons in order (`-` for none) against `want_buttons`; `card_h` the card's height. No text of the card, no path, no
+date and no version reaches the events file. A case's `prefs_layout` line is the whole page's report after the card was
+laid out in that case: the rest of the page doesn't move (the card is the page's last), so what it counts is the card's.
+
 `probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the open wrote nothing, with `field=1
 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
 nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
 written; both layout lines carry `preview_cut` (a line without it comes from a build whose `cut` was blind to a label cut at
-its last line); every row was driven but `sort_library_selection`, each found with `ok=1`, and the counts add up; the group
+its last line); Try JL Shell opened on the page with its row's lines, texts and buttons and the gate as its inputs give; the
+cases show every mode of `SHELL_TRIAL_MODES` and every note, and each case's layout line passes the main page's check with
+the main page's cards, its card is on the page with its row and gate as its inputs give, and both its renders were
+written; the card went back on its own inputs as it opened (mode, row, gate and height); jl_dependency's keys and folder
+read the same after the open as before it, and both could be read; every row was driven but `sort_library_selection`,
+each found with `ok=1`, and the counts add up; the group
 pattern's box was clicked once each way, each click writing only `group_presets` into the overlay with a pattern stored and
 shown in the field, the tick storing `flag=1` with the field taking input and the panels detecting again (`completions` at
 least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the field taking none; Inline showed `album`
@@ -3652,10 +3689,17 @@ state of the spacing slot, the group pattern block in its place, and a report th
 off the page, between the columns or narrowed past its title; every text a pattern's line can show but a preview fits in
 each line, and the report counts a note longer than its line's lines, a one-line heading too narrow and a hint too low,
 while a long preview counts apart (P9-Q). `Tests/PrefsRulesTests.cpp` holds the block's rules and
-`Tests/GroupPresetTests.mm` the tick's fill-in round-tripped through what's stored.
+`Tests/GroupPresetTests.mm` the tick's fill-in round-tripped through what's stored. For Try JL Shell,
+`Tests/SimPlaylistPrefsPageTests.mm` lays the card out in every mode offscreen and `Tests/ShellTrialTests.cpp` holds each
+row; `Tests/OpenPathProbeCoreTests.cpp` holds that the trial's cases together show every mode, every note, every button and
+every kind of line, and that a case without `jl_shell` shows the gate.
+
+The live install isn't tried: no JL Shell release exists, so the gate's Install has nothing to fetch; a `shell_install`
+trial is a later step once one does. The prefs trial never presses a button of the card or the gate.
 
 **Not verified in the host**: all of it, until the orchestrator runs `--prefs`. Whether a borderless window that is never
-ordered in gives the field's editor first responder is what `editor` and `ended` show.
+ordered in gives the field's editor first responder is what `editor` and `ended` show. Whether the card draws in a render
+cut from the page's whole render, with the gate's layer-backed view in it, is what the `prefs-shell-*` renders show.
 
 ## Group pattern
 

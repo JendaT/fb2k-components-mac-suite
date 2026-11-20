@@ -5236,6 +5236,13 @@ PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or 
            "text")
 PF_COLUMNS = "Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut"
 PF_PNGS = "The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png"
+PF_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
+                 "(P9-10)")
+PF_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
+                  "cut, its row and gate as its inputs give, rendered light and dark (P9-10)")
+PF_SHELL_BACK = "Try JL Shell back on its own inputs after the cases, as it opened (P9-10)"
+PF_DEP = ("Opening writes no jl_dependency key and makes or changes no install folder, which the hooks and the census don't "
+          "see (P9-D8)")
 PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D7)"
 PF_GROUP = ("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; unticked, "
             "stored off with the pattern kept (P9-6)")
@@ -5251,6 +5258,15 @@ def pf_case(change=None):
         if change:
             change(copied)
         return report.prefs_verdict(copied)
+
+
+def pf_evidence(change, what):
+    """What the check named what rests on, in a copy of prefsok after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, PREFS_OK)
+        shutil.copytree(os.path.join(FIXTURES, PREFS_OK), copied)
+        change(copied)
+        return [evidence for name, _, evidence in report.prefs_checks(report.verdict_launch(copied)) if name == what]
 
 
 def pf_field(tag, field, value, holding=""):
@@ -5273,7 +5289,8 @@ def pf_drop(holding):
 check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
-      [PF_RAN, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
+      [PF_RAN, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK, PF_DEP,
+       PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5299,7 +5316,7 @@ check("preferences: Custom Columns' line from before P9-Q", pf_case(edit_file("e
 check("preferences: a preview longer than its line", pf_case(pf_field("prefs_layout", "preview_cut", "1", "page=main")),
       "pass")
 check("preferences: the page's evidence shows preview_cut", [evidence for what, _, evidence in report.prefs_checks(
-    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=7 help=4 preview_cut=0"])
+    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=8 help=5 preview_cut=0"])
 check("preferences: a (?) with no text", pf_case(pf_field("prefs_layout", "help_texts", "2", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: the old page's width", pf_case(pf_field("prefs_layout", "page_w", "820", "page=main")),
@@ -5313,6 +5330,94 @@ check("preferences: a render missing", pf_case(pf_drop("file=prefs-main-dark.png
 check("preferences: a render failed", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("status=ok file=prefs-columns-light.png", "status=failed reason=no_render file=prefs-columns-light.png")
     for l in lines])), "fail: " + PF_PNGS)
+# P9-10: Try JL Shell. prefsok's card opens as the copy gives it (no jl_shell, so the gate and no row), is laid out in each of
+# the probe's 15 cases, each with its layout line, its row and gate as its inputs give and two renders, and goes back as it
+# opened; jl_dependency's keys and folder stay as they were.
+def pf_shell_drop(*cases):
+    """prefsok without these cases' lines: their prefs_shell, layout line and renders."""
+    words = ["case=%s mode" % case for case in cases] + ["page=shell_%s page_w" % case for case in cases] + [
+        "prefs-shell-%s-" % case for case in cases]
+    return edit_file("events-1.tsv", lambda lines: [l for l in lines if not any(word in l for word in words)])
+
+
+check("preferences: the card's evidence", [evidence for what, _, evidence in report.prefs_checks(
+    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what in (PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK, PF_DEP)],
+      ["mode=ready resolves=0 gate=1 lines=0 buttons=-",
+       "15 cases, 30 renders: modes already_shell backup_damaged error in_shell in_shell_edited layout_changed own_layout "
+       "ready; notes record_not_removed restored_restart_failed switched_restart_failed",
+       "mode=ready gate=1 buttons=- card_h=150",
+       "keys_before=0 keys_after=0 folder_before=none folder_after=none"])
+check("preferences: a build from before P9-10b", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not any(word in l for word in ("# prefs_shell\t", "page=shell_", "prefs-shell-", "# prefs_dep\t"))])),
+      "fail: " + "; ".join((PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK, PF_DEP)))
+check("preferences: the card not on the page as it opens", pf_case(pf_field("prefs_shell", "card", "0", "case=open mode")),
+      "fail: " + PF_SHELL_OPEN)
+check("preferences: the card's row has a button its inputs don't give", pf_case(pf_field("prefs_shell", "buttons", "switch",
+                                                                                         "case=open mode")),
+      "fail: " + PF_SHELL_OPEN + "; " + PF_SHELL_BACK)
+check("preferences: the gate missing as the card opens", pf_case(pf_field("prefs_shell", "gate", "0", "case=open mode")),
+      "fail: " + PF_SHELL_OPEN + "; " + PF_SHELL_BACK)
+check("preferences: a line of the card not its row's text", pf_case(pf_field("prefs_shell", "texts", "0", "case=open mode")),
+      "fail: " + PF_SHELL_OPEN + "; " + PF_SHELL_BACK)
+for what, change in (
+        ("LayoutChanged's card cuts a text", pf_field("prefs_layout", "cut", "1", "page=shell_layout_changed page_w")),
+        ("the card overlaps with its gate", pf_field("prefs_layout", "overlaps", "1", "page=shell_in_shell_not_loaded page_w")),
+        ("RecordNotRemoved's button outside the card", pf_field("prefs_layout", "outside", "1",
+                                                                 "page=shell_record_not_removed page_w")),
+        ("a case's layout line from before P9-Q", edit_file("events-1.tsv", lambda lines: [
+            l.replace(" preview_cut=0", "") if "page=shell_error page_w" in l else l for l in lines])),
+        ("a case with a card less", pf_field("prefs_layout", "cards", "7", "page=shell_error page_w")),
+        ("a case's (?) with no text", pf_field("prefs_layout", "help_texts", "4", "page=shell_ready page_w")),
+        ("a case with no layout line", pf_drop("page=shell_backup_damaged page_w")),
+        ("LayoutChanged without its Switch", pf_field("prefs_shell", "buttons", "back,show_saved", "case=layout_changed mode")),
+        ("a case's line not its row's text", pf_field("prefs_shell", "texts", "0", "case=in_shell_edited mode")),
+        ("the not-loaded warning missing", pf_field("prefs_shell", "lines", "2", "case=in_shell_not_loaded mode")),
+        ("no gate where its case asks for one", pf_field("prefs_shell", "gate", "0", "case=ready_no_shell mode")),
+        ("a case's card not on the page", pf_field("prefs_shell", "card", "0", "case=already_shell mode")),
+        ("a case's dark render missing", pf_drop("file=prefs-shell-error-dark.png")),
+        ("a case's render failed", edit_file("events-1.tsv", lambda lines: [
+            l.replace("status=ok file=prefs-shell-ready-light.png", "status=failed reason=no_part file=prefs-shell-ready-light.png")
+            for l in lines])),
+        ("no case in LayoutChanged", pf_shell_drop("layout_changed", "layout_changed_no_shell")),
+        ("no case with RecordNotRemoved", pf_shell_drop("record_not_removed")),
+        ("no case after a switch whose restart failed", pf_shell_drop("switched_restart_failed"))):
+    check("preferences: " + what, pf_case(change), "fail: " + PF_SHELL_MODES)
+check("preferences: says which mode no case shows",
+      pf_evidence(pf_shell_drop("layout_changed", "layout_changed_no_shell"), PF_SHELL_MODES),
+      ["no case in mode layout_changed"])
+check("preferences: and which note", pf_evidence(pf_shell_drop("record_not_removed"), PF_SHELL_MODES),
+      ["no case with the note record_not_removed"])
+check("preferences: says which case and why",
+      pf_evidence(pf_field("prefs_shell", "buttons", "back,show_saved", "case=layout_changed mode"), PF_SHELL_MODES),
+      ["layout_changed: buttons=back,show_saved, not switch,back,show_saved"])
+check("preferences: and a render missing", pf_evidence(pf_drop("file=prefs-shell-error-dark.png"), PF_SHELL_MODES),
+      ["error: no dark render"])
+check("preferences: and a cut text", pf_evidence(pf_field("prefs_layout", "cut", "1", "page=shell_layout_changed page_w"),
+                                                 PF_SHELL_MODES), ["layout_changed: cut=1"])
+check("preferences: the card back at another height", pf_case(pf_field("prefs_shell", "card_h", "170", "case=back mode")),
+      "fail: " + PF_SHELL_BACK)
+check("preferences: the card back in another mode", pf_case(pf_field("prefs_shell", "mode", "in_shell", "case=back mode")),
+      "fail: " + PF_SHELL_BACK)
+check("preferences: the card never went back", pf_case(pf_drop("case=back mode")), "fail: " + PF_SHELL_BACK)
+check("preferences: the open wrote jl_dependency's resume note", pf_case(pf_field("prefs_dep", "keys_after", "1")),
+      "fail: " + PF_DEP)
+check("preferences: the open made the install folder", pf_case(pf_field("prefs_dep", "folder_after", "present:1")),
+      "fail: " + PF_DEP)
+check("preferences: the open changed the install folder", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("folder_before=none folder_after=none", "folder_before=present:1 folder_after=present:2") for l in lines])),
+      "fail: " + PF_DEP)
+check("preferences: a folder there before and after passes", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("folder_before=none folder_after=none", "folder_before=present:1 folder_after=present:1") for l in lines])),
+      "pass")
+check("preferences: the folder unread", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("folder_before=none folder_after=none", "folder_before=error folder_after=error") for l in lines])),
+      "fail: " + PF_DEP)
+check("preferences: the store unread", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("keys_before=0 keys_after=0", "keys_before=- keys_after=-") for l in lines])), "fail: " + PF_DEP)
+with open(os.path.join(HERE, "..", "src", "Core", "OpenPathProbeCore.h"), encoding="utf-8") as f:
+    PF_SOURCE_NOTICES = re.findall(r'case simplaylist::ShellCardNotice::\w+: return "([a-z_]+)";', f.read())
+check("preferences: the report's notes are the probe's", sorted(report.PREFS_SHELL_NOTICES + ("none",)),
+      sorted(PF_SOURCE_NOTICES))
 check("preferences: a control wrote another key too", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("id=display_size kind=popup found=1 keys=display_size expect=display_size ok=1",
               "id=display_size kind=popup found=1 keys=display_size,columns expect=display_size ok=0") for l in lines])),

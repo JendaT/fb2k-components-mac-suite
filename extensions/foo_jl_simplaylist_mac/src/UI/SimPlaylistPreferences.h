@@ -27,7 +27,13 @@ NS_ASSUME_NONNULL_BEGIN
 // so the probe can show the card in every mode (p9-design P9-10's Sandbox part); nullptr goes back to them. gate: -1 shows
 // the install gate as jl_dependency says, 0 none, 1 the gate whatever its state. Reads and writes nothing else.
 - (void)probeShowShellCardInputs:(nullable const simplaylist::ShellCardInputs *)inputs gate:(int)gate;
+// What the card goes by now: the probe's inputs while it set some, otherwise the trial's files, the shell's services and
+// this page's last action, read as the card reads them (no write).
+- (simplaylist::ShellCardInputs)probeShellCardInputs;
 #endif
+// Whether the card shows the install gate now: the probe's override while it set one, otherwise jl_dependency's state as
+// it last posted. Reads only.
+- (BOOL)probeShellGateWanted;
 #endif
 
 @end

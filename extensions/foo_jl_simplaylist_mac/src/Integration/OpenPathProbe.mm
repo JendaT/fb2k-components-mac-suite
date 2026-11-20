@@ -12084,6 +12084,16 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      playlist names and a track preview, so they stay in the probe's out folder. 1 s after the field let go, past the
 //      0.5 s debounced save, both controllers go, and every config write the hooks saw from the first creation on is the
 //      open's (g_recordConfigWrites): it must be none, and the census untouched.
+//   1b. Before the controllers go, Try JL Shell (p9-design P9-10's Sandbox part): the card as the page opened with it,
+//      against the row and gate its own inputs give; then, a hop apart, laid out from each of OpenPathProbeCore.h's
+//      kPrefsShellCases through the controller's probe override (every mode of the trial, LayoutChanged included, and the
+//      notes this page's own switch or restore can leave, RecordNotRemoved included), each with the page's layout report,
+//      the card against its row and gate, and the card rendered light and dark (prefs-shell-<case>-light.png and -dark.png,
+//      cut from the page's render; they show the profile folder's path in the way back by hand, so they stay in the out
+//      folder too); then the override off and the card again, which must be as it opened. All of it inside the open's
+//      count, so laying the card out in every mode writes nothing either. jl_dependency's own footprint, which neither the
+//      hooks nor the census see (its jl.dependency config keys, its .jl-install folder beside user-components), is read at
+//      the trial's start and again at the count: the gate's refresh on open only reads.
 //   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page: each row of
 //      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
 //      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
@@ -12102,6 +12112,13 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_layout   index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
 //                    preview_cut=
 //   # prefs_png      status=ok|failed file= w= h=     (one each: main light, main dark, columns light)
+//   # prefs_shell    index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
+//                    want_lines= texts=0|1 buttons= want_buttons= card_h=
+//   # prefs_layout   index= page=shell_<case> ...        (then for each case, as above)
+//   # prefs_shell    index= case=<case> ...               (as above)
+//   # prefs_png      status=ok|failed file=prefs-shell-<case>-light.png w= h=      (and -dark.png)
+//   # prefs_shell    index= case=back ...                 (the override off)
+//   # prefs_dep      index= keys_before= keys_after= folder_before=none|present:<entries>|error folder_after=
 //   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 //   # prefs_control  index= id= kind= skipped=acts_beyond_config
@@ -12120,7 +12137,11 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // field_enabled whether the group pattern's field then takes input, flag the stored flag (- for none), pattern_set a
 // non-empty stored pattern, field_same the stored pattern the field's text, kept the stored pattern the field's text
 // before the click (non-empty), prefilled an empty field before and PR #26's pattern stored after, completions the
-// groups_complete since the click. No pattern text reaches the events file.
+// groups_complete since the click. No pattern text reaches the events file. In prefs_shell, mode is ShellTrial.h's
+// shellTrialModeName and notice and buttons OpenPathProbeCore.h's words; version says the inputs carry the loaded shell's
+// version (never the version itself, nor a path or a date); card that the card is on the page; gate the install gate shown,
+// want_gate the gate the inputs ask for; lines and texts the row's labels, their count and each one's text, against the
+// row Core/ShellTrialCard.h gives the inputs; buttons the row's buttons in order ("-" for none); card_h the card's height.
 
 constexpr int64_t kPrefsSettleMs = 1000;  // after the field lets go: past the 0.5 s debounced save and 0.4 s preview
 constexpr int64_t kPrefsHopMs = 50;       // between driven controls, so the panels' work doesn't pile up
@@ -12145,6 +12166,10 @@ struct PrefsRun {
     unsigned skipped = 0;
     unsigned ok = 0;
     unsigned clicks = 0;  // of the group pattern's box (2b)
+    size_t shellCase = 0;     // of kPrefsShellCases (1b)
+    std::string shellProfile;  // the profile folder as the card shows it, for the cases' way back by hand
+    std::string shellDate;     // a record's time as the card shows it
+    std::string depBefore;     // jl_dependency's footprint at the start: keys and folder, "keys folder"
 };
 using PrefsRunPtr = std::shared_ptr<PrefsRun>;
 
@@ -12178,8 +12203,9 @@ void notePrefsLayout(const PrefsRun &run, const char *page, const SimPlaylistPre
          (unsigned long)report.cut, (unsigned long)report.previewsCut);
 }
 
-// The page as a window shows it, its background filled, under an appearance, written next to the plan.
-void writePrefsPng(NSView *page, NSAppearanceName appearance, const char *name) {
+// The page as a window shows it, its background filled, under an appearance, written next to the plan. With a part (in the
+// page's flipped points), only that part of the render: Try JL Shell's card (1b).
+void writePrefsPng(NSView *page, NSAppearanceName appearance, const char *name, NSRect part = NSZeroRect) {
     page.appearance = [NSAppearance appearanceNamed:appearance];
     const NSRect bounds = page.bounds;
     NSBitmapImageRep *rep = NSIsEmptyRect(bounds) ? nil : [page bitmapImageRepForCachingDisplayInRect:bounds];
@@ -12198,16 +12224,165 @@ void writePrefsPng(NSView *page, NSAppearanceName appearance, const char *name) 
         [page displayRectIgnoringOpacity:bounds inContext:context];
     }];
     page.appearance = nil;
-    if (rep.CGImage) {
-        writeImagePng(rep.CGImage, name, "prefs_png");
-    } else {
+    CGImageRef image = rep.CGImage;
+    if (!image) {
         note("prefs_png", "status=failed reason=no_image file=%s", name);
+        return;
     }
+    if (NSIsEmptyRect(part)) {
+        writeImagePng(image, name, "prefs_png");
+        return;
+    }
+    // The page is flipped, so its points from the top are the image's rows from the top, at the render's scale.
+    const CGFloat scale = (CGFloat)CGImageGetWidth(image) / NSWidth(bounds);
+    const NSRect clipped = NSIntersectionRect(part, bounds);
+    CGImageRef cut = NSIsEmptyRect(clipped) ? nullptr
+                                            : CGImageCreateWithImageInRect(
+                                                  image, CGRectMake(std::floor(NSMinX(clipped) * scale), std::floor(NSMinY(clipped) * scale),
+                                                                    std::ceil(NSWidth(clipped) * scale), std::ceil(NSHeight(clipped) * scale)));
+    if (!cut) {
+        note("prefs_png", "status=failed reason=no_part file=%s", name);
+        return;
+    }
+    writeImagePng(cut, name, "prefs_png");
+    CGImageRelease(cut);
 }
 
 NSView *prefsPageOf(NSViewController *controller) {
     NSScrollView *scroll = [controller.view isKindOfClass:[NSScrollView class]] ? (NSScrollView *)controller.view : nil;
     return scroll.documentView;
+}
+
+// --- 1b, Try JL Shell. ---
+
+constexpr CGFloat kPrefsShellRenderPad = 8;  // around the card in its renders
+
+// A record's time as the card shows it (SimPlaylistPreferences.mm's shellDateText: the date and the time in the user's
+// format), for a fixed moment: only the renders show it.
+std::string prefsShellSampleDate() {
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.dateStyle = NSDateFormatterMediumStyle;
+    formatter.timeStyle = NSDateFormatterShortStyle;
+    NSString *text = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:1795334400]];
+    return text.UTF8String ?: "";
+}
+
+// The profile folder as the card shows it, the home folder as ~ (SimPlaylistPreferences.mm's shellProfileForDisplay), ""
+// when it isn't a local folder: only the renders show it.
+std::string prefsShellProfile() {
+    const std::string profile = simplaylist::shellTrialProfileDirectory();
+    if (profile.empty()) return profile;
+    NSString *path = [@(profile.c_str()) stringByAbbreviatingWithTildeInPath];
+    return path.UTF8String ?: profile;
+}
+
+// jl_dependency's footprint, "<keys> <folder>": how many values its config domain holds (jl.dependency.*: the resume note
+// an install leaves; "-" when the store can't be read) and its work folder beside user-components as JLComponentInstaller
+// finds it (user-components resolved, then .jl-install beside it): none, present:<entries>, or error. Reads only.
+std::string prefsDependencyFootprint() {
+    std::string keys = "-";
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) {
+            fb2k::arrayRef listed = store->listDomainValues("jl.dependency", true);
+            keys = std::to_string(listed.is_valid() ? listed->count() : 0);
+        }
+    } catch (const std::exception &) {
+        keys = "-";
+    }
+    std::string folder = "error";
+    const std::string profile = simplaylist::shellTrialProfileDirectory();
+    if (!profile.empty()) {
+        NSString *components = [[@(profile.c_str()) stringByAppendingPathComponent:@"user-components"] stringByResolvingSymlinksInPath];
+        NSString *work = [[components stringByDeletingLastPathComponent] stringByAppendingPathComponent:@".jl-install"];
+        struct stat info = {};
+        if (lstat(work.fileSystemRepresentation, &info) != 0) {
+            folder = errno == ENOENT ? "none" : "error";
+        } else if (S_ISDIR(info.st_mode)) {
+            NSArray<NSString *> *entries = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:work error:nil];
+            folder = entries ? "present:" + std::to_string(entries.count) : "error";
+        }
+    }
+    return keys + " " + folder;
+}
+
+// The card as laid out against the row and the gate its inputs give: one prefs_shell line. No text of the card reaches it.
+void notePrefsShell(const PrefsRun &run, const char *name, SimPlaylistPrefsControls *controls,
+                    const simplaylist::ShellCardInputs &inputs, bool wantGate) {
+    using simplaylist::ShellCardButton;
+    const simplaylist::ShellCardRow row = simplaylist::shellCardRow(inputs);
+    NSArray<NSTextField *> *lines = controls.shellRowLines;
+    bool texts = lines.count == row.lines.size();
+    for (NSUInteger i = 0; texts && i < lines.count; i++) {
+        texts = [lines[i].stringValue isEqualToString:(@(row.lines[i].text.c_str()) ?: @"")];
+    }
+    std::string buttons;
+    for (NSButton *button in controls.shellButtons) {
+        const char *word = "unknown";
+        for (ShellCardButton kind : {ShellCardButton::Switch, ShellCardButton::Back, ShellCardButton::ShowSaved,
+                                     ShellCardButton::ShowFolder, ShellCardButton::Restart}) {
+            if ([controls shellButton:kind] == button) word = spl_probe::prefsShellButtonName(kind);
+        }
+        buttons += (buttons.empty() ? "" : ",") + std::string(word);
+    }
+    NSBox *card = controls.shellCard;
+    const bool onPage = card && card.superview == controls.page && !card.hidden;
+    note("prefs_shell",
+         "index=%lu case=%s mode=%s notice=%s resolves=%d version=%d card=%d gate=%d want_gate=%d lines=%lu want_lines=%zu "
+         "texts=%d buttons=%s want_buttons=%s card_h=%.0f",
+         (unsigned long)run.index, name, simplaylist::shellTrialModeName(inputs.mode),
+         spl_probe::prefsShellNoticeName(inputs.notice), inputs.shellResolves ? 1 : 0, inputs.shellVersion.empty() ? 0 : 1,
+         onPage ? 1 : 0, controls.shellGate ? 1 : 0, wantGate ? 1 : 0, (unsigned long)lines.count, row.lines.size(),
+         texts ? 1 : 0, buttons.empty() ? "-" : buttons.c_str(), spl_probe::prefsShellButtonsText(row.buttons).c_str(),
+         onPage ? NSHeight(card.frame) : 0.0);
+}
+
+// The window follows the page's height after the card is laid out again, as the host's pane would scroll it, so the whole
+// page draws.
+void prefsShellFitWindow(const PrefsRunPtr &run, SimPlaylistPrefsControls *controls) {
+    [run->window setContentSize:NSMakeSize(simplaylist::prefs_cards::pageWidth(2), std::max<CGFloat>(controls.pageHeight, 100))];
+    [run->window layoutIfNeeded];
+}
+
+void prefsOpenClose(PrefsRunPtr run);
+void prefsFinish(const PrefsRunPtr &run, const char *status);
+
+// 1b. One case a hop, then the override off and the card again; then the rest of 1.
+void prefsShellCase(PrefsRunPtr run) {
+    try {
+        SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        if (run->shellCase >= spl_probe::kPrefsShellCaseCount) {
+            [run->controller probeShowShellCardInputs:nullptr gate:-1];
+            prefsShellFitWindow(run, controls);
+            notePrefsShell(*run, "back", controls, [run->controller probeShellCardInputs], [run->controller probeShellGateWanted]);
+            prefsOpenClose(run);
+            return;
+        }
+        const spl_probe::PrefsShellCase &shellCase = spl_probe::kPrefsShellCases[run->shellCase++];
+        const simplaylist::ShellCardInputs inputs =
+            spl_probe::prefsShellCaseInputs(shellCase, run->shellProfile, run->shellDate);
+        [run->controller probeShowShellCardInputs:&inputs gate:shellCase.gate ? 1 : 0];
+        prefsShellFitWindow(run, controls);
+        const std::string page = std::string("shell_") + shellCase.name;
+        notePrefsLayout(*run, page.c_str(), [controls layoutReport]);
+        notePrefsShell(*run, shellCase.name, controls, inputs, shellCase.gate);
+        NSView *view = prefsPageOf(run->controller);
+        if (view && controls.shellCard) {
+            const NSRect part = NSInsetRect(controls.shellCard.frame, -kPrefsShellRenderPad, -kPrefsShellRenderPad);
+            const std::string light = "prefs-shell-" + std::string(shellCase.name) + "-light.png";
+            const std::string dark = "prefs-shell-" + std::string(shellCase.name) + "-dark.png";
+            writePrefsPng(view, NSAppearanceNameAqua, light.c_str(), part);
+            writePrefsPng(view, NSAppearanceNameDarkAqua, dark.c_str(), part);
+        } else {
+            note("prefs_png", "status=failed reason=no_card file=prefs-shell-%s-light.png", shellCase.name);
+        }
+        afterMs(kPrefsHopMs, ^{
+            prefsShellCase(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        prefsFinish(run, "error");
+    }
 }
 
 void prefsFinish(const PrefsRunPtr &run, const char *status) {
@@ -12521,7 +12696,7 @@ void prefsStartDrive(PrefsRunPtr run) {
     prefsDriveRow(run);
 }
 
-// 1, after the settle: the reports, the renders, both controllers gone, and the writes since the first creation.
+// 1, after the settle: the reports, the renders, Try JL Shell (1b), then prefsOpenClose.
 void prefsOpenEnd(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
@@ -12533,6 +12708,28 @@ void prefsOpenEnd(PrefsRunPtr run) {
             writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-main-dark.png");
         }
         if (NSView *page = prefsPageOf(run->columns)) writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-light.png");
+        if (!controls) {
+            prefsOpenClose(run);
+            return;
+        }
+        notePrefsShell(*run, "open", controls, [run->controller probeShellCardInputs], [run->controller probeShellGateWanted]);
+        run->shellProfile = prefsShellProfile();
+        run->shellDate = prefsShellSampleDate();
+        run->shellCase = 0;
+        afterMs(kPrefsHopMs, ^{
+            prefsShellCase(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        prefsFinish(run, "error");
+    }
+}
+
+// The rest of 1: both controllers gone, and the writes since the first creation, with jl_dependency's footprint again.
+void prefsOpenClose(PrefsRunPtr run) {
+    try {
+        SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        SimPlaylistCustomColumnsControls *columns = [run->columns probeControls];
         if (run->observer) {
             [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
             run->observer = nil;
@@ -12544,6 +12741,13 @@ void prefsOpenEnd(PrefsRunPtr run) {
         // A hop, so whatever the controllers' release leaves on the run loop runs before the count.
         afterMs(kPrefsHopMs, ^{
             const uint64_t writes = g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart;
+            const std::string depAfter = prefsDependencyFootprint();
+            const size_t beforeSpace = run->depBefore.find(' '), afterSpace = depAfter.find(' ');
+            note("prefs_dep", "index=%lu keys_before=%s keys_after=%s folder_before=%s folder_after=%s",
+                 (unsigned long)run->index, run->depBefore.substr(0, beforeSpace).c_str(),
+                 depAfter.substr(0, afterSpace).c_str(),
+                 beforeSpace == std::string::npos ? "-" : run->depBefore.substr(beforeSpace + 1).c_str(),
+                 afterSpace == std::string::npos ? "-" : depAfter.substr(afterSpace + 1).c_str());
             note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d",
                  (unsigned long)run->index, (unsigned long long)writes, configWriteKeysText().c_str(), run->field ? 1 : 0,
                  run->editor ? 1 : 0, run->ended, columns ? 1 : 0);
@@ -12570,6 +12774,7 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     clearConfigWriteKeys();
     g_recordConfigWrites.store(true, std::memory_order_relaxed);
     run->writesAtStart = g_componentConfigWrites.load(std::memory_order_relaxed);
+    run->depBefore = prefsDependencyFootprint();
     try {
         run->controller = [[SimPlaylistPreferencesController alloc] init];
         (void)run->controller.view;  // loadView and loadSettings

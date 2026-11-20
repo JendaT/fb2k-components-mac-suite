@@ -9,11 +9,74 @@ t_ns	event	thread	a	b	c
 1000000000	instantiate	259	0	0	0
 # trial	index=0 kind=prefs	loadavg=1.00 1.00 1.00
 # trial_begin	2000000000	index=0 kind=prefs drive=1
-# prefs_layout	3000000000	index=0 page=main page_w=660 page_h=1316 cards=7 help=4 help_texts=4 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_layout	3000000000	index=0 page=main page_w=660 page_h=1316 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_layout	3000000001	index=0 page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_png	3000000002	status=ok file=prefs-main-light.png w=1320 h=2632
 # prefs_png	3000000003	status=ok file=prefs-main-dark.png w=1320 h=2632
 # prefs_png	3000000004	status=ok file=prefs-columns-light.png w=1320 h=972
+# prefs_shell	3000000005	index=0 case=open mode=ready notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=0 want_lines=0 texts=1 buttons=- want_buttons=- card_h=150
+# prefs_layout	3000000006	index=0 page=shell_ready page_w=660 page_h=1326 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000007	index=0 case=ready mode=ready notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=switch want_buttons=switch card_h=160
+# prefs_png	3000000008	status=ok file=prefs-shell-ready-light.png w=1320 h=352
+# prefs_png	3000000009	status=ok file=prefs-shell-ready-dark.png w=1320 h=352
+# prefs_layout	3000000010	index=0 page=shell_ready_old_shell page_w=660 page_h=1416 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000011	index=0 case=ready_old_shell mode=ready notice=none resolves=1 version=1 card=1 gate=1 want_gate=1 lines=1 want_lines=1 texts=1 buttons=switch want_buttons=switch card_h=250
+# prefs_png	3000000012	status=ok file=prefs-shell-ready_old_shell-light.png w=1320 h=532
+# prefs_png	3000000013	status=ok file=prefs-shell-ready_old_shell-dark.png w=1320 h=532
+# prefs_layout	3000000014	index=0 page=shell_ready_no_shell page_w=660 page_h=1346 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000015	index=0 case=ready_no_shell mode=ready notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=0 want_lines=0 texts=1 buttons=- want_buttons=- card_h=180
+# prefs_png	3000000016	status=ok file=prefs-shell-ready_no_shell-light.png w=1320 h=392
+# prefs_png	3000000017	status=ok file=prefs-shell-ready_no_shell-dark.png w=1320 h=392
+# prefs_layout	3000000018	index=0 page=shell_own_layout page_w=660 page_h=1326 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000019	index=0 case=own_layout mode=own_layout notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=switch want_buttons=switch card_h=160
+# prefs_png	3000000020	status=ok file=prefs-shell-own_layout-light.png w=1320 h=352
+# prefs_png	3000000021	status=ok file=prefs-shell-own_layout-dark.png w=1320 h=352
+# prefs_layout	3000000022	index=0 page=shell_already_shell page_w=660 page_h=1296 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000023	index=0 case=already_shell mode=already_shell notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=- want_buttons=- card_h=130
+# prefs_png	3000000024	status=ok file=prefs-shell-already_shell-light.png w=1320 h=292
+# prefs_png	3000000025	status=ok file=prefs-shell-already_shell-dark.png w=1320 h=292
+# prefs_layout	3000000026	index=0 page=shell_in_shell page_w=660 page_h=1366 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000027	index=0 case=in_shell mode=in_shell notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=2 want_lines=2 texts=1 buttons=back,show_saved want_buttons=back,show_saved card_h=200
+# prefs_png	3000000028	status=ok file=prefs-shell-in_shell-light.png w=1320 h=432
+# prefs_png	3000000029	status=ok file=prefs-shell-in_shell-dark.png w=1320 h=432
+# prefs_layout	3000000030	index=0 page=shell_in_shell_not_loaded page_w=660 page_h=1496 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000031	index=0 case=in_shell_not_loaded mode=in_shell notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=3 want_lines=3 texts=1 buttons=back,show_saved want_buttons=back,show_saved card_h=330
+# prefs_png	3000000032	status=ok file=prefs-shell-in_shell_not_loaded-light.png w=1320 h=692
+# prefs_png	3000000033	status=ok file=prefs-shell-in_shell_not_loaded-dark.png w=1320 h=692
+# prefs_layout	3000000034	index=0 page=shell_in_shell_edited page_w=660 page_h=1406 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000035	index=0 case=in_shell_edited mode=in_shell_edited notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=3 want_lines=3 texts=1 buttons=back,show_saved want_buttons=back,show_saved card_h=240
+# prefs_png	3000000036	status=ok file=prefs-shell-in_shell_edited-light.png w=1320 h=512
+# prefs_png	3000000037	status=ok file=prefs-shell-in_shell_edited-dark.png w=1320 h=512
+# prefs_layout	3000000038	index=0 page=shell_layout_changed page_w=660 page_h=1366 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000039	index=0 case=layout_changed mode=layout_changed notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=2 want_lines=2 texts=1 buttons=switch,back,show_saved want_buttons=switch,back,show_saved card_h=200
+# prefs_png	3000000040	status=ok file=prefs-shell-layout_changed-light.png w=1320 h=432
+# prefs_png	3000000041	status=ok file=prefs-shell-layout_changed-dark.png w=1320 h=432
+# prefs_layout	3000000042	index=0 page=shell_layout_changed_no_shell page_w=660 page_h=1456 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000043	index=0 case=layout_changed_no_shell mode=layout_changed notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=2 want_lines=2 texts=1 buttons=back,show_saved want_buttons=back,show_saved card_h=290
+# prefs_png	3000000044	status=ok file=prefs-shell-layout_changed_no_shell-light.png w=1320 h=612
+# prefs_png	3000000045	status=ok file=prefs-shell-layout_changed_no_shell-dark.png w=1320 h=612
+# prefs_layout	3000000046	index=0 page=shell_backup_damaged page_w=660 page_h=1326 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000047	index=0 case=backup_damaged mode=backup_damaged notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=show_folder want_buttons=show_folder card_h=160
+# prefs_png	3000000048	status=ok file=prefs-shell-backup_damaged-light.png w=1320 h=352
+# prefs_png	3000000049	status=ok file=prefs-shell-backup_damaged-dark.png w=1320 h=352
+# prefs_layout	3000000050	index=0 page=shell_error page_w=660 page_h=1296 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000051	index=0 case=error mode=error notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=- want_buttons=- card_h=130
+# prefs_png	3000000052	status=ok file=prefs-shell-error-light.png w=1320 h=292
+# prefs_png	3000000053	status=ok file=prefs-shell-error-dark.png w=1320 h=292
+# prefs_layout	3000000054	index=0 page=shell_record_not_removed page_w=660 page_h=1326 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000055	index=0 case=record_not_removed mode=own_layout notice=record_not_removed resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=restart want_buttons=restart card_h=160
+# prefs_png	3000000056	status=ok file=prefs-shell-record_not_removed-light.png w=1320 h=352
+# prefs_png	3000000057	status=ok file=prefs-shell-record_not_removed-dark.png w=1320 h=352
+# prefs_layout	3000000058	index=0 page=shell_switched_restart_failed page_w=660 page_h=1406 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000059	index=0 case=switched_restart_failed mode=in_shell notice=switched_restart_failed resolves=1 version=1 card=1 gate=0 want_gate=0 lines=3 want_lines=3 texts=1 buttons=back,show_saved want_buttons=back,show_saved card_h=240
+# prefs_png	3000000060	status=ok file=prefs-shell-switched_restart_failed-light.png w=1320 h=512
+# prefs_png	3000000061	status=ok file=prefs-shell-switched_restart_failed-dark.png w=1320 h=512
+# prefs_layout	3000000062	index=0 page=shell_restored_restart_failed page_w=660 page_h=1296 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_shell	3000000063	index=0 case=restored_restart_failed mode=own_layout notice=restored_restart_failed resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=- want_buttons=- card_h=130
+# prefs_png	3000000064	status=ok file=prefs-shell-restored_restart_failed-light.png w=1320 h=292
+# prefs_png	3000000065	status=ok file=prefs-shell-restored_restart_failed-dark.png w=1320 h=292
+# prefs_shell	3000000066	index=0 case=back mode=ready notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=0 want_lines=0 texts=1 buttons=- want_buttons=- card_h=150
+# prefs_dep	3099999999	index=0 keys_before=0 keys_after=0 folder_before=none folder_after=none
 # prefs_open	3100000000	index=0 writes=0 keys=- field=1 editor=1 ended=1 columns=1
 # prefs_control	3250000000	index=0 id=display_size kind=popup found=1 keys=display_size expect=display_size ok=1 back=display_size
 # prefs_control	3300000000	index=0 id=column_header_size kind=popup found=1 keys=column_header_size expect=column_header_size ok=1 back=column_header_size

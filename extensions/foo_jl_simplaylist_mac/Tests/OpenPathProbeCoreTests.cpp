@@ -1930,6 +1930,106 @@ void testShellTrialPlan() {
     }
 }
 
+// P9-10's Sandbox part: the cases the prefs trial lays Try JL Shell out in. Together they show every mode of the trial
+// (LayoutChanged included), every note this page's own action can leave (RecordNotRemoved included), every button and
+// every kind of line; each name fits a file name; a case without jl_shell shows the install gate; no text keeps a
+// placeholder, and the way back by hand names the profile given.
+void testPrefsShellCases() {
+    using simplaylist::ShellCardButton;
+    using simplaylist::ShellCardLineKind;
+    using simplaylist::ShellCardNotice;
+    using simplaylist::ShellTrialMode;
+    using spl_probe::kPrefsShellCaseCount;
+    using spl_probe::kPrefsShellCases;
+    using spl_probe::prefsShellButtonName;
+    using spl_probe::prefsShellButtonsText;
+    using spl_probe::prefsShellCaseInputs;
+    using spl_probe::prefsShellNoticeName;
+    g_context = "prefs shell cases";
+    const std::string profile = "~/Library/foobar2000-v2";
+    const std::string date = "20 Nov 2026 at 08:00";
+    const ShellTrialMode modes[] = {ShellTrialMode::Ready,         ShellTrialMode::AlreadyShell,  ShellTrialMode::InShell,
+                                    ShellTrialMode::InShellEdited, ShellTrialMode::LayoutChanged, ShellTrialMode::OwnLayout,
+                                    ShellTrialMode::BackupDamaged, ShellTrialMode::Error};
+    const ShellCardNotice notices[] = {ShellCardNotice::SwitchedRestartFailed, ShellCardNotice::RestoredRestartFailed,
+                                       ShellCardNotice::RecordNotRemoved};
+    const ShellCardButton buttons[] = {ShellCardButton::Switch, ShellCardButton::Back, ShellCardButton::ShowSaved,
+                                       ShellCardButton::ShowFolder, ShellCardButton::Restart};
+    const ShellCardLineKind kinds[] = {ShellCardLineKind::Status, ShellCardLineKind::Note, ShellCardLineKind::Warning,
+                                       ShellCardLineKind::Path};
+    std::vector<std::string> names;
+    std::vector<ShellTrialMode> modesSeen;
+    std::vector<ShellCardNotice> noticesSeen;
+    std::vector<ShellCardButton> buttonsSeen;
+    std::vector<ShellCardLineKind> kindsSeen;
+    bool gateWithRow = false;
+    for (size_t i = 0; i < kPrefsShellCaseCount; i++) {
+        const spl_probe::PrefsShellCase &shellCase = kPrefsShellCases[i];
+        const std::string name = shellCase.name;
+        g_context = "prefs shell case " + name;
+        CHECK(!name.empty() && name.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string::npos,
+              "lower case and underscores");
+        CHECK(std::find(names.begin(), names.end(), name) == names.end(), "named once");
+        CHECK(name != "open" && name != "back", "not the names of the card as it opened and went back");
+        names.push_back(name);
+        CHECK(shellCase.resolves || shellCase.gate, "no jl_shell: the gate shows");
+        CHECK(shellCase.resolves || std::string(shellCase.version).empty(), "no version without jl_shell");
+        const simplaylist::ShellCardInputs inputs = prefsShellCaseInputs(shellCase, profile, date);
+        CHECK(inputs.mode == shellCase.mode && inputs.notice == shellCase.notice &&
+                  inputs.shellResolves == shellCase.resolves && inputs.shellVersion == shellCase.version,
+              "the case's inputs");
+        CHECK(inputs.profile == profile, "the profile given");
+        CHECK((shellCase.mode == ShellTrialMode::Error) == !inputs.layoutReason.empty(), "a reason only for Error");
+        CHECK((shellCase.notice == ShellCardNotice::RecordNotRemoved) == !inputs.noticeReason.empty(),
+              "a reason only for RecordNotRemoved");
+        const simplaylist::ShellCardRow row = simplaylist::shellCardRow(inputs);
+        CHECK(!row.empty() || shellCase.gate, "the card shows something: a row or the gate");
+        if (shellCase.gate && !row.empty()) gateWithRow = true;
+        for (const simplaylist::ShellCardLine &line : row.lines) {
+            CHECK(line.text.find('{') == std::string::npos && line.text.find('}') == std::string::npos, "no placeholder");
+            if (line.kind == ShellCardLineKind::Path) CHECK(line.text.find(profile) != std::string::npos, "the profile");
+            if (std::find(kindsSeen.begin(), kindsSeen.end(), line.kind) == kindsSeen.end()) kindsSeen.push_back(line.kind);
+        }
+        if (shellCase.mode == ShellTrialMode::InShell && shellCase.notice == ShellCardNotice::None) {
+            CHECK(row.lines.front().text.find(date) != std::string::npos, "InShell shows the record's time");
+        }
+        for (ShellCardButton button : row.buttons) {
+            if (std::find(buttonsSeen.begin(), buttonsSeen.end(), button) == buttonsSeen.end()) buttonsSeen.push_back(button);
+        }
+        if (std::find(modesSeen.begin(), modesSeen.end(), shellCase.mode) == modesSeen.end()) modesSeen.push_back(shellCase.mode);
+        if (shellCase.notice != ShellCardNotice::None &&
+            std::find(noticesSeen.begin(), noticesSeen.end(), shellCase.notice) == noticesSeen.end()) {
+            noticesSeen.push_back(shellCase.notice);
+        }
+    }
+    g_context = "prefs shell cases";
+    for (ShellTrialMode mode : modes) {
+        CHECK(std::find(modesSeen.begin(), modesSeen.end(), mode) != modesSeen.end(), simplaylist::shellTrialModeName(mode));
+    }
+    for (ShellCardNotice notice : notices) {
+        CHECK(std::find(noticesSeen.begin(), noticesSeen.end(), notice) != noticesSeen.end(), prefsShellNoticeName(notice));
+    }
+    for (ShellCardButton button : buttons) {
+        CHECK(std::find(buttonsSeen.begin(), buttonsSeen.end(), button) != buttonsSeen.end(), prefsShellButtonName(button));
+    }
+    CHECK_EQ(kindsSeen.size(), sizeof(kinds) / sizeof(kinds[0]), "every kind of line");
+    CHECK(gateWithRow, "a gate with a row under it");
+
+    // The words: one each, and the buttons joined in order.
+    std::vector<std::string> words;
+    for (ShellCardNotice notice : notices) words.push_back(prefsShellNoticeName(notice));
+    words.push_back(prefsShellNoticeName(ShellCardNotice::None));
+    for (ShellCardButton button : buttons) words.push_back(prefsShellButtonName(button));
+    std::vector<std::string> sorted = words;
+    std::sort(sorted.begin(), sorted.end());
+    CHECK(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end(), "no word twice");
+    CHECK(prefsShellButtonsText({}) == "-", "no button");
+    CHECK(prefsShellButtonsText({ShellCardButton::Back, ShellCardButton::ShowSaved}) == "back,show_saved", "in order");
+    CHECK(prefsShellButtonsText({ShellCardButton::Switch, ShellCardButton::Back, ShellCardButton::ShowSaved}) ==
+              "switch,back,show_saved",
+          "LayoutChanged's three");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -1980,5 +2080,6 @@ int main() {
     testGroupPatternTrial();
     testSortTrial();
     testShellTrialPlan();
+    testPrefsShellCases();
     TEST_MAIN_END();
 }
