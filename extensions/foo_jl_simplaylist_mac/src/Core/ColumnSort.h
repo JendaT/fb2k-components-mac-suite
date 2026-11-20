@@ -100,8 +100,9 @@ struct SortMark {
 // The host's undo and redo, Cmd+Z and Undo Sort among them, reach a panel in one of two ways, measured in the sandbox
 // (D303): a panel on a playlist that isn't active hears a clear and an add from the bound callback, a flush whose delta
 // moved tracks (noteFlush); a panel on the active playlist hears no item event at all, only two playlist switches, and its
-// session opens the list again on the switch's handler because the layout store marked the playlist since the panel last
-// heard every change to it (PlaylistViewportSession::openIfDifferent returns true, noteOpened). Either ends the mark. A
+// session opens the list again on the switch's handler, or for the panel's own armed Cmd+Z or Undo Sort right after the
+// undo (P9-8b), because the layout store marked the playlist since the panel last heard every change to it
+// (PlaylistViewportSession::openIfDifferent returns true, noteOpened). Either ends the mark. A
 // sort's own reorder ends the mark before it in its flush, and the sort sets the new one after that flush.
 class SortMarkKeeper {
 public:

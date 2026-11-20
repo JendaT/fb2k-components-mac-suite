@@ -5559,3 +5559,29 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   Return parked and not given back fails and says why. The self-test's fake writes the note as the probe now does.
 - **Untested in the host** until the welcome runs (done, style, mode-one) run again on this archive. Not checked: the real
   foobar2000 with an active window (a hands-on Return on the welcome sheet), beyond the standalone program above.
+
+## 2026-11-20: a header sort's undo opens its own window on the active playlist too (P9-8b, D305)
+
+- **Found** (P9-F1's note, measured in batch C's A/B on 16410813, `p9v-ab-*`): with `own_window` on, every sort step read
+  `own_windows` 1, but the undo steps on the active playlist (`10k_undo`, `10k_undo_sort`, the 50k ones, `200k_undo`) read 0
+  in both arms; only the bound variant's `bound_undo` read 1. P9-8 arms Cmd+Z and Undo Sort, with the mark live and its sort's
+  undo point, and flushes at once, but on the active playlist the host's undo brings that flush no item event (D303: two
+  switches only), so the arming went unused and the list opened again later, unarmed, on the first switch's handler
+  (`openIfDifferent`), keeping the old groups up until validation.
+- **Fix**: `-undoWithHeaderSortMark` (Cmd+Z and the menu's Undo Sort), after the undo and its flush, opens the list again
+  itself through the session's `openIfDifferent` while the arming is still there, and ends the mark when it opened; the
+  switches' handlers then find nothing marked since and open nothing. The arming still being there is the test: any flush
+  that reached the panel took it, so a bound panel on a playlist that isn't active (its clear and add from the bound
+  callback, taken armed by that flush) goes exactly as before, and so does an undo whose flush brought the panel any item
+  event. Not after `on_quit` (`hostIsShuttingDown`). The session is unchanged.
+- **Unchanged**: own_window off (the A/B's off arm), Redo, a second Cmd+Z, another panel on the playlist, and every undo
+  with no live mark still open on the switch handler, unarmed.
+- **Tests**: `PlaylistViewportSessionTests` `tableSortMark`: the Rig gains `undoWithSortMark`, the controller's sequence; on
+  the active playlist with tableSortMark's model of the host's undo (no playlist active, the undo, the playlist active again,
+  in one turn), one open right after the undo, the panel's own window, landing where the row on top was with the starting
+  order's group on top, the mark gone, and no open after the switches' handlers; a bound panel's own Cmd+Z is its flush's,
+  armed, with nothing opened after. With the Rig's reopen taken out, five checks of the active case fail. The earlier active
+  undo case now stands for an unarmed undo.
+- **Docs**: OPEN_PATH_PROBE.md's Header sort (the host's undo on the active playlist, P9-8's A/B).
+- **Classic**: unchanged: no header sort, no mark (benchmark checksum 4419639474). Untested in the host until `--sort` and
+  P9-8's A/B run again: the on arm's active undo steps should then read `own_windows` 1, the off arm's 0.

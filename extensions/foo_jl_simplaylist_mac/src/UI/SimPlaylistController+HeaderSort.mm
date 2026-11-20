@@ -17,6 +17,7 @@
 #include "../Core/PlaylistChangeFlush.h"
 #import "../Core/PlaylistCommands.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/ShutdownGate.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
@@ -174,13 +175,19 @@ struct OwnReorderScope {
         return;
     }
     // The undo puts back the order from before the sort (N4: its undo point is the sort's), so it's the panel's own reorder
-    // too (P9-8): armed for its flush, made here rather than on the callbacks' hop, then cleared. On the active playlist the
-    // host's undo brings no item event to that flush, only two switches, whose handler opens the list again unarmed and
-    // ends the mark there (D303).
+    // too (P9-8): armed for its flush, made here rather than on the callbacks' hop, then cleared. A bound panel on a
+    // playlist that isn't active hears the undo as a clear and an add from the bound callback, which that flush takes,
+    // armed, and any flush takes the arming. On the active playlist the host's undo brings that flush no item event, only
+    // two switches whose handler comes later (D303), so the arming is still there: the list is opened again here, armed,
+    // through openIfDifferent, as that handler would have opened it unarmed, and the open ends the mark (P9-8b, D305).
+    // Then the switches' handlers find nothing to do.
     const OwnReorderScope ownReorder{*self->_session};
     self->_session->expectOwnReorder(mark->ref);
     [commands undoPanelPlaylist];
     SimPlaylistCallbackManager::instance().flushPendingNow();
+    if (self->_session->ownReorderExpected() && !simplaylist::hostIsShuttingDown() && self->_session->openIfDifferent()) {
+        [self headerSortNoteOpened];
+    }
 }
 
 #pragma mark - The mark

@@ -3827,7 +3827,11 @@ undo and redo steps): Cmd+Z, Undo Sort and Redo on the active playlist reach the
 list again for the change no flush brought (`openIfDifferent`, FX5: `rebuild_b` after the first `h_switch`, nothing after the
 second), and from P9-F1 that open ends the mark, so `mark_col=-` after each undo. A bound panel's playlist that isn't active
 hears its undo from the bound callback as a clear and an add (`b_edits` 2), a delta that moves tracks, which ends the mark at
-the controller's flush right after the key; the bound variant passed on d3f3505a for that reason.
+the controller's flush right after the key; the bound variant passed on d3f3505a for that reason. From P9-8b (D305) the
+panel's own armed ⌘Z or Undo Sort (own_window on, the mark live with its undo point) makes that open itself, right after the
+undo and its empty flush, through `openIfDifferent` while still armed: `rebuild_b` comes inside the step's key or item, before
+the two `h_switch`, and nothing opens after either. A Redo, a second ⌘Z, another panel's undo and the off arm still open on the
+first `h_switch`.
 
 The report's `## Header sort` lists each launch's checks, then for the sort steps (`10k_click`, `10k_click_again`, the menu's,
 the 50k ones, `200k_click`, `bound_click`) and from P9-8 the first undo of each and Undo Sort (`10k_undo`, `10k_undo_sort`, the
@@ -3841,10 +3845,12 @@ point (N4), are the panel's own reorder (`PlaylistViewportSession::expectOwnReor
 once its flush has run). That flush, which would keep the old groups up until validation (about 130 ms at 50k, measured), opens
 a window instead, landing on the row that was on top before the edit, so the first draw has the new groups: in the on arm a
 sort step's `sort_flush` holds that window's read on main (its `sync` spans, as a count-changing replace's), and an undo's
-flush runs inside its step's ⌘Z or Undo Sort rather than on the callbacks' hop. That holds for a bound panel's undo only
-(`bound_undo` own_windows 1 on d3f3505a): on the active playlist the host's undo brings that flush no item event (above), so
-the list opens again unarmed on the switches' handler and the main variant's undo steps read `own_windows` 0 in both arms.
-Other panels on the
+flush runs inside its step's ⌘Z or Undo Sort rather than on the callbacks' hop. On the active playlist the host's undo brings
+that flush no item event (above), so until P9-8b the list opened again unarmed on the switches' handler and the main variant's
+undo steps read `own_windows` 0 in both arms (d3f3505a, 16410813; only `bound_undo` read 1). From P9-8b the controller opens it
+again right after the undo, still armed, through `openIfDifferent`, so in the on arm the A/B's undo steps on the active
+playlist (`10k_undo`, `10k_undo_sort`, the 50k ones, `200k_undo`) should read `own_windows` 1 too, and the off arm 0 as before
+(untested in the host until the A/B runs again). Other panels on the
 playlist, other components' sorts, Randomize, Reverse, the Sort submenu, a second ⌘Z and Redo keep today's path. Until its
 correction lands, that window stands for the groups P9-7 kept: an undo then (armed or not, a second ⌘Z and Redo too), and any
 replaceAll that keeps the count, lands on the row that was on top, as the kept groups showed it, not on the first track where

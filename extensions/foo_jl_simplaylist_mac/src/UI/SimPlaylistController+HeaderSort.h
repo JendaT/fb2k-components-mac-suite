@@ -21,15 +21,18 @@
 //  leaves none with its key. A change of tags (a modify) leaves it. The header bar's chevron follows it. The host's undo
 //  and redo, Cmd+Z and Undo Sort among them, end it one of two ways (D303): a bound panel on a playlist that isn't active
 //  hears a clear and an add from the bound callback, a delta that moved tracks; a panel on the active playlist hears only
-//  two switches, and its session opens the list again on their handler for the change no flush brought. The rules are
-//  Core/ColumnSort.h's SortMarkKeeper.
+//  two switches, and its session opens the list again for the change no flush brought: on their handler, or, for the
+//  panel's own armed Cmd+Z or Undo Sort, right after the undo (P9-8 below). The rules are Core/ColumnSort.h's
+//  SortMarkKeeper.
 //
 //  P9-8 (P9-D15, N4, N15): the sort's reorder is the session's own reorder (PlaylistViewportSession::expectOwnReorder), armed
 //  right before the reorder and cleared once its flush has run, so that flush opens a window with the new groups instead of
 //  keeping the old ones until validation. Cmd+Z and Undo Sort are armed the same way only while the mark is live and its sort
 //  made the undo point, and then flush at once; any other undo, and every redo, goes as before. On the active playlist that
-//  flush finds nothing, as the host's undo brings the panel no item event (D303), and the list opens again unarmed on the
-//  switches' handler. A probe plan's "own_window": false leaves everything unarmed, for the A/B.
+//  flush finds nothing, as the host's undo brings the panel no item event (D303), so the list is opened again right after
+//  the undo, still armed, through the session's openIfDifferent, which ends the mark, and the switches' handlers that come
+//  later find nothing to do (P9-8b, D305). A probe plan's "own_window": false leaves everything unarmed, for the A/B: the
+//  list then opens again unarmed on the switches' handler, as in P9-7.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone.
 //
@@ -66,7 +69,8 @@ NS_ASSUME_NONNULL_BEGIN
 // The menu's Undo Sort: the commands' undo of the panel's playlist, as Cmd+Z.
 - (void)headerUndoSort;
 // Cmd+Z's and Undo Sort's undo of the panel's playlist: armed as the panel's own reorder (P9-8) while the mark is live and its
-// sort made the undo point, otherwise the commands' undo alone.
+// sort made the undo point, its flush made at once and, if that flush held nothing for the panel (the active playlist's
+// undo), the session's openIfDifferent right after, still armed (P9-8b); otherwise the commands' undo alone.
 - (void)undoWithHeaderSortMark;
 
 // What clears the mark: a flush's changes, from the panel's apply path; the playlist the panel now shows, from its open

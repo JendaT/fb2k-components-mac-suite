@@ -629,6 +629,25 @@ public:
         sortMark.noteFlush(changes->deltas);
     }
 
+    // -undoWithHeaderSortMark with own_window on (P9-8, N4, P9-8b): restore is the host's undo as the commands make it.
+    // What the callbacks noted is flushed first; with no live mark whose sort made the undo point, the undo alone.
+    // Otherwise armed as the panel's own reorder, the undo, its flush at once, and, if that flush held nothing for the
+    // panel (the arming still there: the active playlist's undo, D303), the list opened again right there through
+    // openIfDifferent, the mark ended on true; then the arming cleared, whatever happened.
+    void undoWithSortMark(const std::function<void()> &restore) {
+        shared.flushNow();
+        const std::optional<SortMark> &mark = sortMark.mark();
+        if (!mark || !mark->madeUndoPoint) {
+            restore();
+            return;
+        }
+        session.expectOwnReorder(mark->ref);
+        restore();
+        shared.flushNow();
+        if (session.ownReorderExpected() && session.openIfDifferent()) sortMark.noteOpened();
+        session.clearOwnReorder();
+    }
+
     // Lookups first, as their answers can start spans, then jobs, until nothing's left.
     void completeEverything() {
         while (detector.pendingFinds() > 0 || detector.pendingJobs() > 0) {
@@ -4221,7 +4240,8 @@ void tableOwnReorder() {
 // switch or set-change handler made (openIfDifferent returning true). D303 found Cmd+Z and Undo Sort leaving it on the
 // active playlist: there the host's undo, and its redo, reach the panel as two switches and no item event of the
 // panels' own callback, so no delta ended it, though the switch handler opened the list again for the change no flush
-// brought.
+// brought. P9-8b (D305): the panel's own armed Cmd+Z or Undo Sort makes that open itself, right after the undo and still
+// armed, so it opens the panel's own window and the switches' handlers find nothing to do.
 void tableSortMark() {
     // The list's tracks in order, by path.
     const auto orderOf = [](Rig &r, const PlaylistRef &ref) {
@@ -4245,12 +4265,17 @@ void tableSortMark() {
     // The host's undo or redo of the active playlist as a panel on it hears it (D303, measured in the sandbox's sort
     // and listops trials): two switches, and no item event of the panels' own callback, while the layout store's
     // callback marks the playlist. The fake gets there by going to no playlist and back around it in one turn, so its
-    // clear and add land while nothing is active. Then the controller's own flush right after the key
-    // (-undoWithHeaderSortMark), which finds nothing, and the switches' handlers.
-    const auto hostRestoreOfActive = [](Rig &r, const PlaylistRef &ref, bool redo) {
+    // clear and add land while nothing is active.
+    const auto hostRestoreOfActiveOnly = [](Rig &r, const PlaylistRef &ref, bool redo) {
         r.host.activate(std::nullopt);
         const bool restored = redo ? r.host.redoRestore(ref) : r.host.undoRestore(ref);
         r.host.activate(ref);
+        return restored;
+    };
+    // That undo or redo unarmed, then a flush, which finds nothing, and later the switches' handlers: a Redo, an undo
+    // with own_window off (the probe's A/B), or one made by another panel on the playlist.
+    const auto hostRestoreOfActive = [&hostRestoreOfActiveOnly](Rig &r, const PlaylistRef &ref, bool redo) {
+        const bool restored = hostRestoreOfActiveOnly(r, ref, redo);
         r.shared.flushNow();
         return restored;
     };
@@ -4270,7 +4295,7 @@ void tableSortMark() {
         CHECK(r.sortMark.mark().has_value(), "still up once settled");
     }
 
-    g_context = "sort mark: Cmd+Z or Undo Sort on the active playlist ends it at the first switch's handler";
+    g_context = "sort mark: an unarmed undo on the active playlist ends it at the first switch's handler";
     {
         Rig r;
         const PlaylistRef a = r.add("A");
@@ -4291,6 +4316,44 @@ void tableSortMark() {
         r.completeEverything();
         CHECK(sameAsWholeList(r, a), "the starting order's groups");
         CHECK(!r.sortMark.mark().has_value(), "still none");
+    }
+
+    // P9-8b (D305): the panel's own Cmd+Z or Undo Sort while the mark is live and its sort made the undo point, as
+    // -undoWithHeaderSortMark makes it. The undo's flush holds nothing, so the arming is still there, and the open the
+    // first switch's handler would have made unarmed is made right after the undo, armed: the panel's own window, landing
+    // where the row on top was. The mark ends on it, and the switches' handlers open nothing.
+    g_context = "sort mark: the panel's own Cmd+Z or Undo Sort on the active playlist opens it again at once, armed";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        const std::vector<std::string> start = orderOf(r, a);
+        headerSort(r, a, false, 1000);
+        r.settle();
+        CHECK_TOP(r, 1503, 7, "the sort settled, the row on top kept");
+        r.resetCounts();
+        bool restored = false;
+        r.undoWithSortMark([&] { restored = hostRestoreOfActiveOnly(r, a, false); });
+        CHECK(restored, "the sort's undo point");
+        CHECK(orderOf(r, a) == start, "the starting order back");
+        CHECK_EQ(r.shared.flushes, 0, "no item event for the panels' own callback: nothing to flush");
+        CHECK_EQ(r.opens, 1, "A opened again right after the undo, before any handler ran");
+        CHECK_EQ(r.session.counts().ownWindows, 1, "armed: the panel's own window");
+        CHECK(!r.session.ownReorderExpected(), "the arming gone with it");
+        CHECK(!r.validationOut(), "not the old groups kept for validation");
+        CHECK(!r.sortMark.mark().has_value(), "that open ended the mark");
+        CHECK(groupAt(r.shown(), 1503).has_value() && groupAt(r.shown(), 1503) == wholeGroupAt(r, a, 1503),
+              "the starting order's group on top at once");
+        CHECK_TOP(r, 1503, 7, "the row on top kept, at its offset");
+        r.pump();
+        CHECK(isCurrent(r, a), "the panel never left A");
+        CHECK_EQ(r.opens, 1, "the two switches' handlers opened nothing more");
+        CHECK_EQ(r.session.counts().ownWindows, 1, "and no other window");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's once its correction lands");
+        CHECK_TOP(r, 1503, 7, "the row on top still kept");
+        CHECK(!r.sortMark.mark().has_value(), "still no mark");
     }
 
     // A click that finds the list in its order already sets a mark with no undo point and leaves the redo point.
@@ -4363,6 +4426,35 @@ void tableSortMark() {
         r.shared.flushNow();
         CHECK(!r.sortMark.mark().has_value(), "the redo's ended it too");
         CHECK(isCurrent(r, b), "B on screen throughout");
+    }
+
+    // The bound panel's own Cmd+Z as -undoWithHeaderSortMark makes it: its flush takes the clear and the add, armed, and
+    // takes the arming, so nothing is opened after it (P9-8b leaves this path as P9-8 made it).
+    g_context = "sort mark: a bound panel's own Cmd+Z is its flush's, armed, and nothing opens after it";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        headerSort(r, b, false, 1000);
+        r.settle();
+        r.resetCounts();
+        r.undoWithSortMark([&] { CHECK(r.host.undoRestore(b), "the sort's undo point"); });
+        CHECK_EQ(r.shared.flushes, 1, "the clear and the add, in the flush right after the undo");
+        CHECK(r.lastFlush && r.lastFlush->boundNotes == 2, "from the bound callback");
+        CHECK_EQ(r.opens, 1, "that flush opened B again");
+        CHECK_EQ(r.session.counts().ownWindows, 1, "armed: its own window");
+        CHECK(!r.sortMark.mark().has_value(), "its delta ended the mark");
+        r.pump();
+        CHECK_EQ(r.opens, 1, "nothing opened after it");
+        CHECK(isCurrent(r, b), "B on screen throughout");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, b), "B's starting order's groups");
     }
 }
 
