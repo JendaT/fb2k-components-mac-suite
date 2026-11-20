@@ -6818,8 +6818,11 @@ def browser_flags(launches):
 # hooks saw from the sheet's show to its end (welcome_writes, L5) each equal to expect.writes, the real store after it, and
 # the census judged exactly, with no migration allowance (L3): the deltas those writes make and nothing else beside the *
 # allowances. In every run Browsing's switch stays as the store held it and no jl: census delta comes (P9-2). Then what the
-# run adds: Done by Return's # welcome_return (D292), the style applied with no detection job, Browsing off with none of
-# the router's marks, the sheet again after a quit; launch 2 with no sheet and its census untouched; and nothing played.
+# run adds: Done by Return's # welcome_return (D292), the live preview (D310: after the choice and before the answer every
+# shown panel previews it with nothing written; a run that changes nothing previews nothing), what the answer leaves (Done
+# keeps the preview with nothing applied or drawn again, Skip reverts it, the quit reverts it before the sheet closes; the
+# style applied with no detection job where nothing previewed), Browsing off with none of the router's marks, the sheet
+# again after a quit; launch 2 with no sheet and its census untouched; and nothing played.
 # A key the sheet writes: the census codes a write of it must make, and those it may make beside them. Never a jl.browsing
 # key: the sheet has none (P9-2).
 WELCOME_KEY_CODES = {
@@ -6843,6 +6846,18 @@ WELCOME_WRITE_CLASSES = {"display_style": 2, "grid_tile_size": 2, "display_size"
 WELCOME_RETURN_FIELDS = ("key_window", "unparked", "event", "default_before", "default_after", "key_before", "key_after",
                          "enabled", "pressed", "ended")
 WELCOME_RETURN_CHECK = "Return reached Done: the sheet ended (D292)"
+# The live preview (D310): style_preview's c (Core/StylePreview.h's StylePreviewKind) for the welcome sheet's look, the
+# revert, and Done's keep.
+STYLE_PREVIEW_LOOK, STYLE_PREVIEW_REVERT, STYLE_PREVIEW_COMMIT = 4, 2, 3
+WELCOME_PREVIEW_CHECK = "The panels previewed the choice before the answer, with nothing written (D310)"
+WELCOME_NO_PREVIEW_CHECK = "Nothing changed, nothing previewed (D310)"
+WELCOME_KEPT_CHECK = ("The panels kept the preview after Done's writes: nothing applied or drawn again, no revert, no "
+                      "detection job (D310)")
+WELCOME_REVERTED_CHECK = ("The panels drew what the sheet preselected again: the preview reverted, nothing applied as "
+                          "settings, no detection job (D310)")
+WELCOME_QUIT_REVERT_CHECK = "The quit reverted the preview before the sheet closed (D310)"
+# # welcome_preview's and # welcome_applied's look fields, in the probe's order.
+WELCOME_LOOK_FIELDS = ("settle", "style", "want_style", "size", "want_size", "panels", "previewing", "matching")
 
 
 def welcome_trial_of(launch):
@@ -6996,6 +7011,131 @@ def welcome_return_check(launch):
     return WELCOME_RETURN_CHECK, ended, "%s: %s" % (words, how)
 
 
+def welcome_change_classes(choice):
+    """The settings classes the choice's change brings to a panel that shows it (D310), from # welcome_choice: the style
+    kLayout (2); the size of the chosen style's size pop-up, a row size kAppearance and kLayout (3), a tile size kLayout."""
+    if not choice:
+        return 0
+    style, size = to_int(choice.get("style")), to_int(choice.get("size"))
+    pre_style, pre_row, pre_tile = (to_int(choice.get(key)) for key in ("pre_style", "pre_row", "pre_tile"))
+    want = 0
+    if style != pre_style:
+        want |= 2
+    if size != (pre_tile if style == 2 else pre_row):
+        want |= 2 if style == 2 else 3
+    return want
+
+
+def welcome_look_words(note):
+    return " ".join("%s=%s" % (field, note.get(field, "-")) for field in WELCOME_LOOK_FIELDS)
+
+
+def welcome_look_ok(note, panels_wanted=None, previewing="all"):
+    """A # welcome_preview or # welcome_applied line that settled with every shown panel drawing what it wanted: at least
+    one panel (panels_wanted where the plan says), and previewing all of them or none."""
+    panels = to_int(note.get("panels")) or 0
+    wanted = panels if previewing == "all" else 0
+    return (note.get("settle") == "ok" and note.get("style") == note.get("want_style") and
+            note.get("size") == note.get("want_size") and panels >= max(1, panels_wanted or 0) and
+            to_int(note.get("matching")) == panels and to_int(note.get("previewing")) == wanted)
+
+
+def welcome_window(launch, start, end):
+    """The launch's events from start to end, both t_ns; none when either is missing."""
+    if start is None or end is None:
+        return []
+    return [e for e in launch.events if start <= e.t <= end]
+
+
+def welcome_preview_check(launch, expect):
+    """The live preview (D310), as the plan's expect.preview says: 1, one # welcome_preview that settled with every shown
+    panel previewing and drawing the choice, no write since the sheet showed, and from the sheet's image (noted right
+    before the controls were set) to it, the look's style_preview steps holding the classes the change brings, no settings
+    applied and no detection job; 0, no # welcome_preview and no style_preview step from the show to the end. None when the
+    plan says neither."""
+    wanted = to_int(expect.get("preview"))
+    if wanted is None:
+        return None
+    previews = welcome_notes(launch, "welcome_preview")
+    if wanted == 0:
+        shown_t = (welcome_times(launch, "welcome_shown") or [None])[0]
+        end_t = (welcome_times(launch, "welcome_end") or [None])[0]
+        steps = [e for e in launch.events if e.name == "style_preview" and shown_t is not None and e.t >= shown_t and
+                 (end_t is None or e.t <= end_t)]
+        return (WELCOME_NO_PREVIEW_CHECK, not previews and not steps,
+                "%d welcome_preview lines; %d style_preview from the show to the end" % (len(previews), len(steps)))
+    if len(previews) != 1:
+        return WELCOME_PREVIEW_CHECK, False, "%d welcome_preview lines" % len(previews)
+    note = previews[0]
+    choice = (welcome_notes(launch, "welcome_choice") or [None])[0]
+    want = welcome_change_classes(choice)
+    window = welcome_window(launch, (welcome_times(launch, "welcome_png") or [None])[0],
+                            welcome_times(launch, "welcome_preview")[0])
+    looks = [e.a for e in window if e.name == "style_preview" and e.c == STYLE_PREVIEW_LOOK and e.a != 0]
+    classes = 0
+    for mark in looks:
+        classes |= mark
+    applied = [e.a for e in window if e.name == "settings_applied" and e.a != 0]
+    jobs = Counter(e.name for e in window if e.name in WELCOME_DETECTION_EVENTS)
+    good = (welcome_look_ok(note, to_int(expect.get("panels"))) and note.get("writes") == "-" and want != 0 and
+            (classes & want) == want and not applied and not jobs)
+    return (WELCOME_PREVIEW_CHECK, good,
+            "%s writes=%s; from the choice: %d look steps, classes %s, the change wants %d; %d settings_applied with "
+            "classes; %s" % (welcome_look_words(note), note.get("writes", "-"), len(looks),
+                             ",".join(str(mark) for mark in looks) or "-", want, len(applied),
+                             ", ".join("%d %s" % (jobs[name], name) for name in WELCOME_DETECTION_EVENTS)))
+
+
+def welcome_answer_t(launch):
+    """When the answer came: # welcome_answer, noted right before it, else # welcome_choice for a launch from before D310,
+    which noted the choice right before the answer."""
+    return (welcome_times(launch, "welcome_answer") or welcome_times(launch, "welcome_choice") or [None])[0]
+
+
+def welcome_after_preview_check(launch, spec, expect):
+    """What the answer left where the panels previewed (D310), from the answer to # welcome_applied: Done, every shown
+    panel drawing the choice with no session left, no settings applied and no preview step with classes (nothing drawn
+    again, no revert), and the keep's step; Skip, every shown panel drawing what the sheet preselected with no session
+    left, a revert step holding the classes the change brought, and no settings applied. No detection job either way."""
+    done = spec.get("action") == "done"
+    what = WELCOME_KEPT_CHECK if done else WELCOME_REVERTED_CHECK
+    applied = (welcome_notes(launch, "welcome_applied") or [None])[0]
+    if applied is None:
+        return what, False, "no welcome_applied line"
+    window = welcome_window(launch, welcome_answer_t(launch), (welcome_times(launch, "welcome_applied") or [None])[0])
+    jobs = Counter(e.name for e in window if e.name in WELCOME_DETECTION_EVENTS)
+    settings = [e.a for e in window if e.name == "settings_applied" and e.a != 0]
+    steps = [(e.c, e.a) for e in window if e.name == "style_preview"]
+    keeps = [a for c, a in steps if c == STYLE_PREVIEW_COMMIT]
+    reverts = [a for c, a in steps if c == STYLE_PREVIEW_REVERT and a != 0]
+    drawn = [a for _, a in steps if a != 0]
+    want = welcome_change_classes((welcome_notes(launch, "welcome_choice") or [None])[0])
+    look = welcome_look_ok(applied, to_int(expect.get("panels")), previewing="none")
+    if done:
+        good = look and keeps and not drawn and not settings and not jobs
+    else:
+        reverted = 0
+        for mark in reverts:
+            reverted |= mark
+        good = look and reverts and (reverted & want) == want and not settings and not jobs
+    return (what, bool(good),
+            "%s; from the answer: %d keep steps, %d revert steps with classes %s (the change brought %d), %d other steps "
+            "with classes, %d settings_applied with classes; %s" % (
+                welcome_look_words(applied), len(keeps), len(reverts), ",".join(str(mark) for mark in reverts) or "-",
+                want, len(drawn) - len(reverts), len(settings),
+                ", ".join("%d %s" % (jobs[name], name) for name in WELCOME_DETECTION_EVENTS)))
+
+
+def welcome_quit_revert_check(launch):
+    """A quit with the preview up (D310): from # welcome_preview to the quit's # welcome_end, a revert step with classes."""
+    window = welcome_window(launch, (welcome_times(launch, "welcome_preview") or [None])[0],
+                            (welcome_times(launch, "welcome_end") or [None])[0])
+    reverts = [e.a for e in window if e.name == "style_preview" and e.c == STYLE_PREVIEW_REVERT and e.a != 0]
+    return (WELCOME_QUIT_REVERT_CHECK, bool(reverts),
+            "%d revert steps with classes %s between the preview and the end" % (
+                len(reverts), ",".join(str(mark) for mark in reverts) or "-"))
+
+
 def welcome_checks(l0, l1, l2):
     """The three launches of a welcome run: (what, passed, what it rests on)."""
     checks = []
@@ -7047,6 +7187,9 @@ def welcome_checks(l0, l1, l2):
                                                                               end.get("readback", "-")) if ends else "")))
     if spec.get("action") == "done" and spec.get("via") == "key":
         checks.append(welcome_return_check(l1))
+    preview = welcome_preview_check(l1, expect)
+    if preview is not None:
+        checks.append(preview)
     named = welcome_list(end.get("writes"))
     checks.append(("Its writes, as the coordinator names them, are %s" % (", ".join(writes) or "none"),
                    bool(ends) and named == writes, "writes=%s" % (end.get("writes", "-") if ends else "no welcome_end")))
@@ -7095,13 +7238,16 @@ def welcome_checks(l0, l1, l2):
                        "marks (K11, L2)", off and not marks,
                        "pinned jl.browsing.enabled=%s; router_on=%s; %d router_lock, %d router_prop" % (
                            mode if mode is not None else "-", router_on, marks["router_lock"], marks["router_prop"])))
-    if to_int(spec.get("applied")) == 1:
-        # From the answer, which the probe gives right after its welcome_choice line, to welcome_applied. Not from
-        # welcome_end: the coordinator posts SettingsChanged inside its writes, so each panel applies them and marks
+    if to_int(spec.get("applied")) == 1 and (to_int(expect.get("preview")) == 1 or welcome_notes(l1, "welcome_preview")):
+        # The panels previewed the choice, or the plan says they must have (D310): what the answer left, kept or reverted.
+        checks.append(welcome_after_preview_check(l1, spec, expect))
+    elif to_int(spec.get("applied")) == 1:
+        # From the answer (# welcome_answer, noted right before it; # welcome_choice before D310) to welcome_applied. Not
+        # from welcome_end: the coordinator posts SettingsChanged inside its writes, so each panel applies them and marks
         # settings_applied before the coordinator notes welcome_end after them (D306). One mark must hold every class the
         # writes bring: a panel that applied the style and the size.
         applied = (welcome_notes(l1, "welcome_applied") or [None])[0]
-        answer_t = (welcome_times(l1, "welcome_choice") or [None])[0]
+        answer_t = welcome_answer_t(l1)
         applied_t = (welcome_times(l1, "welcome_applied") or [None])[0]
         window = [e for e in l1.events if answer_t is not None and applied_t is not None and answer_t <= e.t <= applied_t]
         jobs = Counter(e.name for e in window if e.name in WELCOME_DETECTION_EVENTS)
@@ -7118,6 +7264,9 @@ def welcome_checks(l0, l1, l2):
                            applied.get("settle", "-"), applied.get("style", "-"), applied.get("want_style", "-"), len(marks),
                            ",".join(str(mark) for mark in marks) or "-", want,
                            ", ".join("%d %s" % (jobs[name], name) for name in WELCOME_DETECTION_EVENTS))))
+
+    if closed and to_int(expect.get("preview")) == 1:
+        checks.append(welcome_quit_revert_check(l1))
 
     shown2 = welcome_notes(l2, "welcome_shown")
     reasons2 = [f.get("reason", "-") for f in welcome_notes(l2, "welcome_check")]

@@ -5830,6 +5830,15 @@ void clearConfigWriteKeys() {
     g_configWriteKeys.clear();
 }
 
+// The writes the hooks have kept since the last "# welcome_shown", by name or family as "# welcome_writes" names them,
+// joined by commas, "-" for none: what the welcome trial's preview check finds (D310), before the answer.
+std::string welcomeWritesSoFar() {
+    std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+    std::string keys;
+    for (const std::string &key : g_welcomeWrites) keys += (keys.empty() ? "" : ",") + key;
+    return keys.empty() ? std::string("-") : keys;
+}
+
 // A style_menu or style_preview mark, into the menu trial's record while it's on.
 void noteStyleMenuMark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
     if (!g_recordStyleMenu) return;
@@ -5840,7 +5849,7 @@ void noteStyleMenuMark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         if (a == style_menu_highlight || a == style_menu_action) word += formatted(":%d", b);
         if (a == style_menu_end) word += formatted(":%d", b);
     } else {
-        word = c == 2 ? "apply_revert" : c == 3 ? "apply_commit" : "apply";
+        word = c == 2 ? "apply_revert" : c == 3 ? "apply_commit" : c == 4 ? "apply_look" : "apply";
         word += formatted(":%d:%d", b, a);
     }
     g_styleMenuOrder += (g_styleMenuOrder.empty() ? "" : ",") + word;
@@ -11634,8 +11643,11 @@ void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 //      and both sizes), then up to 10 s for the sheet (simplaylist::probeWelcomeSheet), else the end with no_sheet;
 //   2. half a second for it to settle, then its content drawn into welcome-<action>.png in the launch's folder (fixed texts,
 //      no playlist data);
-//   3. the controls set as clicks set them, each by its pick (keep, or a value other than the real one, L4), then the
-//      answer: Return or Escape as key-downs through the sheet's window (via key), or a click on Done or Skip (via button).
+//   3. the controls set as clicks set them, each by its pick (keep, or a value other than the real one, L4). When that moves
+//      a control from what the sheet preselected, the live preview (D310): up to 10 s for every shown panel to preview the
+//      sheet's look and draw the chosen style and size, then quiet for 300 ms, with the writes the hooks kept since the
+//      sheet showed (none expected); then the answer: Return or Escape as key-downs through the sheet's window (via key),
+//      or a click on Done or Skip (via button).
 //      On a window that isn't key, Return first takes the step AppKit takes for the default button when the window
 //      becomes key, giving back the Return it parks while the window isn't (D303); it reads whether Done is what Return
 //      presses (its key equivalent Return, the window's default button) and, when the event didn't end the sheet and it
@@ -11643,7 +11655,9 @@ void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 //      With action quit it stays up, and the plan's quit ends it as Closed;
 //   4. up to 5 s for its end, then the real store read again, the switch with it (the verdict wants it as it was), and the
 //      router's mode as it applied it;
-//   5. with applied, up to 10 s for the panel to draw the chosen style and go quiet for 300 ms.
+//   5. with applied, up to 10 s for every shown panel to draw what the answer leaves, with no preview under way, and go
+//      quiet for 300 ms: Done the chosen style and size (kept from the preview, D310), Skip what the sheet preselected
+//      (the preview reverted).
 // The coordinator's own lines (welcome_check, welcome_shown, welcome_end, welcome_writes) come at the next flush with their
 // times, and probe_report.py --welcome-verdict matches them by t_ns. Nothing here starts playback or makes a playlist call
 // beyond the count below; the sheet's answer writes what the coordinator writes. The trial's lines:
@@ -11651,12 +11665,19 @@ void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 //   # trial_begin         index= kind=welcome action= via= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
 //   # welcome_png         status=ok file=welcome-<action>.png | status=failed reason=no_render
 //   # welcome_choice      index= style= size= pre_style= pre_row= pre_tile= set=0|1
+//   # welcome_preview     index= settle=ok|timeout waited_ms= style= want_style= size= want_size= panels= previewing= matching= writes=<keys>|- draws=
+//   # welcome_answer      index= action= via=
 //   # welcome_return      index= key_window=0|1 unparked=0|1 event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
 //   # welcome_keys        index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size= router_on=0|1
-//   # welcome_applied     index= settle=ok|timeout waited_ms= style= want_style= draws=
+//   # welcome_applied     index= settle=ok|timeout waited_ms= style= want_style= size= want_size= panels= previewing= matching= draws=
 //   # trial_end           index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
 //
 // A real value is "-" for a missing key; real_mode and jl_browsing_mode are jl.browsing.enabled's. playlists is a count.
+// welcome_preview comes only when the choice moved a control (D310): style and size are the first-drawn shown panel's (the
+// size its style's size pop-up names: the tile size in Grid, else the row size as drawn), want_* the choice's, panels the
+// shown panels, previewing those with the sheet's preview session under way, matching those drawing the wanted style and
+// size, writes what the hooks kept since the sheet showed. welcome_answer comes right before the answer, which is where
+// the verdict's after-the-answer window opens. welcome_applied's fields are welcome_preview's for what the answer leaves.
 // welcome_return comes only for Done by key, right after the answer: key_window=1 when the sheet's window was key,
 // unparked=1 when AppKit's key step gave Done its Return back, event=1 when the key event ended the sheet, the window's
 // default button and Done's key equivalent before the event (after the key step) and after the answer, Done enabled,
@@ -11682,6 +11703,13 @@ struct WelcomeRun {
     size_t playlistsAtStart = 0;
     SimPlaylistWelcomeSheet *sheet = nil;
     WelcomeTrialChoice choice;
+    // What the sheet preselected: the style, and the size its size pop-up showed (welcomeSizeValue).
+    long preStyle = 0;
+    long preSize = 1;
+    // The choice moved a control, so the panels preview it (D310); when the controls were set, and the draws then.
+    bool changed = false;
+    uint64_t changeNs = 0;
+    uint64_t drawsAtChange = 0;
     uint64_t endedNs = 0;
     uint64_t drawsAtEnd = 0;
 };
@@ -11736,13 +11764,46 @@ void welcomeError(const WelcomeRunPtr &run, const char *reason) {
     welcomeFinish(run, "error");
 }
 
+// The shown panels (panelHidden's) as the welcome trial reads them (D310): how many, how many with the sheet's preview
+// session under way, how many draw the wanted style and size (the size the style's size pop-up names), and the first-drawn
+// shown panel's style and size (welcomePanel), -1 with none.
+struct WelcomePanelLooks {
+    int shown = 0;
+    int previewing = 0;
+    int matching = 0;
+    long style = -1;
+    long size = -1;
+};
+
+WelcomePanelLooks welcomePanelLooks(long wantStyle, long wantSize) {
+    WelcomePanelLooks looks;
+    SimPlaylistController *reference = welcomePanel();
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (panelHidden(controller)) continue;
+        NSDictionary<NSString *, NSNumber *> *look = [controller probeAppliedLook];
+        const long style = look[@"style"].longValue;
+        const long size = look[@"size"].longValue;
+        looks.shown++;
+        if (look[@"welcome"].intValue == 1) looks.previewing++;
+        if (style == wantStyle && size == wantSize) looks.matching++;
+        if (controller == reference) {
+            looks.style = style;
+            looks.size = size;
+        }
+    }
+    return looks;
+}
+
+// What the answer leaves (D310): Done the choice, kept from the preview; Skip what the sheet preselected, the preview
+// reverted. Every shown panel draws it with no preview session left, then 300 ms quiet, from the end or its last draw.
 void welcomeAppliedWait(WelcomeRunPtr run) {
-    SimPlaylistController *controller = welcomePanel();
-    SimPlaylistView *view = controller.playlistView;
-    const long style = view ? (long)[view probeDisplayStyle] : -1;
+    const bool done = run->action == "done";
+    const long wantStyle = done ? run->choice.style : run->preStyle;
+    const long wantSize = done ? run->choice.size : run->preSize;
+    const WelcomePanelLooks looks = welcomePanelLooks(wantStyle, wantSize);
     const uint64_t now = nowNs();
-    const bool quiet = g_lastDrawNs > run->endedNs && now - g_lastDrawNs >= kWelcomeQuietNs;
-    const bool ready = style == run->choice.style && quiet;
+    const bool quiet = now - std::max(g_lastDrawNs, run->endedNs) >= kWelcomeQuietNs;
+    const bool ready = looks.shown > 0 && looks.matching == looks.shown && looks.previewing == 0 && quiet;
     const uint64_t waited = now - run->endedNs;
     if (!ready && waited < kWelcomeSettleWaitNs) {
         afterMs(kWelcomePollMs, ^{
@@ -11750,9 +11811,11 @@ void welcomeAppliedWait(WelcomeRunPtr run) {
         });
         return;
     }
-    note("welcome_applied", "index=%lu settle=%s waited_ms=%llu style=%ld want_style=%ld draws=%llu", (unsigned long)run->index,
-         ready ? "ok" : "timeout", waited / NSEC_PER_MSEC, style, run->choice.style,
-         (unsigned long long)(g_drawCount - run->drawsAtEnd));
+    note("welcome_applied",
+         "index=%lu settle=%s waited_ms=%llu style=%ld want_style=%ld size=%ld want_size=%ld panels=%d previewing=%d "
+         "matching=%d draws=%llu",
+         (unsigned long)run->index, ready ? "ok" : "timeout", waited / NSEC_PER_MSEC, looks.style, wantStyle, looks.size,
+         wantSize, looks.shown, looks.previewing, looks.matching, (unsigned long long)(g_drawCount - run->drawsAtEnd));
     welcomeFinish(run, "ok");
 }
 
@@ -11788,6 +11851,40 @@ void welcomeWaitEnd(WelcomeRunPtr run, uint64_t sinceNs) {
     });
 }
 
+void welcomeAnswer(WelcomeRunPtr run);
+
+// The live preview (D310): every shown panel previewing the sheet's look and drawing the chosen style and size, then 300 ms
+// quiet, up to 10 s; then the answer, or with action quit the trial's end, the sheet left up.
+void welcomePreviewWait(WelcomeRunPtr run) {
+    SimPlaylistWelcomeSheet *sheet = run->sheet;
+    if (sheet.ended || simplaylist::probeWelcomeSheet() != sheet) {
+        welcomeFinish(run, "ended_early");
+        return;
+    }
+    const WelcomePanelLooks looks = welcomePanelLooks(run->choice.style, run->choice.size);
+    const uint64_t now = nowNs();
+    const bool quiet = now - std::max(g_lastDrawNs, run->changeNs) >= kWelcomeQuietNs;
+    const bool ready = looks.shown > 0 && looks.matching == looks.shown && looks.previewing == looks.shown && quiet;
+    const uint64_t waited = now - run->changeNs;
+    if (!ready && waited < kWelcomeSettleWaitNs) {
+        afterMs(kWelcomePollMs, ^{
+            welcomePreviewWait(run);
+        });
+        return;
+    }
+    note("welcome_preview",
+         "index=%lu settle=%s waited_ms=%llu style=%ld want_style=%ld size=%ld want_size=%ld panels=%d previewing=%d "
+         "matching=%d writes=%s draws=%llu",
+         (unsigned long)run->index, ready ? "ok" : "timeout", waited / NSEC_PER_MSEC, looks.style, run->choice.style,
+         looks.size, run->choice.size, looks.shown, looks.previewing, looks.matching, welcomeWritesSoFar().c_str(),
+         (unsigned long long)(g_drawCount - run->drawsAtChange));
+    if (run->action == "quit") {
+        welcomeFinish(run, "ok");
+        return;
+    }
+    welcomeAnswer(run);
+}
+
 void welcomeDrive(WelcomeRunPtr run) {
     SimPlaylistWelcomeSheet *sheet = run->sheet;
     if (sheet.ended || simplaylist::probeWelcomeSheet() != sheet) {
@@ -11802,13 +11899,34 @@ void welcomeDrive(WelcomeRunPtr run) {
     }
     const simplaylist::WelcomeValues pre = sheet.values;
     run->choice = welcomeTrialChoice(run->style, run->size, run->real, pre.style, pre.rowSize, pre.tileSize);
+    run->preStyle = pre.style;
+    run->preSize = simplaylist::welcomeSizeValue(pre);
+    const long preShownSize = run->choice.style == simplaylist::kDisplayStyleGrid ? pre.tileSize : pre.rowSize;
+    run->changed = run->choice.style != pre.style || run->choice.size != preShownSize;
+    run->changeNs = nowNs();
+    run->drawsAtChange = g_drawCount;
     const BOOL set = [sheet probeChooseStyle:run->choice.style size:run->choice.size];
     note("welcome_choice", "index=%lu style=%ld size=%ld pre_style=%ld pre_row=%ld pre_tile=%ld set=%d",
          (unsigned long)run->index, run->choice.style, run->choice.size, pre.style, pre.rowSize, pre.tileSize, set ? 1 : 0);
+    if (run->changed) {
+        welcomePreviewWait(run);
+        return;
+    }
     if (run->action == "quit") {
         welcomeFinish(run, "ok");
         return;
     }
+    welcomeAnswer(run);
+}
+
+// The answer, noted first: the verdict's window for what it leaves opens here (D306, D310).
+void welcomeAnswer(WelcomeRunPtr run) {
+    SimPlaylistWelcomeSheet *sheet = run->sheet;
+    if (sheet.ended || simplaylist::probeWelcomeSheet() != sheet) {
+        welcomeFinish(run, "ended_early");
+        return;
+    }
+    note("welcome_answer", "index=%lu action=%s via=%s", (unsigned long)run->index, run->action.c_str(), run->via.c_str());
     const uint64_t answeredNs = nowNs();
     if (run->action == "done") {
         if (run->via == "key") {

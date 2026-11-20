@@ -4787,9 +4787,12 @@ for arguments, wanted in ((["--browser-verdict", os.path.join(FIXTURES, BROWSER_
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]),
           (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
 
-# The welcome trial (Z6, measure_open_path.sh --welcome; P9-2, the look only): four runs of three launches, welcomeok
-# (skip), welcomestyle (style), welcomequit (quit) and welcomemode (mode-one: the switch seeded at 1 and unpinned, another
-# style), each passing. Each failing case is a copy with one thing broken, as the negative controls the orchestrator runs
+# The welcome trial (Z6, measure_open_path.sh --welcome; P9-2, the look only): five runs of three launches, welcomeok
+# (skip), welcomestyle (style), welcomequit (quit), welcomemode (mode-one: the switch seeded at 1 and unpinned, another
+# style) and welcomedone (done), each passing. From D310 the panels preview each change live: skip, style, quit and
+# mode-one choose another look, previewed before the answer with nothing written (# welcome_preview, style_preview look
+# steps); skip's Escape reverts it, style's and mode-one's Done keep it with nothing drawn again, quit's quit reverts it
+# before the sheet closes; done changes nothing and previews nothing. Each failing case is a copy with one thing broken, as the negative controls the orchestrator runs
 # (p8-design L5): the default pin (no sheet), the probe's welcome_fault extra_write, and a plan with a wrong expect.writes;
 # then a same-value rewrite only the hooks can see, and the switch changed or turned on. Done by Return (style, mode-one)
 # has the probe's # welcome_return (D292): in each the window wasn't key and AppKit's key step gave Done's Return back
@@ -4813,6 +4816,13 @@ W_PLAYED = "Nothing played: no guard stop, no Play recorded (K2)"
 W_APPLIED = "The panel drew the chosen style, its settings applied, with no detection job or open"
 W_AGAIN = "Launch 2 showed the sheet again, and its quit closed it with nothing written"
 W_RETURN = "Return reached Done: the sheet ended (D292)"
+W_PREVIEW = "The panels previewed the choice before the answer, with nothing written (D310)"
+W_NO_PREVIEW = "Nothing changed, nothing previewed (D310)"
+W_KEPT = "The panels kept the preview after Done's writes: nothing applied or drawn again, no revert, no detection job (D310)"
+W_REVERTED = ("The panels drew what the sheet preselected again: the preview reverted, nothing applied as settings, no "
+              "detection job (D310)")
+W_QUIT_REVERT = "The quit reverted the preview before the sheet closed (D310)"
+W_DONE = "welcomedone"
 
 
 def welcome_folders(label):
@@ -4873,16 +4883,21 @@ for label in (W_OK, W_STYLE, W_QUIT, W_MODE):
     check("welcome: %s passes" % label, report.welcome_verdict(*welcome_folders(label)), "pass")
 ok_launches = [report.verdict_launch(folder) for folder in welcome_folders(W_OK)]
 check("welcome: skip's checks", [what for what, _, _ in report.welcome_checks(*ok_launches)],
-      [W_PRIMED, W_REAL, W_RAN, W_ONE, W_PRE, "It ended skip via key", "Its writes, as the coordinator names them, are welcome_seen",
-       W_SEEN, W_STORE, W_CENSUS, W_SWITCH, W_MARKS, W_BACK, W_BACK_CENSUS, W_PLAYED])
+      [W_PRIMED, W_REAL, W_RAN, W_ONE, W_PRE, "It ended skip via key", W_PREVIEW,
+       "Its writes, as the coordinator names them, are welcome_seen", W_SEEN, W_STORE, W_CENSUS, W_SWITCH, W_MARKS,
+       W_REVERTED, W_BACK, W_BACK_CENSUS, W_PLAYED])
 check("welcome: the coordinator's lines read by time, not by their place in the file",
       [tag for tag, _, _ in sorted(ok_launches[1].welcome_lines, key=lambda line: line[1])],
-      ["welcome_check", "welcome_shown", "welcome_png", "welcome_choice", "welcome_end", "welcome_writes", "welcome_keys"])
+      ["welcome_check", "welcome_shown", "welcome_png", "welcome_choice", "welcome_preview", "welcome_answer", "welcome_end",
+       "welcome_writes", "welcome_keys", "welcome_applied"])
 mode_launches = [report.verdict_launch(folder) for folder in welcome_folders(W_MODE)]
-check("welcome: mode-one's checks add Return's after the end, the seed, and Browsing off unpinned",
+check("welcome: mode-one's checks add Return's after the end, the preview, the seed, Browsing off unpinned and the keep",
       [what for what, _, _ in report.welcome_checks(*mode_launches)][5:],
-      ["It ended done via key", W_RETURN, "Its writes, as the coordinator names them, are display_style, welcome_seen", W_SEEN,
-       W_STORE, W_CENSUS, W_SWITCH, W_SEED, W_MARKS, W_BACK, W_BACK_CENSUS, W_PLAYED])
+      ["It ended done via key", W_RETURN, W_PREVIEW, "Its writes, as the coordinator names them, are display_style, welcome_seen",
+       W_SEEN, W_STORE, W_CENSUS, W_SWITCH, W_SEED, W_MARKS, W_KEPT, W_BACK, W_BACK_CENSUS, W_PLAYED])
+check("welcome: done's checks: Return's, and nothing previewed",
+      [what for what, _, _ in report.welcome_checks(*(report.verdict_launch(f) for f in welcome_folders(W_DONE)))][5:8],
+      ["It ended done via key", W_RETURN, W_NO_PREVIEW])
 check_true("welcome: mode-one's switch held at 1, the router off",
            "jl.browsing.enabled 1 at the start, 1 after the answer; jl deltas: none" in next(
                e for w, _, e in report.welcome_checks(*mode_launches) if w == W_SWITCH) and
@@ -4949,12 +4964,14 @@ check("welcome: the default pin fails it (L5)", welcome_case(
     W_OK, 1, welcome_line("pin_settings", "welcome_seen=real", "welcome_seen=1"),
     welcome_line("welcome_check", "reason=scheduled", "reason=answered"),
     edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith(
-        ("# welcome_shown", "# welcome_end", "# welcome_writes", "# welcome_png", "# welcome_choice", "# welcome_keys"))]),
+        ("# welcome_shown", "# welcome_end", "# welcome_writes", "# welcome_png", "# welcome_choice", "# welcome_keys",
+         "# welcome_preview", "# welcome_answer", "# welcome_applied")) and "\tstyle_preview\t" not in l]),
     welcome_line("trial_end", "status=ok", "status=no_sheet"),
     edit_after(lambda lines: [l.replace("vh=" + "51" * 32, "vh=none").replace("key=welcome_seen table=configInts",
                                                                                 "key=welcome_seen table=-") for l in lines])),
-    welcome_fail(W_REAL, W_RAN, W_ONE, W_PRE, "It ended skip via key",
-                 "Its writes, as the coordinator names them, are welcome_seen", W_SEEN, W_STORE, W_CENSUS, W_SWITCH))
+    welcome_fail(W_REAL, W_RAN, W_ONE, W_PRE, "It ended skip via key", W_PREVIEW,
+                 "Its writes, as the coordinator names them, are welcome_seen", W_SEEN, W_STORE, W_CENSUS, W_SWITCH,
+                 W_REVERTED))
 # welcome_fault extra_write: Skip writes display_size too.
 check("welcome: the probe's welcome_fault extra_write fails it (L5)", welcome_case(
     W_OK, 1, welcome_line("welcome_end", "writes=welcome_seen", "writes=display_size,welcome_seen"),
@@ -4974,7 +4991,7 @@ with tempfile.TemporaryDirectory() as folder:
 # A plan with a wrong expect.writes.
 check("welcome: a wrong expect.writes fails it (L5)", welcome_case(
     W_OK, 1, welcome_plan(lambda spec: spec["expect"].update(writes=["display_size", "welcome_seen"]))),
-    welcome_fail("Its writes, as the coordinator names them, are display_size, welcome_seen", W_SEEN, W_CENSUS))
+    welcome_fail("Its writes, as the coordinator names them, are display_size, welcome_seen", W_SEEN, W_STORE, W_CENSUS))
 check("welcome: an expect.writes out of order fails it", welcome_case(
     W_STYLE, 1, welcome_plan(lambda spec: spec["expect"].update(writes=["display_size", "display_style", "welcome_seen"]))),
     welcome_fail("Its writes, as the coordinator names them, are display_size, display_style, welcome_seen", W_SEEN))
@@ -5059,17 +5076,18 @@ check("welcome: a guard line in any launch (K2)", welcome_case(
 check("welcome: a Play recorded (K2)", welcome_case(
     W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + ["# router_start\t8000000000\tplaylist=nowplaying item=3"])),
     welcome_fail(W_PLAYED))
-check("welcome: style's detection job after the answer", welcome_case(
-    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3800000000\tjob_compile_b\t259\t0\t0\t0"])), welcome_fail(W_APPLIED))
-check("welcome: style not drawn", welcome_case(
-    W_STYLE, 1, welcome_line("welcome_applied", "settle=ok waited_ms=340 style=1", "settle=timeout waited_ms=10000 style=0")),
-    welcome_fail(W_APPLIED))
-check("welcome: style's settings never applied", welcome_case(
-    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if "\tsettings_applied\t" not in l])), welcome_fail(W_APPLIED))
-# D306: the coordinator posts SettingsChanged inside its writes, so the panel's settings_applied comes before welcome_end
-# (27 us before it in the sandbox at 16410813, classes 3), and the window opens at the answer, the probe's welcome_choice.
-# One mark must hold the classes the writes bring: kLayout for the style, kAppearance and kLayout for the row size.
+# D306, on the style fixture as a build from before D310 writes it (no preview: no # welcome_preview, no style_preview step,
+# and the plan with no expect.preview): the coordinator posts SettingsChanged inside its writes, so the panel's
+# settings_applied comes before welcome_end (27 us before it in the sandbox at 16410813, classes 3), and the window opens at
+# the answer (# welcome_answer; # welcome_choice before it). One mark must hold the classes the writes bring: kLayout for
+# the style, kAppearance and kLayout for the row size.
 W_APPLIED_MARK = "3649973000\tsettings_applied\t259\t3\t0\t0"
+W_PRE_D310 = (
+    welcome_plan(lambda spec: spec["expect"].pop("preview", None)),
+    edit_file("events-1.tsv", lambda lines: [
+        W_APPLIED_MARK if l.startswith("3649973000\tsettings_applied\t") else l for l in lines
+        if "\tstyle_preview\t" not in l and not l.startswith("# welcome_preview\t")]),
+)
 
 
 def welcome_mark(*marks):
@@ -5078,34 +5096,165 @@ def welcome_mark(*marks):
         "%d\tsettings_applied\t259\t%d\t0\t0" % mark for mark in marks])
 
 
-check_true("welcome: style's fixture has its settings_applied inside the answer, before welcome_end", W_APPLIED_MARK in open(
-    os.path.join(welcome_folders(W_STYLE)[1], "events-1.tsv"), encoding="utf-8").read().splitlines())
-check("welcome: style's settings applied inside the answer, and what it rests on", welcome_evidence(W_STYLE, W_APPLIED),
+check("welcome: style as a build from before D310 writes it passes", welcome_case(W_STYLE, 1, *W_PRE_D310), "pass")
+check("welcome: style's detection job after the answer", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, edit_file("events-1.tsv", lambda lines: lines + ["3800000000\tjob_compile_b\t259\t0\t0\t0"])),
+    welcome_fail(W_APPLIED))
+check("welcome: style not drawn", welcome_case(
+    W_STYLE, 1, *W_PRE_D310,
+    welcome_line("welcome_applied", "settle=ok waited_ms=340 style=1", "settle=timeout waited_ms=10000 style=0")),
+    welcome_fail(W_APPLIED))
+check("welcome: style's settings never applied", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, edit_file("events-1.tsv", lambda lines: [l for l in lines if "\tsettings_applied\t" not in l])),
+    welcome_fail(W_APPLIED))
+check("welcome: style's settings applied inside the answer, and what it rests on",
+      welcome_evidence(W_STYLE, W_APPLIED, *W_PRE_D310),
       "settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 3, the writes want 3; 0 job_compile_b, "
       "0 rebuild_b")
-check("welcome: a settings_applied after welcome_end counts too", welcome_case(W_STYLE, 1, welcome_mark((3660000000, 3))), "pass")
-check("welcome: one before the answer isn't the answer's", welcome_case(W_STYLE, 1, welcome_mark((2950000000, 3))),
-      welcome_fail(W_APPLIED))
+check("welcome: a settings_applied after welcome_end counts too", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, welcome_mark((3660000000, 3))), "pass")
+check("welcome: one before the answer isn't the answer's", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, welcome_mark((2950000000, 3))), welcome_fail(W_APPLIED))
 check("welcome: and what it rests on says none came from the answer", welcome_evidence(
-    W_STYLE, W_APPLIED, welcome_mark((2950000000, 3))),
+    W_STYLE, W_APPLIED, *W_PRE_D310, welcome_mark((2950000000, 3))),
     "settle=ok style=1 want_style=1; from the answer: 0 settings_applied, classes -, the writes want 3; 0 job_compile_b, "
     "0 rebuild_b")
-check("welcome: the size never applied, kLayout alone (D306)", welcome_case(W_STYLE, 1, welcome_mark((3649973000, 2))),
-      welcome_fail(W_APPLIED))
-check("welcome: and what it rests on says the classes", welcome_evidence(W_STYLE, W_APPLIED, welcome_mark((3649973000, 2))),
-      "settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 2, the writes want 3; 0 job_compile_b, "
-      "0 rebuild_b")
-check("welcome: the style never applied, kAppearance alone", welcome_case(W_STYLE, 1, welcome_mark((3649973000, 1))),
-      welcome_fail(W_APPLIED))
+check("welcome: the size never applied, kLayout alone (D306)", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, welcome_mark((3649973000, 2))), welcome_fail(W_APPLIED))
+check("welcome: and what it rests on says the classes", welcome_evidence(
+    W_STYLE, W_APPLIED, *W_PRE_D310, welcome_mark((3649973000, 2))),
+    "settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 2, the writes want 3; 0 job_compile_b, "
+    "0 rebuild_b")
+check("welcome: the style never applied, kAppearance alone", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, welcome_mark((3649973000, 1))), welcome_fail(W_APPLIED))
 check("welcome: two marks that hold the style and the size only between them", welcome_case(
-    W_STYLE, 1, welcome_mark((3649973000, 2), (3649980000, 1))), welcome_fail(W_APPLIED))
+    W_STYLE, 1, *W_PRE_D310, welcome_mark((3649973000, 2), (3649980000, 1))), welcome_fail(W_APPLIED))
 check("welcome: a second panel's mark beside one that holds both", welcome_case(
-    W_STYLE, 1, welcome_mark((3649973000, 3), (3649980000, 2))), "pass")
+    W_STYLE, 1, *W_PRE_D310, welcome_mark((3649973000, 3), (3649980000, 2))), "pass")
 check("welcome: a detection job inside the answer, before welcome_end", welcome_case(
-    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3649990000\trebuild_b\t259\t0\t0\t0"])), welcome_fail(W_APPLIED))
-check("welcome: no welcome_choice to open the window", welcome_case(
-    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_choice\t")])),
+    W_STYLE, 1, *W_PRE_D310, edit_file("events-1.tsv", lambda lines: lines + ["3649990000\trebuild_b\t259\t0\t0\t0"])),
+    welcome_fail(W_APPLIED))
+check("welcome: no welcome_answer: the window opens at welcome_choice, as before D310", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_answer\t")])),
+    "pass")
+check("welcome: neither welcome_answer nor welcome_choice to open the window", welcome_case(
+    W_STYLE, 1, *W_PRE_D310, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith(
+        ("# welcome_choice\t", "# welcome_answer\t"))])),
     welcome_fail(W_STORE, W_APPLIED))
+
+# The live preview (D310). Before the answer: one # welcome_preview that settled with every shown panel previewing and
+# drawing the choice, nothing written since the sheet showed, and from the sheet's image to it the look's steps holding the
+# classes the change brings (skip and style: Rows and Large, 2 then 3; mode-one and quit: Rows, 2), no settings applied and
+# no detection job.
+check("welcome: skip's preview, and what it rests on", welcome_evidence(W_OK, W_PREVIEW),
+      "settle=ok style=1 want_style=1 size=2 want_size=2 panels=1 previewing=1 matching=1 writes=-; from the choice: 2 look "
+      "steps, classes 2,3, the change wants 3; 0 settings_applied with classes; 0 job_compile_b, 0 rebuild_b")
+check("welcome: a write before the answer fails the preview", welcome_case(
+    W_OK, 1, welcome_line("welcome_preview", "writes=-", "writes=display_size")), welcome_fail(W_PREVIEW))
+check("welcome: a shown panel not previewing", welcome_case(
+    W_OK, 1, welcome_line("welcome_preview", "panels=1 previewing=1", "panels=2 previewing=1")), welcome_fail(W_PREVIEW))
+check("welcome: a shown panel not drawing the look", welcome_case(
+    W_OK, 1, welcome_line("welcome_preview", "panels=1 previewing=1 matching=1", "panels=2 previewing=2 matching=1")),
+    welcome_fail(W_PREVIEW))
+check("welcome: the preview not drawn in time", welcome_case(
+    W_OK, 1, welcome_line("welcome_preview", "settle=ok waited_ms=350 style=1", "settle=timeout waited_ms=10000 style=0")),
+    welcome_fail(W_PREVIEW))
+check("welcome: no look step", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.endswith("\tstyle_preview\t259\t2\t-1\t4") and
+                                                       not l.endswith("\tstyle_preview\t259\t3\t-1\t4")])),
+    welcome_fail(W_PREVIEW))
+check("welcome: the style previewed, the row size not", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.endswith("\tstyle_preview\t259\t3\t-1\t4")])),
+    welcome_fail(W_PREVIEW))
+check("welcome: and what it rests on says the classes", welcome_evidence(
+    W_OK, W_PREVIEW, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.endswith("\tstyle_preview\t259\t3\t-1\t4")])),
+    "settle=ok style=1 want_style=1 size=2 want_size=2 panels=1 previewing=1 matching=1 writes=-; from the choice: 1 look "
+    "steps, classes 2, the change wants 3; 0 settings_applied with classes; 0 job_compile_b, 0 rebuild_b")
+check("welcome: a look step before the sheet's image isn't the choice's", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: [l.replace("3000200000\tstyle_preview", "2950000000\tstyle_preview")
+                                                       for l in lines])), welcome_fail(W_PREVIEW))
+check("welcome: settings applied while the sheet is up", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + ["3000250000\tsettings_applied\t259\t2\t0\t0"])),
+    welcome_fail(W_PREVIEW))
+check("welcome: a detection job during the preview", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + ["3000250000\tjob_compile_b\t259\t0\t0\t0"])),
+    welcome_fail(W_PREVIEW))
+check("welcome: no welcome_preview where the plan expects one", welcome_case(
+    W_MODE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_preview\t")])),
+    welcome_fail(W_PREVIEW))
+check("welcome: two welcome_preview lines", welcome_case(
+    W_MODE, 1, edit_file("events-1.tsv", lambda lines: lines + [next(l for l in lines if l.startswith("# welcome_preview\t"))])),
+    welcome_fail(W_PREVIEW))
+check("welcome: a plan that says nothing of the preview has no preview check", welcome_evidence(
+    W_OK, W_PREVIEW, welcome_plan(lambda spec: spec["expect"].pop("preview"))), None)
+# A run that changes nothing previews nothing.
+check("welcome: done passes", report.welcome_verdict(*welcome_folders(W_DONE)), "pass")
+check("welcome: done's nothing previewed, and what it rests on", welcome_evidence(W_DONE, W_NO_PREVIEW),
+      "0 welcome_preview lines; 0 style_preview from the show to the end")
+check("welcome: a preview step with nothing changed", welcome_case(
+    W_DONE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3000000001\tstyle_preview\t259\t0\t-1\t4"])),
+    welcome_fail(W_NO_PREVIEW))
+check("welcome: a welcome_preview line with nothing changed", welcome_case(
+    W_DONE, 1, edit_file("events-1.tsv", lambda lines: lines + [
+        "# welcome_preview\t3000000001\tindex=0 settle=ok waited_ms=300 style=0 want_style=0 size=1 want_size=1 panels=1 "
+        "previewing=1 matching=1 writes=- draws=0"])), welcome_fail(W_NO_PREVIEW))
+# After the answer. Skip: every shown panel back on what the sheet preselected, no session left, a revert step with the
+# classes the change brought, no settings applied, no detection job.
+check("welcome: skip's revert, and what it rests on", welcome_evidence(W_OK, W_REVERTED),
+      "settle=ok style=0 want_style=0 size=1 want_size=1 panels=1 previewing=0 matching=1; from the answer: 0 keep steps, 1 "
+      "revert steps with classes 3 (the change brought 3), 0 other steps with classes, 0 settings_applied with classes; 0 "
+      "job_compile_b, 0 rebuild_b")
+check("welcome: Skip with no revert", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.endswith("\tstyle_preview\t259\t3\t-1\t2")])),
+    welcome_fail(W_REVERTED))
+check("welcome: Skip's revert of the style alone, the row size left previewed", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: [l.replace("\tstyle_preview\t259\t3\t-1\t2", "\tstyle_preview\t259\t2\t-1\t2")
+                                                       for l in lines])), welcome_fail(W_REVERTED))
+check("welcome: the panel not back after Skip", welcome_case(
+    W_OK, 1, welcome_line("welcome_applied", "settle=ok waited_ms=340 style=0", "settle=timeout waited_ms=10000 style=1")),
+    welcome_fail(W_REVERTED))
+check("welcome: a preview still under way after Skip", welcome_case(
+    W_OK, 1, welcome_line("welcome_applied", "previewing=0", "previewing=1")), welcome_fail(W_REVERTED))
+check("welcome: settings applied after Skip", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: lines + ["3649500000\tsettings_applied\t259\t3\t0\t0"])),
+    welcome_fail(W_REVERTED))
+check("welcome: no welcome_applied after Skip", welcome_case(
+    W_OK, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_applied\t")])),
+    welcome_fail(W_REVERTED))
+# Done: kept, with nothing applied or drawn again (Done's SettingsChanged finds nothing, classes 0) and the keep's step.
+check("welcome: style's keep, and what it rests on", welcome_evidence(W_STYLE, W_KEPT),
+      "settle=ok style=1 want_style=1 size=2 want_size=2 panels=1 previewing=0 matching=1; from the answer: 1 keep steps, 0 "
+      "revert steps with classes - (the change brought 3), 0 other steps with classes, 0 settings_applied with classes; 0 "
+      "job_compile_b, 0 rebuild_b")
+check_true("welcome: style's fixture has Done's settings_applied with nothing to apply, and the keep, inside the answer",
+           {"3649973000\tsettings_applied\t259\t0\t0\t0", "3649980000\tstyle_preview\t259\t0\t-1\t3"} <= set(open(
+               os.path.join(welcome_folders(W_STYLE)[1], "events-1.tsv"), encoding="utf-8").read().splitlines()))
+check("welcome: Done drawing the old style again (a revert)", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3649990000\tstyle_preview\t259\t3\t-1\t2"])),
+    welcome_fail(W_KEPT))
+check("welcome: Done's writes applied as settings, drawn again", welcome_case(
+    W_STYLE, 1, welcome_mark((3649973000, 3))), welcome_fail(W_KEPT))
+check("welcome: a keep that applied something", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l.replace("\tstyle_preview\t259\t0\t-1\t3", "\tstyle_preview\t259\t1\t-1\t3")
+                                                         for l in lines])), welcome_fail(W_KEPT))
+check("welcome: no keep step", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.endswith("\tstyle_preview\t259\t0\t-1\t3")])),
+    welcome_fail(W_KEPT))
+check("welcome: a detection job after Done", welcome_case(
+    W_STYLE, 1, edit_file("events-1.tsv", lambda lines: lines + ["3800000000\tjob_compile_b\t259\t0\t0\t0"])),
+    welcome_fail(W_KEPT))
+check("welcome: the chosen style not drawn after Done", welcome_case(
+    W_STYLE, 1, welcome_line("welcome_applied", "settle=ok waited_ms=340 style=1", "settle=timeout waited_ms=10000 style=0")),
+    welcome_fail(W_KEPT))
+# The quit: the preview reverted before the sheet closed.
+check("welcome: quit's revert, and what it rests on", welcome_evidence(W_QUIT, W_QUIT_REVERT),
+      "1 revert steps with classes 2 between the preview and the end")
+check("welcome: no revert at the quit", welcome_case(
+    W_QUIT, 1, edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("9490000000\tstyle_preview")])),
+    welcome_fail(W_QUIT_REVERT))
+check("welcome: a revert after the sheet closed isn't the quit's", welcome_case(
+    W_QUIT, 1, edit_file("events-1.tsv", lambda lines: [l.replace("9490000000\tstyle_preview", "9600000000\tstyle_preview")
+                                                         for l in lines])), welcome_fail(W_QUIT_REVERT))
 check("welcome: quit wrote at the quit", welcome_case(
     W_QUIT, 1, welcome_line("welcome_end", "writes=-", "writes=welcome_seen"), welcome_line("welcome_writes", "keys=-",
                                                                                            "keys=welcome_seen")),

@@ -113,6 +113,10 @@ role panels say "Browsing isn't available yet"; Show in Browser and Option+Retur
 size): no Classic or Browsing choice, and it never reads or writes `jl.browsing.enabled`, so question 4 below waits for
 Browsing to come back.
 
+**Previewed live in P9-WP (D310).** While the sheet is up, the panels that follow the global style show each choice as it
+is picked, with nothing written; Done writes as before and keeps what they show, Skip (or closing, or quitting) puts them
+back (`docs/DISPLAY_STYLES.md`, "The welcome sheet's preview").
+
 ### 3.6 Playlist identity (settled 2026-11-05)
 
 Verified on foobar2000 2.26 preview (build 66) by the TIDAL worker's probe, and independently by the JL Shell census (40 of 40 GUIDs match `playlists-v2.0/index.txt`):

@@ -1879,7 +1879,7 @@ panel that step drove (`panelsResizeTarget`), the probe (`panelsMenuPreview`, `O
 | `final_equal`, `final_diff_px` | The render after it settled against the first |
 | `others`, `others_unchanged`, `others_diff_px` | The other visible panels, and the most pixels any differed by outside its scrollers, while it tracked and after; `-` with none |
 | `config_writes`, `keys_written` | The component's config writes from step 1 to the line, and their keys |
-| `order` | The `style_menu` marks (open, highlight:choice, close, action:choice, return, revert, end:1 if it put the panel back) and `style_preview` marks (apply:choice:classes, apply_revert, apply_commit), in order |
+| `order` | The `style_menu` marks (open, highlight:choice, close, action:choice, return, revert, end:1 if it put the panel back) and `style_preview` marks (apply:choice:classes, apply_revert, apply_commit, and apply_look for the welcome sheet's look, D310, which no menu trial makes), in order |
 
 **The verdict** (`probe_report.py --menu-preview-verdict <folder>`, which the driver prints and exits 2 on; the report's
 "Panels" has the checks, and a failed one is under Flags): the menu tracked; the panel drew while it tracked
@@ -3320,7 +3320,10 @@ through `-probeScrollBy:` stands for a trackpad flick on a 200k list (as under F
 The welcome sheet on the first launch of 2.0 (Z5, `code-reviews/2026-11-05-v2/p8-design.md` sections 4 and 6 with L1, L2, L4
 and L8; `src/Integration/WelcomeCoordinator.h`). The sandbox clones a pre-2.0 profile, so every run would otherwise see it.
 From P9-2 (`p9-design.md`, D250) it asks only about the look: no Double-click choice, and it neither reads nor writes
-Browsing's switch.
+Browsing's switch. From P9-WP (D310) the panels preview each change of its controls live: every panel that follows the
+global style and is in view shows the sheet's look through the Display Style menu's preview session, with nothing
+written (`style_preview` marks of kind 4, `Core/OpenPathTimers.h`); Done keeps it after its writes (a commit step, kind 3,
+that applies nothing), and Skip, Escape, closing and the quit revert it (kind 2). A panel pinned by `jl_style` has none.
 
 - **The pin.** `pin_settings` pins `welcome_seen` to 1 (answered) in every armed launch unless the plan gives it, as it pins
   the style keys ("Settings: the config overlay", "Plan file"): no run sees the sheet by chance. A JSON `null` for any
@@ -3352,7 +3355,7 @@ Browsing's switch.
 - **Every launch with a panel and the default pin** has exactly one `# welcome_check reason=answered` and no
   `# welcome_shown`. A launch with no panel has no `welcome_check`.
 - **The hook.** `simplaylist::probeWelcomeSheet()` is the sheet while it's up. Its `OpenPathProbe` category drives it:
-  `-probeChooseStyle:size:` sets the controls as clicks do, `-probePressReturn` and `-probePressEscape` send key-downs
+  `-probeChooseStyle:size:` sets the controls as clicks do (each action previewed on the panels as a click's is, D310), `-probePressReturn` and `-probePressEscape` send key-downs
   through the sheet's window (Return first, on a window that isn't key, takes AppKit's key step for the default button
   (D303), then clicks Done itself when the event didn't end the sheet and Done was what Return presses, and says what it
   saw: `welcome_return` under "Welcome trial", D292), `-probeRenderPNG:` draws its content (fixed texts) into a PNG. Z6's
@@ -3411,15 +3414,16 @@ all three again from a fresh copy (the two-attempt rule). The runs, and what lau
 
 | Run | Layout | Unpinned beside welcome_seen | The trial | expect.writes |
 |---|---|---|---|---|
-| skip | base's | - | Escape | welcome_seen |
-| done | base's | - | Return, nothing changed | welcome_seen |
-| style | base's | display_style, display_size | another style and row size, Return; the panel applies them (`applied`) | display_style, display_size, welcome_seen |
-| quit | base's | - | another style, then the quit with the sheet up | none |
-| pair | welcome-pair.txt | - | two panels, one sheet, Escape | welcome_seen |
-| mode-one | base's, the switch seeded at 1 | display_style, jl.browsing.enabled | another style, Return; the store still holds the switch at 1 and the router reads it as off (`real_mode` 1) | display_style, welcome_seen |
+| skip | base's | - | another style and row size, previewed (`preview` 1), Escape; the panel back as the sheet preselected (`applied`) | welcome_seen |
+| done | base's | - | Return, nothing changed, so nothing previewed (`preview` 0) | welcome_seen |
+| style | base's | display_style, display_size | another style and row size, previewed, Return; the panel keeps them with nothing drawn again (`applied`) | display_style, display_size, welcome_seen |
+| quit | base's | - | another style, previewed, then the quit with the sheet up, which reverts it | none |
+| pair | welcome-pair.txt | - | two panels, one sheet, another style previewed on both, Escape; both back (`applied`) | welcome_seen |
+| mode-one | base's, the switch seeded at 1 | display_style, jl.browsing.enabled | another style, previewed, Return, kept (`applied`); the store still holds the switch at 1 and the router reads it as off (`real_mode` 1) | display_style, welcome_seen |
 
 L1 cut the `new` run (no install kind in 2.0). P9-2 took the browsing, browsing-role and browsing-preset runs out with the
 sheet's Double-click choice (and `Scripts/layouts/welcome-role.txt` with them), renamed classic to done and added mode-one.
+P9-WP (D310) gave skip and pair a change to preview before their Escape, and skip, pair and mode-one `applied`.
 On base (a profile from before 2.0: List, Normal rows) the other look is Rows with Large rows, the design's runs; on another
 clone the trial chooses relative to what the copy holds, and the verdict checks relative to that too (L4).
 
@@ -3429,7 +3433,8 @@ clone the trial chooses relative to what the copy holds, and the verdict checks 
 {"kind": "welcome", "run": "style", "action": "skip|done|quit", "via": "key|button",
  "style": "keep|other", "size": "keep|other", "applied": 1,
  "expect": {"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "skip|done|closed", "via": "key|button|quit",
-            "pre_style": "real", "pre_size": "real", "router_marks": 0, "panels": 2, "sheet_again": 1, "real_mode": 1}}
+            "pre_style": "real", "pre_size": "real", "router_marks": 0, "panels": 2, "sheet_again": 1, "real_mode": 1,
+            "preview": 0|1}}
 ```
 
 From the first draw it reads the real store, past the pins and the overlay (`welcome_seen`, Browsing's switch
@@ -3438,8 +3443,11 @@ From the first draw it reads the real store, past the pins and the overlay (`wel
 shows, it draws its content into `welcome-<action>.png` in the launch's folder (fixed texts, no playlist data), sets the
 controls as clicks set them, each by its pick (`keep`, the field's default, or `other`: Rows unless the real style is Rows
 and then List, Large unless the real size of the key the chosen style shows is Large and then Compact; `welcomeTrialChoice`,
-with a table test), then answers: Return or Escape as key-downs through the sheet's window (`via` key), or a click on Done
-or Skip (`via` button). AppKit makes no window key in an app in the background, where the sandbox's process runs, and
+with a table test). When that moves a control from what the sheet preselected (the style, or the size the chosen style's
+size pop-up shows), the panels preview it (D310): up to 10 s for every shown panel to preview the sheet's look and draw the
+chosen style and size, then 300 ms with no draw, and `welcome_preview` says what it found, the writes the hooks kept since
+the sheet showed among it. Then it notes `welcome_answer` and answers: Return or Escape as key-downs through the sheet's
+window (`via` key), or a click on Done or Skip (`via` button). AppKit makes no window key in an app in the background, where the sandbox's process runs, and
 gives a default button its Return only while its window is key: ordering the window in (`-[NSWindow
 _doWindowWillBeVisibleAsSheet:]`) and resigning key clear the default button cell's key equivalent, the cell still the
 default button, and `-becomeKeyWindow` gives it back (`_enableEnablingKeyEquivalentForDefaultButtonCell`). A user's sheet
@@ -3450,25 +3458,34 @@ sheet is ordered in, it gives nothing back). Then it reads whether Done is what 
 and the window's default button; while Return is parked, Done stays the default button with no key equivalent, so both
 are read) and, when the key event
 didn't end the sheet and Done was, enabled, clicks Done itself as a key (D292), and notes what it saw in
-`welcome_return`. With action `quit` it leaves the sheet up, and the plan's quit ends it as Closed. Then up to 5 s
-for the end, the real store read again (the switch with it, for the verdict) and the router's mode as it applied it
-(`router_on`, `simplaylist::browsingOn()`); with `applied`, up to 10 s for the panel to draw the chosen style and go quiet
-for 300 ms. A spec it can't read is a `# trial_error reason=bad_spec`, which stops the driver. Its lines, with the
+`welcome_return`. With action `quit` it leaves the sheet up (after its preview), and the plan's quit ends it as Closed,
+the preview reverted. Then up to 5 s for the end, the real store read again (the switch with it, for the verdict) and the
+router's mode as it applied it (`router_on`, `simplaylist::browsingOn()`); with `applied`, up to 10 s for every shown panel
+to draw what the answer leaves with no preview session left (Done the chosen style and size, Skip what the sheet
+preselected), then 300 ms with no draw from the end or its last draw. A spec it can't read is a `# trial_error reason=bad_spec`, which stops the driver. Its lines, with the
 coordinator's own ("Welcome sheet"):
 
 ```
 # trial_begin         <t_ns>  index= kind=welcome action= via= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
 # welcome_png         <t_ns>  status=ok file=welcome-<action>.png | status=failed reason=no_render
 # welcome_choice      <t_ns>  index= style= size= pre_style= pre_row= pre_tile= set=0|1
+# welcome_preview     <t_ns>  index= settle=ok|timeout waited_ms= style= want_style= size= want_size= panels= previewing= matching= writes=<keys>|- draws=
+# welcome_answer      <t_ns>  index= action= via=
 # welcome_return      <t_ns>  index= key_window=0|1 unparked=0|1 event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
 # welcome_keys        <t_ns>  index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size= router_on=0|1
-# welcome_applied     <t_ns>  index= settle=ok|timeout waited_ms= style= want_style= draws=
+# welcome_applied     <t_ns>  index= settle=ok|timeout waited_ms= style= want_style= size= want_size= panels= previewing= matching= draws=
 # trial_end           <t_ns>  index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
 ```
 
 `real_mode` and `jl_browsing_mode` are `jl.browsing.enabled` as the store holds it (the field keeps its name from before
 P9-1's rename). `size` in `welcome_choice` is the size pop-up's item for the chosen style (the tile size in Grid, the row
-size otherwise); `playlists` is a count. `welcome_return` comes only for Done by key, right after the answer (D292):
+size otherwise); `playlists` is a count. `welcome_preview` comes only when the choice moved a control (D310): `style` and
+`size` are the first-drawn shown panel's (the size its style's size pop-up names: the tile size in Grid, the row size as
+drawn otherwise, through the controller's `probeAppliedLook`), `want_*` the choice's, `panels` the shown panels,
+`previewing` those with the sheet's preview session under way, `matching` those drawing the wanted style and size, `writes`
+the writes the hooks kept since `welcome_shown`, by name or family as `welcome_writes` names them. `welcome_answer` comes
+right before the answer; the verdict's window for what the answer leaves opens there. `welcome_applied` has
+`welcome_preview`'s fields for what the answer leaves. `welcome_return` comes only for Done by key, right after the answer (D292):
 `key_window=1` when the sheet's window was key; `unparked=1` when AppKit's key step gave Done its Return back (D303);
 `event=1` when the key event ended the sheet; the window's default button (`done`, `none` or `other`) and Done's key
 equivalent (`return`, `none` or `other`) before the event (after the key step) and after the answer; Done `enabled`;
@@ -3487,6 +3504,11 @@ when it fails, and the report's "Welcome sheet" section, check by check:
   (D303), and which way it ended, or why the probe didn't click (Done not what Return presses before the event, the window
   not key and the key step giving nothing back, or Done disabled): from that the orchestrator's sandbox run decides whether
   Return fails for users too, Done with no Return once its window is key being a product fix (D292);
+- the live preview, by `expect.preview` (D310): with 1, one `welcome_preview` that settled with at least one shown panel
+  (`expect.panels` where the plan says), every one previewing and drawing the choice, `writes=-`, and from `welcome_png`
+  (noted right before the controls are set) to it, `style_preview` look steps (kind 4) whose classes hold those the change
+  brings (the style 2, a row size 3, a tile size 2), no `settings_applied` with classes and no `job_compile_b` or
+  `rebuild_b`; with 0, no `welcome_preview` and no `style_preview` from `welcome_shown` to `welcome_end`;
 - `welcome_end`'s `writes`, and `welcome_writes`' `keys` (L5), each equal to `expect.writes`, in order;
 - `welcome_keys`: `welcome_seen=1` and each other written key the value chosen, every key not written what the store held at
   the start (none for quit, whose sheet stayed up);
@@ -3498,11 +3520,20 @@ when it fails, and the report's "Welcome sheet" section, check by check:
 - `real_mode` (mode-one's 1): the store held the switch at that value at the trial's start, so the seed took;
 - `router_marks` 0 (every run): Browsing off, either pinned to 0 or, in mode-one, unpinned with `router_on=0`, and no
   `router_lock` or `router_prop` mark (L2);
-- `applied`: the panel drew the chosen style; from the answer (the probe's `welcome_choice`, which comes right before it)
-  to `welcome_applied`, a `settings_applied` whose classes hold every class the writes bring (`display_style` and
-  `grid_tile_size` kLayout, 2; `display_size` kAppearance and kLayout, 3), and no `job_compile_b` or `rebuild_b`. Not from
-  `welcome_end`: the coordinator posts SettingsChanged inside its writes, so the panel applies them and marks
-  `settings_applied` before it notes `welcome_end` (D306);
+- `applied` where the panels previewed (`expect.preview` 1, or a `welcome_preview` line; D310), from `welcome_answer` to
+  `welcome_applied`, which settled with every shown panel drawing what the answer leaves and no preview session left: Done,
+  the keep's step (`style_preview` kind 3) and no `style_preview` or `settings_applied` with classes, so nothing was drawn
+  again and nothing reverted (Done's SettingsChanged found the panels showing what it stored); Skip, a revert step (kind 2)
+  whose classes hold those the change brought and no `settings_applied` with classes; either way no `job_compile_b` or
+  `rebuild_b`;
+- `applied` where nothing previewed (a launch from before D310): the panel drew the chosen style; from the answer
+  (`welcome_answer`, or before D310 the probe's `welcome_choice`, which came right before it) to `welcome_applied`, a
+  `settings_applied` whose classes hold every class the writes bring (`display_style` and `grid_tile_size` kLayout, 2;
+  `display_size` kAppearance and kLayout, 3), and no `job_compile_b` or `rebuild_b`. Not from `welcome_end`: the coordinator
+  posts SettingsChanged inside its writes, so the panel applies them and marks `settings_applied` before it notes
+  `welcome_end` (D306);
+- quit with `expect.preview` 1: from `welcome_preview` to the quit's `welcome_end`, a revert step (kind 2) with classes: the
+  coordinator reverts the panels before it notes the end, at the quit before the panels save their positions (D310);
 - launch 2: its checks `answered`, no sheet, and its census untouched; in quit the sheet once more and its quit Closed with
   nothing written;
 - nothing played: no `# guard` line in any of the three, no Play recorded, each welcome trial's `guard_stops=0`.
@@ -3514,10 +3545,11 @@ The report's Flags also hold, for every label, a launch with no welcome trial in
 keeps the default pin in launch 1 (no sheet: `no_sheet`, and the verdict names the unpin, the end, the sheet, the writes and
 the census), and its launch 2 listops is the reference skip's and done's are held against (D292, above);
 `--welcome-fault extra_write` puts the probe's fault in launch 1's plan, with `display_size` unpinned so the extra write
-reads back and `welcome_seen` follows (the verdict names both lists of writes, the store and the census); a plan with a
+reads back and `welcome_seen` follows (the verdict names both lists of writes, the store and the census, and from D310 the panel not back on what the sheet preselected: the revert shows the extra row size as stored); a plan with a
 wrong `expect.writes` is `probe_report_check.py`'s fixture.
 
-**In the host** (the gate checkout's runs): skip, quit and pair passed at d3f3505a (D303, `p9u-w-*`), quit's two launches with
+**Not verified in the host**: the live preview (P9-WP, D310) until the runs on its archive; before it skip, quit and pair
+had no change to preview or changed only the style with nothing previewed. **In the host** (the gate checkout's runs): skip, quit and pair passed at d3f3505a (D303, `p9u-w-*`), quit's two launches with
 the sheet attached at the quit among them, and the pinned reference and `extra_write` failed as controls must; done and mode-one
 passed at 16410813 (D306, `p9v-w-*`), Return reaching Done after AppKit's key step (`key_window=0 unparked=1 ended=1`), done's
 listops the same as the pinned reference field for field. **Not verified in the host**: the style run, which has never passed

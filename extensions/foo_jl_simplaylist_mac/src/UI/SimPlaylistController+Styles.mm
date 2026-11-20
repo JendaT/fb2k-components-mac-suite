@@ -15,6 +15,7 @@
 #include "../Core/PlaylistDelta.h"
 #include "../Core/PlaylistRef.h"
 #import "../Core/SimPlaylistNotifications.h"
+#include "../Core/WelcomeSheetPolicy.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
 #include <vector>
@@ -52,7 +53,9 @@ auto headerTopOf(SimPlaylistController *controller) {
 // applies it here too, at the capture, as any settings change. A style or an option is a kLayout change, so no panel
 // detects again (DisplayStyle.h). Choosing what's checked stores the same values, and no panel finds a difference.
 // With jl_style (D221) there is never a preview: a choice of that style's options stores the option alone, so the stored
-// style the other panels show stays, and every panel applies it from the load; another style's stores nothing.
+// style the other panels show stays, and every panel applies it from the load; another style's stores nothing. While the
+// welcome sheet previews here (D310) the commit is no step of its session: the choice is stored and posted, and the load
+// keeps the sheet's look over it until the sheet ends.
 - (void)styleMenuCommitChoice:(NSInteger)choice {
     if (choice < 0 || choice >= (NSInteger)simplaylist::kDisplayStyleChoiceCount) return;
     const std::vector<simplaylist::DisplayStyleKeyWrite> writes =
@@ -80,13 +83,99 @@ auto headerTopOf(SimPlaylistController *controller) {
 // A menu opened: a session begins, pinned where the menu that holds it says (_stylePinFrom), with the columns' widths held
 // as they are (a step back at their room puts them back), or the one under way, a submenu closed and opened again,
 // carries on as it is. None with jl_style (D221), whose menu asks for none either: the steps would go by the stored style,
-// and with no session every other step of the preview does nothing.
+// and with no session every other step of the preview does nothing. None either while the welcome sheet's session is
+// under way here (D310): the menu's other steps then leave it as it is.
 - (void)styleMenuBeginPreview {
     if (_stylePreview.active() || _hostParams.style) return;
+    [self beginStylePreviewFor:simplaylist::StylePreviewOwner::Menu];
+}
+
+// Resting on an option: the stored settings with it taken, at the pin; a title or nothing, the stored settings. Nothing in
+// the welcome sheet's session.
+- (void)styleMenuPreviewChoice:(NSInteger)choice {
+    if (!_stylePreview.active() || _stylePreview.committed() ||
+        _stylePreview.owner() != simplaylist::StylePreviewOwner::Menu) {
+        return;
+    }
+    const simplaylist::StylePreviewStep step =
+        _stylePreview.preview(simplaylist::loadSettings(), (long)choice, headerTopOf(self));
+    [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Choice choice:_stylePreview.choice()];
+}
+
+// The menu closed with nothing chosen: the stored settings at the pin as read, so the panel is as it was. Nothing after a
+// commit, with no session, or in the welcome sheet's session.
+- (void)styleMenuRevertPreview {
+    [self revertStylePreviewOf:simplaylist::StylePreviewOwner::Menu];
+}
+
+#pragma mark - The welcome sheet's preview (D310)
+
+// The panel as the welcome sheet's preview reads it (Core/WelcomeSheetPolicy.h): previewing for it already, or for a menu,
+// pinned by jl_style, and in view as the coordinator's check reads a panel (welcomePanelVisible).
+- (simplaylist::WelcomePreviewPanel)welcomePreviewPanel {
+    NSView *root = self.isViewLoaded ? self.view : nil;
+    NSWindow *window = root.window;
+    simplaylist::WelcomePanel seen;
+    seen.viewHidden = !root || root.isHiddenOrHasHiddenAncestor;
+    seen.windowVisible = window != nil && window.isVisible;
+    seen.windowMiniaturized = window != nil && window.isMiniaturized;
+    simplaylist::WelcomePreviewPanel panel;
+    panel.previewing = _stylePreview.active() && _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome;
+    panel.otherPreview = _stylePreview.active() && _stylePreview.owner() != simplaylist::StylePreviewOwner::Welcome;
+    panel.layoutStyle = _hostParams.style.has_value();
+    panel.visible = simplaylist::welcomePanelVisible(seen);
+    return panel;
+}
+
+// The sheet's look, over the stored settings, at the pin: the session begins first on a visible panel that follows the
+// global style, pinned as the column header menu's rule pins it (_stylePinFrom is back on it once any menu has returned).
+// A look the session shows already applies nothing, and marks nothing; nor does a look that shows nothing over the stored
+// settings on a panel with no session yet.
+- (void)welcomePreviewShow:(const simplaylist::PreviewLook &)look {
+    switch (simplaylist::welcomePreviewStep([self welcomePreviewPanel])) {
+        case simplaylist::WelcomePreviewStep::None:
+            return;
+        case simplaylist::WelcomePreviewStep::Begin:
+            if (look == simplaylist::PreviewLook{}) return;
+            [self beginStylePreviewFor:simplaylist::StylePreviewOwner::Welcome];
+            break;
+        case simplaylist::WelcomePreviewStep::Show:
+            if (_stylePreview.look() && *_stylePreview.look() == look) return;
+            break;
+    }
+    const simplaylist::StylePreviewStep step =
+        _stylePreview.previewLook(simplaylist::loadSettings(), look, headerTopOf(self));
+    [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Look choice:-1];
+}
+
+// The sheet ended. Kept (Done, its keys written and posted, the SettingsChanged load having kept the look over them): the
+// settings as now stored, at the pin, which find nothing to apply where they hold the look, and the switch pin held as a
+// menu's commit holds it (D190). Reverted (Skip, Escape, closing, the quit): the stored settings at the pin, as the menu's
+// revert. Nothing for a panel with no welcome session.
+- (void)welcomePreviewEndKeeping:(BOOL)keep {
+    if (!_stylePreview.active() || _stylePreview.owner() != simplaylist::StylePreviewOwner::Welcome) return;
+    if (!keep) {
+        [self revertStylePreviewOf:simplaylist::StylePreviewOwner::Welcome];
+        return;
+    }
+    const std::optional<simplaylist::StylePreviewStep> step =
+        _stylePreview.keep(simplaylist::loadSettings(), headerTopOf(self));
+    if (step) [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Commit choice:-1];
+    _styleSwitchPin.holdCommitted(_stylePreview.pin(), [self viewportMark], [self stylePreviewInSamePlaylist]);
+    _switchPinHeldAtPreview = NO;
+    _stylePreview.end(simplaylist::StylePreviewOwner::Welcome);
+    [_columnsController releaseColumnWidthsForPreview];
+}
+
+#pragma mark - The session
+
+// A session begins for its owner, pinned where _stylePinFrom says, with the columns' widths held as they are (a step back
+// at their room puts them back), and in List its horizontal scroll. The caller has checked that none is under way.
+- (void)beginStylePreviewFor:(simplaylist::StylePreviewOwner)owner {
     _viewportAtPreview = [self viewportMark];
     _switchPinHeldAtPreview = _styleSwitchPin.holds(_viewportAtPreview);
     _stylePreviewToken = [_playlistView.playlistToken copy];
-    _stylePreview.begin([self stylePreviewPin]);
+    _stylePreview.begin([self stylePreviewPin], owner);
     [_columnsController holdColumnWidthsForPreview];
     // List scrolls sideways; Rows and Grid, as wide as the clip, take x to 0. A step back in List puts it back.
     if ([self appliedSettings].displayStyle == simplaylist::kDisplayStyleList) {
@@ -94,19 +183,11 @@ auto headerTopOf(SimPlaylistController *controller) {
     }
 }
 
-// Resting on an option: the stored settings with it taken, at the pin; a title or nothing, the stored settings.
-- (void)styleMenuPreviewChoice:(NSInteger)choice {
-    if (!_stylePreview.active() || _stylePreview.committed()) return;
-    const simplaylist::StylePreviewStep step =
-        _stylePreview.preview(simplaylist::loadSettings(), (long)choice, headerTopOf(self));
-    [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Choice choice:_stylePreview.choice()];
-}
-
-// The menu closed with nothing chosen: the stored settings at the pin as read, so the panel is as it was. Nothing after a
-// commit, or with no session.
-- (void)styleMenuRevertPreview {
+// The owner's session reverted: the stored settings at the pin as read, so the panel is as it was. Nothing after a commit
+// or a keep, with no session, or for another owner's session.
+- (void)revertStylePreviewOf:(simplaylist::StylePreviewOwner)owner {
     const std::optional<simplaylist::StylePreviewStep> step =
-        _stylePreview.revert(simplaylist::loadSettings(), headerTopOf(self));
+        _stylePreview.revert(simplaylist::loadSettings(), headerTopOf(self), owner);
     if (!step) return;
     [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Revert choice:-1];
     [_columnsController releaseColumnWidthsForPreview];
@@ -161,8 +242,13 @@ auto headerTopOf(SimPlaylistController *controller) {
 }
 
 // A turn after the menu returned, after the revert its submenu's close asked for, with no menu of the items opened since
-// (SimPlaylistStyleMenu cancels this then): a session still showing an option is put back, then it's over.
+// (SimPlaylistStyleMenu cancels this then): a session still showing an option is put back, then it's over. The welcome
+// sheet's session isn't the menu's to end, nor are the columns' widths it holds (D310).
 - (void)styleMenuEndPreview {
+    if (_stylePreview.active() && _stylePreview.owner() != simplaylist::StylePreviewOwner::Menu) {
+        SPL_MARK(style_menu, spl_probe::style_menu_end, 0);
+        return;
+    }
     const BOOL reverting = _stylePreview.active() && !_stylePreview.committed();
     if (reverting) [self styleMenuRevertPreview];
     _stylePreview.end();

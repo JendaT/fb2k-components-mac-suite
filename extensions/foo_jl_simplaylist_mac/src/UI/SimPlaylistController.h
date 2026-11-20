@@ -13,6 +13,7 @@
 
 namespace simplaylist {
 struct PlaylistChanges;
+struct PreviewLook;
 }
 
 NS_ASSUME_NONNULL_BEGIN
@@ -82,6 +83,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+// The welcome sheet's live preview (D310), from Integration/WelcomeCoordinator.mm, on main; implemented in
+// SimPlaylistController+Styles.mm, which holds the preview session. Show: the sheet's look (Core/StylePreview.h's
+// PreviewLook) over the stored settings, through the Display Style menu's preview session, with nothing written. A panel
+// previewing already shows it; a visible one with no jl_style and no menu's session begins its session first; any other
+// does nothing (Core/WelcomeSheetPolicy.h's welcomePreviewStep). End: the sheet's session ends, kept (Done, after its
+// writes: the settings as now stored, at the pin) or reverted (the stored settings at the pin); nothing for a panel with no
+// such session.
+@interface SimPlaylistController (WelcomePreview)
+- (void)welcomePreviewShow:(const simplaylist::PreviewLook &)look;
+- (void)welcomePreviewEndKeeping:(BOOL)keep;
+@end
+
 #if SIMPLAYLIST_PROBE
 // What Integration/OpenPathProbe.mm reads from the controller, and the only way it
 // reads it. Compiled out of normal builds. Code that moves keeps this working.
@@ -147,6 +160,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)probeStylePreviewChoice:(NSInteger)choice;
 - (void)probeStylePreviewEnd:(NSInteger)commitChoice;
 - (BOOL)probeStylePreviewActive;
+// The welcome trial (Z6, D310): what the panel draws, from the settings it last applied, a preview's included. style: the
+// view's display style; size: the size the sheet's size pop-up names for that style, the tile size in Grid, else the row
+// size as drawn (Core/WelcomeSheetPolicy.h's welcomeRowSize); welcome: 1 while the welcome sheet's preview session is
+// under way on it, 2 while a menu's is, 0 with none.
+- (NSDictionary<NSString *, NSNumber *> *)probeAppliedLook;
 // The panels trial's menu_preview: the track menu popped on the right-click path, at the middle of that track's row as a
 // right-click there would (blocks while the menu tracks, as the real one does); a highlight of an option in the Display
 // Style menu last built, through its delegate as AppKit calls it, opening it first through its delegate if AppKit hasn't

@@ -476,8 +476,14 @@ if plan.get("background_builder"):
 # AppKit's key step gave Done its Return back (D303), and the key event ended the sheet. With app_mode
 # welcome_return_cleared, Done's key equivalent was cleared before the sheet showed, so the key step gave nothing back and
 # nothing pressed it: the trial times out with the sheet up, and the quit closes it. Done's display writes post
-# SettingsChanged inside the writes, so the panel marks settings_applied before welcome_end (D306), with the classes they
-# bring: kLayout (2) for the style or the tile size, kAppearance and kLayout (3) for the row size.
+# SettingsChanged inside the writes, so the panel marks settings_applied before welcome_end (D306). D310: a choice that
+# moves a control is previewed on the panel at once, a style_preview look step (c 4) with the classes it brings (kLayout,
+# 2, for the style or the tile size; kAppearance and kLayout, 3, for the row size) and # welcome_preview with nothing
+# written; # welcome_answer comes right before the answer; Done's SettingsChanged then finds nothing to apply
+# (settings_applied 0) and the keep step (c 3) applies nothing, Skip's revert step (c 2) brings the classes back, and a
+# sheet still up at the quit has its preview reverted before it closes. With app_mode welcome_no_preview the build is one
+# from before D310: no look step, # welcome_preview times out with nothing previewing, Done's writes apply as settings and
+# Skip reverts nothing.
 welcome_plan = plan.get("matrix") == "welcome"
 welcome_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
 welcome_state = {"up": False}
@@ -534,7 +540,7 @@ if welcome_plan:
         row = welcome_read("display_size", 1)
         row = row if row in (0, 1, 2) else 1
         tile = min(max(welcome_read("grid_tile_size", 1), 0), 2)
-        welcome_state.update(up=True, style=style, row=row, tile=tile, seen=seen)
+        welcome_state.update(up=True, style=style, row=row, tile=tile, seen=seen, panels=panels, preview=0)
         now += 1000000
         lines.append("# welcome_shown\t%d\tkind=auto host=classic panels=%d chosen=0 pre_style=%d pre_size=%d size_key=%s"
                      % (now, panels, style, tile if style == 2 else row, "grid_tile_size" if style == 2 else "display_size"))
@@ -564,11 +570,39 @@ def welcome_trial(index, trial):
         size = 0 if (r_tile if style == 2 else r_row) == 2 else 2
     else:
         size = pre["tile"] if style == 2 else pre["row"]
+    # D310: the look the change brings, previewed at once (the probe's two pop-up actions, the style's then the size's).
+    pre_size = pre["tile"] if style == 2 else pre["row"]
+    style_classes = 2 if style != pre["style"] else 0
+    size_classes = (2 if style == 2 else 3) if size != pre_size else 0
+    previewing = mode != "welcome_no_preview" and (style_classes or size_classes)
+    if previewing:
+        if style_classes:
+            ev("style_preview", style_classes, -1, 4)
+        if size_classes:
+            ev("style_preview", size_classes | style_classes, -1, 4)
+        ev("draw_b")
+        ev("draw_e")
+    now += 1000000
     lines.append("# welcome_choice\t%d\tindex=%d style=%d size=%d pre_style=%d pre_row=%d pre_tile=%d set=1"
                  % (now, index, style, size, pre["style"], pre["row"], pre["tile"]))
+    welcome_state["preview"] = (style_classes | size_classes) if previewing else 0
+    pre_shown = pre["tile"] if pre["style"] == 2 else pre["row"]
+    if style_classes or size_classes:
+        now += 300000000
+        if previewing:
+            lines.append("# welcome_preview\t%d\tindex=%d settle=ok waited_ms=310 style=%d want_style=%d size=%d want_size=%d "
+                         "panels=%d previewing=%d matching=%d writes=- draws=1"
+                         % (now, index, style, style, size, size, welcome_state["panels"], welcome_state["panels"],
+                            welcome_state["panels"]))
+        else:
+            lines.append("# welcome_preview\t%d\tindex=%d settle=timeout waited_ms=10000 style=%d want_style=%d size=%d "
+                         "want_size=%d panels=%d previewing=0 matching=0 writes=- draws=0"
+                         % (now, index, pre["style"], style, pre_shown, size, welcome_state["panels"]))
     if trial["action"] == "quit":
         lines.append("# trial_end\t%d\tindex=%d kind=welcome status=ok elapsed_ms=600 guard_stops=0" % (now, index))
         return
+    now += 1000000
+    lines.append("# welcome_answer\t%d\tindex=%d action=%s via=%s" % (now, index, trial["action"], trial.get("via", "key")))
     if trial["action"] == "done" and trial.get("via", "key") == "key":
         if mode == "welcome_return_cleared":
             lines.append("# welcome_return\t%d\tindex=%d key_window=0 unparked=0 event=0 default_before=none "
@@ -602,7 +636,14 @@ def welcome_trial(index, trial):
         for key in made:
             classes |= {"display_style": 2, "grid_tile_size": 2, "display_size": 3}.get(key, 0)
     if classes:
-        ev("settings_applied", classes)
+        # A panel previewing the look finds nothing new in what's now stored (D310).
+        ev("settings_applied", 0 if welcome_state["preview"] else classes)
+    if welcome_state["preview"]:
+        if trial["action"] == "done":
+            ev("style_preview", 0, -1, 3)
+        else:
+            ev("style_preview", welcome_state["preview"], -1, 2)
+        welcome_state["preview"] = 0
     welcome_state["up"] = False
     now += 1000000
     lines.append("# welcome_end\t%d\toutcome=%s via=%s writes=%s readback=%s" % (now, trial["action"], trial.get("via", "key"),
@@ -617,7 +658,18 @@ def welcome_trial(index, trial):
         ev("draw_b")
         ev("draw_e")
         now += 300000000
-        lines.append("# welcome_applied\t%d\tindex=%d settle=ok waited_ms=320 style=%d want_style=%d draws=1" % (now, index, style, style))
+        # What the answer leaves: Done the choice, Skip the preselection (the fault's extra row size included: the panel
+        # draws what's stored, which isn't what the sheet preselected).
+        done = trial["action"] == "done"
+        want_style, want_size = (style, size) if done else (pre["style"], pre_shown)
+        drawn_style, drawn_size = want_style, want_size
+        if not done and plan.get("welcome_fault") == "extra_write" and pre["style"] != 2:
+            drawn_size = (pre["row"] + 1) % 3
+        good = (drawn_style, drawn_size) == (want_style, want_size)
+        lines.append("# welcome_applied\t%d\tindex=%d settle=%s waited_ms=%d style=%d want_style=%d size=%d want_size=%d "
+                     "panels=%d previewing=0 matching=%d draws=1"
+                     % (now, index, "ok" if good else "timeout", 320 if good else 10000, drawn_style, want_style, drawn_size,
+                        want_size, welcome_state["panels"], welcome_state["panels"] if good else 0))
     lines.append("# trial_end\t%d\tindex=%d kind=welcome status=ok elapsed_ms=1600 guard_stops=0" % (now, index))
 
 # P9-1: the browsing_hidden trial, as the probe writes it. The switch reads as the probe's value when pinned, else the store's
@@ -1806,6 +1858,9 @@ if welcome_plan or shell_plan:
     ev("quit_wait_b")
     ev("quit_wait_e", 0)
     if welcome_plan and welcome_state["up"]:
+        # A preview still up is reverted before the sheet closes (D310).
+        if welcome_state.get("preview"):
+            ev("style_preview", welcome_state["preview"], -1, 2)
         lines.append("# welcome_end\t%d\toutcome=closed via=quit writes=- readback=-" % now)
         lines.append("# welcome_writes\t%d\tkeys=-" % now)
 # R2 not holding: the host writes the layout it started with back at quit, over the switch's line.
@@ -4886,7 +4941,7 @@ output_has "three launches" "The welcome run skip: three launches on one fresh r
 output_has "launch 0 primes it" "wdry.welcome.r0.app.a1: welcome, launch 0: smoke, the sheet pinned answered (L3)"
 output_has "its smoke-check" "probe_sandbox.sh smoke-check wdry.welcome.r0.app.a<n>"
 output_has "the copy made unanswered before launch 1" "probe_sandbox.sh prepare-run --unanswered"
-output_has "launch 1" "wdry.welcome.r1.app.a1: welcome, launch 1: Escape on the sheet: Skip"
+output_has "launch 1: a choice previewed, then Escape (D310)" "wdry.welcome.r1.app.a1: welcome, launch 1: another style and row size (Rows and Large on base) previewed on the panel with nothing written, then Escape on the sheet: Skip, the panel back as it was"
 output_has "launch 2 with listops on the 10k fixture" "wdry.welcome.r2.app.a1: welcome, launch 2: quiet 10k listops listops, listops 10k listops listops, then smoke"
 output_has "the verdict to come" "probe_report.py --welcome-verdict"
 same "it writes nothing" "$(launch_folders wdry)" "0"
@@ -4903,6 +4958,11 @@ output_has "its verdict" "Welcome (skip): pass"
 output_has "the listops comparison to run, against a run of the same shape (D292)" "--label wsk --compare <that label>"
 output_has "and why not p4-base" "(not p4-base: each launch adds the host's file://YES to the playlist active at launch"
 same "Escape has no Return check (D292)" "$(report_of wsk | grep -c '^| Return reached Done')" "0"
+same "the choice previewed before Escape, nothing written (D310)" \
+    "$(report_of wsk | grep -c '^| The panels previewed the choice before the answer, with nothing written (D310) | pass | settle=ok style=1 want_style=1 size=2 want_size=2 panels=1 previewing=1 matching=1 writes=-; from the choice: 2 look steps, classes 2,3, the change wants 3; 0 settings_applied with classes; 0 job_compile_b, 0 rebuild_b |$')" "1"
+same "and Skip put it back (D310)" \
+    "$(report_of wsk | grep -c '^| The panels drew what the sheet preselected again: the preview reverted, nothing applied as settings, no detection job (D310) | pass | settle=ok style=0 want_style=0 size=1 want_size=1 panels=1 previewing=0 matching=1; from the answer: 0 keep steps, 1 revert steps with classes 3 (the change brought 3), 0 other steps with classes, 0 settings_applied with classes; 0 job_compile_b, 0 rebuild_b |$')" "1"
+same "the answer noted right before it (D310)" "$(grep -h -c '^# welcome_answer' "$ROOT/out/wsk.welcome.r1.app.a1"/events-*.tsv)" "1"
 same "launch 0: smoke, the default pin" "$(welcome_plan_of wsk.welcome.r0.app.a1)" "['smoke'] None None - - - -"
 same "launch 1: the welcome trial, welcome_seen unpinned" "$(welcome_plan_of wsk.welcome.r1.app.a1)" \
     "['welcome'] {'welcome_seen': None} None skip skip key ['welcome_seen']"
@@ -4923,21 +4983,31 @@ same "Return's note in launch 1 (D292)" "$(grep -h -c '^# welcome_return' "$ROOT
 same "the report's Return check: AppKit's key step, then the key event (D303)" \
     "$(report_of wdo | grep -c '^| Return reached Done: the sheet ended (D292) | pass | key_window=0 unparked=1 event=1 .* pressed=0 ended=1: the window wasn.t key, and AppKit.s key step gave back Done.s Return, parked while it isn.t (D303); the key event ended it |$')" "1"
 same "Return, nothing changed" "$(welcome_plan_of wdo.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None} None done done key ['welcome_seen']"
+same "nothing changed, nothing previewed (D310)" \
+    "$(report_of wdo | grep -c '^| Nothing changed, nothing previewed (D310) | pass | 0 welcome_preview lines; 0 style_preview from the show to the end |$')" "1"
 same "only the answer written" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "style" 0 -- --welcome style --label wst
 output_has "its verdict" "Welcome (style): pass"
-same "its settings_applied before welcome_end, posted inside the coordinator's writes (D306)" \
-    "$(awk -F'\t' '$2 == "settings_applied" { s = $1 } $1 == "# welcome_end" { e = $2 } END { print (s != "" && e != "" && s + 0 < e + 0) ? "before" : "not" }' "$ROOT/out/wst.welcome.r1.app.a1"/events-*.tsv)" "before"
-same "the report counts it from the answer, the style and the size applied (D306)" \
-    "$(report_of wst | grep -c '^| The panel drew the chosen style, its settings applied, with no detection job or open | pass | settle=ok style=1 want_style=1; from the answer: 1 settings_applied, classes 3, the writes want 3; 0 job_compile_b, 0 rebuild_b |$')" "1"
+same "its settings_applied before welcome_end, posted inside the coordinator's writes (D306), finds the preview showing it (D310)" \
+    "$(awk -F'\t' '$2 == "settings_applied" { s = $1; a = $4 } $1 == "# welcome_end" { e = $2 } END { print (s != "" && e != "" && s + 0 < e + 0) ? "before " a : "not" }' "$ROOT/out/wst.welcome.r1.app.a1"/events-*.tsv)" "before 0"
+same "the style and the size previewed before the answer (D310)" \
+    "$(report_of wst | grep -c '^| The panels previewed the choice before the answer, with nothing written (D310) | pass | settle=ok style=1 want_style=1 size=2 want_size=2 panels=1 previewing=1 matching=1 writes=-; from the choice: 2 look steps, classes 2,3, the change wants 3; 0 settings_applied with classes; 0 job_compile_b, 0 rebuild_b |$')" "1"
+same "and kept after Done's writes, nothing drawn again (D310)" \
+    "$(report_of wst | grep -c '^| The panels kept the preview after Done.s writes: nothing applied or drawn again, no revert, no detection job (D310) | pass | settle=ok style=1 want_style=1 size=2 want_size=2 panels=1 previewing=0 matching=1; from the answer: 1 keep steps, 0 revert steps with classes - (the change brought 3), 0 other steps with classes, 0 settings_applied with classes; 0 job_compile_b, 0 rebuild_b |$')" "1"
 same "Rows and Large, then the answer" "$(welcome_db)" "foo_simplaylist_mac.display_size=2 foo_simplaylist_mac.display_style=1 foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "quit" 0 -- --welcome quit --label wqu
 output_has "its verdict" "Welcome (quit): pass"
 same "launch 2 waits for the sheet again" "$(welcome_plan_of wqu.welcome.r2.app.a1)" "['smoke', 'welcome'] {'welcome_seen': None} None quit quit key []"
+same "the quit reverted the preview before the sheet closed (D310)" \
+    "$(report_of wqu | grep -c '^| The quit reverted the preview before the sheet closed (D310) | pass | 1 revert steps with classes 2 between the preview and the end |$')" "1"
 same "nothing written" "$(welcome_db)" ""
 expect_measure "pair" 0 -- --welcome pair --label wpa
 output_has "its verdict" "Welcome (pair): pass"
 same "the run copy's layout is welcome-pair.txt's" "$(grep -c '^ simplaylist$' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "2"
+same "both panels previewed the style (D310)" \
+    "$(report_of wpa | grep -c '^| The panels previewed the choice before the answer, with nothing written (D310) | pass | settle=ok style=1 want_style=1 size=1 want_size=1 panels=2 previewing=2 matching=2 writes=-;')" "1"
+same "and both went back (D310)" \
+    "$(report_of wpa | grep -c '^| The panels drew what the sheet preselected again: .* | pass | settle=ok style=0 want_style=0 size=1 want_size=1 panels=2 previewing=0 matching=2;')" "1"
 expect_measure "mode-one" 0 -- --welcome mode-one --label wmo
 output_has "its verdict" "Welcome (mode-one): pass"
 same "the switch unpinned, another style, Return" "$(welcome_plan_of wmo.welcome.r1.app.a1)" \
@@ -4968,6 +5038,18 @@ rm -f "$FAKE/app_mode"
 output_has "says which, Return's check among them" "Welcome (done): fail: The welcome trial ran to its end; It ended done via key; Return reached Done: the sheet ended (D292); Its writes"
 same "the report says what Return saw" \
     "$(report_of wrc | grep -c '^| Return reached Done: the sheet ended (D292) | FAIL | key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0: .*AppKit.s key step gave nothing back), so the probe didn.t click it |$')" "1"
+# D310: a build from before the live preview. The choice isn't previewed (no look step, # welcome_preview times out with
+# nothing previewing) and Done's writes apply as settings, drawn again, with no keep step.
+echo welcome_no_preview > "$FAKE/app_mode"
+expect_measure "a build with no live preview fails it (D310)" 2 -- --welcome style --label wnv
+rm -f "$FAKE/app_mode"
+output_has "says which" "Welcome (style): fail: The panels previewed the choice before the answer, with nothing written (D310); The panels kept the preview after Done's writes: nothing applied or drawn again, no revert, no detection job (D310)"
+same "the report says nothing previewed" \
+    "$(report_of wnv | grep -c '^| The panels previewed the choice before the answer, with nothing written (D310) | FAIL | settle=timeout style=0 want_style=1 size=1 want_size=2 panels=1 previewing=0 matching=0 writes=-; from the choice: 0 look steps, classes -, the change wants 3;')" "1"
+echo welcome_no_preview > "$FAKE/app_mode"
+expect_measure "nor does Skip put anything back there (D310)" 2 -- --welcome skip --label wnk
+rm -f "$FAKE/app_mode"
+output_has "says which" "Welcome (skip): fail: The panels previewed the choice before the answer, with nothing written (D310); The panels drew what the sheet preselected again: the preview reverted, nothing applied as settings, no detection job (D310)"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: Browsing hidden (P9-1)"

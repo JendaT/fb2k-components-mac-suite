@@ -23,6 +23,7 @@
 #import "../Core/ColumnDefinition.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/WelcomeSheetPolicy.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/SdkPlaylistHost.h"
 
@@ -222,6 +223,20 @@
 
 - (BOOL)probeStylePreviewActive {
     return _stylePreview.active();
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)probeAppliedLook {
+    const simplaylist::SimPlaylistSettings &applied = [self appliedSettings];
+    const long size = applied.displayStyle == simplaylist::kDisplayStyleGrid ? applied.gridTileSize
+                                                                               : simplaylist::welcomeRowSize(applied.displaySize);
+    const int welcome = !_stylePreview.active()                                                    ? 0
+                        : _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome ? 1
+                                                                                            : 2;
+    return @{
+        @"style": @((long)[_playlistView probeDisplayStyle]),
+        @"size": @(size),
+        @"welcome": @(welcome),
+    };
 }
 
 - (void)probePopTrackMenuAt:(NSInteger)index {

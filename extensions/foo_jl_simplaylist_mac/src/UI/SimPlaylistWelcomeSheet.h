@@ -5,9 +5,10 @@
 //  The welcome sheet (p8-design 4.2, 4.4, Z5, with L1's one wording; p9-design P9-2): one optional choice, the look (the
 //  display style, and the row size, or the tile size in Grid), then Skip or Done. Browsing is hidden (D250), so the sheet
 //  has no Double-click choice. Built in code, frame-based, 480 pt wide, from Core/WelcomeSheetPolicy.h's texts and
-//  Core/DisplayStyleOptions.h's titles. It holds the values its controls show and says how it ended; it reads and writes
-//  no setting. Integration/WelcomeCoordinator.mm takes the snapshot, preselects from it, attaches the sheet and
-//  writes what the answer calls for (Core/WelcomeSheetPolicy.h's welcomeWrites).
+//  Core/DisplayStyleOptions.h's titles. It holds the values its controls show, says when the user changes them and how it
+//  ended; it reads and writes no setting. Integration/WelcomeCoordinator.mm takes the snapshot, preselects from it,
+//  attaches the sheet, previews each change on the panels (D310) and writes what the answer calls for
+//  (Core/WelcomeSheetPolicy.h's welcomeWrites).
 //
 //  Keys (4.4): Return is Done, the default button. Escape and Command-period are Skip: the Skip button's Escape key
 //  equivalent, Command-period among the window's key equivalents, and cancelOperation:. The first responder starts on the
@@ -42,6 +43,9 @@ typedef NS_ENUM(NSInteger, SimPlaylistWelcomeVia) {
 typedef void (^SimPlaylistWelcomeCompletion)(simplaylist::WelcomeOutcome outcome, simplaylist::WelcomeValues values,
                                              SimPlaylistWelcomeVia via);
 
+// A control changed (D310): what the controls hold now. On main.
+typedef void (^SimPlaylistWelcomeChange)(simplaylist::WelcomeValues values);
+
 @interface SimPlaylistWelcomeSheet : NSWindowController
 
 // The controls preselected with values, as the controls can hold them (Core/WelcomeSheetPolicy.h's welcomePreselection:
@@ -63,6 +67,11 @@ typedef void (^SimPlaylistWelcomeCompletion)(simplaylist::WelcomeOutcome outcome
 // Done and Skip, as their buttons send them.
 - (IBAction)done:(nullable id)sender;
 - (IBAction)skip:(nullable id)sender;
+
+// Called after each action of the Style or size pop-up, a click's or the probe's, with what the controls hold then, until
+// the sheet ends; never for the preselection. The coordinator previews it on the panels (D310). It holds the block: a
+// block that refers to the sheet holds it weakly.
+@property (nonatomic, copy, nullable) SimPlaylistWelcomeChange changeHandler;
 
 // Ended, by any outcome.
 @property (nonatomic, readonly) BOOL ended;

@@ -21,7 +21,10 @@
 //  without the pin (each switch from its own capture, as before D190) the same sequence lands elsewhere; and a scroll
 //  between two switches lets the pin go. The same round trip chosen from the empty-space menu, every switch or the middle
 //  one between two config switches, comes back too: each session begins with the held pin (StyleSwitchPin::heldOr), and
-//  each from its own capture (the controller at Y14) lands elsewhere. Run by Scripts/build.sh.
+//  each from its own capture (the controller at Y14) lands elsewhere. The welcome sheet's look (D310): applyLook reads each
+//  key as the loader does; its session shows the look at the pin, keeps it over a load, ignores the menu's calls (and the
+//  menu's session the sheet's), keeps after Done's writes with nothing applied, and reverts to the pin exactly. Run by
+//  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -304,6 +307,159 @@ void testLoadMidPreview() {
     CHECK(panel.shown.glass == stored.glass, "and the glass");
     CHECK_ANCHOR(panel.at, 5, -58, "the pin re-based into Grid");
     (void)previewed;
+}
+
+// The row height the loader gives a row size, as shared/UIStyles.h's rowHeight does.
+double rowHeightOf(long size) {
+    return (double)fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(size));
+}
+
+// The welcome sheet's look (D310): each key as the loader reads it back, and nothing else.
+void testApplyLook() {
+    g_context = "applyLook";
+    const SimPlaylistSettings stored = storedDefaults();
+    CHECK(diffSettings(applyLook(stored, PreviewLook{}), stored) == 0, "an empty look: the stored settings");
+
+    PreviewLook style;
+    style.displayStyle = kDisplayStyleRows;
+    const SimPlaylistSettings rows = applyLook(stored, style);
+    CHECK_EQ(rows.displayStyle, kDisplayStyleRows, "the style");
+    CHECK(rows.rowHeight == stored.rowHeight && rows.displaySize == stored.displaySize, "the row size as stored");
+    CHECK_EQ(diffSettings(stored, rows), kLayout, "a style is kLayout");
+
+    PreviewLook large;
+    large.displaySize = 2;
+    large.rowHeight = rowHeightOf(2);
+    SimPlaylistSettings spaced = stored;
+    spaced.groupHeaderSpacing = 2;
+    spaced.headerHeight = groupHeaderHeight(spaced.rowHeight, spaced.headerStyle, spaced.groupHeaderSpacing);
+    const SimPlaylistSettings big = applyLook(spaced, large);
+    CHECK_EQ(big.displaySize, 2, "the row size");
+    CHECK_FLOAT_EQ(big.rowHeight, 26.0, "its row height, as the loader gives Large");
+    CHECK_FLOAT_EQ(big.headerHeight, groupHeaderHeight(26.0, spaced.headerStyle, 2), "the header row from it, with the spacing");
+    CHECK_EQ(big.displayStyle, spaced.displayStyle, "the style as stored");
+    CHECK_EQ(diffSettings(spaced, big), kAppearance | kLayout, "a row size is kAppearance and kLayout");
+
+    PreviewLook tiles;
+    tiles.displayStyle = kDisplayStyleGrid;
+    tiles.gridTileSize = 0;
+    const SimPlaylistSettings grid = applyLook(stored, tiles);
+    CHECK_EQ(grid.displayStyle, kDisplayStyleGrid, "Grid");
+    CHECK_EQ(grid.gridTileSize, 0, "small tiles");
+
+    PreviewLook odd;
+    odd.displayStyle = 9;
+    odd.gridTileSize = 7;
+    const SimPlaylistSettings read = applyLook(stored, odd);
+    CHECK_EQ(read.displayStyle, kDisplayStyleList, "a style no build draws reads as List, as the loader reads it");
+    CHECK_EQ(read.gridTileSize, 2, "a tile size clamps, as the loader clamps it");
+}
+
+// The welcome sheet's session (D310): its look over the stored settings at the pin, kept over a load, untouched by the
+// menu's calls; Done's keep after the writes applies nothing; the revert goes back to the pin exactly.
+void testWelcomeSession() {
+    g_context = "welcome: a look, a load, the menu's calls, Done's keep";
+    SimPlaylistSettings stored = storedDefaults();
+    StylePreview preview;
+    FakePanel panel;
+    CHECK(preview.begin(pinOfItem(ScrollAnchor{30, -90}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome),
+          "begins for the sheet");
+    CHECK(preview.owner() == StylePreviewOwner::Welcome && !preview.look(), "its owner, no look yet");
+    CHECK(diffSettings(preview.overlay(stored), stored) == 0, "nothing over the stored settings before the first look");
+    CHECK(!preview.begin(pinOfItem(ScrollAnchor{1, 0}, kDisplayStyleRows, 0)), "a menu opening: nothing begins");
+    CHECK(preview.owner() == StylePreviewOwner::Welcome, "the sheet's still");
+
+    PreviewLook look;
+    look.displayStyle = kDisplayStyleRows;
+    panel.apply(preview.previewLook(stored, look, headerTop));
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "Rows shown");
+    CHECK_ANCHOR(panel.at, 30, -118, "the track where it was, the header gone");
+    look.displaySize = 2;
+    look.rowHeight = rowHeightOf(2);
+    panel.apply(preview.previewLook(stored, look, headerTop));
+    CHECK_EQ(panel.shown.displaySize, 2, "then Large rows");
+    CHECK_ANCHOR(panel.at, 30, -118, "from the pin again");
+    CHECK(preview.look() && *preview.look() == look, "the look held");
+
+    // The menu's calls leave the sheet's session as it is.
+    const int applies = panel.applies;
+    panel.apply(preview.preview(stored, kGridSmall, headerTop));
+    CHECK_EQ(panel.applies, applies, "a menu's highlight shows nothing new");
+    CHECK_EQ(preview.choice(), -1, "and takes no choice");
+    CHECK(!preview.commit(stored, kGridSmall, headerTop).has_value(), "a menu's commit is no step of it");
+    CHECK(!preview.committed(), "nor commits it");
+    CHECK(!preview.revert(stored, headerTop).has_value(), "the menu's revert: nothing");
+    preview.end();
+    CHECK(preview.active(), "the menu's end: the sheet's session goes on");
+
+    // Another panel's change meanwhile: kept under the look.
+    stored.glass = !stored.glass;
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, kAppearance, "only the change applies");
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "the look kept");
+
+    // Done: its writes stored, the SettingsChanged load keeps the look over them and finds nothing; the keep neither.
+    stored.displayStyle = kDisplayStyleRows;
+    stored.displaySize = 2;
+    stored.rowHeight = rowHeightOf(2);
+    stored.headerHeight = groupHeaderHeight(stored.rowHeight, stored.headerStyle, stored.groupHeaderSpacing);
+    const int beforeDone = panel.applies;
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, 0, "Done's SettingsChanged: nothing to apply");
+    const std::optional<StylePreviewStep> kept = preview.keep(stored, headerTop);
+    CHECK(kept.has_value(), "a keep step");
+    if (kept) panel.apply(*kept);
+    CHECK_EQ(panel.lastClasses, 0, "the keep applies nothing: no revert, no second draw");
+    CHECK_EQ(panel.applies, beforeDone, "nothing applied since the answer");
+    CHECK(preview.committed() && !preview.look(), "committed, nothing over the stored settings");
+    CHECK(!preview.revert(stored, headerTop, StylePreviewOwner::Welcome).has_value(), "a revert after it: nothing");
+    preview.end(StylePreviewOwner::Welcome);
+    CHECK(!preview.active(), "over");
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, 0, "what's stored is what it shows");
+
+    g_context = "welcome: a keep where a write didn't take";
+    SimPlaylistSettings partly = storedDefaults();
+    StylePreview again;
+    FakePanel shown;
+    again.begin(pinOfItem(ScrollAnchor{30, -90}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
+    shown.apply(again.previewLook(partly, look, headerTop));
+    partly.displayStyle = kDisplayStyleRows;  // the style took, the row size didn't
+    const std::optional<StylePreviewStep> step = again.keep(partly, headerTop);
+    if (step) shown.apply(*step);
+    CHECK_EQ(shown.shown.displayStyle, kDisplayStyleRows, "the style written");
+    CHECK_EQ(shown.shown.displaySize, partly.displaySize, "the row size as stored");
+    CHECK_EQ(shown.lastClasses, kAppearance | kLayout, "applied back");
+
+    g_context = "welcome: Skip reverts to the pin exactly";
+    const SimPlaylistSettings base = storedDefaults();
+    StylePreview skip;
+    FakePanel skipped;
+    skip.begin(pinOfCapture(ScrollAnchor{900, 6}, -16.0, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
+    skipped.apply(skip.previewLook(base, look, headerTop));
+    CHECK_EQ(skipped.shown.displayStyle, kDisplayStyleRows, "the look shown");
+    CHECK(!skip.revert(base, headerTop).has_value(), "the menu's revert can't end it");
+    const std::optional<StylePreviewStep> back = skip.revert(base, headerTop, StylePreviewOwner::Welcome);
+    CHECK(back.has_value(), "the sheet's revert");
+    if (back) skipped.apply(*back);
+    CHECK(diffSettings(skipped.shown, base) == 0, "the stored settings");
+    CHECK_ANCHOR(skipped.at, 900, 6, "at the pin exactly");
+    CHECK(!skip.active(), "over");
+
+    g_context = "welcome: the sheet's calls leave a menu's session alone";
+    StylePreview menu;
+    FakePanel menuPanel;
+    menu.begin(pinOfItem(ScrollAnchor{12, -60}, kDisplayStyleList, kHeader));
+    menuPanel.apply(menu.preview(base, kGridMedium, headerTop));
+    const int menuApplies = menuPanel.applies;
+    menuPanel.apply(menu.previewLook(base, look, headerTop));
+    CHECK_EQ(menuPanel.applies, menuApplies, "the sheet's look shows nothing new");
+    CHECK(!menu.look(), "and isn't held");
+    CHECK(!menu.keep(base, headerTop).has_value(), "no keep");
+    CHECK(!menu.revert(base, headerTop, StylePreviewOwner::Welcome).has_value(), "no revert by the sheet");
+    menu.end(StylePreviewOwner::Welcome);
+    CHECK(menu.active() && menu.choice() == kGridMedium, "nor an end: the menu's choice still shown");
+    CHECK(!StylePreview().keep(base, headerTop).has_value(), "no keep with no session");
 }
 
 // An edit to the pin's playlist while the menu is open: the pin follows the tracks it names, through the edit's deltas
@@ -744,6 +900,8 @@ int main() {
         testNoDrift();
         testCommit();
         testLoadMidPreview();
+        testApplyLook();
+        testWelcomeSession();
         testEditMidPreview();
         testIsStyleSwitch();
         testSwitchPinTable();

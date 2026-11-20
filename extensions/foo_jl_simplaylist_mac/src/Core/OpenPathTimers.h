@@ -115,8 +115,10 @@
 //                      for an occlusion change, its backing scale in 1/100 for a backing change
 //   style_preview      the live style preview applied a step to the panel (Y14, p6-design 2.7), in place of a
 //                      settings_applied: nothing was stored. a = the SettingsClass bits that differed, 0 if none did;
-//                      b = the choice shown, its index in kDisplayStyleChoices, -1 the settings as stored;
-//                      c = simplaylist::StylePreviewKind (Core/StylePreview.h): 1 a choice, 2 the revert, 3 a commit
+//                      b = the choice shown, its index in kDisplayStyleChoices, -1 the settings as stored or the
+//                      welcome sheet's look; c = simplaylist::StylePreviewKind (Core/StylePreview.h): 1 a choice, 2 the
+//                      revert (the menu's, or the welcome sheet's Skip, closing or quit), 3 a commit (the menu's, or the
+//                      welcome sheet's Done keeping its look), 4 the welcome sheet's look (D310)
 //   style_menu         what the Display Style menu and its host did, in the order they did it (Y14), for the probe's
 //                      menu trial: a = StyleMenuEvent, b = the choice for a highlight, a preview or an action, else 0
 //   router_lock        the play router's lock (W12, K11; shared/JLPlayRouter.h through PlayRouterService.mm): a = 1 it called

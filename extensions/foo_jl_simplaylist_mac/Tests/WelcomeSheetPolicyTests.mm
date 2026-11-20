@@ -12,9 +12,16 @@
 //  snapshots, choices, answers and welcome_seen: what Done writes, applied to the snapshot, preselects the choice, and
 //  nothing is written that wasn't changed. The size pop-up per style, with Preferences' titles and values, and the texts
 //  of 4.2, one wording, with nothing left of the Double-click choice. From Z5, what Done says in the console: each write's
-//  words, "kept as it was", and a word for every choice a Done can write. Compiled standalone (no SDK); gating phase of
-//  Scripts/build.sh.
+//  words, "kept as it was", and a word for every choice a Done can write. The live preview (D310): the look for each choice
+//  (Done's display writes, each as the loader reads it), equal over every snapshot, choice and value changed elsewhere to
+//  what a panel loads once Done's writes are stored; which panels preview (in view, the global style, no menu's session;
+//  previewing already); the coordinator's session (a change with nothing new shows nothing, Done keeps, anything else
+//  reverts); and a sheet's life over panels run as the controller runs them: Done draws nothing again and reverts nothing,
+//  Skip and the quit put each previewing panel back at its pin exactly, a panel that lands or comes into view joins at the
+//  next change, one that goes leaves nothing, jl_style and a menu's session are left alone. Compiled standalone (no SDK);
+//  gating phase of Scripts/build.sh.
 //
+// TEST_DEPS: src/Core/SimPlaylistSettings.mm
 
 #include "../src/Core/WelcomeSheetPolicy.h"
 #import "TestHarness.h"
@@ -165,6 +172,111 @@ int countKey(const WelcomeWritePlan &plan, WelcomeKey key) {
     int n = 0;
     for (const WelcomeWrite &write : plan.writes) n += write.key == key;
     return n;
+}
+
+// --- The live preview (D310) ---
+
+// A row size's row height, as shared/UIStyles.h's rowHeight gives it: 19, 22, 26, and Normal's for anything else.
+double rowHeightOf(long size) {
+    return size == 0 ? 19 : size == 2 ? 26 : 22;
+}
+
+// The settings a panel loads from these stored values, as the loader reads the three keys; the rest at their defaults.
+SimPlaylistSettings loaded(const WelcomeStored &s) {
+    SimPlaylistSettings settings;
+    settings.displaySize = (long)s.displaySize;
+    settings.rowHeight = rowHeightOf(settings.displaySize);
+    settings.headerHeight = groupHeaderHeight(settings.rowHeight, settings.headerStyle, settings.groupHeaderSpacing);
+    settings.displayStyle = acceptedDisplayStyle(s.displayStyle);
+    settings.gridTileSize = acceptedGridTileSize(s.gridTileSize);
+    return settings;
+}
+
+// The column header above the list in List only, at its normal height, as the controller's showsColumnHeaderFor: has it.
+double headerTop(const SimPlaylistSettings &settings) {
+    return styleShowsColumnHeader(settings.displayStyle) ? 28 : 0;
+}
+
+// "style=1 size=2/26 tile=0", "" for an empty look.
+std::string describe(const PreviewLook &look) {
+    std::string out;
+    auto add = [&out](const std::string &word) { out += (out.empty() ? "" : " ") + word; };
+    if (look.displayStyle) add("style=" + std::to_string(*look.displayStyle));
+    if (look.displaySize) add("size=" + std::to_string(*look.displaySize) + "/" + std::to_string((int)look.rowHeight));
+    if (look.gridTileSize) add("tile=" + std::to_string(*look.gridTileSize));
+    return out;
+}
+
+// A panel as the controller runs the welcome sheet's preview on it (SimPlaylistController+Styles.mm's welcomePreviewShow:
+// and welcomePreviewEndKeeping:), its session the menu's StylePreview, its draws counted.
+struct PreviewPanel {
+    std::optional<DisplayStyle> layoutStyle;  // jl_style
+    bool visible = true;
+    StylePreview session;
+    SimPlaylistSettings shown;
+    ScrollAnchor at{10, -40};
+    int applies = 0;
+    int reverts = 0;
+
+    explicit PreviewPanel(const SimPlaylistSettings &stored, bool inView = true,
+                          std::optional<DisplayStyle> layout = std::nullopt)
+        : layoutStyle(layout), visible(inView), shown(withLayoutStyle(stored, layout)) {}
+
+    WelcomePreviewPanel state() const {
+        WelcomePreviewPanel panel;
+        panel.previewing = session.active() && session.owner() == StylePreviewOwner::Welcome;
+        panel.otherPreview = session.active() && session.owner() != StylePreviewOwner::Welcome;
+        panel.layoutStyle = layoutStyle.has_value();
+        panel.visible = visible;
+        return panel;
+    }
+    void apply(const StylePreviewStep &step) {
+        if (diffSettings(shown, step.settings) == 0) return;
+        applies++;
+        shown = step.settings;
+        at = step.anchor;
+    }
+    // A SettingsChanged: the load through the session's overlay, folded through jl_style.
+    void load(const SimPlaylistSettings &stored) {
+        const SimPlaylistSettings next = withLayoutStyle(session.overlay(stored), layoutStyle);
+        if (diffSettings(shown, next) == 0) return;
+        applies++;
+        shown = next;
+    }
+    void show(const PreviewLook &look, const SimPlaylistSettings &stored) {
+        switch (welcomePreviewStep(state())) {
+            case WelcomePreviewStep::None:
+                return;
+            case WelcomePreviewStep::Begin:
+                if (look == PreviewLook{}) return;
+                session.begin(pinOfItem(at, shown.displayStyle, headerTop(shown)), StylePreviewOwner::Welcome);
+                break;
+            case WelcomePreviewStep::Show:
+                if (session.look() && *session.look() == look) return;
+                break;
+        }
+        apply(session.previewLook(stored, look, headerTop));
+    }
+    void end(bool keep, const SimPlaylistSettings &stored) {
+        if (!state().previewing) return;
+        if (keep) {
+            if (const std::optional<StylePreviewStep> step = session.keep(stored, headerTop)) apply(*step);
+            session.end(StylePreviewOwner::Welcome);
+            return;
+        }
+        if (const std::optional<StylePreviewStep> step = session.revert(stored, headerTop, StylePreviewOwner::Welcome)) {
+            reverts++;
+            apply(*step);
+        }
+    }
+};
+
+// The coordinator's side: a change of the controls to every panel, if the session has something new.
+void change(WelcomePreview &preview, std::vector<PreviewPanel *> &panels, const WelcomeValues &chosen,
+            const WelcomeStored &snapshot, const SimPlaylistSettings &stored) {
+    const PreviewLook look = welcomePreviewLook(chosen, snapshot, rowHeightOf);
+    if (!preview.change(look)) return;
+    for (PreviewPanel *panel : panels) panel->show(look, stored);
 }
 
 }  // namespace
@@ -665,12 +777,219 @@ int main() {
         CHECK(roundTripOk, "Done's writes read back as the choice, and again write nothing more");
     }
 
+    // --- The live preview (D310) ---
+
+    g_context = "the preview's look";
+    {
+        const WelcomeStored base = stored(kDisplayStyleList, 1, 1);
+        CHECK_STR(describe(welcomePreviewLook(welcomePreselection(base), base, rowHeightOf)), "",
+                  "the preselection shows nothing over the stored settings");
+        CHECK_STR(describe(welcomePreviewLook(values(kDisplayStyleRows, 1, 1), base, rowHeightOf)), "style=1", "Rows alone");
+        CHECK_STR(describe(welcomePreviewLook(values(kDisplayStyleRows, 2, 1), base, rowHeightOf)), "style=1 size=2/26",
+                  "Rows and Large rows, with Large's row height");
+        CHECK_STR(describe(welcomePreviewLook(values(kDisplayStyleList, 0, 1), base, rowHeightOf)), "size=0/19",
+                  "Compact rows alone");
+        CHECK_STR(describe(welcomePreviewLook(values(kDisplayStyleGrid, 1, 0), base, rowHeightOf)), "style=2 tile=0",
+                  "Grid with small tiles");
+        CHECK_STR(describe(welcomePreviewLook(values(kDisplayStyleGrid, 2, 1), base, rowHeightOf)), "style=2",
+                  "a row size hidden by the switch to Grid shows as stored, as Done leaves it");
+        const WelcomeStored odd = stored(9, 7, 5);
+        CHECK_STR(describe(welcomePreviewLook(welcomePreselection(odd), odd, rowHeightOf)), "",
+                  "values no control holds: nothing over them until a control moves");
+        CHECK_STR(describe(welcomePreviewLook(values(kDisplayStyleList, 2, 2), odd, rowHeightOf)), "size=2/26",
+                  "then only what moved");
+        // Whatever the snapshot and the choice, the stored settings with the look taken are what a panel loads once Done's
+        // writes are stored: Done draws nothing again. The same with a value changed elsewhere while the sheet was up.
+        bool sameOk = true;
+        bool emptyOk = true;
+        long cases = 0;
+        for (int64_t style : {-1, 0, 1, 2, 7}) {
+            for (int64_t size : {-1, 0, 1, 2}) {
+                for (int64_t tile : {-1, 0, 1, 3}) {
+                    const WelcomeStored snapshot = stored(style, size, tile);
+                    for (long cs = 0; cs < 3; cs++) {
+                        for (long cr = 0; cr < 3; cr++) {
+                            for (long ct = 0; ct < 3; ct++) {
+                                const WelcomeValues chosen = values(cs, cr, ct);
+                                const PreviewLook look = welcomePreviewLook(chosen, snapshot, rowHeightOf);
+                                const WelcomeWritePlan plan = welcomeWrites(WelcomeOutcome::Done, chosen, snapshot, 0);
+                                for (int64_t elsewhere : {(int64_t)-2, (int64_t)0, (int64_t)2}) {
+                                    cases++;
+                                    WelcomeStored now = snapshot;
+                                    if (elsewhere != -2) now.displaySize = elsewhere;
+                                    int64_t seen = 0;
+                                    const SimPlaylistSettings previewed = applyLook(loaded(now), look);
+                                    const SimPlaylistSettings written = loaded(applied(now, plan, &seen));
+                                    if (diffSettings(previewed, written) != 0) sameOk = false;
+                                }
+                                if ((look == PreviewLook{}) != (plan.writes.size() == 1)) emptyOk = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        CHECK(cases == 5L * 4 * 4 * 27 * 3, "every combination ran");
+        CHECK(sameOk, "the look over the stored settings is what Done's writes load as");
+        CHECK(emptyOk, "a look shows nothing exactly when Done would write nothing but welcome_seen");
+    }
+
+    g_context = "which panels preview";
+    {
+        const struct {
+            bool previewing, otherPreview, layoutStyle, visible;
+            WelcomePreviewStep step;
+            const char *what;
+        } rows[] = {
+            {false, false, false, true, WelcomePreviewStep::Begin, "in view, the global style, no session: begins"},
+            {false, false, false, false, WelcomePreviewStep::None, "not in view: nothing, until it is at a change"},
+            {false, false, true, true, WelcomePreviewStep::None, "jl_style: keeps its own style (W8)"},
+            {false, true, false, true, WelcomePreviewStep::None, "a menu's session under way: left alone"},
+            {true, false, false, true, WelcomePreviewStep::Show, "previewing: shows the change"},
+            {true, false, false, false, WelcomePreviewStep::Show, "previewing, gone out of view: still, so it ends with the rest"},
+        };
+        for (const auto &row : rows) {
+            WelcomePreviewPanel panel;
+            panel.previewing = row.previewing;
+            panel.otherPreview = row.otherPreview;
+            panel.layoutStyle = row.layoutStyle;
+            panel.visible = row.visible;
+            CHECK(welcomePreviewStep(panel) == row.step, row.what);
+        }
+    }
+
+    g_context = "the coordinator's session";
+    {
+        WelcomePreview preview;
+        PreviewLook rows;
+        rows.displayStyle = kDisplayStyleRows;
+        CHECK(!preview.active(), "nothing before a change");
+        CHECK(!preview.change(PreviewLook{}), "a change that shows nothing doesn't start it");
+        CHECK(!preview.end(WelcomeOutcome::Skip, false).has_value(), "an end with nothing previewed: nothing to end");
+        CHECK(preview.change(rows), "the first look starts it");
+        CHECK(!preview.change(rows), "the same look again: nothing new");
+        CHECK(preview.change(PreviewLook{}), "back on the preselection: shown");
+        CHECK(preview.active(), "still under way");
+        CHECK(preview.end(WelcomeOutcome::Done, false) == WelcomePreviewEnd::Keep, "Done keeps");
+        CHECK(!preview.active() && preview.look() == PreviewLook{}, "over");
+        preview.change(rows);
+        CHECK(preview.end(WelcomeOutcome::Skip, false) == WelcomePreviewEnd::Revert, "Skip reverts");
+        preview.change(rows);
+        CHECK(preview.end(WelcomeOutcome::Closed, false) == WelcomePreviewEnd::Revert, "closing reverts");
+        preview.change(rows);
+        CHECK(preview.end(WelcomeOutcome::Closed, true) == WelcomePreviewEnd::Revert, "the quit reverts");
+        preview.change(rows);
+        CHECK(preview.end(WelcomeOutcome::Done, true) == WelcomePreviewEnd::Revert,
+              "anything once quitting reverts: nothing is written then");
+    }
+
+    g_context = "a sheet's life: Done";
+    {
+        const WelcomeStored snapshot = stored(kDisplayStyleList, 1, 1);
+        const SimPlaylistSettings before = loaded(snapshot);
+        PreviewPanel a(before), b(before), hidden(before, false), pinned(before, true, kDisplayStyleGrid), menu(before);
+        menu.session.begin(pinOfItem(menu.at, kDisplayStyleList, 28));
+        menu.apply(menu.session.preview(before, 7, headerTop));  // Medium Tiles, from its menu
+        std::vector<PreviewPanel *> panels{&a, &b, &hidden, &pinned, &menu};
+        WelcomePreview preview;
+
+        change(preview, panels, welcomePreselection(snapshot), snapshot, before);
+        CHECK(!a.session.active() && a.applies == 0, "the controls set to what they held: nothing begins");
+        change(preview, panels, values(kDisplayStyleRows, 1, 1), snapshot, before);
+        CHECK(a.state().previewing && b.state().previewing, "the panels in view begin");
+        CHECK_EQ(a.shown.displayStyle, kDisplayStyleRows, "and show Rows");
+        CHECK_DOUBLE_EQ(a.at.offset, -68.0, "at the pin, the header gone above it");
+        CHECK(!hidden.session.active() && hidden.shown.displayStyle == kDisplayStyleList, "a panel out of view: as stored");
+        CHECK(!pinned.session.active() && pinned.shown.displayStyle == kDisplayStyleGrid, "jl_style: its own style");
+        CHECK(menu.state().otherPreview && menu.shown.displayStyle == kDisplayStyleGrid, "the menu's session left alone");
+
+        // A panel lands, another goes, while the sheet is up.
+        PreviewPanel late(before);
+        panels.push_back(&late);
+        panels.erase(panels.begin() + 1);
+        change(preview, panels, values(kDisplayStyleRows, 2, 1), snapshot, before);
+        CHECK_EQ(a.shown.displaySize, 2, "Large rows shown");
+        CHECK_EQ(a.applies, 2, "one draw a change");
+        CHECK(late.state().previewing && late.shown.displayStyle == kDisplayStyleRows && late.shown.displaySize == 2,
+              "the panel that landed joins at the next change");
+
+        // Done: the writes, their SettingsChanged load in every panel, then the keep.
+        const WelcomeWritePlan plan = welcomeWrites(WelcomeOutcome::Done, values(kDisplayStyleRows, 2, 1), snapshot, 0);
+        CHECK_STR(describe(plan), "display_style=1 display_size=2 welcome_seen=1", "Done's writes, once, as today");
+        int64_t seen = 0;
+        const SimPlaylistSettings after = loaded(applied(snapshot, plan, &seen));
+        const int drawnA = a.applies, drawnLate = late.applies;
+        const std::optional<WelcomePreviewEnd> end = preview.end(WelcomeOutcome::Done, false);
+        CHECK(end == WelcomePreviewEnd::Keep, "kept");
+        for (PreviewPanel *panel : panels) panel->load(after);
+        for (PreviewPanel *panel : panels) panel->end(end == WelcomePreviewEnd::Keep, after);
+        CHECK_EQ(a.applies, drawnA, "a previewing panel draws nothing at Done: no revert, no second draw");
+        CHECK_EQ(late.applies, drawnLate, "nor the one that joined");
+        CHECK(a.reverts == 0 && late.reverts == 0, "no revert");
+        CHECK(diffSettings(a.shown, after) == 0 && diffSettings(late.shown, after) == 0, "they show what's stored");
+        CHECK(!a.session.active() && !late.session.active(), "their sessions over");
+        CHECK(diffSettings(hidden.shown, after) == 0 && hidden.applies == 1, "the hidden panel applies the writes as any change");
+        CHECK(pinned.shown.displayStyle == kDisplayStyleGrid && pinned.shown.displaySize == 2,
+              "jl_style: its own style, the global row size");
+        CHECK(menu.session.active() && menu.shown.displayStyle == kDisplayStyleGrid, "the menu's session still its own");
+        CHECK_EQ(b.shown.displaySize, 1, "the panel that went is reached no more: the coordinator walks the panels there are");
+    }
+
+    g_context = "a sheet's life: back on the preselection, then Done";
+    {
+        const WelcomeStored snapshot = stored(kDisplayStyleList, 1, 1);
+        const SimPlaylistSettings before = loaded(snapshot);
+        PreviewPanel a(before);
+        std::vector<PreviewPanel *> panels{&a};
+        WelcomePreview preview;
+        change(preview, panels, values(kDisplayStyleGrid, 1, 2), snapshot, before);
+        change(preview, panels, welcomePreselection(snapshot), snapshot, before);
+        CHECK(diffSettings(a.shown, before) == 0, "back as stored");
+        CHECK_DOUBLE_EQ(a.at.offset, -40.0, "at the pin exactly");
+        const WelcomeWritePlan plan = welcomeWrites(WelcomeOutcome::Done, welcomePreselection(snapshot), snapshot, 0);
+        CHECK_STR(describe(plan), "welcome_seen=1", "Done writes only the answer");
+        const int drawn = a.applies;
+        const std::optional<WelcomePreviewEnd> end = preview.end(WelcomeOutcome::Done, false);
+        a.end(end == WelcomePreviewEnd::Keep, before);
+        CHECK_EQ(a.applies, drawn, "nothing drawn");
+        CHECK(!a.session.active(), "over");
+    }
+
+    for (const bool quit : {false, true}) {
+        g_context = quit ? "a sheet's life: the quit" : "a sheet's life: Skip";
+        const WelcomeStored snapshot = stored(kDisplayStyleRows, 0, 1);
+        const SimPlaylistSettings before = loaded(snapshot);
+        PreviewPanel a(before), hidden(before, false), pinned(before, true, kDisplayStyleList);
+        std::vector<PreviewPanel *> panels{&a, &hidden, &pinned};
+        WelcomePreview preview;
+        change(preview, panels, values(kDisplayStyleGrid, 0, 0), snapshot, before);
+        hidden.visible = true;  // comes into view meanwhile: joins at the next change
+        change(preview, panels, values(kDisplayStyleList, 2, 0), snapshot, before);
+        CHECK(a.shown.displayStyle == kDisplayStyleList && a.shown.displaySize == 2, "the last look shown");
+        CHECK(hidden.state().previewing, "the panel that came into view joined");
+        CHECK(!pinned.session.active(), "jl_style never previews");
+        const WelcomeWritePlan plan =
+            welcomeWrites(quit ? WelcomeOutcome::Closed : WelcomeOutcome::Skip, values(kDisplayStyleList, 2, 0), snapshot, 0);
+        CHECK_STR(describe(plan), quit ? "" : "welcome_seen=1", quit ? "the quit writes nothing" : "Skip writes only the answer");
+        const std::optional<WelcomePreviewEnd> end =
+            preview.end(quit ? WelcomeOutcome::Closed : WelcomeOutcome::Skip, quit);
+        CHECK(end == WelcomePreviewEnd::Revert, "reverted");
+        for (PreviewPanel *panel : panels) panel->end(end == WelcomePreviewEnd::Keep, before);
+        CHECK(diffSettings(a.shown, before) == 0 && diffSettings(hidden.shown, before) == 0, "each back on the stored settings");
+        CHECK_EQ(a.at.index, 10, "at its pin");
+        CHECK_DOUBLE_EQ(a.at.offset, -40.0, "exactly");
+        CHECK(a.reverts == 1 && hidden.reverts == 1 && pinned.reverts == 0, "one revert each, none where nothing previewed");
+        CHECK(!a.session.active() && !hidden.session.active(), "nothing left under way");
+        CHECK_EQ(pinned.applies, 0, "the pinned panel never moved");
+    }
+
     // --- The texts (4.2, one wording, L1) ---
 
     g_context = "texts";
     CHECK_STR(kWelcomeTitle, "SimPlaylist 2.0", "the title");
-    CHECK_STR(kWelcomeIntro, "Choose how your playlists look. Until you do, everything stays as it was.",
-              "the subtitle (P9-2): the look only");
+    CHECK_STR(kWelcomeIntro, "Choose how your playlists look. They show each choice as you pick it; Skip puts them back.",
+              "the subtitle (P9-2, D310): the look only, previewed live, and Skip puts it back");
+    CHECK(std::strstr(kWelcomeIntro, "Until you do") == nullptr, "no promise that nothing changes until Done (D310)");
     for (const char *text : {kWelcomeTitle, kWelcomeIntro, kWelcomeLookHeading, kWelcomeStyleLabel, kWelcomeFooter}) {
         CHECK(std::strstr(text, "rowsing") == nullptr && std::strstr(text, "ouble-click") == nullptr,
               "no text names Browsing or double-click (D250)");

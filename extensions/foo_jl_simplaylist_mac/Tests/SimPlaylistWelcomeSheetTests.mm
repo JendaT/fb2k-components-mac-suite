@@ -16,7 +16,8 @@
 //  window becomes key Return and keypad Enter end it as Done (D303); Escape, Command-period and cancelOperation: give Skip;
 //  a click on either button says so (via button), a key says via key; Closed hands back what the controls held, and nothing
 //  answers after an end; choosing Grid swaps the size pop-up's label, titles and value, and a size chosen there moves the
-//  tile size only; nothing is empty: every text, title and item has words, every control lies inside the content, no
+//  tile size only; the change handler (D310) is called after each pop-up's action with what the controls hold, never for
+//  the preselection or after the end, and let go at the end; nothing is empty: every text, title and item has words, every control lies inside the content, no
 //  wrapped label is cut short, no two controls overlap, Return and Escape are the buttons' keys, Done is the default button, the sheet doesn't stop
 //  the app quitting (preventsApplicationTerminationWhenModal), and the sheet renders
 //  to a PNG. The Preferences entry (Z7, p8-design 4.6 and L8): the sheet preselected from the values as they are now, as
@@ -530,6 +531,66 @@ void testGridSwapsSize() {
     CHECK(endings.empty(), "no choice ends it");
 }
 
+// The change handler (D310): after each action of a pop-up, with what the controls hold then, in order; none for the
+// preselection, none once it has ended (and the block let go), the probe's choice two, the style's then the size's.
+void testChangeHandler() {
+    g_context = "the change handler";
+    std::vector<Ending> endings;
+    std::vector<WelcomeValues> changes;
+    SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:{kDisplayStyleList, 1, 1}];
+    __weak SimPlaylistWelcomeSheet *weakSheet = sheet;
+    std::vector<WelcomeValues> *calls = &changes;
+    sheet.changeHandler = ^(WelcomeValues values) {
+        calls->push_back(values);
+        CHECK(weakSheet.values == values, "the values the controls hold, at the call");
+    };
+    std::vector<Ending> *ends = &endings;
+    [sheet beginOnWindow:nil
+              completion:^(WelcomeOutcome outcome, WelcomeValues ended, SimPlaylistWelcomeVia via) {
+                  ends->push_back({outcome, ended, via});
+              }];
+    CHECK(changes.empty(), "nothing for the preselection or the begin");
+
+    [sheet.stylePopup selectItemAtIndex:styleItemOf(kDisplayStyleRows)];
+    [sheet.stylePopup sendAction:sheet.stylePopup.action to:sheet.stylePopup.target];
+    CHECK_EQ((long)changes.size(), 1, "the style: one call");
+    CHECK(!changes.empty() && changes.back() == (WelcomeValues{kDisplayStyleRows, 1, 1}), "Rows");
+    [sheet.sizePopup selectItemAtIndex:2];
+    [sheet.sizePopup sendAction:sheet.sizePopup.action to:sheet.sizePopup.target];
+    CHECK_EQ((long)changes.size(), 2, "the size: one more");
+    CHECK(changes.size() == 2 && changes.back() == (WelcomeValues{kDisplayStyleRows, 2, 1}), "Large rows");
+    [sheet.stylePopup selectItemAtIndex:styleItemOf(kDisplayStyleGrid)];
+    [sheet.stylePopup sendAction:sheet.stylePopup.action to:sheet.stylePopup.target];
+    CHECK(changes.size() == 3 && changes.back() == (WelcomeValues{kDisplayStyleGrid, 2, 1}),
+          "Grid, the row size kept under it");
+    [sheet.sizePopup selectItemAtIndex:0];
+    [sheet.sizePopup sendAction:sheet.sizePopup.action to:sheet.sizePopup.target];
+    CHECK(changes.size() == 4 && changes.back() == (WelcomeValues{kDisplayStyleGrid, 2, 0}), "a tile size");
+    CHECK(sheet.changeHandler != nil, "kept until the end");
+
+    CHECK([sheet probeChooseStyle:kDisplayStyleList size:1], "the probe's choice");
+    CHECK_EQ((long)changes.size(), 6, "two calls: the style's, then the size's");
+    CHECK(changes.size() == 6 && changes[4] == (WelcomeValues{kDisplayStyleList, 2, 0}) &&
+              changes[5] == (WelcomeValues{kDisplayStyleList, 1, 0}),
+          "List with the row size as it was, then Normal");
+    CHECK(![sheet probeChooseStyle:7 size:1], "a style it doesn't offer");
+    CHECK_EQ((long)changes.size(), 6, "nothing changed, nothing called");
+
+    [sheet skip:nil];
+    CHECK_EQ((long)endings.size(), 1, "Skip ends it");
+    CHECK(sheet.changeHandler == nil, "the block let go at the end");
+    [sheet.stylePopup selectItemAtIndex:styleItemOf(kDisplayStyleRows)];
+    [sheet.stylePopup sendAction:sheet.stylePopup.action to:sheet.stylePopup.target];
+    CHECK_EQ((long)changes.size(), 6, "nothing after the end");
+
+    g_context = "the change handler: none set";
+    std::vector<Ending> none;
+    SimPlaylistWelcomeSheet *plain = begunSheet({kDisplayStyleList, 1, 1}, &none);
+    [plain.stylePopup selectItemAtIndex:styleItemOf(kDisplayStyleRows)];
+    [plain.stylePopup sendAction:plain.stylePopup.action to:plain.stylePopup.target];
+    CHECK(plain.values == (WelcomeValues{kDisplayStyleRows, 1, 1}), "the controls work without one");
+}
+
 // What a plan writes, in order, as "key=value" items joined by commas, under the config keys' names.
 std::string writesText(const WelcomeWritePlan &plan) {
     std::string out;
@@ -793,6 +854,7 @@ int main() {
         testProbeReturnNote();
         testAttachedReturn();
         testGridSwapsSize();
+        testChangeHandler();
         testLookOnly();
         testPreferencesEntry();
         testNothingEmpty();

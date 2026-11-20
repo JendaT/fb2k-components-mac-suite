@@ -20,6 +20,13 @@
 //  stop at the first one that doesn't read back and leave the sheet unanswered, to show again (L8's checked writes). The
 //  writes make no playlist call.
 //
+//  The live preview (D310): while the sheet is up, every panel that follows the global style shows the controls' look as
+//  they change, through the Display Style menu's preview session (StylePreview.h), with nothing written. The look is what
+//  Done would write for the values against the snapshot (welcomePreviewLook), so Done's writes leave each panel showing
+//  what it showed. Here: the look, which panels preview (welcomePreviewStep: those already previewing, and the visible
+//  ones with no jl_style and no menu's session, W8), and the coordinator's session (WelcomePreview: whether a change has
+//  anything new to show, and how the previews end: kept after Done's writes, reverted after Skip, closing or the quit).
+//
 //  Header-only, no SDK and no Foundation. Tested by Tests/WelcomeSheetPolicyTests.mm; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.
 //
@@ -29,6 +36,7 @@
 #include "ConfigDefaults.h"
 #include "DisplayStyle.h"
 #include "DisplayStyleOptions.h"
+#include "StylePreview.h"
 
 #include <array>
 #include <cstddef>
@@ -50,7 +58,7 @@ constexpr bool welcomeAnswered(int64_t welcomeSeen) {
 // The texts (4.2). The size pop-up's label and titles come from welcomeSizeControl, the Style pop-up's from
 // prefsItemTitle(DisplayStylePrefsControl::Style, item), as Preferences' Display Style box has them.
 inline constexpr const char *kWelcomeTitle = "SimPlaylist 2.0";
-inline constexpr const char *kWelcomeIntro = "Choose how your playlists look. Until you do, everything stays as it was.";
+inline constexpr const char *kWelcomeIntro = "Choose how your playlists look. They show each choice as you pick it; Skip puts them back.";
 inline constexpr const char *kWelcomeLookHeading = "Look";
 inline constexpr const char *kWelcomeStyleLabel = "Style:";
 inline constexpr const char *kWelcomeFooter = "Change anytime in Preferences › Display › SimPlaylist.";
@@ -264,6 +272,101 @@ inline WelcomeWritePlan welcomeWrites(WelcomeOutcome outcome, const WelcomeValue
     if (!welcomeAnswered(welcomeSeen)) plan.writes.push_back({WelcomeKey::WelcomeSeen, kWelcomeSheetVersion});
     return plan;
 }
+
+// --- The live preview (D310) ---
+
+// The look the panels show for the values the controls hold: the display keys Done would write for them against the
+// snapshot (welcomeWrites, welcome_seen aside), each as the loader reads it back. So the preselection shows nothing over the
+// stored settings, a value changed elsewhere while the sheet is up shows as stored unless its control was moved, a size
+// changed under the other style and hidden by the style change shows as stored, and the panels draw after Done's writes
+// what they drew before them. rowHeightOf gives a row size's row height (shared/UIStyles.h's rowHeight, which Core can't
+// include).
+template <class RowHeightOf>
+PreviewLook welcomePreviewLook(const WelcomeValues &chosen, const WelcomeStored &stored, RowHeightOf &&rowHeightOf) {
+    PreviewLook look;
+    for (const WelcomeWrite &write : welcomeWrites(WelcomeOutcome::Done, chosen, stored, kWelcomeSheetVersion).writes) {
+        switch (write.key) {
+            case WelcomeKey::DisplayStyle:
+                look.displayStyle = (long)write.value;
+                break;
+            case WelcomeKey::DisplaySize:
+                look.displaySize = (long)write.value;
+                look.rowHeight = (double)rowHeightOf((long)write.value);
+                break;
+            case WelcomeKey::GridTileSize:
+                look.gridTileSize = (long)write.value;
+                break;
+            case WelcomeKey::WelcomeSeen:
+                break;
+        }
+    }
+    return look;
+}
+
+// A panel as the controller reads itself at each change of the controls.
+struct WelcomePreviewPanel {
+    bool previewing = false;    // its preview session is the welcome sheet's
+    bool otherPreview = false;  // a Display Style menu's session is under way on it
+    bool layoutStyle = false;   // its layout line fixes its style (jl_style, W8): no preview, as the menu gives it none
+    bool visible = false;       // welcomePanelVisible: the view not hidden, its window on screen and not in the Dock
+};
+
+// What a change of the controls does on one panel.
+enum class WelcomePreviewStep {
+    None,   // nothing: a panel pinned by jl_style, one with a menu's session under way, or one not in view
+    Begin,  // a session begins, pinned as the column header menu's rule pins it, and shows the look
+    Show,   // its session shows the look: a panel previewing already, in view or not
+};
+
+// A panel previewing already goes on with each change, so its session ends with the others'; a visible one that follows the
+// global style and has no menu's session begins one. A panel that lands or comes into view while the sheet is up joins at
+// the next change.
+constexpr WelcomePreviewStep welcomePreviewStep(const WelcomePreviewPanel &panel) {
+    if (panel.previewing) return WelcomePreviewStep::Show;
+    if (panel.layoutStyle || panel.otherPreview || !panel.visible) return WelcomePreviewStep::None;
+    return WelcomePreviewStep::Begin;
+}
+
+// How the panels' previews end.
+enum class WelcomePreviewEnd {
+    Keep,    // Done, after its writes: the settings as now stored, which hold the look, at the pin (StylePreview::keep)
+    Revert,  // Skip, Escape, closing, the quit: the stored settings at the pin (StylePreview::revert)
+};
+
+// The coordinator's side of the preview while one sheet is up: the look the panels were last given.
+class WelcomePreview {
+public:
+    // A change of the controls has been shown since the sheet showed.
+    bool active() const { return m_active; }
+    const PreviewLook &look() const { return m_look; }
+
+    // A change of the controls, as its look: whether the panels have something to show. The first look that shows anything
+    // over the stored settings starts the preview; after that, each look that differs from the last, the empty one (the
+    // controls back on the preselection) included. A change that moves nothing (a pop-up set to what it held) shows
+    // nothing.
+    bool change(const PreviewLook &look) {
+        if (!m_active && look == PreviewLook{}) return false;
+        if (m_active && look == m_look) return false;
+        m_active = true;
+        m_look = look;
+        return true;
+    }
+
+    // The sheet ended, and how the panels' previews end: kept after Done's writes, reverted after anything else, and after
+    // anything at all once quitting (the coordinator writes nothing then). None when nothing was previewed. The preview is
+    // over either way.
+    std::optional<WelcomePreviewEnd> end(WelcomeOutcome outcome, bool quitting) {
+        const bool was = m_active;
+        m_active = false;
+        m_look = PreviewLook{};
+        if (!was) return std::nullopt;
+        return outcome == WelcomeOutcome::Done && !quitting ? WelcomePreviewEnd::Keep : WelcomePreviewEnd::Revert;
+    }
+
+private:
+    bool m_active = false;
+    PreviewLook m_look;
+};
 
 // --- What Done says (4.3, Z5) ---
 

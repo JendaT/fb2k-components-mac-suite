@@ -14,6 +14,10 @@
 //  reach it; the methods it declares are SimPlaylistController.mm's. A panel whose layout line fixes its style (jl_style,
 //  D221) has no preview: no session begins, and a choice stores its option alone (DisplayStyleOptions.h).
 //
+//  The welcome sheet previews through the same session (D310, SimPlaylistController.h's welcomePreviewShow: and
+//  welcomePreviewEndKeeping:): begun as the column header menu's rule pins it, with the sheet as its owner, so the menu's
+//  calls leave it alone (Core/StylePreview.h), and ended by the sheet, kept after Done's writes or reverted.
+//
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
 //
 

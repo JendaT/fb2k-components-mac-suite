@@ -24,6 +24,16 @@
 //  nothing written, and it may show again this session. Quitting with it up ends it as Closed, nothing written. Neither
 //  this nor the sheet makes a playlist_manager call.
 //
+//  The live preview (D310): each change of the sheet's controls gives a look (Core/WelcomeSheetPolicy.h's
+//  welcomePreviewLook: what Done would write for them against the snapshot), and when it differs from the last, every panel
+//  is given it (SimPlaylistController's welcomePreviewShow:): the panels that follow the global style and are in view begin
+//  the Display Style menu's preview session and show it over the stored settings, at their pin, with nothing written; a
+//  panel pinned by jl_style keeps its own style (W8); a panel that comes or goes while the sheet is up joins at the next
+//  change or leaves nothing behind. A SettingsChanged meanwhile keeps the look over what's stored. At the end, Done writes
+//  as above and then keeps the previews (the settings as now stored hold the look, so nothing is drawn again); Skip,
+//  Escape, closing and the quit revert them, write nothing more than above, and at the quit before the panels save their
+//  positions. The same for Preferences' sheet.
+//
 //  Preferences shows the sheet again (Z7, p8-design 4.6): showWelcomeFromPreferences puts the same sheet on the Preferences
 //  window, whatever the automatic one has done, preselected from the values read then (the snapshot its writes go by, as
 //  above). Its answer writes only what the user moved, and welcome_seen only while it isn't answered (so a sheet answered

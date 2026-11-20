@@ -253,17 +253,21 @@
 #                  relative to what the copy's real store holds (base: List, Normal) and answers it; launch 2 has smoke
 #                  with it still unpinned (plus listops in skip and done). After launches 0 and 2 the driver runs
 #                  probe_sandbox.sh smoke-check. The sheet asks only about the look (P9-2): no run writes Browsing's
-#                  switch. The run, and what launch 1 must write:
-#                    skip             Escape: only welcome_seen
-#                    done             Return with nothing changed: only welcome_seen
-#                    style            another style and row size (Rows and Large on base), Return: display_style,
-#                                     display_size and welcome_seen, applied with no detection job
-#                    quit             another style, then the quit with the sheet up: nothing; launch 2 shows it again
-#                                     and its quit closes it again
-#                    pair             welcome-pair.txt, two panels: one sheet, Escape: only welcome_seen
+#                  switch. The panels preview each change live (D310): a run that changes a control has them draw it
+#                  before the answer with nothing written. The run, and what launch 1 must write:
+#                    skip             another style and row size previewed, Escape: only welcome_seen, the panel back
+#                                     as it was
+#                    done             Return with nothing changed, nothing previewed: only welcome_seen
+#                    style            another style and row size (Rows and Large on base) previewed, Return:
+#                                     display_style, display_size and welcome_seen, kept with nothing drawn again and no
+#                                     detection job
+#                    quit             another style previewed, then the quit with the sheet up: nothing, the preview
+#                                     reverted; launch 2 shows it again and its quit closes it again
+#                    pair             welcome-pair.txt, two panels: one sheet, another style previewed on both, Escape:
+#                                     only welcome_seen, both back as they were
 #                    mode-one         prepare-run --seed-browsing 1 before launch 0, the switch unpinned in launches 1 and
-#                                     2, another style, Return: display_style and welcome_seen, never the switch, which
-#                                     the store still holds at 1 and the router reads as off
+#                                     2, another style previewed, Return: display_style and welcome_seen, never the
+#                                     switch, which the store still holds at 1 and the router reads as off
 #                  Every run keeps Browsing off (pinned to 0, or in mode-one left to a store this build never reads), and its
 #                  verdict holds the router's lock and property marks at 0 (L2), jl.browsing.enabled as the store held it
 #                  at the trial's start, and no jl: census delta. The copy is the label's: no --reuse-run runs on it. The
@@ -2464,7 +2468,10 @@ run_browser() {
 # expects written is unpinned, as the sheet reads each write back through the pins, L8), the welcome trial (what it sets,
 # how it answers, and what the verdict expects), and launch 2's trials. The trial chooses relative to the copy's real
 # values (L4), so expect.writes names keys, and pre_* "real" means what the real store held at the trial's start. P9-2: the
-# sheet asks only about the look, so no run writes Browsing's switch, and the verdict wants it as the store held it.
+# sheet asks only about the look, so no run writes Browsing's switch, and the verdict wants it as the store held it. D310:
+# the panels preview each change live, so every run that changes a control expects the preview (expect.preview 1: drawn
+# before the answer with nothing written), and with applied what the answer leaves: Done keeps it, Skip puts the panel
+# back; done, which changes nothing, expects none (0). quit's preview is reverted at the quit.
 readonly WELCOME_RUNS="skip done style quit pair mode-one"
 readonly WELCOME_PIN_WELCOME='{"welcome_seen": null}'
 
@@ -2478,34 +2485,34 @@ welcome_run_plan() {
     WELCOME_RETURN=smoke
     case "$run" in
         skip)
-            fields='"action": "skip", "via": "key"'
-            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0'
-            WELCOME_TEXT="Escape on the sheet: Skip"
+            fields='"action": "skip", "via": "key", "style": "other", "size": "other", "applied": 1'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0, "preview": 1'
+            WELCOME_TEXT="another style and row size (Rows and Large on base) previewed on the panel with nothing written, then Escape on the sheet: Skip, the panel back as it was"
             WELCOME_RETURN=smoke-listops
             ;;
         done)
             fields='"action": "done", "via": "key"'
-            expect='"writes": ["welcome_seen"], "outcome": "done", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0'
-            WELCOME_TEXT="Return on the sheet with nothing changed: Done"
+            expect='"writes": ["welcome_seen"], "outcome": "done", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0, "preview": 0'
+            WELCOME_TEXT="Return on the sheet with nothing changed, so nothing previewed: Done"
             WELCOME_RETURN=smoke-listops
             ;;
         style)
             WELCOME_PIN='{"welcome_seen": null, "display_style": null, "display_size": null}'
             fields='"action": "done", "via": "key", "style": "other", "size": "other", "applied": 1'
-            expect='"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "done", "via": "key", "pre_style": "real", "pre_size": "real", "router_marks": 0'
-            WELCOME_TEXT="another style and row size (Rows and Large on base), Return; the panel applies them with no detection job"
+            expect='"writes": ["display_style", "display_size", "welcome_seen"], "outcome": "done", "via": "key", "pre_style": "real", "pre_size": "real", "router_marks": 0, "preview": 1'
+            WELCOME_TEXT="another style and row size (Rows and Large on base) previewed on the panel with nothing written, Return; the panel keeps them, drawing nothing again, with no detection job"
             ;;
         quit)
             fields='"action": "quit", "via": "key", "style": "other"'
-            expect='"writes": [], "outcome": "closed", "via": "quit", "pre_style": 0, "pre_size": 1, "router_marks": 0, "sheet_again": 1'
-            WELCOME_TEXT="another style chosen, then the quit with the sheet up: nothing written, and the sheet again in launch 2"
+            expect='"writes": [], "outcome": "closed", "via": "quit", "pre_style": 0, "pre_size": 1, "router_marks": 0, "sheet_again": 1, "preview": 1'
+            WELCOME_TEXT="another style chosen and previewed, then the quit with the sheet up: the preview reverted, nothing written, and the sheet again in launch 2"
             WELCOME_RETURN=smoke-sheet
             ;;
         pair)
             WELCOME_LAYOUT="$SCRIPT_DIR/layouts/welcome-pair.txt"
-            fields='"action": "skip", "via": "key"'
-            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0, "panels": 2'
-            WELCOME_TEXT="welcome-pair.txt, two panels: one sheet, then Escape"
+            fields='"action": "skip", "via": "key", "style": "other", "applied": 1'
+            expect='"writes": ["welcome_seen"], "outcome": "skip", "via": "key", "pre_style": 0, "pre_size": 1, "router_marks": 0, "panels": 2, "preview": 1'
+            WELCOME_TEXT="welcome-pair.txt, two panels: one sheet, another style previewed on both, then Escape: both back as they were"
             ;;
         mode-one)
             # A profile from testing holds the switch at 1 (D250). Seeded before launch 0 and left unpinned in launches 1
@@ -2513,9 +2520,9 @@ welcome_run_plan() {
             # and welcome_seen, never the switch.
             WELCOME_SEED=1
             WELCOME_PIN='{"welcome_seen": null, "display_style": null, "jl.browsing.enabled": null}'
-            fields='"action": "done", "via": "key", "style": "other"'
-            expect='"writes": ["display_style", "welcome_seen"], "outcome": "done", "via": "key", "pre_style": "real", "pre_size": "real", "router_marks": 0, "real_mode": 1'
-            WELCOME_TEXT="jl.browsing.enabled seeded at 1 and unpinned, another style (Rows on base), Return: the style and welcome_seen, never the switch"
+            fields='"action": "done", "via": "key", "style": "other", "applied": 1'
+            expect='"writes": ["display_style", "welcome_seen"], "outcome": "done", "via": "key", "pre_style": "real", "pre_size": "real", "router_marks": 0, "real_mode": 1, "preview": 1'
+            WELCOME_TEXT="jl.browsing.enabled seeded at 1 and unpinned, another style (Rows on base) previewed, Return: the style and welcome_seen, never the switch, and the panel keeps the style"
             ;;
     esac
     case "$WELCOME_FAULT" in

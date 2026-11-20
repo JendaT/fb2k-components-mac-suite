@@ -263,6 +263,18 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   then applies the anchor again. A session that begins in List holds its horizontal scroll too, which Rows and Grid take
   to 0, and puts it back whenever a step, the revert or a commit lands in List; the header follows. Resting on Rows or
   Grid and leaving the menu leaves List's columns, its viewport and its horizontal scroll as they were.
+- **The welcome sheet's preview** (P9-WP, D310). While the welcome sheet is up, each change of its Style or size pop-up is
+  shown on every panel that follows the global style, through the same session: the coordinator turns the controls into a
+  look, what Done would write for them against the values the sheet read when it showed (`welcomePreviewLook`, the
+  display style, and the row size with its row height or the tile size), and gives it to every panel. A panel previewing
+  already shows it; a panel in view with no `jl_style` and no menu's session begins its session (owner: the sheet), pinned
+  by the column header menu's rule; any other, a `jl_style` panel included, keeps what it shows (`welcomePreviewStep`). A
+  session has one owner: a menu opened on a panel the sheet previews on begins nothing, shows nothing and neither reverts
+  nor ends the sheet's session, and the sheet's calls leave a menu's session alone. Done writes its keys as before; their
+  SettingsChanged finds each previewing panel showing what's now stored (the load keeps the look over it), and the keep
+  (`StylePreview::keep`, a commit step) applies nothing, so nothing is drawn again. Skip, Escape, closing the window and the
+  quit revert each preview to the pin exactly and write nothing; at the quit before the panels save their positions. A
+  panel that lands or comes into view while the sheet is up joins at the next change; one that goes leaves nothing behind.
 - **Preferences** (Y15): a Display Style box with a Style pop-up and the Rows and Grid option pop-ups, each enabled only
   while Style is its style, and a note pointing to Display Settings for List's Header Display. Each pop-up writes one key,
   the menu choice's own write, then posts SettingsChanged. No hover preview. From P9-4 the box is the Display Style card,

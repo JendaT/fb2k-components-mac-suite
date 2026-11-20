@@ -11,7 +11,11 @@ t_ns	event	thread	a	b	c
 # trial	index=0 kind=welcome	loadavg=1.00 1.00 1.00
 # trial_begin	2000000000	index=0 kind=welcome action=quit via=key style=other size=keep playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
 # welcome_png	3000000000	status=ok file=welcome-quit.png
-# welcome_choice	3000000001	index=0 style=1 size=1 pre_style=0 pre_row=1 pre_tile=1 set=1
+3000100000	style_preview	259	2	-1	4
+3000300000	draw_b	259	0	0	0
+3000310000	draw_e	259	0	0	0
+# welcome_choice	3000400000	index=0 style=1 size=1 pre_style=0 pre_row=1 pre_tile=1 set=1
+# welcome_preview	3350000000	index=0 settle=ok waited_ms=350 style=1 want_style=1 size=1 want_size=1 panels=1 previewing=1 matching=1 writes=- draws=1
 # trial_end	4000000000	index=0 kind=welcome status=ok elapsed_ms=2000 guard_stops=0
 # welcome_shown	2900000000	kind=auto host=classic panels=1 chosen=0 pre_style=0 pre_size=1 size_key=display_size
 # census_pl	9000000001	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
@@ -21,5 +25,6 @@ t_ns	event	thread	a	b	c
 # census_cfg	9000000020	jl_browsing=0 spl_keys=40 playlists=4 us=180
 # plan_done	9000000021	trials=1 then=quit
 # trial	quit	loadavg=0 0 0
+9490000000	style_preview	259	2	-1	2
 # welcome_end	9500000000	outcome=closed via=quit writes=- readback=-
 # welcome_writes	9500000000	keys=-

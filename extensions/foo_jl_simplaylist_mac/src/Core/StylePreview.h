@@ -16,6 +16,13 @@
 //  the preview. A revert goes back to the stored settings at the pin exactly; a commit is the choice the item's action
 //  stores, which the session already shows, so the load its notification sets off finds nothing to apply.
 //
+//  The welcome sheet drives the same session (D310): while it is up, each panel that follows the global style shows the
+//  sheet's look (PreviewLook: the display style, and the row size or the tile size, as Done would store them) over the
+//  stored settings, at the pin, with nothing written. Each session has one owner, the menu or the welcome sheet, and
+//  only its owner's calls change it: a menu opened on a panel the sheet previews on begins nothing, shows nothing, commits
+//  no step and neither reverts nor ends the sheet's session. Done ends it on the settings as then stored (keep): they
+//  hold what it showed, so its step finds nothing to apply. Skip, closing and the quit revert it.
+//
 //  StyleSwitchPin is D190's: a committed switch from or to Rows or Grid (isStyleSwitch) takes a fresh pin from the capture,
 //  and keeps it while the viewport is where that switch left it (no scroll, no resize, no push between: ViewportMark). The
 //  next switch then re-bases from that first pin, not from a capture of the style in between, so List -> Rows light ->
@@ -73,9 +80,45 @@ inline ScrollAnchor pinnedAnchor(const StylePin &pin, long style, double headerT
 // What a preview step was, as the probe's style_preview mark says it (Core/OpenPathTimers.h).
 enum class StylePreviewKind : int32_t {
     Choice = 1,  // a highlighted option, or the settings as stored for a title or nothing
-    Revert = 2,  // the menu closed with nothing chosen: the settings as stored, at the pin
-    Commit = 3,  // an option chosen: what shows it, before its keys are written
+    Revert = 2,  // the menu closed with nothing chosen, or the welcome sheet's Skip, closing or quit: the settings as
+                 // stored, at the pin
+    Commit = 3,  // an option chosen: what shows it, before its keys are written; or the welcome sheet's Done (keep): the
+                 // settings as stored once its keys are written
+    Look = 4,    // the welcome sheet's look (D310), over the settings as stored
 };
+
+// Who began a session: the Display Style menu, or the welcome sheet (D310). Only the owner's calls change it.
+enum class StylePreviewOwner {
+    Menu,
+    Welcome,
+};
+
+// What the welcome sheet shows over the stored settings (D310): each key Done would write, as the loader reads it back
+// (Integration/SimPlaylistSettingsLoader.mm). The row size comes with the row height the loader gives it
+// (shared/UIStyles.h's rowHeight, which Core can't include), and the header row's height follows as the loader computes
+// it. A key left out stays as stored.
+struct PreviewLook {
+    std::optional<long> displayStyle;  // display_style
+    std::optional<long> displaySize;   // display_size, with rowHeight
+    double rowHeight = 0;              // displaySize's row height; 0 without it
+    std::optional<long> gridTileSize;  // grid_tile_size
+
+    bool operator==(const PreviewLook &) const = default;
+};
+
+// The settings with the look taken, as loadSettings() reads them once its keys are stored: the style accepted, the tile
+// size clamped (DisplayStyle.h), the row size as stored with its row height and the header row's height from it.
+inline SimPlaylistSettings applyLook(const SimPlaylistSettings &settings, const PreviewLook &look) {
+    SimPlaylistSettings next = settings;
+    if (look.displayStyle) next.displayStyle = acceptedDisplayStyle(*look.displayStyle);
+    if (look.displaySize) {
+        next.displaySize = *look.displaySize;
+        next.rowHeight = look.rowHeight;
+        next.headerHeight = groupHeaderHeight(next.rowHeight, next.headerStyle, next.groupHeaderSpacing);
+    }
+    if (look.gridTileSize) next.gridTileSize = acceptedGridTileSize(*look.gridTileSize);
+    return next;
+}
 
 // What a preview step applies: the settings, and where the pinned item lands.
 struct StylePreviewStep {
@@ -83,62 +126,96 @@ struct StylePreviewStep {
     ScrollAnchor anchor;
 };
 
-// The session while the menu is open. headerTop, wherever a step takes it, is a callable from settings to the column
-// header's height above the list under them, 0 where it's hidden (the controller's showsColumnHeaderFor:).
+// The session while the menu is open, or while the welcome sheet is up (D310). headerTop, wherever a step takes it, is a
+// callable from settings to the column header's height above the list under them, 0 where it's hidden (the controller's
+// showsColumnHeaderFor:). The menu's calls take the default owner; the welcome sheet's pass StylePreviewOwner::Welcome.
 class StylePreview {
 public:
     bool active() const { return m_active; }
     bool committed() const { return m_committed; }
-    // The option shown over the stored settings, -1 for none: the stored settings themselves.
+    StylePreviewOwner owner() const { return m_owner; }
+    // The option shown over the stored settings, -1 for none: the stored settings themselves. Always -1 in the welcome
+    // sheet's session.
     long choice() const { return m_choice; }
+    // The welcome sheet's look shown over the stored settings, none before its first or in the menu's session.
+    const std::optional<PreviewLook> &look() const { return m_look; }
     const StylePin &pin() const { return m_pin; }
 
-    // The menu opened. A session already under way carries on as it is, its pin and what it shows kept: false then.
-    bool begin(const StylePin &pin) {
+    // The menu opened, or the welcome sheet's first change came. A session already under way carries on as it is, its
+    // owner, its pin and what it shows kept: false then.
+    bool begin(const StylePin &pin, StylePreviewOwner owner = StylePreviewOwner::Menu) {
         if (m_active) return false;
         m_active = true;
         m_committed = false;
+        m_owner = owner;
         m_choice = -1;
+        m_look.reset();
         m_pin = pin;
         return true;
     }
 
     // A highlighted option, by its index in kDisplayStyleChoices; -1 (a title, a separator, nothing) or one out of range
-    // previews the stored settings. Outside a session, or after a commit, nothing changes: the stored settings at the pin.
+    // previews the stored settings. Outside a session, after a commit, or in the welcome sheet's session, nothing
+    // changes: what the session shows over the stored settings, at the pin.
     template <class HeaderTop>
     StylePreviewStep preview(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop) {
-        if (m_active && !m_committed) m_choice = validChoice(choice);
+        if (m_active && !m_committed && m_owner == StylePreviewOwner::Menu) m_choice = validChoice(choice);
         return stepTo(overlay(stored), headerTop);
     }
 
-    // The settings a load shows while a session is under way: the option shown, over the settings as stored. Outside one,
-    // as stored.
+    // The welcome sheet's look, over the stored settings, at the pin (D310). Outside a session, after a keep, or in the
+    // menu's session, nothing changes.
+    template <class HeaderTop>
+    StylePreviewStep previewLook(const SimPlaylistSettings &stored, const PreviewLook &look, HeaderTop &&headerTop) {
+        if (m_active && !m_committed && m_owner == StylePreviewOwner::Welcome) m_look = look;
+        return stepTo(overlay(stored), headerTop);
+    }
+
+    // The settings a load shows while a session is under way: the option or the look shown, over the settings as stored.
+    // Outside one, as stored.
     SimPlaylistSettings overlay(const SimPlaylistSettings &stored) const {
-        if (!m_active || m_choice < 0) return stored;
+        if (!m_active) return stored;
+        if (m_owner == StylePreviewOwner::Welcome) return m_look ? applyLook(stored, *m_look) : stored;
+        if (m_choice < 0) return stored;
         return applyChoice(stored, kDisplayStyleChoices[m_choice]);
     }
 
-    // The menu closed with nothing chosen: the stored settings at the pin, and the session is over. None after a commit, or
-    // with no session: the commit's own SettingsChanged has applied what's stored.
+    // The menu closed with nothing chosen, or the welcome sheet's Skip, closing or quit: the stored settings at the pin,
+    // and the session is over. None after a commit or a keep, with no session, or for another owner's session: the
+    // commit's own SettingsChanged has applied what's stored.
     template <class HeaderTop>
-    std::optional<StylePreviewStep> revert(const SimPlaylistSettings &stored, HeaderTop &&headerTop) {
-        if (!m_active || m_committed) return std::nullopt;
+    std::optional<StylePreviewStep> revert(const SimPlaylistSettings &stored, HeaderTop &&headerTop,
+                                           StylePreviewOwner owner = StylePreviewOwner::Menu) {
+        if (!m_active || m_committed || m_owner != owner) return std::nullopt;
         m_choice = -1;
+        m_look.reset();
         const StylePreviewStep step = stepTo(stored, headerTop);
-        end();
+        end(owner);
         return step;
     }
 
     // An option chosen: the step that shows it, at the pin (a panel showing it already finds nothing to apply), then the
     // session is committed. The item's action then stores the choice and posts SettingsChanged; the load that sets off
     // keeps the choice shown (overlay), which is what's now stored, so nothing differs. A revert after it does nothing.
-    // None outside a session: the stored choice's SettingsChanged applies it as any settings change, at the capture.
+    // None outside a session: the stored choice's SettingsChanged applies it as any settings change, at the capture. None
+    // in the welcome sheet's session either, which the choice's SettingsChanged leaves showing its look.
     template <class HeaderTop>
     std::optional<StylePreviewStep> commit(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop) {
-        if (!m_active) return std::nullopt;
+        if (!m_active || m_owner != StylePreviewOwner::Menu) return std::nullopt;
         if (!m_committed) m_choice = validChoice(choice);
         m_committed = true;
         return stepTo(overlay(stored), headerTop);
+    }
+
+    // The welcome sheet's Done, once its keys are written (D310): the settings as now stored, at the pin. They hold the
+    // look shown, so a panel showing it finds nothing to apply; a key that didn't take shows as stored. The session is
+    // committed then: nothing shows over the stored settings, and a revert does nothing. None outside the sheet's session.
+    template <class HeaderTop>
+    std::optional<StylePreviewStep> keep(const SimPlaylistSettings &stored, HeaderTop &&headerTop) {
+        if (!m_active || m_owner != StylePreviewOwner::Welcome) return std::nullopt;
+        m_look.reset();
+        m_committed = true;
+        return stepTo(stored, headerTop);
     }
 
     // An edit to the playlist the pin was read in, while the session is under way: the pin follows the tracks it names,
@@ -152,11 +229,15 @@ public:
         m_pin.across.index = translate(m_pin.across.index);
     }
 
-    // The session is over: after a commit's SettingsChanged, or a turn after the menu went away.
-    void end() {
+    // The session is over: after a commit's SettingsChanged, a turn after the menu went away, or after the welcome sheet's
+    // keep. Nothing for another owner's session.
+    void end(StylePreviewOwner owner = StylePreviewOwner::Menu) {
+        if (m_active && m_owner != owner) return;
         m_active = false;
         m_committed = false;
+        m_owner = StylePreviewOwner::Menu;
         m_choice = -1;
+        m_look.reset();
     }
 
 private:
@@ -171,7 +252,9 @@ private:
 
     bool m_active = false;
     bool m_committed = false;
+    StylePreviewOwner m_owner = StylePreviewOwner::Menu;
     long m_choice = -1;
+    std::optional<PreviewLook> m_look;
     StylePin m_pin;
 };
 

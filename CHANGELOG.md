@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Grid (Prototype)**: Album tiles; a click opens the album's tracks under its row of tiles, a double-click plays it from its first track; untested in the app.
 - **Style preview**: Resting on a Display Style option shows it in the panel around the right-clicked track; leaving the menu puts the panel back; untested in the app.
 - **Preferences**: A Display Style box with the style and the Rows and Grid options; the empty-space menu in Rows and Grid offers the same; untested in the app.
-- **Welcome sheet**: The first 2.0 launch with a panel showing offers the display style and row size; Skip leaves everything as it was, and it never changes a playlist; Preferences can show it again; untested in the app.
+- **Welcome sheet**: The first 2.0 launch with a panel showing offers the display style and row size, and the playlists preview each choice live as it is picked; Skip puts them back, and it never changes a playlist; Preferences can show it again; untested in the app.
 - **Group pattern**: An optional second pattern decides which tracks form a group while the header pattern still names it, for releases whose tracks carry different album artists; off by default (after PR #26 by Scannou).
 - **Column headers**: Clicking a header sorts the whole playlist by that column, clicking again reverses; ⌘Z undoes it; also in the header's right-click menu.
 - **Try JL Shell (experimental)**: Preferences can install JL Shell, switch the window to it and back; your layout file is saved first and restored exactly; untested in the app (the download needs a JL Shell release).

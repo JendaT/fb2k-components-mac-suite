@@ -7,6 +7,7 @@
 
 #import "WelcomeCoordinator.h"
 
+#import "../UI/SimPlaylistController.h"
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #include "../Core/ConfigHelper.h"
@@ -14,12 +15,12 @@
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/WelcomeSheetPolicy.h"
+#import "PlaylistCallbacks.h"
 #include "SDKGuard.h"
 #include "SimPlaylistSettingsLoader.h"
+#import "../../../../shared/UIStyles.h"
 #if SIMPLAYLIST_PROBE
-#import "../UI/SimPlaylistController.h"
 #import "OpenPathProbe.h"
-#import "PlaylistCallbacks.h"
 #endif
 
 #include <algorithm>
@@ -63,6 +64,7 @@ struct Coordinator {
     id parentObserver = nil;               // its window's NSWindowWillCloseNotification, while sheet is up
     WelcomeStored snapshot;                // read when it showed (L8)
     int64_t snapshotWelcomeSeen = 0;
+    WelcomePreview preview;                // the look the panels were last given while sheet is up (D310)
     // Preferences' completions (Z7), run at sheet's end: its own, and one from each press of the button while it was up.
     NSMutableArray<dispatch_block_t> *doneBlocks = [NSMutableArray array];
 };
@@ -301,6 +303,40 @@ WriteRun runWrites(const WelcomeWritePlan &plan) {
     return run;
 }
 
+// The panels' row height for a row size, as the loader gives it (SimPlaylistSettingsLoader.mm's loadSettings).
+double previewRowHeight(long size) {
+    return (double)fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(size));
+}
+
+// A control of the sheet changed (D310): the look it gives against the snapshot, to every panel when it differs from the
+// last one given, each panel guarded on its own. A panel previewing already shows it; a visible one that follows the
+// global style begins its preview (SimPlaylistController's welcomePreviewShow:). Nothing is written. Nothing once
+// quitting, or for a sheet that isn't the one up.
+void previewChanged(SimPlaylistWelcomeSheet *sheet, const WelcomeValues &values) {
+    if (!g_coordinator || !sheet || g_coordinator->sheet != sheet || hostIsShuttingDown()) return;
+    Coordinator &c = *g_coordinator;
+    const PreviewLook look = welcomePreviewLook(values, c.snapshot, previewRowHeight);
+    if (!c.preview.change(look)) return;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+        runGuarded("The welcome sheet's preview", ^{
+            [controller welcomePreviewShow:look];
+        });
+    }
+}
+
+// The sheet ended (D310): each panel's preview kept, after Done's writes, or reverted, each panel guarded on its own; a
+// panel with no preview does nothing, so one that came while the sheet was up and never previewed, or went, leaves nothing.
+// Nothing when nothing was previewed.
+void endPreviews(const std::optional<WelcomePreviewEnd> &end) {
+    if (!end) return;
+    const BOOL keep = *end == WelcomePreviewEnd::Keep;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+        runGuarded("Ending the welcome sheet's preview", ^{
+            [controller welcomePreviewEndKeeping:keep];
+        });
+    }
+}
+
 // Preferences' completions (Z7), each guarded: the page's reload of its controls.
 void runDone(NSArray<dispatch_block_t> *blocks) {
     for (dispatch_block_t block in blocks) {
@@ -330,8 +366,12 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
     });
 
     const bool quitting = hostIsShuttingDown();
+    // How the panels' previews end (D310): kept after Done's writes, reverted otherwise.
+    const std::optional<WelcomePreviewEnd> previewEnd = c.preview.end(outcome, quitting);
     if (outcome == WelcomeOutcome::Closed || quitting) {
         const SimPlaylistWelcomeVia closedVia = quitting ? SimPlaylistWelcomeViaQuit : via;
+        // Nothing written: each panel back on the stored settings, at the quit before the panels save their positions.
+        endPreviews(previewEnd);
         WELCOME_NOTE("welcome_end", std::string("outcome=closed via=") + viaWord(closedVia) + " writes=- readback=-");
         if (closedVia == SimPlaylistWelcomeViaQuit) {
             finishForGood();
@@ -364,6 +404,9 @@ void sheetEnded(SimPlaylistWelcomeSheet *sheet, WelcomeOutcome outcome, const We
     const WelcomeWritePlan plan = welcomeWrites(outcome, values, c.snapshot, c.snapshotWelcomeSeen);
 #endif
     const WriteRun run = runWrites(plan);
+    // Done: the SettingsChanged inside the writes found each panel showing the look, which its load kept over what's now
+    // stored, so the keep applies nothing where the writes took. Skip: back on the stored settings.
+    endPreviews(previewEnd);
     // Answered, here or in Preferences (Z7): no automatic sheet for the rest of the process.
     finishForGood();
 
@@ -411,7 +454,15 @@ bool attach(NSWindow *parent, const WelcomeStored &stored, int64_t welcomeSeen, 
     c.fromPreferences = fromPreferences;
     c.snapshot = stored;
     c.snapshotWelcomeSeen = welcomeSeen;
+    c.preview = WelcomePreview{};
     __weak SimPlaylistWelcomeSheet *weakSheet = sheet;
+    // Each change of its controls previewed on the panels (D310).
+    sheet.changeHandler = ^(WelcomeValues values) {
+        SimPlaylistWelcomeSheet *strong = weakSheet;
+        runGuarded("The welcome sheet's preview", ^{
+            previewChanged(strong, values);
+        });
+    };
     c.parentObserver = [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillCloseNotification
                                                                          object:parent
                                                                           queue:[NSOperationQueue mainQueue]

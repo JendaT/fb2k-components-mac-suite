@@ -281,6 +281,7 @@ struct KeyDepth {
     if (item < 0 || item >= (NSInteger)kDisplayStylePrefsStyleCount) return;
     _values.style = kDisplayStylePrefsStyles[item];
     [self showSizeControl];
+    [self valuesChanged];
 }
 
 - (void)sizeChanged:(id)sender {
@@ -291,6 +292,14 @@ struct KeyDepth {
     } else {
         _values.rowSize = item;
     }
+    [self valuesChanged];
+}
+
+// The change handler with what the controls hold now, until the end (D310).
+- (void)valuesChanged {
+    SimPlaylistWelcomeChange handler = _changeHandler;
+    if (_ended || !handler) return;
+    handler(_values);
 }
 
 #pragma mark - The end
@@ -340,6 +349,7 @@ struct KeyDepth {
 - (void)finish:(WelcomeOutcome)outcome via:(SimPlaylistWelcomeVia)via endSheet:(BOOL)endSheet {
     if (_ended) return;
     _ended = YES;
+    _changeHandler = nil;
     _outcome = outcome;
     _via = via;
     _endValues = _values;

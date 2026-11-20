@@ -9,10 +9,20 @@ t_ns	event	thread	a	b	c
 1000000000	instantiate	259	0	0	0
 # welcome_check	1500000000	reason=scheduled
 # trial	index=0 kind=welcome	loadavg=1.00 1.00 1.00
-# trial_begin	2000000000	index=0 kind=welcome action=skip via=key style=keep size=keep playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
+# trial_begin	2000000000	index=0 kind=welcome action=skip via=key style=other size=other playlists=4 real_seen=- real_mode=- real_style=- real_size=1 real_tile=-
 # welcome_png	3000000000	status=ok file=welcome-skip.png
-# welcome_choice	3000000001	index=0 style=0 size=1 pre_style=0 pre_row=1 pre_tile=1 set=1
+3000100000	style_preview	259	2	-1	4
+3000200000	style_preview	259	3	-1	4
+3000300000	draw_b	259	0	0	0
+3000310000	draw_e	259	0	0	0
+# welcome_choice	3000400000	index=0 style=1 size=2 pre_style=0 pre_row=1 pre_tile=1 set=1
+# welcome_preview	3350000000	index=0 settle=ok waited_ms=350 style=1 want_style=1 size=2 want_size=2 panels=1 previewing=1 matching=1 writes=- draws=1
+# welcome_answer	3360000000	index=0 action=skip via=key
+3649000000	style_preview	259	3	-1	2
+3649100000	draw_b	259	0	0	0
+3649110000	draw_e	259	0	0	0
 # welcome_keys	3700000000	index=0 welcome_seen=1 jl_browsing_mode=- display_style=- display_size=1 grid_tile_size=- router_on=0
+# welcome_applied	3990000000	index=0 settle=ok waited_ms=340 style=0 want_style=0 size=1 want_size=1 panels=1 previewing=0 matching=1 draws=1
 # trial_end	4000000000	index=0 kind=welcome status=ok elapsed_ms=2000 guard_stops=0
 # welcome_shown	2900000000	kind=auto host=classic panels=1 chosen=0 pre_style=0 pre_size=1 size_key=display_size
 # welcome_end	3650000000	outcome=skip via=key writes=welcome_seen readback=ok
