@@ -317,9 +317,10 @@ to finish.", or restored), or Back restored the layout but couldn't remove `stat
 foobar2000]. Switch and Back confirm in sheets on the Preferences window, and the Switch sheet, the (?) and the InShell row carry
 the way back by hand with the profile's real paths, worked out at run time and shown only in the app (N8): quit foobar2000, copy
 `simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`, then delete `simplaylist_shell/state.txt`. When there was no
-`UI-Layout.txt` before the switch (the record's `existed=0`) it says to delete `UI-Layout.txt` instead, as Back does (P9-L): in
-the shell the record decides, and elsewhere (the Switch sheet, the (?)) whether `UI-Layout.txt` is there now, which the switch
-will record. A launch guard that restores after a crashed shell launch is not built (N8, question 7).
+`UI-Layout.txt` before the switch (the record's `existed=0`) it says to delete `UI-Layout.txt` instead, as Back does (P9-L): the
+InShell row goes by the record, and so does the (?) whenever `state.txt` decodes, in any mode, BackupDamaged and Error included
+(P9-L2); the Switch sheet, and the (?) with no record, go by whether `UI-Layout.txt` is there now, which the switch will record.
+A launch guard that restores after a crashed shell launch is not built (N8, question 7).
 
 **The install.** `simplaylistShellDependency()` describes `foo_jl_shell` to jl_dependency: tags `shell-v<version>`, asset
 `foo_jl_shell.fb2k-component`, the suite's repository, `minVersion` `kShellMinVersion` (0.2.0, the design's example: it must be

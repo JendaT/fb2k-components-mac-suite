@@ -77,6 +77,7 @@ struct ShellCardInputs {
     bool shellResolves = false;
     std::string shellVersion;  // the loaded shell's version, "" when unknown (N14)
     std::string switchedAt;    // the record's time as the app shows it, "" with no record
+    bool hasRecord = false;    // state.txt decoded (ShellTrialFacts' record), in whatever mode: the (?) then follows it
     bool savedExisted = true;  // the record's existed: false when there was no UI-Layout.txt before the switch
     bool layoutPresent = true; // UI-Layout.txt is there now (ShellTrialFacts' layout isn't Absent): what a switch from
                                // now records as existed, and InShellEdited's two cases apart
@@ -130,11 +131,15 @@ inline std::string shellManualRestoreText(const std::string &profile, bool saved
                 {{"{saved}", base + saved}, {"{layout}", base + layout}, {"{state}", base + state}});
 }
 
-// Whether the card's way back by hand copies the saved copy back (true) or deletes UI-Layout.txt (false). In the shell
-// (InShell, InShellEdited) the record's existed says; anywhere else the text is about a switch from now, which records
-// whether UI-Layout.txt is there.
+// Whether the card's way back by hand copies the saved copy back (true) or deletes UI-Layout.txt (false). Whenever a
+// record decoded, its existed says, in every mode: BackupDamaged and Error too, where no switch can run, and LayoutChanged
+// and OwnLayout, where the saved copy there is the record's. InShell and InShellEdited come only from a record, and their
+// row's way back goes by existed, so the (?) does there whatever hasRecord says. With no record the text is about a switch
+// from now, which records whether UI-Layout.txt is there.
 inline bool shellWayBackCopies(const ShellCardInputs &in) {
-    if (in.mode == ShellTrialMode::InShell || in.mode == ShellTrialMode::InShellEdited) return in.savedExisted;
+    if (in.hasRecord || in.mode == ShellTrialMode::InShell || in.mode == ShellTrialMode::InShellEdited) {
+        return in.savedExisted;
+    }
     return in.layoutPresent;
 }
 

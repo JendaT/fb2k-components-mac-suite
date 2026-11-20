@@ -297,9 +297,9 @@ styled derive takes the raw layout's own group starts and headers, so every styl
   subgroups as before inside each group.
 - **Rows**: with light headers, one header row per group, its duration (when shown) summed over all its tracks; every track row
   carries the group's cover, the first track's. A compilation joined by the pattern shows one cover down all its rows.
-- **Grid**: one tile per group (D167), captioned with the first track's header and covered by its art. With the default header
-  `[%album artist% - ][%album%]`, a compilation's caption names its first track's album artist. Opening the tile lists all the
-  group's tracks.
+- **Grid**: one tile per group (D167), captioned with the first track's header and covered by its art. With the default preset's
+  header, `[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]`, a compilation's caption names its first track's album
+  artist. Opening the tile lists all the group's tracks.
 
 With the option on there are only fewer groups, so Grid has fewer tiles. The `--group-pattern` trial checks the fixture's
 starts in List, Rows and Grid with the option off and on (D301: the same starts in each). It reads the panel's group starts,

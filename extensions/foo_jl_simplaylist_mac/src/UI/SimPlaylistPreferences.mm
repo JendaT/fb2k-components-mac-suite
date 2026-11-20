@@ -1055,6 +1055,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     inputs.shellVersion = simplaylist::loadedShellVersion().value_or(std::string());
     if (facts.record) {
         inputs.switchedAt = shellDateText(facts.record->switchedAt);
+        inputs.hasRecord = true;
         inputs.savedExisted = facts.record->existed;
     }
     inputs.layoutPresent = facts.layout != simplaylist::ShellFileState::Absent;

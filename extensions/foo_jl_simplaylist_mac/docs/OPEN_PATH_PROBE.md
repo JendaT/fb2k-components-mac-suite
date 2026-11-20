@@ -4332,7 +4332,8 @@ stays held.
 What it holds, from K1's controls (W2d): `* markers:active`, `* content:active` and `* orphans`; and from A2's gates (W6f):
 `estimated markers:fixture` and `panels_bound markers:fixture`, as those trials click in a probe fixture, which moves its
 focus, and the host saves the focus marker at quit (the bound steps' put_back sets a focus back only where the fixture had
-one). Nothing else: `probe_report_check.py` holds it to those five, and holds `markers:user` a failure on both trials. A
+one); and from P9-7's design, `sort markers:fixture`, which no sort launch has needed yet ("Header sort"). Nothing else:
+`probe_report_check.py` holds it to those six, and holds `markers:user` a failure on A2's two trials. A
 blanket `content:user` would hide the very write K11 is there to catch, a write to any other user playlist, so the host's
 own write is allowed on the playlist active at launch alone.
 

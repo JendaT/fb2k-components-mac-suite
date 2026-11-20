@@ -40,8 +40,10 @@
 estimated  markers:fixture  the trial's clicks move a probe fixture's focus, which the host saves at quit (W6f)
 panels_bound  markers:fixture  the bound steps' clicks and selections move a probe fixture's focus, saved at quit (W6f)
 #
-# From P9-7's design (p9-design.md, the sort trial: "census: fixture content only"), unmeasured until the first --sort run:
-# the trial sorts the 10k and 50k fixtures and undoes each, its clicks moving a fixture's focus and the undos putting back
-# a selection, which the host saves at quit. A fixture's playlist file isn't held, as the plan names the fixtures (K11).
-# Only on a sort trial, and only on a fixture: markers:user stays a failure there.
-sort  markers:fixture  the trial's sorts and undos move a probe fixture's focus, saved at quit (P9-7, unmeasured)
+# From P9-7's design (p9-design.md, the sort trial: "census: fixture content only"), not from a control: no sort launch has
+# needed it yet. The main, bound and A/B launches of P9's batches B and C read untouched with only the three * lines above
+# (docs/OPEN_PATH_PROBE.md, "Header sort"). It stays for a run whose clicks do move a fixture's focus: the trial sorts the
+# 10k and 50k fixtures and undoes each, and the host would save a focus or selection they moved at quit. A fixture's
+# playlist file isn't held, as the plan names the fixtures (K11). Only on a sort trial, and only on a fixture:
+# markers:user stays a failure there.
+sort  markers:fixture  the trial's sorts and undos may move a probe fixture's focus, saved at quit (P9-7, not yet needed)

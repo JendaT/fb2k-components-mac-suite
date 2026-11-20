@@ -40,7 +40,7 @@ Display disc numbers as subgroups within album groups - perfect for multi-disc a
 
 ### Group Pattern
 
-A new group starts wherever the group header pattern gives a different text from the track before. A compilation whose tracks carry different Album Artist tags therefore splits into several groups with the default header `[%album artist% - ][%album%]`.
+A new group starts wherever the group header pattern gives a different text from the track before. A compilation whose tracks carry different Album Artist tags therefore splits into several groups under the default preset's header, `[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]`.
 
 The right fix is correct tags: give every track of the release the same Album Artist (for example "Various Artists") and it shows as one album here, in the library and in other components. When you can't change the tags, tick **Use different pattern for the group** under **Grouping** in Preferences. The header pattern then only names the group, from its first track, and the group pattern decides which tracks form a group: neighbouring tracks that give the same text there stay together. Ticking it with an empty field fills in `['['%date%']' ][%album%]`.
 

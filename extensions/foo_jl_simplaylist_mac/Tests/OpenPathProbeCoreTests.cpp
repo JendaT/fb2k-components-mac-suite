@@ -2003,6 +2003,9 @@ void testPrefsShellCases() {
                   inputs.shellResolves == shellCase.resolves && inputs.shellVersion == shellCase.version,
               "the case's inputs");
         CHECK(inputs.profile == profile, "the profile given");
+        CHECK(inputs.hasRecord == spl_probe::prefsShellModeHasRecord(shellCase.mode) &&
+                  inputs.hasRecord == !inputs.switchedAt.empty(),
+              "a mode from a record has one, as the files would give it: its time, and the (?) follows it (P9-L2)");
         CHECK((shellCase.mode == ShellTrialMode::Error) == !inputs.layoutReason.empty(), "a reason only for Error");
         CHECK((shellCase.notice == ShellCardNotice::RecordNotRemoved) == !inputs.noticeReason.empty(),
               "a reason only for RecordNotRemoved");

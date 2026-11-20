@@ -169,7 +169,7 @@ int main() {
     g_context = "the group pattern";
     CHECK(std::string(kGroupPatternPlaceholder) == "['['%date%']' ][%album%]", "PR #26's pattern");
     CHECK(contains(kGroupPatternHelp, kGroupPatternPlaceholder), "its (?) gives it as the example");
-    CHECK(contains(kGroupPatternHelp, kHeaderPatternPlaceholder), "with the default header");
+    CHECK(contains(kGroupPatternHelp, kHeaderPatternPlaceholder), "with the header field's placeholder");
     CHECK(contains(kGroupPatternWarning, "Album Artist"), "the warning names the tag to fix");
 
     g_context = "placeholders";

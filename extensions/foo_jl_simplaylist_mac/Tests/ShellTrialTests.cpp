@@ -562,29 +562,61 @@ int main() {
         CHECK(std::string(prefs_text::kShellLayoutChanged) == "Your layout changed since the last trial.", "N17's words");
     }
 
-    g_context = "which way back the (?) and the Switch confirmation give (P9-L)";
+    g_context = "which way back the (?) gives (P9-L, P9-L2)";
     {
+        for (ShellTrialMode mode : kAllModes) {
+            for (bool present : {true, false}) {
+                ShellCardInputs in = cardInputs(mode, true);
+                in.hasRecord = true;
+                in.layoutPresent = present;
+                in.savedExisted = true;
+                CHECK(shellWayBackCopies(in), "a decoded record's existed=1, in any mode: copy");
+                in.savedExisted = false;
+                CHECK(!shellWayBackCopies(in), "a decoded record's existed=0, in any mode: delete");
+            }
+        }
         for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::InShellEdited}) {
             for (bool present : {true, false}) {
                 ShellCardInputs in = cardInputs(mode, true);
                 in.layoutPresent = present;
-                in.savedExisted = true;
-                CHECK(shellWayBackCopies(in), "in the shell: the record's existed=1, copy");
                 in.savedExisted = false;
-                CHECK(!shellWayBackCopies(in), "in the shell: the record's existed=0, delete");
+                CHECK(!shellWayBackCopies(in), "in the shell the (?) goes by existed, as the row's way back does");
+                CHECK(shellTrialHelpText(kProfile, shellWayBackCopies(in)) ==
+                          std::string(prefs_text::kTryShellHelp) + "\n\n" + shellCardRow(in).lines.back().text,
+                      "the (?) gives the row's way back");
             }
         }
+        // With no record (Ready, AlreadyShell, or a state.txt that doesn't decode) the (?) is about a switch from now.
         for (ShellTrialMode mode : {ShellTrialMode::Ready, ShellTrialMode::OwnLayout, ShellTrialMode::LayoutChanged,
                                     ShellTrialMode::AlreadyShell, ShellTrialMode::BackupDamaged, ShellTrialMode::Error}) {
             for (bool existed : {true, false}) {
                 ShellCardInputs in = cardInputs(mode, true);
                 in.savedExisted = existed;
                 in.layoutPresent = true;
-                CHECK(shellWayBackCopies(in), "out of the shell: a switch from now saves the UI-Layout.txt that's there");
+                CHECK(shellWayBackCopies(in), "no record: a switch from now saves the UI-Layout.txt that's there");
                 in.layoutPresent = false;
-                CHECK(!shellWayBackCopies(in), "out of the shell: a switch from now records that there was none");
+                CHECK(!shellWayBackCopies(in), "no record: a switch from now records that there was none");
             }
         }
+        // The low P9-L's review found: BackupDamaged and Error with a record that says existed=0 and a UI-Layout.txt
+        // there now (Error's refused layout is there too). The (?) says delete UI-Layout.txt, not copy the saved copy.
+        for (ShellTrialMode mode : {ShellTrialMode::BackupDamaged, ShellTrialMode::Error}) {
+            ShellCardInputs in = cardInputs(mode, true);
+            in.hasRecord = true;
+            in.savedExisted = false;
+            in.layoutPresent = true;
+            CHECK(shellTrialHelpText(kProfile, shellWayBackCopies(in)) ==
+                      std::string(prefs_text::kTryShellHelp) + "\n\n" + manualNoFile,
+                  "a record with existed=0 where no switch can run: the (?) deletes UI-Layout.txt");
+            in.savedExisted = true;
+            CHECK(shellTrialHelpText(kProfile, shellWayBackCopies(in)) ==
+                      std::string(prefs_text::kTryShellHelp) + "\n\n" + manual,
+                  "a record with existed=1: the (?) copies the saved copy back");
+        }
+        // The Switch confirmation is about the switch it starts, so it goes by UI-Layout.txt now, record or none.
+        CHECK(shellSwitchConfirmText(kProfile, true).find(manual) != std::string::npos &&
+                  shellSwitchConfirmText(kProfile, false).find(manualNoFile) != std::string::npos,
+              "the Switch sheet's way back is the switch's own");
     }
 
     g_context = "the notes after this page's own action (P9-D19, N14, N17)";
