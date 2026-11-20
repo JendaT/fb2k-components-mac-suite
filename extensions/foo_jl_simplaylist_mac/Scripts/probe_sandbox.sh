@@ -2434,14 +2434,23 @@ cmd_smoke_check() {
             entities_verdict "the entity list with no file to offer (K5)" "$value" "first pasteboard_item, local 0"
         fi
 
-        # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right.
+        # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right. A track
+        # through a link to the share has its path as its text, so its text and the resolver are the same by their making.
         text_paths="$(smoke_value drag_paths "$events")"
-        info "drag paths on mac-volume, text against resolver: ${text_paths:-$no_sample}"
+        info "drag paths on mac-volume or a link to a share, text against resolver: ${text_paths:-$no_sample}"
         value="$(smoke_value drag_path_differs "$events")"
         [ -z "$value" ] || info "the first that differs: $value"
         # A mount name that's out of date shows only for a volume with a track the resolver answered for.
         sample="$(smoke_value drag_sample "$events")"
         info "drag sample: ${sample:-$no_sample}"
+        # Which paths the sample took (P9-DS, D293): mac-volume tracks on an older base, file:// tracks through a link to
+        # the share on one migrated to the shadow link, each link counting as a volume above.
+        value="$(smoke_value drag_sample_kinds "$events")"
+        if [ -n "$value" ]; then
+            info "the drag sample's paths: $value"
+        elif [ -n "$sample" ]; then
+            info "the drag sample's paths: no record: a probe build from before P9-DS, which sampled mac-volume paths only"
+        fi
         value="$(smoke_value drag_sample_cut "$events")"
         if [ -n "$value" ] && drag_sample_may_miss_a_volume "$sample" "$value" "$text_paths"; then
             info "the drag sample was cut: $value. A mount name that's out of date could be in what it left out"

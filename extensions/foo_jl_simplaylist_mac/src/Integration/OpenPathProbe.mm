@@ -1425,7 +1425,27 @@ struct DragPathList {
     NSArray<id<NSPasteboardWriting>> *sourceWriters = @[];
     size_t volumes = 0;
     size_t longPlaylists = 0;
+    size_t links = 0;  // of the volumes, the links to a share
 };
+
+// What lstat says of a folder, not following it, and readlink of a symlink: shareLinkOnPath's look, which asks only
+// about folders on a local volume.
+spl_probe::PathFolder lookFolder(const std::string &folder) {
+    spl_probe::PathFolder seen;
+    struct stat info;
+    if (lstat(folder.c_str(), &info) != 0) return seen;
+    if (S_ISDIR(info.st_mode)) {
+        seen.kind = spl_probe::PathFolder::Kind::folder;
+    } else if (S_ISLNK(info.st_mode)) {
+        char target[PATH_MAX];
+        const ssize_t length = readlink(folder.c_str(), target, sizeof(target));
+        if (length > 0 && (size_t)length < sizeof(target)) {
+            seen.kind = spl_probe::PathFolder::Kind::link;
+            seen.target.assign(target, (size_t)length);
+        }
+    }
+    return seen;
+}
 
 // A drag start takes a mac-volume:// path's POSIX path from the host's text, with no resolve. A promise asks the
 // resolver when it's read, as a mount name in that text can be out of date (D82). This is the one place that asks
@@ -1437,6 +1457,11 @@ struct DragPathList {
 // so a volume whose first track gets read has a track with that text in the sample. That doesn't hold for a volume
 // past the list's limit, past the deadline, or with no track in the first items of any playlist, and smoke-check
 // says when any of those happened (dragSampleCut).
+// A file:// track whose path reaches a share through a symlink (shareLinkOnPath), as the base's and the daily profile's
+// music paths do since D293, is sampled too, its link counting as its volume. Its text is its path, so text and resolver
+// are the same by their making, but the drag source still has to promise it, as the local check stops at the link
+// (dragOffer), and the read back, the stats on the share's file and the entity list are as for a mac-volume track. Any
+// other file:// track gets a URL or nothing from the drag source, so it isn't sampled.
 DragPathList dragPathsToSample() {
     DragPathList list;
     std::vector<std::string> &paths = list.paths;
@@ -1446,6 +1471,14 @@ DragPathList dragPathsToSample() {
     std::vector<uint32_t> restSubsongs;
     std::vector<simplaylist::HostFileStats> restStats;
     std::set<std::string> volumes;
+    // Each folder asked once: the playlists' tracks share most of theirs.
+    const std::vector<simplaylist::MountedVolume> mounts = simplaylist::mountedVolumes();
+    std::map<std::string, spl_probe::PathFolder> folders;
+    const auto look = [&folders](const std::string &folder) {
+        auto found = folders.find(folder);
+        if (found == folders.end()) found = folders.emplace(folder, lookFolder(folder)).first;
+        return found->second;
+    };
     auto manager = playlist_manager::get();
     const t_size playlists = manager->get_playlist_count();
     for (t_size p = 0; p < playlists; p++) {
@@ -1456,11 +1489,24 @@ DragPathList dragPathsToSample() {
             metadb_handle_ptr handle;
             if (!manager->playlist_get_item_handle(handle, p, i)) continue;
             const char *path = handle->get_path();
-            if (strncmp(path, "mac-volume://", 13) != 0) continue;
-            const char *guid = path + 13;
-            const char *slash = strchr(guid, '/');
+            // A volume's id, or a link's path behind a mark no id has.
+            std::string volume;
+            if (strncmp(path, "mac-volume://", 13) == 0) {
+                const char *guid = path + 13;
+                const char *slash = strchr(guid, '/');
+                volume = slash ? std::string(guid, (size_t)(slash - guid)) : std::string(guid);
+            } else if (strncmp(path, "file://", 7) == 0) {
+                pfc::string8 native;
+                if (!foobar2000_io::extract_native_path(path, native)) continue;
+                const std::optional<spl_probe::ShareLink> link = spl_probe::shareLinkOnPath(native.c_str(), mounts, look);
+                if (!link) continue;
+                volume = "link " + link->link;
+            } else {
+                continue;
+            }
             const t_filestats seen = handle->get_filestats();
-            if (volumes.insert(slash ? std::string(guid, (size_t)(slash - guid)) : std::string(guid)).second) {
+            if (volumes.insert(volume).second) {
+                if (volume.compare(0, 5, "link ") == 0) list.links++;
                 paths.push_back(path);
                 subsongs.push_back(handle->get_subsong_index());
                 stats.push_back({seen.m_size, seen.m_timestamp});
@@ -1488,8 +1534,9 @@ DragPathList dragPathsToSample() {
 // promises the app makes, with the path and stats the builder pairs for each track, not a pairing of the sample's own. The
 // capture holds the playlists' own handles, made again from the tracks' locations, as the metadb keeps one a location: a
 // panel's commands capture only from the playlist on screen while it's the active one, and the sample takes tracks
-// from every playlist. On main, as a drag start: nothing here reads a file, as a mac-volume path is always promised and
-// a remote one has no file. The capture's handles go with the source, on main. nil with no track.
+// from every playlist. On main, as a drag start: nothing here reads a file, as a mac-volume path is always promised, a
+// link track's local check stops at its link, and a remote one has no file. The capture's handles go with the source, on
+// main. nil with no track.
 SimPlaylistDragSource *dragSourceOf(const std::vector<std::string> &paths, const std::vector<uint32_t> &subsongs) {
     if (paths.empty()) return nil;
     simplaylist::SdkPlaylistHost host;
@@ -1587,6 +1634,9 @@ SimPlaylistDragSource *remoteDragSource() {
 
 struct DragPathSample {
     spl_probe::DragSampleCounts counts;
+    // Of the list's tracks, those through a link to a share, and of its volumes, the links (P9-DS).
+    size_t linkTracks = 0;
+    size_t links = 0;
     int checked = 0;
     int same = 0;
     int unresolved = 0;
@@ -1630,7 +1680,8 @@ NSString *pathThroughURL(const char *path) {
 // The drag source's promise for the track with this host path and text path, from writers at next on, which it moves
 // past what it takes. The writers are in the tracks' order, one at most a track, and a track whose paths have no UTF-8
 // form has none (DragSourceBuilder.mm), so a writer for another file is left for a later track. A writer for this file
-// that isn't a promise is taken and gives none: a mac-volume path is always promised (dragOfferForTrack).
+// that isn't a promise is taken and gives none: a mac-volume path is always promised (dragOfferForTrack), and so is a
+// sampled file:// track, as its local check stops at its link (dragOffer).
 SimPlaylistDragItem *takeSourcePromise(NSArray<id<NSPasteboardWriting>> *writers, NSUInteger &next,
                                        const std::string &hostPath, const char *textPath, DragPathSample &sample) {
     NSString *host = [NSString stringWithUTF8String:hostPath.c_str()];
@@ -1723,6 +1774,9 @@ void sampleDragTrack(DragPathSample &sample, const std::string &path, const simp
 void noteDragSample(const DragPathSample &sample) {
     const spl_probe::DragSampleCounts &counts = sample.counts;
     note("smoke", "drag_sample=%zu of %zu tracks read, the first track of %zu of %zu volumes", counts.read, counts.planned, spl_probe::dragSampleVolumesRead(counts), counts.volumes);
+    // Which paths those were: a base on mac-volume paths, or on a link to the share as since D293 (P9-DS).
+    note("smoke", "drag_sample_kinds=%zu tracks on mac-volume paths from %zu volumes, %zu through a link to a share from %zu links",
+         counts.planned - sample.linkTracks, counts.volumes - sample.links, sample.linkTracks, sample.links);
     const std::string cut = spl_probe::dragSampleCut(counts);
     if (!cut.empty()) note("smoke", "drag_sample_cut=%s", cut.c_str());
     note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample.same, sample.checked, sample.unresolved);
@@ -1772,6 +1826,9 @@ void noteDragPaths(dispatch_block_t next) {
             [board releaseGlobally];
             const DragPathList &sampled = held->value();
             sample->counts = {(size_t)sample->checked, sampled.paths.size(), kDragChecks, sampled.volumes, sampled.longPlaylists, kDragItemsPerPlaylist};
+            sample->linkTracks = (size_t)std::count_if(sampled.paths.begin(), sampled.paths.end(),
+                                                       [](const std::string &path) { return path.compare(0, 7, "file://") == 0; });
+            sample->links = sampled.links;
         }
         // No place in the gate on the way to main: see ShutdownGate.h.
         dispatch_async(dispatch_get_main_queue(), ^{

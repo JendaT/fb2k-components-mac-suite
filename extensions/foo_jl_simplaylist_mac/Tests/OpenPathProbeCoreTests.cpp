@@ -26,6 +26,9 @@ using spl_probe::EditStepProgress;
 using spl_probe::PutBackProgress;
 using spl_probe::dragSampleCut;
 using spl_probe::dragSampleVolumesRead;
+using spl_probe::PathFolder;
+using spl_probe::ShareLink;
+using spl_probe::shareLinkOnPath;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
 using spl_probe::isEditStepSettled;
@@ -1482,6 +1485,92 @@ void testDragSample() {
     }
 }
 
+// P9-DS (D293): a track's link to a share, on made-up folders and mounts. What look was asked, in order, is part of each row:
+// only folders on a local volume by their text, from the root down, and nothing past a link.
+void testShareLinkOnPath() {
+    using Kind = PathFolder::Kind;
+    const std::vector<simplaylist::MountedVolume> mounts = {
+        {"/", true}, {"/Volumes/share", false}, {"/Volumes/disk", true}, {"/Users/someone/mnt", false}};
+    const std::map<std::string, PathFolder> folders = {
+        {"/Users", {Kind::folder, ""}},
+        {"/Users/someone", {Kind::folder, ""}},
+        {"/Users/someone/Music", {Kind::folder, ""}},
+        {"/Users/someone/Music/Link", {Kind::folder, ""}},
+        {"/Users/someone/Music/Link/share", {Kind::link, "/Volumes/share"}},
+        {"/Users/someone/Music/Link/slashed", {Kind::link, "/Volumes/share//"}},
+        {"/Users/someone/Music/Link/inner", {Kind::link, "/Volumes/share/Music"}},
+        {"/Users/someone/Music/Link/gone", {Kind::link, "/Volumes/gone"}},
+        {"/Users/someone/Music/Link/disk", {Kind::link, "/Volumes/disk"}},
+        {"/Users/someone/Music/Link/local", {Kind::link, "/Users/someone/Elsewhere"}},
+        {"/Users/someone/Music/Link/relative", {Kind::link, "../../../../Volumes/share"}},
+        {"/Users/someone/Music/Link/empty", {Kind::link, ""}},
+        {"/Users/someone/Music/Local", {Kind::folder, ""}},
+        {"/Users/someone/Music/Local/Album", {Kind::folder, ""}},
+        {"/Users/someone/Music/Local/Album/01.flac", {Kind::link, "/Volumes/share/01.flac"}},
+        {"/Users/someone/Linked", {Kind::link, "/Users/someone/Music"}},
+        {"/Users/someone/mnt", {Kind::folder, ""}},
+    };
+    const std::vector<std::string> toShare = {"/Users", "/Users/someone", "/Users/someone/Music", "/Users/someone/Music/Link"};
+    const auto with = [&toShare](const char *last) {
+        std::vector<std::string> asked = toShare;
+        asked.push_back(last);
+        return asked;
+    };
+    const struct {
+        const char *path;
+        const char *link;    // nullptr for none
+        const char *target;
+        std::vector<std::string> asked;
+        const char *what;
+    } kRows[] = {
+        {"/Users/someone/Music/Link/share/Artist/Album/01.flac", "/Users/someone/Music/Link/share", "/Volumes/share",
+         with("/Users/someone/Music/Link/share"), "a link to a share's mount, and nothing past it asked"},
+        {"/Users/someone/Music/Link/slashed/01.flac", "/Users/someone/Music/Link/slashed", "/Volumes/share",
+         with("/Users/someone/Music/Link/slashed"), "its text with slashes at the end"},
+        {"/Users/someone/Music/Link/inner/01.flac", "/Users/someone/Music/Link/inner", "/Volumes/share/Music",
+         with("/Users/someone/Music/Link/inner"), "a link to a folder on a share"},
+        {"/Users/someone/Music/Link/gone/01.flac", "/Users/someone/Music/Link/gone", "/Volumes/gone",
+         with("/Users/someone/Music/Link/gone"), "a link to a share that isn't mounted"},
+        {"/Users/someone/Music/Link/disk/01.flac", nullptr, nullptr, with("/Users/someone/Music/Link/disk"),
+         "a link to a local disk is no share's"},
+        {"/Users/someone/Music/Link/local/01.flac", nullptr, nullptr, with("/Users/someone/Music/Link/local"),
+         "nor is a link to a local folder"},
+        {"/Users/someone/Music/Link/relative/01.flac", nullptr, nullptr, with("/Users/someone/Music/Link/relative"),
+         "a relative link isn't read"},
+        {"/Users/someone/Music/Link/empty/01.flac", nullptr, nullptr, with("/Users/someone/Music/Link/empty"),
+         "a link with no text"},
+        {"/Users/someone/Music/Local/Album/01.flac", nullptr, nullptr,
+         {"/Users", "/Users/someone", "/Users/someone/Music", "/Users/someone/Music/Local", "/Users/someone/Music/Local/Album"},
+         "no link among the folders: every folder asked, and the file, a link itself, never"},
+        {"/Users/someone/Linked/Link/share/01.flac", nullptr, nullptr, {"/Users", "/Users/someone", "/Users/someone/Linked"},
+         "the first link decides, and nothing past it is asked"},
+        {"/Users/someone/Music/Link/missing/01.flac", nullptr, nullptr, with("/Users/someone/Music/Link/missing"),
+         "a folder lstat has no answer for ends it"},
+        {"/Volumes/share/Artist/01.flac", nullptr, nullptr, {}, "a path on the share itself asks nothing"},
+        {"/Users/someone/mnt/Link/01.flac", nullptr, nullptr, {"/Users", "/Users/someone"},
+         "a share mounted under a local folder ends it before its mount is asked"},
+        {"/Users//someone/Music/Link/share/01.flac", nullptr, nullptr, {"/Users"}, "a doubled slash isn't local by its text"},
+        {"Users/someone/Music/Link/share/01.flac", nullptr, nullptr, {}, "a relative path"},
+        {"", nullptr, nullptr, {}, "no path"},
+    };
+    for (const auto &row : kRows) {
+        g_context = std::string("share link: ") + row.path;
+        std::vector<std::string> asked;
+        const auto look = [&folders, &asked](const std::string &folder) {
+            asked.push_back(folder);
+            const auto found = folders.find(folder);
+            return found == folders.end() ? PathFolder{} : found->second;
+        };
+        const std::optional<ShareLink> link = shareLinkOnPath(row.path, mounts, look);
+        if (row.link) {
+            CHECK(link && link->link == row.link && link->target == row.target, row.what);
+        } else {
+            CHECK(!link, row.what);
+        }
+        CHECK(asked == row.asked, "what look was asked");
+    }
+}
+
 void testSampleCommand() {
     const std::vector<std::string> command = sampleCommand(4242, "/a/out/run.a1");
     const std::vector<std::string> expected = {"sample", "4242", "2", "1", "-mayDie", "-file", "/a/out/run.a1/sample-load-view.txt"};
@@ -1858,6 +1947,7 @@ int main() {
     testPutBackSettled();
     testInflightHops();
     testDragSample();
+    testShareLinkOnPath();
     testSampleCommand();
     testColdSettled();
     testShotLayoutSettled();

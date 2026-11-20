@@ -1876,9 +1876,16 @@ touch "$HOME/Library/foobar2000-v2/new-file"
     printf '# smoke\t1\tdraw_fired=%s\n' "$(cat "$SPL_FAKE/app_draw" 2>/dev/null || echo 1)"
     printf '# smoke\t1\tordered_front=0\n# smoke\t1\tocclusion_state=8194\n# smoke\t1\tmodal=0\n'
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
-        printf '# smoke\t1\tdrag_paths=19 of 20 the same, 0 with no answer from the resolver\n'
-        printf '# smoke\t1\tdrag_path_differs=/Volumes/a/x against /Volumes/a-1/x\n'
+        if [ -f "$SPL_FAKE/app_drag_paths" ]; then
+            printf '# smoke\t1\tdrag_paths=%s\n' "$(cat "$SPL_FAKE/app_drag_paths")"
+        else
+            printf '# smoke\t1\tdrag_paths=19 of 20 the same, 0 with no answer from the resolver\n'
+            printf '# smoke\t1\tdrag_path_differs=/Volumes/a/x against /Volumes/a-1/x\n'
+        fi
         printf '# smoke\t1\tdrag_sample=%s\n' "$(cat "$SPL_FAKE/app_drag_sample" 2>/dev/null || echo '20 of 20 tracks read, the first track of 2 of 2 volumes')"
+        # A probe from before P9-DS has no such line.
+        [ -f "$SPL_FAKE/app_no_drag_kinds" ] ||
+            printf '# smoke\t1\tdrag_sample_kinds=%s\n' "$(cat "$SPL_FAKE/app_drag_kinds" 2>/dev/null || echo '20 tracks on mac-volume paths from 2 volumes, 0 through a link to a share from 0 links')"
         [ ! -f "$SPL_FAKE/app_drag_cut" ] || printf '# smoke\t1\tdrag_sample_cut=%s\n' "$(cat "$SPL_FAKE/app_drag_cut")"
     fi
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
@@ -1970,7 +1977,7 @@ clear_flags() {
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
         "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime" \
         "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail" "$FAKE/app_guard" "$FAKE/app_drop_mount" \
-        "$FAKE/app_drag_entities"
+        "$FAKE/app_drag_entities" "$FAKE/app_drag_paths" "$FAKE/app_drag_kinds" "$FAKE/app_no_drag_kinds"
 }
 
 kill_fakes() {
@@ -2512,9 +2519,10 @@ output_has "smoke" "PASS  promise read back: 20 of 20 equal the resolver"
 output_has "smoke" "INFO  with no answer from the resolver: 0 of 0 read the text path"
 output_has "smoke" "INFO  the host's stats on the resolver's file: 19 of 20 the resolver answered for have the host's stats, 0 with none from the host"
 output_has "smoke" "INFO  the first file without them: size 100 against the host's 100, time +3600.000 s from the host's"
-output_has "smoke" "INFO  drag paths on mac-volume, text against resolver: 19 of 20 the same, 0 with no answer from the resolver"
+output_has "smoke" "INFO  drag paths on mac-volume or a link to a share, text against resolver: 19 of 20 the same, 0 with no answer from the resolver"
 output_has "smoke" "INFO  the first that differs: /Volumes/a/x against /Volumes/a-1/x"
 output_has "smoke" "INFO  drag sample: 20 of 20 tracks read, the first track of 2 of 2 volumes"
+output_has "smoke" "INFO  the drag sample's paths: 20 tracks on mac-volume paths from 2 volumes, 0 through a link to a share from 0 links"
 output_has "smoke" "PASS  the drag's entity list: 20 of 20 the same, in order, 20 read back, first item_promise, local 1"
 output_has "smoke" "PASS  the entity list with no file to offer (K5): 3 of 3 the same, in order, 3 read back, first pasteboard_item, local 0"
 if grep -q "the drag sample was cut" <<< "$OUTPUT"; then bad "a sample with nothing cut says it was"; else ok; fi
@@ -2558,8 +2566,9 @@ output_has "a build from before the wait's record, or a launch killed before its
 NO_SAMPLE="no record: a probe build from before it, or a hung share held the sample until the launch's wait ended it"
 output_has "and before the read back" "INFO  promise read back: $NO_SAMPLE"
 output_has "and before the drag source's line" "INFO  the drag source's promises: $NO_SAMPLE"
-output_has "and before the text's line" "INFO  drag paths on mac-volume, text against resolver: $NO_SAMPLE"
+output_has "and before the text's line" "INFO  drag paths on mac-volume or a link to a share, text against resolver: $NO_SAMPLE"
 output_has "and before the sample's line" "INFO  drag sample: $NO_SAMPLE"
+if grep -q "the drag sample's paths" <<< "$OUTPUT"; then bad "with no sample, no line says which paths it took"; else ok; fi
 output_has "and before the entity list's line (W10)" "INFO  the drag's entity list: no record: a probe build from before W10"
 output_has "and before K5's" "INFO  the entity list with no file to offer (K5): no record: a probe build from before W10"
 clear_flags
@@ -2663,6 +2672,44 @@ output_has "none read back" "FAIL  the entity list with no file to offer (K5): 0
 smoke_with_entities 0 "0 of 0 the same, in order, 0 read back, first none, local 0" "$REMOTE_OK"
 output_has "no track sampled" "INFO  the drag's entity list: 0 of 0 the same, in order, 0 read back, first none, local 0, so no result"
 same "the entity list's words are the probe's" "$(grep -c '%s=%zu of %zu the same, in order, %zu read back, first %s, local %d' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1"
+
+section "smoke-check: a base on file:// paths through a link to the share (P9-DS)"
+# As the base has been since D293: every sampled track is a file:// path through one link, the link counting as the sample's
+# one volume, its text and the resolver the same, and every playlist long. The promises, their read back and the entity
+# list pass as on a mac-volume base.
+clear_flags
+prepare l3l
+echo '20 of 20 the same, 0 with no answer from the resolver' > "$FAKE/app_drag_paths"
+echo '20 of 20 tracks read, the first track of 1 of 1 volumes' > "$FAKE/app_drag_sample"
+echo '0 tracks on mac-volume paths from 0 volumes, 20 through a link to a share from 1 links' > "$FAKE/app_drag_kinds"
+echo '25 playlists looked at only to item 200' > "$FAKE/app_drag_cut"
+expect "launch" 0 -- launch l3l
+expect "wait" 0 -- wait l3l --timeout 30
+expect "prefs-diff" 0 -- prefs-diff l3l
+expect "manifest-diff" 0 -- manifest-diff l3l
+expect "smoke-check" 0 -- smoke-check l3l
+output_has "link base" "SMOKE: PASSED"
+output_has "link base" "INFO  the drag sample's paths: 0 tracks on mac-volume paths from 0 volumes, 20 through a link to a share from 1 links"
+output_has "link base" "INFO  drag sample: 20 of 20 tracks read, the first track of 1 of 1 volumes"
+output_has "link base" "INFO  drag paths on mac-volume or a link to a share, text against resolver: 20 of 20 the same, 0 with no answer from the resolver"
+output_has "link base" "PASS  the drag source's promises: 20 of 20 tracks with a text path have one from the drag source, 0 with stats that aren't the track's"
+output_has "link base" "PASS  promise read back: 20 of 20 equal the resolver"
+output_has "link base" "PASS  the drag's entity list: 20 of 20 the same, in order, 20 read back, first item_promise, local 1"
+if grep -q "the first that differs" <<< "$OUTPUT"; then bad "a link base's text and resolver are the same: no difference to name"; else ok; fi
+# A playlist looked at in part can still hide a mac-volume track, so the note stays.
+output_has "link base" "INFO  the drag sample was cut: 25 playlists looked at only to item 200. A mount name that's out of date could be in what it left out"
+# A probe from before P9-DS, which has no paths line.
+clear_flags
+prepare l3o
+touch "$FAKE/app_no_drag_kinds"
+expect "launch" 0 -- launch l3o
+expect "wait" 0 -- wait l3o --timeout 30
+expect "prefs-diff" 0 -- prefs-diff l3o
+expect "manifest-diff" 0 -- manifest-diff l3o
+expect "smoke-check" 0 -- smoke-check l3o
+output_has "a probe from before P9-DS" "INFO  the drag sample's paths: no record: a probe build from before P9-DS, which sampled mac-volume paths only"
+clear_flags
+same "the paths line's words are the probe's" "$(grep -c 'drag_sample_kinds=%zu tracks on mac-volume paths from %zu volumes, %zu through a link to a share from %zu links' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4

@@ -318,7 +318,11 @@ as a launch of about 2 s has 2 and 3 can miss it too (`lsof-polls.txt` has one l
 `launch` makes lands about 0.1 s before `wait`'s first, so it adds no line). An INFO line says how long the wait
 at quit took and how many workers were still in when it ended (`quit_wait`).
 
-A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of each volume first. The promises are the ones the app's
+A drag's promise, on up to 20 tracks on a `mac-volume://` path or on a `file://` path through a link to a share, the first of each
+volume first. A link to a share is the first symlink among a track's folders whose text names a place off the local volumes
+(`shareLinkOnPath`, `OpenPathProbeCore.h`): the base's and the daily profile's music paths since D293. Only folders on a local
+volume by their text are looked at, with `lstat`, and nothing past the link, so the walk can't wait on the share. Each link counts as
+a volume. Other `file://` tracks get a URL or nothing from the drag source, so they aren't sampled. The promises are the ones the app's
 drag source builds (`DragSourceBuilder.h`), for the sampled tracks as one drag, on main, so each carries the path and stats the builder
 pairs for its track. Its capture holds the playlists' own handles, made again from the tracks' locations: a panel's commands capture only
 from the playlist on screen while it's the active one, and the sample takes tracks from every playlist. Each is read without the drag's
@@ -352,14 +356,18 @@ shared reads, so one track with no answer doesn't stop the rest asking:
   handles in no playlist, whose drag has no file writer, so the list rides on the plain item: it also needs
   `first pasteboard_item, local 0`. A probe build from before W10 has no record. Neither says Finder takes the extra type, nor
   that a drop in another component reads it: that's the hands-on drag.
-- `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
-  needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
-  it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
+- `drag paths on mac-volume or a link to a share, text against resolver`: what a drag start takes the path from, the host's text, against
+  the resolver. They needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and
+  the line under it names the first. A track through a link has its path as its text, so its two are the same by their making. It's an
+  INFO, as the promise is what makes that drag right (`DragNativePath.h`).
 - `drag sample`: how many tracks were read, and how many volumes had their first track read. Only those volumes' text was compared, and of
   those, not a track the resolver gave no answer for, so `the drag sample was cut` says when something was left out: a track not reached by the
   5 s after which none starts, a volume past the 20, or a playlist looked at only to item 200. It adds that a stale mount name could be in what
   it left out only where a volume went unread, a track read had no answer, or a playlist looked at in part could have hidden one, as such a
   name belongs to a volume. The lines don't say whose track had no answer, so any of them counts.
+- `the drag sample's paths: M tracks on mac-volume paths from V volumes, L through a link to a share from K links` (P9-DS): what the
+  list was made of, M + L its tracks and V + K the volumes above. A base on the shadow link has M = 0. A probe build from before P9-DS
+  has no record, and it sampled `mac-volume://` tracks only, so on such a base it has no sample: INFO, not a failure.
 
 What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
 1 s and then the text path stands if its file has the track's stats, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what

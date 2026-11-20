@@ -5,8 +5,8 @@
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
 //  them: the event ring, the interlock's decision, the settled tests, the reference
 //  shots' config overlay and art rects, the estimated trial's hold and pixel checks, the list-operations trial's settle,
-//  hashes and console lines, the panels trial's settle and pixel counts, the styles trial's settle and anchor, and the
-//  printf that builds a line's fields (formatted). Only
+//  hashes and console lines, the panels trial's settle and pixel counts, the styles trial's settle and anchor, the smoke
+//  drag sample's counts and a track's link to a share, and the printf that builds a line's fields (formatted). Only
 //  Integration/OpenPathProbe.mm includes this, and only in a probe build.
 //
 
@@ -14,6 +14,7 @@
 
 #include "PrefsControls.h"
 #include "PrefsRules.h"
+#include "VolumeLocality.h"
 
 #include <algorithm>
 #include <atomic>
@@ -27,6 +28,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -366,7 +368,7 @@ struct DragSampleCounts {
     size_t read = 0;              // tracks it got to before its deadline
     size_t planned = 0;           // tracks on its list, the first of each volume first
     size_t limit = 0;             // the longest that list gets
-    size_t volumes = 0;           // the volumes seen, on the way through the playlists
+    size_t volumes = 0;           // the volumes seen, on the way through the playlists, a link to a share counting as one
     size_t longPlaylists = 0;     // playlists with more items than that way looks at
     size_t itemsPerPlaylist = 0;  // which is this many
 };
@@ -392,6 +394,45 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
         add(std::to_string(counts.longPlaylists) + " playlists looked at only to item " + std::to_string(counts.itemsPerPlaylist));
     }
     return words;
+}
+
+// One folder on a track's path as lstat has it, not following it, and a symlink's text as readlink has it: what
+// shareLinkOnPath asks of each folder from the root down.
+struct PathFolder {
+    enum class Kind { folder, link, other };
+    Kind kind = Kind::other;
+    std::string target;  // a link's text
+};
+
+// A track's way to a share through a symlink: the link's own path and what it names, without slashes at its end.
+struct ShareLink {
+    std::string link;
+    std::string target;
+};
+
+// The first symlink among the folders on a track's POSIX path, where what it names is off the local volumes by its
+// text (simplaylist::isOnLocalVolume): a link to a share's mount, mounted or gone, which is how the sandbox base's and the
+// daily profile's file:// music paths reach the share (D293). Nothing for a path with no symlink among its folders, or
+// whose first one names a local place, or a place by a relative path. A folder that isn't on a local volume by its text,
+// before any symlink, ends the walk with nothing, so look is asked only about folders on a local volume and never about
+// anything past a link: a share that has stopped answering can't hold this up, and it can run on main. The file itself
+// isn't looked at.
+template <class Look>
+std::optional<ShareLink> shareLinkOnPath(std::string_view path, const std::vector<simplaylist::MountedVolume> &volumes,
+                                         Look &&look) {
+    if (path.empty() || path[0] != '/') return std::nullopt;
+    for (size_t slash = path.find('/', 1); slash != std::string_view::npos; slash = path.find('/', slash + 1)) {
+        const std::string folder(path.substr(0, slash));
+        if (!simplaylist::isOnLocalVolume(folder, volumes)) return std::nullopt;
+        const PathFolder seen = look(folder);
+        if (seen.kind == PathFolder::Kind::folder) continue;
+        if (seen.kind != PathFolder::Kind::link) return std::nullopt;
+        std::string target = seen.target;
+        while (target.size() > 1 && target.back() == '/') target.pop_back();
+        if (target.empty() || target[0] != '/' || simplaylist::isOnLocalVolume(target, volumes)) return std::nullopt;
+        return ShareLink{folder, target};
+    }
+    return std::nullopt;
 }
 
 // Whether a plan ending on this kind of trial waits for every art load to come back before it quits, and
