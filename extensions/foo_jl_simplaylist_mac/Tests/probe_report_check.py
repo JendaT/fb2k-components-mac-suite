@@ -5673,6 +5673,15 @@ check("sort quit: the pair passes, the sort aborted by the quit", sq_case(), "pa
 check("sort quit: a sort that came back first passes too, and says so", sq_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("\tsort_order_e\t300\t200000\t2\t0", "\tsort_order_e\t300\t200000\t1\t0") for l in lines])),
       "pass: the sort's work came back first")
+check("sort quit: a sort that came back late, after half the gate's wait, fails its end and the wait", sq_case(edit_file(
+    "events-1.tsv", lambda lines: [l.replace("6024000000\tsort_order_e\t300\t200000\t2\t0",
+                                             "6620000000\tsort_order_e\t300\t200000\t1\t0")
+                                   .replace("6026000000\tquit_wait_e", "6630000000\tquit_wait_e") for l in lines])),
+      so_fails(SQ_END + "; " + SQ_WAIT))
+check("sort quit: a sort that came back first, before the gate closed, passes", sq_case(edit_file(
+    "events-1.tsv", lambda lines: [l.replace("6024000000\tsort_order_e\t300\t200000\t2\t0",
+                                             "6019000000\tsort_order_e\t300\t200000\t1\t0") for l in lines])),
+      "pass: the sort's work came back first")
 check("sort quit: a worker still in at quit", sq_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("\tquit_wait_e\t259\t0\t0\t0", "\tquit_wait_e\t259\t1\t0\t0") for l in lines])), so_fails(SQ_WAIT))
 check("sort quit: the wait at the gate's timeout", sq_case(edit_file("events-1.tsv", lambda lines: [

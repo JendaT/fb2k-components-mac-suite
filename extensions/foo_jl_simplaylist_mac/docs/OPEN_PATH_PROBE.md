@@ -3435,7 +3435,8 @@ is key, so its Done has Return; the sandbox's never is (D303). So on a window th
 step, a private AppKit method looked up by name in probe builds only, which gives back the default button cell's Return
 and nothing else (with no default button, which AppKit drops when Done's key equivalent is cleared or another before the
 sheet is ordered in, it gives nothing back). Then it reads whether Done is what Return presses (its key equivalent Return
-and the window's default button, which AppKit ties together: either one cleared clears the other) and, when the key event
+and the window's default button; while Return is parked, Done stays the default button with no key equivalent, so both
+are read) and, when the key event
 didn't end the sheet and Done was, enabled, clicks Done itself as a key (D292), and notes what it saw in
 `welcome_return`. With action `quit` it leaves the sheet up, and the plan's quit ends it as Closed. Then up to 5 s
 for the end, the real store read again (the switch with it, for the verdict) and the router's mode as it applied it

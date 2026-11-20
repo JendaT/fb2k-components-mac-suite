@@ -7983,9 +7983,10 @@ def sort_quit_ended_in_time(end):
     outcome, after_gate_ms, before_wait_end = end
     if not before_wait_end:
         return False
-    if outcome == "done":
-        return True
-    return outcome == "aborted" and after_gate_ms is not None and 0 <= after_gate_ms < SORT_QUIT_WAIT_MS / 2
+    if after_gate_ms is None or after_gate_ms >= SORT_QUIT_WAIT_MS / 2:
+        return False
+    # Done may come back before the gate closed (a negative time); aborted is the quit's own doing, so after it.
+    return outcome == "done" or (outcome == "aborted" and after_gate_ms >= 0)
 
 
 def sort_quit_checks(first, second):
