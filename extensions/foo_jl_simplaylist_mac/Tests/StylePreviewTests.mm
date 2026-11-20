@@ -24,9 +24,15 @@
 //  each from its own capture (the controller at Y14) lands elsewhere. The welcome sheet's look (D310): applyLook reads each
 //  key as the loader does; its session shows the look at the pin, keeps it over a load, ignores the menu's calls (and the
 //  menu's session the sheet's), keeps after Done's writes with nothing applied, and reverts to the pin exactly; its pin
-//  holds while the viewport is where the last step left it in its playlist, and read again after a scroll, a resize, a
-//  push or a playlist switch, the next look, Skip's revert and Done's keep go by it (the menu's session never reads it
-//  again). Run by Scripts/build.sh.
+//  holds while its tracks are where the last step left them on screen, in a clip of the same size, in its playlist (D313):
+//  through a reload that moved nothing and a regroup above the view, not through a regroup that moved the pinned track, a
+//  scroll, a resize, a track with no row or a playlist switch; read again, the next look, Skip's revert and Done's keep go
+//  by it (the menu's session never reads it again). List's sideways scroll as a preview holds it (PreviewOriginHold): the
+//  welcome sheet's hold takes the user's scroll in List between its steps, the menu's never moves. On a view (D313): a
+//  reload that moves nothing between a look and Skip leaves the clip where the session began, where the viewport's mark
+//  with its generation would have read the pin again from Rows' capture and landed off (the control); a regroup above the
+//  view keeps the track and offset; a regroup between the top and a selected track's pin reads it again, so Skip keeps
+//  that track where the regroup left it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -44,7 +50,9 @@
 #include "../src/Core/PlaylistDelta.h"
 #include "../src/Core/StylePreview.h"
 
+#include <cmath>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -464,9 +472,23 @@ void testWelcomeSession() {
     CHECK(!StylePreview().keep(base, headerTop).has_value(), "no keep with no session");
 }
 
-// The welcome sheet's session lasts while the sheet is up, and its panels stay in use: its pin holds only while the
-// viewport is where the last step left it in the playlist it was read in (pinHolds); otherwise the controller reads it
-// again where the panel is (repin), and the next step, the keep and the revert go by that, not by the begin's.
+// Where tracks are on screen, for StylePreview's landed and pinHolds: a track's offset as the controller reads it from the
+// view (-offsetOfPlaylistIndex:offset:), from a table; a track not in it has no row.
+struct Screen {
+    std::map<size_t, double> offsets;
+    auto offsetOf() const {
+        return [this](size_t index) -> std::optional<double> {
+            const auto found = offsets.find(index);
+            if (found == offsets.end()) return std::nullopt;
+            return found->second;
+        };
+    }
+};
+
+// The welcome sheet's session lasts while the sheet is up, and its panels stay in use: its pin holds only while its tracks
+// are where the last step left them on screen, in a clip of the same size, in the playlist it was read in (pinHolds, D313);
+// otherwise the controller reads it again where the panel is (repin), and the next step, the keep and the revert go by
+// that, not by the begin's. A reload that moves nothing on screen keeps it.
 void testWelcomeRepin() {
     g_context = "welcome: the pin while the panel stays put";
     const SimPlaylistSettings stored = storedDefaults();
@@ -479,34 +501,73 @@ void testWelcomeRepin() {
     StylePreview preview;
     FakePanel panel;
     preview.begin(pinOfItem(ScrollAnchor{10, -40}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
-    CHECK(!preview.pinHolds(at, true), "nothing landed yet: no step to hold it by");
+    Screen screen;
+    CHECK(!preview.pinHolds(at, true, screen.offsetOf()), "nothing landed yet: no step to hold it by");
     panel.apply(preview.previewLook(stored, rows, headerTop));
-    preview.landed(at);
-    CHECK(preview.pinHolds(at, true), "where the step left it: held");
-    ViewportMark slop = at;
-    slop.top += kViewportMarkSlopPt / 2;
-    CHECK(preview.pinHolds(slop, true), "within the slop: held");
+    CHECK_ANCHOR(panel.at, 10, -68, "Rows: the track where it was, the header gone above it");
+    screen.offsets = {{10, -68}, {11, -90}};
+    preview.landed(at, screen.offsetOf());
+    CHECK(preview.pinHolds(at, true, screen.offsetOf()), "where the step left it: held");
+    Screen slop = screen;
+    slop.offsets[10] += kViewportMarkSlopPt / 2;
+    CHECK(preview.pinHolds(at, true, slop.offsetOf()), "within the slop: held");
+    ViewportMark reloaded = at;
+    reloaded.generation++;
+    CHECK(preview.pinHolds(reloaded, true, screen.offsetOf()),
+          "a reload of the rows that moved nothing (a regroup that found the same groups): held");
+    ViewportMark regroupedAbove = reloaded;
+    regroupedAbove.top += 28;
+    regroupedAbove.documentHeight += 28;
+    CHECK(preview.pinHolds(regroupedAbove, true, screen.offsetOf()),
+          "a regroup above the view, the viewport's top track held to the pixel: nothing moved on screen, held");
+    Screen regroupedBetween = screen;
+    regroupedBetween.offsets[10] -= 28;
+    CHECK(!preview.pinHolds(reloaded, true, regroupedBetween.offsetOf()),
+          "a regroup between the top and the pinned track, the document's height the same: it moved on screen, not held");
     ViewportMark scrolled = at;
     scrolled.top += 9000;
-    CHECK(!preview.pinHolds(scrolled, true), "a scroll: not held");
+    Screen scrolledScreen;
+    scrolledScreen.offsets = {{10, 8932}, {11, 8910}};
+    CHECK(!preview.pinHolds(scrolled, true, scrolledScreen.offsetOf()), "a scroll: not held");
     ViewportMark resized = at;
     resized.width -= 20;
-    CHECK(!preview.pinHolds(resized, true), "a resize: not held");
-    ViewportMark pushed = at;
-    pushed.generation++;
-    CHECK(!preview.pinHolds(pushed, true), "a push: not held");
-    CHECK(!preview.pinHolds(at, false), "another playlist on screen: not held");
+    CHECK(!preview.pinHolds(resized, true, screen.offsetOf()), "a resize: not held");
+    ViewportMark shorter = at;
+    shorter.height -= 15;
+    CHECK(!preview.pinHolds(shorter, true, screen.offsetOf()), "a shorter clip: not held");
+    CHECK(!preview.pinHolds(at, true, Screen{}.offsetOf()), "the pinned track has no row: not held");
+    CHECK(!preview.pinHolds(at, false, screen.offsetOf()), "another playlist on screen: not held");
+
+    g_context = "welcome: a reload between two looks, then Skip";
+    {
+        StylePreview kept;
+        FakePanel shown;
+        kept.begin(pinOfItem(ScrollAnchor{10, -40}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
+        shown.apply(kept.previewLook(stored, rows, headerTop));
+        kept.landed(at, screen.offsetOf());
+        // The rows reloaded with nothing moved: the controller finds the pin held and leaves it.
+        CHECK(kept.pinHolds(reloaded, true, screen.offsetOf()), "held");
+        shown.apply(kept.previewLook(stored, large, headerTop));
+        CHECK_ANCHOR(shown.at, 10, -68, "Large rows at the pin the session began with");
+        kept.landed(reloaded, screen.offsetOf());
+        const std::optional<StylePreviewStep> back = kept.revert(stored, headerTop, StylePreviewOwner::Welcome);
+        if (back) shown.apply(*back);
+        CHECK(diffSettings(shown.shown, stored) == 0, "Skip: the stored settings");
+        CHECK_ANCHOR(shown.at, 10, -40, "exactly where the session began");
+    }
 
     g_context = "welcome: a scroll between two looks";
     // The capture there: track 500 starting 12 points above the top, the next 40 below it.
     preview.repin(pinOfCapture(ScrollAnchor{500, 12}, -40.0, kDisplayStyleRows, 0));
     CHECK_EQ(preview.pin().anchor.index, 500, "read again where the panel is");
     CHECK(preview.look() && *preview.look() == rows, "the look shown stays");
-    CHECK(!preview.pinHolds(scrolled, true), "nothing landed since: not held until the next step lands");
+    Screen there;
+    there.offsets = {{500, 12}, {501, -40}};
+    CHECK(!preview.pinHolds(scrolled, true, there.offsetOf()), "nothing landed since: not held until the next step lands");
     panel.apply(preview.previewLook(stored, large, headerTop));
     CHECK_ANCHOR(panel.at, 500, 12, "Large rows where the panel was scrolled to, not back at track 10");
-    preview.landed(scrolled);
-    CHECK(preview.pinHolds(scrolled, true), "held again where that step left it");
+    preview.landed(scrolled, there.offsetOf());
+    CHECK(preview.pinHolds(scrolled, true, there.offsetOf()), "held again where that step left it");
 
     g_context = "welcome: Skip after a scroll";
     const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop, StylePreviewOwner::Welcome);
@@ -514,14 +575,14 @@ void testWelcomeRepin() {
     if (back) panel.apply(*back);
     CHECK(diffSettings(panel.shown, stored) == 0, "the stored settings");
     CHECK_ANCHOR(panel.at, 501, -12, "List from the first track at or below the top there, the header back above it");
-    CHECK(!preview.active() && preview.pinHolds(scrolled, false), "over: nothing left to hold");
+    CHECK(!preview.active() && preview.pinHolds(scrolled, false, there.offsetOf()), "over: nothing left to hold");
 
     g_context = "welcome: Done after a playlist switch";
     StylePreview done;
     done.begin(pinOfItem(ScrollAnchor{10, -40}, kDisplayStyleList, kHeader), StylePreviewOwner::Welcome);
     done.previewLook(stored, rows, headerTop);
-    done.landed(at);
-    CHECK(!done.pinHolds(at, false), "the panel shows another playlist: not held");
+    done.landed(at, screen.offsetOf());
+    CHECK(!done.pinHolds(at, false, screen.offsetOf()), "the panel shows another playlist: not held");
     done.repin(pinOfItem(ScrollAnchor{800, -60}, kDisplayStyleRows, 0));
     SimPlaylistSettings written = stored;
     written.displayStyle = kDisplayStyleRows;
@@ -535,11 +596,44 @@ void testWelcomeRepin() {
     g_context = "welcome: the menu's session never reads its pin again";
     StylePreview menu;
     menu.begin(pinOfItem(ScrollAnchor{12, -60}, kDisplayStyleList, kHeader));
-    menu.landed(at);
-    CHECK(menu.pinHolds(scrolled, false), "always held: its tracking takes every event");
+    menu.landed(at, screen.offsetOf());
+    CHECK(menu.pinHolds(scrolled, false, Screen{}.offsetOf()), "always held: its tracking takes every event");
     menu.repin(pinOfItem(ScrollAnchor{1, 0}, kDisplayStyleRows, 0));
     CHECK_EQ(menu.pin().anchor.index, 12, "no repin");
-    CHECK(StylePreview().pinHolds(scrolled, false), "no session: nothing to read again");
+    CHECK(StylePreview().pinHolds(scrolled, false, Screen{}.offsetOf()), "no session: nothing to read again");
+}
+
+// List's sideways scroll as a preview holds it (PreviewOriginHold): the menu's hold never moves; the welcome sheet's takes
+// the user's sideways scroll in List between its steps (D313), and nothing else.
+void testPreviewOriginHold() {
+    g_context = "origin hold: the menu's session";
+    PreviewOriginHold menu;
+    CHECK(!menu.held().has_value(), "nothing held at first");
+    CHECK(!menu.follow(30, true), "nothing to follow with nothing held");
+    menu.hold(120);
+    CHECK(!menu.follow(30, true), "no step noted: the menu's hold never moves");
+    CHECK(menu.held() && *menu.held() == 120, "held where the session began");
+
+    g_context = "origin hold: the welcome sheet's session";
+    PreviewOriginHold welcome;
+    welcome.landed(0);
+    CHECK(!welcome.follow(30, true), "a note with nothing held is no note");
+    welcome.hold(120);
+    welcome.landed(120);  // a step in List: put back where it was
+    CHECK(!welcome.follow(120, true), "nothing scrolled since: kept");
+    CHECK(welcome.follow(40, true), "the user scrolled sideways in List: taken");
+    CHECK(welcome.held() && *welcome.held() == 40, "at the user's position");
+    CHECK(!welcome.follow(40, true), "and again: nothing new");
+    welcome.landed(0);  // a step into Rows or Grid, as wide as the clip
+    CHECK(!welcome.follow(0, false), "Rows or Grid: nothing to take");
+    CHECK(!welcome.follow(15, false), "nor a change there that wasn't List's");
+    CHECK(welcome.held() && *welcome.held() == 40, "the user's position kept for the step back into List");
+    welcome.hold(200);
+    CHECK(!welcome.follow(60, true), "a hold taken anew notes nothing until its first step");
+    welcome.release();
+    CHECK(!welcome.held().has_value(), "released");
+    welcome.landed(10);
+    CHECK(!welcome.follow(50, true), "nothing follows once released");
 }
 
 // An edit to the pin's playlist while the menu is open: the pin follows the tracks it names, through the edit's deltas
@@ -701,14 +795,22 @@ void testSwitchPinTable() {
 
 // 240 tracks: groups of 10, then a group of 2 that List pads with two rows for its 64-point art (GroupPadding.h), and so
 // on, so a padded group's last track and a group's header both come up mid-list.
-GroupLayout rawPadded() {
+// split: a track the groups break at too, as a regroup after a tag change finds them (D313); none by default.
+GroupLayout rawPadded(std::optional<size_t> split = std::nullopt) {
     NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
     NSMutableArray<NSString *> *headers = [NSMutableArray array];
     size_t start = 0;
+    size_t groups = 0;
     while (start < 240) {
-        [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)starts.count]];
+        [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)headers.count]];
         [starts addObject:@(start)];
-        start += starts.count % 2 == 1 ? 10 : 2;
+        groups++;
+        const size_t next = start + (groups % 2 == 1 ? 10 : 2);
+        if (split && *split > start && *split < next) {
+            [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)headers.count]];
+            [starts addObject:@(*split)];
+        }
+        start = next;
     }
     return makeGroupLayout(240, 240, starts, headers, @[], @[]);
 }
@@ -754,6 +856,27 @@ struct Panel {
 
     StylePin pinOf(const ScrollAnchor &captured) const {
         return pinOfCapture(captured, offsetOfTrackAfter(captured), settings.displayStyle, headerTop(settings));
+    }
+
+    // A track where it is on screen, as the controller's trackOffsetOf reads it for the welcome sheet's pin (D313); none
+    // with no row.
+    std::optional<double> offsetOfTrack(size_t index) const {
+        double offset = 0;
+        if (![host.view offsetOfPlaylistIndex:(NSInteger)index offset:&offset]) return std::nullopt;
+        return offset;
+    }
+    auto offsetOf() const {
+        return [this](size_t index) { return offsetOfTrack(index); };
+    }
+
+    // The session's reload of the rows with these groups, as a regroup after a tag change or a correction makes it: the
+    // viewport's top track held to the pixel (commitEditedLayout's held anchor), then the reload (m_sink.reload()).
+    void regroup(const GroupLayout &next) {
+        const ScrollAnchor held = capture();
+        raw = next;
+        [host.view applyDisplayLayout:deriveDisplayLayout(raw, displayPolicy(settings), 0)];
+        [host.view scrollToPlaylistIndex:(NSInteger)held.index pixelOffset:held.offset];
+        [host.view reloadData];
     }
 
     // -applySettings:classes:anchor:: a new style's group column and column header, the view's settings, the push's
@@ -899,6 +1022,130 @@ void testScrollLetsThePinGo() {
                    "the switch after the scroll goes from its own capture, as without the pin");
 }
 
+// --- The welcome sheet's pin on a view (D313) ---
+
+// How a welcome run decides whether its pin holds before Skip: by the pin's tracks on screen (pinHolds, D313), or by the
+// viewport's mark with its generation (80e5b860's rule, as D190's switch pin), the control.
+enum class PinRule { Tracks, MarkWithGeneration };
+
+struct WelcomeRun {
+    Where start;
+    Where end;
+    bool held = false;
+    std::optional<double> watchedStart;  // the watched track's offset as the run began, in List
+    std::optional<double> watchedEnd;    // and after Skip
+};
+
+// The welcome sheet's session on a panel at startY, stepped as SimPlaylistController+Styles.mm steps it: the session begins
+// pinned by `pin` (the column header menu's rule: a selected track in view, else the capture), Rows shown, its landing
+// noted; then `between` (what the panel does while the sheet is up); then Skip, by the pin as it holds, or read again by
+// the same rule where the panel is. watch: a track whose offset the run notes as it begins and after Skip.
+template <class PinRead, class Between>
+WelcomeRun welcomeSkip(CGFloat startY, PinRule rule, PinRead &&pin, Between &&between, size_t watch = 0) {
+    WelcomeRun run;
+    Panel panel(true);
+    fixtures::scrollTo(panel.host, startY);
+    run.start = Where{fixtures::clipOriginY(panel.host), panel.capture()};
+    run.watchedStart = panel.offsetOfTrack(watch);
+    const SimPlaylistSettings stored = panel.settings;
+    StylePreview preview;
+    preview.begin(pin(panel), StylePreviewOwner::Welcome);
+    PreviewLook rows;
+    rows.displayStyle = kDisplayStyleRows;
+    const StylePreviewStep shown = preview.previewLook(stored, rows, headerTop);
+    panel.applyAt(shown.settings, shown.anchor);
+    const ViewportMark landed = panel.mark();
+    preview.landed(landed, panel.offsetOf());
+    between(panel);
+    run.held = rule == PinRule::Tracks ? preview.pinHolds(panel.mark(), true, panel.offsetOf())
+                                       : sameViewport(landed, panel.mark());
+    if (!run.held) preview.repin(pin(panel));
+    const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop, StylePreviewOwner::Welcome);
+    CHECK(back.has_value(), "Skip reverts");
+    if (back) panel.applyAt(back->settings, back->anchor);
+    CHECK(diffSettings(panel.settings, stored) == 0, "back on the stored settings");
+    run.end = Where{fixtures::clipOriginY(panel.host), panel.capture()};
+    run.watchedEnd = panel.offsetOfTrack(watch);
+    return run;
+}
+
+void testWelcomeReloadOnAView() {
+    Panel probe(true);
+    SimPlaylistView *view = probe.host.view;
+    // Group 1 is two tracks, 10 and 11, padded: 11's row 10 points above the top, where a pin read again from Rows' capture
+    // lands off on the way back (D190's accepted limitation).
+    const CGFloat partlyHidden = listRowTop([view rowForPlaylistIndex:11]) + 10;
+    auto capturePin = [](Panel &panel) { return panel.pinOf(panel.capture()); };
+
+    g_context = "welcome on a view: a reload that moves nothing, then Skip";
+    {
+        uint64_t before = 0, after = 0;
+        const WelcomeRun run = welcomeSkip(partlyHidden, PinRule::Tracks, capturePin, [&](Panel &panel) {
+            before = panel.host.view.reloadGeneration;
+            [panel.host.view reloadData];  // a regroup that found the same groups: detectSpanOver, then the reload
+            after = panel.host.view.reloadGeneration;
+        });
+        CHECK(after == before + 1, "the reload moved the layout's generation on");
+        CHECK(run.held, "the pin holds: nothing moved on screen");
+        CHECK_FLOAT_EQ(run.end.clipY, run.start.clipY, "Skip puts the clip back where it was");
+        CHECK_ANCHOR(run.end.anchor, run.start.anchor.index, run.start.anchor.offset, "on the same track and offset");
+    }
+    g_context = "welcome on a view: a reload that moves nothing, the mark's generation counted (control)";
+    {
+        const WelcomeRun run = welcomeSkip(partlyHidden, PinRule::MarkWithGeneration, capturePin,
+                                           [](Panel &panel) { [panel.host.view reloadData]; });
+        CHECK(!run.held, "the generation lets the pin go");
+        CHECK(std::fabs(run.end.clipY - run.start.clipY) > 1,
+              "and Skip, by a pin read again from Rows' capture, lands off: what D313 fixes");
+    }
+
+    g_context = "welcome on a view: a regroup above the view, then Skip";
+    {
+        double topBefore = 0, topAfter = 0;
+        const WelcomeRun run = welcomeSkip(partlyHidden, PinRule::Tracks, capturePin, [&](Panel &panel) {
+            topBefore = fixtures::clipOriginY(panel.host);
+            panel.regroup(rawPadded(5));  // group 0 breaks at track 5: a header more above the view
+            topAfter = fixtures::clipOriginY(panel.host);
+        });
+        CHECK(std::fabs(topAfter - topBefore) > 1, "the clip's top moved in the document, the top track held to the pixel");
+        CHECK(run.held, "nothing moved on screen: the pin holds");
+        CHECK_ANCHOR(run.end.anchor, run.start.anchor.index, run.start.anchor.offset,
+                     "Skip lands on the track and offset the session began on");
+    }
+
+    g_context = "welcome on a view: a regroup between the top and the pinned track, then Skip";
+    {
+        // The column header menu's rule with track 30 selected and in view: its pin, where it is on screen.
+        auto selectedPin = [](Panel &panel) {
+            const std::optional<double> offset = panel.offsetOfTrack(30);
+            CHECK(offset.has_value(), "track 30 has a row");
+            return pinOfItem(ScrollAnchor{30, offset.value_or(0)}, panel.settings.displayStyle, headerTop(panel.settings));
+        };
+        double beforeRegroup = 0, afterRegroup = 0, topBefore = 0, topAfter = 0;
+        StylePin readBeforeSkip;
+        const WelcomeRun run = welcomeSkip(
+            listRowTop([view rowForPlaylistIndex:25]), PinRule::Tracks, selectedPin,
+            [&](Panel &panel) {
+                beforeRegroup = panel.offsetOfTrack(30).value_or(0);
+                topBefore = fixtures::clipOriginY(panel.host);
+                panel.regroup(rawPadded(28));  // the group from 24 breaks at 28 too: a header between the top and 30
+                afterRegroup = panel.offsetOfTrack(30).value_or(0);
+                topAfter = fixtures::clipOriginY(panel.host);
+                readBeforeSkip = selectedPin(panel);
+            },
+            30);
+        CHECK_FLOAT_EQ(topAfter, topBefore, "the viewport's top stays: the regroup is below its top track");
+        CHECK(std::fabs(afterRegroup - beforeRegroup) > 1, "track 30 moved on screen");
+        CHECK(!run.held, "so the pin no longer names what the panel shows: read again");
+        const ScrollAnchor want = pinnedAnchor(readBeforeSkip, kDisplayStyleList, kHeader);
+        CHECK(run.watchedEnd.has_value() && run.watchedStart.has_value(), "track 30 has a row before and after");
+        CHECK_FLOAT_EQ(run.watchedEnd.value_or(0), want.offset,
+                       "Skip keeps track 30 where the regroup left it on screen, re-based for the column header");
+        CHECK(std::fabs(want.offset - run.watchedStart.value_or(0)) > 1,
+              "not where it began, which the pin as first read would have put it back to, a header off");
+    }
+}
+
 // --- D190 for switches chosen from the menu ---
 
 constexpr long kListAbove = 0;
@@ -983,12 +1230,14 @@ int main() {
         testApplyLook();
         testWelcomeSession();
         testWelcomeRepin();
+        testPreviewOriginHold();
         testEditMidPreview();
         testIsStyleSwitch();
         testSwitchPinTable();
         testRoundTripsOnAView();
         testScrollLetsThePinGo();
         testMenuRoundTrips();
+        testWelcomeReloadOnAView();
     }
     TEST_MAIN_END();
 }

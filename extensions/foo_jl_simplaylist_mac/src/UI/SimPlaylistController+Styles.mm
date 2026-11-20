@@ -30,6 +30,16 @@ auto headerTopOf(SimPlaylistController *controller) {
     };
 }
 
+// Where a track is on screen in the view, as -offsetOfPlaylistIndex:offset: reads it, none with no row: for the welcome
+// sheet's pin (StylePreview's landed and pinHolds, D313), used at once.
+auto trackOffsetOf(SimPlaylistView *view) {
+    return [view](size_t index) -> std::optional<double> {
+        double offset = 0;
+        if (![view offsetOfPlaylistIndex:(NSInteger)index offset:&offset]) return std::nullopt;
+        return offset;
+    };
+}
+
 }  // namespace
 
 @implementation SimPlaylistController (Styles)
@@ -131,7 +141,8 @@ auto headerTopOf(SimPlaylistController *controller) {
 // global style, pinned as the column header menu's rule pins it (_stylePinFrom is back on it once any menu has returned).
 // A look the session shows already applies nothing, and marks nothing; nor does a look that shows nothing over the stored
 // settings on a panel with no session yet. A later look goes by the pin read again where the panel is if it has moved
-// since the last step (welcomePreviewRepinIfMoved).
+// since the last step, and by the columns' widths and List's sideways scroll as the user left them (welcomePreviewFollow).
+// Each step notes where it left the pin, the widths and the sideways scroll.
 - (void)welcomePreviewShow:(const simplaylist::PreviewLook &)look {
     switch (simplaylist::welcomePreviewStep([self welcomePreviewPanel])) {
         case simplaylist::WelcomePreviewStep::None:
@@ -142,24 +153,26 @@ auto headerTopOf(SimPlaylistController *controller) {
             break;
         case simplaylist::WelcomePreviewStep::Show:
             if (_stylePreview.look() && *_stylePreview.look() == look) return;
-            [self welcomePreviewRepinIfMoved];
+            [self welcomePreviewFollow];
             break;
     }
     const simplaylist::StylePreviewStep step =
         _stylePreview.previewLook(simplaylist::loadSettings(), look, headerTopOf(self));
     [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Look choice:-1];
-    _stylePreview.landed([self viewportMark]);
+    _stylePreview.landed([self viewportMark], trackOffsetOf(_playlistView));
+    [_columnsController notePreviewStepLanded];
 }
 
 // The sheet ended. Kept (Done, its keys written and posted, the SettingsChanged load having kept the look over them): the
 // settings as now stored, at the pin, which find nothing to apply where they hold the look, and the switch pin held as a
 // menu's commit holds it (D190). Reverted (Skip, Escape, closing, the quit): the stored settings at the pin, as the menu's
 // revert. Either way at the pin read again where the panel is if it has moved since the last step, so the revert keeps
-// what the user scrolled or switched to and Done holds no pin the viewport has left. Nothing for a panel with no welcome
+// what the user scrolled or switched to and Done holds no pin the viewport has left; and the revert puts back the columns'
+// widths and List's sideways scroll as the user left them (welcomePreviewFollow). Nothing for a panel with no welcome
 // session.
 - (void)welcomePreviewEndKeeping:(BOOL)keep {
     if (!_stylePreview.active() || _stylePreview.owner() != simplaylist::StylePreviewOwner::Welcome) return;
-    [self welcomePreviewRepinIfMoved];
+    [self welcomePreviewFollow];
     if (!keep) {
         [self revertStylePreviewOf:simplaylist::StylePreviewOwner::Welcome];
         return;
@@ -175,13 +188,25 @@ auto headerTopOf(SimPlaylistController *controller) {
 
 // The welcome sheet's session lasts as long as the sheet is up, and the panels stay in use meanwhile: Preferences' sheet
 // sits on the Preferences window, and panels in other windows never wait for a sheet. So before each of its steps after
-// the first, its pin is read again, as the session began, where the panel is now, unless the viewport is where the last
-// step left it in the playlist the pin was read in (StylePreview::pinHolds): after a scroll a step would jump back to the
-// pin, and after a playlist switch apply no anchor at all, the pixel offset kept under the new geometry. A menu's session
-// needs none of this: its tracking takes every event while it is open.
-- (void)welcomePreviewRepinIfMoved {
-    if (_stylePreview.pinHolds([self viewportMark], [self stylePreviewInSamePlaylist])) return;
-    _stylePreview.repin([self readStylePreviewPin]);
+// the first, the keep and the revert:
+// - Its pin is read again, as the session began, where the panel is now, unless the pin's tracks are where the last step
+//   left them on screen, in a clip of the same size, in the playlist the pin was read in (StylePreview::pinHolds, D313):
+//   after a scroll a step would jump back to the pin, and after a playlist switch apply no anchor at all, the pixel offset
+//   kept under the new geometry. A reload of the rows that moved nothing on screen (a regroup that found the same groups,
+//   one above the view, which the session holds the viewport's top track through) keeps it, so the revert still lands
+//   exactly where the session began.
+// - The columns' widths and List's sideways scroll are held again as they are, if something other than a step changed
+//   them since the last one (SimPlaylistColumnsController's -holdPreviewAgainIfMovedInList:): the user's drag of a column
+//   or sideways scroll on this panel, or another panel's or the editor's column change reaching it through a reload of the
+//   layout, which let the hold go. So the next step and the revert don't undo on screen widths that are saved already, or
+//   the sideways position the user chose.
+// A menu's session needs none of this: its tracking takes every event while it is open.
+- (void)welcomePreviewFollow {
+    if (!_stylePreview.pinHolds([self viewportMark], [self stylePreviewInSamePlaylist], trackOffsetOf(_playlistView))) {
+        _stylePreview.repin([self readStylePreviewPin]);
+    }
+    [_columnsController
+        holdPreviewAgainIfMovedInList:[self appliedSettings].displayStyle == simplaylist::kDisplayStyleList];
 }
 
 #pragma mark - The session

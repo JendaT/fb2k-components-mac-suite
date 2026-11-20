@@ -115,8 +115,9 @@ NS_ASSUME_NONNULL_BEGIN
 // hold keeps the columns' widths as the preview found them, for the room they had. After each step, back at that room,
 // -restoreColumnWidthsForPreview puts them back and redraws, so leaving the menu leaves the columns as they were and no
 // later save stores what the preview fitted. A step at another room keeps that room's fit. A column change (another
-// panel's, the editor's) lets the hold go. The restore says whether a width moved: the document's width followed, which
-// can show or hide a horizontal scroller and so change the clip's height.
+// panel's, the editor's) lets the hold go; the welcome sheet's session takes it again at its next step (below). The
+// restore says whether a width moved: the document's width followed, which can show or hide a horizontal scroller and so
+// change the clip's height.
 - (void)holdColumnWidthsForPreview;
 - (BOOL)restoreColumnWidthsForPreview;
 - (void)releaseColumnWidthsForPreview;
@@ -125,6 +126,14 @@ NS_ASSUME_NONNULL_BEGIN
 // follows through the clip's bounds notification as after any scroll; let go with the widths.
 - (void)holdHorizontalOriginForPreview;
 - (void)restoreHorizontalOriginForPreview;
+// The welcome sheet's session (D313), which leaves the panel in use while the sheet is up. After each of its steps: where
+// it left the widths, their room and List's horizontal scroll. Before its next step, the keep and the revert: a change
+// since then that no step made takes the hold again as things are now, so neither puts it back. Widths: the user's drag of
+// a column on this panel, another panel's drag or the editor's change reaching it (a reload of the layout, which lets the
+// hold go: -applyColumns:reason:persist:), a group column width or a clip width that changed the room. The horizontal
+// scroll: the user's, while the panel shows List (inList). A menu's session notes nothing, so its hold never moves.
+- (void)notePreviewStepLanded;
+- (void)holdPreviewAgainIfMovedInList:(BOOL)inList;
 
 @end
 

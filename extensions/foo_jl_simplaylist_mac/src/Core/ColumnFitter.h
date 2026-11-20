@@ -59,8 +59,17 @@ NS_ASSUME_NONNULL_BEGIN
 // otherwise. The hold stays until -releaseHeldWidths, the next hold or -setColumns:.
 - (BOOL)restoreHeldWidthsAtRoom:(CGFloat)room;
 
-// The preview is over.
+// The preview is over: the hold and the welcome sheet's note go.
 - (void)releaseHeldWidths;
+
+// The welcome sheet's session (D313), which leaves the panel in use while the sheet is up. After each of its steps, where
+// it left the stored list, its widths, the copy's and their room (only while a hold is kept). Before its next step, the keep
+// and the revert: if any of that moved since, the hold is taken again at this room as things are now, and the note with
+// it: the user's drag, another panel's or the editor's change (a new list from -setColumns:, which lets the hold go but
+// keeps the note), a refit for a new room. YES when the hold was taken again; NO, and nothing changed, with no note or
+// nothing moved. A menu's session notes nothing, so its hold never moves.
+- (void)noteHeldStepAtRoom:(CGFloat)room;
+- (BOOL)holdAgainIfMovedAtRoom:(CGFloat)room;
 
 // The column that fills: the widest left-aligned one by its width, the first of equals; the last column if none is
 // left-aligned; -1 for none.

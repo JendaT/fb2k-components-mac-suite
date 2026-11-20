@@ -17,8 +17,10 @@
 //  The welcome sheet previews through the same session (D310, SimPlaylistController.h's welcomePreviewShow: and
 //  welcomePreviewEndKeeping:): begun as the column header menu's rule pins it, with the sheet as its owner, so the menu's
 //  calls leave it alone (Core/StylePreview.h), and ended by the sheet, kept after Done's writes or reverted. The panels
-//  stay in use while the sheet is up, so its pin is read again before a step once the panel has scrolled, resized,
-//  reloaded its rows or switched playlists since the last one (StylePreview::pinHolds).
+//  stay in use while the sheet is up, so before a step its pin is read again once the pin's tracks have moved on screen
+//  since the last one (a scroll, a resize, a playlist switch, a regroup that moved them; a reload that moved nothing keeps
+//  it: StylePreview::pinHolds, D313), and the columns' widths and List's sideways scroll are held again where the user, or
+//  another panel's column change, left them (SimPlaylistColumnsController's -holdPreviewAgainIfMovedInList:).
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
 //

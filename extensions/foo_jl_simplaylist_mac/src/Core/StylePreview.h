@@ -22,9 +22,11 @@
 //  only its owner's calls change it: a menu opened on a panel the sheet previews on begins nothing, shows nothing, commits
 //  no step and neither reverts nor ends the sheet's session. Done ends it on the settings as then stored (keep): they
 //  hold what it showed, so its step finds nothing to apply. Skip, closing and the quit revert it. The sheet's session lasts
-//  as long as the sheet is up and leaves the panels in use, so its pin holds only while the viewport is where its last step
-//  left it in the playlist it was read in (pinHolds, D190's rule); after a scroll, a resize, a reload of the rows or a
-//  playlist switch, the next step, the keep or the revert goes by a pin read again where the panel is (repin).
+//  as long as the sheet is up and leaves the panels in use, so its pin holds only while the pin's tracks are where its last
+//  step left them on screen, in a clip of the same size, in the playlist it was read in (pinHolds, D313); after a scroll, a
+//  resize, a playlist switch or a regroup that moved them, the next step, the keep or the revert goes by a pin read again
+//  where the panel is (repin). A reload of the rows that moves nothing on screen keeps it, so Skip still lands exactly
+//  where the session began.
 //
 //  StyleSwitchPin is D190's: a committed switch from or to Rows or Grid (isStyleSwitch) takes a fresh pin from the capture,
 //  and keeps it while the viewport is where that switch left it (no scroll, no resize, no push between: ViewportMark). The
@@ -123,9 +125,10 @@ inline SimPlaylistSettings applyLook(const SimPlaylistSettings &settings, const 
     return next;
 }
 
-// Where the viewport stands, as far as a held pin cares: its top, the clip's size, the document's height, and the layout's
-// generation, which moves on with every reload of the rows (a push, an edit's refresh, a correction). Anything else that
-// moves the viewport moves one of the first four.
+// Where the viewport stands, as far as the switch pin cares (D190): its top, the clip's size, the document's height, and the
+// layout's generation, which moves on with every reload of the rows (a push, an edit's refresh, a correction). Anything
+// else that moves the viewport moves one of the first four. The switch pin isn't moved through edits, so a reload, which
+// every edit brings, lets it go. The welcome sheet's pin is, and goes by PinPlace instead.
 struct ViewportMark {
     double top = 0;
     double width = 0;
@@ -142,6 +145,62 @@ inline bool sameViewport(const ViewportMark &a, const ViewportMark &b) {
            std::fabs(a.width - b.width) <= kViewportMarkSlopPt && std::fabs(a.height - b.height) <= kViewportMarkSlopPt &&
            std::fabs(a.documentHeight - b.documentHeight) <= kViewportMarkSlopPt;
 }
+
+// Where the welcome sheet's last step left its pin (D313): the clip's size, and where the pin's tracks are on screen, as
+// -offsetOfPlaylistIndex:offset: reads them (none for a track with no row). The pin names tracks and their screen offsets,
+// so this is what it goes by. The clip's top in the document, the document's height and the layout's generation don't
+// count: a reload that regroups above the view moves the first two with the session holding the viewport's top track to
+// the pixel, and one that changes no group moves only the generation, while nothing moves on screen. A regroup between the
+// viewport's top and a pinned track does move that track on screen, with no other field of the viewport's mark changed,
+// so the tracks' own offsets are compared rather than the mark less its generation.
+struct PinPlace {
+    double width = 0;
+    double height = 0;
+    std::optional<double> anchor;  // the pin's anchor track
+    std::optional<double> across;  // the track a step into another style starts from (the anchor's for a track's pin)
+};
+
+// The same place: the sizes and the offsets within kViewportMarkSlopPt, a track with no row on both sides or neither.
+inline bool samePinPlace(const PinPlace &a, const PinPlace &b) {
+    auto same = [](const std::optional<double> &x, const std::optional<double> &y) {
+        if (x.has_value() != y.has_value()) return false;
+        return !x || std::fabs(*x - *y) <= kViewportMarkSlopPt;
+    };
+    return std::fabs(a.width - b.width) <= kViewportMarkSlopPt && std::fabs(a.height - b.height) <= kViewportMarkSlopPt &&
+           same(a.anchor, b.anchor) && same(a.across, b.across);
+}
+
+// List's sideways scroll as a preview session holds it (SimPlaylistColumnsController's -holdHorizontalOriginForPreview):
+// taken as a session begins in List, put back when a step lands in List again (Rows and Grid take it to 0), let go at the
+// session's end. The welcome sheet's steps note where they left it (landed); before its next step, the keep or the revert,
+// a sideways scroll in List since then is the user's, and the hold takes it (follow, D313), so neither puts back what the
+// user scrolled away from. A menu's session notes nothing, so its hold never moves.
+class PreviewOriginHold {
+public:
+    const std::optional<double> &held() const { return m_held; }
+    void hold(double x) {
+        m_held = x;
+        m_landed.reset();
+    }
+    void release() {
+        m_held.reset();
+        m_landed.reset();
+    }
+    void landed(double x) {
+        if (m_held) m_landed = x;
+    }
+    // Before a welcome step: true when the hold took x, the panel showing List and scrolled sideways since the last step.
+    bool follow(double x, bool inList) {
+        if (!m_held || !m_landed || !inList || x == *m_landed) return false;
+        m_held = x;
+        m_landed = x;
+        return true;
+    }
+
+private:
+    std::optional<double> m_held;
+    std::optional<double> m_landed;  // where the welcome sheet's last step left it
+};
 
 // What a preview step applies: the settings, and where the pinned item lands.
 struct StylePreviewStep {
@@ -242,18 +301,23 @@ public:
         return stepTo(stored, headerTop);
     }
 
-    // Where the welcome sheet's step left the viewport, once it has applied. Nothing in the menu's session.
-    void landed(const ViewportMark &mark) {
-        if (m_active && m_owner == StylePreviewOwner::Welcome) m_landed = mark;
+    // Where the welcome sheet's step left its pin, once it has applied: the clip's size from the viewport's mark, and where
+    // the pin's tracks are on screen, offsetOf giving a track's offset (std::optional<double>, none with no row) as
+    // -offsetOfPlaylistIndex:offset: reads it. Nothing in the menu's session.
+    template <class OffsetOf>
+    void landed(const ViewportMark &mark, OffsetOf &&offsetOf) {
+        if (m_active && m_owner == StylePreviewOwner::Welcome) m_landed = placeOfPin(mark, offsetOf);
     }
 
     // The pin still names what the panel shows: in the welcome sheet's session, the playlist on screen is the one it was
-    // read in and the viewport is where the last step left it (D190's rule: no scroll, no resize, no push between). The
-    // sheet leaves the panels in use while it is up, where a menu tracks every event while it is open, so the menu's
-    // session always holds it, and so does no session.
-    bool pinHolds(const ViewportMark &now, bool samePlaylist) const {
+    // read in, and its tracks are where the last step left them on screen in a clip of the same size (PinPlace, D313: no
+    // scroll, no resize, no regroup that moved them; a reload that moved nothing on screen keeps it, and an edit's moves
+    // the pin with its tracks first, movePinThrough). The sheet leaves the panels in use while it is up, where a menu
+    // tracks every event while it is open, so the menu's session always holds it, and so does no session.
+    template <class OffsetOf>
+    bool pinHolds(const ViewportMark &now, bool samePlaylist, OffsetOf &&offsetOf) const {
         if (!m_active || m_owner != StylePreviewOwner::Welcome) return true;
-        return samePlaylist && m_landed && sameViewport(*m_landed, now);
+        return samePlaylist && m_landed && samePinPlace(*m_landed, placeOfPin(now, offsetOf));
     }
 
     // The welcome sheet's pin read again where the panel is now, as the session began, when it no longer holds
@@ -298,12 +362,17 @@ private:
         return StylePreviewStep{settings, pinnedAnchor(m_pin, settings.displayStyle, headerTop(settings))};
     }
 
+    template <class OffsetOf>
+    PinPlace placeOfPin(const ViewportMark &mark, OffsetOf &&offsetOf) const {
+        return PinPlace{mark.width, mark.height, offsetOf(m_pin.anchor.index), offsetOf(m_pin.across.index)};
+    }
+
     bool m_active = false;
     bool m_committed = false;
     StylePreviewOwner m_owner = StylePreviewOwner::Menu;
     long m_choice = -1;
     std::optional<PreviewLook> m_look;
-    std::optional<ViewportMark> m_landed;  // the welcome sheet's: where its last step left the viewport
+    std::optional<PinPlace> m_landed;  // the welcome sheet's: where its last step left the pin
     StylePin m_pin;
 };
 

@@ -9,7 +9,10 @@
 //  list stays one object, the copy takes the slack floored to the device pixel and no more, and its moves count
 //  toward the redraw. A Display Style preview's hold puts back the widths, the copy's and the redraw sum a fit to a wider
 //  room and back changed (fixed columns past the room, stretch columns a drag left short), at the held room only, and a
-//  column change lets it go. Then the fill column's table. Run by Scripts/build.sh.
+//  column change lets it go. In the welcome sheet's session (D313) the hold follows what changed between its steps: the
+//  user's drag, another panel's change reaching the panel (a new list, or the same one set again), a new room; with no
+//  step noted (a menu's session), after a release or with no hold, nothing follows, and a restore undoes the drag (the
+//  control). Then the fill column's table. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/ColumnDefinition.mm
 
@@ -524,6 +527,123 @@ void testHoldLetGo() {
     CHECK(![fitterWith(NO, stored) restoreHeldWidthsAtRoom:340], "never held: nothing");
 }
 
+// The welcome sheet's session (D313) leaves the panel in use: a change between its steps that no step made takes the hold
+// again, so the next step back at the room and the revert keep it. The menu's session notes nothing: its hold never moves.
+void testHoldFollowsTheUser() {
+    for (BOOL forced : {NO, YES}) {
+        const std::string mode = forced ? ", forced" : "";
+        const CGFloat room = 506;  // 106 fixed, Title 250 and Artist 150 fill it as they are
+
+        g_context = "welcome hold, the user's drag between two steps" + mode;
+        {
+            NSArray<ColumnDefinition *> *stored = defaultLayout();
+            ColumnFitter *fitter = fitterWith(forced, stored);
+            [fitter fitToWidth:room scale:2];
+            [fitter holdWidthsAtRoom:room];
+            [fitter noteHeldStepAtRoom:room];  // a step in List, its room the same: a row size
+            CHECK(![fitter holdAgainIfMovedAtRoom:room], "nothing moved since the step: the hold as it was");
+            // The drag, as -headerBar:didResizeColumn:toWidth: makes it: Artist 100 and fixed, nothing refits.
+            stored[3].width = 100;
+            stored[3].autoResize = NO;
+            if (forced) [fitter refillToWidth:room scale:2];
+            CHECK([fitter holdAgainIfMovedAtRoom:room], "the drag since: the hold taken again");
+            CHECK(![fitter holdAgainIfMovedAtRoom:room], "and again: nothing new");
+            // The next step into Grid's room and the revert back to List's.
+            [fitter fitToWidth:room + kGroupColumn scale:2];
+            [fitter noteHeldStepAtRoom:room + kGroupColumn];
+            CHECK(![fitter holdAgainIfMovedAtRoom:room + kGroupColumn], "nothing between the steps: nothing taken");
+            [fitter fitToWidth:room scale:2];
+            [fitter restoreHeldWidthsAtRoom:room];
+            CHECK_DOUBLE_EQ(stored[3].width, 100, "the revert keeps the user's Artist");
+            CHECK_DOUBLE_EQ(stored[2].width, 250, "and Title as the drag left it, not the fit back's");
+        }
+
+        g_context = "welcome hold, the user's drag, no follow (control)" + mode;
+        {
+            NSArray<ColumnDefinition *> *stored = defaultLayout();
+            ColumnFitter *fitter = fitterWith(forced, stored);
+            [fitter fitToWidth:room scale:2];
+            [fitter holdWidthsAtRoom:room];
+            stored[3].width = 100;
+            stored[3].autoResize = NO;
+            if (forced) [fitter refillToWidth:room scale:2];
+            CHECK(![fitter holdAgainIfMovedAtRoom:room], "no step noted, as in a menu's session: the hold never moves");
+            [fitter fitToWidth:room + kGroupColumn scale:2];
+            [fitter fitToWidth:room scale:2];
+            [fitter restoreHeldWidthsAtRoom:room];
+            CHECK_DOUBLE_EQ(stored[3].width, 150, "the restore undoes the drag: what the follow is for");
+        }
+
+        g_context = "welcome hold, another panel's change reaching this one" + mode;
+        {
+            NSArray<ColumnDefinition *> *stored = defaultLayout();
+            ColumnFitter *fitter = fitterWith(forced, stored);
+            [fitter fitToWidth:room scale:2];
+            [fitter holdWidthsAtRoom:room];
+            [fitter noteHeldStepAtRoom:room];
+            // The layout reloaded from what the other panel saved: new objects, Artist 120 and fixed.
+            NSArray<ColumnDefinition *> *reloaded = copies(stored);
+            reloaded[3].width = 120;
+            reloaded[3].autoResize = NO;
+            [fitter setColumns:reloaded];
+            [fitter fitToWidth:room scale:2];
+            CHECK(![fitter restoreHeldWidthsAtRoom:room], "the reload let the hold go");
+            CHECK([fitter holdAgainIfMovedAtRoom:room], "the next step finds a new list: the hold taken again");
+            [fitter fitToWidth:room + kGroupColumn scale:2];
+            [fitter fitToWidth:room scale:2];
+            [fitter restoreHeldWidthsAtRoom:room];
+            CHECK_DOUBLE_EQ(reloaded[3].width, 120, "the revert keeps the other panel's Artist");
+            CHECK_DOUBLE_EQ(reloaded[2].width, 280, "and Title as the reload's fit left it");
+        }
+
+        g_context = "welcome hold, the same list set again" + mode;
+        {
+            NSArray<ColumnDefinition *> *stored = defaultLayout();
+            ColumnFitter *fitter = fitterWith(forced, stored);
+            [fitter fitToWidth:room scale:2];
+            [fitter holdWidthsAtRoom:room];
+            [fitter noteHeldStepAtRoom:room];
+            [fitter setColumns:stored];
+            CHECK([fitter holdAgainIfMovedAtRoom:room], "a hold let go counts as moved, even for the same list");
+            CHECK(![fitter holdAgainIfMovedAtRoom:room], "then held again");
+        }
+
+        g_context = "welcome hold, a new room between two steps" + mode;
+        {
+            NSArray<ColumnDefinition *> *stored = defaultLayout();
+            ColumnFitter *fitter = fitterWith(forced, stored);
+            [fitter fitToWidth:room scale:2];
+            [fitter holdWidthsAtRoom:room];
+            [fitter noteHeldStepAtRoom:room];
+            [fitter fitToWidth:room + 40 scale:2];  // the panel widened, or the group column narrowed
+            const CGFloat title = stored[2].width, artist = stored[3].width;
+            CHECK([fitter holdAgainIfMovedAtRoom:room + 40], "held again at the room the panel has now");
+            [fitter fitToWidth:room + 40 + kGroupColumn scale:2];
+            [fitter fitToWidth:room + 40 scale:2];
+            [fitter restoreHeldWidthsAtRoom:room + 40];
+            CHECK_DOUBLE_EQ(stored[2].width, title, "Title as the new room's fit left it before the step");
+            CHECK_DOUBLE_EQ(stored[3].width, artist, "and Artist");
+            CHECK(![fitter restoreHeldWidthsAtRoom:room], "the old room's hold is gone");
+        }
+
+        g_context = "welcome hold, no hold or released" + mode;
+        {
+            NSArray<ColumnDefinition *> *stored = defaultLayout();
+            ColumnFitter *fitter = fitterWith(forced, stored);
+            [fitter fitToWidth:room scale:2];
+            [fitter noteHeldStepAtRoom:room];
+            stored[3].width = 90;
+            CHECK(![fitter holdAgainIfMovedAtRoom:room], "a note with no hold kept is no note");
+            [fitter holdWidthsAtRoom:room];
+            [fitter noteHeldStepAtRoom:room];
+            [fitter releaseHeldWidths];
+            stored[3].width = 80;
+            CHECK(![fitter holdAgainIfMovedAtRoom:room], "released: the note went with the hold");
+            CHECK(![fitter restoreHeldWidthsAtRoom:room], "and nothing is held");
+        }
+    }
+}
+
 #pragma mark - The fill column
 
 struct FillRow {
@@ -580,6 +700,7 @@ int main() {
         testHoldAfterADrag();
         testHoldKeepsTheRedrawSum();
         testHoldLetGo();
+        testHoldFollowsTheUser();
         testFillColumnIndex();
     }
     TEST_MAIN_END();

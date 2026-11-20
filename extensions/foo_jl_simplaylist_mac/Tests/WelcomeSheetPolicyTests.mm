@@ -18,9 +18,12 @@
 //  previewing already); the coordinator's session (a change with nothing new shows nothing, Done keeps, anything else
 //  reverts); and a sheet's life over panels run as the controller runs them: Done draws nothing again and reverts nothing,
 //  Skip and the quit put each previewing panel back at its pin exactly, a panel that lands or comes into view joins at the
-//  next change, one that goes leaves nothing, jl_style and a menu's session are left alone; a panel scrolled or showing
-//  another playlist between changes keeps what it shows through the next change, Skip and Done, which holds the pin read
-//  where the panel is as the switch pin. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  next change, jl_style and a menu's session are left alone; a panel scrolled or showing another playlist between changes
+//  keeps what it shows through the next change, Skip and Done, which holds the pin read where the panel is as the switch
+//  pin; a panel whose rows reload with nothing moving on screen keeps the pin the session began with through the next
+//  change, Skip (exactly where it began) and Done (that pin as the switch pin), D313. A panel that goes while the sheet is up
+//  isn't tested: the coordinator's walk and the controller's lifetime are SDK-side (see "a sheet's life: Done"). Compiled
+//  standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
 
@@ -211,7 +214,8 @@ std::string describe(const PreviewLook &look) {
 // A panel as the controller runs the welcome sheet's preview on it (SimPlaylistController+Styles.mm's welcomePreviewShow:
 // and welcomePreviewEndKeeping:), its session the menu's StylePreview, its draws counted. The panel stays in use while the
 // sheet is up: it can scroll or show another playlist between two changes, and its pin is read again then
-// (welcomePreviewRepinIfMoved). Done's keep holds the session's pin as D190's switch pin.
+// (welcomePreviewFollow); its rows can reload with nothing moving on screen, and the pin holds through that (D313). Done's
+// keep holds the session's pin as D190's switch pin.
 struct PreviewPanel {
     std::optional<DisplayStyle> layoutStyle;  // jl_style
     bool visible = true;
@@ -222,6 +226,7 @@ struct PreviewPanel {
     int playlist = 0;     // the playlist on screen
     int pinPlaylist = 0;  // the one the session's pin was read in
     ViewportMark mark;    // where the viewport stands: a push moves its generation, a scroll its top
+    static constexpr double kRowPitch = 22;  // the rows' pitch, for where a track is on screen
     int applies = 0;
     int reverts = 0;
     int anchorless = 0;   // steps applied with no anchor, the pin read in another playlist: they land on other tracks
@@ -258,6 +263,23 @@ struct PreviewPanel {
         shown = next;
         mark.generation++;
     }
+    // Where a track is on screen, as -offsetOfPlaylistIndex:offset: reads it: the rows kRowPitch apart from the one at.
+    std::optional<double> offsetOfTrack(size_t index) const {
+        return at.offset - ((double)index - (double)at.index) * kRowPitch;
+    }
+    auto offsetOf() const {
+        return [this](size_t index) { return offsetOfTrack(index); };
+    }
+    // The rows reloaded with nothing moved on screen: a regroup that found the same groups (playback statistics noting
+    // the playing track), which moves only the layout's generation; or one above the view, which the session holds the
+    // viewport's top track through to the pixel, so the clip's top and the document's height move too.
+    void reload(bool regroupAbove) {
+        mark.generation++;
+        if (regroupAbove) {
+            mark.top += 28;
+            mark.documentHeight += 28;
+        }
+    }
     // The user scrolls the panel, or shows another playlist on it, which opens where it was left.
     void scroll(const ScrollAnchor &to) {
         at = to;
@@ -274,7 +296,7 @@ struct PreviewPanel {
         return pinOfItem(at, shown.displayStyle, headerTop(shown));
     }
     void repinIfMoved() {
-        if (!session.pinHolds(mark, playlist == pinPlaylist)) session.repin(readPin());
+        if (!session.pinHolds(mark, playlist == pinPlaylist, offsetOf())) session.repin(readPin());
     }
     void show(const PreviewLook &look, const SimPlaylistSettings &stored) {
         switch (welcomePreviewStep(state())) {
@@ -290,7 +312,7 @@ struct PreviewPanel {
                 break;
         }
         apply(session.previewLook(stored, look, headerTop));
-        session.landed(mark);
+        session.landed(mark, offsetOf());
     }
     void end(bool keep, const SimPlaylistSettings &stored) {
         if (!state().previewing) return;
@@ -940,10 +962,13 @@ int main() {
         CHECK(!pinned.session.active() && pinned.shown.displayStyle == kDisplayStyleGrid, "jl_style: its own style");
         CHECK(menu.state().otherPreview && menu.shown.displayStyle == kDisplayStyleGrid, "the menu's session left alone");
 
-        // A panel lands, another goes, while the sheet is up.
+        // A panel lands while the sheet is up. One that goes isn't tested here: the coordinator walks the live registry,
+        // SimPlaylistCallbackManager_controllers() (Integration/PlaylistCallbacks.mm, a weak NSHashTable that a controller's
+        // dealloc leaves), and the panel's StylePreview is a member that goes with its controller. Both are SDK-side, with
+        // no unit tests, and nothing here keeps a record per panel that a removal would have to clear: the coordinator's
+        // WelcomePreview holds only the look. Taking the panel out of this vector would only show this loop skips it.
         PreviewPanel late(before);
         panels.push_back(&late);
-        panels.erase(panels.begin() + 1);
         change(preview, panels, values(kDisplayStyleRows, 2, 1), snapshot, before);
         CHECK_EQ(a.shown.displaySize, 2, "Large rows shown");
         CHECK_EQ(a.applies, 2, "one draw a change");
@@ -969,7 +994,8 @@ int main() {
         CHECK(pinned.shown.displayStyle == kDisplayStyleGrid && pinned.shown.displaySize == 2,
               "jl_style: its own style, the global row size");
         CHECK(menu.session.active() && menu.shown.displayStyle == kDisplayStyleGrid, "the menu's session still its own");
-        CHECK_EQ(b.shown.displaySize, 1, "the panel that went is reached no more: the coordinator walks the panels there are");
+        CHECK(diffSettings(b.shown, after) == 0 && !b.session.active() && b.reverts == 0,
+              "the other panel in view ends as the first: kept, nothing drawn again");
     }
 
     g_context = "a sheet's life: back on the preselection, then Done";
@@ -1058,6 +1084,46 @@ int main() {
             CHECK(diffSettings(a.shown, before) == 0, "back on the stored settings");
             CHECK_EQ(a.at.index, 800, "on the track scrolled to, not back at track 10");
             CHECK_DOUBLE_EQ(a.at.offset, -32.0, "where it was on screen, the header back above it (D177)");
+        }
+    }
+
+    // The rows reload while the sheet is up with nothing moving on screen (D313): playback statistics regrouping a span
+    // that finds the same groups, or a regroup above the view that the session holds the top track through. The pin the
+    // session began with holds, so the next change, Skip and Done go by it.
+    for (const bool done : {false, true}) {
+        g_context = done ? "a sheet's life: the rows reloaded while it's up, then Done"
+                         : "a sheet's life: the rows reloaded while it's up, then Skip";
+        const WelcomeStored snapshot = stored(kDisplayStyleList, 1, 1);
+        const SimPlaylistSettings before = loaded(snapshot);
+        PreviewPanel a(before);
+        std::vector<PreviewPanel *> panels{&a};
+        WelcomePreview preview;
+        change(preview, panels, values(kDisplayStyleRows, 1, 1), snapshot, before);
+        const StylePin begun = a.session.pin();
+        a.reload(false);
+        change(preview, panels, values(kDisplayStyleRows, 2, 1), snapshot, before);
+        CHECK_EQ(a.shown.displaySize, 2, "Large rows shown");
+        CHECK(a.session.pin().style == kDisplayStyleList && a.session.pin().anchor.index == begun.anchor.index &&
+                  a.session.pin().anchor.offset == begun.anchor.offset,
+              "the pin the session began with, not one read again in Rows");
+        CHECK(a.at.index == 10 && a.at.offset == -68, "at that pin");
+        a.reload(true);
+        const WelcomeOutcome outcome = done ? WelcomeOutcome::Done : WelcomeOutcome::Skip;
+        const WelcomeWritePlan plan = welcomeWrites(outcome, values(kDisplayStyleRows, 2, 1), snapshot, 0);
+        int64_t seen = 0;
+        const SimPlaylistSettings after = loaded(applied(snapshot, plan, &seen));
+        const std::optional<WelcomePreviewEnd> end = preview.end(outcome, false);
+        a.load(after);
+        a.end(end == WelcomePreviewEnd::Keep, after);
+        CHECK(!a.session.active(), "over");
+        if (done) {
+            CHECK(a.switchPin.pin() && a.switchPin.pin()->style == kDisplayStyleList &&
+                      a.switchPin.pin()->anchor.index == 10 && a.switchPin.pin()->anchor.offset == -40,
+                  "Done holds the pin the session began with as the switch pin");
+            CHECK(a.switchPin.holds(a.mark), "where the panel is");
+        } else {
+            CHECK(diffSettings(a.shown, before) == 0, "back on the stored settings");
+            CHECK(a.at.index == 10 && a.at.offset == -40, "exactly where the session began");
         }
     }
 

@@ -22,6 +22,12 @@
     std::vector<CGFloat> _heldWidths;
     CGFloat _heldCopyWidth;
     CGFloat _heldUndrawn;
+    // The welcome sheet's note of where its last step left the widths: the stored list, nil for none, the room, the
+    // stored widths by index and the copy's.
+    NSArray<ColumnDefinition *> *_notedFrom;
+    CGFloat _notedRoom;
+    std::vector<CGFloat> _notedWidths;
+    CGFloat _notedCopyWidth;
 }
 
 - (instancetype)initWithForceFill:(BOOL)forceFill {
@@ -36,7 +42,8 @@
 }
 
 - (void)setColumns:(NSArray<ColumnDefinition *> *)stored {
-    [self releaseHeldWidths];
+    // The hold goes; a welcome sheet's note stays, and reads the new list as moved.
+    [self dropHeldWidths];
     _stored = stored;
     _fillIndex = _forceFill ? [ColumnFitter fillColumnIndexIn:stored] : -1;
     if (_fillIndex < 0) {
@@ -88,7 +95,7 @@
     _heldRoom = room;
     _heldWidths.clear();
     for (ColumnDefinition *column in _stored) _heldWidths.push_back(column.width);
-    _heldCopyWidth = _fillIndex >= 0 ? _displayColumns[(NSUInteger)_fillIndex].width : 0;
+    _heldCopyWidth = [self widthOfCopy];
     _heldUndrawn = _undrawn;
 }
 
@@ -109,8 +116,42 @@
 }
 
 - (void)releaseHeldWidths {
+    [self dropHeldWidths];
+    _notedFrom = nil;
+    _notedWidths.clear();
+}
+
+- (void)dropHeldWidths {
     _heldFrom = nil;
     _heldWidths.clear();
+}
+
+// The copy's width, 0 with none.
+- (CGFloat)widthOfCopy {
+    return _fillIndex >= 0 ? _displayColumns[(NSUInteger)_fillIndex].width : 0;
+}
+
+- (void)noteHeldStepAtRoom:(CGFloat)room {
+    if (!_heldFrom) return;
+    _notedFrom = _stored;
+    _notedRoom = room;
+    _notedWidths.clear();
+    for (ColumnDefinition *column in _stored) _notedWidths.push_back(column.width);
+    _notedCopyWidth = [self widthOfCopy];
+}
+
+- (BOOL)holdAgainIfMovedAtRoom:(CGFloat)room {
+    if (!_notedFrom) return NO;
+    // A hold let go since (-setColumns:, even of the same list) counts as moved.
+    BOOL moved = !_heldFrom || _notedFrom != _stored || room != _notedRoom || _notedWidths.size() != _stored.count ||
+                 [self widthOfCopy] != _notedCopyWidth;
+    for (NSUInteger i = 0; !moved && i < _stored.count; i++) {
+        if (_stored[i].width != _notedWidths[i]) moved = YES;
+    }
+    if (!moved) return NO;
+    [self holdWidthsAtRoom:room];
+    [self noteHeldStepAtRoom:room];
+    return YES;
 }
 
 + (NSInteger)fillColumnIndexIn:(NSArray<ColumnDefinition *> *)columns {
