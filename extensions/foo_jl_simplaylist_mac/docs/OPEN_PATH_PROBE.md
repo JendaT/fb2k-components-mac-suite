@@ -3341,9 +3341,10 @@ Browsing's switch.
   `# welcome_shown`. A launch with no panel has no `welcome_check`.
 - **The hook.** `simplaylist::probeWelcomeSheet()` is the sheet while it's up. Its `OpenPathProbe` category drives it:
   `-probeChooseStyle:size:` sets the controls as clicks do, `-probePressReturn` and `-probePressEscape` send key-downs
-  through the sheet's window (Return then clicks Done itself when the event didn't end the sheet and Done was what Return
-  presses, and says what it saw: `welcome_return` under "Welcome trial", D292), `-probeRenderPNG:` draws its content (fixed
-  texts) into a PNG. Z6's `welcome` trial ("Welcome trial") uses them; no other plan does.
+  through the sheet's window (Return first, on a window that isn't key, takes AppKit's key step for the default button
+  (D303), then clicks Done itself when the event didn't end the sheet and Done was what Return presses, and says what it
+  saw: `welcome_return` under "Welcome trial", D292), `-probeRenderPNG:` draws its content (fixed texts) into a PNG. Z6's
+  `welcome` trial ("Welcome trial") uses them; no other plan does.
 - **The writes it saw** (Z6, p8-design L5): from a `welcome_shown` to the next `welcome_end`, the probe keeps every config
   write the component's own write hooks get (the overlay's, `noteConfigWrite`, whether or not the overlay takes it), and that
   `welcome_end` adds, at the same `t_ns`:
@@ -3426,11 +3427,17 @@ shows, it draws its content into `welcome-<action>.png` in the launch's folder (
 controls as clicks set them, each by its pick (`keep`, the field's default, or `other`: Rows unless the real style is Rows
 and then List, Large unless the real size of the key the chosen style shows is Large and then Compact; `welcomeTrialChoice`,
 with a table test), then answers: Return or Escape as key-downs through the sheet's window (`via` key), or a click on Done
-or Skip (`via` button). A key equivalent reaches the default button only in the key window, and AppKit makes no window key
-in an app in the background, where the sandbox's process runs; so Return first reads whether Done is what Return presses
-(its key equivalent Return and the window's default button, which AppKit ties together: either one cleared clears the other)
-and, when the key event didn't end the sheet and Done was, enabled, clicks Done itself as a key (D292), and notes what it
-saw in `welcome_return`. With action `quit` it leaves the sheet up, and the plan's quit ends it as Closed. Then up to 5 s
+or Skip (`via` button). AppKit makes no window key in an app in the background, where the sandbox's process runs, and
+gives a default button its Return only while its window is key: ordering the window in (`-[NSWindow
+_doWindowWillBeVisibleAsSheet:]`) and resigning key clear the default button cell's key equivalent, the cell still the
+default button, and `-becomeKeyWindow` gives it back (`_enableEnablingKeyEquivalentForDefaultButtonCell`). A user's sheet
+is key, so its Done has Return; the sandbox's never is (D303). So on a window that isn't key, Return first takes that same
+step, a private AppKit method looked up by name in probe builds only, which gives back the default button cell's Return
+and nothing else (with no default button, which AppKit drops when Done's key equivalent is cleared or another before the
+sheet is ordered in, it gives nothing back). Then it reads whether Done is what Return presses (its key equivalent Return
+and the window's default button, which AppKit ties together: either one cleared clears the other) and, when the key event
+didn't end the sheet and Done was, enabled, clicks Done itself as a key (D292), and notes what it saw in
+`welcome_return`. With action `quit` it leaves the sheet up, and the plan's quit ends it as Closed. Then up to 5 s
 for the end, the real store read again (the switch with it, for the verdict) and the router's mode as it applied it
 (`router_on`, `simplaylist::browsingOn()`); with `applied`, up to 10 s for the panel to draw the chosen style and go quiet
 for 300 ms. A spec it can't read is a `# trial_error reason=bad_spec`, which stops the driver. Its lines, with the
@@ -3440,7 +3447,7 @@ coordinator's own ("Welcome sheet"):
 # trial_begin         <t_ns>  index= kind=welcome action= via= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
 # welcome_png         <t_ns>  status=ok file=welcome-<action>.png | status=failed reason=no_render
 # welcome_choice      <t_ns>  index= style= size= pre_style= pre_row= pre_tile= set=0|1
-# welcome_return      <t_ns>  index= event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
+# welcome_return      <t_ns>  index= key_window=0|1 unparked=0|1 event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
 # welcome_keys        <t_ns>  index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size= router_on=0|1
 # welcome_applied     <t_ns>  index= settle=ok|timeout waited_ms= style= want_style= draws=
 # trial_end           <t_ns>  index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
@@ -3449,9 +3456,10 @@ coordinator's own ("Welcome sheet"):
 `real_mode` and `jl_browsing_mode` are `jl.browsing.enabled` as the store holds it (the field keeps its name from before
 P9-1's rename). `size` in `welcome_choice` is the size pop-up's item for the chosen style (the tile size in Grid, the row
 size otherwise); `playlists` is a count. `welcome_return` comes only for Done by key, right after the answer (D292):
+`key_window=1` when the sheet's window was key; `unparked=1` when AppKit's key step gave Done its Return back (D303);
 `event=1` when the key event ended the sheet; the window's default button (`done`, `none` or `other`) and Done's key
-equivalent (`return`, `none` or `other`) before the event and after the answer; Done `enabled`; `pressed=1` when the probe
-clicked Done; `ended=1` when the sheet has ended. Nothing is a name or a path.
+equivalent (`return`, `none` or `other`) before the event (after the key step) and after the answer; Done `enabled`;
+`pressed=1` when the probe clicked Done; `ended=1` when the sheet has ended. Nothing is a name or a path.
 
 **The verdict**, `probe_report.py --welcome-verdict <launch 0> <launch 1> <launch 2>`, which the driver prints and exits 2 on
 when it fails, and the report's "Welcome sheet" section, check by check:
@@ -3462,9 +3470,10 @@ when it fails, and the report's "Welcome sheet" section, check by check:
 - the controls preselected what `expect` says (`real`: from `trial_begin`'s real values, by `welcomePreselection`'s rules);
 - it ended with `expect`'s outcome and via, `readback=ok` (`-` when Closed);
 - Done by key (done, style, mode-one): one `welcome_return`, which passes when it says `ended=1`, by the key event or by
-  the probe's click on Done. What it rests on is the note's fields and which way it ended, or why the probe didn't click
-  (Done not what Return presses before the event, or disabled): from that the orchestrator's sandbox run decides whether
-  Return fails for users too, Done's key equivalent cleared in the host being a product fix (D292);
+  the probe's click on Done. What it rests on is the note's fields, whether AppKit's key step gave Done's Return back
+  (D303), and which way it ended, or why the probe didn't click (Done not what Return presses before the event, the window
+  not key and the key step giving nothing back, or Done disabled): from that the orchestrator's sandbox run decides whether
+  Return fails for users too, Done with no Return once its window is key being a product fix (D292);
 - `welcome_end`'s `writes`, and `welcome_writes`' `keys` (L5), each equal to `expect.writes`, in order;
 - `welcome_keys`: `welcome_seen=1` and each other written key the value chosen, every key not written what the store held at
   the start (none for quit, whose sheet stayed up);
@@ -3495,8 +3504,10 @@ wrong `expect.writes` is `probe_report_check.py`'s fixture.
 **Not verified in the host**: all of it. In particular: a quit with the sheet attached (`[NSApp terminate:nil]` with a
 window-modal sheet up, quit's two launches); key-downs sent through the sheet's window while it may not be key; whether
 the census's `*` allowances hold SimPlaylist's own writes at a second launch's quit; what `welcome_return` reads in the
-host (at the P8 tip the classic run, now done, timed out: its Return, then a click on the default button cell read after
-the event, never ended the sheet).
+host since the key step (D303). At the P8 tip the classic run timed out: its Return, then a click on the default button
+cell read after the event, never ended the sheet. At d3f3505a the done and mode-one runs read `key_before=none
+default_before=done` and timed out too: AppKit's parked Return in a window that isn't key, which the unit test reproduces
+with the sheet attached in a process in the background; a user's key sheet has it back (D303).
 
 ## Browsing hidden
 

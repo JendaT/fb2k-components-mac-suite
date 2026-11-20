@@ -12,7 +12,7 @@ t_ns	event	thread	a	b	c
 # trial_begin	2000000000	index=0 kind=welcome action=done via=key style=other size=keep playlists=4 real_seen=- real_mode=1 real_style=- real_size=1 real_tile=-
 # welcome_png	3000000000	status=ok file=welcome-done.png
 # welcome_choice	3000000001	index=0 style=1 size=1 pre_style=0 pre_row=1 pre_tile=1 set=1
-# welcome_return	3000000002	index=0 event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1
+# welcome_return	3000000002	index=0 key_window=0 unparked=1 event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1
 # welcome_keys	3700000000	index=0 welcome_seen=1 jl_browsing_mode=1 display_style=1 display_size=1 grid_tile_size=- router_on=0
 # trial_end	4000000000	index=0 kind=welcome status=ok elapsed_ms=2000 guard_stops=0
 # welcome_shown	2900000000	kind=auto host=classic panels=1 chosen=0 pre_style=0 pre_size=1 size_key=display_size

@@ -2,15 +2,18 @@
 //  SimPlaylistWelcomeSheetTests.mm
 //  foo_simplaylist_mac
 //
-//  The welcome sheet (UI/SimPlaylistWelcomeSheet.h, p8-design Z5; p9-design P9-2: the look only), built offscreen and never
-//  attached: no parent window, so nothing is shown and only NSApplication is needed. No radio button exists: the only
-//  buttons are Skip and Done, and no text names Browsing or double-click. Preselection in the controls for several
+//  The welcome sheet (UI/SimPlaylistWelcomeSheet.h, p8-design Z5; p9-design P9-2: the look only), built offscreen, most of
+//  it never attached: no parent window, so nothing is shown and only NSApplication is needed. No radio button exists: the
+//  only buttons are Skip and Done, and no text names Browsing or double-click. Preselection in the controls for several
 //  snapshots, values a
 //  control can't hold shown as the policy reads them; Return gives Done with the chosen values, through the window's
 //  -sendEvent: and through the probe's -probePressReturn, once only; when the event doesn't end it (a first responder that
 //  swallows keys), the probe clicks Done itself as a key only while Done's key equivalent is Return, it is the default
-//  button and enabled, and its welcome_return note says what it saw (D292); Escape, Command-period and cancelOperation:
-//  give Skip;
+//  button and enabled, and its welcome_return note says what it saw (D292); attached to a parent window as the coordinator
+//  attaches it (the parent never shown, the sheet off every screen), in this process in the background as the sandbox's
+//  host is, AppKit parks Done's Return while the window isn't key, the probe's Return takes the window becoming key's step
+//  and the key event ends the sheet, the step gives nothing back with no default button, Escape is Skip, and once the
+//  window becomes key Return and keypad Enter end it as Done (D303); Escape, Command-period and cancelOperation: give Skip;
 //  a click on either button says so (via button), a key says via key; Closed hands back what the controls held, and nothing
 //  answers after an end; choosing Grid swaps the size pop-up's label, titles and value, and a size chosen there moves the
 //  tile size only; nothing is empty: every text, title and item has words, every control lies inside the content, no
@@ -20,8 +23,9 @@
 //  the coordinator reads them, shows them, and its answer, written against those values with the sheet answered already,
 //  writes only what was moved (nothing for Skip, Closed or Return unchanged, a stored value no control holds left as it
 //  is), welcome_seen too while it isn't answered, and a second opening preselects what the first one wrote. Compiled with
-//  the probe's methods (TEST_CFLAGS), which add methods and change nothing else. Not here: the sheet on a real window, the
-//  Preferences button and the page's reload, VoiceOver (hands-on). Run by Scripts/build.sh.
+//  the probe's methods (TEST_CFLAGS), which add methods and change nothing else. Not here: the sheet on a shown window in
+//  an active app (the key window as AppKit makes it), the Preferences button and the page's reload, VoiceOver (hands-on).
+//  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistWelcomeSheet.mm
 // TEST_CFLAGS: -DSIMPLAYLIST_PROBE=1
@@ -195,8 +199,8 @@ void testReturnGivesDone() {
     sheet = begunSheet({kDisplayStyleList, 1, 1}, &endings);
     CHECK([sheet probeChooseStyle:kDisplayStyleGrid size:0], "Grid with small tiles");
     CHECK_TEXT(text([sheet probePressReturn]),
-               "event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 "
-               "ended=1",
+               "key_window=0 unparked=0 event=1 default_before=done default_after=done key_before=return key_after=return "
+               "enabled=1 pressed=0 ended=1",
                "the note: the event ended it, so the probe pressed nothing");
     CHECK_EQ(endings.size(), 1, "one end");
     if (endings.size() == 1) {
@@ -325,39 +329,51 @@ void testProbeReturnNote() {
     };
     const Row kRows[] = {
         {"the event swallowed: the probe clicks Done", ^(SimPlaylistWelcomeSheet *s) { swallowKeys(s); },
-         "event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=1", 1,
+         "key_window=0 unparked=0 event=0 default_before=done default_after=done key_before=return "
+         "key_after=return enabled=1 pressed=1 ended=1",
+         1,
          WelcomeOutcome::Done},
         {"Done's key equivalent cleared, which AppKit takes as no default button: nothing pressed",
          ^(SimPlaylistWelcomeSheet *s) {
              swallowKeys(s);
              s.doneButton.keyEquivalent = @"";
          },
-         "event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0", 0,
+         "key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=none "
+         "key_after=none enabled=1 pressed=0 ended=0",
+         0,
          WelcomeOutcome::Done},
         {"another key equivalent on Done, no default button either: nothing pressed",
          ^(SimPlaylistWelcomeSheet *s) {
              swallowKeys(s);
              s.doneButton.keyEquivalent = @"d";
          },
-         "event=0 default_before=none default_after=none key_before=other key_after=other enabled=1 pressed=0 ended=0", 0,
+         "key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=other "
+         "key_after=other enabled=1 pressed=0 ended=0",
+         0,
          WelcomeOutcome::Done},
         {"no default button, which AppKit takes as Done's Return cleared: nothing pressed",
          ^(SimPlaylistWelcomeSheet *s) {
              swallowKeys(s);
              s.window.defaultButtonCell = nil;
          },
-         "event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0", 0,
+         "key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=none "
+         "key_after=none enabled=1 pressed=0 ended=0",
+         0,
          WelcomeOutcome::Done},
         {"Done disabled: nothing pressed",
          ^(SimPlaylistWelcomeSheet *s) {
              swallowKeys(s);
              s.doneButton.enabled = NO;
          },
-         "event=0 default_before=done default_after=done key_before=return key_after=return enabled=0 pressed=0 ended=0", 0,
+         "key_window=0 unparked=0 event=0 default_before=done default_after=done key_before=return "
+         "key_after=return enabled=0 pressed=0 ended=0",
+         0,
          WelcomeOutcome::Done},
         {"already ended: nothing more",
          ^(SimPlaylistWelcomeSheet *s) { [s endClosedVia:SimPlaylistWelcomeViaQuit]; },
-         "event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1", 1,
+         "key_window=0 unparked=0 event=0 default_before=done default_after=done key_before=return "
+         "key_after=return enabled=1 pressed=0 ended=1",
+         1,
          WelcomeOutcome::Closed},
     };
     for (const Row &row : kRows) {
@@ -375,6 +391,110 @@ void testProbeReturnNote() {
             }
             CHECK(endings[0].values == (WelcomeValues{kDisplayStyleRows, 2, 1}), "with what the controls hold");
         }
+    }
+}
+
+// The sheet attached as the product attaches it (D303): Integration/WelcomeCoordinator.mm's attach begins it on a
+// parent window with -beginOnWindow:completion:, -beginSheet:completionHandler: inside. This process is in the
+// background, as the sandbox's host is, so the sheet's window never becomes key. The parent is never shown and the
+// sheet's window starts far off every screen, so nothing appears; attaching still orders the sheet in, and ordering a
+// window in is where AppKit parks its default button's Return: the default button cell's key equivalent cleared until
+// the window becomes key, the cell still the default button. That is what the sandbox's welcome_return read
+// (key_before=none default_before=done, pressed=0 ended=0). The probe's Return takes the window becoming key's step for
+// it, and the key event itself then ends the sheet as Done, by key, with what the controls hold, and takes it off its
+// window. That step gives back the default button's Return only: Done's key equivalent cleared before the sheet is
+// attached (AppKit then drops the default button) or the default button taken away leaves nothing to give back, a
+// user's key window has no Return for Done either, and the probe presses nothing. Escape is Skip, parked or not. Once
+// the window becomes key (-becomeKeyWindow, which AppKit sends the sheet of an active app), Done has Return again with
+// no probe step, and Return or keypad Enter as the window receives them ends it as Done: a user's key.
+void testAttachedReturn() {
+    constexpr CGFloat kOffScreen = -30000;
+    struct Row {
+        const char *what;
+        void (^before)(SimPlaylistWelcomeSheet *);  // before the sheet is attached, or nil
+        void (^press)(SimPlaylistWelcomeSheet *);
+        size_t ends;
+        WelcomeOutcome outcome;
+    };
+    const Row kRows[] = {
+        {"the probe's Return: the key step, then the key event ends it", nil,
+         ^(SimPlaylistWelcomeSheet *s) {
+             CHECK_TEXT(text([s probePressReturn]),
+                        "key_window=0 unparked=1 event=1 default_before=done default_after=done key_before=return "
+                        "key_after=return enabled=1 pressed=0 ended=1",
+                        "the note: Return given back, and the event ended it");
+         },
+         1, WelcomeOutcome::Done},
+        {"the probe's Return, Done's key equivalent cleared before: nothing given back, nothing pressed",
+         ^(SimPlaylistWelcomeSheet *s) { s.doneButton.keyEquivalent = @""; },
+         ^(SimPlaylistWelcomeSheet *s) {
+             CHECK_TEXT(text([s probePressReturn]),
+                        "key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=none "
+                        "key_after=none enabled=1 pressed=0 ended=0",
+                        "the note");
+         },
+         0, WelcomeOutcome::Done},
+        {"the probe's Return, the default button taken away: nothing given back, nothing pressed", nil,
+         ^(SimPlaylistWelcomeSheet *s) {
+             s.window.defaultButtonCell = nil;
+             CHECK_TEXT(text([s probePressReturn]),
+                        "key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=none "
+                        "key_after=none enabled=1 pressed=0 ended=0",
+                        "the note");
+         },
+         0, WelcomeOutcome::Done},
+        {"Escape: Skip, with Done's Return parked", nil, ^(SimPlaylistWelcomeSheet *s) { [s probePressEscape]; }, 1,
+         WelcomeOutcome::Skip},
+        {"the window key: Return", nil,
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s.window becomeKeyWindow];
+             CHECK(text(s.doneButton.keyEquivalent) == "\r", "key: Done has Return back");
+             CHECK(s.window.defaultButtonCell == s.doneButton.cell, "key: Done the default button");
+             [s.window sendEvent:returnKey(s.window)];
+         },
+         1, WelcomeOutcome::Done},
+        {"the window key: keypad Enter", nil,
+         ^(SimPlaylistWelcomeSheet *s) {
+             [s.window becomeKeyWindow];
+             [s.window sendEvent:keyDown(s.window, @"\x03", NSEventModifierFlagNumericPad, 76)];
+         },
+         1, WelcomeOutcome::Done},
+    };
+    for (const Row &row : kRows) {
+        g_context = std::string("attached: ") + row.what;
+        NSWindow *parent = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400)
+                                                       styleMask:NSWindowStyleMaskTitled
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:YES];
+        parent.releasedWhenClosed = NO;
+        std::vector<Ending> endings;
+        std::vector<Ending> *endingsPtr = &endings;
+        SimPlaylistWelcomeSheet *sheet = [[SimPlaylistWelcomeSheet alloc] initWithValues:{kDisplayStyleList, 1, 1}];
+        [sheet.window setFrameOrigin:NSMakePoint(kOffScreen, kOffScreen)];
+        if (row.before) row.before(sheet);
+        [sheet beginOnWindow:parent
+                  completion:^(WelcomeOutcome outcome, WelcomeValues ended, SimPlaylistWelcomeVia via) {
+                      endingsPtr->push_back({outcome, ended, via});
+                  }];
+        CHECK(sheet.window.sheetParent == parent, "attached to its window");
+        CHECK(sheet.window.visible, "ordered in");
+        CHECK(NSMaxX(sheet.window.frame) < 0 && NSMaxY(sheet.window.frame) < 0, "off every screen");
+        CHECK(!sheet.window.keyWindow, "not key: this process is in the background");
+        CHECK(text(sheet.doneButton.keyEquivalent).empty(), "Done's Return parked, or cleared before");
+        CHECK((sheet.window.defaultButtonCell == sheet.doneButton.cell) == !row.before,
+              "Done still the default button, or none once cleared before");
+        CHECK([sheet probeChooseStyle:kDisplayStyleRows size:2], "a choice the controls offer");
+        row.press(sheet);
+        CHECK_EQ(endings.size(), row.ends, "the ends");
+        if (row.ends == 1 && endings.size() == 1) {
+            CHECK(endings[0].outcome == row.outcome, "the outcome");
+            CHECK_EQ((long)endings[0].via, (long)SimPlaylistWelcomeViaKey, "by a key");
+            CHECK(endings[0].values == (WelcomeValues{kDisplayStyleRows, 2, 1}), "with what the controls hold");
+        }
+        CHECK(sheet.ended == (row.ends == 1), "ended as the row says");
+        CHECK((sheet.window.sheetParent == nil) == (row.ends == 1), "off its window once it ended, on it until then");
+        if (!sheet.ended) [sheet endClosedVia:SimPlaylistWelcomeViaQuit];
+        CHECK(sheet.window.sheetParent == nil, "off its window at the end");
     }
 }
 
@@ -671,6 +791,7 @@ int main() {
         testEscapeGivesSkip();
         testClosed();
         testProbeReturnNote();
+        testAttachedReturn();
         testGridSwapsSize();
         testLookOnly();
         testPreferencesEntry();

@@ -389,6 +389,23 @@ NSString *probeKeyWord(NSButton *button) {
     return [button.keyEquivalent isEqualToString:@"\r"] ? @"return" : button.keyEquivalent.length ? @"other" : @"none";
 }
 
+// AppKit parks a default button's Return while its window isn't key (D303): ordering the window in
+// (-[NSWindow _doWindowWillBeVisibleAsSheet:]) and -resignKeyWindow clear the default button cell's key equivalent, the
+// cell still the default button, and -becomeKeyWindow gives it back with
+// -_enableEnablingKeyEquivalentForDefaultButtonCell. A user's sheet is key, so its Done has Return; the sandbox's host
+// runs in the background, where the sheet never becomes key. On a window that isn't key, this takes -becomeKeyWindow's
+// step, so Done reads as a key window holds it. The step gives back the default button cell's Return only: a window
+// with no default button (AppKit drops it when Done's key equivalent is cleared or another before the window is ordered
+// in, or when it is taken away) stays as it is, as it would once key. YES when Done's key equivalent went from none to
+// Return. A private AppKit method, looked up by name, in probe builds only; without it nothing is done.
+BOOL probeUnparkDefaultButton(NSWindow *window, NSButton *done) {
+    SEL step = NSSelectorFromString(@"_enableEnablingKeyEquivalentForDefaultButtonCell");
+    if (window.keyWindow || ![window respondsToSelector:step]) return NO;
+    NSString *before = probeKeyWord(done);
+    ((void (*)(id, SEL))[window methodForSelector:step])(window, step);
+    return [before isEqualToString:@"none"] && [probeKeyWord(done) isEqualToString:@"return"];
+}
+
 }  // namespace
 
 @implementation SimPlaylistWelcomeSheet (OpenPathProbe)
@@ -403,17 +420,21 @@ NSString *probeKeyWord(NSButton *button) {
     return YES;
 }
 
-// Return as the window takes it. A key equivalent reaches the default button only in the key window, and AppKit makes no
-// window key in an app in the background, where the sandbox's process runs: there, after the event did nothing, Done takes
-// Return as AppKit's Return does in a key window, a click on the button itself (the path a click on Done takes), counted as
-// a key. Only while Done is what Return presses (D292): its key equivalent is Return and it is the window's default button,
-// both read before the event, so nothing the event does to the window decides it; and only while it is enabled. What it
-// found, for the probe's welcome_return note: event=1 when the event ended the sheet, the default button and Done's key
-// before and after, pressed=1 when it clicked Done, ended=1 when the sheet has ended.
+// Return as the window takes it. AppKit makes no window key in an app in the background, where the sandbox's process
+// runs, and parks the default button's Return while its window isn't key: so first, on a window that isn't key, the
+// window becoming key's step for it (probeUnparkDefaultButton, D303), so Done reads as a key window holds it. Then
+// the key event. When that did nothing, Done takes Return as AppKit's Return does in a key window, a click on the button
+// itself (the path a click on Done takes), counted as a key. Only while Done is what Return presses (D292): its key
+// equivalent is Return and it is the window's default button, both read before the event, so nothing the event does to
+// the window decides it; and only while it is enabled. What it found, for the probe's welcome_return note: key_window=1
+// when the window was key, unparked=1 when the step gave Done its Return back, event=1 when the event ended the sheet,
+// the default button and Done's key before and after, pressed=1 when it clicked Done, ended=1 when the sheet has ended.
 - (NSString *)probePressReturn {
     SimPlaylistWelcomeWindow *window = (SimPlaylistWelcomeWindow *)self.window;
     NSButton *done = self.doneButton;
     const BOOL endedBefore = self.ended;
+    const BOOL keyWindow = window.keyWindow;
+    const BOOL unparked = probeUnparkDefaultButton(window, done);
     NSButtonCell *defaultBefore = window.defaultButtonCell;
     NSString *keyBefore = probeKeyWord(done);
     const BOOL returnPressesDone = [keyBefore isEqualToString:@"return"] && defaultBefore == done.cell;
@@ -425,9 +446,10 @@ NSString *probeKeyWord(NSButton *button) {
             [done performClick:nil];
         }];
     }
-    return [NSString stringWithFormat:@"event=%d default_before=%@ default_after=%@ key_before=%@ key_after=%@ enabled=%d "
-                                       "pressed=%d ended=%d",
-                                      byEvent ? 1 : 0, probeDefaultWord(defaultBefore, done),
+    return [NSString stringWithFormat:@"key_window=%d unparked=%d event=%d default_before=%@ default_after=%@ "
+                                       "key_before=%@ key_after=%@ enabled=%d pressed=%d ended=%d",
+                                      keyWindow ? 1 : 0, unparked ? 1 : 0, byEvent ? 1 : 0,
+                                      probeDefaultWord(defaultBefore, done),
                                       probeDefaultWord(window.defaultButtonCell, done), keyBefore, probeKeyWord(done),
                                       done.enabled ? 1 : 0, press ? 1 : 0, self.ended ? 1 : 0];
 }

@@ -5521,3 +5521,41 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   before the quit, failed, late, still in at the wait's end; art loads in at the wait's end; and each check's evidence).
   The self-test's simulated quit line carries the new fields.
 - **Untested in the host** until `--sort --quit` runs again on this archive.
+
+## 2026-11-20: the welcome probe's Return takes AppKit's key step first; a user's Return already works (P9-F3, D303)
+
+- **Found in the sandbox** (`p9u-w-done`, `p9u-w-mode`, d3f3505a's archive): `welcome_return` read `event=0
+  default_before=done key_before=none enabled=1 pressed=0 ended=0`: Done was still the window's default button but had
+  no key equivalent, so the probe refused to click and the trial timed out. Escape (skip, pair) passed.
+- **Measured in standalone AppKit programs** (scratch only): AppKit gives a default button its Return only while its window
+  is key. Ordering a window in (`-[NSWindow _doWindowWillBeVisibleAsSheet:]`, for a sheet and a plain window alike) and
+  `-resignKeyWindow` call `_disableEnablingKeyEquivalentForDefaultButtonCell`, which sets the default button cell's key
+  equivalent to empty, the cell still the default button; `-becomeKeyWindow` calls
+  `_enableEnablingKeyEquivalentForDefaultButtonCell`, which gives Return back. While it is parked, AppKit keeps the default
+  button whatever the key equivalent is set to, and the key step gives Return back to it. The public
+  `enableKeyEquivalentForDefaultButtonCell` doesn't undo the parking. The sandbox's host runs in the background, so the
+  sheet never becomes key: AppKit parks Done's Return and leaves it parked. That is also why the P8 tip's classic run
+  timed out.
+- **A user's Return works with the code as it is**: the product's sheet code, unchanged, built into a scratch program
+  that made itself the active app (keyboard navigation on, the Style pop-up first responder), with the sheet attached to
+  a key parent window: the sheet became key, Done had Return, and Return, then keypad Enter, sent through NSApp each
+  ended it as Done via key; Escape gave Skip. The same holds when the app becomes active only after the sheet is up:
+  `-becomeKeyWindow` gives Return back then. So there is no product change: the cause was the probe's path.
+- **Probe fix**: `-probePressReturn`, on a window that isn't key, first takes `-becomeKeyWindow`'s step for the default
+  button (`probeUnparkDefaultButton`: the private method looked up by name, probe builds only; without it nothing is done),
+  so Done reads as a key window holds it, then the key event and the strict check as before. The step gives back the
+  default button cell's Return only: with no default button (Done's key equivalent cleared or another before the sheet is
+  ordered in, or the default button taken away) nothing comes back and the probe presses nothing, as a user's key window
+  would have no Return for Done either. `# welcome_return` gains `key_window=0|1` and `unparked=0|1` before `event=`;
+  probe_report.py's Return check shows them and says when the key step gave Return back, or gave nothing back in a window
+  that isn't key.
+- **Tests**: `SimPlaylistWelcomeSheetTests` `testAttachedReturn` attaches the sheet as the coordinator does (a parent never
+  shown, the sheet off every screen) in the test process, which is in the background: AppKit parks Done's Return (no key
+  equivalent, Done the default button). Without the fix the probe's note there is the sandbox's, word for word, and the
+  sheet doesn't end; with it, `key_window=0 unparked=1 event=1 ... ended=1`, Done via key. With Done's key equivalent
+  cleared before the sheet is attached, or the default button taken away, nothing comes back and nothing is pressed.
+  Escape is Skip with Return parked. After `-becomeKeyWindow`, Done has Return again and Return or keypad Enter as the
+  window receives them end the sheet as Done. probe_report_check.py: the fixtures carry the new fields; a note with Done's
+  Return parked and not given back fails and says why. The self-test's fake writes the note as the probe now does.
+- **Untested in the host** until the welcome runs (done, style, mode-one) run again on this archive. Not checked: the real
+  foobar2000 with an active window (a hands-on Return on the welcome sheet), beyond the standalone program above.

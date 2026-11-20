@@ -472,8 +472,9 @@ if plan.get("background_builder"):
 # later, preselected from what the pins and the run copy's config.sqlite hold. A welcome trial answers it as the probe's
 # does, writing what the coordinator writes into config.sqlite, each read back through the pin; a sheet still up at the
 # quit ends closed. welcome_extra_write: the plan's welcome_fault. P9-2: the sheet asks only about the look, so it reads
-# and writes no Browsing switch. Done by Return notes # welcome_return as the probe does (D292): the key event did nothing
-# and the probe clicked Done. With app_mode welcome_return_cleared, Done's key equivalent was cleared before the event, so
+# and writes no Browsing switch. Done by Return notes # welcome_return as the probe does (D292): the window wasn't key,
+# AppKit's key step gave Done its Return back (D303), and the key event ended the sheet. With app_mode
+# welcome_return_cleared, Done's key equivalent was cleared before the sheet showed, so the key step gave nothing back and
 # nothing pressed it: the trial times out with the sheet up, and the quit closes it.
 welcome_plan = plan.get("matrix") == "welcome"
 welcome_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
@@ -568,12 +569,12 @@ def welcome_trial(index, trial):
         return
     if trial["action"] == "done" and trial.get("via", "key") == "key":
         if mode == "welcome_return_cleared":
-            lines.append("# welcome_return\t%d\tindex=%d event=0 default_before=none default_after=none key_before=none "
-                         "key_after=none enabled=1 pressed=0 ended=0" % (now, index))
+            lines.append("# welcome_return\t%d\tindex=%d key_window=0 unparked=0 event=0 default_before=none "
+                         "default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0" % (now, index))
             lines.append("# trial_end\t%d\tindex=%d kind=welcome status=timeout elapsed_ms=5600 guard_stops=0" % (now, index))
             return
-        lines.append("# welcome_return\t%d\tindex=%d event=0 default_before=done default_after=done key_before=return "
-                     "key_after=return enabled=1 pressed=1 ended=1" % (now, index))
+        lines.append("# welcome_return\t%d\tindex=%d key_window=0 unparked=1 event=1 default_before=done "
+                     "default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1" % (now, index))
     writes = []
     if trial["action"] == "done":
         if style != pre["style"]:
@@ -4829,8 +4830,8 @@ expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run, against a run of the same shape (D292)" "--label wdo --compare <that label>"
 same "Return's note in launch 1 (D292)" "$(grep -h -c '^# welcome_return' "$ROOT/out/wdo.welcome.r1.app.a1"/events-*.tsv)" "1"
-same "the report's Return check: the probe clicked Done" \
-    "$(report_of wdo | grep -c '^| Return reached Done: the sheet ended (D292) | pass | event=0 .* pressed=1 ended=1: the key event didn.t end it; the probe clicked Done |$')" "1"
+same "the report's Return check: AppKit's key step, then the key event (D303)" \
+    "$(report_of wdo | grep -c '^| Return reached Done: the sheet ended (D292) | pass | key_window=0 unparked=1 event=1 .* pressed=0 ended=1: the window wasn.t key, and AppKit.s key step gave back Done.s Return, parked while it isn.t (D303); the key event ended it |$')" "1"
 same "Return, nothing changed" "$(welcome_plan_of wdo.welcome.r1.app.a1)" "['welcome'] {'welcome_seen': None} None done done key ['welcome_seen']"
 same "only the answer written" "$(welcome_db)" "foo_simplaylist_mac.welcome_seen=1 "
 expect_measure "style" 0 -- --welcome style --label wst
@@ -4865,13 +4866,14 @@ same "launch 1's plan has the fault, display_size unpinned" "$(welcome_plan_of w
     "['welcome'] {'welcome_seen': None, 'display_size': None} extra_write skip skip key ['welcome_seen']"
 same "launch 2's hasn't" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("welcome_fault"))' "$ROOT/out/wxw.welcome.r2.app.a1/plan.json")" "None"
 if report_of wxw | grep -q '^- the welcome run: '; then ok; else bad "the report doesn't flag the failed welcome run"; fi
-# D292: Done's key equivalent cleared before Return, so nothing pressed it; the sheet stays up until the quit closes it.
+# D292: Done's key equivalent cleared before the sheet showed, so AppKit's key step gave nothing back (D303) and nothing
+# pressed it; the sheet stays up until the quit closes it.
 echo welcome_return_cleared > "$FAKE/app_mode"
 expect_measure "Return with Done's key cleared fails it (D292)" 2 -- --welcome done --label wrc
 rm -f "$FAKE/app_mode"
 output_has "says which, Return's check among them" "Welcome (done): fail: The welcome trial ran to its end; It ended done via key; Return reached Done: the sheet ended (D292); Its writes"
 same "the report says what Return saw" \
-    "$(report_of wrc | grep -c '^| Return reached Done: the sheet ended (D292) | FAIL | event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0: .*so the probe didn.t click it |$')" "1"
+    "$(report_of wrc | grep -c '^| Return reached Done: the sheet ended (D292) | FAIL | key_window=0 unparked=0 event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0: .*AppKit.s key step gave nothing back), so the probe didn.t click it |$')" "1"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: Browsing hidden (P9-1)"

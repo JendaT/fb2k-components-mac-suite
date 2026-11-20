@@ -11,10 +11,14 @@
 //
 //  Keys (4.4): Return is Done, the default button. Escape and Command-period are Skip: the Skip button's Escape key
 //  equivalent, Command-period among the window's key equivalents, and cancelOperation:. The first responder starts on the
-//  Style pop-up. A button's action knows whether a key sent it: the window counts the key events it is handling.
+//  Style pop-up. A button's action knows whether a key sent it: the window counts the key events it is handling. AppKit
+//  gives the default button its Return only while the window is key: it clears it when the window is ordered in or
+//  resigns key and gives it back when the window becomes key, so a sheet that isn't key reads Done with no key equivalent
+//  (D303).
 //
 //  No SDK (Scripts/check_sdk_free.sh). Tested offscreen, with no window server needed beyond NSApplication, by
-//  Tests/SimPlaylistWelcomeSheetTests.mm.
+//  Tests/SimPlaylistWelcomeSheetTests.mm; its attached rows begin the sheet on a parent window that is never shown, with
+//  the sheet's window off every screen.
 //
 
 #pragma once
@@ -86,8 +90,10 @@ typedef void (^SimPlaylistWelcomeCompletion)(simplaylist::WelcomeOutcome outcome
 // The controls set as clicks set them, each control's action sent: the style, then item size of the size pop-up the style
 // shows. NO, with nothing changed, for a style the Style pop-up doesn't offer or a size outside 0-2.
 - (BOOL)probeChooseStyle:(long)style size:(long)size;
-// A key-down of Return or Escape sent through the sheet's window (-sendEvent:), as the keyboard's arrives there. Return
-// then clicks Done itself, as a key, when the event didn't end the sheet and Done was what Return presses before it (D292),
+// A key-down of Return or Escape sent through the sheet's window (-sendEvent:), as the keyboard's arrives there. Before
+// Return, on a window that isn't key (the sandbox's host runs in the background), the step AppKit takes for the default
+// button when the window becomes key, which gives back the Return it parks while the window isn't (D303). Return then
+// clicks Done itself, as a key, when the event didn't end the sheet and Done was what Return presses before it (D292),
 // and says what it found as key=value words for the probe's welcome_return note.
 - (NSString *)probePressReturn;
 - (void)probePressEscape;

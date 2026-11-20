@@ -4792,7 +4792,8 @@ for arguments, wanted in ((["--browser-verdict", os.path.join(FIXTURES, BROWSER_
 # style), each passing. Each failing case is a copy with one thing broken, as the negative controls the orchestrator runs
 # (p8-design L5): the default pin (no sheet), the probe's welcome_fault extra_write, and a plan with a wrong expect.writes;
 # then a same-value rewrite only the hooks can see, and the switch changed or turned on. Done by Return (style, mode-one)
-# has the probe's # welcome_return (D292): style's ended by the probe's click on Done, mode-one's by the key event.
+# has the probe's # welcome_return (D292): in each the window wasn't key and AppKit's key step gave Done's Return back
+# (D303); style's then ended by the probe's click on Done, mode-one's by the key event.
 W_OK, W_STYLE, W_QUIT, W_MODE = "welcomeok", "welcomestyle", "welcomequit", "welcomemode"
 W_PRIMED = "Launch 0 primed the copy with the sheet pinned answered: no sheet (L3)"
 W_REAL = "Launch 1 read the real store for welcome_seen, on a copy with none (L4)"
@@ -4890,32 +4891,50 @@ check_true("welcome: mode-one's switch held at 1, the router off",
 
 # Done by Return (D292): the check passes when the probe's one # welcome_return says the sheet ended, by the key event or
 # by the probe's click on Done, and what it rests on says which; the note's fields as written, so the orchestrator's sandbox
-# run can tell whether Return also fails for users.
-W_RETURN_SEEN = "default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=1"
+# run can tell whether Return also fails for users. In a window that isn't key, AppKit parks Done's Return, and the probe's
+# key step gives it back as the window becoming key does (D303): the note says whether it did.
+W_RETURN_UNPARKED = "the window wasn't key, and AppKit's key step gave back Done's Return, parked while it isn't (D303); "
+W_RETURN_SEEN = ("unparked=1 event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 "
+                 "pressed=1 ended=1")
 check("welcome: style's Return, ended by the probe's click on Done", welcome_evidence(W_STYLE, W_RETURN),
-      "event=0 " + W_RETURN_SEEN + ": the key event didn't end it; the probe clicked Done")
+      "key_window=0 " + W_RETURN_SEEN + ": " + W_RETURN_UNPARKED + "the key event didn't end it; the probe clicked Done")
 check("welcome: mode-one's Return, ended by the key event", welcome_evidence(W_MODE, W_RETURN),
-      "event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=0 ended=1: the "
-      "key event ended it")
+      "key_window=0 unparked=1 event=1 default_before=done default_after=done key_before=return key_after=return enabled=1 "
+      "pressed=0 ended=1: " + W_RETURN_UNPARKED + "the key event ended it")
 check("welcome: Return's click that didn't end the sheet", welcome_case(
     W_STYLE, 1, welcome_line("welcome_return", "pressed=1 ended=1", "pressed=1 ended=0")), welcome_fail(W_RETURN))
 check("welcome: and what it rests on says so", welcome_evidence(
     W_STYLE, W_RETURN, welcome_line("welcome_return", "pressed=1 ended=1", "pressed=1 ended=0")),
-      "event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 pressed=1 ended=0: the key "
-      "event didn't end it; the probe clicked Done, and that didn't end it either")
-# Done's key equivalent cleared before the event (AppKit then names no default button either): the probe doesn't click,
-# the sheet stays up, and the note is what the orchestrator reads for a product fix.
-W_RETURN_CLEARED = "default_before=none default_after=none key_before=none key_after=none enabled=1 pressed=0 ended=0"
+      "key_window=0 unparked=1 event=0 default_before=done default_after=done key_before=return key_after=return enabled=1 "
+      "pressed=1 ended=0: " + W_RETURN_UNPARKED + "the key event didn't end it; the probe clicked Done, and that didn't end "
+      "it either")
+# Done's key equivalent cleared before the event (AppKit then names no default button either, and its key step has nothing
+# to give back): the probe doesn't click, the sheet stays up, and the note is what the orchestrator reads for a product fix.
+W_RETURN_CLEARED = ("unparked=0 event=0 default_before=none default_after=none key_before=none key_after=none enabled=1 "
+                    "pressed=0 ended=0")
 check("welcome: Done's key equivalent cleared before Return", welcome_case(
     W_STYLE, 1, welcome_line("welcome_return", W_RETURN_SEEN, W_RETURN_CLEARED)), welcome_fail(W_RETURN))
 check("welcome: and the note says Done wasn't what Return presses", welcome_evidence(
     W_STYLE, W_RETURN, welcome_line("welcome_return", W_RETURN_SEEN, W_RETURN_CLEARED)),
-      "event=0 " + W_RETURN_CLEARED + ": the key event didn't end it, and before it Done wasn't what Return presses (key "
-      "equivalent none, default button none), so the probe didn't click it")
+      "key_window=0 " + W_RETURN_CLEARED + ": the key event didn't end it, and before it Done wasn't what Return presses "
+      "(key equivalent none, default button none; the window not key, and AppKit's key step gave nothing back), so the "
+      "probe didn't click it")
+# The sandbox's note at d3f3505a (D303), before the key step: Done the default button with its Return parked, the window
+# not key. Were it to come again, AppKit's key step gave nothing back, and the note says so.
+W_RETURN_PARKED = ("unparked=0 event=0 default_before=done default_after=done key_before=none key_after=none enabled=1 "
+                   "pressed=0 ended=0")
+check("welcome: Done's Return parked and not given back", welcome_case(
+    W_STYLE, 1, welcome_line("welcome_return", W_RETURN_SEEN, W_RETURN_PARKED)), welcome_fail(W_RETURN))
+check("welcome: and the note says why the probe didn't click", welcome_evidence(
+    W_STYLE, W_RETURN, welcome_line("welcome_return", W_RETURN_SEEN, W_RETURN_PARKED)),
+      "key_window=0 " + W_RETURN_PARKED + ": the key event didn't end it, and before it Done wasn't what Return presses "
+      "(key equivalent none, default button done; the window not key, and AppKit's key step gave nothing back), so the "
+      "probe didn't click it")
 check("welcome: Done disabled at Return", welcome_evidence(W_STYLE, W_RETURN, welcome_line(
     "welcome_return", "enabled=1 pressed=1 ended=1", "enabled=0 pressed=0 ended=0")),
-      "event=0 default_before=done default_after=done key_before=return key_after=return enabled=0 pressed=0 ended=0: the key "
-      "event didn't end it, and Done was disabled, so the probe didn't click it")
+      "key_window=0 unparked=1 event=0 default_before=done default_after=done key_before=return key_after=return enabled=0 "
+      "pressed=0 ended=0: " + W_RETURN_UNPARKED + "the key event didn't end it, and Done was disabled, so the probe didn't "
+      "click it")
 check("welcome: no welcome_return line for Done by Return", welcome_case(W_STYLE, 1, edit_file(
     "events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# welcome_return\t")])), welcome_fail(W_RETURN))
 check("welcome: and what it rests on says so", welcome_evidence(W_STYLE, W_RETURN, edit_file(

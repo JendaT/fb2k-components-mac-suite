@@ -545,7 +545,7 @@ class Launch:
         self.browser_fork = None      # of "# browser_fork", None with none (W18)
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
         self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6;
-                                      # welcome_return, D292)
+                                      # welcome_return, D292, D303)
         self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
         self.prefs_open = None        # of "# prefs_open", None with none (P9-4)
         self.prefs_layouts = {}       # each "# prefs_layout" by its page: main, columns
@@ -6828,8 +6828,9 @@ WELCOME_KEYS_FIELDS = (("welcome_seen", "welcome_seen", "real_seen"), ("jl.brows
 # Events that mean a detection job or an open of the list (the styles verdict's): none may come between the style run's
 # answer and the panel drawing it.
 WELCOME_DETECTION_EVENTS = ("job_compile_b", "rebuild_b")
-# # welcome_return's fields after index, in the probe's order (D292).
-WELCOME_RETURN_FIELDS = ("event", "default_before", "default_after", "key_before", "key_after", "enabled", "pressed", "ended")
+# # welcome_return's fields after index, in the probe's order (D292; key_window and unparked, D303).
+WELCOME_RETURN_FIELDS = ("key_window", "unparked", "event", "default_before", "default_after", "key_before", "key_after",
+                         "enabled", "pressed", "ended")
 WELCOME_RETURN_CHECK = "Return reached Done: the sheet ended (D292)"
 
 
@@ -6954,9 +6955,12 @@ def welcome_keys_problems(launch, writes, begin, choice):
 def welcome_return_check(launch):
     """Done by Return (D292): the probe sends Return through the sheet's window and, when that didn't end the sheet and
     Done was what Return presses before it (its key equivalent Return, the window's default button) and enabled, clicks Done
-    itself as a key. It passes when its one # welcome_return says the sheet ended. What it rests on is the note as written,
-    and which way it ended, or why the probe didn't press: from that the orchestrator's sandbox run decides whether Return
-    fails for users too (Done's key equivalent cleared in the host would be a product fix)."""
+    itself as a key. Before that, on a window that isn't key (the sandbox's host runs in the background), it takes the step
+    AppKit takes for the default button when the window becomes key, which gives back the Return AppKit parks while the
+    window isn't (D303): a user's sheet is key. It passes when its one # welcome_return says the sheet ended. What it rests
+    on is the note as written, whether that step gave Done's Return back, and which way it ended, or why the probe didn't
+    press: from that the orchestrator's sandbox run decides whether Return fails for users too (Done with no Return once
+    its window is key would be a product fix)."""
     notes = welcome_notes(launch, "welcome_return")
     if len(notes) != 1:
         return WELCOME_RETURN_CHECK, False, "%d welcome_return lines" % len(notes)
@@ -6969,11 +6973,15 @@ def welcome_return_check(launch):
         how = "the key event didn't end it; the probe clicked Done" + ("" if ended else ", and that didn't end it either")
     elif note.get("key_before") != "return" or note.get("default_before") != "done":
         how = ("the key event didn't end it, and before it Done wasn't what Return presses (key equivalent %s, default "
-               "button %s), so the probe didn't click it" % (note.get("key_before", "-"), note.get("default_before", "-")))
+               "button %s%s), so the probe didn't click it"
+               % (note.get("key_before", "-"), note.get("default_before", "-"),
+                  "; the window not key, and AppKit's key step gave nothing back" if note.get("key_window") == "0" else ""))
     elif note.get("enabled") != "1":
         how = "the key event didn't end it, and Done was disabled, so the probe didn't click it"
     else:
         how = "the key event didn't end it, and the probe didn't click Done"
+    if note.get("unparked") == "1":
+        how = "the window wasn't key, and AppKit's key step gave back Done's Return, parked while it isn't (D303); " + how
     return WELCOME_RETURN_CHECK, ended, "%s: %s" % (words, how)
 
 

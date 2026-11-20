@@ -11574,8 +11574,10 @@ void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 //      no playlist data);
 //   3. the controls set as clicks set them, each by its pick (keep, or a value other than the real one, L4), then the
 //      answer: Return or Escape as key-downs through the sheet's window (via key), or a click on Done or Skip (via button).
-//      Return reads first whether Done is what Return presses (its key equivalent Return, the window's default button) and,
-//      when the event didn't end the sheet and it was, clicks Done itself as a key; welcome_return says what it saw (D292).
+//      On a window that isn't key, Return first takes the step AppKit takes for the default button when the window
+//      becomes key, giving back the Return it parks while the window isn't (D303); it reads whether Done is what Return
+//      presses (its key equivalent Return, the window's default button) and, when the event didn't end the sheet and it
+//      was, clicks Done itself as a key; welcome_return says what it saw (D292).
 //      With action quit it stays up, and the plan's quit ends it as Closed;
 //   4. up to 5 s for its end, then the real store read again, the switch with it (the verdict wants it as it was), and the
 //      router's mode as it applied it;
@@ -11587,15 +11589,16 @@ void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 //   # trial_begin         index= kind=welcome action= via= style= size= playlists= real_seen= real_mode= real_style= real_size= real_tile=
 //   # welcome_png         status=ok file=welcome-<action>.png | status=failed reason=no_render
 //   # welcome_choice      index= style= size= pre_style= pre_row= pre_tile= set=0|1
-//   # welcome_return      index= event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
+//   # welcome_return      index= key_window=0|1 unparked=0|1 event=0|1 default_before=done|none|other default_after= key_before=return|none|other key_after= enabled=0|1 pressed=0|1 ended=0|1
 //   # welcome_keys        index= welcome_seen= jl_browsing_mode= display_style= display_size= grid_tile_size= router_on=0|1
 //   # welcome_applied     index= settle=ok|timeout waited_ms= style= want_style= draws=
 //   # trial_end           index= kind=welcome status=ok|no_sheet|timeout|ended_early|error elapsed_ms= guard_stops=
 //
 // A real value is "-" for a missing key; real_mode and jl_browsing_mode are jl.browsing.enabled's. playlists is a count.
-// welcome_return comes only for Done by key, right after the answer: event=1 when the key event ended the sheet, the window's
-// default button and Done's key equivalent before the event and after the answer, Done enabled, pressed=1 when the probe
-// clicked Done, ended=1 when the sheet has ended.
+// welcome_return comes only for Done by key, right after the answer: key_window=1 when the sheet's window was key,
+// unparked=1 when AppKit's key step gave Done its Return back, event=1 when the key event ended the sheet, the window's
+// default button and Done's key equivalent before the event (after the key step) and after the answer, Done enabled,
+// pressed=1 when the probe clicked Done, ended=1 when the sheet has ended.
 
 constexpr uint64_t kWelcomeSheetWaitNs = 10ull * NSEC_PER_SEC;
 constexpr int64_t kWelcomeShownSettleMs = 500;
