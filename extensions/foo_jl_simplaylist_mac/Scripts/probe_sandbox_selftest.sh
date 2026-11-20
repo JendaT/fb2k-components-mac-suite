@@ -779,8 +779,8 @@ def prefs_trial(index, trial):
     drive = trial.get("drive") is True
     now += 1000000
     lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
-    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 cards=7 help=4 help_texts=4 overlaps=0 outside=0 cut=0" % (now, index))
-    lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 cards=7 help=4 help_texts=4 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
     for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png"):
         open(os.path.join(os.path.dirname(events_path), name), "wb").close()
         lines.append("# prefs_png\t%d\tstatus=ok file=%s w=1320 h=2632" % (now, name))
