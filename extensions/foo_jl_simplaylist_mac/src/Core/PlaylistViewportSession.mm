@@ -279,7 +279,7 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     }
 }
 
-void PlaylistViewportSession::openIfDifferent() {
+bool PlaylistViewportSession::openIfDifferent() {
     // A set change comes here, a removal among them, whichever playlist is on screen: what's kept for one that's gone goes
     // now, not at quit. The open below drops the one on screen's if it went.
     dropParkedOfRemoved();
@@ -289,13 +289,16 @@ void PlaylistViewportSession::openIfDifferent() {
         // one was made while the host had another playlist active, and it switched back before this handler ran: nothing
         // here saw it go. The list held and the groups up are from before that event, and with the count kept nothing else
         // would see it (FX5). So the list is opened again as a refresh, as for an edit that can't be built on: taken again
-        // and validated with the groups kept, or a window if the count moved.
-        if (m_current && m_layouts.markedSince(*m_current, m_heardMarks)) open();
-        return;
+        // and validated with the groups kept, or a window if the count moved. The host's undo and redo of the active
+        // playlist come this way: two switches, and the clear and add heard by no item callback of the panels' (D303).
+        if (!m_current || !m_layouts.markedSince(*m_current, m_heardMarks)) return false;
+        open();
+        return true;
     }
     const std::optional<PlaylistRef> left = m_current;
     open();
     if (followsActive()) m_hooks.activeOpened(left);
+    return true;
 }
 
 void PlaylistViewportSession::secondRun(const PlaylistRef &target) {

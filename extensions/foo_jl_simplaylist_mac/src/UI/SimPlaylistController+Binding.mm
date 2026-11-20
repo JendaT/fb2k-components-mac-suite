@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistPreferences.h"
 #import "SimPlaylistRoleBand.h"
@@ -177,7 +178,7 @@ static const int64_t kBandNoteSeconds = 3;
 // reads the band), and the band reads again in case the playlist stayed and only the state moved.
 - (void)roleTargetChanged {
     _roleTarget->invalidate();
-    _session->openIfDifferent();
+    if (_session->openIfDifferent()) [self headerSortNoteOpened];
     [self refreshBand];
 }
 

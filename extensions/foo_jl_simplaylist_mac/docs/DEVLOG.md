@@ -5460,3 +5460,35 @@ p8-design Z8 and 2.3 item 3, with L8 (the mark has `us=` and is on the Perturbed
   so the answer reads `via=key`), only while that button's key equivalent is Return.
 - **Tests**: `SimPlaylistWelcomeSheetTests` "nothing empty": Done is the default button and the window doesn't prevent
   termination; with the line taken out, both style rows fail. The sandbox's classic and quit runs are the host check.
+
+## 2026-11-20: a header sort's mark goes when its sort is undone (P9-F1, D303)
+
+- **Found in the sandbox** (`p9u-sort`, d3f3505a's archive): on the active panel, Cmd+Z and Undo Sort put the order back
+  exactly (each undo's order hash equals the earlier step's), but the mark and the chevron stayed (`mark_col=same` after
+  both undos and after Undo Sort), so the next header menu checked Sort Descending on a list that wasn't sorted. The
+  bound variant passed.
+- **Measured** (events of the same run; listops' undo and redo read the same in W1's run and the P9 tip's): Cmd+Z, Undo
+  Sort and Redo on the active playlist reach the panels' own callback (`playlist_callback_single`) as two
+  `on_playlist_switch` calls and no item event: `cb_switch` twice per step, no `h_removed`, `h_added` or `delta_b`. The
+  layout store's callback (a `playlist_callback`) still marks the playlist, so the first switch's handler opens the list
+  again for an item event no flush brought (FX5, `openIfDifferent`), and the second opens nothing. M4's clear and add
+  are what a `playlist_callback` hears: the bound callback hears a bound playlist's undo that way (`b_edits` 2 in
+  `p9u-sort-bound`), which is why that variant's mark ended at its flush. P9-7 ended the mark on a delta that moved
+  tracks and on the panel showing another playlist; the active panel's undo is neither.
+- **Fix**: `PlaylistViewportSession::openIfDifferent` returns whether it opened, another playlist or the one on screen
+  again, and the controller ends the mark on such an open: the switch and set-change handlers and a role target's
+  change. The rules are `SortMarkKeeper` in Core/ColumnSort.h (set while the panel shows the playlist; a flush whose
+  delta moved the mark's playlist's tracks, another playlist shown, an open from `openIfDifferent` and the column's
+  removal end it; a change of tags or another playlist's edit doesn't), which the header sort category now keeps in
+  place of its optional. A sort's own reorder still ends the mark before it in its flush, and the sort sets the new one
+  after (unchanged).
+- **Not changed here**: P9-8 arms Cmd+Z and Undo Sort with the mark live as the panel's own reorder and flushes at once.
+  On the active playlist that flush holds nothing, so the list opens again unarmed on the switches' handler: the main
+  variant's undo steps read `own_windows` 0 in both arms, and only `bound_undo` is armed. Reported with D303's batch.
+- **Tests**: `ColumnSortTests` (the keeper's transitions) and `PlaylistViewportSessionTests` `tableSortMark` (the Rig
+  keeps the mark as the controller does: a sort's own reorder; Cmd+Z and Redo on the active playlist as the host sends
+  them, made in the fake by going to no playlist and back around the undo in one turn; a switch away and back with no
+  edit and a change of tags, which leave it; a bound panel's undo and redo). With the open's note taken out of the Rig's
+  switch handler, as before the fix, four checks fail (the active undo's and redo's).
+- **Classic**: unchanged. With no header sort there is no mark, and the session's paths are the same (benchmark checksum
+  4419639474). Untested in the host until `--sort` runs again.

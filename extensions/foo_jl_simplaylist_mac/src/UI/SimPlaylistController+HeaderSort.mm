@@ -78,7 +78,8 @@ struct OwnReorderScope {
         const ColumnSortState state = [[self headerSortCommands] columnSortState];
         NSString *name = column.name ?: @"";
         NSString *key = [SimPlaylistHeaderBar sortKeyForColumn:column];
-        items = simplaylist::headerSortItems(name.UTF8String ?: "", key.UTF8String ?: "", sortable, state, self->_sortMark);
+        items = simplaylist::headerSortItems(name.UTF8String ?: "", key.UTF8String ?: "", sortable, state,
+                                             self->_sortMark.mark());
     });
     return items;
 }
@@ -103,7 +104,7 @@ struct OwnReorderScope {
         NSString *key = [SimPlaylistHeaderBar sortKeyForColumn:column];
         const std::string columnKey = key.UTF8String ?: "";
         const bool down = descending ? descending.boolValue
-                                     : simplaylist::nextSortDirection(self->_sortMark, columnKey) ==
+                                     : simplaylist::nextSortDirection(self->_sortMark.mark(), columnKey) ==
                                            simplaylist::SortDirection::Descending;
         const PlaylistRef sorted = *ref;
         __weak SimPlaylistController *weakSelf = self;
@@ -160,61 +161,65 @@ struct OwnReorderScope {
 
 - (void)undoWithHeaderSortMark {
     PlaylistCommands *commands = [self headerSortCommands];
-    if (!self->_sortMark || !self->_sortMark->madeUndoPoint || !headerSortOwnWindow()) {
+    const std::optional<SortMark> &mark = self->_sortMark.mark();
+    if (!mark || !mark->madeUndoPoint || !headerSortOwnWindow()) {
         [commands undoPanelPlaylist];
         return;
     }
     // The flush-first rule: an edit the callbacks noted since the sort ends its mark first, and then this undo is no longer
     // the sort's.
     SimPlaylistCallbackManager::instance().flushPendingNow();
-    if (!self->_sortMark || !self->_sortMark->madeUndoPoint) {
+    if (!mark || !mark->madeUndoPoint) {
         [commands undoPanelPlaylist];
         return;
     }
     // The undo puts back the order from before the sort (N4: its undo point is the sort's), so it's the panel's own reorder
-    // too (P9-8): armed for its flush, made here rather than on the callbacks' hop, then cleared.
+    // too (P9-8): armed for its flush, made here rather than on the callbacks' hop, then cleared. On the active playlist the
+    // host's undo brings no item event to that flush, only two switches, whose handler opens the list again unarmed and
+    // ends the mark there (D303).
     const OwnReorderScope ownReorder{*self->_session};
-    self->_session->expectOwnReorder(self->_sortMark->ref);
+    self->_session->expectOwnReorder(mark->ref);
     [commands undoPanelPlaylist];
     SimPlaylistCallbackManager::instance().flushPendingNow();
 }
 
 #pragma mark - The mark
 
-// Only while the panel still shows that playlist: a sort that ended after a switch sets nothing.
-- (void)setHeaderSortMark:(const SortMark &)mark {
-    if (self->_session->current() != std::optional<PlaylistRef>(mark.ref)) return;
-    self->_sortMark = mark;
-    [self->_columnsController setSortIndicatorColumnIdentifier:@(mark.columnId.c_str()) descending:mark.descending];
+// The header bar's chevron, as the mark now is.
+- (void)showHeaderSortMark {
+    const std::optional<SortMark> &mark = self->_sortMark.mark();
+    if (mark) {
+        [self->_columnsController setSortIndicatorColumnIdentifier:@(mark->columnId.c_str()) descending:mark->descending];
+    } else {
+        [self->_columnsController setSortIndicatorColumnIdentifier:nil descending:NO];
+    }
 }
 
-- (void)clearHeaderSortMark {
-    if (!self->_sortMark) return;
-    self->_sortMark.reset();
-    [self->_columnsController setSortIndicatorColumnIdentifier:nil descending:NO];
+// Only while the panel still shows that playlist: a sort that ended after a switch sets nothing.
+- (void)setHeaderSortMark:(const SortMark &)mark {
+    if (self->_sortMark.set(mark, self->_session->current())) [self showHeaderSortMark];
 }
 
 - (void)headerSortNoteChanges:(const simplaylist::PlaylistChanges &)changes {
-    if (!self->_sortMark) return;
-    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
-        if (delta.ref == self->_sortMark->ref && delta.movesTracks) {
-            [self clearHeaderSortMark];
-            return;
-        }
-    }
+    if (self->_sortMark.noteFlush(changes.deltas)) [self showHeaderSortMark];
 }
 
 - (void)headerSortNoteShowing:(const std::optional<PlaylistRef> &)ref {
-    if (self->_sortMark && ref != std::optional<PlaylistRef>(self->_sortMark->ref)) [self clearHeaderSortMark];
+    if (self->_sortMark.noteShowing(ref)) [self showHeaderSortMark];
+}
+
+- (void)headerSortNoteOpened {
+    if (self->_sortMark.noteOpened()) [self showHeaderSortMark];
 }
 
 - (void)headerSortNoteColumnsChanged {
-    if (!self->_sortMark) return;
-    NSString *key = @(self->_sortMark->columnId.c_str());
+    const std::optional<SortMark> &mark = self->_sortMark.mark();
+    if (!mark) return;
+    NSString *key = @(mark->columnId.c_str());
     for (ColumnDefinition *column in self->_columnsController.columns) {
         if ([[SimPlaylistHeaderBar sortKeyForColumn:column] isEqualToString:key]) return;
     }
-    [self clearHeaderSortMark];
+    if (self->_sortMark.clear()) [self showHeaderSortMark];
 }
 
 @end
@@ -293,9 +298,10 @@ struct OwnReorderScope {
 }
 
 - (NSString *)probeSortMark {
-    if (!_sortMark) return nil;
-    return [NSString stringWithFormat:@"column=%s descending=%d undo=%d", _sortMark->columnId.c_str(),
-                                      _sortMark->descending ? 1 : 0, _sortMark->madeUndoPoint ? 1 : 0];
+    const std::optional<SortMark> &mark = _sortMark.mark();
+    if (!mark) return nil;
+    return [NSString stringWithFormat:@"column=%s descending=%d undo=%d", mark->columnId.c_str(), mark->descending ? 1 : 0,
+                                      mark->madeUndoPoint ? 1 : 0];
 }
 
 - (NSString *)probeSortIndicator {

@@ -82,14 +82,70 @@ inline std::optional<std::string> columnSortPattern(const ColumnSortInput &input
 enum class SortDirection { Ascending, Descending };
 
 // A panel's last header sort while it still describes the list (P9-D14): the playlist, the column and which way. Set
-// after the sort's own flush; cleared by an add, a remove, a reorder or a replace of that playlist, a switch, a rebind
-// and the column's removal, never by a change of a track's tags (N14). madeUndoPoint (N4): the sort reordered the list
-// with an undo point of its own, so Undo Sort undoes exactly it; false for a click that found the list in order already.
+// after the sort's own flush; cleared by an add, a remove, a reorder or a replace of that playlist (the host's undo and
+// redo of it among them), a switch, a rebind and the column's removal, never by a change of a track's tags (N14).
+// madeUndoPoint (N4): the sort reordered the list with an undo point of its own, so Undo Sort undoes exactly it; false
+// for a click that found the list in order already. SortMarkKeeper below holds it and says what ends it.
 struct SortMark {
     PlaylistRef ref;
     std::string columnId;
     bool descending = false;
     bool madeUndoPoint = false;
+};
+
+// The panel's mark and what ends it (P9-D14, N14, D303), for the controller's header sort category to keep
+// (UI/SimPlaylistController+HeaderSort.mm). Each call returns whether the mark changed, for the header bar's chevron to
+// follow. Main thread.
+//
+// The host's undo and redo, Cmd+Z and Undo Sort among them, reach a panel in one of two ways, measured in the sandbox
+// (D303): a panel on a playlist that isn't active hears a clear and an add from the bound callback, a flush whose delta
+// moved tracks (noteFlush); a panel on the active playlist hears no item event at all, only two playlist switches, and its
+// session opens the list again on the switch's handler because the layout store marked the playlist since the panel last
+// heard every change to it (PlaylistViewportSession::openIfDifferent returns true, noteOpened). Either ends the mark. A
+// sort's own reorder ends the mark before it in its flush, and the sort sets the new one after that flush.
+class SortMarkKeeper {
+public:
+    const std::optional<SortMark> &mark() const { return m_mark; }
+
+    // A sort's answer, after its flush (sorted, or in order already): taken only while the panel shows that playlist, so a
+    // sort that ended after a switch sets nothing.
+    bool set(const SortMark &mark, const std::optional<PlaylistRef> &showing) {
+        if (showing != std::optional<PlaylistRef>(mark.ref)) return false;
+        m_mark = mark;
+        return true;
+    }
+
+    // A flush's deltas, anything with ref and movesTracks (PlaylistDelta): one for the mark's playlist whose tracks moved,
+    // by an add, a remove, a reorder or a replace, ends it. A change of tags in place doesn't, nor another playlist's.
+    template <class Deltas>
+    bool noteFlush(const Deltas &deltas) {
+        if (!m_mark) return false;
+        for (const auto &delta : deltas) {
+            if (delta.ref == m_mark->ref && delta.movesTracks) return clear();
+        }
+        return false;
+    }
+
+    // The playlist the panel shows from here on (its open's showing): another one, or none, ends it.
+    bool noteShowing(const std::optional<PlaylistRef> &ref) {
+        if (m_mark && ref != std::optional<PlaylistRef>(m_mark->ref)) return clear();
+        return false;
+    }
+
+    // The panel's session opened its playlist for a host event or a rebind (PlaylistViewportSession::openIfDifferent
+    // returned true): another playlist, or the one on screen again for an item event no flush brought, as the host's undo
+    // and redo of the active playlist are. Ends it.
+    bool noteOpened() { return clear(); }
+
+    // Ends it, if there is one: also the panel's columns changing to leave none with its key.
+    bool clear() {
+        if (!m_mark) return false;
+        m_mark.reset();
+        return true;
+    }
+
+private:
+    std::optional<SortMark> m_mark;
 };
 
 // A click's direction (P9-D12): Descending only when the panel's live mark is this column, ascending. Any other click

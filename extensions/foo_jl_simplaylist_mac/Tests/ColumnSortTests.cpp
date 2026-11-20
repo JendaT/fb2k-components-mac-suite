@@ -8,7 +8,10 @@
 //  provider column with and without a sort script and one that's position-dependent; which way a click sorts (P9-D12);
 //  the identity order; the header menu's titles and its sort block (N4: Undo Sort only with a live mark whose sort made an
 //  undo point; the check mark on the mark's direction, only in its column's menu; both sort items disabled for a column
-//  that can't sort or a state that isn't Enabled). Run by Scripts/build.sh.
+//  that can't sort or a state that isn't Enabled); and the mark's transitions (SortMarkKeeper, P9-D14, N14, D303): a
+//  sort's own reorder ends the mark before it and the sort sets the new one after, Cmd+Z, Undo Sort and Redo end it on
+//  the active playlist (two switches and an open, no item event) and on a bound panel's (a clear and an add from the
+//  bound callback), and a change of tags or another playlist's edit leaves it. Run by Scripts/build.sh.
 //
 
 #include "../src/Core/ColumnSort.h"
@@ -213,6 +216,115 @@ void testMenu() {
     }
 }
 
+// A flush's delta as the keeper reads it, PlaylistDelta's two fields.
+struct Delta {
+    PlaylistRef ref;
+    bool movesTracks = false;
+};
+
+// The mark as "<column> d=0|1 u=0|1", "-" for none.
+std::string markText(const SortMarkKeeper &keeper) {
+    const std::optional<SortMark> &mark = keeper.mark();
+    if (!mark) return "-";
+    return mark->columnId + " d=" + (mark->descending ? "1" : "0") + " u=" + (mark->madeUndoPoint ? "1" : "0");
+}
+
+SortMark markOn(const PlaylistRef &ref, bool descending, bool undo) {
+    SortMark made = mark("builtin.title", descending, undo);
+    made.ref = ref;
+    return made;
+}
+
+void testMarkKeeper() {
+    const PlaylistRef a = refOf(1), b = refOf(2);
+    const std::vector<Delta> nothing;
+
+    g_context = "mark: set only while the panel shows that playlist";
+    {
+        SortMarkKeeper keeper;
+        CHECK(!keeper.set(markOn(a, false, true), b), "a sort of A ending while the panel shows B sets nothing");
+        CHECK(!keeper.set(markOn(a, false, true), std::nullopt), "nor while it shows none");
+        CHECK_STR(markText(keeper), "-", "no mark");
+        CHECK(keeper.set(markOn(a, false, true), a), "while it shows A, set");
+        CHECK_STR(markText(keeper), "builtin.title d=0 u=1", "ascending, with its undo point");
+    }
+
+    // A panel on A, sorted ascending, then clicked again: the second sort's reorder reaches the panel's flush first,
+    // which ends the first sort's mark, and the second sort sets its own after that flush.
+    g_context = "mark: a sort's own reorder ends the mark before it, and the sort's mark is set after its flush";
+    {
+        SortMarkKeeper keeper;
+        keeper.set(markOn(a, false, true), a);
+        CHECK(keeper.noteFlush(std::vector<Delta>{{a, true}}), "the second sort's reorder ends the first sort's mark");
+        CHECK_STR(markText(keeper), "-", "gone");
+        CHECK(keeper.set(markOn(a, true, true), a), "the second sort's mark, after its flush");
+        CHECK_STR(markText(keeper), "builtin.title d=1 u=1", "descending");
+        CHECK(!keeper.noteShowing(a), "the reorder's open still shows A");
+        CHECK(!keeper.noteFlush(std::vector<Delta>{{a, false}}), "a change of tags in A leaves it");
+        CHECK(!keeper.noteFlush(std::vector<Delta>{{b, true}}), "so does an edit of B");
+        CHECK(!keeper.noteFlush(nothing), "and a flush with no delta");
+        CHECK_STR(markText(keeper), "builtin.title d=1 u=1", "still descending");
+    }
+
+    // The host's undo of the active playlist, as measured in the sandbox (D303): the panels' own callback hears two
+    // switches and no item event, so the controller's armed flush right after its Cmd+Z or Undo Sort holds nothing, and
+    // the first switch's handler opens the list again for the change no flush brought; the second opens nothing.
+    g_context = "mark: Cmd+Z or Undo Sort on the active playlist ends it at the switch handler's open";
+    {
+        SortMarkKeeper keeper;
+        keeper.set(markOn(a, true, true), a);
+        CHECK(!keeper.noteFlush(nothing), "the undo's own flush brings no delta, and the mark stays for now");
+        CHECK_STR(markText(keeper), "builtin.title d=1 u=1", "as P9-7 left it, which D303 found");
+        CHECK(keeper.noteOpened(), "the first switch's handler opened A again: the mark goes");
+        CHECK_STR(markText(keeper), "-", "gone, the chevron with it");
+        CHECK(!keeper.noteOpened(), "a later open has nothing to end");
+    }
+
+    // A click that finds the list in its order already sets a mark with no undo point and leaves the host's redo point;
+    // a Redo then reorders the list and comes the same way as an undo.
+    g_context = "mark: Redo on the active playlist ends it the same way";
+    {
+        SortMarkKeeper keeper;
+        keeper.set(markOn(a, false, false), a);
+        CHECK(!keeper.noteFlush(nothing), "the redo's events bring no delta");
+        CHECK(keeper.noteOpened(), "the switch handler's open ends it");
+        CHECK_STR(markText(keeper), "-", "gone");
+    }
+
+    // A bound panel on B while A is active: the bound callback hears B's undo and redo as a clear and an add, one delta
+    // that moved B's tracks in the flush the controller makes right after.
+    g_context = "mark: a bound panel's Cmd+Z, Undo Sort or Redo ends it at its flush";
+    {
+        SortMarkKeeper keeper;
+        keeper.set(markOn(b, false, true), b);
+        CHECK(keeper.noteFlush(std::vector<Delta>{{b, true}}), "the clear and the add: one delta for B, tracks moved");
+        CHECK_STR(markText(keeper), "-", "gone");
+        keeper.set(markOn(b, false, false), b);
+        CHECK(keeper.noteFlush(std::vector<Delta>{{a, false}, {b, true}}), "a redo's, behind another playlist's delta");
+        CHECK_STR(markText(keeper), "-", "gone");
+    }
+
+    g_context = "mark: the panel showing another playlist or none ends it";
+    {
+        SortMarkKeeper keeper;
+        keeper.set(markOn(a, false, true), a);
+        CHECK(keeper.noteShowing(b), "B now");
+        CHECK_STR(markText(keeper), "-", "gone");
+        keeper.set(markOn(a, false, true), a);
+        CHECK(keeper.noteShowing(std::nullopt), "none now");
+        CHECK(!keeper.noteShowing(std::nullopt), "nothing more to end");
+    }
+
+    g_context = "mark: clear, for the column's removal";
+    {
+        SortMarkKeeper keeper;
+        CHECK(!keeper.clear(), "nothing to clear");
+        keeper.set(markOn(a, false, true), a);
+        CHECK(keeper.clear(), "cleared");
+        CHECK_STR(markText(keeper), "-", "gone");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -222,5 +334,6 @@ int main() {
     testIdentity();
     testTitles();
     testMenu();
+    testMarkKeeper();
     TEST_MAIN_END();
 }

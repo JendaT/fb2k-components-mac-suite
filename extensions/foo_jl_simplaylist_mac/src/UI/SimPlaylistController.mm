@@ -585,7 +585,9 @@
 
 - (void)handlePlaylistSwitched {
     SPL_MARK(h_switch);
-    _session->openIfDifferent();
+    // An open here ends a header sort's mark: another playlist, or this one again for a change no flush brought, which is
+    // how the host's undo and redo of the active playlist reach the panel (D303).
+    if (_session->openIfDifferent()) [self headerSortNoteOpened];
 }
 
 // A playlist was created, removed, or the tab order was rearranged. Runs on the main queue after
@@ -599,7 +601,7 @@
 - (void)handlePlaylistSetChanged {
     // A role panel's playlist may have come or gone: its target asks the router again (W14).
     [self roleTargetInvalidate];
-    _session->openIfDifferent();
+    if (_session->openIfDifferent()) [self headerSortNoteOpened];
 }
 
 // Resolve the playlist a user action should act on: the panel's playlist (the active one, or a bound panel's target),

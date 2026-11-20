@@ -3791,6 +3791,15 @@ gate's 1000 ms (N3: a sort's abort ends it within a track's format, not at the t
 nothing playing, and the scratch playlist was found in the order launch 1 noted, then removed; it says whether the sort's work
 was aborted by the quit or came back first.
 
+**The host's undo on the active playlist** (D303, measured on d3f3505a's archive in `p9u-sort`, and the same in listops'
+undo and redo steps): Cmd+Z, Undo Sort and Redo on the active playlist reach the panels' own callback
+(`playlist_callback_single`) as two `on_playlist_switch` calls (`cb_switch` twice) and no item event (no `h_removed`,
+`h_added` or `delta_b` for the step), while the layout store's callback marks the playlist. The switch handler then opens the
+list again for the change no flush brought (`openIfDifferent`, FX5: `rebuild_b` after the first `h_switch`, nothing after the
+second), and from P9-F1 that open ends the mark, so `mark_col=-` after each undo. A bound panel's playlist that isn't active
+hears its undo from the bound callback as a clear and an add (`b_edits` 2), a delta that moves tracks, which ends the mark at
+the controller's flush right after the key; the bound variant passed on d3f3505a for that reason.
+
 The report's `## Header sort` lists each launch's checks, then for the sort steps (`10k_click`, `10k_click_again`, the menu's,
 the 50k ones, `200k_click`, `bound_click`) and from P9-8 the first undo of each and Undo Sort (`10k_undo`, `10k_undo_sort`, the
 50k ones, `200k_undo`, `bound_undo`) the main-thread spans, `sort_order` off main, the longest gap, the groups before and after
@@ -3803,7 +3812,10 @@ point (N4), are the panel's own reorder (`PlaylistViewportSession::expectOwnReor
 once its flush has run). That flush, which would keep the old groups up until validation (about 130 ms at 50k, measured), opens
 a window instead, landing on the row that was on top before the edit, so the first draw has the new groups: in the on arm a
 sort step's `sort_flush` holds that window's read on main (its `sync` spans, as a count-changing replace's), and an undo's
-flush runs inside its step's ⌘Z or Undo Sort rather than on the callbacks' hop. Other panels on the
+flush runs inside its step's ⌘Z or Undo Sort rather than on the callbacks' hop. That holds for a bound panel's undo only
+(`bound_undo` own_windows 1 on d3f3505a): on the active playlist the host's undo brings that flush no item event (above), so
+the list opens again unarmed on the switches' handler and the main variant's undo steps read `own_windows` 0 in both arms.
+Other panels on the
 playlist, other components' sorts, Randomize, Reverse, the Sort submenu, a second ⌘Z and Redo keep today's path. Until its
 correction lands, that window stands for the groups P9-7 kept: an undo then (armed or not, a second ⌘Z and Redo too), and any
 replaceAll that keeps the count, lands on the row that was on top, as the kept groups showed it, not on the first track where
@@ -3826,11 +3838,13 @@ first run. The quit pair's census reads changed (the scratch playlist added by l
 doesn't hold it.
 
 The unit side: `ColumnSortTests` (plain C++: what each column sorts by, the direction, the identity, the titles, the menu's
-block), `PlaylistCommandsTests` (the fake host's deferred sort: the lock, a change during the compute, one undo point and one
-reorder, a bound ref, a second request, a pattern that compiles to nothing), `PlaylistDeltaTests` and `PlaylistChangeFlushTests`
-(`movesTracks`, a replace), `SimPlaylistHeaderBarTests` (no pixel golden: the chevron only in its cell, none drawn as before; the
-click table), `SimPlaylistHeaderSortMenuTests` (the items) and `OpenPathProbeCoreTests` (`SortSettle`, `MainGapTicks`, the menu
-text).
+block, the mark's transitions in `SortMarkKeeper`), `PlaylistViewportSessionTests`' `tableSortMark` (the mark through the
+session with the controller's wiring: a sort's own reorder, Cmd+Z and Redo on the active playlist as the host sends them, a
+bound panel's undo and redo), `PlaylistCommandsTests` (the fake host's deferred sort: the lock, a change during the compute, one
+undo point and one reorder, a bound ref, a second request, a pattern that compiles to nothing), `PlaylistDeltaTests` and
+`PlaylistChangeFlushTests` (`movesTracks`, a replace), `SimPlaylistHeaderBarTests` (no pixel golden: the chevron only in its
+cell, none drawn as before; the click table), `SimPlaylistHeaderSortMenuTests` (the items) and `OpenPathProbeCoreTests`
+(`SortSettle`, `MainGapTicks`, the menu text).
 
 **Not verified in the host**: all of it, until the orchestrator runs `--sort`, `--sort --bound` and `--sort --quit`: every
 timing, the host's undo and reorder costs at 200k, the stale header duration, and whether a real click in a background launch

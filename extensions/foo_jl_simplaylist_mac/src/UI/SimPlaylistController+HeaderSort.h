@@ -16,15 +16,20 @@
 //  Dropped, Cancelled and Gone: nothing.
 //
 //  The mark is cleared by an add, a remove, a reorder or a replace of its playlist in the panel's apply path (a delta's
-//  movesTracks), by the panel showing another playlist or none (a switch, a bound panel's target, a role's rebind), and by a
-//  change of columns that leaves none with its key. A change of tags (a modify) leaves it. The header bar's chevron follows
-//  it.
+//  movesTracks), by the panel showing another playlist or none (a switch, a bound panel's target, a role's rebind), by an
+//  open the session made for a host event or a rebind (openIfDifferent returning true), and by a change of columns that
+//  leaves none with its key. A change of tags (a modify) leaves it. The header bar's chevron follows it. The host's undo
+//  and redo, Cmd+Z and Undo Sort among them, end it one of two ways (D303): a bound panel on a playlist that isn't active
+//  hears a clear and an add from the bound callback, a delta that moved tracks; a panel on the active playlist hears only
+//  two switches, and its session opens the list again on their handler for the change no flush brought. The rules are
+//  Core/ColumnSort.h's SortMarkKeeper.
 //
 //  P9-8 (P9-D15, N4, N15): the sort's reorder is the session's own reorder (PlaylistViewportSession::expectOwnReorder), armed
 //  right before the reorder and cleared once its flush has run, so that flush opens a window with the new groups instead of
 //  keeping the old ones until validation. Cmd+Z and Undo Sort are armed the same way only while the mark is live and its sort
-//  made the undo point, and then flush at once; any other undo, and every redo, goes as before. A probe plan's
-//  "own_window": false leaves everything unarmed, for the A/B.
+//  made the undo point, and then flush at once; any other undo, and every redo, goes as before. On the active playlist that
+//  flush finds nothing, as the host's undo brings the panel no item event (D303), and the list opens again unarmed on the
+//  switches' handler. A probe plan's "own_window": false leaves everything unarmed, for the A/B.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone.
 //
@@ -65,9 +70,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)undoWithHeaderSortMark;
 
 // What clears the mark: a flush's changes, from the panel's apply path; the playlist the panel now shows, from its open
-// (SimPlaylistPanelSide::showing); a change of the panel's columns.
+// (SimPlaylistPanelSide::showing); an open the session made for a host event or a rebind (its openIfDifferent returned
+// true: the switch and set-change handlers, a role target's change); a change of the panel's columns.
 - (void)headerSortNoteChanges:(const simplaylist::PlaylistChanges &)changes;
 - (void)headerSortNoteShowing:(const std::optional<simplaylist::PlaylistRef> &)ref;
+- (void)headerSortNoteOpened;
 - (void)headerSortNoteColumnsChanged;
 
 @end

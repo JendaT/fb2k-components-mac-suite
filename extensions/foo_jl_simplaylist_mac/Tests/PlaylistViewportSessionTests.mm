@@ -46,6 +46,7 @@
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/ColumnSort.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/FinderOpenDetector.h"
 #include "../src/Core/GroupCacheStore.h"
@@ -448,6 +449,9 @@ public:
     size_t landedRows = 0;  // the rows up when the last of them landed, which those reads go by
     int activeOpens = 0;    // activeOpened: another active playlist opened, in a panel that follows it
     std::optional<PlaylistRef> lastLeft;  // the playlist the last of them left
+    // The header sort category's mark (P9-7, D303), as the controller keeps it: showing() here, a flush and an open
+    // from a host event in the Rig's handlers.
+    SortMarkKeeper sortMark;
 
     RigViewport(FakeProbe &probe, FakeDetector &detector, Shared &shared)
         : m_probe(probe), m_detector(detector), m_shared(shared) {}
@@ -480,7 +484,7 @@ public:
     void openBegan(const std::optional<PlaylistRef> &) override {}
     void leftPlaylist() override {}
     void rowsMayHaveMoved() override {}
-    void showing(const std::optional<PlaylistRef> &) override {}
+    void showing(const std::optional<PlaylistRef> &ref) override { sortMark.noteShowing(ref); }
     void landed() override {
         landings++;
         landedRows = m_probe.itemCount();
@@ -560,6 +564,7 @@ public:
     const int &knobWaits = session.counts().knobWaits;
     const int &knobWatches = m_viewport.knobWatches;
     const RefreshPlan::Kind &lastPlan = session.counts().lastPlan;
+    SortMarkKeeper &sortMark = m_viewport.sortMark;
 
     Rig() : m_own(std::make_unique<Shared>()), shared(*m_own), host(shared.host), store(shared.store), layouts(shared.layouts) {
         start();
@@ -591,8 +596,8 @@ public:
             case FakeEvent::PlaylistsRemoved:
             case FakeEvent::PlaylistsReordered:
             case FakeEvent::PlaylistSwitched:
-                // -handlePlaylistSetChanged and -handlePlaylistSwitched.
-                session.openIfDifferent();
+                // -handlePlaylistSetChanged and -handlePlaylistSwitched: an open there ends a header sort's mark.
+                if (session.openIfDifferent()) sortMark.noteOpened();
                 break;
             case FakeEvent::SelectionChanged:
             case FakeEvent::FocusChanged:
@@ -617,10 +622,11 @@ public:
         }
     }
 
-    // -applyPlaylistChanges:changedTracks:.
+    // -applyPlaylistChanges:changedTracks:, a header sort's mark after the session's part (-headerSortNoteChanges:).
     void applyChanges(const PlaylistChangesPtr &changes, const std::vector<std::string> &changedTracks) {
         lastFlush = changes;
         session.applyChanges(*changes, changedTracks.empty() ? nullptr : std::make_shared<const FakeChangedTracks>(changedTracks));
+        sortMark.noteFlush(changes->deltas);
     }
 
     // Lookups first, as their answers can start spans, then jobs, until nothing's left.
@@ -4210,6 +4216,156 @@ void tableOwnReorder() {
     }
 }
 
+// A header sort's mark (P9-7, P9-D14, N14) through the product's session, with the controller's wiring the Rig has: the
+// mark ends at a flush whose delta moved its playlist's tracks, at an open for another playlist, and at an open the
+// switch or set-change handler made (openIfDifferent returning true). D303 found Cmd+Z and Undo Sort leaving it on the
+// active playlist: there the host's undo, and its redo, reach the panel as two switches and no item event of the
+// panels' own callback, so no delta ended it, though the switch handler opened the list again for the change no flush
+// brought.
+void tableSortMark() {
+    // The list's tracks in order, by path.
+    const auto orderOf = [](Rig &r, const PlaylistRef &ref) {
+        std::vector<std::string> paths;
+        const auto tracks = r.host.fakeSnapshot(ref);
+        for (size_t i = 0; i < tracks->count(); i++) paths.push_back(tracks->track(i).path);
+        return paths;
+    };
+    // A header sort as the controller makes it on the host: one undo point and one reorder (PlaylistCommands), the
+    // flush at once (-headerSortEnded:), then the mark, if the panel still shows the playlist. The move of the first
+    // 902 tracks to before to (counted after they're taken out, so at most kTracks - 902) stands for the order. True
+    // when the flush left no mark before the new one was set.
+    const auto headerSort = [](Rig &r, const PlaylistRef &ref, bool descending, size_t to) {
+        r.host.undoBackup(ref);
+        r.host.moveTracks(ref, 0, 902, to);
+        r.shared.flushNow();
+        const bool endedBefore = !r.sortMark.mark();
+        r.sortMark.set(SortMark{ref, "builtin.title", descending, true}, r.session.current());
+        return endedBefore;
+    };
+    // The host's undo or redo of the active playlist as a panel on it hears it (D303, measured in the sandbox's sort
+    // and listops trials): two switches, and no item event of the panels' own callback, while the layout store's
+    // callback marks the playlist. The fake gets there by going to no playlist and back around it in one turn, so its
+    // clear and add land while nothing is active. Then the controller's own flush right after the key
+    // (-undoWithHeaderSortMark), which finds nothing, and the switches' handlers.
+    const auto hostRestoreOfActive = [](Rig &r, const PlaylistRef &ref, bool redo) {
+        r.host.activate(std::nullopt);
+        const bool restored = redo ? r.host.redoRestore(ref) : r.host.undoRestore(ref);
+        r.host.activate(ref);
+        r.shared.flushNow();
+        return restored;
+    };
+
+    g_context = "sort mark: a sort's own reorder ends the mark before it in its flush, and the sort's is set after";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        CHECK(headerSort(r, a, false, 1000), "no mark before the first sort");
+        CHECK(r.sortMark.mark() && !r.sortMark.mark()->descending, "the first sort's mark, ascending");
+        r.settle();
+        CHECK(r.sortMark.mark().has_value(), "validation after the reorder leaves it");
+        CHECK(headerSort(r, a, true, 600), "the second sort's reorder ended the first sort's mark in its flush");
+        CHECK(r.sortMark.mark() && r.sortMark.mark()->descending, "and the second sort's mark is up, descending");
+        r.settle();
+        CHECK(r.sortMark.mark().has_value(), "still up once settled");
+    }
+
+    g_context = "sort mark: Cmd+Z or Undo Sort on the active playlist ends it at the first switch's handler";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        const std::vector<std::string> start = orderOf(r, a);
+        headerSort(r, a, false, 1000);
+        r.settle();
+        r.resetCounts();
+        const int flushesBefore = r.shared.flushes;
+        CHECK(hostRestoreOfActive(r, a, false), "the sort's undo point");
+        CHECK(orderOf(r, a) == start, "the starting order back");
+        CHECK_EQ(r.shared.flushes, flushesBefore, "no item event for the panels' own callback: nothing to flush");
+        CHECK(r.sortMark.mark().has_value(), "so no delta ended the mark");
+        r.pump();
+        CHECK(isCurrent(r, a), "the panel never left A");
+        CHECK_EQ(r.opens, 1, "the first switch's handler opened A again for the change no flush brought; not the 2nd");
+        CHECK(!r.sortMark.mark().has_value(), "and that open ended the mark");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the starting order's groups");
+        CHECK(!r.sortMark.mark().has_value(), "still none");
+    }
+
+    // A click that finds the list in its order already sets a mark with no undo point and leaves the redo point.
+    g_context = "sort mark: Redo on the active playlist ends it the same way";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        headerSort(r, a, false, 1000);
+        const std::vector<std::string> sorted = orderOf(r, a);
+        r.settle();
+        hostRestoreOfActive(r, a, false);
+        r.settle();
+        CHECK(!r.sortMark.mark().has_value(), "the undo ended the sort's mark");
+        r.sortMark.set(SortMark{a, "builtin.artist", false, false}, r.session.current());
+        r.resetCounts();
+        CHECK(hostRestoreOfActive(r, a, true), "the redo point the undo made");
+        CHECK(orderOf(r, a) == sorted, "the sorted order back");
+        CHECK(r.sortMark.mark().has_value(), "no delta ended the mark");
+        r.pump();
+        CHECK_EQ(r.opens, 1, "the switch handler opened A again");
+        CHECK(!r.sortMark.mark().has_value(), "and ended it");
+    }
+
+    g_context = "sort mark: a switch away and back in one turn with no edit, and a change of tags, leave it";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        headerSort(r, a, false, 1000);
+        r.settle();
+        r.resetCounts();
+        r.host.activate(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.opens, 0, "nothing marked: the handlers opened nothing");
+        CHECK(r.sortMark.mark().has_value(), "the mark stays, as the list never changed");
+        r.host.retag(a, 10, 12, "retagged");
+        r.settle();
+        CHECK(r.sortMark.mark().has_value(), "a change of tags leaves it");
+        r.host.activate(b);
+        r.pump();
+        CHECK(!r.sortMark.mark().has_value(), "a switch to B ends it");
+    }
+
+    // A bound panel on B while A is active: B's events come from the bound callback, flagged, and its undo and redo are
+    // a clear and an add there (b_edits 2 in the sandbox's bound sort run), a delta that moved B's tracks.
+    g_context = "sort mark: a bound panel's Cmd+Z, Undo Sort or Redo ends it at the flush right after";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        CHECK(headerSort(r, b, false, 1000), "B sorted, by the bound callback's reorder");
+        CHECK(r.sortMark.mark().has_value(), "its mark up");
+        r.settle();
+        CHECK(r.host.undoRestore(b), "the sort's undo point");
+        r.shared.flushNow();
+        CHECK(r.lastFlush && r.lastFlush->boundNotes == 2, "a clear and an add from the bound callback");
+        CHECK(!r.sortMark.mark().has_value(), "which ended the mark");
+        r.settle();
+        r.sortMark.set(SortMark{b, "builtin.artist", false, false}, r.session.current());
+        CHECK(r.host.redoRestore(b), "the redo point");
+        r.shared.flushNow();
+        CHECK(!r.sortMark.mark().has_value(), "the redo's ended it too");
+        CHECK(isCurrent(r, b), "B on screen throughout");
+    }
+}
+
 void tableFailures() {
     g_context = "failures: a window's correction";
     {
@@ -6927,6 +7083,7 @@ int main(void) {
         tableWindowEdits();
         tableFullEdits();
         tableOwnReorder();
+        tableSortMark();
         tableBudgets();
         tableFailures();
         tablePatchedLists();

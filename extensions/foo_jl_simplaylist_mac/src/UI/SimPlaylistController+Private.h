@@ -79,9 +79,10 @@ class SdkPlaylistHost;
     // that _bandNoteSerial names clears it 3 s later; empty for none. A later Save's note takes its place and its timer.
     std::string _bandNote;
     unsigned _bandNoteSerial;
-    // The panel's header sort (P9-7, P9-D14, N4): its mark while it still describes the list on screen, nullopt for none.
-    // Set by the header sort category after a sort's own flush, cleared by what SimPlaylistController+HeaderSort.h names.
-    std::optional<simplaylist::SortMark> _sortMark;
+    // The panel's header sort (P9-7, P9-D14, N4): its mark while it still describes the list on screen, none for none.
+    // Set by the header sort category after a sort's own flush, ended by what SimPlaylistController+HeaderSort.h names
+    // (Core/ColumnSort.h's SortMarkKeeper).
+    simplaylist::SortMarkKeeper _sortMark;
 }
 
 @end

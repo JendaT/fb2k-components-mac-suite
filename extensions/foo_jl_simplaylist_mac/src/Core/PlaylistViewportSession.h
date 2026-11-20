@@ -302,8 +302,10 @@ public:
     // nothing to do. Lists kept for playlists that are gone are let go of here too, whatever's on screen. The one on
     // screen is opened again, as a refresh, if the store has marked it since the session last heard every change to it:
     // the host switched away and back before this ran, with an edit to it in between that no callback noted
-    // (m_heardMarks). activeOpened only for a panel that follows the active playlist.
-    void openIfDifferent();
+    // (m_heardMarks). activeOpened only for a panel that follows the active playlist. True when it opened, either way: the
+    // host's undo and redo of the active playlist reach a panel on it like that, two switches and no item event (D303), so
+    // the controller ends a header sort's mark on it (SortMarkKeeper::noteOpened).
+    bool openIfDifferent();
     // One flush of the host's item and metadb callbacks (PlaylistCallbacks.mm). If the panel's playlist is another
     // one by now, this is that switch, so it doesn't matter whether this or the switch's own event comes first.
     // Otherwise the list's deltas are applied where they can be (S20), only what they can't build on opens the
