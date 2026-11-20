@@ -13,8 +13,11 @@
 //                       as Ready, with no note).
 //    AlreadyShell       the window already uses JL Shell, changed in View › Layout › Edit Layout…; no button.
 //    InShell            using JL Shell since <date, time>, the previous layout saved; "JL Shell isn't loaded" when
-//                       jl_shell doesn't resolve; the way back by hand (N8). [Back] [Show Saved Layout in Finder].
-//    InShellEdited      as InShell, plus the note that going back keeps the edited version.
+//                       jl_shell doesn't resolve; the way back by hand (N8): copy the saved copy over UI-Layout.txt, or,
+//                       when there was none before the switch (existed=0), delete it, as Back does; then delete
+//                       state.txt (N17). [Back] [Show Saved Layout in Finder].
+//    InShellEdited      as InShell, plus the note that going back keeps the edited version, or, with no UI-Layout.txt
+//                       (N7), that it was removed and there's nothing to keep.
 //    LayoutChanged      "Your layout changed since the last trial", what each button keeps (N17). [Switch] when jl_shell
 //                       resolves, [Back], [Show Saved Layout in Finder].
 //    BackupDamaged      the saved layout doesn't match its checksum; [Show in Finder].
@@ -75,6 +78,8 @@ struct ShellCardInputs {
     std::string shellVersion;  // the loaded shell's version, "" when unknown (N14)
     std::string switchedAt;    // the record's time as the app shows it, "" with no record
     bool savedExisted = true;  // the record's existed: false when there was no UI-Layout.txt before the switch
+    bool layoutPresent = true; // UI-Layout.txt is there now (ShellTrialFacts' layout isn't Absent): what a switch from
+                               // now records as existed, and InShellEdited's two cases apart
     std::string layoutReason;  // Error: why the layout can't be read
     std::string profile;       // the profile folder as the app shows it, "" when the profile isn't a local folder
     ShellCardNotice notice = ShellCardNotice::None;
@@ -108,39 +113,54 @@ inline std::string fill(const char *text, std::initializer_list<std::pair<const 
 }  // namespace shell_card_detail
 
 // N8 and N17: quit, copy the saved copy over UI-Layout.txt, then delete state.txt, with the profile folder's paths; with
-// no local profile folder, the files named inside it.
-inline std::string shellManualRestoreText(const std::string &profile) {
+// no local profile folder, the files named inside it. When there was no UI-Layout.txt before the switch (savedExisted
+// false), UI-Layout.txt is deleted instead, as restoreLayout does then: the saved copy holds nothing to copy.
+inline std::string shellManualRestoreText(const std::string &profile, bool savedExisted) {
     using shell_card_detail::fill;
     const std::string folder = ShellTrialFiles::kFolderName;
     const std::string saved = folder + "/" + ShellTrialFiles::kSavedName;
     const std::string state = folder + "/" + ShellTrialFiles::kStateName;
     const std::string layout = ShellTrialFiles::kLayoutName;
     if (profile.empty()) {
-        return fill(prefs_text::kShellManualRestoreInProfile, {{"{saved}", saved}, {"{layout}", layout}, {"{state}", state}});
+        return fill(savedExisted ? prefs_text::kShellManualRestoreInProfile : prefs_text::kShellManualRestoreNoFileInProfile,
+                    {{"{saved}", saved}, {"{layout}", layout}, {"{state}", state}});
     }
     const std::string base = profile.back() == '/' ? profile : profile + "/";
-    return fill(prefs_text::kShellManualRestore,
+    return fill(savedExisted ? prefs_text::kShellManualRestore : prefs_text::kShellManualRestoreNoFile,
                 {{"{saved}", base + saved}, {"{layout}", base + layout}, {"{state}", base + state}});
 }
 
-// The (?) text: what the card does, then the way back by hand.
-inline std::string shellTrialHelpText(const std::string &profile) {
-    return std::string(prefs_text::kTryShellHelp) + "\n\n" + shellManualRestoreText(profile);
+// Whether the card's way back by hand copies the saved copy back (true) or deletes UI-Layout.txt (false). In the shell
+// (InShell, InShellEdited) the record's existed says; anywhere else the text is about a switch from now, which records
+// whether UI-Layout.txt is there.
+inline bool shellWayBackCopies(const ShellCardInputs &in) {
+    if (in.mode == ShellTrialMode::InShell || in.mode == ShellTrialMode::InShellEdited) return in.savedExisted;
+    return in.layoutPresent;
 }
 
-// The Switch confirmation's text, the way back by hand after it (N8).
-inline std::string shellSwitchConfirmText(const std::string &profile) {
-    return std::string(prefs_text::kSwitchConfirmText) + "\n\n" + shellManualRestoreText(profile);
+// The (?) text: what the card does, then the way back by hand (savedExisted: shellWayBackCopies).
+inline std::string shellTrialHelpText(const std::string &profile, bool savedExisted) {
+    return std::string(prefs_text::kTryShellHelp) + "\n\n" + shellManualRestoreText(profile, savedExisted);
+}
+
+// The Switch confirmation's text, the way back by hand after it (N8). layoutPresent: whether UI-Layout.txt is there now,
+// which the switch records as existed.
+inline std::string shellSwitchConfirmText(const std::string &profile, bool layoutPresent) {
+    return std::string(prefs_text::kSwitchConfirmText) + "\n\n" + shellManualRestoreText(profile, layoutPresent);
 }
 
 // The Back confirmation's text: what goes back (the layout saved on the record's date, or no file when there was none),
-// then what is kept first, for InShellEdited and LayoutChanged.
-inline std::string shellBackConfirmText(ShellTrialMode mode, const std::string &switchedAt, bool savedExisted) {
+// then what is kept first, for InShellEdited (the edited shell layout, or nothing when UI-Layout.txt is missing, N7) and
+// LayoutChanged.
+inline std::string shellBackConfirmText(ShellTrialMode mode, const std::string &switchedAt, bool savedExisted,
+                                        bool layoutPresent) {
     using shell_card_detail::fill;
     std::string text = !savedExisted         ? std::string(prefs_text::kBackConfirmTextNoFile)
                        : switchedAt.empty() ? std::string(prefs_text::kBackConfirmTextNoDate)
                                             : fill(prefs_text::kBackConfirmText, {{"{date}", switchedAt}});
-    if (mode == ShellTrialMode::InShellEdited) text += std::string(" ") + prefs_text::kBackConfirmEdited;
+    if (mode == ShellTrialMode::InShellEdited) {
+        text += std::string(" ") + (layoutPresent ? prefs_text::kBackConfirmEdited : prefs_text::kBackConfirmMissing);
+    }
     if (mode == ShellTrialMode::LayoutChanged) text += std::string(" ") + prefs_text::kBackConfirmChanged;
     return text;
 }
@@ -190,8 +210,10 @@ inline ShellCardRow shellCardRow(const ShellCardInputs &in) {
             line(Kind::Status, in.switchedAt.empty() ? std::string(prefs_text::kShellInShell)
                                                      : fill(prefs_text::kShellInShellSince, {{"{date}", in.switchedAt}}));
             if (!in.shellResolves) line(Kind::Warning, prefs_text::kShellNotLoaded);
-            if (in.mode == ShellTrialMode::InShellEdited) line(Kind::Note, prefs_text::kShellEdited);
-            line(Kind::Path, shellManualRestoreText(in.profile));
+            if (in.mode == ShellTrialMode::InShellEdited) {
+                line(Kind::Note, in.layoutPresent ? prefs_text::kShellEdited : prefs_text::kShellLayoutMissing);
+            }
+            line(Kind::Path, shellManualRestoreText(in.profile, in.savedExisted));
             row.buttons.push_back(ShellCardButton::Back);
             row.buttons.push_back(ShellCardButton::ShowSaved);
             break;

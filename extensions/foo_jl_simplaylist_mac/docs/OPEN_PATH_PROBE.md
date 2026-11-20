@@ -3593,8 +3593,10 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
      the shell's services; `probeShellCardInputs`) and the gate jl_dependency asks for (`probeShellGateWanted`);
    - then, a hop apart, the card laid out from each of `OpenPathProbeCore.h`'s `kPrefsShellCases` through the controller's
      probe override (`probeShowShellCardInputs:gate:`): every mode of the shell trial, LayoutChanged included, with and
-     without `jl_shell` resolving, an older shell loaded beside the gate's update, and the notes the page's own switch or
-     restore leaves (main_restart() false after either, and RecordNotRemoved with [Restart foobar2000]). Each case gives the
+     without `jl_shell` resolving, an older shell loaded beside the gate's update, the notes the page's own switch or
+     restore leaves (main_restart() false after either, and RecordNotRemoved with [Restart foobar2000]), and since P9-L
+     InShell with no layout file before the switch (the way back by hand deletes `UI-Layout.txt`) and InShellEdited with
+     `UI-Layout.txt` removed (nothing to keep, N7). Each case gives the
      whole page's layout report (the window follows the page's height), the card against its row and gate, and the card
      cut from the page's render light and dark, `prefs-shell-<case>-light.png` and `-dark.png`. Its inputs fill in what the
      files would with ShellTrialFiles' own wording, and the profile folder and a record's time as the app shows them,

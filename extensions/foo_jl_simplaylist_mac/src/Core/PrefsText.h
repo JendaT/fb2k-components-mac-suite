@@ -138,6 +138,10 @@ inline constexpr const char *kShellInShell = "Using JL Shell. Your previous layo
 inline constexpr const char *kShellNotLoaded = "JL Shell isn't loaded, so this window may be empty.";
 inline constexpr const char *kShellEdited =
     "The JL Shell layout was edited since the switch. Going back keeps that version as UI-Layout.shell-edited.txt.";
+// InShellEdited with no UI-Layout.txt where the switch saved one (N7): Back has nothing to keep and writes no edited copy.
+inline constexpr const char *kShellLayoutMissing =
+    "UI-Layout.txt has been removed since the switch, so foobar2000 starts with its default layout. Going back puts your "
+    "saved layout back; there's nothing to keep.";
 inline constexpr const char *kShellLayoutChanged = "Your layout changed since the last trial.";
 inline constexpr const char *kShellLayoutChangedNote =
     "Switching saves it first and keeps the older saved layout as UI-Layout.saved.previous.txt. Going back puts the "
@@ -154,6 +158,14 @@ inline constexpr const char *kShellManualRestore =
 inline constexpr const char *kShellManualRestoreInProfile =
     "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, then in the foobar2000 profile folder "
     "copy {saved} over {layout} and delete {state}.";
+// The same when there was no UI-Layout.txt before the switch (the record's existed=0): the automatic Back removes the
+// layout file then, so by hand it is deleted too, not overwritten with the empty saved copy.
+inline constexpr const char *kShellManualRestoreNoFile =
+    "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, delete {layout} (there was none before "
+    "the switch), then delete {state}.";
+inline constexpr const char *kShellManualRestoreNoFileInProfile =
+    "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, then in the foobar2000 profile folder "
+    "delete {layout} (there was none before the switch) and {state}.";
 // After this page's own switch or restore, until the page closes.
 inline constexpr const char *kShellSwitchedRestartFailed = "Layout switched. Quit and reopen foobar2000 to finish.";
 inline constexpr const char *kShellRestoredRestartFailed = "Layout restored. Quit and reopen foobar2000 to finish.";
@@ -183,6 +195,8 @@ inline constexpr const char *kBackConfirmTextNoFile =
 inline constexpr const char *kBackConfirmEdited =
     "The JL Shell layout was edited since the switch; that version is kept as UI-Layout.shell-edited.txt.";
 inline constexpr const char *kBackConfirmChanged = "Your current layout is kept as UI-Layout.shell-edited.txt.";
+inline constexpr const char *kBackConfirmMissing =
+    "UI-Layout.txt has been removed since the switch; there's nothing to keep.";
 inline constexpr const char *kBackConfirmButton = "Restore and Restart";
 inline constexpr const char *kCancelButton = "Cancel";
 inline constexpr const char *kSwitchFailedTitle = "Couldn't switch to JL Shell";
@@ -380,12 +394,15 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kShellInShell", kShellInShell, false},
     {"kShellNotLoaded", kShellNotLoaded, false},
     {"kShellEdited", kShellEdited, false},
+    {"kShellLayoutMissing", kShellLayoutMissing, false},
     {"kShellLayoutChanged", kShellLayoutChanged, false},
     {"kShellLayoutChangedNote", kShellLayoutChangedNote, false},
     {"kShellBackupDamaged", kShellBackupDamaged, false},
     {"kShellError", kShellError, false},
     {"kShellManualRestore", kShellManualRestore, false},
     {"kShellManualRestoreInProfile", kShellManualRestoreInProfile, false},
+    {"kShellManualRestoreNoFile", kShellManualRestoreNoFile, false},
+    {"kShellManualRestoreNoFileInProfile", kShellManualRestoreNoFileInProfile, false},
     {"kShellSwitchedRestartFailed", kShellSwitchedRestartFailed, false},
     {"kShellRestoredRestartFailed", kShellRestoredRestartFailed, false},
     {"kShellRecordNotRemoved", kShellRecordNotRemoved, false},
@@ -403,6 +420,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kBackConfirmTextNoFile", kBackConfirmTextNoFile, false},
     {"kBackConfirmEdited", kBackConfirmEdited, false},
     {"kBackConfirmChanged", kBackConfirmChanged, false},
+    {"kBackConfirmMissing", kBackConfirmMissing, false},
     {"kBackConfirmButton", kBackConfirmButton, false},
     {"kCancelButton", kCancelButton, false},
     {"kSwitchFailedTitle", kSwitchFailedTitle, false},

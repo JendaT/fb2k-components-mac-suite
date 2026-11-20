@@ -8,8 +8,10 @@
 //  layout changed after a record was left behind (LayoutChanged, D297). Then the Try JL Shell card's rows
 //  (Core/ShellTrialCard.h, P9-10, N7, N8, N17): each mode's lines and buttons with jl_shell resolving or not, the notes
 //  after this page's own switch or restore (main_restart() false, RecordNotRemoved), a button only where the mode allows
-//  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt,
-//  the (?) text and the confirmations. Pure C++, compiled standalone; run by Scripts/build.sh.
+//  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt
+//  (deleting UI-Layout.txt rather than copying over it when there was none before the switch, P9-L), the (?) text and the
+//  confirmations, and InShellEdited with no UI-Layout.txt (N7), whose note and Back confirmation keep nothing. Pure C++,
+//  compiled standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/ShellTrial.h"
@@ -400,7 +402,8 @@ int main() {
 
     using Kind = ShellCardLineKind;
     using Button = ShellCardButton;
-    const std::string manual = shellManualRestoreText(kProfile);
+    const std::string manual = shellManualRestoreText(kProfile, true);
+    const std::string manualNoFile = shellManualRestoreText(kProfile, false);
 
     g_context = "the way back by hand (N8, N17)";
     {
@@ -408,8 +411,9 @@ int main() {
                             "/simplaylist_shell/UI-Layout.saved.txt over " + kProfile + "/UI-Layout.txt, then delete " +
                             kProfile + "/simplaylist_shell/state.txt.",
               "quit, copy the saved copy over UI-Layout.txt, then delete state.txt, with the profile's paths");
-        CHECK(shellManualRestoreText(kProfile + "/") == manual, "a profile path ending in a slash gives the same text");
-        const std::string inProfile = shellManualRestoreText("");
+        CHECK(shellManualRestoreText(kProfile + "/", true) == manual,
+              "a profile path ending in a slash gives the same text");
+        const std::string inProfile = shellManualRestoreText("", true);
         CHECK(inProfile == "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, then in the "
                            "foobar2000 profile folder copy simplaylist_shell/UI-Layout.saved.txt over UI-Layout.txt and "
                            "delete simplaylist_shell/state.txt.",
@@ -418,27 +422,58 @@ int main() {
         CHECK(manual.find('{') == std::string::npos && inProfile.find('{') == std::string::npos, "no placeholder left");
     }
 
+    g_context = "the way back by hand when there was no UI-Layout.txt before the switch (P9-L)";
+    {
+        CHECK(manualNoFile == "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, delete " +
+                                  kProfile + "/UI-Layout.txt (there was none before the switch), then delete " + kProfile +
+                                  "/simplaylist_shell/state.txt.",
+              "quit, delete UI-Layout.txt as Back does with existed=0, then delete state.txt, with the profile's paths");
+        CHECK(shellManualRestoreText(kProfile + "/", false) == manualNoFile, "a trailing slash gives the same text");
+        const std::string inProfile = shellManualRestoreText("", false);
+        CHECK(inProfile == "If foobar2000 doesn't start with JL Shell, go back by hand: quit foobar2000, then in the "
+                           "foobar2000 profile folder delete UI-Layout.txt (there was none before the switch) and "
+                           "simplaylist_shell/state.txt.",
+              "no local profile folder: the files named inside it");
+        for (const std::string &text : {manualNoFile, inProfile}) {
+            CHECK(text.find("UI-Layout.saved.txt") == std::string::npos && text.find("copy") == std::string::npos,
+                  "nothing copied: the saved copy holds no layout, and copying it would leave an empty UI-Layout.txt");
+            CHECK(endsWith(text, "state.txt."), "deleting state.txt is still the last step (N17)");
+            CHECK(text.find('{') == std::string::npos && text.find('}') == std::string::npos, "no placeholder left");
+        }
+    }
+
     g_context = "the (?) text and the confirmations";
     {
-        const std::string help = shellTrialHelpText(kProfile);
+        const std::string help = shellTrialHelpText(kProfile, true);
         CHECK(help == std::string(prefs_text::kTryShellHelp) + "\n\n" + manual, "what the card does, then the way back");
-        const std::string confirm = shellSwitchConfirmText(kProfile);
+        CHECK(shellTrialHelpText(kProfile, false) == std::string(prefs_text::kTryShellHelp) + "\n\n" + manualNoFile,
+              "with no layout file before the switch, the (?) deletes UI-Layout.txt (P9-L)");
+        const std::string confirm = shellSwitchConfirmText(kProfile, true);
         CHECK(confirm == std::string(prefs_text::kSwitchConfirmText) + "\n\n" + manual,
               "the Switch confirmation, then the way back (N8)");
-        CHECK(shellBackConfirmText(ShellTrialMode::InShell, kDate, true) ==
+        CHECK(shellSwitchConfirmText(kProfile, false) == std::string(prefs_text::kSwitchConfirmText) + "\n\n" + manualNoFile,
+              "a switch with no UI-Layout.txt to save: the way back deletes the one it writes (P9-L)");
+        CHECK(shellBackConfirmText(ShellTrialMode::InShell, kDate, true, true) ==
                   "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops.",
               "Back: the layout saved on the record's date");
-        CHECK(shellBackConfirmText(ShellTrialMode::InShellEdited, kDate, true) ==
+        CHECK(shellBackConfirmText(ShellTrialMode::InShellEdited, kDate, true, true) ==
                   "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops. " +
                       prefs_text::kBackConfirmEdited,
               "Back from an edited shell layout: plus that it's kept");
-        CHECK(shellBackConfirmText(ShellTrialMode::LayoutChanged, kDate, true) ==
+        CHECK(shellBackConfirmText(ShellTrialMode::InShellEdited, kDate, true, false) ==
+                  "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops. " +
+                      prefs_text::kBackConfirmMissing,
+              "Back with UI-Layout.txt missing (N7): nothing to keep, and no edited copy named");
+        CHECK(shellBackConfirmText(ShellTrialMode::InShellEdited, kDate, true, false).find("shell-edited") ==
+                  std::string::npos,
+              "restoreLayout writes no UI-Layout.shell-edited.txt with the layout absent, so none is promised");
+        CHECK(shellBackConfirmText(ShellTrialMode::LayoutChanged, kDate, true, true) ==
                   "foobar2000 restores the layout saved on " + kDate + " and restarts. Playback stops. " +
                       prefs_text::kBackConfirmChanged,
               "Back from a changed classic layout: plus that it's kept (N17)");
-        CHECK(shellBackConfirmText(ShellTrialMode::InShell, "", true) == prefs_text::kBackConfirmTextNoDate,
+        CHECK(shellBackConfirmText(ShellTrialMode::InShell, "", true, true) == prefs_text::kBackConfirmTextNoDate,
               "no date: no date named");
-        CHECK(shellBackConfirmText(ShellTrialMode::InShell, kDate, false) == prefs_text::kBackConfirmTextNoFile,
+        CHECK(shellBackConfirmText(ShellTrialMode::InShell, kDate, false, true) == prefs_text::kBackConfirmTextNoFile,
               "there was no layout file: the default layout comes back");
         CHECK(shellSwitchFailureText("UI-Layout.txt is a symbolic link", false) ==
                   "Your layout file can't be saved safely (UI-Layout.txt is a symbolic link). Nothing was changed.",
@@ -489,6 +524,24 @@ int main() {
                  {cardLine(Kind::Status, since), cardLine(Kind::Warning, prefs_text::kShellNotLoaded),
                   cardLine(Kind::Note, prefs_text::kShellEdited), cardLine(Kind::Path, manual)},
                  {Button::Back, Button::ShowSaved}, "InShellEdited with no jl_shell");
+        ShellCardInputs missing = cardInputs(ShellTrialMode::InShellEdited, true);
+        missing.layoutPresent = false;
+        checkRow(shellCardRow(missing),
+                 {cardLine(Kind::Status, since), cardLine(Kind::Note, prefs_text::kShellLayoutMissing),
+                  cardLine(Kind::Path, manual)},
+                 {Button::Back, Button::ShowSaved},
+                 "InShellEdited with UI-Layout.txt missing (N7): removed, nothing to keep, not \"edited\"");
+        CHECK(std::string(prefs_text::kShellLayoutMissing).find("shell-edited") == std::string::npos,
+              "the missing-layout note promises no edited copy");
+        ShellCardInputs noFile = cardInputs(ShellTrialMode::InShell, true);
+        noFile.savedExisted = false;
+        checkRow(shellCardRow(noFile), {cardLine(Kind::Status, since), cardLine(Kind::Path, manualNoFile)},
+                 {Button::Back, Button::ShowSaved},
+                 "InShell with no UI-Layout.txt before the switch: the way back deletes UI-Layout.txt (P9-L)");
+        ShellCardInputs noFileNow = cardInputs(ShellTrialMode::InShell, true);
+        noFileNow.layoutPresent = false;
+        CHECK(shellCardRow(noFileNow).lines == shellCardRow(cardInputs(ShellTrialMode::InShell, true)).lines,
+              "in the shell the record's existed decides the way back, not whether UI-Layout.txt is there now");
         checkRow(shellCardRow(cardInputs(ShellTrialMode::LayoutChanged, true)),
                  {cardLine(Kind::Status, prefs_text::kShellLayoutChanged),
                   cardLine(Kind::Note, prefs_text::kShellLayoutChangedNote)},
@@ -507,6 +560,31 @@ int main() {
                      "Error: the reason, no button");
         }
         CHECK(std::string(prefs_text::kShellLayoutChanged) == "Your layout changed since the last trial.", "N17's words");
+    }
+
+    g_context = "which way back the (?) and the Switch confirmation give (P9-L)";
+    {
+        for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::InShellEdited}) {
+            for (bool present : {true, false}) {
+                ShellCardInputs in = cardInputs(mode, true);
+                in.layoutPresent = present;
+                in.savedExisted = true;
+                CHECK(shellWayBackCopies(in), "in the shell: the record's existed=1, copy");
+                in.savedExisted = false;
+                CHECK(!shellWayBackCopies(in), "in the shell: the record's existed=0, delete");
+            }
+        }
+        for (ShellTrialMode mode : {ShellTrialMode::Ready, ShellTrialMode::OwnLayout, ShellTrialMode::LayoutChanged,
+                                    ShellTrialMode::AlreadyShell, ShellTrialMode::BackupDamaged, ShellTrialMode::Error}) {
+            for (bool existed : {true, false}) {
+                ShellCardInputs in = cardInputs(mode, true);
+                in.savedExisted = existed;
+                in.layoutPresent = true;
+                CHECK(shellWayBackCopies(in), "out of the shell: a switch from now saves the UI-Layout.txt that's there");
+                in.layoutPresent = false;
+                CHECK(!shellWayBackCopies(in), "out of the shell: a switch from now records that there was none");
+            }
+        }
     }
 
     g_context = "the notes after this page's own action (P9-D19, N14, N17)";
@@ -541,9 +619,11 @@ int main() {
         for (ShellTrialMode mode : kAllModes) {
             for (bool resolves : {true, false}) {
                 for (ShellCardNotice notice : notices) {
-                    for (const std::string &profile : {kProfile, std::string()}) {
+                    for (int variant = 0; variant < 8; variant++) {
                         ShellCardInputs in = cardInputs(mode, resolves, notice);
-                        in.profile = profile;
+                        in.profile = variant & 1 ? std::string() : kProfile;
+                        in.savedExisted = !(variant & 2);
+                        in.layoutPresent = !(variant & 4);
                         const ShellCardRow row = shellCardRow(in);
                         g_context = std::string("row ") + shellTrialModeName(mode) + (resolves ? " resolves" : " missing");
                         CHECK(!has(row.buttons, Button::Switch) || (shellTrialCanSwitch(mode) && resolves),

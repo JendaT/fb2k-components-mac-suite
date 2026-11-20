@@ -428,7 +428,7 @@ void checkMainPage() {
 
     g_context = "the (?) buttons";
     // Try JL Shell's (?) until the controller lays the card out: the files named inside the profile folder.
-    const std::string shellHelp = simplaylist::shellTrialHelpText("");
+    const std::string shellHelp = simplaylist::shellTrialHelpText("", true);
     struct Help {
         const char *topic;
         const char *text;
@@ -645,7 +645,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     using namespace simplaylist;
     SimPlaylistPrefsControls *c = k.c;
     const ShellCardRow row = shellCardRow(in);
-    const std::string help = shellTrialHelpText(in.profile);
+    const std::string help = shellTrialHelpText(in.profile, shellWayBackCopies(in));
     [c layoutShellCard:row help:ns(help.c_str()) gate:gate];
     g_context = std::string("Try JL Shell: ") + what;
 
@@ -790,6 +790,22 @@ void checkShellCard() {
                                         (what + ", no local profile").c_str());
             }
         }
+    }
+    // P9-L: the way back by hand that deletes UI-Layout.txt (no layout file before the switch), and InShellEdited with
+    // UI-Layout.txt missing (N7), each with the long profile, with and without jl_shell.
+    for (bool resolves : {true, false}) {
+        ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+        gate.height = 62;
+        for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::InShellEdited, ShellTrialMode::Ready}) {
+            ShellCardInputs noFile = inputs(mode, resolves, ShellCardNotice::None, longProfile);
+            noFile.savedExisted = false;
+            noFile.layoutPresent = mode != ShellTrialMode::Ready;
+            const std::string what = std::string(shellTrialModeName(mode)) + ", no layout file before the switch";
+            layoutAndCheckShellCard(k, noFile, resolves ? nil : gate, what.c_str());
+        }
+        ShellCardInputs missing = inputs(ShellTrialMode::InShellEdited, resolves, ShellCardNotice::None, longProfile);
+        missing.layoutPresent = false;
+        layoutAndCheckShellCard(k, missing, resolves ? nil : gate, "InShellEdited, UI-Layout.txt missing");
     }
     for (ShellCardNotice notice : {ShellCardNotice::SwitchedRestartFailed, ShellCardNotice::RestoredRestartFailed,
                                    ShellCardNotice::RecordNotRemoved}) {

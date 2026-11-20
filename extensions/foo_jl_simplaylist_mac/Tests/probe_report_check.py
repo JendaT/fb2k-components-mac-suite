@@ -5343,7 +5343,7 @@ def pf_shell_drop(*cases):
 check("preferences: the card's evidence", [evidence for what, _, evidence in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what in (PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK, PF_DEP)],
       ["mode=ready resolves=0 gate=1 lines=0 buttons=-",
-       "15 cases, 30 renders: modes already_shell backup_damaged error in_shell in_shell_edited layout_changed own_layout "
+       "17 cases, 34 renders: modes already_shell backup_damaged error in_shell in_shell_edited layout_changed own_layout "
        "ready; notes record_not_removed restored_restart_failed switched_restart_failed",
        "mode=ready gate=1 buttons=- card_h=150",
        "keys_before=0 keys_after=0 folder_before=none folder_after=none"])

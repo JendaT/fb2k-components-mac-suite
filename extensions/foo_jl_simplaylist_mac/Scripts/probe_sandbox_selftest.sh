@@ -772,7 +772,7 @@ def sort_trial(index, trial):
 # P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: nothing written on open, each
 # control writing its key (Album Art's size also group_column_width), the group pattern's box ticked and unticked (P9-6),
 # the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
-# Shell (P9-10) as the copy opens it (no jl_shell: the gate, no row), in each of the probe's 15 cases with its layout line,
+# Shell (P9-10) as the copy opens it (no jl_shell: the gate, no row), in each of the probe's 17 cases with its layout line,
 # its row and two renders, then back as it opened; jl_dependency's keys and folder as before. With app_mode prefs_shell_cut
 # LayoutChanged's card cuts a text.
 PREFS_SHELL_CASES = [("ready", "ready", "none", 1, 0, 1, "switch"), ("ready_old_shell", "ready", "none", 1, 1, 1, "switch"),
@@ -781,6 +781,8 @@ PREFS_SHELL_CASES = [("ready", "ready", "none", 1, 0, 1, "switch"), ("ready_old_
                      ("in_shell", "in_shell", "none", 1, 0, 2, "back,show_saved"),
                      ("in_shell_not_loaded", "in_shell", "none", 0, 1, 3, "back,show_saved"),
                      ("in_shell_edited", "in_shell_edited", "none", 1, 0, 3, "back,show_saved"),
+                     ("in_shell_no_file", "in_shell", "none", 1, 0, 2, "back,show_saved"),
+                     ("in_shell_edited_missing", "in_shell_edited", "none", 1, 0, 3, "back,show_saved"),
                      ("layout_changed", "layout_changed", "none", 1, 0, 2, "switch,back,show_saved"),
                      ("layout_changed_no_shell", "layout_changed", "none", 0, 1, 2, "back,show_saved"),
                      ("backup_damaged", "backup_damaged", "none", 1, 0, 1, "show_folder"),
@@ -5036,7 +5038,7 @@ same "the plan: the trial, driving, nothing pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([t["kind"] for t in p["trials"]], p["trials"][0].get("drive"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/pf1.prefs.r1.app.a1/plan.json")" \
     "['prefs'] True None prefs"
 same "the renders in the launch's folder: the pages and Try JL Shell's cases light and dark (P9-10)" \
-    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "33"
+    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "37"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "pf1.prefs"
 if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has no Preferences section"; fi
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1

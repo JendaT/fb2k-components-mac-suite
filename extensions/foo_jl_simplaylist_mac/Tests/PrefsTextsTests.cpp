@@ -201,6 +201,18 @@ int main() {
         CHECK(text.size() > last.size() && text.compare(text.size() - last.size(), last.size(), last) == 0,
               "deleting state.txt last (N17)");
     }
+    for (const char *manual : {kShellManualRestoreNoFile, kShellManualRestoreNoFileInProfile}) {
+        const std::string text = manual;
+        CHECK(contains(manual, "quit foobar2000") && contains(manual, "delete {layout}") && contains(manual, "{state}") &&
+                  !contains(manual, "{saved}") && !contains(manual, "copy"),
+              "no UI-Layout.txt before the switch: delete it as Back does, copy nothing over it (P9-L)");
+        const std::string last = "{state}.";
+        CHECK(text.size() > last.size() && text.compare(text.size() - last.size(), last.size(), last) == 0,
+              "deleting state.txt last (N17)");
+    }
+    CHECK(contains(kShellLayoutMissing, "UI-Layout.txt") && !contains(kShellLayoutMissing, "shell-edited") &&
+              contains(kBackConfirmMissing, "UI-Layout.txt") && !contains(kBackConfirmMissing, "shell-edited"),
+          "InShellEdited with the layout missing (N7): no edited copy promised, which restoreLayout doesn't write");
     CHECK(std::string(kShellLayoutChanged) == "Your layout changed since the last trial.", "N17's LayoutChanged words");
     CHECK(contains(kShellRecordNotRemoved, "couldn't be removed") && contains(kShellRecordNotRemoved, "{reason}"),
           "RecordNotRemoved says the trial record couldn't be removed, and why");

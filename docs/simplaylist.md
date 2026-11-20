@@ -172,7 +172,7 @@ foobar2000 has no command to change the layout of a running window, so every swi
 
 **Going back by hand.** If foobar2000 doesn't start with JL Shell, or the card isn't reachable:
 1. Quit foobar2000.
-2. In the profile folder, copy `simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`.
+2. In the profile folder, copy `simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`. If there was no `UI-Layout.txt` before the switch, delete `UI-Layout.txt` instead; the card's text says which.
 3. Delete `simplaylist_shell/state.txt`, the trial's record, so the card knows the trial is over.
 
 The card's (?) and the Switch confirmation show these steps with your profile folder's full paths. Until a JL Shell release exists, the download is untested in the app.

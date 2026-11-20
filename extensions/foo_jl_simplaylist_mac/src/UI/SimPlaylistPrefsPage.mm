@@ -640,7 +640,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     // 8. Try JL Shell under both columns (P9-10): no gate and no row until the controller lays it out with its mode; it
     // sets the page's height and frame.
     _c.layoutHelper = _cards;
-    [_c layoutShellCard:simplaylist::ShellCardRow{} help:ns(simplaylist::shellTrialHelpText("").c_str()) gate:nil];
+    [_c layoutShellCard:simplaylist::ShellCardRow{} help:ns(simplaylist::shellTrialHelpText("", true).c_str()) gate:nil];
     [_c showSpacingForHeaderStyle:simplaylist_config::kDefaultHeaderDisplayStyle];
     return _c;
 }

@@ -302,7 +302,7 @@ inspector=biography|none controls=playback_controls|none seekbar=waveform-seekba
 | OwnLayout | a record, and the layout is the saved one: a switch that never wrote the line, or a Back that crashed before removing `state.txt` (N7) | as Ready, no note | yes, replacing the record | no |
 | AlreadyShell | no record; the layout already uses the shell | "This window already uses JL Shell…", no button | no | no |
 | InShell | the layout is the line the switch wrote | "Using JL Shell since <date>…", "JL Shell isn't loaded…" when it doesn't resolve, the way back by hand; [Back to My Layout…] [Show Saved Layout in Finder] | no | yes |
-| InShellEdited | the layout uses the shell and is neither the line nor the saved one, or there's no layout where one was saved | as InShell, plus "Going back keeps that version as UI-Layout.shell-edited.txt" | no | yes, keeping the layout first |
+| InShellEdited | the layout uses the shell and is neither the line nor the saved one, or there's no layout where one was saved | as InShell, plus "Going back keeps that version as UI-Layout.shell-edited.txt", or, with no layout, that it was removed and there's nothing to keep (P9-L) | no | yes, keeping the layout first when there is one |
 | LayoutChanged | the layout doesn't use the shell and is neither the line nor the saved one: the user changed a classic layout after a record was left behind (a manual restore, a crash, a `state.txt` that couldn't be removed) (N17, D297) | "Your layout changed since the last trial" and what each button keeps; [Switch] when `jl_shell` resolves, [Back], [Show Saved Layout in Finder] | yes, keeping the older saved copy as `UI-Layout.saved.previous.txt` first | yes, keeping the current layout as `UI-Layout.shell-edited.txt` first |
 | BackupDamaged | the record can't be read, or the saved copy is missing or doesn't match it | the saved layout doesn't match its checksum; [Show in Finder] | no | no |
 | Error | `UI-Layout.txt` can't be read: a symlink, not a regular file, over 64 KiB, unreadable | "Couldn't read the current layout: <reason>", no button | no | no |
@@ -311,8 +311,10 @@ After the page's own action a note comes first: `main_restart()` returned false 
 to finish.", or restored), or Back restored the layout but couldn't remove `state.txt` (RecordNotRemoved), with [Restart
 foobar2000]. Switch and Back confirm in sheets on the Preferences window, and the Switch sheet, the (?) and the InShell row carry
 the way back by hand with the profile's real paths, worked out at run time and shown only in the app (N8): quit foobar2000, copy
-`simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`, then delete `simplaylist_shell/state.txt`. A launch guard that
-restores after a crashed shell launch is not built (N8, question 7).
+`simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`, then delete `simplaylist_shell/state.txt`. When there was no
+`UI-Layout.txt` before the switch (the record's `existed=0`) it says to delete `UI-Layout.txt` instead, as Back does (P9-L): in
+the shell the record decides, and elsewhere (the Switch sheet, the (?)) whether `UI-Layout.txt` is there now, which the switch
+will record. A launch guard that restores after a crashed shell launch is not built (N8, question 7).
 
 **The install.** `simplaylistShellDependency()` describes `foo_jl_shell` to jl_dependency: tags `shell-v<version>`, asset
 `foo_jl_shell.fb2k-component`, the suite's repository, `minVersion` `kShellMinVersion` (0.2.0, the design's example: it must be

@@ -1933,7 +1933,8 @@ void testShellTrialPlan() {
 // P9-10's Sandbox part: the cases the prefs trial lays Try JL Shell out in. Together they show every mode of the trial
 // (LayoutChanged included), every note this page's own action can leave (RecordNotRemoved included), every button and
 // every kind of line; each name fits a file name; a case without jl_shell shows the install gate; no text keeps a
-// placeholder, and the way back by hand names the profile given.
+// placeholder, and the way back by hand names the profile given. P9-L: one case gives the way back by hand that deletes
+// UI-Layout.txt (no layout file before the switch) and one InShellEdited's note with UI-Layout.txt removed (N7).
 void testPrefsShellCases() {
     using simplaylist::ShellCardButton;
     using simplaylist::ShellCardLineKind;
@@ -1963,6 +1964,8 @@ void testPrefsShellCases() {
     std::vector<ShellCardButton> buttonsSeen;
     std::vector<ShellCardLineKind> kindsSeen;
     bool gateWithRow = false;
+    bool deletesLayout = false;
+    bool layoutMissingNote = false;
     for (size_t i = 0; i < kPrefsShellCaseCount; i++) {
         const spl_probe::PrefsShellCase &shellCase = kPrefsShellCases[i];
         const std::string name = shellCase.name;
@@ -1988,6 +1991,10 @@ void testPrefsShellCases() {
         for (const simplaylist::ShellCardLine &line : row.lines) {
             CHECK(line.text.find('{') == std::string::npos && line.text.find('}') == std::string::npos, "no placeholder");
             if (line.kind == ShellCardLineKind::Path) CHECK(line.text.find(profile) != std::string::npos, "the profile");
+            if (line.kind == ShellCardLineKind::Path && line.text == simplaylist::shellManualRestoreText(profile, false)) {
+                deletesLayout = true;
+            }
+            if (line.text == simplaylist::prefs_text::kShellLayoutMissing) layoutMissingNote = true;
             if (std::find(kindsSeen.begin(), kindsSeen.end(), line.kind) == kindsSeen.end()) kindsSeen.push_back(line.kind);
         }
         if (shellCase.mode == ShellTrialMode::InShell && shellCase.notice == ShellCardNotice::None) {
@@ -2014,6 +2021,8 @@ void testPrefsShellCases() {
     }
     CHECK_EQ(kindsSeen.size(), sizeof(kinds) / sizeof(kinds[0]), "every kind of line");
     CHECK(gateWithRow, "a gate with a row under it");
+    CHECK(deletesLayout, "the way back by hand that deletes UI-Layout.txt (P9-L)");
+    CHECK(layoutMissingNote, "InShellEdited with UI-Layout.txt removed (N7, P9-L)");
 
     // The words: one each, and the buttons joined in order.
     std::vector<std::string> words;

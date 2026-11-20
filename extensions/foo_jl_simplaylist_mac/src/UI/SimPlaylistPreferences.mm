@@ -1036,6 +1036,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         inputs.switchedAt = shellDateText(facts.record->switchedAt);
         inputs.savedExisted = facts.record->existed;
     }
+    inputs.layoutPresent = facts.layout != simplaylist::ShellFileState::Absent;
     inputs.layoutReason = facts.layoutReason;
     inputs.profile = shellProfileForDisplay();
     inputs.notice = _shellNotice;
@@ -1072,9 +1073,8 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     if (!_controls) return;
     const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
     NSView *gate = [self shellGateRefreshing:refresh];
-    [_controls layoutShellCard:simplaylist::shellCardRow(inputs)
-                          help:nsText(simplaylist::shellTrialHelpText(inputs.profile))
-                          gate:gate];
+    const std::string help = simplaylist::shellTrialHelpText(inputs.profile, simplaylist::shellWayBackCopies(inputs));
+    [_controls layoutShellCard:simplaylist::shellCardRow(inputs) help:nsText(help) gate:gate];
 }
 
 // The manager posts each change of the gate's state, every step of a download included: on the next turn, after the gate
@@ -1118,12 +1118,13 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [self runShellAlert:alert then:nil];
 }
 
-// [Switch to JL Shell…]: the confirmation, with the way back by hand (N8), then the switch.
+// [Switch to JL Shell…]: the confirmation, with the way back by hand (N8) for the switch about to run, which saves
+// UI-Layout.txt when it's there and records that it wasn't otherwise, then the switch.
 - (void)switchToShell:(id)sender {
     const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @(simplaylist::prefs_text::kSwitchConfirmTitle);
-    alert.informativeText = nsText(simplaylist::shellSwitchConfirmText(inputs.profile));
+    alert.informativeText = nsText(simplaylist::shellSwitchConfirmText(inputs.profile, inputs.layoutPresent));
     [alert addButtonWithTitle:@(simplaylist::prefs_text::kSwitchConfirmButton)];
     [alert addButtonWithTitle:@(simplaylist::prefs_text::kCancelButton)];
     __weak SimPlaylistPreferencesController *weakSelf = self;
@@ -1151,13 +1152,14 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [self layoutShellCardRefreshingGate:NO];
 }
 
-// [Back to My Layout…]: the confirmation, naming what is kept first, then the restore.
+// [Back to My Layout…]: the confirmation, naming what is kept first (nothing when UI-Layout.txt is missing), then the
+// restore.
 - (void)backToMyLayout:(id)sender {
     const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @(simplaylist::prefs_text::kBackConfirmTitle);
-    alert.informativeText =
-        nsText(simplaylist::shellBackConfirmText(inputs.mode, inputs.switchedAt, inputs.savedExisted));
+    alert.informativeText = nsText(
+        simplaylist::shellBackConfirmText(inputs.mode, inputs.switchedAt, inputs.savedExisted, inputs.layoutPresent));
     [alert addButtonWithTitle:@(simplaylist::prefs_text::kBackConfirmButton)];
     [alert addButtonWithTitle:@(simplaylist::prefs_text::kCancelButton)];
     __weak SimPlaylistPreferencesController *weakSelf = self;

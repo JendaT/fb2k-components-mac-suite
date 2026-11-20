@@ -1452,7 +1452,9 @@ inline std::string prefsShellButtonsText(const std::vector<simplaylist::ShellCar
 // resolves and the version it reports ("" for none), this page's last action's note, and whether the install gate shows
 // (jl_dependency's gate as its manager says, with whatever state the copy gives it). When jl_shell doesn't resolve the
 // gate shows, as jl_dependency's service is then unavailable; with an older shell loaded the gate offers the update while
-// the row still offers Switch, as the card does today with 0.1.3 and a minimum of 0.2.0.
+// the row still offers Switch, as the card does today with 0.1.3 and a minimum of 0.2.0. existed is the record's (false:
+// no UI-Layout.txt before the switch, so the way back by hand deletes it) and layoutPresent whether UI-Layout.txt is there
+// (false in InShellEdited: removed since the switch, N7), both as the files would give them (P9-L).
 struct PrefsShellCase {
     const char *name;  // in the lines and the renders' file names: lower case and underscores
     simplaylist::ShellTrialMode mode;
@@ -1460,6 +1462,8 @@ struct PrefsShellCase {
     const char *version;
     simplaylist::ShellCardNotice notice;
     bool gate;
+    bool existed = true;
+    bool layoutPresent = true;
 };
 
 inline constexpr PrefsShellCase kPrefsShellCases[] = {
@@ -1471,6 +1475,11 @@ inline constexpr PrefsShellCase kPrefsShellCases[] = {
     {"in_shell", simplaylist::ShellTrialMode::InShell, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
     {"in_shell_not_loaded", simplaylist::ShellTrialMode::InShell, false, "", simplaylist::ShellCardNotice::None, true},
     {"in_shell_edited", simplaylist::ShellTrialMode::InShellEdited, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
+    // P9-L: the way back by hand when there was no UI-Layout.txt before the switch, and InShellEdited with it removed.
+    {"in_shell_no_file", simplaylist::ShellTrialMode::InShell, true, "0.2.0", simplaylist::ShellCardNotice::None, false,
+     false, true},
+    {"in_shell_edited_missing", simplaylist::ShellTrialMode::InShellEdited, true, "0.2.0",
+     simplaylist::ShellCardNotice::None, false, true, false},
     {"layout_changed", simplaylist::ShellTrialMode::LayoutChanged, true, "0.2.0", simplaylist::ShellCardNotice::None, false},
     {"layout_changed_no_shell", simplaylist::ShellTrialMode::LayoutChanged, false, "", simplaylist::ShellCardNotice::None,
      true},
@@ -1508,7 +1517,8 @@ inline simplaylist::ShellCardInputs prefsShellCaseInputs(const PrefsShellCase &s
     inputs.shellResolves = shellCase.resolves;
     inputs.shellVersion = shellCase.version;
     inputs.switchedAt = prefsShellModeHasRecord(shellCase.mode) ? switchedAt : std::string();
-    inputs.savedExisted = true;
+    inputs.savedExisted = shellCase.existed;
+    inputs.layoutPresent = shellCase.layoutPresent;
     inputs.layoutReason = shellCase.mode == simplaylist::ShellTrialMode::Error ? kPrefsShellLayoutReason : "";
     inputs.profile = profile;
     inputs.notice = shellCase.notice;
