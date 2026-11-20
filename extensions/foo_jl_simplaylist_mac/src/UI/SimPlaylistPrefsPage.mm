@@ -262,12 +262,24 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }  // namespace
 
 // Both pages' document view: flipped, so cards lay out from the top.
+// The page. Once it is in a window it has SimPlaylist's page's controls ask Try JL Shell's gate to refresh (P9-L).
 @interface SimPlaylistPrefsPageView : NSView
+@property (nonatomic, weak) SimPlaylistPrefsControls *controls;  // set by +buildInto:target:, nil for Custom Columns
+@end
+
+@interface SimPlaylistPrefsControls ()
+- (void)refreshShellGateInWindow;
 @end
 
 @implementation SimPlaylistPrefsPageView
 - (BOOL)isFlipped {
     return YES;
+}
+
+// Children hear of the window before their parent, so the gate is in it too by now.
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.window) [self.controls refreshShellGateInWindow];
 }
 @end
 
@@ -377,6 +389,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
     // The gate, at the card's width and its own height, with its hint.
     NSTextField *gateHint = nil;
+    BOOL gateAdded = NO;
     if (gate) {
         y += kRowGap;
         [gate setFrameSize:NSMakeSize(w, NSHeight(gate.frame))];
@@ -386,7 +399,10 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
         }
         gate.frame = NSMakeRect(x, y, w, height);
         gate.identifier = SimPlaylistPrefsShellGateId;
-        if (gate.superview != page) [page addSubview:gate];
+        if (gate.superview != page) {
+            [page addSubview:gate];
+            gateAdded = YES;
+        }
         y += height + kGateHintGap;
         gateHint = [helper addHint:ns(prefs_text::kTryShellGateHint) x:x y:&y width:w lines:1];
     }
@@ -445,6 +461,16 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _helpButtons = [help copy];
     _pageHeight = NSMaxY(box.frame) + kMargin;
     page.frame = NSMakeRect(0, 0, pageWidth(2), _pageHeight);
+    // A gate laid onto a page already in a window: its own move into the window started nothing (P9-L).
+    if (gateAdded) [self refreshShellGateInWindow];
+}
+
+// Try JL Shell's gate, once it is in a window, asked to refresh when it answers refreshInWindow: jl_dependency's gate then
+// updates with a window and starts its 2 s poll while another component's install holds the lock (P9-L).
+- (void)refreshShellGateInWindow {
+    NSView *gate = _shellGate;
+    if (!gate.window || ![gate respondsToSelector:@selector(refreshInWindow)]) return;
+    [(id<SimPlaylistPrefsSizedView>)gate refreshInWindow];
 }
 
 - (NSButton *)shellButton:(simplaylist::ShellCardButton)button {
@@ -1085,7 +1111,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 + (SimPlaylistPrefsControls *)buildInto:(NSView *)page target:(id)target {
-    return [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildMain];
+    SimPlaylistPrefsControls *controls = [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildMain];
+    if ([page isKindOfClass:[SimPlaylistPrefsPageView class]]) ((SimPlaylistPrefsPageView *)page).controls = controls;
+    return controls;
 }
 
 + (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(id)target {

@@ -254,8 +254,11 @@ A full-width card at the bottom of SimPlaylist's Preferences page, "TRY JL SHELL
 JL Shell through jl_dependency, switches the window to a one-line JL Shell layout, and puts the user's own layout back. The
 SDK has no layout call (`ui_element_mac` has only `instantiate`, `match_name`, `get_name` and `get_guid`; `ui_control` has
 nothing about layouts), so a switch is the layout file plus a restart: `docs/macos-layout-switching.md` at the repo root has
-the host facts. Opening the page reads three files and asks the gate's `refresh`: no write, no network (P9-D8). Nothing of
-the trial runs at launch but jl_dependency's `resumeAfterLaunch` in `on_init`, which only reads its own resume note (P9-D17).
+the host facts. Opening the page reads three files and asks the gate's `refresh`: no write, no network (P9-D8). Once the page
+is in the Preferences window it asks the gate's `refresh` again (`SimPlaylistShellGate`, P9-L): `JLDependencyGate` starts its
+2 s poll of another component's install only from an update with a window, and the refresh on open runs before the page has
+one, so a card opened during such an install kept saying it was being installed after it ended. Nothing of the trial runs at
+launch but jl_dependency's `resumeAfterLaunch` in `on_init`, which only reads its own resume note (P9-D17).
 
 | File | SDK | What it does |
 |---|---|---|

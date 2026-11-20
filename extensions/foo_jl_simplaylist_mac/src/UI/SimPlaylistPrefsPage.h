@@ -26,7 +26,8 @@
 //  is given: the install gate (jl_dependency's JLDependencyGate, which the SDK controller makes) with its hint under it,
 //  and the switch row of Core/ShellTrialCard.h, its lines and then its buttons. It is the page's last card, so laying it
 //  out again for another mode moves nothing else: only its own views and the page's height change, and no field editor
-//  is in it.
+//  is in it. A gate that stays is moved, never taken off the page; once the gate is in a window the page asks it to
+//  refresh (SimPlaylistPrefsSizedView's refreshInWindow), so a busy-elsewhere gate starts its poll (P9-L).
 //
 //  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every control lies
 //  inside a card (the title row aside) and everything inside the page; no label, checkbox or button cuts its text (a
@@ -34,8 +35,8 @@
 //  button has a text. A pattern's line reserves the lines its longest note or fixed text needs (P9-Q), so the library
 //  sort note shows whole; only a preview, the focused track's text, may be longer than its line, and is counted apart.
 //
-//  No SDK (Scripts/check_sdk_free.sh): AppKit and pure Core headers only. Tested offscreen, with no window, by
-//  Tests/SimPlaylistPrefsPageTests.mm.
+//  No SDK (Scripts/check_sdk_free.sh): AppKit and pure Core headers only. Tested offscreen by
+//  Tests/SimPlaylistPrefsPageTests.mm: with no window, and for the gate's refresh in a borderless window never ordered in.
 //
 
 #pragma once
@@ -68,9 +69,16 @@ extern NSString *const SimPlaylistPrefsShellShowFolderId;        // [Show in Fin
 extern NSString *const SimPlaylistPrefsShellRestartId;           // [Restart foobar2000]
 
 // A view that knows its height at the width it was given, such as jl_dependency's JLDependencyGate: the card sizes the gate
-// to it.
+// to it. refreshInWindow, when the gate answers it, is asked once the gate is on a page in a window: when a page made by
+// +newPage moves into one, and when the gate is laid onto a page already in one (P9-L). JLDependencyGate starts its 2 s
+// poll of another component's install only from an update with a window, and the refresh asked as the page opens runs
+// before the page has one, so without this the card kept "being installed from ..." after that install ended. The
+// controller's gate (a SimPlaylist subclass of JLDependencyGate, as shared/ stays as it is) answers it with its manager's
+// refresh, which only reads.
 @protocol SimPlaylistPrefsSizedView <NSObject>
 - (CGFloat)preferredHeight;
+@optional
+- (void)refreshInWindow;
 @end
 
 // The actions SimPlaylist's page sends its target: SimPlaylistPreferencesController's handlers.

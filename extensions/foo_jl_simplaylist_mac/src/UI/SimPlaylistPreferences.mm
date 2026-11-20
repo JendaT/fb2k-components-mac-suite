@@ -125,9 +125,30 @@ static std::string shellProfileForDisplay() {
     return path.UTF8String ?: profile;
 }
 
+// Try JL Shell's install gate: jl_dependency's, which the page asks to refresh once it is in a window (P9-L). The gate
+// starts its 2 s poll of another component's install only from an update with a window, and the refresh the page asks as
+// it opens runs before it has one; the manager's refresh then posts its state, the gate updates with its window and the
+// poll starts. A subclass here, as shared/jl_dependency stays byte for byte origin/main's (P9-D16). Reads only.
+@interface SimPlaylistShellGate : JLDependencyGate <SimPlaylistPrefsSizedView>
+@end
+
+@implementation SimPlaylistShellGate {
+    JLDependencyManager *_dependency;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame manager:(JLDependencyManager *)manager {
+    if ((self = [super initWithFrame:frame manager:manager])) _dependency = manager;
+    return self;
+}
+
+- (void)refreshInWindow {
+    [_dependency refresh];
+}
+@end
+
 @implementation SimPlaylistPreferencesController {
     // Try JL Shell (P9-10)
-    JLDependencyGate *_shellGate;                 // made the first time the card shows it, kept while the page lives
+    SimPlaylistShellGate *_shellGate;             // made the first time the card shows it, kept while the page lives
     simplaylist::ShellCardNotice _shellNotice;    // this page's last switch or restore, until the page closes
     std::string _shellNoticeReason;
     BOOL _shellLayoutQueued;                      // a layout after a gate change is on its way
@@ -1064,7 +1085,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     JLDependencyManager *dependency = simplaylistShellDependency();
     if (!_shellGate) {
         const CGFloat width = [SimPlaylistPrefsPage shellCardInnerWidth];
-        _shellGate = [[JLDependencyGate alloc] initWithFrame:NSMakeRect(0, 0, width, 62) manager:dependency];
+        _shellGate = [[SimPlaylistShellGate alloc] initWithFrame:NSMakeRect(0, 0, width, 62) manager:dependency];
     }
     return _shellGate;
 }

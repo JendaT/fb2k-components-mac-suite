@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The Preferences pages in cards (UI/SimPlaylistPrefsPage.h, p9-design P9-4), laid out offscreen with no window around a
-//  stub target that answers every action. SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control
+//  stub target that answers every action (the gate's refresh alone in a borderless window, never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control
 //  with its id, of its kind, whose action reaches the target; the other ids are there once; no two shown controls overlap
 //  and no two cards, every control lies inside a card and everything inside the 660 pt page, in both states of the
 //  spacing slot; the cards are where the design puts them, in reading order; the page is as tall as the taller column plus
@@ -19,7 +19,8 @@
 //  text with the way back by hand; for every mode of the trial, with jl_shell resolving or not, after each of this page's
 //  own actions, with no gate, a gate of its own height or one that sizes itself, and with a long profile path, its
 //  controls fit inside it (no overlap, nothing outside, no text cut), its lines and buttons are the row's in order, each
-//  button's action reaches the target, and laying it out again moves no other card. Light and dark renders of both pages,
+//  button's action reaches the target, and laying it out again moves no other card; once the page is in a window it asks
+//  the gate to refresh, and so on a gate laid onto a page in one (P9-L). Light and dark renders of both pages,
 //  and of the card in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens: system fonts
 //  vary). Run by Scripts/build.sh.
 //
@@ -94,11 +95,15 @@ RECORD(addRemoveClicked)
 @end
 
 // A gate that sizes itself as jl_dependency's JLDependencyGate does: its preferredHeight at the width it was given.
-// It counts its moves between superviews: the real gate's timer stops whenever it leaves its window.
+// It counts its moves between superviews: the real gate's timer stops whenever it leaves its window. And it records each
+// refresh the page asks once it is in a window, as the controller's gate answers with its manager's refresh (P9-L), and
+// whether it had its window then.
 @interface ShellGateStandIn : NSView <SimPlaylistPrefsSizedView>
 @property (nonatomic) CGFloat height;
 @property (nonatomic) CGFloat widthAsked;
 @property (nonatomic) int moves;
+@property (nonatomic) int refreshes;
+@property (nonatomic) int refreshesWithoutWindow;
 @end
 
 @implementation ShellGateStandIn
@@ -109,6 +114,10 @@ RECORD(addRemoveClicked)
 - (void)viewDidMoveToSuperview {
     [super viewDidMoveToSuperview];
     _moves++;
+}
+- (void)refreshInWindow {
+    _refreshes++;
+    if (!self.window) _refreshesWithoutWindow++;
 }
 @end
 
@@ -865,6 +874,65 @@ void checkShellCard() {
           "light and dark written for eyes");
 }
 
+// P9-L: a gate that is busy elsewhere when the page opens polls only once it is in a window, so the page asks it to refresh
+// then: when the page moves into the Preferences window (here a borderless one, never ordered in), and when a gate is laid
+// onto a page already in one. Not while the page has no window, not for a gate that stays, not when it leaves.
+void checkShellGateRefresh() {
+    using namespace simplaylist;
+    g_context = "Try JL Shell's gate refreshed in a window";
+    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
+    NSScrollView *scroll = [SimPlaylistPrefsPage scrollViewForPage:page];
+    ShellCardInputs in;
+    in.mode = ShellTrialMode::Ready;
+    const ShellCardRow row = shellCardRow(in);
+    NSString *help = ns(shellTrialHelpText("", true).c_str());
+
+    ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+    gate.height = 62;
+    [c layoutShellCard:row help:help gate:gate];
+    CHECK_EQ(gate.refreshes, 0, "laid out with no window: not asked, as the page opens");
+
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 700, 600)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:YES];
+    window.releasedWhenClosed = NO;
+    [window.contentView addSubview:scroll];
+    CHECK_EQ(gate.refreshes, 1, "the page into the window: asked once");
+    CHECK_EQ(gate.refreshesWithoutWindow, 0, "with the gate in the window by then");
+
+    [c layoutShellCard:row help:help gate:gate];
+    CHECK_EQ(gate.refreshes, 1, "laid out again with the same gate: it stays, nothing asked");
+    [c layoutShellCard:row help:help gate:nil];
+    CHECK_EQ(gate.refreshes, 1, "the gate taken off: nothing asked");
+    [c layoutShellCard:row help:help gate:gate];
+    CHECK_EQ(gate.refreshes, 2, "a gate laid onto the page in its window: asked");
+    CHECK_EQ(gate.refreshesWithoutWindow, 0, "in the window");
+
+    NSView *plain = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 62)];
+    [c layoutShellCard:row help:help gate:plain];
+    CHECK(c.shellGate == plain, "a gate that doesn't answer refreshInWindow is laid out all the same");
+
+    [c layoutShellCard:row help:help gate:gate];
+    CHECK_EQ(gate.refreshes, 3, "back on the page: asked");
+    [scroll removeFromSuperview];
+    CHECK_EQ(gate.refreshes, 3, "the page out of the window: nothing asked");
+    [window.contentView addSubview:scroll];
+    CHECK_EQ(gate.refreshes, 4, "and in again: asked");
+    CHECK_EQ(gate.refreshesWithoutWindow, 0, "never without a window");
+    [scroll removeFromSuperview];
+
+    // The Custom Columns page has no card: its move into a window asks nothing and fails nothing.
+    NSView *columnsPage = [SimPlaylistPrefsPage newPage];
+    [SimPlaylistPrefsPage buildCustomColumnsInto:columnsPage target:target];
+    NSScrollView *columnsScroll = [SimPlaylistPrefsPage scrollViewForPage:columnsPage];
+    [window.contentView addSubview:columnsScroll];
+    CHECK(columnsPage.window == window, "the Custom Columns page in a window");
+    [columnsScroll removeFromSuperview];
+}
+
 void checkScrollView() {
     g_context = "the scroll view (N14)";
     NSView *page = [SimPlaylistPrefsPage newPage];
@@ -890,6 +958,7 @@ int main(int argc, char **argv) {
         checkMainPage();
         checkCustomColumnsPage();
         checkShellCard();
+        checkShellGateRefresh();
         checkScrollView();
         printf("    renders in %s/prefs-*.png\n", g_outDir.c_str());
     }
