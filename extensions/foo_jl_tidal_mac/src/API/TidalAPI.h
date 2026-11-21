@@ -43,6 +43,7 @@ typedef void (^JLTidalSessionCompletion)(JLTidalSession * _Nullable session, NSE
 typedef void (^JLTidalDataCompletion)(NSDictionary * _Nullable json, NSError * _Nullable error);
 typedef void (^JLTidalTracksCompletion)(NSArray<JLTidalTrack *> * _Nullable tracks, NSError * _Nullable error);
 typedef void (^JLTidalAlbumsCompletion)(NSArray<JLTidalAlbum *> * _Nullable albums, NSError * _Nullable error);
+typedef void (^JLTidalAlbumCompletion)(JLTidalAlbum * _Nullable album, NSError * _Nullable error);
 typedef void (^JLTidalArtistsCompletion)(NSArray<JLTidalArtist *> * _Nullable artists, NSError * _Nullable error);
 typedef void (^JLTidalPlaylistsCompletion)(NSArray<JLTidalPlaylist *> * _Nullable playlists, NSError * _Nullable error);
 typedef void (^JLTidalPlaylistCompletion)(JLTidalPlaylist * _Nullable playlist, NSError * _Nullable error);
@@ -130,6 +131,12 @@ typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Null
                     completion:(JLTidalArtistsCompletion)completion;
 
 #pragma mark - Album API
+
+/// One album (GET /v1/albums/<id>): artist, title, release date. A track's
+/// own album object carries no artist; this does ("Various Artists" for a
+/// compilation). Fails with InvalidResponse when the answer has no id.
+- (void)getAlbumForAlbumID:(NSString *)albumID
+                completion:(JLTidalAlbumCompletion)completion;
 
 /// Get tracks for an album (ordered by track number)
 /// One page of an album's tracks.

@@ -210,8 +210,89 @@ static void testFfmpegArguments(void) {
     CHECK_STREQ(bare.lastObject, @"b", "output is last");
 }
 
+// The album lookup decides artist, title and year for every track of an
+// album; the track's own artist never does (a compilation split into one
+// folder per track artist before).
+static void testSaveAlbum(void) {
+    NSDate *albumDate = dateFromYMD(@"2025-03-14");
+    JLTidalSaveAlbum *va = [Layout saveAlbumForTrackAlbumID:@"4242"
+                                            trackAlbumTitle:@"Set: 42"
+                                                 trackTitle:@"Opener"
+                                               lookupArtist:@"Various Artists"
+                                                lookupTitle:@"Set: 42"
+                                          lookupReleaseDate:albumDate];
+    CHECK(va != nil, "album lookup with an artist -> album");
+    CHECK_STREQ(va.albumID, @"4242", "album id is the track's album id");
+    CHECK_STREQ(va.artist, @"Various Artists", "artist from the album, not the track");
+    CHECK_STREQ(va.title, @"Set: 42", "title from the album");
+    CHECK_STREQ(va.year, @"2025", "year from the album release date");
+    CHECK(va.releaseDate == albumDate || [va.releaseDate isEqualToDate:albumDate], "release date kept for the date tag");
+    CHECK(va.isCompilation, "Various Artists -> compilation");
+    CHECK_STREQ([Layout albumFolderNameForArtist:va.artist year:va.year albumTitle:va.title
+                                   isCompilation:va.isCompilation],
+                @"VA [2025] Set- 42", "every track of the compilation shares one folder");
+
+    JLTidalSaveAlbum *solo = [Layout saveAlbumForTrackAlbumID:@"77"
+                                              trackAlbumTitle:@"LP"
+                                                   trackTitle:@"Song"
+                                                 lookupArtist:@"Solar Fields"
+                                                  lookupTitle:@"LP"
+                                            lookupReleaseDate:nil];
+    CHECK(solo != nil, "artist album without a release date -> album");
+    CHECK(!solo.isCompilation, "named artist is not a compilation");
+    CHECK(solo.year == nil, "no album date -> nil year, never a per-track date");
+    CHECK_STREQ([Layout albumFolderNameForArtist:solo.artist year:solo.year albumTitle:solo.title
+                                   isCompilation:solo.isCompilation],
+                @"Solar Fields [0000] LP", "missing year renders as [0000]");
+
+    // Fail rather than fall back to the track artist
+    CHECK([Layout saveAlbumForTrackAlbumID:nil trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:@"Solar Fields" lookupTitle:@"LP" lookupReleaseDate:nil] == nil,
+          "no album id -> nil (track fails)");
+    CHECK([Layout saveAlbumForTrackAlbumID:@"  " trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:@"Solar Fields" lookupTitle:@"LP" lookupReleaseDate:nil] == nil,
+          "blank album id -> nil");
+    CHECK([Layout saveAlbumForTrackAlbumID:@"77" trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:nil lookupTitle:nil lookupReleaseDate:nil] == nil,
+          "failed lookup (no artist) -> nil, not the track artist");
+    CHECK([Layout saveAlbumForTrackAlbumID:@"77" trackAlbumTitle:@"LP" trackTitle:@"Song"
+                              lookupArtist:@" " lookupTitle:@"LP" lookupReleaseDate:albumDate] == nil,
+          "blank album artist -> nil");
+
+    // Title fallbacks
+    JLTidalSaveAlbum *t = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:@"Track's Album" trackTitle:@"Song"
+                                              lookupArtist:@"A" lookupTitle:@"" lookupReleaseDate:nil];
+    CHECK_STREQ(t.title, @"Track's Album", "empty album title -> the track's album title");
+    t = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:nil trackTitle:@"Song"
+                            lookupArtist:@"A" lookupTitle:nil lookupReleaseDate:nil];
+    CHECK_STREQ(t.title, @"Song", "no album titles -> the track title");
+    t = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:nil trackTitle:nil
+                            lookupArtist:@"A" lookupTitle:nil lookupReleaseDate:nil];
+    CHECK_STREQ(t.title, @"Unknown", "no titles at all -> Unknown");
+}
+
+static void testGenreKeyForSaveAlbum(void) {
+    JLTidalSaveAlbum *va = [Layout saveAlbumForTrackAlbumID:@"1" trackAlbumTitle:nil trackTitle:nil
+                                               lookupArtist:@"Various Artists" lookupTitle:@"Set: 42"
+                                          lookupReleaseDate:nil];
+    CHECK_STREQ([Layout genreKeyForSaveAlbum:va], @"va-album:set: 42", "compilation keyed by album title");
+    JLTidalSaveAlbum *solo = [Layout saveAlbumForTrackAlbumID:@"2" trackAlbumTitle:nil trackTitle:nil
+                                                 lookupArtist:@"Solar Fields" lookupTitle:@"LP"
+                                            lookupReleaseDate:nil];
+    CHECK_STREQ([Layout genreKeyForSaveAlbum:solo], @"solar fields", "artist album keyed by album artist");
+}
+
+static void testTagConstants(void) {
+    CHECK_STREQ(JLTidalTagAlbumID, @"TIDAL_ALBUM_ID", "album id tag name");
+    CHECK_STREQ(JLTidalTagSource, @"INTAKE_SOURCE", "source tag name");
+    CHECK_STREQ(JLTidalTagSourceValue, @"tidal", "source tag value is lowercase");
+}
+
 int main(void) {
     @autoreleasepool {
+        testSaveAlbum();
+        testGenreKeyForSaveAlbum();
+        testTagConstants();
         testSanitize();
         testYearAndVA();
         testReleaseFolderNames();

@@ -8,11 +8,69 @@
 NSString *const JLTidalLibraryReleasesSlot = @"[Releases]";
 NSString *const JLTidalLibraryCompilationsSlot = @"[Compilations]";
 
+NSString *const JLTidalTagAlbumID = @"TIDAL_ALBUM_ID";
+NSString *const JLTidalTagSource = @"INTAKE_SOURCE";
+NSString *const JLTidalTagSourceValue = @"tidal";
+
 // Max length of a single path component. Well under the 255-byte limit on
 // APFS/ext4/btrfs to leave room for extensions and NAS encodings.
 static const NSUInteger kMaxComponentLength = 180;
 
+static NSString *JLTidalTrimmedOrNil(NSString *value) {
+    NSString *trimmed = [value stringByTrimmingCharactersInSet:
+                         [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return trimmed.length > 0 ? trimmed : nil;
+}
+
+@interface JLTidalSaveAlbum ()
+- (instancetype)initWithAlbumID:(NSString *)albumID
+                         artist:(NSString *)artist
+                          title:(NSString *)title
+                    releaseDate:(nullable NSDate *)releaseDate;
+@end
+
+@implementation JLTidalSaveAlbum
+
+- (instancetype)initWithAlbumID:(NSString *)albumID
+                         artist:(NSString *)artist
+                          title:(NSString *)title
+                    releaseDate:(NSDate *)releaseDate {
+    if ((self = [super init])) {
+        _albumID = [albumID copy];
+        _artist = [artist copy];
+        _title = [title copy];
+        _releaseDate = [releaseDate copy];
+        _year = [JLTidalLibraryLayout yearStringFromDate:releaseDate];
+        _isCompilation = [JLTidalLibraryLayout isVariousArtists:artist];
+    }
+    return self;
+}
+
+@end
+
 @implementation JLTidalLibraryLayout
+
++ (JLTidalSaveAlbum *)saveAlbumForTrackAlbumID:(NSString *)trackAlbumID
+                               trackAlbumTitle:(NSString *)trackAlbumTitle
+                                    trackTitle:(NSString *)trackTitle
+                                  lookupArtist:(NSString *)lookupArtist
+                                   lookupTitle:(NSString *)lookupTitle
+                             lookupReleaseDate:(NSDate *)lookupReleaseDate {
+    NSString *albumID = JLTidalTrimmedOrNil(trackAlbumID);
+    NSString *artist = JLTidalTrimmedOrNil(lookupArtist);
+    if (!albumID || !artist) return nil;
+    NSString *title = JLTidalTrimmedOrNil(lookupTitle) ?: JLTidalTrimmedOrNil(trackAlbumTitle)
+                      ?: JLTidalTrimmedOrNil(trackTitle) ?: @"Unknown";
+    return [[JLTidalSaveAlbum alloc] initWithAlbumID:albumID
+                                              artist:artist
+                                               title:title
+                                         releaseDate:lookupReleaseDate];
+}
+
++ (NSString *)genreKeyForSaveAlbum:(JLTidalSaveAlbum *)album {
+    if (album.isCompilation) return [@"va-album:" stringByAppendingString:album.title.lowercaseString];
+    return album.artist.lowercaseString;
+}
 
 + (NSString *)sanitizeComponent:(NSString *)name {
     if (name.length == 0) return @"Unknown";

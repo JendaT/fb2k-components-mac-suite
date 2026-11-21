@@ -718,6 +718,34 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
 #pragma mark - Album API
 
+- (void)getAlbumForAlbumID:(NSString *)albumID
+                completion:(JLTidalAlbumCompletion)completion {
+    if (!albumID.length) {
+        completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"No album ID"));
+        return;
+    }
+
+    NSString *urlStr = [NSString stringWithFormat:@"%@/v1/albums/%@", kTidalAPIBaseURL, albumID];
+    NSURL *url = [NSURL URLWithString:urlStr];
+    if (!url) {
+        completion(nil, JLTidalError(JLTidalErrorInvalidURL, @"Invalid album ID"));
+        return;
+    }
+
+    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+        if (error) {
+            completion(nil, error);
+            return;
+        }
+        JLTidalAlbum *album = [[JLTidalAlbum alloc] initWithDictionary:json];
+        if (!album) {
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"Album response has no id"));
+            return;
+        }
+        completion(album, nil);
+    }];
+}
+
 - (void)getAlbumTracksForAlbumID:(NSString *)albumID
                            limit:(NSInteger)limit
                           offset:(NSInteger)offset

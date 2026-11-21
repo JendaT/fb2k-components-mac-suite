@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <string>
 #include <vector>
+#import "../API/TidalAPI.h"
 #import "../Core/LibraryLayout.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalModels.h"
@@ -41,12 +42,16 @@ struct TrackResult {
     NSString *reason = nil;
     NSString *path = nil;
     // ffmpeg wrote no tags: a raw container saved without ffmpeg. (An .m4a
-    // from ffmpeg has its tags but not TIDAL_TRACK_ID or ISRC, which the mp4
-    // muxer drops; those go in afterwards through foobar2000.)
+    // from ffmpeg has its tags but not TIDAL_TRACK_ID, ISRC or the album id
+    // and source tags, which the mp4 muxer drops; those go in afterwards
+    // through foobar2000.)
     bool untagged = false;
-    // What foobar2000's tag writer puts into an .m4a, once the track is known.
+    // What foobar2000's tag writer puts into an .m4a, once the track and its
+    // album are known.
     NSString *tagTrackID = nil;
     NSString *tagISRC = nil;
+    NSString *tagAlbumArtist = nil;
+    NSString *tagAlbumID = nil;
 };
 
 enum class RemuxResult { OK, Failed, Interrupted };
@@ -344,6 +349,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 
     NSInteger saved = 0, skipped = 0, failed = 0, cancelled = 0, untagged = 0;
     NSUInteger unprocessed = 0;
+    // Album ID -> JLTidalAlbum, or NSNull for a failed lookup: one lookup
+    // per album for the whole batch.
+    NSMutableDictionary<NSString *, id> *albumCache = [NSMutableDictionary dictionary];
     const NSUInteger flatWidth = [JLTidalLibraryLayout flatPositionWidthForCount:trackIDs.count];
     // Entries arrive as "<trackID>" or "<trackID>|<QUALITY>" (see the save menu).
     for (NSUInteger i = 0; i < trackIDs.count; i++) {
@@ -366,6 +374,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                                            target:options.target
                                      flatPosition:options.flat ? i + 1 : 0
                                         flatWidth:flatWidth
+                                       albumCache:albumCache
                                             index:i
                                               seq:seq];
         // An .m4a gets its TIDAL id through foobar2000 before its rows swap,
@@ -377,7 +386,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
         if (landed && [result.path.pathExtension.lowercaseString isEqualToString:@"m4a"]) {
             const BOOL tagged = [self writeIDTagsToFile:result.path
                                                 trackID:result.tagTrackID
-                                                   isrc:result.tagISRC];
+                                                   isrc:result.tagISRC
+                                            albumArtist:result.tagAlbumArtist
+                                                albumID:result.tagAlbumID];
             unprotected = !tagged;
             if (!tagged && !_quitting.load()) {
                 saverError([NSString stringWithFormat:
@@ -431,6 +442,8 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 // `root` is the destination and the album goes straight into it -- no
 // genre collection, no artist level, no prompt. `flatPosition` > 0 (Folder
 // only): the file goes straight into `root` as "NN - Artist - Title".
+// Album folders and tags follow the album lookup (see albumForID:), so the
+// tracks of one album share a folder whoever performs each of them.
 - (TrackResult)saveOneTrackID:(NSString *)trackID
                          root:(NSString *)root
                       quality:(JLTidalQuality)quality
@@ -438,6 +451,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                        target:(JLTidalSaveTarget)target
                  flatPosition:(NSUInteger)flatPosition
                     flatWidth:(NSUInteger)flatWidth
+                   albumCache:(NSMutableDictionary<NSString *, id> *)albumCache
                         index:(NSUInteger)index
                           seq:(uint64_t)seq {
     JLTidalTrack *track = [self fetchMetadataForTrackID:trackID];
@@ -448,8 +462,34 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     }
     NSString *displayName = [NSString stringWithFormat:@"%@ - %@", track.artist ?: @"?", track.displayTitle];
     [self postTrackStarted:seq index:index name:displayName];
+
+    // Never the track artist instead: one album would split into a folder
+    // per track artist.
+    JLTidalAlbum *lookup = track.albumID.length ? [self albumForID:track.albumID cache:albumCache seq:seq] : nil;
+    if (!lookup && [self shouldStopBatch:seq]) {
+        TrackResult cancelled = makeResult(JLTidalSaveOutcomeCancelled, @"cancelled");
+        cancelled.name = displayName;
+        return cancelled;
+    }
+    JLTidalSaveAlbum *album = [JLTidalLibraryLayout saveAlbumForTrackAlbumID:track.albumID
+                                                             trackAlbumTitle:track.album
+                                                                  trackTitle:track.title
+                                                                lookupArtist:lookup.artist
+                                                                 lookupTitle:lookup.title
+                                                           lookupReleaseDate:lookup.releaseDate];
+    if (!album) {
+        NSString *why = track.albumID.length == 0 ? @"the track has no album ID"
+                      : lookup ? [NSString stringWithFormat:@"album %@ has no artist", track.albumID]
+                      : [NSString stringWithFormat:@"album %@ could not be looked up", track.albumID];
+        saverError([NSString stringWithFormat:@"album lookup failed (%@): %@", why, displayName]);
+        TrackResult failed = makeResult(JLTidalSaveOutcomeFailed, @"album lookup failed");
+        failed.name = displayName;
+        return failed;
+    }
+
     TrackResult result = [self saveTrack:track
                                  trackID:trackID
+                                   album:album
                                     root:root
                                  quality:quality
                               hasQuality:hasQuality
@@ -460,12 +500,15 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     result.name = displayName;
     result.tagTrackID = track.trackID.length ? track.trackID : trackID;
     result.tagISRC = track.isrc;
+    result.tagAlbumArtist = album.artist;
+    result.tagAlbumID = album.albumID;
     return result;
 }
 
-// The rest of saveOneTrackID: once the metadata is in.
+// The rest of saveOneTrackID: once the metadata and the album are in.
 - (TrackResult)saveTrack:(JLTidalTrack *)track
                  trackID:(NSString *)trackID
+                   album:(JLTidalSaveAlbum *)album
                     root:(NSString *)root
                  quality:(JLTidalQuality)quality
               hasQuality:(BOOL)hasQuality
@@ -474,9 +517,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
                flatWidth:(NSUInteger)flatWidth
                      seq:(uint64_t)seq {
 
-    NSString *albumArtist = track.albumArtist.length > 0 ? track.albumArtist : track.artist;
-    BOOL isVA = [JLTidalLibraryLayout isVariousArtists:albumArtist];
-    NSString *year = [JLTidalLibraryLayout yearStringFromDate:track.releaseDate];
+    NSString *albumArtist = album.artist;
+    const BOOL isVA = album.isCompilation;
+    NSString *year = album.year;
     NSString *albumDir;
 
     if (flatPosition > 0) {
@@ -485,14 +528,14 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
         albumDir = [root stringByAppendingPathComponent:
                     [JLTidalLibraryLayout albumFolderNameForArtist:albumArtist
                                                               year:year
-                                                        albumTitle:track.album ?: track.title
+                                                        albumTitle:album.title
                                                      isCompilation:isVA]];
     } else {
         NSString *displayName = isVA
-            ? [NSString stringWithFormat:@"VA album \"%@\"", track.album ?: track.title]
-            : (albumArtist ?: @"Unknown");
+            ? [NSString stringWithFormat:@"VA album \"%@\"", album.title]
+            : albumArtist;
 
-        NSString *collection = [self resolveCollectionForKey:[self genreKeyForTrack:track isVA:isVA]
+        NSString *collection = [self resolveCollectionForKey:[JLTidalLibraryLayout genreKeyForSaveAlbum:album]
                                                  displayName:displayName
                                                         root:root
                                                          seq:seq];
@@ -513,7 +556,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 
         NSString *albumRel = [JLTidalLibraryLayout albumPathForArtist:albumArtist
                                                                  year:year
-                                                           albumTitle:track.album ?: track.title
+                                                           albumTitle:album.title
                                                         isCompilation:isVA
                                                          artistFolder:artistFolder];
         albumDir = [collectionDir stringByAppendingPathComponent:albumRel];
@@ -598,7 +641,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
         RemuxResult remux = [self remuxData:audio
                              inputExtension:(isDASH || !codecIsFLAC) ? @"mp4" : @"flac"
                                      output:partPath
-                                   metadata:[self tagsForTrack:track]
+                                   metadata:[self tagsForTrack:track album:album]
                                      ffmpeg:ffmpeg
                                         seq:seq];
         if (remux == RemuxResult::Interrupted) return makeResult(JLTidalSaveOutcomeCancelled, @"cancelled");
@@ -668,22 +711,35 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 // Worker queue. Writes TIDAL_TRACK_ID (and ISRC when known) into a finished
 // file with foobar2000's own tag writer: ffmpeg's mp4 muxer drops both, and
 // without the id a Pull that updates the playlist puts the tidal:// entry
-// back. Waits for the write (at most 30 s, less on quit), so the swap and
-// the batch end stay after it. YES when the file carries the tag afterwards.
+// back. Also writes the album artist, the album id and the source tag
+// (LibraryLayout.h), which intake reads; an ffmpeg-less raw .m4a has none
+// of them otherwise. Waits for the write (at most 30 s, less on quit), so
+// the swap and the batch end stay after it. YES when the file carries the
+// tags afterwards.
 - (BOOL)writeIDTagsToFile:(NSString *)nativePath
                   trackID:(NSString *)trackID
-                     isrc:(NSString *)isrc {
+                     isrc:(NSString *)isrc
+              albumArtist:(NSString *)albumArtist
+                  albumID:(NSString *)albumID {
     if (trackID.length == 0 || nativePath.length == 0 || _quitting.load()) return NO;
 
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     auto succeeded = std::make_shared<std::atomic<bool>>(false);
     auto alreadyTagged = std::make_shared<std::atomic<bool>>(false);
-    // Copies only: the filter runs on the tag writer's thread.
+    // Copies only: the filter runs on the tag writer's thread. Field name
+    // and value pairs, each set when the file differs; empty values skipped.
     const std::string native(nativePath.UTF8String);
-    const std::string tid(trackID.UTF8String);
-    const std::string isrcValue(isrc.length ? isrc.UTF8String : "");
+    std::vector<std::pair<std::string, std::string>> fields;
+    auto addField = [&fields](NSString *name, NSString *value) {
+        if (value.length) fields.emplace_back(name.UTF8String, value.UTF8String);
+    };
+    addField(@"TIDAL_TRACK_ID", trackID);
+    addField(@"ISRC", isrc);
+    addField(@"ALBUM ARTIST", albumArtist);  // foobar2000's name for ALBUMARTIST / aART
+    addField(JLTidalTagAlbumID, albumID);
+    addField(JLTidalTagSource, JLTidalTagSourceValue);
 
-    fb2k::inMainThread([self, done, succeeded, alreadyTagged, native, tid, isrcValue]() {
+    fb2k::inMainThread([self, done, succeeded, alreadyTagged, native, fields]() {
         if ([self isQuitting]) {
             dispatch_semaphore_signal(done);
             return;
@@ -695,17 +751,12 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
             return;
         }
         auto filter = file_info_filter::create(
-            [tid, isrcValue, alreadyTagged](trackRef, t_filestats, file_info &info) -> bool {
+            [fields, alreadyTagged](trackRef, t_filestats, file_info &info) -> bool {
                 bool changed = false;
-                const char *currentID = info.meta_get("TIDAL_TRACK_ID", 0);
-                if (currentID == nullptr || tid != currentID) {
-                    info.meta_set("TIDAL_TRACK_ID", tid.c_str());
-                    changed = true;
-                }
-                if (!isrcValue.empty()) {
-                    const char *currentISRC = info.meta_get("ISRC", 0);
-                    if (currentISRC == nullptr || isrcValue != currentISRC) {
-                        info.meta_set("ISRC", isrcValue.c_str());
+                for (const auto &field : fields) {
+                    const char *current = info.meta_get(field.first.c_str(), 0);
+                    if (current == nullptr || field.second != current) {
+                        info.meta_set(field.first.c_str(), field.second.c_str());
                         changed = true;
                     }
                 }
@@ -763,15 +814,6 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 }
 
 #pragma mark - Genre collection resolution
-
-- (NSString *)genreKeyForTrack:(JLTidalTrack *)track isVA:(BOOL)isVA {
-    if (isVA) {
-        return [@"va-album:" stringByAppendingString:
-                [(track.album ?: track.title) lowercaseString]];
-    }
-    NSString *artist = track.albumArtist.length > 0 ? track.albumArtist : track.artist;
-    return [(artist ?: @"unknown") lowercaseString];
-}
 
 // Resolution order: existing artist folder on disk > remembered choice >
 // prompt (remembered afterwards). Returns "[Collection]" or nil (skip).
@@ -890,12 +932,16 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 
 #pragma mark - Tags
 
-- (NSDictionary<NSString *, NSString *> *)tagsForTrack:(JLTidalTrack *)track {
+// ffmpeg metadata keys. ffmpeg writes "album_artist" as ALBUMARTIST in a
+// FLAC's Vorbis comments (and as aART in an .m4a); other keys go in as given.
+- (NSDictionary<NSString *, NSString *> *)tagsForTrack:(JLTidalTrack *)track album:(JLTidalSaveAlbum *)album {
     NSMutableDictionary<NSString *, NSString *> *tags = [NSMutableDictionary dictionary];
     if (track.title.length) tags[@"title"] = track.displayTitle;
     if (track.artist.length) tags[@"artist"] = track.artist;
-    if (track.album.length) tags[@"album"] = track.album;
-    if (track.albumArtist.length) tags[@"album_artist"] = track.albumArtist;
+    // Album, album artist and date from the album lookup, the same for every
+    // track of the album.
+    tags[@"album"] = album.title;
+    tags[@"album_artist"] = album.artist;
     if (track.trackNumber > 0) {
         tags[@"track"] = track.totalTracks > 0
             ? [NSString stringWithFormat:@"%ld/%ld", (long)track.trackNumber, (long)track.totalTracks]
@@ -904,7 +950,8 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     if (track.discNumber > 0) {
         tags[@"disc"] = [NSString stringWithFormat:@"%ld", (long)track.discNumber];
     }
-    if (track.releaseDate) {
+    NSDate *date = album.releaseDate ?: track.releaseDate;
+    if (date) {
         static NSDateFormatter *fmt;
         static dispatch_once_t once;
         dispatch_once(&once, ^{
@@ -913,7 +960,7 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
             fmt.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
             fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
         });
-        tags[@"date"] = [fmt stringFromDate:track.releaseDate];
+        tags[@"date"] = [fmt stringFromDate:date];
     }
     if (track.isrc.length) tags[@"isrc"] = track.isrc;
     if (track.bpm > 0) tags[@"bpm"] = [NSString stringWithFormat:@"%lld", llround(track.bpm)];
@@ -922,6 +969,10 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     // JLTidalDownloadLink trackIDForPath:tagValue:). It survives intake's
     // byte copy into the library. FLAC only: the mp4 muxer drops it.
     if (track.trackID.length) tags[@"TIDAL_TRACK_ID"] = track.trackID;
+    // For intake: the release this file belongs to, and where it came from.
+    // An .m4a gets both through foobar2000 too (writeIDTagsToFile:).
+    tags[JLTidalTagAlbumID] = album.albumID;
+    tags[JLTidalTagSource] = JLTidalTagSourceValue;
     return tags;
 }
 
@@ -1053,6 +1104,45 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
     }];
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC));
     return result;
+}
+
+// The album `albumID`, looked up once per batch: `cache` keeps each answer,
+// a failure as NSNull, so the album's other tracks fail at once instead of
+// each waiting out the retries again. nil on failure, Cancel or quit; a
+// Cancel or quit is not cached. The request itself retries (HTTP policy).
+- (JLTidalAlbum *)albumForID:(NSString *)albumID
+                       cache:(NSMutableDictionary<NSString *, id> *)cache
+                         seq:(uint64_t)seq {
+    id cached = cache[albumID];
+    if (cached) return [cached isKindOfClass:[JLTidalAlbum class]] ? cached : nil;
+    if ([self shouldStopBatch:seq]) return nil;
+
+    // Written once by the completion, read only after its signal.
+    __block JLTidalAlbum *album = nil;
+    __block NSString *failure = nil;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [[JLTidalAPI shared] getAlbumForAlbumID:albumID completion:^(JLTidalAlbum *result, NSError *error) {
+        album = result;
+        failure = error.localizedDescription;
+        dispatch_semaphore_signal(done);
+    }];
+    const int kTicksPerSecond = 5;
+    int ticks = 0;
+    while (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / kTicksPerSecond)) != 0) {
+        if ([self shouldStopBatch:seq]) return nil;
+        if (++ticks >= 60 * kTicksPerSecond) {
+            saverError([NSString stringWithFormat:@"album %@ lookup did not finish within 60 s", albumID]);
+            cache[albumID] = [NSNull null];
+            return nil;
+        }
+    }
+    if (!album) {
+        saverError([NSString stringWithFormat:@"album %@ lookup failed: %@", albumID, failure ?: @"no album"]);
+        cache[albumID] = [NSNull null];
+        return nil;
+    }
+    cache[albumID] = album;
+    return album;
 }
 
 - (JLTidalPlaybackInfo *)resolveStreamForTrackID:(NSString *)trackID

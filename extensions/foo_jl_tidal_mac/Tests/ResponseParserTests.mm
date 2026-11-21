@@ -227,6 +227,34 @@ static void testWrappedItemLists(void) {
     CHECK_STREQ(albums[0].title, @"FavLP", "wrapped album title");
 }
 
+// GET /v1/albums/<id>: the saver files and tags downloads by this artist,
+// title and release date (a track's own album object has no artist).
+static void testSingleAlbumResponse(void) {
+    JLTidalAlbum *album = [[JLTidalAlbum alloc] initWithDictionary:@{
+        @"id": @4242,
+        @"title": @"Set: 42",
+        @"numberOfTracks": @19,
+        @"releaseDate": @"2025-03-14",
+        @"artist": @{@"id": @2935, @"name": @"Various Artists", @"type": @"MAIN"},
+        @"artists": @[@{@"id": @2935, @"name": @"Various Artists", @"type": @"MAIN"}],
+    }];
+    CHECK(album != nil, "single album parses");
+    CHECK_STREQ(album.albumID, @"4242", "numeric album id stringified");
+    CHECK_STREQ(album.artist, @"Various Artists", "album artist from artist.name");
+    CHECK_STREQ(album.title, @"Set: 42", "album title");
+    NSDateComponents *c = album.releaseDate
+        ? [[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian]
+           componentsInTimeZone:[NSTimeZone timeZoneForSecondsFromGMT:0] fromDate:album.releaseDate]
+        : nil;
+    CHECK(c && c.year == 2025 && c.month == 3 && c.day == 14, "release date parsed as a UTC calendar date");
+
+    JLTidalAlbum *noArtist = [[JLTidalAlbum alloc] initWithDictionary:@{
+        @"id": @1, @"title": @"LP", @"artist": [NSNull null], @"releaseDate": [NSNull null]}];
+    CHECK(noArtist != nil && noArtist.artist == nil, "null artist -> nil (the saver fails the track)");
+    CHECK(noArtist.releaseDate == nil, "null release date -> nil");
+    CHECK([[JLTidalAlbum alloc] initWithDictionary:@{}] == nil, "empty body (no id) -> nil");
+}
+
 // Item shapes follow the live v2 response captured on 2026-11-14
 // (docs/research/2026-11-14-v2-folders-redirect.md): itemType, trn, name,
 // parent and data{id, name, ...}; no "type" key, no nested "items".
@@ -349,6 +377,7 @@ int main(void) {
         testPlainItemLists();
         testDisplayTitle();
         testWrappedItemLists();
+        testSingleAlbumResponse();
         testFolderItems();
         testFolderListing();
         testISRCMatching();

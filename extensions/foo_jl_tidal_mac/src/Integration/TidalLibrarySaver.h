@@ -8,14 +8,17 @@
 //  income folder. Runs on a serial background queue; progress and a final
 //  summary go to the foobar2000 console.
 //
-//  Per track: metadata fetch -> (library layout only) genre-collection
-//  resolution (existing artist folder on disk > remembered choice >
-//  one-time prompt) -> stream download (DASH blobs come from
-//  JLTidalDashCache, so an already-prefetched track is not re-downloaded)
-//  -> ffmpeg stream-copy remux to .flac with tags -> cover.jpg. Without
-//  ffmpeg the raw container is saved untagged. An .m4a (AAC tiers) then
-//  gets TIDAL_TRACK_ID and ISRC through foobar2000's tag writer, which
-//  ffmpeg's mp4 muxer cannot write, before its playlist rows swap.
+//  Per track: metadata fetch -> album lookup (once per album per batch;
+//  folder names, ALBUMARTIST, album and date follow the album, never the
+//  track artist, and a track whose album cannot be looked up fails) ->
+//  (library layout only) genre-collection resolution (existing artist
+//  folder on disk > remembered choice > one-time prompt) -> stream download
+//  (DASH blobs come from JLTidalDashCache, so an already-prefetched track is
+//  not re-downloaded) -> ffmpeg stream-copy remux to .flac with tags ->
+//  cover.jpg. Without ffmpeg the raw container is saved untagged. An .m4a
+//  (AAC tiers) then gets TIDAL_TRACK_ID, ISRC, the album artist and the
+//  album id and source tags through foobar2000's tag writer, since ffmpeg's
+//  mp4 muxer drops the custom ones, before its playlist rows swap.
 //
 //  Every file is written under a hidden ".<name>.part.<ext>" name in its
 //  target folder and renamed only once complete, so nothing that watches or

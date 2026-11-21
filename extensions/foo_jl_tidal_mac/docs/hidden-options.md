@@ -60,9 +60,14 @@ Intake's income folder, a path string in `configStrings`. Set from the hidden
 **Library** section ("Intake folder: Choose... / Clear"); empty hides **Save to
 intake folder**. That command saves into it with the same album-folder layout
 as Save to folder and points the active playlist's entries at the saved files.
-Saved FLAC files carry a `TIDAL_TRACK_ID` tag, which Pull and Push read;
-`.m4a` files (High and Normal quality) cannot carry it, so a Pull that updates
-their playlist puts the `tidal://` entries back.
+
+Album folders ("Artist [YYYY] Album", "VA [YYYY] Album" for a compilation)
+take the artist, year and title from the album, never the track artist, so a
+compilation stays in one folder. A track whose album cannot be looked up
+fails. Saved files carry `TIDAL_TRACK_ID`, which Pull and Push read, and for
+intake `ALBUMARTIST`, `TIDAL_ALBUM_ID` and `INTAKE_SOURCE=tidal`; an `.m4a`
+gets them through foobar2000's tag writer after the save. A FLAC saved
+without ffmpeg has no tags.
 
 ## tidal.save_flat
 

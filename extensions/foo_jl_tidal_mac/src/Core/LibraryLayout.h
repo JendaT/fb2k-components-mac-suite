@@ -23,7 +23,48 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *const JLTidalLibraryReleasesSlot;      // "[Releases]"
 extern NSString *const JLTidalLibraryCompilationsSlot;  // "[Compilations]"
 
+/// Tags every download carries besides the standard ones, for intake. The
+/// names live only here: FLAC gets them through ffmpeg, .m4a through
+/// foobar2000's tag writer.
+extern NSString *const JLTidalTagAlbumID;      // "TIDAL_ALBUM_ID"
+extern NSString *const JLTidalTagSource;       // "INTAKE_SOURCE"
+extern NSString *const JLTidalTagSourceValue;  // "tidal"
+
+/// The album a downloaded track is filed and tagged under, built from the
+/// album lookup by +saveAlbumForTrackAlbumID:... below.
+@interface JLTidalSaveAlbum : NSObject
+@property (nonatomic, copy, readonly) NSString *albumID;
+/// The album's artist ("Various Artists" for a compilation).
+@property (nonatomic, copy, readonly) NSString *artist;
+@property (nonatomic, copy, readonly) NSString *title;
+@property (nonatomic, copy, readonly, nullable) NSDate *releaseDate;
+/// "2025" from releaseDate; nil without one.
+@property (nonatomic, copy, readonly, nullable) NSString *year;
+/// The artist is "Various Artists" or a spelling of it.
+@property (nonatomic, readonly) BOOL isCompilation;
+@end
+
 @interface JLTidalLibraryLayout : NSObject
+
+/// What a downloaded track is filed and tagged under: its album's artist,
+/// title and year, all from the album lookup, so every track of an album
+/// lands in one folder. nil when the track has no album ID or the lookup
+/// gave no artist (failed, or answered without one): the track must then
+/// fail. It never falls back to the track artist, which would split a
+/// compilation into one folder per track artist.
+/// The title falls back to the track's album title, then the track title.
+/// The year comes from the album's release date only: without one it is nil
+/// ("[0000]") for every track alike, never a per-track date.
++ (nullable JLTidalSaveAlbum *)saveAlbumForTrackAlbumID:(nullable NSString *)trackAlbumID
+                                        trackAlbumTitle:(nullable NSString *)trackAlbumTitle
+                                             trackTitle:(nullable NSString *)trackTitle
+                                           lookupArtist:(nullable NSString *)lookupArtist
+                                            lookupTitle:(nullable NSString *)lookupTitle
+                                      lookupReleaseDate:(nullable NSDate *)lookupReleaseDate;
+
+/// The genre map's key for an album: "va-album:<title>" for a compilation,
+/// otherwise the album artist, lowercased.
++ (NSString *)genreKeyForSaveAlbum:(JLTidalSaveAlbum *)album;
 
 /// File-system-safe path component: replaces / : \ * ? " < > | and control
 /// characters, collapses whitespace runs, trims leading/trailing whitespace
