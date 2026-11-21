@@ -331,6 +331,9 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 #### Changed
 - **Script backups**: the shadow link, metadb cleanup and registry prune scripts need `--backup-dir` and keep one backup outside the profile, replaced each run
 
+#### Fixed
+- **New playlist / folder name**: the new item opens with its name selected for typing
+
 ### [1.5.2] - 2026-11-15
 
 #### Fixed

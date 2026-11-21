@@ -10,6 +10,9 @@ All notable changes to Playlist Organizer will be documented in this file.
 ### Changed
 - **Script backups**: `shadow_link_migrate.py`, `metadb_cleanup.sh` and `volume_registry_prune.sh` need `--backup-dir` and keep one backup there, outside the profile and replaced each run, instead of piling full copies up inside it; copies are APFS clones where possible.
 
+### Fixed
+- **New playlist / folder name**: The new item opens with its name selected for typing; Return or a click elsewhere keeps what was typed, an untouched name stays "New Playlist".
+
 ## [1.5.2] - 2026-11-15
 
 ### Fixed

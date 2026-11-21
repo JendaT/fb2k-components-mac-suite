@@ -1955,16 +1955,24 @@ static NSString *leafNameForNode(TreeNode *node) {
 
 - (void)startEditingNode:(TreeNode *)node {
     NSInteger row = [self.outlineView rowForItem:node];
-    if (row < 0) return;
+    NSInteger column = [self.outlineView columnWithIdentifier:@"NameColumn"];
+    if (row < 0 || column < 0) return;
+
+    // New Playlist / New Folder call this right after reloadData, before the table
+    // has made the new row's view. Lay out first so the row is on screen, then let
+    // the table make the view instead of giving up on a nil one.
+    [self.outlineView scrollRowToVisible:row];
+    [self.outlineView layoutSubtreeIfNeeded];
+    NSTableCellView *cellView = [self.outlineView viewAtColumn:column row:row makeIfNecessary:YES];
+    NSTextField *textField = cellView.textField;
+    if (!textField.editable || !textField.window) return;
 
     self.editingNode = node;
-    NSTableCellView *cellView = [self.outlineView viewAtColumn:0 row:row makeIfNecessary:NO];
-    if (cellView && cellView.textField) {
-        cellView.textField.stringValue = leafNameForNode(node);
-        [cellView.textField becomeFirstResponder];
-        // Select all text for easy replacement
-        [cellView.textField selectText:nil];
-    }
+    textField.stringValue = leafNameForNode(node);
+    // selectText: makes the field first responder through its window and selects the
+    // whole name, so typing replaces it. Return or a click elsewhere commits the text
+    // (controlTextDidEndEditing:); committing it unchanged keeps the default name.
+    [textField selectText:nil];
 }
 
 #pragma mark - NSTextFieldDelegate
