@@ -517,6 +517,10 @@ static NSString *leafNameForNode(TreeNode *node) {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _treeModel = [TreeModel shared];
+        // ivars start at 0, which is a valid playlist index. validateDrop: captures the
+        // drag source and row indices only while this is pfc_infinite, so without this
+        // the first SimPlaylist drag after launch cached nothing and the drop failed.
+        _dragSourcePlaylistIndex = pfc_infinite;
         console::info("[Plorg] Controller init completed");
     }
     return self;

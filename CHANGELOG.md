@@ -333,6 +333,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 #### Fixed
 - **New playlist / folder name**: the new item opens with its name selected for typing
+- **First drag from SimPlaylist**: the first track drag onto a playlist after launch no longer fails
 
 ### [1.5.2] - 2026-11-15
 

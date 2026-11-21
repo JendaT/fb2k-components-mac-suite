@@ -12,6 +12,7 @@ All notable changes to Playlist Organizer will be documented in this file.
 
 ### Fixed
 - **New playlist / folder name**: The new item opens with its name selected for typing; Return or a click elsewhere keeps what was typed, an untouched name stays "New Playlist".
+- **First drag from SimPlaylist**: The first track drag onto a playlist after launch no longer fails; it used to work only from the second drag on.
 
 ## [1.5.2] - 2026-11-15
 
