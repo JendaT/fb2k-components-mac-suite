@@ -992,19 +992,11 @@ Display P3 colors contributed by @Scannou (#55).
 ### [Unreleased]
 
 #### Added
-- **Save to intake folder**: Saves tracks into the intake folder and switches their playlist entries to the saved files.
-- **Flat Save to folder**: Optional `NN - Artist - Title` files straight in the chosen folder, no album folders.
-- **Download window**: Progress with Cancel, then counts and the reason for each skipped or failed track.
 - **Library > TIDAL menu**: Pull and Push without the browser panel, assignable to keyboard shortcuts.
-- **Downloaded files stay**: Pull and Push recognise saved files by their `TIDAL_TRACK_ID` tag.
 - **Browser sign-in**: Sign in with the browser for FLAC and hi-res; the device-code sign-in gets AAC 320 at most.
 
 #### Changed
 - **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.
-
-#### Fixed
-- **Half-written downloads**: Files appear only once complete.
-- **AAC downloads keep their TIDAL id**: `.m4a` files are tagged through foobar2000, so Pull keeps them.
 
 ### [0.4.1] - 2026-11-15
 
