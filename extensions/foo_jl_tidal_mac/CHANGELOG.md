@@ -15,6 +15,10 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.
 - **Multi-kind search**: One `/v1/search` request can ask for tracks, albums, artists and playlists; a single kind sends the same URL as before.
 - **Pipeline tests**: The API client runs against an NSURLProtocol stub; cancel while queued, in flight, in the retry wait and during a 401 refresh, with a request-slot check after each.
+- **Search service**: UI-free `JLTidalSearchService` for SimPlaylist's search element; answers on main with the caller's generation, makes no request when signed out, cancels at once.
+- **Resolve service**: `JLTidalResolveService` turns albums, playlists, artist top tracks and queries (up to 300 tracks) into `tidal://track/` URLs in order, seeded and cancellable; failed refs are skipped and counted.
+- **Source mappers**: Tested mappers from tracks, albums, artists, playlists, sign-in state and error codes to the draft source-provider fields.
+- **Quit**: Search and resolve deliver nothing once on_quit has started.
 
 ## [0.4.1] - 2026-11-15
 

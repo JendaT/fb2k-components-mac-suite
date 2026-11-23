@@ -225,6 +225,29 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/request_cancel_tests"
 
+echo "==> Compiling unit tests (SourceMapping)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SourceMappingTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
+    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/source_mapping_tests"
+
+echo "==> Compiling unit tests (SearchService)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
+    "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/search_service_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
@@ -248,3 +271,5 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/search_results_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
+"$TEST_BUILD_DIR/source_mapping_tests"
+"$TEST_BUILD_DIR/search_service_tests"

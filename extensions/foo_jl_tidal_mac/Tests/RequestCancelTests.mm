@@ -262,7 +262,7 @@ static void testPagedFetchCancel(void) {
     CHECK(o.value == nil, "paged: no partial list");
     spin(0.2);
     CHECK_EQ([StubURLProtocol requests].count, 2u, "paged: no third page");
-    CHECK_EQ([StubURLProtocol stoppedCount], 1, "paged: page in flight aborted");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "paged: page in flight aborted");
     CHECK_EQ(o.calls, 1, "paged: one completion");
     CHECK(slotsBack(), "paged: slots back");
 

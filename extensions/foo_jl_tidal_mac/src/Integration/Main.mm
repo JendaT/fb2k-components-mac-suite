@@ -12,6 +12,7 @@
 #include "../Core/TidalConfig.h"
 #include "../Core/KeychainHelper.h"
 #include "../Core/StreamCache.h"
+#include "../Core/TidalQuit.h"
 #include "TidalDashCache.h"
 #include "TidalLibrarySaver.h"
 #include "TidalLookupService.h"
@@ -96,6 +97,8 @@ public:
 
     void on_quit() override {
         using namespace tidal;
+        // First: from here on the search and resolve services deliver nothing.
+        setQuitting();
         logInfo("Component unloading");
 
         // Shut down services while fb2k infrastructure is still alive.
