@@ -24,6 +24,7 @@ Elsewhere:
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | Phase 6, Y13-Y14: the Display Style menus and the live preview's menu delegate; the controller is its host |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | Phase 6: List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need. Imported by the style files only |
 | `UI/IconGlyphs.h` | no | The text glyph for each `jl_icon_id`, which List's decoration gutter and group badges draw. Foundation only (P9-S, S2) |
+| `UI/SimPlaylistStatusPill.{h,mm}`, `UI/SimPlaylistStatusPopover.{h,mm}` | no | The status pill over a panel's list, a sibling of its scroll view in the root, and the popover listing a provider's operations; `Core/StatusLineModel.h` decides what they show (P9-S, S4) |
 | `UI/SimPlaylistDropPayload.{h,mm}` | no | What a drop brings, read from its pasteboard; the drag payload and its archive; the pasteboard types |
 | `UI/SimPlaylistDragItem.{h,mm}` | no | One track on a drag's pasteboard, its promise, and what a drag start builds (`SimPlaylistDragSource`, `SimPlaylistDragStart`) |
 | `UI/AlbumArtPlaceholder.{h,mm}` | no | The cover drawn while one is coming; `Core/AlbumArtCache` hands out the same instance |
@@ -317,7 +318,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
   `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
   `WelcomeSheetPolicy.h` as Objective-C++), `SimPlaylistPrefsCards.mm` (P9-3, the Preferences page's card helpers),
-  `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since P9-7) `SimPlaylistHeaderSortMenu.mm`,
+  `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since P9-7) `SimPlaylistHeaderSortMenu.mm`, (since
+  P9-S, S4) `SimPlaylistStatusPill.mm` and `SimPlaylistStatusPopover.mm` (with `StatusLineModel.h` as Objective-C++),
   `ColumnFitter.mm`, `PlaylistCommands.mm`, five one-line files importing `SimPlaylistController.h`, (since BX2)
   `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since Y13) `SimPlaylistController+Styles.h`, (since W7)
   `SimPlaylistController+Binding.h` and (since P9-7) `SimPlaylistController+HeaderSort.h`, and (since W9) a one-line file
@@ -325,7 +327,7 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
   and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, (since Z3) one
   including `src/Core/WelcomeSheetPolicy.h` and (since P9-S, S3) one including `src/Core/StatusLineModel.h`, compiled as C++
-  (`-x c++`) so Foundation fails them too: 50 compiles. First, in both variants, a negative
+  (`-x c++`) so Foundation fails them too: 54 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
@@ -339,6 +341,18 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   a row's half tint and mark unlike a plain or the playing row, which wins on its own row.
 - **`SimPlaylistHeaderBarTests`**: the column header bar drawn the same way, in light and dark, glass off and on: a cell's
   interior, the dividers, the bottom border, the first cell's text and a hovered cell; and a table of `-resizeHandleAtX:`.
+- **`SimPlaylistStatusPillTests`** (P9-S, S4): the status pill over the real view in a borderless scroll view inside a
+  plain root: its place (the clip's bottom right, 6 points in plus the overlay scroller's thickness, after a root resize,
+  a clip resize, a scroller style change and in a flipped root; hidden with no room) with the list's frames unchanged; a
+  redraw only when its line, its stale flag or its width changes (D5); its draw in light and dark over nothing (the 0.94
+  fill, the border, the text, the dimmed stale text, the state's glyph and bar colours); the capsule's hit test, the list
+  at its corners; clicks, the popover's open and close and the panel going away (C3) as its delegate hears them, through
+  a test popover that opens with no window; no retain of its delegate or by its popover; the wheel and the drags reaching
+  the list; accessibility.
+- **`SimPlaylistStatusPopoverTests`** (P9-S, S4): the popover's rows from items (glyphs, progress, the time line in
+  en_GB and UTC at a fixed now, the bar, VoiceOver's text), the empty message, the cap at 100 rows with "and N more", its
+  size, the table's set-up, a reload that keeps the scroll offset, a row's cell drawn in light and dark, and its open and
+  close bookkeeping.
 - **`SimPlaylistColourRolesTests`**: each `shared/UIStyles.h` colour role SimPlaylist draws with is today's catalog colour, by
   `isEqual:`, and so is the scroll view background `configureScrollViewForGlass` sets, glass off and on. The playing row's fill,
   derived from a catalog colour, is pinned by what it resolves to in light and dark.
