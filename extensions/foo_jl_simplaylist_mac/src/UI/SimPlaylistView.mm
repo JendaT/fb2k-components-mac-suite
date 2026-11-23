@@ -11,6 +11,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
 #import "AlbumArtPlaceholder.h"
+#import "IconGlyphs.h"
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
 #import "../Core/ColumnDefinition.h"
@@ -48,24 +49,6 @@ static NSColor *colorFromRGBA(uint32_t rgba) {
                                green:((rgba >> 16) & 0xFF) / 255.0
                                 blue:((rgba >> 8) & 0xFF) / 255.0
                                alpha:(rgba & 0xFF) / 255.0];
-}
-
-// Gutter glyphs for jl_icon_id values (index-aligned with the enum in
-// jl_decorator_api.h; keep in sync when the enum grows).
-static NSString *glyphForIconId(uint32_t iconId) {
-    static NSString *const glyphs[] = {
-        @"",
-        @"○",  // circle open
-        @"◐",  // circle left half
-        @"◑",  // circle right half
-        @"●",  // circle filled
-        @"⚠",  // warning
-        @"✕",  // cross
-        @"✓",  // check
-        @"→",  // arrow
-    };
-    if (iconId >= sizeof(glyphs) / sizeof(glyphs[0])) return nil;
-    return glyphs[iconId].length > 0 ? glyphs[iconId] : nil;
 }
 
 // Format total seconds as M:SS or H:MM:SS for display in group headers

@@ -42,7 +42,7 @@ if [ $# -gt 0 ]; then
 fi
 
 # Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
-# Core/GridLayout.h); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
+# Core/GridLayout.h), and IconGlyphs.h, the jl_icon glyph table (p9s-design S2); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
 # SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category. SimPlaylistStyleMenu.mm covers
 # SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
 # SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header and Core/PlaylistCommands.h.

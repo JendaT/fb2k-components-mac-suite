@@ -23,6 +23,7 @@ Elsewhere:
 | `UI/SimPlaylistView+Grid.mm`, `Core/GridLayout.h` | no | Phase 6, Y9-Y12: the Grid style's geometry, viewport, draw, art plan, input and drops, with its pixels from `GridLayout`. Linked wherever `SimPlaylistView.mm` is |
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | Phase 6, Y13-Y14: the Display Style menus and the live preview's menu delegate; the controller is its host |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | Phase 6: List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need. Imported by the style files only |
+| `UI/IconGlyphs.h` | no | The text glyph for each `jl_icon_id`, which List's decoration gutter and group badges draw. Foundation only (P9-S, S2) |
 | `UI/SimPlaylistDropPayload.{h,mm}` | no | What a drop brings, read from its pasteboard; the drag payload and its archive; the pasteboard types |
 | `UI/SimPlaylistDragItem.{h,mm}` | no | One track on a drag's pasteboard, its promise, and what a drag start builds (`SimPlaylistDragSource`, `SimPlaylistDragStart`) |
 | `UI/AlbumArtPlaceholder.{h,mm}` | no | The cover drawn while one is coming; `Core/AlbumArtCache` hands out the same instance |
