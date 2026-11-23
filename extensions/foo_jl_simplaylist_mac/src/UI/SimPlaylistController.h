@@ -185,6 +185,18 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeSetBandText:(nullable NSString *)text state:(nullable NSString *)state;
 - (BOOL)probeFollowsActive;
 - (NSInteger)probeShownPlaylistIndex;
+// The status trial (p9s-design section 6, S6): the panel's status pill and what it sits over, by NSNumber unless noted.
+// has_pill: the pill was made (the first line, D3); pill_views: the root's subviews that are status pills (0 with no
+// provider, D3); shown: the pill is made and not hidden; visible: and nothing above it is hidden either; above: the pill is
+// above the scroll view among the root's subviews; draws: the pill's -drawRect: count; popover: its popover open; rows: the
+// open popover's rows, -1 while it isn't open; stale: the line shows dimmed (D9); progress (NSString): the open popover's
+// first row's "n/m", empty for none. NSValue rects in the root's coordinates: pill_frame (NSZeroRect with no pill), scroll_frame,
+// clip_frame (the clip view's frame); and clip_bounds, doc_frame (the document view's frame in the clip). right_margin and
+// bottom_margin: the pill from the clip's right and bottom edges, in points (0 with no pill).
+- (NSDictionary<NSString *, id> *)probeStatusSummary;
+// The panel's status pill, nil until its first line: the trial presses it, closes its popover and sends it a wheel event
+// as AppKit would.
+- (nullable NSView *)probeStatusPill;
 @end
 
 // The browsing_hidden trial (p9-design P9-1): whether this panel's track menu would offer Show in Browser now, by the read

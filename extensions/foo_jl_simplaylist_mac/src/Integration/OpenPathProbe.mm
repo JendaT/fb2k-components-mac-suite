@@ -26,7 +26,7 @@
 //  removes, with the router's owner keys, which stay in the run copy (W12), and the roles trial's
 //  Browser, Now Playing and copies of the Browser, which its second launch removes (W13), and the shell
 //  trial's UI-Layout.txt and simplaylist_shell/ in the run copy's profile, after a check that the profile is
-//  the one the interlock passed (P9-9). From W12 nothing
+//  the one the interlock passed (P9-9), and the status trial's scratch playlist, which it removes (S6). From W12 nothing
 //  here starts playback at all: the router's start, the panel's default action and its
 //  play/pause are recorders (K2).
 //
@@ -51,6 +51,8 @@
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
 #import "../UI/SimPlaylistPrefsPage.h"
+#import "../UI/SimPlaylistStatusPill.h"
+#import "../UI/SimPlaylistStatusPopover.h"
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../Core/AlbumArtCache.h"
@@ -79,12 +81,15 @@
 #include "SdkPlaylistHost.h"
 #include "ShellTrialService.h"
 #include "SimPlaylistSettingsLoader.h"
+#import "StatusHost.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
+#import "../../../../shared/jl_status_api.h"
 #include "../../../../shared/jl_pasteboard.h"
 
 #include <SDK/menu_helpers.h>
 
+#include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstdarg>
@@ -13020,8 +13025,9 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 
 // 0. Before anything opens or counts, the launch's own work (D309): spl_probe::isPrefsLaunchSettled, looked at every
 // kSettledPollMs, up to kTrialTimeoutNs, then one prefs_settle line. A timeout or an error goes on to the count all the
-// same: what the launch still writes then counts against the open, and the line says why.
-void prefsWaitForLaunch(NSUInteger index, uint64_t startNs, dispatch_block_t then) {
+// same: what the launch still writes then counts against the open, and the line says why. The status trial waits the same
+// way before its show and its storm (p9s-design C8), with its own tag, status_settle.
+void waitForLaunchSettled(NSUInteger index, uint64_t startNs, const char *tag, dispatch_block_t then) {
     bool done = false;
     // As in waitUntilSettled: libdispatch isn't exception-transparent.
     try {
@@ -13035,7 +13041,7 @@ void prefsWaitForLaunch(NSUInteger index, uint64_t startNs, dispatch_block_t the
         settle.panelSettled = isSettled(progressOf(TimedTrial(), now));
         const bool settled = spl_probe::isPrefsLaunchSettled(settle);
         if (settled || now - startNs >= kTrialTimeoutNs) {
-            note("prefs_settle", "index=%lu status=%s waited_ms=%llu panels=%lu work=%d changes=%d quiet=%d",
+            note(tag, "index=%lu status=%s waited_ms=%llu panels=%lu work=%d changes=%d quiet=%d",
                  (unsigned long)index, settled ? "ok" : "timeout", (now - startNs) / NSEC_PER_MSEC,
                  (unsigned long)panels.count, settle.workPending ? 1 : 0, settle.changesPending ? 1 : 0,
                  settle.panelSettled ? 1 : 0);
@@ -13043,8 +13049,7 @@ void prefsWaitForLaunch(NSUInteger index, uint64_t startNs, dispatch_block_t the
         }
     } catch (const std::exception &e) {
         note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
-        note("prefs_settle", "index=%lu status=error waited_ms=%llu", (unsigned long)index,
-             (nowNs() - startNs) / NSEC_PER_MSEC);
+        note(tag, "index=%lu status=error waited_ms=%llu", (unsigned long)index, (nowNs() - startNs) / NSEC_PER_MSEC);
         done = true;
     }
     if (done) {
@@ -13052,13 +13057,13 @@ void prefsWaitForLaunch(NSUInteger index, uint64_t startNs, dispatch_block_t the
         return;
     }
     afterMs(kSettledPollMs, ^{
-        prefsWaitForLaunch(index, startNs, then);
+        waitForLaunchSettled(index, startNs, tag, then);
     });
 }
 
 void runPrefsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
-        prefsWaitForLaunch(index, nowNs(), ^{
+        waitForLaunchSettled(index, nowNs(), "prefs_settle", ^{
             startPrefs(index, spec, next);
         });
     });
@@ -14922,6 +14927,1014 @@ void runShellTrialTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
     });
 }
 
+// The plan's status_fault (S6, p9s-design section 6 and C4): "nocoalesce" has the status line host read every change at
+// once, "noguard" has the status trial's quit step stop the host without its guard; and whether the plan has a status
+// trial, for the status_exit line at exit. Set by startPlan, before any panel draws.
+bool g_statusNocoalesce = false;
+bool g_statusFaultNoguard = false;
+bool g_statusTrialRan = false;
+
+// --- Trial kind "status" (p9s-design section 6, S6, with C4, C5 and C8): the status line host and its pill. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Status line". measure_open_path.sh --status runs it in one launch on a fresh run copy with the
+// 10k fixture active. probe_status below is the provider: a jl_status_provider registered only in a launch with
+// SPL_PROBE_STATUS=1 (probe_sandbox.sh launch --status), and none with --no-provider. The trial drives it: whether it shows,
+// its line, its items, and its callback fired from a background queue. It counts every call made to it, the calls made off
+// main, those made before the first draw, its unregisters and the calls after one. Nothing of it ships (D12, C5): the
+// host's side of the trial is the probe-only part of Integration/StatusHost.mm (simplaylistProbeStatusCounts,
+// simplaylistProbeStatusStop) and the controller's probeStatusSummary.
+//
+// From the first draw, with one plain panel (no "rule"):
+//   query     the host's enumeration, a hop after the first draw: providers, and calls_before_first_draw (D2)
+//   settle    the launch's own work out, as the prefs trial waits (status_settle, C8)
+//   show      "Probe 3/10" shown: the pill on the panel, its frame, and the scroll view, clip and document unmoved (D3, D11)
+//   settle    again, so the storm starts on a quiet panel (C8)
+//   storm     the callback at 50 Hz for 3 s, the line changing each time: the host's reads (D4), the pill's draws (D5), the
+//             list's draws whose dirty rect meets the pill's frame (C8: none), the provider's calls off main (none)
+//   hit       hit tests at the pill's centre (the pill) and at a corner of its frame outside the capsule (the list), a wheel
+//             event sent to the pill (the list scrolls, D11), the dragged types the pill registers (the list's)
+//   popover   3 items, the pill pressed as VoiceOver does (accessibilityPerformPress), then 5 changes to the first item: the
+//             rows read again on the ticks (D9); status-popover.png; then a hide while open (the line kept, stale) and a close
+//             (the pill goes)
+//   hide      the line shown again, then hidden: the pill goes
+//   images    the line shown, then status-aqua.png, status-dark.png (NSApp.appearance dark) and status-glass.png (glass
+//             through the config overlay), each cut from the window's own image around the pill
+//   hooks     the 50k fixture made active and the 10k fixture again: the panel-changed hops the host queued (C7: none with
+//             no provider)
+//   quit      the last step (C4): the line shown, the line changed without a fire, the host stopped through
+//             simplaylistProbeStatusStop while the run loop runs, the saved callback fired 20 times from a background
+//             queue, and main run for 500 ms: no provider call after the stop, and no pill draw. The plan's status_fault
+//             "noguard" stops without the guard, and the verdict must fail on it.
+// With "rule": "panels" (Scripts/layouts/status-panels.txt: a jl_chrome=none panel, one bound to the 10k fixture and one to
+// the 50k fixture), the rule steps take the place of storm to hooks: a scratch playlist S active, then the 50k fixture,
+// then the 10k fixture, each waited for until one pill shows (D6: S's goes to a bound panel, the fallback; each fixture's
+// to its own panel, never the chrome-none one), then the active playlist put back and S removed. With "rule": "mixed"
+// (bound-mixed.txt: a plain panel and one bound to the 10k fixture, the 10k fixture active), the plain panel keeps the
+// pill (following beats bound), then C3's step: the popover open on it and its root hidden, so within one hop the popover
+// is closed and the pill on the bound panel; then shown again, so within one hop the pill is back on the plain panel.
+// Without a provider each step writes its line with nothing driven, and hooks and quit run as they do with one.
+//
+// The trial's lines:
+//
+//   # trial_begin    index= kind=status provider=0|1 rule=none|panels|mixed fault=none|nocoalesce|noguard panels=
+//   # status_query   index= enumerated=0|1 providers= calls= calls_before_first_draw= registers= waited_ms=
+//   # status_settle  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error)
+//   # status_show    index= shown=0|1 panel=<class>|- pill_views= pill_w= pill_h= right_margin= bottom_margin= above=0|1
+//                    scroll_same=0|1 clip_same=0|1 doc_same=0|1 reads= draws= waited_ms=
+//   # status_storm   index= fires= hz= ms= reads= line_calls= draws= list_draws= list_draws_all= off_main= shown=0|1
+//   # status_hit     index= inside=pill|list|other corner=pill|list|other scroll_moved=0|1 drag_types_same=0|1
+//   # status_popover index= pressed=0|1 open=0|1 rows= progress=<n/m>|- refreshed=0|1 items_calls= fires=
+//   # status_png     status=ok file= w= h=       (or status=failed reason= file=)
+//   # status_capture status=failed reason=      (the window's capture failed: that image is drawn again from the root)
+//   # status_popover_hide  index= open=0|1 stale=0|1 shown=0|1
+//   # status_popover_close index= open=0|1 shown=0|1
+//   # status_hide    index= shown_before=0|1 shown=0|1
+//   # status_hooks   index= switched=0|1 panel_hops= first_draw_hops= reads= pill_views= providers=
+//   # status_rule    index= step=scratch|f50k|f10k|mixed_f10k|gone|unhidden active=<class> pill_on=<class>|- pills=
+//                    chrome_none_pill=0|1 popover=0|1 scroll_same=0|1 settle=ok|timeout waited_ms=
+//   # status_rule    index= step=back active=<class> scratch_gone=0|1
+//   # status_quit    index= stop=guarded|noguard provider=0|1 unregistered= calls_after_stop= late_fires= pill_draws= reads=
+//                    shown=0|1
+//   # trial_end      index= kind=status status=ok|no_panel|error elapsed_ms= guard_stops=
+//
+// and at exit, after the real quit's stop: # status_exit provider=0|1 unregistered= calls= calls_after_stop= off_main=
+// registers=. A step with nothing to drive (no provider) writes skipped=no_provider. A panel's class is plain (no jl_bind,
+// chrome shown), chrome_none, or what its jl_bind names (f10k, f50k, other); a playlist's is boundRefClass's (f10k, f50k,
+// scratch, other). No text but the probe's own and no name reaches the events file.
+
+constexpr int64_t kStatusPollMs = 50;
+constexpr int64_t kStatusShowWaitMs = 3000;    // a line shown or hidden reaches the pill within a read or two
+constexpr unsigned kStatusStormFires = 150;    // 50 Hz for 3 s
+constexpr unsigned kStatusStormHz = 50;
+constexpr int64_t kStatusTrailMs = 600;        // past the coalescer's last armed read (250 ms) and its draw
+constexpr unsigned kStatusPopoverFires = 5;
+constexpr unsigned kStatusPopoverHz = 20;
+constexpr int64_t kStatusReadWaitMs = 700;     // a change read and drawn: a 250 ms tick, with room
+constexpr unsigned kStatusLateFires = 20;      // C4
+constexpr unsigned kStatusLateHz = 100;
+constexpr int64_t kStatusLateRunMs = 500;      // C4: main runs this long after the late fires
+constexpr CGFloat kStatusPngPad = 48;          // around the pill in its images
+constexpr size_t kStatusScratchTracks = 5;
+const char *const kStatusScratchName = "spl status S";
+
+// What the provider is asked for, and its callback's targets.
+struct ProbeStatusItem {
+    uint64_t id = 0;
+    std::string title;
+    std::string detail;
+    jl_status_state state = jl_status_queued;
+    uint32_t done = 0;
+    uint32_t total = 0;
+    int64_t startedMs = 0;
+    int64_t endedMs = 0;
+};
+
+// The provider's counts, as one look takes them.
+struct ProbeStatusCalls {
+    uint64_t calls = 0;             // every call to it
+    uint64_t lineCalls = 0;         // status_line
+    uint64_t itemsCalls = 0;        // status_items
+    uint64_t registers = 0;
+    uint64_t unregisters = 0;
+    uint64_t offMain = 0;           // calls made off the main thread (the header's contract: none)
+    uint64_t beforeFirstDraw = 0;   // calls made before any panel's first draw (D2: none)
+    uint64_t afterStop = 0;         // calls other than an unregister after the first unregister (C4: none)
+    uint64_t fires = 0;             // callbacks fired
+};
+
+class probe_status;
+// The one instance, from its constructor: null in a launch without SPL_PROBE_STATUS=1. Never freed.
+probe_status *g_probeStatus = nullptr;
+
+class probe_status : public jl_status_provider {
+public:
+    enum class Fire { Plain, Storm, ItemBump };
+
+    probe_status() { g_probeStatus = this; }
+
+    bool status_line(jl_status_line &out) override {
+        noteCall(true);
+        m_lineCalls.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_show) return false;
+        out.text = m_text.c_str();
+        out.done = m_done;
+        out.total = m_total;
+        out.icon = m_icon;
+        out.state = m_state;
+        return true;
+    }
+
+    void status_items(pfc::list_t<jl_status_item> &out) override {
+        noteCall(true);
+        m_itemsCalls.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(m_mutex);
+        out.remove_all();
+        for (const ProbeStatusItem &spec : m_items) {
+            jl_status_item item;
+            item.id = spec.id;
+            item.title = spec.title.c_str();
+            item.detail = spec.detail.c_str();
+            item.state = spec.state;
+            item.done = spec.done;
+            item.total = spec.total;
+            item.started_ms = spec.startedMs;
+            item.ended_ms = spec.endedMs;
+            out.add_item(item);
+        }
+    }
+
+    void register_status_callback(jl_status_callback *cb) override {
+        noteCall(true);
+        m_registers.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_callbacks.push_back(cb);
+        m_saved = cb;  // kept after its unregister, for the quit step's late fire (C4)
+    }
+
+    void unregister_status_callback(jl_status_callback *cb) override {
+        noteCall(false);
+        m_unregisters.fetch_add(1, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_callbacks.erase(std::remove(m_callbacks.begin(), m_callbacks.end(), cb), m_callbacks.end());
+        m_stopped.store(true, std::memory_order_release);
+    }
+
+    // The trial's side, on main.
+    void setLine(bool show, const std::string &text, uint32_t done, uint32_t total, jl_icon_id icon, jl_status_state state) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_show = show;
+        m_text = text;
+        m_done = done;
+        m_total = total;
+        m_icon = icon;
+        m_state = state;
+    }
+
+    void setShow(bool show) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_show = show;
+    }
+
+    void setItems(const std::vector<ProbeStatusItem> &items) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_items = items;
+    }
+
+    ProbeStatusCalls calls() const {
+        ProbeStatusCalls out;
+        out.calls = m_calls.load(std::memory_order_relaxed);
+        out.lineCalls = m_lineCalls.load(std::memory_order_relaxed);
+        out.itemsCalls = m_itemsCalls.load(std::memory_order_relaxed);
+        out.registers = m_registers.load(std::memory_order_relaxed);
+        out.unregisters = m_unregisters.load(std::memory_order_relaxed);
+        out.offMain = m_offMain.load(std::memory_order_relaxed);
+        out.beforeFirstDraw = m_beforeFirstDraw.load(std::memory_order_relaxed);
+        out.afterStop = m_afterStop.load(std::memory_order_relaxed);
+        out.fires = m_fires.load(std::memory_order_relaxed);
+        return out;
+    }
+
+    // count callbacks from a background queue at hz (0: at once), each after what the mode changes: Storm, the line's count
+    // ("Probe 001/150", its bar with it); ItemBump, the first item's done. saved fires the callback the host registered,
+    // whether or not it has been unregistered since (C4's late fire); otherwise the ones registered now. done gets how long
+    // the fires took, on main.
+    void fire(unsigned count, unsigned hz, Fire mode, bool saved, void (^done)(uint64_t elapsedNs)) {
+        static dispatch_queue_t queue = dispatch_queue_create("spl.probe.status", DISPATCH_QUEUE_SERIAL);
+        const uint64_t periodNs = hz > 0 ? NSEC_PER_SEC / hz : 0;
+        probe_status *self = this;
+        dispatch_async(queue, ^{
+            const uint64_t start = nowNs();
+            for (unsigned i = 0; i < count; i++) {
+                const uint64_t due = start + i * periodNs;
+                const uint64_t now = nowNs();
+                if (due > now) usleep((useconds_t)((due - now) / NSEC_PER_USEC));
+                std::vector<jl_status_callback *> targets;
+                {
+                    std::lock_guard<std::mutex> lock(self->m_mutex);
+                    if (mode == Fire::Storm) {
+                        self->m_done = i + 1;
+                        self->m_total = count;
+                        self->m_text = formatted("Probe %03u/%03u", i + 1, count);
+                    } else if (mode == Fire::ItemBump && !self->m_items.empty()) {
+                        self->m_items[0].done++;
+                    }
+                    if (saved) {
+                        if (self->m_saved) targets.push_back(self->m_saved);
+                    } else {
+                        targets = self->m_callbacks;
+                    }
+                }
+                for (jl_status_callback *callback : targets) callback->on_status_changed();
+                self->m_fires.fetch_add(1, std::memory_order_relaxed);
+            }
+            const uint64_t elapsed = nowNs() - start;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                done(elapsed);
+            });
+        });
+    }
+
+private:
+    void noteCall(bool countsAfterStop) {
+        const bool onMain = pthread_main_np() != 0;
+        m_calls.fetch_add(1, std::memory_order_relaxed);
+        if (!onMain) {
+            m_offMain.fetch_add(1, std::memory_order_relaxed);
+        } else if (g_drawCount == 0) {
+            m_beforeFirstDraw.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (countsAfterStop && m_stopped.load(std::memory_order_acquire)) m_afterStop.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    std::mutex m_mutex;
+    bool m_show = false;
+    std::string m_text;
+    uint32_t m_done = 0;
+    uint32_t m_total = 0;
+    jl_icon_id m_icon = jl_icon_none;
+    jl_status_state m_state = jl_status_running;
+    std::vector<ProbeStatusItem> m_items;
+    std::vector<jl_status_callback *> m_callbacks;
+    jl_status_callback *m_saved = nullptr;
+    std::atomic<bool> m_stopped{false};
+    std::atomic<uint64_t> m_calls{0};
+    std::atomic<uint64_t> m_lineCalls{0};
+    std::atomic<uint64_t> m_itemsCalls{0};
+    std::atomic<uint64_t> m_registers{0};
+    std::atomic<uint64_t> m_unregisters{0};
+    std::atomic<uint64_t> m_offMain{0};
+    std::atomic<uint64_t> m_beforeFirstDraw{0};
+    std::atomic<uint64_t> m_afterStop{0};
+    std::atomic<uint64_t> m_fires{0};
+};
+
+ProbeStatusCalls probeStatusCalls() {
+    return g_probeStatus ? g_probeStatus->calls() : ProbeStatusCalls();
+}
+
+// The storm's watch on the list's draws (C8): those of the pill's panel's view whose dirty rect, in the root, meets the
+// pill's frame. From onDraw, main thread.
+struct StatusStormWatch {
+    bool on = false;
+    __weak SimPlaylistView *view = nil;
+    __weak NSView *root = nil;
+    NSRect pill = NSZeroRect;
+    uint64_t meets = 0;
+    uint64_t all = 0;
+};
+StatusStormWatch g_statusStorm;
+
+void noteStatusDraw(SimPlaylistView *view, NSRect dirtyRect) {
+    if (!g_statusStorm.on || view != g_statusStorm.view) return;
+    g_statusStorm.all++;
+    NSView *root = g_statusStorm.root;
+    if (root && NSIntersectsRect([view convertRect:dirtyRect toView:root], g_statusStorm.pill)) g_statusStorm.meets++;
+}
+
+enum class StatusRule { None, Panels, Mixed };
+
+struct StatusRun;
+using StatusRunPtr = std::shared_ptr<StatusRun>;
+using StatusStep = void (*)(StatusRunPtr);
+
+struct StatusRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    StatusRule rule = StatusRule::None;
+    bool noguard = false;
+    BoundRefs refs;
+    __weak SimPlaylistController *panel = nil;  // the plain steps' panel: the first to draw
+    std::vector<StatusStep> steps;
+    size_t step = 0;
+    // Each panel's scroll frame, clip bounds and document frame as the trial began, which no step may change.
+    NSMapTable<SimPlaylistController *, NSArray<NSValue *> *> *geometry = nil;
+};
+
+const char *statusRuleName(StatusRule rule) {
+    switch (rule) {
+        case StatusRule::Panels: return "panels";
+        case StatusRule::Mixed: return "mixed";
+        case StatusRule::None: break;
+    }
+    return "none";
+}
+
+NSRect statusRect(NSDictionary<NSString *, id> *summary, NSString *key) {
+    id value = summary[key];
+    return [value isKindOfClass:[NSValue class]] ? [(NSValue *)value rectValue] : NSZeroRect;
+}
+
+bool statusFlag(NSDictionary<NSString *, id> *summary, NSString *key) {
+    id value = summary[key];
+    return [value isKindOfClass:[NSNumber class]] && [(NSNumber *)value boolValue];
+}
+
+long statusNumber(NSDictionary<NSString *, id> *summary, NSString *key) {
+    id value = summary[key];
+    return [value isKindOfClass:[NSNumber class]] ? [(NSNumber *)value longValue] : -1;
+}
+
+NSArray<NSValue *> *statusGeometryOf(SimPlaylistController *controller) {
+    NSDictionary<NSString *, id> *summary = [controller probeStatusSummary];
+    return @[[NSValue valueWithRect:statusRect(summary, @"scroll_frame")],
+             [NSValue valueWithRect:statusRect(summary, @"clip_bounds")],
+             [NSValue valueWithRect:statusRect(summary, @"doc_frame")]];
+}
+
+void statusTakeGeometry(StatusRun &run) {
+    run.geometry = [NSMapTable weakToStrongObjectsMapTable];
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        [run.geometry setObject:statusGeometryOf(controller) forKey:controller];
+    }
+}
+
+// Whether every panel's scroll frame (0), clip bounds (1) or document frame (2) is as the trial began.
+bool statusGeometrySame(const StatusRun &run, NSUInteger which) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        NSArray<NSValue *> *before = [run.geometry objectForKey:controller];
+        if (!before) continue;
+        if (!NSEqualRects(before[which].rectValue, statusGeometryOf(controller)[which].rectValue)) return false;
+    }
+    return true;
+}
+
+// A panel's class: chrome_none, plain, or what its jl_bind names.
+std::string statusPanelClass(const StatusRun &run, SimPlaylistController *controller) {
+    if (!controller) return "-";
+    NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
+    NSString *params = summary[@"params"];
+    if ([params isKindOfClass:[NSString class]] && [params rangeOfString:@"chrome=none"].location != NSNotFound) {
+        return "chrome_none";
+    }
+    const std::string ref = panelBindRef(summary, run.refs);
+    return ref == "-" ? "plain" : ref;
+}
+
+// The pills that show, across the panels.
+struct StatusPills {
+    unsigned count = 0;
+    SimPlaylistController *first = nil;  // the first panel whose pill shows
+    bool chromeNone = false;             // a chrome-none panel's pill shows
+    unsigned views = 0;                  // status pill views in the panels' roots
+};
+
+StatusPills statusPills(const StatusRun &run) {
+    StatusPills pills;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        NSDictionary<NSString *, id> *summary = [controller probeStatusSummary];
+        pills.views += (unsigned)std::max(0L, statusNumber(summary, @"pill_views"));
+        if (!statusFlag(summary, @"shown")) continue;
+        pills.count++;
+        if (!pills.first) pills.first = controller;
+        if (statusPanelClass(run, controller) == "chrome_none") pills.chromeNone = true;
+    }
+    return pills;
+}
+
+SimPlaylistController *statusPanelOfClass(const StatusRun &run, const std::string &cls) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (statusPanelClass(run, controller) == cls) return controller;
+    }
+    return nil;
+}
+
+std::string statusActiveClass(const StatusRun &run) {
+    return boundRefClassOf(run.refs, playlist_manager::get()->get_active_playlist());
+}
+
+// Polls until done says so or timeoutMs has gone, then then(whether it did, the time waited).
+void statusWaitUntil(uint64_t startNs, int64_t timeoutMs, bool (^done)(void), void (^then)(bool ok, uint64_t waitedMs)) {
+    const bool ok = done();
+    const uint64_t waited = (nowNs() - startNs) / NSEC_PER_MSEC;
+    if (ok || (int64_t)waited >= timeoutMs) {
+        then(ok, waited);
+        return;
+    }
+    afterMs(kStatusPollMs, ^{
+        statusWaitUntil(startNs, timeoutMs, done, then);
+    });
+}
+
+void statusFinish(StatusRunPtr run, const char *status) {
+    g_statusStorm.on = false;
+    note("trial_end", "index=%lu kind=status status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index, status,
+         (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    flush(nullptr);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) afterMs(kBetweenTrialsMs, next);
+}
+
+void statusNext(StatusRunPtr run) {
+    flush(nullptr);
+    if (run->step >= run->steps.size()) {
+        statusFinish(run, "ok");
+        return;
+    }
+    const StatusStep step = run->steps[run->step++];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // As in waitUntilSettled: libdispatch isn't exception-transparent.
+        try {
+            step(run);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+            statusFinish(run, "error");
+        }
+    });
+}
+
+// "Probe 3/10", running, with the half circle: the line the steps show.
+void statusShowProbeLine() {
+    g_probeStatus->setLine(true, "Probe 3/10", 3, 10, jl_icon_circle_left_half, jl_status_running);
+}
+
+// The line shown and fired, then then(whether a pill shows) once one does, up to kStatusShowWaitMs.
+void statusShowAndWait(StatusRunPtr run, void (^then)(bool shown, uint64_t waitedMs)) {
+    statusShowProbeLine();
+    g_probeStatus->fire(1, 0, probe_status::Fire::Plain, false, ^(uint64_t) {
+        statusWaitUntil(nowNs(), kStatusShowWaitMs, ^{
+            return statusPills(*run).count > 0;
+        }, then);
+    });
+}
+
+// --- The steps. ---
+
+void statusQuery(StatusRunPtr run) {
+    // The enumeration is a main hop after the first draw, which this trial waited for.
+    statusWaitUntil(nowNs(), kStatusShowWaitMs, ^{
+        return simplaylistProbeStatusCounts().enumerated;
+    }, ^(bool, uint64_t waited) {
+        const SimPlaylistProbeStatusCounts counts = simplaylistProbeStatusCounts();
+        const ProbeStatusCalls calls = probeStatusCalls();
+        note("status_query", "index=%lu enumerated=%d providers=%u calls=%llu calls_before_first_draw=%llu registers=%llu waited_ms=%llu",
+             (unsigned long)run->index, counts.enumerated ? 1 : 0, counts.providers, calls.calls, calls.beforeFirstDraw,
+             calls.registers, waited);
+        statusNext(run);
+    });
+}
+
+void statusSettle(StatusRunPtr run) {
+    waitForLaunchSettled(run->index, nowNs(), "status_settle", ^{
+        statusNext(run);
+    });
+}
+
+void statusShow(StatusRunPtr run) {
+    statusTakeGeometry(*run);
+    const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
+    void (^write)(bool, uint64_t) = ^(bool, uint64_t waited) {
+        const StatusPills pills = statusPills(*run);
+        SimPlaylistController *on = pills.first;
+        NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
+        const NSRect frame = statusRect(summary, @"pill_frame");
+        note("status_show",
+             "index=%lu shown=%d panel=%s pill_views=%u pill_w=%.0f pill_h=%.0f right_margin=%.0f bottom_margin=%.0f above=%d "
+             "scroll_same=%d clip_same=%d doc_same=%d reads=%llu draws=%ld waited_ms=%llu",
+             (unsigned long)run->index, on ? 1 : 0, on ? statusPanelClass(*run, on).c_str() : "-", pills.views,
+             NSWidth(frame), NSHeight(frame), on ? [summary[@"right_margin"] doubleValue] : 0,
+             on ? [summary[@"bottom_margin"] doubleValue] : 0, statusFlag(summary, @"above") ? 1 : 0,
+             statusGeometrySame(*run, 0) ? 1 : 0, statusGeometrySame(*run, 1) ? 1 : 0, statusGeometrySame(*run, 2) ? 1 : 0,
+             simplaylistProbeStatusCounts().reads - readsBefore, on ? statusNumber(summary, @"draws") : 0, waited);
+        statusNext(run);
+    };
+    if (!g_probeStatus) {
+        write(false, 0);
+        return;
+    }
+    statusShowAndWait(run, ^(bool shown, uint64_t waited) {
+        // Its draw, once the pill is up.
+        afterMs(kStatusReadWaitMs, ^{
+            write(shown, waited);
+        });
+    });
+}
+
+void statusStorm(StatusRunPtr run) {
+    if (!g_probeStatus) {
+        note("status_storm", "index=%lu skipped=no_provider fires=0 reads=0", (unsigned long)run->index);
+        statusNext(run);
+        return;
+    }
+    SimPlaylistController *on = statusPills(*run).first;
+    NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
+    g_statusStorm = StatusStormWatch();
+    g_statusStorm.on = on != nil;
+    g_statusStorm.view = on.playlistView;
+    g_statusStorm.root = on.view;
+    g_statusStorm.pill = statusRect(summary, @"pill_frame");
+    const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
+    const long drawsBefore = statusNumber(summary, @"draws");
+    const ProbeStatusCalls before = probeStatusCalls();
+    g_probeStatus->fire(kStatusStormFires, kStatusStormHz, probe_status::Fire::Storm, false, ^(uint64_t elapsedNs) {
+        afterMs(kStatusTrailMs, ^{
+            g_statusStorm.on = false;
+            NSDictionary<NSString *, id> *after = [on probeStatusSummary];
+            const ProbeStatusCalls calls = probeStatusCalls();
+            note("status_storm",
+                 "index=%lu fires=%llu hz=%u ms=%llu reads=%llu line_calls=%llu draws=%ld list_draws=%llu list_draws_all=%llu "
+                 "off_main=%llu shown=%d",
+                 (unsigned long)run->index, calls.fires - before.fires, kStatusStormHz,
+                 (elapsedNs + NSEC_PER_MSEC - 1) / NSEC_PER_MSEC, simplaylistProbeStatusCounts().reads - readsBefore,
+                 calls.lineCalls - before.lineCalls, statusNumber(after, @"draws") - drawsBefore, g_statusStorm.meets,
+                 g_statusStorm.all, calls.offMain - before.offMain, statusFlag(after, @"shown") ? 1 : 0);
+            statusNext(run);
+        });
+    });
+}
+
+// The view a click there would reach, root's point in its own coordinates, as the window's content view hit-tests it.
+NSView *statusHitAt(NSView *root, NSPoint inRoot) {
+    NSView *content = root.window.contentView;
+    if (!content) return nil;
+    const NSPoint inWindow = [root convertPoint:inRoot toView:nil];
+    NSView *frameView = content.superview;
+    return [content hitTest:frameView ? [frameView convertPoint:inWindow fromView:nil] : inWindow];
+}
+
+const char *statusHitClass(NSView *hit, SimPlaylistController *panel) {
+    if ([hit isKindOfClass:[SimPlaylistStatusPill class]]) return "pill";
+    NSScrollView *scroll = panel.playlistView.enclosingScrollView;
+    if (hit && (hit == panel.playlistView || (scroll && [hit isDescendantOf:scroll]))) return "list";
+    return "other";
+}
+
+void statusHit(StatusRunPtr run) {
+    SimPlaylistController *on = statusPills(*run).first;
+    NSView *pill = [on probeStatusPill];
+    if (!g_probeStatus || !pill) {
+        note("status_hit", "index=%lu skipped=%s", (unsigned long)run->index, g_probeStatus ? "no_pill" : "no_provider");
+        statusNext(run);
+        return;
+    }
+    NSView *root = on.view;
+    const NSRect frame = pill.frame;
+    const char *inside = statusHitClass(statusHitAt(root, NSMakePoint(NSMidX(frame), NSMidY(frame))), on);
+    // A corner of the frame, outside the capsule whose radius is half its height.
+    const char *corner = statusHitClass(statusHitAt(root, NSMakePoint(NSMinX(frame) + 1, NSMaxY(frame) - 1)), on);
+    NSArray<NSPasteboardType> *pillTypes = pill.registeredDraggedTypes;
+    NSArray<NSPasteboardType> *viewTypes = on.playlistView.registeredDraggedTypes;
+    const bool dragSame = pillTypes.count > 0 && [[NSSet setWithArray:pillTypes] isEqualToSet:[NSSet setWithArray:viewTypes]];
+    const double before = [on probeScrollY];
+    // Three lines down, as a mouse wheel sends them, to the pill: the list's own wheel handling takes it (D11).
+    CGEventRef cgWheel = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, -3);
+    NSEvent *wheel = cgWheel ? [NSEvent eventWithCGEvent:cgWheel] : nil;
+    if (cgWheel) CFRelease(cgWheel);
+    if (wheel) [pill scrollWheel:wheel];
+    afterMs(kStatusReadWaitMs, ^{
+        const double after = [on probeScrollY];
+        [on probeScrollBy:before - after];
+        note("status_hit", "index=%lu inside=%s corner=%s scroll_moved=%d drag_types_same=%d", (unsigned long)run->index,
+             inside, corner, after != before ? 1 : 0, dragSame ? 1 : 0);
+        afterMs(kStatusReadWaitMs, ^{
+            statusNext(run);
+        });
+    });
+}
+
+// The popover's content drawn by cacheDisplayInRect:, as there is no Screen Recording here (D154).
+void statusPopoverPng(SimPlaylistStatusPill *pill) {
+    const char *name = "status-popover.png";
+    NSView *content = pill.popoverShown ? pill.popover.scrollView : nil;
+    const NSRect bounds = content ? content.bounds : NSZeroRect;
+    NSBitmapImageRep *rep = NSIsEmptyRect(bounds) ? nil : [content bitmapImageRepForCachingDisplayInRect:bounds];
+    if (!rep) {
+        note("status_png", "status=failed reason=%s file=%s", content ? "no_render" : "no_popover", name);
+        return;
+    }
+    [content cacheDisplayInRect:bounds toBitmapImageRep:rep];
+    CGImageRef image = rep.CGImage;
+    if (!image) {
+        note("status_png", "status=failed reason=no_image file=%s", name);
+        return;
+    }
+    writeImagePng(image, name, "status_png");
+}
+
+void statusPopover(StatusRunPtr run) {
+    SimPlaylistController *on = statusPills(*run).first;
+    SimPlaylistStatusPill *pill = (SimPlaylistStatusPill *)[on probeStatusPill];
+    if (!g_probeStatus || !pill) {
+        note("status_popover", "index=%lu skipped=%s", (unsigned long)run->index, g_probeStatus ? "no_pill" : "no_provider");
+        statusNext(run);
+        return;
+    }
+    // Three operations, one in each kind of state, times relative to now.
+    const int64_t now = (int64_t)(NSDate.date.timeIntervalSince1970 * 1000.0);
+    std::vector<ProbeStatusItem> items(3);
+    items[0] = {1, "Probe scan", "Probe folder A", jl_status_running, 3, 10, now - 60000, 0};
+    items[1] = {2, "Probe tags", "Probe folder B", jl_status_queued, 0, 0, 0, 0};
+    items[2] = {3, "Probe import", "Probe folder C", jl_status_succeeded, 10, 10, now - 300000, now - 170000};
+    g_probeStatus->setItems(items);
+    const uint64_t itemsBefore = probeStatusCalls().itemsCalls;
+    const BOOL pressed = [pill accessibilityPerformPress];
+    g_probeStatus->fire(kStatusPopoverFires, kStatusPopoverHz, probe_status::Fire::ItemBump, false, ^(uint64_t) {
+        afterMs(kStatusReadWaitMs, ^{
+            NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
+            NSString *progress = summary[@"progress"];
+            // 3 done to start with, and one more at each of the fires: the rows read again on the ticks show the last.
+            NSString *want = [NSString stringWithFormat:@"%u/10", 3 + kStatusPopoverFires];
+            const uint64_t itemsCalls = probeStatusCalls().itemsCalls - itemsBefore;
+            note("status_popover", "index=%lu pressed=%d open=%d rows=%ld progress=%s refreshed=%d items_calls=%llu fires=%u",
+                 (unsigned long)run->index, pressed ? 1 : 0, statusFlag(summary, @"popover") ? 1 : 0,
+                 statusNumber(summary, @"rows"), progress.length > 0 ? progress.UTF8String : "-",
+                 itemsCalls >= 2 && [progress isEqualToString:want] ? 1 : 0, itemsCalls, kStatusPopoverFires);
+            statusPopoverPng(pill);
+            // A hide while it is open: the last line stays, dimmed (D9).
+            g_probeStatus->setShow(false);
+            g_probeStatus->fire(1, 0, probe_status::Fire::Plain, false, ^(uint64_t) {
+                afterMs(kStatusReadWaitMs, ^{
+                    NSDictionary<NSString *, id> *hidden = [on probeStatusSummary];
+                    note("status_popover_hide", "index=%lu open=%d stale=%d shown=%d", (unsigned long)run->index,
+                         statusFlag(hidden, @"popover") ? 1 : 0, statusFlag(hidden, @"stale") ? 1 : 0,
+                         statusFlag(hidden, @"shown") ? 1 : 0);
+                    // Closed: the rule and a read again, and with nothing to show the pill goes.
+                    [pill closePopover];
+                    afterMs(kStatusReadWaitMs, ^{
+                        NSDictionary<NSString *, id> *closed = [on probeStatusSummary];
+                        note("status_popover_close", "index=%lu open=%d shown=%d", (unsigned long)run->index,
+                             statusFlag(closed, @"popover") ? 1 : 0, statusPills(*run).count > 0 ? 1 : 0);
+                        statusNext(run);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void statusHide(StatusRunPtr run) {
+    if (!g_probeStatus) {
+        note("status_hide", "index=%lu skipped=no_provider shown=%d", (unsigned long)run->index,
+             statusPills(*run).count > 0 ? 1 : 0);
+        statusNext(run);
+        return;
+    }
+    statusShowAndWait(run, ^(bool shown, uint64_t) {
+        g_probeStatus->setShow(false);
+        g_probeStatus->fire(1, 0, probe_status::Fire::Plain, false, ^(uint64_t) {
+            statusWaitUntil(nowNs(), kStatusShowWaitMs, ^{
+                return statusPills(*run).count == 0;
+            }, ^(bool, uint64_t) {
+                note("status_hide", "index=%lu shown_before=%d shown=%d", (unsigned long)run->index, shown ? 1 : 0,
+                     statusPills(*run).count > 0 ? 1 : 0);
+                statusNext(run);
+            });
+        });
+    });
+}
+
+// The pill and what is around it, drawn again by cacheDisplayInRect: from the panel's root: what the window capture can't
+// give. It draws each view's drawRect:, so no blur behind glass.
+void statusPillCachedPng(NSView *pill, const char *name) {
+    NSView *root = pill.superview;
+    const NSRect around = NSIntersectionRect(NSInsetRect(pill.frame, -kStatusPngPad, -kStatusPngPad), root.bounds);
+    NSBitmapImageRep *rep = NSIsEmptyRect(around) ? nil : [root bitmapImageRepForCachingDisplayInRect:around];
+    if (!rep) {
+        note("status_png", "status=failed reason=no_render file=%s", name);
+        return;
+    }
+    [root cacheDisplayInRect:around toBitmapImageRep:rep];
+    CGImageRef image = rep.CGImage;
+    if (!image) {
+        note("status_png", "status=failed reason=no_image file=%s", name);
+        return;
+    }
+    writeImagePng(image, name, "status_png");
+}
+
+// The pill and what is around it, cut from the window's own image (captureWindowImage: no Screen Recording needed for this
+// process's own window), else drawn again from the root (statusPillCachedPng).
+void statusPillPng(SimPlaylistController *on, const char *name) {
+    NSView *pill = [on probeStatusPill];
+    NSWindow *window = pill.window;
+    if (!pill || pill.hidden || !window) {
+        note("status_png", "status=failed reason=no_pill file=%s", name);
+        return;
+    }
+    CGImageRef image = captureWindowImage(window, "status_capture");
+    if (!image) {
+        statusPillCachedPng(pill, name);
+        return;
+    }
+    // The window's points from its bottom left, as the image's from its top left at its scale.
+    const NSRect around = NSInsetRect([pill convertRect:pill.bounds toView:nil], -kStatusPngPad, -kStatusPngPad);
+    const CGFloat scale = (CGFloat)CGImageGetWidth(image) / NSWidth(window.frame);
+    const CGFloat height = NSHeight(window.frame);
+    const CGRect whole = CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image));
+    const CGRect part = CGRectIntersection(whole, CGRectMake(std::floor(NSMinX(around) * scale),
+                                                             std::floor((height - NSMaxY(around)) * scale),
+                                                             std::ceil(NSWidth(around) * scale),
+                                                             std::ceil(NSHeight(around) * scale)));
+    CGImageRef cut = CGRectIsEmpty(part) ? nullptr : CGImageCreateWithImageInRect(image, part);
+    CGImageRelease(image);
+    if (!cut) {
+        note("status_png", "status=failed reason=no_part file=%s", name);
+        return;
+    }
+    writeImagePng(cut, name, "status_png");
+    CGImageRelease(cut);
+}
+
+void statusImages(StatusRunPtr run) {
+    if (!g_probeStatus) {
+        note("status_png", "status=failed reason=no_provider file=-");
+        statusNext(run);
+        return;
+    }
+    statusShowAndWait(run, ^(bool, uint64_t) {
+        afterMs(kStatusReadWaitMs, ^{
+            statusPillPng(statusPills(*run).first, "status-aqua.png");
+            NSAppearance *saved = NSApp.appearance;
+            NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            afterMs(kStatusReadWaitMs, ^{
+                statusPillPng(statusPills(*run).first, "status-dark.png");
+                NSApp.appearance = saved;
+                // Glass through the config overlay, as the panels trial's glass1 sets it.
+                const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
+                configOverlay().setOn(true);
+                configOverlay().writeInt(simplaylist_config::kGlassBackground, 1);
+                [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+                statusWaitUntil(nowNs(), kStatusShowWaitMs, ^{
+                    return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore;
+                }, ^(bool, uint64_t) {
+                    afterMs(kStatusReadWaitMs, ^{
+                        statusPillPng(statusPills(*run).first, "status-glass.png");
+                        configOverlay().remove(simplaylist_config::kGlassBackground);
+                        configOverlay().setOn(false);
+                        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                                            object:nil];
+                        afterMs(kStatusReadWaitMs, ^{
+                            statusNext(run);
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+void statusHooks(StatusRunPtr run) {
+    const size_t f50k = playlistIndexOfGuidText(run->refs.f50k);
+    const std::string back = playlistGuidText(playlist_manager::get()->get_active_playlist());
+    if (f50k == SIZE_MAX || back.empty()) {
+        note("status_hooks", "index=%lu switched=0 skipped=no_fixture", (unsigned long)run->index);
+        statusNext(run);
+        return;
+    }
+    const SimPlaylistProbeStatusCounts before = simplaylistProbeStatusCounts();
+    playlist_manager::get()->set_active_playlist(f50k);
+    afterMs(kStatusReadWaitMs, ^{
+        const size_t again = playlistIndexOfGuidText(back);
+        if (again != SIZE_MAX) playlist_manager::get()->set_active_playlist(again);
+        afterMs(kStatusReadWaitMs, ^{
+            const SimPlaylistProbeStatusCounts after = simplaylistProbeStatusCounts();
+            note("status_hooks", "index=%lu switched=1 panel_hops=%llu first_draw_hops=%llu reads=%llu pill_views=%u providers=%u",
+                 (unsigned long)run->index, after.panelHops - before.panelHops, after.firstDrawHops, after.reads - before.reads,
+                 statusPills(*run).views, after.providers);
+            statusNext(run);
+        });
+    });
+}
+
+// A rule step's line, once exactly one pill shows on a panel of an expected class or kStatusShowWaitMs has gone, and a
+// moment later, so a pill that moves on doesn't pass.
+void statusRuleWait(StatusRunPtr run, const char *step, std::set<std::string> expected, dispatch_block_t then) {
+    statusWaitUntil(nowNs(), kStatusShowWaitMs, ^{
+        const StatusPills pills = statusPills(*run);
+        return pills.count == 1 && expected.count(statusPanelClass(*run, pills.first)) > 0;
+    }, ^(bool ok, uint64_t waited) {
+        afterMs(kStatusReadWaitMs / 2, ^{
+            const StatusPills pills = statusPills(*run);
+            note("status_rule",
+                 "index=%lu step=%s active=%s pill_on=%s pills=%u chrome_none_pill=%d popover=0 scroll_same=%d settle=%s "
+                 "waited_ms=%llu",
+                 (unsigned long)run->index, step, statusActiveClass(*run).c_str(),
+                 statusPanelClass(*run, pills.first).c_str(), pills.count, pills.chromeNone ? 1 : 0,
+                 statusGeometrySame(*run, 0) ? 1 : 0, ok ? "ok" : "timeout", waited);
+            then();
+        });
+    });
+}
+
+void statusSetActive(size_t playlist) {
+    if (playlist != SIZE_MAX) playlist_manager::get()->set_active_playlist(playlist);
+}
+
+// status-panels.txt: S (the fallback to a bound panel), then each fixture's own panel; then put back.
+void statusRulePanels(StatusRunPtr run) {
+    if (!g_probeStatus) {
+        note("status_rule", "index=%lu step=scratch skipped=no_provider", (unsigned long)run->index);
+        statusNext(run);
+        return;
+    }
+    auto manager = playlist_manager::get();
+    const std::string back = playlistGuidText(manager->get_active_playlist());
+    const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
+    const size_t scratch = manager->create_playlist(kStatusScratchName, SIZE_MAX, SIZE_MAX);
+    run->refs.scratch = playlistGuidText(scratch);
+    if (f10k != SIZE_MAX && scratch != SIZE_MAX) {
+        metadb_handle_list items;
+        const size_t count = std::min(kStatusScratchTracks, manager->playlist_get_item_count(f10k));
+        manager->playlist_get_items(f10k, items, pfc::bit_array_range(0, count));
+        manager->playlist_add_items(scratch, items, pfc::bit_array_false());
+    }
+    statusSetActive(scratch);
+    statusRuleWait(run, "scratch", {"f10k", "f50k"}, ^{
+        statusSetActive(playlistIndexOfGuidText(run->refs.f50k));
+        statusRuleWait(run, "f50k", {"f50k"}, ^{
+            statusSetActive(playlistIndexOfGuidText(run->refs.f10k));
+            statusRuleWait(run, "f10k", {"f10k"}, ^{
+                statusSetActive(playlistIndexOfGuidText(back));
+                const size_t left = playlistIndexOfGuidText(run->refs.scratch);
+                if (left != SIZE_MAX) playlist_manager::get()->remove_playlist(left);
+                afterMs(kStatusReadWaitMs, ^{
+                    note("status_rule", "index=%lu step=back active=%s scratch_gone=%d", (unsigned long)run->index,
+                         statusActiveClass(*run).c_str(), playlistIndexOfGuidText(run->refs.scratch) == SIZE_MAX ? 1 : 0);
+                    statusNext(run);
+                });
+            });
+        });
+    });
+}
+
+// bound-mixed.txt: the plain panel keeps the pill, then C3's step: its popover open and its root hidden, then shown again.
+void statusRuleMixed(StatusRunPtr run) {
+    if (!g_probeStatus) {
+        note("status_rule", "index=%lu step=mixed_f10k skipped=no_provider", (unsigned long)run->index);
+        statusNext(run);
+        return;
+    }
+    statusSetActive(playlistIndexOfGuidText(run->refs.f10k));
+    statusRuleWait(run, "mixed_f10k", {"plain"}, ^{
+        SimPlaylistController *plain = statusPanelOfClass(*run, "plain");
+        SimPlaylistStatusPill *pill = (SimPlaylistStatusPill *)[plain probeStatusPill];
+        const BOOL opened = [pill accessibilityPerformPress];
+        plain.view.hidden = YES;
+        // One hop: the recompute the pill's going away queued runs before this.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            const StatusPills gone = statusPills(*run);
+            note("status_rule",
+                 "index=%lu step=gone opened=%d active=%s pill_on=%s pills=%u chrome_none_pill=%d popover=%d scroll_same=%d "
+                 "settle=- waited_ms=0",
+                 (unsigned long)run->index, opened ? 1 : 0, statusActiveClass(*run).c_str(),
+                 statusPanelClass(*run, gone.first).c_str(), gone.count, gone.chromeNone ? 1 : 0,
+                 pill.popoverShown ? 1 : 0, statusGeometrySame(*run, 0) ? 1 : 0);
+            plain.view.hidden = NO;
+            // The view's reveal (SimPlaylistViewRevealedNotification) queues the host's recompute; one hop again.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                const StatusPills back = statusPills(*run);
+                note("status_rule",
+                     "index=%lu step=unhidden active=%s pill_on=%s pills=%u chrome_none_pill=%d popover=%d scroll_same=%d "
+                     "settle=- waited_ms=0",
+                     (unsigned long)run->index, statusActiveClass(*run).c_str(), statusPanelClass(*run, back.first).c_str(),
+                     back.count, back.chromeNone ? 1 : 0, pill.popoverShown ? 1 : 0, statusGeometrySame(*run, 0) ? 1 : 0);
+                afterMs(kStatusReadWaitMs, ^{
+                    statusNext(run);
+                });
+            });
+        });
+    });
+}
+
+// C4: the stop while the run loop runs, a late fire, main run a while; no provider call after it, and no pill draw.
+void statusQuit(StatusRunPtr run) {
+    const char *stop = run->noguard ? "noguard" : "guarded";
+    if (!g_probeStatus) {
+        const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
+        simplaylistProbeStatusStop(run->noguard);
+        afterMs(kStatusLateRunMs, ^{
+            note("status_quit",
+                 "index=%lu stop=%s provider=0 unregistered=0 calls_after_stop=0 late_fires=0 pill_draws=0 reads=%llu shown=%d",
+                 (unsigned long)run->index, stop, simplaylistProbeStatusCounts().reads - readsBefore,
+                 statusPills(*run).count > 0 ? 1 : 0);
+            statusNext(run);
+        });
+        return;
+    }
+    statusShowAndWait(run, ^(bool, uint64_t) {
+        afterMs(kStatusReadWaitMs, ^{
+            SimPlaylistController *on = statusPills(*run).first;
+            const long drawsBefore = statusNumber([on probeStatusSummary], @"draws");
+            const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
+            const uint64_t firesBefore = probeStatusCalls().fires;
+            // A line a read after the stop would show, and draw.
+            g_probeStatus->setLine(true, "Probe late 9/10", 9, 10, jl_icon_check, jl_status_succeeded);
+            simplaylistProbeStatusStop(run->noguard);
+            g_probeStatus->fire(kStatusLateFires, kStatusLateHz, probe_status::Fire::Plain, true, ^(uint64_t) {
+                afterMs(kStatusLateRunMs, ^{
+                    const ProbeStatusCalls calls = probeStatusCalls();
+                    NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
+                    note("status_quit",
+                         "index=%lu stop=%s provider=1 unregistered=%llu calls_after_stop=%llu late_fires=%llu pill_draws=%ld "
+                         "reads=%llu shown=%d",
+                         (unsigned long)run->index, stop, calls.unregisters, calls.afterStop, calls.fires - firesBefore,
+                         on ? statusNumber(summary, @"draws") - drawsBefore : 0,
+                         simplaylistProbeStatusCounts().reads - readsBefore, statusFlag(summary, @"shown") ? 1 : 0);
+                    statusNext(run);
+                });
+            });
+        });
+    });
+}
+
+void startStatus(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    SimPlaylistController *panel = g_controller ?: panels.firstObject;
+    if (!panel) {
+        note("trial_error", "index=%lu reason=no_panel", (unsigned long)index);
+        note("trial_end", "index=%lu kind=status status=no_panel elapsed_ms=0 guard_stops=%u", (unsigned long)index,
+             g_guardStops);
+        next();
+        return;
+    }
+    auto run = std::make_shared<StatusRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->panel = panel;
+    run->noguard = g_statusFaultNoguard;
+    NSString *rule = stringField(spec, @"rule");
+    if ([rule isEqualToString:@"panels"]) run->rule = StatusRule::Panels;
+    if ([rule isEqualToString:@"mixed"]) run->rule = StatusRule::Mixed;
+    std::string resolvedBy;
+    id f10k = spec[@"f10k"];
+    id f50k = spec[@"f50k"];
+    if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+    if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
+    const char *fault = g_statusNocoalesce ? "nocoalesce" : (g_statusFaultNoguard ? "noguard" : "none");
+    note("trial_begin", "index=%lu kind=status provider=%d rule=%s fault=%s panels=%lu", (unsigned long)index,
+         g_probeStatus ? 1 : 0, statusRuleName(run->rule), fault, (unsigned long)panels.count);
+    switch (run->rule) {
+        case StatusRule::None:
+            run->steps = {statusQuery, statusSettle, statusShow, statusSettle, statusStorm, statusHit, statusPopover,
+                          statusHide, statusImages, statusHooks, statusQuit};
+            break;
+        case StatusRule::Panels:
+            run->steps = {statusQuery, statusSettle, statusShow, statusRulePanels, statusHide, statusQuit};
+            break;
+        case StatusRule::Mixed:
+            run->steps = {statusQuery, statusSettle, statusShow, statusRuleMixed, statusHide, statusQuit};
+            break;
+    }
+    statusNext(run);
+}
+
+void runStatusTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startStatus(index, spec, next);
+    });
+}
+
+// At exit, after the real quit's stop (C4: keep the real quit for unregistered=1). From writeOverlayAtExit.
+void writeStatusExit(FILE *file) {
+    if (!g_statusTrialRan) return;
+    const ProbeStatusCalls calls = probeStatusCalls();
+    fprintf(file, "# status_exit\t%llu\tprovider=%d unregistered=%llu calls=%llu calls_after_stop=%llu off_main=%llu registers=%llu\n",
+            nowNs(), g_probeStatus ? 1 : 0, calls.unregisters, calls.calls, calls.afterStop, calls.offMain, calls.registers);
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -15012,6 +16025,8 @@ void runNextTrial() {
         runSortTrial(index, trial, next);
     } else if ([name isEqualToString:@"shell_trial"]) {
         runShellTrialTrial(index, trial, next);
+    } else if ([name isEqualToString:@"status"]) {
+        runStatusTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -15151,6 +16166,23 @@ void startPlan() {
     } else if (ownWindow) {
         note("own_window_error", "reason=not_a_bool");
     }
+    // S6 (p9s-design section 6, C4): the status trial's negative controls. Before any panel draws, so before the status line
+    // host enumerates its providers, which is when it reads nocoalesce.
+    id statusFault = plan[@"status_fault"];
+    if ([statusFault isEqual:@"nocoalesce"]) {
+        g_statusNocoalesce = true;
+        note("status_fault", "nocoalesce");
+    } else if ([statusFault isEqual:@"noguard"]) {
+        g_statusFaultNoguard = true;
+        note("status_fault", "noguard");
+    } else if (statusFault) {
+        note("status_fault_error", "reason=unknown_fault");
+    }
+    for (id trial in g_trials) {
+        if ([trial isKindOfClass:[NSDictionary class]] && [stringField(trial, @"kind") isEqualToString:@"status"]) {
+            g_statusTrialRan = true;
+        }
+    }
     // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
     // get in first.
     id firstTrial = g_trials.firstObject;
@@ -15215,6 +16247,7 @@ void writeOverlayAtExit() {
     if (!g_interlockPassed.load(std::memory_order_acquire)) return;
     drainDivertedWrites(g_events);
     writeOverlayTotal(g_events);
+    writeStatusExit(g_events);
 }
 
 // What mark() does for a cold trial's watch. Only while the plan's first trial is a cold one still
@@ -15277,6 +16310,11 @@ __attribute__((constructor)) void armFromEnvironment() {
     const char *decorator = getenv("SPL_PROBE_DECORATOR");
     if (decorator && strcmp(decorator, "1") == 0) {
         static service_factory_single_t<probe_decorator> factory;
+    }
+    // The same for the status trial's provider (S6, D12): only with SPL_PROBE_STATUS=1 (probe_sandbox.sh launch --status).
+    const char *status = getenv("SPL_PROBE_STATUS");
+    if (status && strcmp(status, "1") == 0) {
+        static service_factory_single_t<probe_status> statusFactory;
     }
     // The same, armed only: the list-operations trial's console lines. It keeps nothing unless a step of that trial runs.
     static service_factory_single_t<probe_console_receiver> consoleReceiver;
@@ -15516,6 +16554,10 @@ bool browsingOfferedByPlan() {
     return g_browsingOfferedByPlan.load(std::memory_order_relaxed);
 }
 
+bool statusNocoalesce() {
+    return g_statusNocoalesce;
+}
+
 // Answers a pinned key whether the overlay is on or not (ConfigOverlay, pinStyleSettings).
 bool configOverlayReadInt(const char *key, int64_t *out) {
     return configOverlay().readInt(key, out);
@@ -15586,6 +16628,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_artRedrawAwaitingDraw = false;
     g_lastDrawNs = nowNs();
     noteStylesDraw(view, g_lastDrawNs);
+    noteStatusDraw(view, dirtyRect);
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
     [view probeRowsInRect:dirtyRect first:&firstRow last:&lastRow];

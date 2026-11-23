@@ -272,6 +272,9 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 #pragma mark - Drawing
 
 - (void)drawRect:(NSRect)dirtyRect {
+#if SIMPLAYLIST_PROBE
+    _probeStatusDraws++;
+#endif
     const NSRect bounds = self.bounds;
     const CGFloat radius = std::min(NSWidth(bounds), NSHeight(bounds)) / 2;
     [[fb2k_ui::headerBackgroundColor(fb2k_ui::AccentMode::None) colorWithAlphaComponent:kFillAlpha] setFill];

@@ -431,6 +431,11 @@ ivars it needs, SDK-free and checked by `check_sdk_free`. Since BX1 one of them 
   holds Option for the drops. The drops themselves go through the view's own `NSDraggingDestination` methods.
 - **The viewport:** the controller's `-probeAnchorIndex:offset:`, `-probeScrollToPlaylistIndex:offset:`, `-probeScrollToTop` and
   `-probeScrollBy:` forward to the view's API above.
+- **The status pill** (P9-S, S6): the controller's `-probeStatusSummary` (the pill's frame and state, its popover's rows, the
+  scroll view's frame, the clip's bounds and the document's frame it sits over) and `-probeStatusPill`, which the status trial
+  presses, closes and sends a wheel event to; and the pill's `probeStatusDraws`, its `-drawRect:` count, declared under
+  `SIMPLAYLIST_PROBE` in `UI/SimPlaylistStatusPill.h`. With the host's probe-only counts (`simplaylistProbeStatusCounts`) they are
+  named to match C5's release gate, `nm <release binary> | grep -cE 'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` = 0.
 - **Clicks and keys** are real `NSEvent`s to the view's `mouseDown:`, `mouseUp:`, `keyDown:` and `performKeyEquivalent:`, so they
   reach the delegate as a hand's do. `docs/OPEN_PATH_PROBE.md`, "List operations", has the trial; its record, compared with
   `p4-base` field for field at every phase 4 batch tip, is what shows each move kept what the panel does.

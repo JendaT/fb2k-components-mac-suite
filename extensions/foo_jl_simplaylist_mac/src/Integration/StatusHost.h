@@ -66,4 +66,26 @@ void simplaylistStatusPillWillOpen(SimPlaylistController *controller);
 void simplaylistStatusPillDidClose(SimPlaylistController *controller);
 void simplaylistStatusPillPanelGone(SimPlaylistController *controller);
 
+#if SIMPLAYLIST_PROBE
+// What the probe's status trial reads of the host (p9s-design section 6, S6; D12: probe builds only, and named to match
+// C5's release gate). Main thread.
+struct SimPlaylistProbeStatusCounts {
+    bool enumerated = false;  // the providers have been enumerated
+    unsigned providers = 0;   // how many it found
+    bool quitting = false;    // simplaylistStopStatusForQuit has begun
+    uint64_t reads = 0;       // read ticks: every provider's status_line asked, in order, until one is true (D4)
+    uint64_t itemReads = 0;   // the shown provider's status_items read for the popover (D9)
+    uint64_t panelHops = 0;   // simplaylistStatusPanelsChanged hops queued (C7: none with no provider)
+    uint64_t firstDrawHops = 0;  // first draws that queued their hop to the host (C7: one with no provider)
+    uint64_t pillPanel = 0;   // the pill's panel's draw order, 0 for none
+};
+SimPlaylistProbeStatusCounts simplaylistProbeStatusCounts();
+
+// C4: the status trial's last step stops the host as the quit does, through this entry, while the run loop still runs,
+// and then fires the provider's saved callback and runs main a while. skipGuard is the step's negative control (the plan's
+// status_fault "noguard"): the adapter is unregistered from each provider as the stop does, but no quitting flag is set and
+// the providers are kept, so nothing guards a late callback, which reaches the provider again, and the trial must fail.
+void simplaylistProbeStatusStop(bool skipGuard);
+#endif
+
 NS_ASSUME_NONNULL_END

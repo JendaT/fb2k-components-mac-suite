@@ -446,7 +446,7 @@ inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
            lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels" ||
            lastTrialKind == "styles" || lastTrialKind == "router" || lastTrialKind == "roles" || lastTrialKind == "browser" ||
-           lastTrialKind == "browsing_hidden" || lastTrialKind == "shell_trial";
+           lastTrialKind == "browsing_hidden" || lastTrialKind == "shell_trial" || lastTrialKind == "status";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---

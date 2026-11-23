@@ -821,6 +821,92 @@ def sort_trial(index, trial):
     lines.append("# trial_end\t%d\tindex=%d kind=sort variant=%s status=ok elapsed_ms=4000 steps=%d driven=%d not_driven=0 "
                  "guard_stops=0 finder_acts=0 left=%s" % (now, index, variant, number[0], number[0], left))
 
+# p9s-design S6: the status trial, as the probe writes it for a host that keeps its rules: the provider's line read within
+# the coalescer's bound, nothing under the pill drawn, the popover, the rule steps for status-panels.txt and bound-mixed.txt,
+# the stop with the run loop running (C4), one unregister at exit. The provider is the launch's SPL_PROBE_STATUS (launch
+# --status), recorded in status_env. The plan's status_fault: nocoalesce reads a fire a time, noguard lets the late callbacks
+# through (calls after the stop, a read and a pill draw, and the real quit's unregister a second one). With app_mode
+# status_listdraw the storm draws the list under the pill.
+status_plan = any(t.get("kind") == "status" for t in plan["trials"])
+status_state = {"provider": False, "unregistered": 0, "calls": 0, "after": 0}
+def status_trial(index, trial):
+    global now
+    provider = os.environ.get("SPL_PROBE_STATUS") == "1"
+    with open(os.path.join(fake, "status_env"), "w") as f:
+        f.write(os.environ.get("SPL_PROBE_STATUS", "unset"))
+    fault = plan.get("status_fault")
+    rule = trial.get("rule", "none")
+    status_state["provider"] = provider
+    if fault in ("nocoalesce", "noguard"):
+        lines.append("# status_fault\t%d\t%s" % (now, fault))
+    ev("draw_r1", 0, 40, 10)
+    ev("status_enum", 1 if provider else 0)
+    panels = {"none": 1, "panels": 3, "mixed": 2}[rule]
+    calls = 40 if provider else 0
+    now += 1000000
+    lines.append("# trial_begin\t%d\tindex=%d kind=status provider=%d rule=%s fault=%s panels=%d"
+                 % (now, index, 1 if provider else 0, rule, fault or "none", panels))
+    lines.append("# status_query\t%d\tindex=%d enumerated=1 providers=%d calls=%d calls_before_first_draw=0 registers=%d waited_ms=0"
+                 % (now, index, 1 if provider else 0, 1 if provider else 0, 1 if provider else 0))
+    settle = "# status_settle\t%d\tindex=%d status=ok waited_ms=300 panels=%d work=0 changes=0 quiet=1"
+    lines.append(settle % (now, index, panels))
+    if not provider:
+        lines.append("# status_show\t%d\tindex=%d shown=0 panel=- pill_views=0 pill_w=0 pill_h=0 right_margin=0 bottom_margin=0 "
+                     "above=0 scroll_same=1 clip_same=1 doc_same=1 reads=0 draws=-1 waited_ms=0" % (now, index))
+        lines.append(settle % (now, index, panels))
+        for step in ("storm", "hit", "popover"):
+            lines.append("# status_%s\t%d\tindex=%d skipped=no_provider" % (step, now, index))
+        lines.append("# status_hide\t%d\tindex=%d skipped=no_provider shown=0" % (now, index))
+        lines.append("# status_png\t%d\tstatus=failed reason=no_provider file=-" % now)
+        lines.append("# status_hooks\t%d\tindex=%d switched=1 panel_hops=0 first_draw_hops=1 reads=0 pill_views=0 providers=0"
+                     % (now, index))
+        lines.append("# status_quit\t%d\tindex=%d stop=guarded provider=0 unregistered=0 calls_after_stop=0 late_fires=0 "
+                     "pill_draws=0 reads=0 shown=0" % (now, index))
+        lines.append("# trial_end\t%d\tindex=%d kind=status status=ok elapsed_ms=3000 guard_stops=0" % (now, index))
+        return
+    ev("status_read", 1)
+    ev("status_pill", 1, 1, 1)
+    lines.append("# status_show\t%d\tindex=%d shown=1 panel=%s pill_views=1 pill_w=96 pill_h=20 right_margin=6 bottom_margin=6 "
+                 "above=1 scroll_same=1 clip_same=1 doc_same=1 reads=1 draws=1 waited_ms=60"
+                 % (now, index, "f10k" if rule == "panels" else "plain"))
+    if rule == "none":
+        lines.append(settle % (now, index, panels))
+        reads = 150 if fault == "nocoalesce" else 13
+        lines.append("# status_storm\t%d\tindex=%d fires=150 hz=50 ms=2981 reads=%d line_calls=%d draws=%d list_draws=%d "
+                     "list_draws_all=%d off_main=0 shown=1"
+                     % (now, index, reads, reads, reads, 1 if mode == "status_listdraw" else 0,
+                        1 if mode == "status_listdraw" else 0))
+        lines.append("# status_hit\t%d\tindex=%d inside=pill corner=list scroll_moved=1 drag_types_same=1" % (now, index))
+        lines.append("# status_popover\t%d\tindex=%d pressed=1 open=1 rows=3 progress=8/10 refreshed=1 items_calls=3 fires=5"
+                     % (now, index))
+        names = ("status-popover.png", "status-aqua.png", "status-dark.png", "status-glass.png")
+        lines.append("# status_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, names[0]))
+        write_png(os.path.join(os.path.dirname(plan_path), names[0]), 70)
+        lines.append("# status_popover_hide\t%d\tindex=%d open=1 stale=1 shown=1" % (now, index))
+        lines.append("# status_popover_close\t%d\tindex=%d open=0 shown=0" % (now, index))
+        lines.append("# status_hide\t%d\tindex=%d shown_before=1 shown=0" % (now, index))
+        for name in names[1:]:
+            lines.append("# status_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+            write_png(os.path.join(os.path.dirname(plan_path), name), 80)
+        lines.append("# status_hooks\t%d\tindex=%d switched=1 panel_hops=2 first_draw_hops=1 reads=2 pill_views=1 providers=1"
+                     % (now, index))
+    elif rule == "panels":
+        for step, active, on in (("scratch", "scratch", "f10k"), ("f50k", "f50k", "f50k"), ("f10k", "f10k", "f10k")):
+            lines.append("# status_rule\t%d\tindex=%d step=%s active=%s pill_on=%s pills=1 chrome_none_pill=0 popover=0 "
+                         "scroll_same=1 settle=ok waited_ms=100" % (now, index, step, active, on))
+        lines.append("# status_rule\t%d\tindex=%d step=back active=f10k scratch_gone=1" % (now, index))
+        lines.append("# status_hide\t%d\tindex=%d shown_before=1 shown=0" % (now, index))
+    else:
+        for step, on, extra in (("mixed_f10k", "plain", ""), ("gone", "f10k", "opened=1 "), ("unhidden", "plain", "")):
+            lines.append("# status_rule\t%d\tindex=%d step=%s %sactive=f10k pill_on=%s pills=1 chrome_none_pill=0 popover=0 "
+                         "scroll_same=1 settle=ok waited_ms=0" % (now, index, step, extra, on))
+        lines.append("# status_hide\t%d\tindex=%d shown_before=1 shown=0" % (now, index))
+    late = 1 if fault == "noguard" else 0
+    status_state.update(unregistered=1, calls=calls, after=late)
+    lines.append("# status_quit\t%d\tindex=%d stop=%s provider=1 unregistered=1 calls_after_stop=%d late_fires=20 pill_draws=%d "
+                 "reads=%d shown=1" % (now, index, "noguard" if late else "guarded", late, late, late))
+    lines.append("# trial_end\t%d\tindex=%d kind=status status=ok elapsed_ms=18000 guard_stops=0" % (now, index))
+
 # P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: the launch settled before the
 # count (D309), nothing written on open, each control writing its key (Album Art's size also group_column_width), the
 # group pattern's box ticked and unticked (P9-6), the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
@@ -1057,6 +1143,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "prefs":
         prefs_trial(index, trial)
+        continue
+    if kind == "status":
+        status_trial(index, trial)
         continue
     if kind == "sort":
         sort_trial(index, trial)
@@ -1852,6 +1941,15 @@ if sort_quit_plan:
     ev("quit_wait_b")
     ev("sort_order_e", 200000, 2)
     ev("quit_wait_e", 0)
+if status_plan:
+    # The quit, which quit-check reads, and at exit the provider's counts after the real quit's stop (C4): with noguard the
+    # providers were kept, so that stop unregisters again.
+    lines.append("# trial\tquit\tloadavg=0 0 0")
+    ev("quit_wait_b")
+    ev("quit_wait_e", 0)
+    lines.append("# status_exit\t%d\tprovider=%d unregistered=%d calls=%d calls_after_stop=%d off_main=0 registers=%d"
+                 % (now, 1 if status_state["provider"] else 0, status_state["unregistered"] + status_state["after"],
+                    status_state["calls"], status_state["after"], 1 if status_state["provider"] else 0))
 if welcome_plan or shell_plan:
     # The quit: on_quit's flush and the wait for workers, which smoke-check reads (a shell trial's launch 3 has one), and a
     # sheet still up ends closed, nothing written (Z5).
@@ -1947,7 +2045,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -3238,6 +3336,9 @@ same "the pair side by side, two panels, each bound" \
 same "the mixed one: a plain panel beside a bound one" \
     "$(grep -c '^splitter vertical' "$LAYOUTS/bound-mixed.txt") $(grep -c '^ simplaylist$' "$LAYOUTS/bound-mixed.txt")" "1 1"
 same "one panel in bound-one" "$(grep -c '^ [^ ]' "$LAYOUTS/bound-one.txt")" "1"
+# S6's: the status trial's panel rule, side by side: a chrome-none panel and one bound to each fixture, by placeholder.
+same "status-panels: one splitter, a chrome-none panel, one bound to each fixture" \
+    "$(grep -c '^splitter vertical' "$LAYOUTS/status-panels.txt") $(grep -c '^ simplaylist jl_chrome=none$' "$LAYOUTS/status-panels.txt") $(grep -c '^ simplaylist jl_bind=guid:{@F[15]0K@}$' "$LAYOUTS/status-panels.txt") $(grep -c '^ [^ ]' "$LAYOUTS/status-panels.txt")" "1 1 2 3"
 
 expect "reset" 0 -- reset
 absent "a fresh run copy has no shell" "$SHELL_RUN"
@@ -4755,7 +4856,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -4797,7 +4898,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -4897,7 +4998,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -4976,7 +5077,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run, against a run of the same shape (D292)" "--label wdo --compare <that label>"
@@ -5128,7 +5229,7 @@ if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has 
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
 output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
@@ -5140,6 +5241,80 @@ output_has "says which" "Preferences: fail: Try JL Shell in every mode and after
 output_has "and exits" "a check of the prefs trial failed"
 if report_of pf3 | grep -q 'layout_changed: cut=1'; then ok; else bad "the report doesn't say which mode cut a text"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the status line (p9s-design S6)"
+plan_status() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], t.get("provider"), t.get("rule"), sorted(t), p.get("status_fault"), p["matrix"])' "$1"; }
+expect_measure "it needs a label" 1 -- --status
+expect_measure "not with the router" 1 -- --status --router --label stl0
+output_has "says so" "--status takes a label, --layout, --status-fault, --no-provider, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor Preferences" 1 -- --status --prefs --label stl0
+expect_measure "nor the panels trial" 1 -- --status --panels --layout "$PL/bound-mixed.txt" --label stl0
+expect_measure "nor a reused copy" 1 -- --status --reuse-run --label stl0
+expect_measure "nor a style" 1 -- --status --style grid --label stl0
+expect_measure "a fault alone" 1 -- --status-fault noguard --label stl0
+output_has "says so" "--status-fault goes with --status"
+expect_measure "no provider alone" 1 -- --no-provider --label stl0
+output_has "says so" "--no-provider goes with --status"
+expect_measure "an unknown fault" 1 -- --status --status-fault other --label stl0
+output_has "says so" "--status-fault takes nocoalesce or noguard: 'other'"
+expect_measure "another layout" 1 -- --status --layout "$PL/bound-pair.txt" --label stl0
+output_has "says so" "--status takes --layout Scripts/layouts/status-panels.txt or bound-mixed.txt"
+expect_measure "nocoalesce needs the storm" 1 -- --status --status-fault nocoalesce --layout "$PL/status-panels.txt" --label stl0
+output_has "says so" "--status-fault nocoalesce needs the storm, which runs without --layout"
+expect_measure "no provider with a fault" 1 -- --status --no-provider --status-fault noguard --label stl0
+output_has "says so" "--no-provider takes no --layout and no --status-fault"
+expect_measure "a dry run" 0 -- --status --label stldry --dry-run
+output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
+output_has "the provider registered" "--plan-file $ROOT/out/stldry.status.r1.app.a1/plan-input.json --status"
+output_has "the launch" "stldry.status.r1.app.a1: status: the line shown, a 50 Hz storm, hit tests, the popover, hidden, the images, the hooks, the quit check"
+output_has "the quit's check" "probe_sandbox.sh quit-check stldry.status.r1.app.a1"
+output_has "where the images land" "stldry.status.r1.app.a<n>/status-*.png"
+output_has "the verdict to come" "probe_report.py --status-verdict"
+same "it writes nothing" "$(launch_folders stldry)" "0"
+expect_measure "the launch" 0 -- --status --label stl1
+output_has "its verdict" "Status line: pass"
+same "the plan: the trial, a provider, the fixtures, no rule, no fault" "$(plan_status "$ROOT/out/stl1.status.r1.app.a1/plan.json")" \
+    "['status'] True None ['f10k', 'f50k', 'kind', 'provider'] None status"
+same "with the provider asked for" "$(cat "$FAKE/status_env")" "1"
+same "the images in the launch's folder" "$(ls "$ROOT/out/stl1.status.r1.app.a1" | grep -c '^status-.*\.png$')" "4"
+same "its quit checked" "$(inflight_status stl1.status.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "stl1.status"
+if report_of stl1 | grep -q '^## Status line'; then ok; else bad "the report has no Status line section"; fi
+expect_measure "a rerun has nothing to do" 0 -- --status --label stl1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label stl1x --reuse-run
+output_has "says so" "--sort, --shell-trial or --status): no timing runs on its layout or with its keys"
+expect_measure "no provider" 0 -- --status --no-provider --label stl2
+output_has "its verdict" "Status line (no provider): pass"
+same "none asked for" "$(cat "$FAKE/status_env")" "0"
+same "the plan says so" "$(plan_status "$ROOT/out/stl2.status.r1.app.a1/plan.json")" \
+    "['status'] False None ['f10k', 'f50k', 'kind', 'provider'] None status"
+expect_measure "the nocoalesce control fails" 2 -- --status --status-fault nocoalesce --label stl3
+output_has "says which" "Status line (fault nocoalesce): fail: The storm: reads at most one per 250 ms and one more"
+output_has "says it must" "--status-fault nocoalesce is a negative control: its verdict must fail."
+output_has "and exits" "a check of the status trial failed"
+same "the plan's fault" "$(plan_status "$ROOT/out/stl3.status.r1.app.a1/plan.json" | awk '{ print $(NF - 1) }')" "nocoalesce"
+if report_of stl3 | grep -q '^- status line'; then bad "the report flags the negative control"; else ok; fi
+expect_measure "the noguard control fails" 2 -- --status --status-fault noguard --label stl4
+output_has "says which" "Status line (fault noguard): fail: The stop while the run loop runs (C4)"
+output_has "and the real quit's second unregister" "At exit, after the real quit: one unregister in all"
+echo status_listdraw > "$FAKE/app_mode"
+expect_measure "a list draw under the pill fails it (C8)" 2 -- --status --label stl5
+output_has "says which" "Status line: fail: The storm: reads at most one per 250 ms and one more"
+if report_of stl5 | grep -q '^- status line, status r1 app: '; then ok; else bad "the report doesn't flag the failed status launch"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+expect_measure "the panel rule on status-panels.txt" 0 -- --status --layout "$PL/status-panels.txt" --label stl6
+output_has "its verdict" "Status line (the panel rule, status-panels.txt): pass"
+same "the plan's rule" "$(plan_status "$ROOT/out/stl6.status.r1.app.a1/plan.json")" \
+    "['status'] True panels ['f10k', 'f50k', 'kind', 'provider', 'rule'] None status"
+same "the run copy's layout has base's GUIDs" "$(grep -c "jl_bind=guid:{$BOUND_10K}" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "1"
+if [ -n "$(ls "$ROOT/out/stl6.status.r1.app.a1" | grep '^status-.*\.png$')" ]; then bad "the rule's run takes no images"; else ok; fi
+expect_measure "and on bound-mixed.txt (C3)" 0 -- --status --layout "$PL/bound-mixed.txt" --label stl7
+output_has "its verdict" "Status line (the panel rule, bound-mixed.txt): pass"
+same "its rule" "$(plan_status "$ROOT/out/stl7.status.r1.app.a1/plan.json" | awk '{ print $3 }')" "mixed"
+expect_measure "noguard with a rule fails too" 2 -- --status --status-fault noguard --layout "$PL/bound-mixed.txt" --label stl8
+output_has "says which" "Status line (the panel rule, bound-mixed.txt) (fault noguard): fail: The stop while the run loop runs (C4)"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: group pattern (P9-5)"
@@ -5220,7 +5395,7 @@ same "and with the arms the wrong way round, no gain" \
 expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
-output_has "says so" "--prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys"
+output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys"
 echo sort_bad > "$FAKE/app_mode"
 expect_measure "an unverified sort fails it" 2 -- --sort --label so2
 output_has "says which" "Header sort (main): fail: 10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
@@ -5306,7 +5481,7 @@ if report_of stm | grep -q '^- the shell trial run'; then bad "the report flags 
 expect_measure "a rerun has nothing to do" 0 -- --shell-trial main --label stm
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stmx --reuse-run
-output_has "says so" "--sort or --shell-trial): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial or --status): no timing runs on its layout or with its keys"
 expect_measure "edited" 0 -- --shell-trial edited --label ste
 output_has "its verdict" "Shell trial (edited): pass"
 same_file "the edit kept as UI-Layout.shell-edited.txt" "$PL/shell-trial-edited.txt" "$RUN_SHELL/simplaylist_shell/UI-Layout.shell-edited.txt"

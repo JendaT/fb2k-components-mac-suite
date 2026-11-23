@@ -263,6 +263,7 @@ Templates in `Scripts/layouts/`, generic and tracked:
 | `bound-pair.txt` | side by side: `simplaylist jl_bind=guid:{@F10K@}`; `simplaylist jl_bind=guid:{@F50K@}` | W2's bound verdict, the phase 7 exit ("Bound panels") |
 | `bound-mixed.txt` | side by side: `simplaylist`; `simplaylist jl_bind=guid:{@F10K@}` | W2's mixed verdict |
 | `bound-one.txt` | `simplaylist jl_bind=guid:{@F10K@}`, alone in a splitter | `--edits --bound` |
+| `status-panels.txt` | side by side: `simplaylist jl_chrome=none`; `simplaylist jl_bind=guid:{@F10K@}`; `simplaylist jl_bind=guid:{@F50K@}` | the status trial's panel rule (S6, "Status line") |
 
 The bound templates hold placeholders, never a GUID: `prepare-run --layout` fills them in from base's index.txt ("Bound
 panels"). They set their two panels side by side (`splitter vertical`), so each has a different x, the verdicts' first check;
@@ -2802,6 +2803,10 @@ which the report flags.
 Browsing would (`browsingModeRead` with offered true), the negative control of `--browsing-hidden` ("Browsing hidden"). The
 probe logs `# browsing_offered on`, and `# browsing_offered_error reason=not_a_bool` for a value that is neither `true` nor
 `false`, which changes nothing. A normal build has no such field: it never offers Browsing (`kBrowsingOffered`).
+`status_fault` is optional, from S6 (p9s-design section 6, C4): `"nocoalesce"` has the status line host read every change at
+once, and `"noguard"` has the status trial's quit step stop the host without its guard, each a negative control whose verdict
+must fail ("Status line"). The probe logs `# status_fault nocoalesce|noguard`, and `# status_fault_error reason=unknown_fault`
+for any other value, which runs no fault and which the report flags. A normal build has no such field.
 `group_preset` is optional, from P9-5: `"invariant"` pins the group pattern trial's preset B as `group_presets` for the whole
 launch, before any panel reads its settings ("Group pattern"). The probe logs `# group_preset name=invariant status=pinned
 spec_hash=`, and `# group_preset status=unknown` for any other value, which pins nothing.
@@ -2814,7 +2819,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles` or `browser`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles`, `browser`, `browsing_hidden`, `shell_trial` or `status`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -2836,6 +2841,9 @@ Kinds:
   shows, not the active one.
 - `browser`: under "Browser replace and the 200k Browser". `measure_open_path.sh --browser` writes it, last: the fork at 200k
   and the cleanup.
+- `status`: under "Status line" (S6). `measure_open_path.sh --status` writes it, with `provider` (false for `--no-provider`),
+  `f10k` and `f50k`, and `rule` (`panels` or `mixed`) for a rule layout. With a rule it makes a scratch playlist in the run copy
+  and removes it; the glass image sets a setting in the config overlay and takes it out.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -4159,6 +4167,142 @@ line's elements, and each launch's census. A failing run is flagged, the negativ
 
 `main_restart()` itself is never called here: whether it returns true on the Mac, and whether its quit rewrites the file, stay
 a hands-on check (N14).
+
+## Status line
+
+S6 (`code-reviews/2026-11-05-v2/p9s-design.md` section 6, with its corrections C4, C5 and C8): the status line host
+(`Integration/StatusHost.mm`, S5) in the real host. With no provider installed nothing may change (D3, C7); with one, its
+line shows in the pill on one panel (D6), changes are read at most once per 250 ms after the first (D4), the pill draws only
+when its line changes (D5), and after the quit's stop no provider is called (C4).
+
+**The provider.** `probe_sandbox.sh launch --status` sets `SPL_PROBE_STATUS=1`, and the probe's constructor then registers its
+own `jl_status_provider`, `probe_status` in `OpenPathProbe.mm`, a local static as the decorator's is, so every other launch has
+none. The trial drives it: whether it shows, its line, its items, and its callback, fired from a background queue (at a rate,
+or the one it saved at register, after its unregister: C4's late fire). It counts every call, the calls made off main, those
+made before the first draw, its unregisters, and the calls other than an unregister after the first unregister
+(`calls_after_stop`). The host's side of the trial is probe-only too (D12): `Integration/StatusHost.mm`'s
+`simplaylistProbeStatusCounts` (enumerated, providers, reads, item reads, the panel hops and first-draw hops it queued) and
+`simplaylistProbeStatusStop`, the controller's `probeStatusSummary` and `probeStatusPill`, and the pill's `probeStatusDraws`,
+each under `#if SIMPLAYLIST_PROBE`. C5's release gate holds them to their names: `nm <release binary> | grep -cE
+'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` must be 0 (local symbols included: the release binary keeps them), beside
+`nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::'`.
+
+**Points.** `status_enum` (a = the providers found, once, a hop after the first registered panel's first draw), `status_read`
+(a read tick: a = a line shows, b = stale, c = the popover open) and `status_pill` (the pill shown, moved or hidden: a = shown,
+b = the panel's draw order, c = asked to show the line again), in `SPL_PROBE_POINTS` (`Core/OpenPathTimers.h`).
+
+`measure_open_path.sh --status --label <name>` runs it, with no playback: one launch on a fresh run copy with the 10k fixture
+active, the provider registered, a quit-check after it, its plan `{"kind": "status", "provider": true, "f10k": {...},
+"f50k": {...}}`. From the first draw the trial (`status`):
+
+1. `query`: waits for the host's enumeration, then `# status_query`: `providers`, and `calls_before_first_draw`.
+2. `settle`: waits for the launch to settle as the prefs trial does (D309: no panel's work out, no host note waiting, the
+   panel quiet), `# status_settle`.
+3. `show`: the line "Probe 3/10" (3 of 10, the half circle, running) shown and fired; once a pill shows and has drawn, where
+   it is (`pill_w`, `pill_h`, its margins from the clip's right and bottom, `above` the scroll view in the root), on which
+   panel, how many pill views the roots hold, and every panel's scroll view frame, clip bounds and document frame against
+   the step's start (`scroll_same`, `clip_same`, `doc_same`).
+4. `settle` again, so the storm starts on a quiet panel (C8).
+5. `storm`: the callback fired at 50 Hz for 3 s (150 fires), each after the line's count goes up ("Probe 001/150", its bar
+   with it), then 600 ms more for the last armed read: `reads` (the host's), `line_calls` (the provider's), `draws` (the
+   pill's), `list_draws` (the list's draws whose dirty rect, in the root, meets the pill's frame: C8), `list_draws_all` (all
+   of that panel's, reported only), `off_main` (provider calls off main) and `ms`, the fires' span.
+6. `hit`: the window's content view hit-tested at the pill's centre and at a point 1 pt inside its frame's corner, outside
+   the capsule (`inside`, `corner`: pill, list or other); a three-line wheel event sent to the pill, then the list scrolled
+   back (`scroll_moved`); the pill's registered dragged types against the list view's (`drag_types_same`).
+7. `popover`: three items, one running, one queued, one succeeded; the pill pressed with `accessibilityPerformPress`, then 5
+   fires, each one more done on the first item: `open`, `rows`, the first row's `progress` (8/10 once the rows are read
+   again), `items_calls`, `refreshed`; then `status-popover.png` (the popover's content by `cacheDisplayInRect:`, as there is
+   no Screen Recording, D154); then the line hidden while it is open (`# status_popover_hide`: the line kept, `stale`), and
+   the popover closed (`# status_popover_close`: the pill gone, as the read after the close finds nothing).
+8. `hide`: the line shown again, then hidden: `shown_before`, `shown`.
+9. `images`: the line shown, then `status-aqua.png`, `status-dark.png` (after `NSApp.appearance` dark) and `status-glass.png`
+   (glass on through the config overlay, then off), each cut from the window's own image around the pill, or drawn again from
+   the root by `cacheDisplayInRect:` when the capture fails (`# status_capture` says so; no blur behind glass then). They show
+   the list: they stay in the launch's folder.
+10. `hooks`: the 50k fixture made active, then the 10k fixture: `panel_hops` (the hops to the host's recompute the switch
+    queued), `first_draw_hops`, `reads`.
+11. `quit` (C4), last: the line shown, then changed without a fire ("Probe late 9/10"), the host stopped through
+    `simplaylistProbeStatusStop` as the quit stops it (`simplaylistStopStatusForQuit`) while the run loop still runs, the
+    saved callback fired 20 times from a background queue at 100 Hz, and main run 500 ms: `unregistered`, `calls_after_stop`,
+    `late_fires`, `pill_draws` and `reads` since the stop. Queued main blocks need not run after `on_quit`, which is why it
+    isn't checked at the real quit; the real quit's own stop is held at exit instead: `# status_exit` (written after
+    `on_quit`, by the probe's exit writer) gives the provider's counts then.
+
+With `--layout Scripts/layouts/status-panels.txt` (a `jl_chrome=none` panel, one bound to the 10k fixture, one to the 50k
+fixture, side by side; `"rule": "panels"`) the rule steps take steps 4 to 10's place: a scratch playlist S (5 of the 10k
+fixture's tracks, in the run copy only) made active, then the 50k fixture, then the 10k fixture, each waited for until
+exactly one pill shows on a panel of an expected class (up to 3 s) and read again 350 ms later: S's pill on a bound panel (the
+fallback: no candidate shows the active playlist, D6), each fixture's on its own panel, never on the chrome-none panel, with
+every scroll frame unmoved; then the active playlist put back and S removed (`step=back`). With `--layout
+Scripts/layouts/bound-mixed.txt` (`"rule": "mixed"`): the 10k fixture active, the plain panel keeps the pill (following beats
+bound), then C3's step: the plain panel's popover opened and its root hidden, and one main hop later the popover closed and
+the pill on the bound panel (`step=gone`); then the root shown again, and one hop later the pill back on the plain panel
+(`step=unhidden`). Both runs then hide the line and end with the quit step.
+
+With `--no-provider` (`"provider": false`, no `--status` to launch) each step writes its line with nothing to drive
+(`skipped=no_provider`), and `hooks` and `quit` run as with one: nothing is read, no pill view is added, no panel hop is queued,
+one first-draw hop (the enumeration's), no `status_read` or `status_pill` mark.
+
+The negative controls, each a probe-only plan field, `status_fault`: `--status-fault nocoalesce` has the host read every change
+at once (`Core/StatusLineModel.h`'s `Coalescer` at interval 0, set at enumeration), so the storm's reads break their bound;
+`--status-fault noguard` has the quit step's stop unregister from the provider but set no quitting flag and keep the providers,
+so the late callbacks reach it (a read, a call after the stop, a pill draw) and the real quit's stop unregisters a second time.
+Each must fail the verdict, and the driver says so and exits 2. The probe logs `# status_fault nocoalesce|noguard`, and
+`# status_fault_error reason=unknown_fault` for any other value, which runs no fault.
+
+```
+# trial_begin    <t_ns>  index= kind=status provider=0|1 rule=none|panels|mixed fault=none|nocoalesce|noguard panels=
+# status_query   <t_ns>  index= enumerated=0|1 providers= calls= calls_before_first_draw= registers= waited_ms=
+# status_settle  <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error)
+# status_show    <t_ns>  index= shown=0|1 panel=<class>|- pill_views= pill_w= pill_h= right_margin= bottom_margin= above=0|1
+                         scroll_same=0|1 clip_same=0|1 doc_same=0|1 reads= draws= waited_ms=
+# status_storm   <t_ns>  index= fires= hz= ms= reads= line_calls= draws= list_draws= list_draws_all= off_main= shown=0|1
+# status_hit     <t_ns>  index= inside=pill|list|other corner=pill|list|other scroll_moved=0|1 drag_types_same=0|1
+# status_popover <t_ns>  index= pressed=0|1 open=0|1 rows= progress=<n/m>|- refreshed=0|1 items_calls= fires=
+# status_png     <t_ns>  status=ok file= w= h=          (or status=failed reason= file=)
+# status_capture <t_ns>  status=failed reason=          (the window's capture failed; that image is drawn again)
+# status_popover_hide  <t_ns>  index= open=0|1 stale=0|1 shown=0|1
+# status_popover_close <t_ns>  index= open=0|1 shown=0|1
+# status_hide    <t_ns>  index= shown_before=0|1 shown=0|1
+# status_hooks   <t_ns>  index= switched=0|1 panel_hops= first_draw_hops= reads= pill_views= providers=
+# status_rule    <t_ns>  index= step=scratch|f50k|f10k|mixed_f10k|gone|unhidden [opened=0|1] active=<class> pill_on=<class>|-
+                         pills= chrome_none_pill=0|1 popover=0|1 scroll_same=0|1 settle=ok|timeout|- waited_ms=
+# status_rule    <t_ns>  index= step=back active=<class> scratch_gone=0|1
+# status_quit    <t_ns>  index= stop=guarded|noguard provider=0|1 unregistered= calls_after_stop= late_fires= pill_draws=
+                         reads= shown=0|1
+# trial_end      <t_ns>  index= kind=status status=ok|no_panel|error elapsed_ms= guard_stops=
+# status_exit    <t_ns>  provider=0|1 unregistered= calls= calls_after_stop= off_main= registers=   (at exit)
+```
+
+A panel's class is `plain` (no `jl_bind`, its chrome shown), `chrome_none`, or what its `jl_bind` names (`f10k`, `f50k`,
+`other`); a playlist's is the bound steps' (`f10k`, `f50k`, `scratch`, `other`). Nothing but the probe's own text reaches the
+events file.
+
+`probe_report.py --status-verdict <folder>` passes, and exits 0, when: the trial ended `ok`, with the provider and the rule the
+plan asked for; one `status_enum` after the first `draw_r1`, finding 1 provider (0 with none), and no provider call before the
+first draw; every `status_settle` ok; and with a provider: the pill shown on the panel the rule picks first (`plain`, or `f10k`
+on status-panels.txt), 20 pt high, at least 6 pt from the clip's right and bottom, above the scroll view, the only pill view,
+with nothing moved; then without a rule: 150 fires, reads at least 1 and at most ⌈ms/250⌉+1, draws at most reads+1,
+`list_draws=0`, `off_main=0`; `inside=pill corner=list scroll_moved=1 drag_types_same=1`; the popover pressed open with its 3
+rows and `refreshed=1`, stale and shown on the hide, gone on the close; the hide; the four images; `panel_hops` at least 1
+(C7's counter counts); with a rule: each step's pill on its expected panel, one pill, none on the chrome-none panel, nothing
+moved, each settled (status-panels.txt also back on the 10k fixture with S gone; bound-mixed.txt's `gone` with the popover
+opened and then closed); the quit's `unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0`; or with no
+provider, `shown=0` in every line, no pill view, `panel_hops=0`, `first_draw_hops=1`, no read and no `status_read` or
+`status_pill` mark. Always: `status_exit` with one unregister (none with no provider), no call after it and none off main;
+the launch's quit clean (`quit=clean`, quit-check: no crash report); nothing played. A fail prints `fail:` and the checks, and
+exits 2. The report's "Status line" section holds the checks for each launch of a label, and a negative control's launch
+(`status_fault`) is shown as one and not flagged.
+
+The unit side: `Tests/StatusLineModelTests.cpp` holds the model's rules (the coalescer at 250 ms and at 0, the panel rule,
+the reducer), `Tests/SimPlaylistStatusPillTests.mm` and `Tests/SimPlaylistStatusPopoverTests.mm` the views window-less, and
+`Tests/probe_report_check.py` the verdict on four fixtures (`statusok`, `statusrule`, `statusmixed`, `statusnone`), each check
+broken one at a time, both controls' shapes included.
+
+**Not verified in the host** until `--status` runs on this step's archive: whether an `NSPopover` opened by
+`accessibilityPerformPress` in a launch behind the daily instance's window stays open for the popover step, whether a
+CGEvent-made wheel event sent to the pill scrolls the list, and the images.
 
 ## Census
 

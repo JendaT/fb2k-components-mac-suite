@@ -120,6 +120,13 @@ say of R2 (the stop condition): held, rewritten (launch 1's switch is shown to h
 found isn't it), not measured with the reason, or not taken (a run whose launch 1 stops at its fault). The report's "Shell
 trial" section holds the checks and notes (the window after the outside write, Mac.UI.layoutID, the shell's version).
 
+The status line host (p9s-design S6, measure_open_path.sh --status): one launch whose status trial drives the probe's own
+provider. --status-verdict prints its verdict, pass or fail and which, and exits 2 on a fail: one provider enumerated after the
+first draw and asked nothing before it, the pill shown with nothing moved, the storm's reads, draws and list draws in their
+bounds (C8), the hit tests, the popover, the images or the panel rule's steps, the stop with the run loop running (C4), one
+unregister at exit, a clean quit; or with no provider, nothing read, made or queued (D3, C7). The report's "Status line"
+section holds the checks; a negative control's (status_fault) failure isn't flagged.
+
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
@@ -484,6 +491,11 @@ class Trial:
         self.screen = None       # its launch's screen, short: see screen_short (X1)
 
 
+# The status trial's one-of-a-kind lines (p9s-design S6), kept by tag.
+STATUS_TAGS = ("status_query", "status_show", "status_storm", "status_hit", "status_popover", "status_popover_hide",
+               "status_popover_close", "status_hide", "status_hooks", "status_quit")
+
+
 class Launch:
     def __init__(self, name, row, rep, phase, attempt, folder):
         self.name, self.row, self.rep, self.phase, self.attempt = name, row, rep, phase, attempt
@@ -570,6 +582,12 @@ class Launch:
         self.shell_trial = None       # of "# shell_trial", None with none (P9-9)
         self.shell_trial_panels = []  # of each "# shell_trial_panel", in order
         self.fault_exit = None        # of "# fault_exit", None with none: the shell trial's step faults
+        self.status_lines = {}        # each "# status_<step>" line of STATUS_TAGS by its tag (p9s-design S6)
+        self.status_settles = []      # of each "# status_settle", in order
+        self.status_pngs = []         # of each "# status_png"
+        self.status_rules = []        # of each "# status_rule", in order
+        self.status_exit = None       # of "# status_exit", None with none: written at exit, after the real quit's stop
+        self.status_fault = None      # the plan's status_fault as "# status_fault" says it, None with none
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -778,6 +796,20 @@ def read_events(launch):
                     launch.shell_trial_panels.append(key_values(parts[2]))
                 elif tag == "fault_exit" and len(parts) > 2:
                     launch.fault_exit = key_values(parts[2])
+                elif tag in STATUS_TAGS and len(parts) > 2:
+                    launch.status_lines[tag] = key_values(parts[2])
+                elif tag == "status_settle" and len(parts) > 2:
+                    launch.status_settles.append(key_values(parts[2]))
+                elif tag == "status_png" and len(parts) > 2:
+                    launch.status_pngs.append(key_values(parts[2]))
+                elif tag == "status_rule" and len(parts) > 2:
+                    launch.status_rules.append(key_values(parts[2]))
+                elif tag == "status_exit" and len(parts) > 2:
+                    launch.status_exit = key_values(parts[2])
+                elif tag == "status_fault" and len(parts) > 2:
+                    launch.status_fault = parts[2].strip()
+                elif tag == "status_fault_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's status_fault, %s: no fault ran" % parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browsing_offered, %s: it read the build's own" % parts[2])
                 elif tag == "own_window_error" and len(parts) > 2:
@@ -7850,6 +7882,337 @@ def prefs_flags(launches):
     return flags
 
 
+# The status line host (p9s-design S6, with C4, C5 and C8; measure_open_path.sh --status, "Status line" in
+# docs/OPEN_PATH_PROBE.md): one launch whose status trial drives the probe's own provider (probe_status, registered with
+# SPL_PROBE_STATUS=1). One provider, enumerated once a hop after the first draw and asked nothing before it (D2); the line
+# shown in a pill 20 pt high at the bottom right with nothing under it moved (D3, D11); a 50 Hz storm read at most once per
+# 250 ms and once more (D4), the pill drawn at most once a read and once more (D5), no list draw under the pill once the
+# panel has settled (C8), no provider call off main; the hit tests, the wheel and the drag types (D11); the popover's rows
+# read again while open, the line kept stale on a hide and the pill gone on close (D9); the images; the hooks' hops queued;
+# and last the stop with the run loop running (C4): no provider call and no pill draw after it, and at exit one unregister
+# in all. With "rule": "panels" (status-panels.txt) or "mixed" (bound-mixed.txt) the rule steps take the storm's place (D6,
+# C3). With "provider": false (--no-provider) nothing is read, no pill made and no panel hop queued (D3, C7). The plan's
+# status_fault (nocoalesce, noguard) is a negative control whose verdict must fail.
+STATUS_PNGS = ("status-aqua.png", "status-dark.png", "status-glass.png", "status-popover.png")
+STATUS_READ_MS = 250       # Core/StatusLineModel.h's Coalescer::kIntervalMs
+STATUS_STORM_FIRES = 150   # OpenPathProbe.mm's kStatusStormFires: 50 Hz for 3 s
+STATUS_POPOVER_ROWS = 3    # the popover step's items
+STATUS_LATE_FIRES = 20     # C4: the saved callback's late fires
+STATUS_PILL_H = 20         # Core/StatusLineModel.h's pillFrame: 20 pt high, 6 pt from the clip's right and bottom
+STATUS_MARGIN = 6
+STATUS_RULE_STEPS = {
+    # The step, the classes its pill may be on (the panel rule, D6).
+    "panels": (("scratch", ("f10k", "f50k")), ("f50k", ("f50k",)), ("f10k", ("f10k",))),
+    "mixed": (("mixed_f10k", ("plain",)), ("gone", ("f10k",)), ("unhidden", ("plain",))),
+}
+STATUS_SHOW_PANEL = {"none": "plain", "panels": "f10k", "mixed": "plain"}
+
+STATUS_ENUM = "One status_enum, after the first draw, finding the providers the plan asked for (D2)"
+STATUS_BEFORE_DRAW = "No provider call before the first draw (D2)"
+STATUS_SETTLE = "The launch settled before the show and before the storm (C8)"
+STATUS_SHOW = ("The line shows in one pill, 20 pt high at the clip's bottom right above the scroll view, on the panel the rule "
+               "picks, with the scroll view, the clip and the document unmoved (D3, D6, D11)")
+STATUS_STORM = ("The storm: reads at most one per 250 ms and one more, pill draws at most the reads and one more, no list draw "
+                "under the pill, no provider call off main (D4, D5, C8)")
+STATUS_HIT = "The pill takes the click, its frame's corner is the list's, the wheel scrolls the list, the list's drag types (D11)"
+STATUS_POPOVER = ("The popover opens on a press with its 3 rows, read again on the ticks; a hide while open keeps the line, stale; "
+                  "a close takes the pill away (D9, D10)")
+STATUS_HIDE = "A hidden line takes the pill away"
+STATUS_IMAGES = "The images: " + ", ".join(STATUS_PNGS)
+STATUS_HOOKS = "A switch away and back queues the host's panel hop (C7's counter counts)"
+STATUS_RULE = "The panel rule: one pill at a time, on the panel D6 picks, never the chrome-none panel, nothing moved"
+STATUS_MIXED = ("The panel rule with a plain and a bound panel: following wins; the popover's panel hidden closes it and moves the "
+                "pill within one hop, and shown again takes it back (D6, C3)")
+STATUS_QUIT = ("The stop while the run loop runs (C4): unregistered once, the 20 late callbacks reach no provider call, no read "
+               "and no pill draw")
+STATUS_EXIT = "At exit, after the real quit: one unregister in all, no call after it, none off main"
+STATUS_NONE = ("No provider: nothing read, no pill made, no panel hop queued, one first-draw hop, the pill nowhere (D3, C7)")
+STATUS_QUIT_CLEAN = "The launch quit clean: on_quit reached, its wait ended, no crash (quit-check)"
+STATUS_PLAYED = "Nothing played: no guard stop (K2)"
+
+
+def status_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "status"), None)
+
+
+def status_got(record, *keys):
+    return " ".join("%s=%s" % (key, (record or {}).get(key, "-")) for key in keys)
+
+
+def status_storm_bound(ms):
+    """The most reads a storm of ms may take: one at its start and one per 250 ms after (D4)."""
+    return -(-max(ms, 0) // STATUS_READ_MS) + 1
+
+
+def status_spec(launch, trial):
+    """What the plan asked of the trial: whether a provider is registered, and the rule."""
+    spec = plan_trial(launch, trial)
+    return spec.get("provider", True) is not False, spec.get("rule") or "none"
+
+
+def status_enum_problems(launch, provider):
+    query = launch.status_lines.get("status_query")
+    if query is None:
+        return ["no status_query line"]
+    problems = []
+    want = 1 if provider else 0
+    if query.get("enumerated") != "1" or query.get("providers") != str(want):
+        problems.append(status_got(query, "enumerated", "providers") + ", wanted providers=%d" % want)
+    enums = [e for e in launch.events if e.name == "status_enum"]
+    first = next((e.t for e in launch.events if e.name == "draw_r1"), None)
+    if len(enums) != 1:
+        problems.append("%d status_enum marks" % len(enums))
+    elif enums[0].a != want:
+        problems.append("status_enum found %d" % enums[0].a)
+    elif first is None or enums[0].t <= first:
+        problems.append("status_enum before the first draw" if first is not None else "no draw")
+    return problems
+
+
+def status_show_problems(launch, rule):
+    show = launch.status_lines.get("status_show")
+    if show is None:
+        return ["no status_show line"]
+    problems = []
+    if show.get("shown") != "1" or show.get("panel") != STATUS_SHOW_PANEL[rule] or show.get("pill_views") != "1":
+        problems.append(status_got(show, "shown", "panel", "pill_views") + ", wanted the %s panel's" % STATUS_SHOW_PANEL[rule])
+    if to_float(show.get("pill_h")) != STATUS_PILL_H or (to_float(show.get("pill_w"), 0) or 0) <= 0:
+        problems.append(status_got(show, "pill_w", "pill_h"))
+    if (to_float(show.get("right_margin"), 0) or 0) < STATUS_MARGIN or (to_float(show.get("bottom_margin"), 0) or 0) < STATUS_MARGIN:
+        problems.append(status_got(show, "right_margin", "bottom_margin"))
+    if show.get("above") != "1":
+        problems.append("above=%s" % show.get("above", "-"))
+    moved = [key for key in ("scroll_same", "clip_same", "doc_same") if show.get(key) != "1"]
+    if moved:
+        problems.append(" ".join("%s=%s" % (key, show.get(key, "-")) for key in moved))
+    return problems
+
+
+def status_storm_problems(launch):
+    storm = launch.status_lines.get("status_storm")
+    if storm is None:
+        return ["no status_storm line"]
+    problems = []
+    fires, ms, reads, draws = (to_int(storm.get(key), -1) for key in ("fires", "ms", "reads", "draws"))
+    if fires != STATUS_STORM_FIRES:
+        problems.append("fires=%s, wanted %d" % (storm.get("fires", "-"), STATUS_STORM_FIRES))
+    if reads < 1 or reads > status_storm_bound(ms):
+        problems.append("reads=%s over %s ms, at most %d" % (storm.get("reads", "-"), storm.get("ms", "-"),
+                                                             status_storm_bound(ms)))
+    if draws < 0 or draws > reads + 1:
+        problems.append("draws=%s for reads=%s" % (storm.get("draws", "-"), storm.get("reads", "-")))
+    if storm.get("list_draws") != "0":
+        problems.append("list_draws=%s under the pill" % storm.get("list_draws", "-"))
+    if storm.get("off_main") != "0":
+        problems.append("off_main=%s" % storm.get("off_main", "-"))
+    return problems
+
+
+def status_popover_problems(launch):
+    lines = launch.status_lines
+    opened, hidden, closed = lines.get("status_popover"), lines.get("status_popover_hide"), lines.get("status_popover_close")
+    problems = []
+    if opened is None:
+        problems.append("no status_popover line")
+    elif (opened.get("pressed") != "1" or opened.get("open") != "1" or opened.get("rows") != str(STATUS_POPOVER_ROWS) or
+          opened.get("refreshed") != "1"):
+        problems.append(status_got(opened, "pressed", "open", "rows", "progress", "refreshed", "items_calls"))
+    if hidden is None:
+        problems.append("no status_popover_hide line")
+    elif hidden.get("open") != "1" or hidden.get("stale") != "1" or hidden.get("shown") != "1":
+        problems.append("hidden while open: " + status_got(hidden, "open", "stale", "shown"))
+    if closed is None:
+        problems.append("no status_popover_close line")
+    elif closed.get("open") != "0" or closed.get("shown") != "0":
+        problems.append("closed: " + status_got(closed, "open", "shown"))
+    return problems
+
+
+def status_rule_problems(launch, rule):
+    """The rule steps' lines against STATUS_RULE_STEPS, and the put back after the panels steps."""
+    by_step = {}
+    for record in launch.status_rules:
+        by_step.setdefault(record.get("step", "-"), record)
+    problems = []
+    for step, classes in STATUS_RULE_STEPS[rule]:
+        record = by_step.get(step)
+        if record is None:
+            problems.append("no %s step" % step)
+            continue
+        if (record.get("pill_on") not in classes or record.get("pills") != "1" or record.get("chrome_none_pill") != "0" or
+                record.get("scroll_same") != "1" or record.get("settle", "-") not in ("ok", "-")):
+            problems.append("%s: %s, wanted on %s" % (step, status_got(record, "active", "pill_on", "pills",
+                                                                       "chrome_none_pill", "scroll_same", "settle"),
+                                                      " or ".join(classes)))
+    if rule == "mixed":
+        gone = by_step.get("gone") or {}
+        if gone and (gone.get("opened") != "1" or gone.get("popover") != "0"):
+            problems.append("gone: " + status_got(gone, "opened", "popover") + ", wanted the popover open, then closed")
+    if rule == "panels":
+        back = by_step.get("back")
+        if back is None or back.get("active") != "f10k" or back.get("scratch_gone") != "1":
+            problems.append("back: " + status_got(back, "active", "scratch_gone") + ", wanted f10k active and S gone")
+    return problems
+
+
+def status_quit_problems(launch):
+    quit = launch.status_lines.get("status_quit")
+    if quit is None:
+        return ["no status_quit line"]
+    if (quit.get("unregistered") != "1" or quit.get("calls_after_stop") != "0" or
+            quit.get("late_fires") != str(STATUS_LATE_FIRES) or quit.get("pill_draws") != "0" or quit.get("reads") != "0"):
+        return [status_got(quit, "stop", "unregistered", "calls_after_stop", "late_fires", "pill_draws", "reads")]
+    return []
+
+
+def status_exit_problems(launch, provider):
+    ended = launch.status_exit
+    if ended is None:
+        return ["no status_exit line"]
+    want = "1" if provider else "0"
+    if (ended.get("provider") != want or ended.get("unregistered") != want or ended.get("calls_after_stop") != "0" or
+            ended.get("off_main") != "0"):
+        return [status_got(ended, "provider", "unregistered", "calls_after_stop", "off_main") +
+                ", wanted unregistered=%s" % want]
+    return []
+
+
+def status_none_problems(launch):
+    """No provider (D3, C7): nothing read, no pill made, no panel hop queued, one first-draw hop, shown=0 everywhere."""
+    lines = launch.status_lines
+    problems = []
+    show, hooks, quit = lines.get("status_show"), lines.get("status_hooks"), lines.get("status_quit")
+    if show is None or show.get("shown") != "0" or show.get("pill_views") != "0" or show.get("reads") != "0":
+        problems.append("show: " + status_got(show, "shown", "pill_views", "reads"))
+    if (hooks is None or hooks.get("switched") != "1" or hooks.get("panel_hops") != "0" or
+            hooks.get("first_draw_hops") != "1" or hooks.get("reads") != "0" or hooks.get("pill_views") != "0"):
+        problems.append("hooks: " + status_got(hooks, "switched", "panel_hops", "first_draw_hops", "reads", "pill_views"))
+    if quit is None or quit.get("reads") != "0" or quit.get("shown") != "0":
+        problems.append("quit: " + status_got(quit, "reads", "shown"))
+    shown = sorted(tag for tag, record in lines.items() if record.get("shown") not in (None, "0"))
+    if shown:
+        problems.append("shown in " + ", ".join(shown))
+    marks = [e.name for e in launch.events if e.name in ("status_read", "status_pill")]
+    if marks:
+        problems.append("%d status_read and status_pill marks" % len(marks))
+    return problems
+
+
+def status_checks(launch):
+    """The status launch's checks: (what, passed, what it rests on)."""
+    trial = status_trial_of(launch)
+    if trial is None:
+        return [("The status trial ran", False, "no status trial in this launch")]
+    provider, rule = status_spec(launch, trial)
+    lines = launch.status_lines
+    status = trial.end_fields.get("status")
+    checks = [("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished"))]
+    begin = trial.fields
+    checks.append(("The trial as the plan asked: %s, rule %s" % ("a provider" if provider else "no provider", rule),
+                   begin.get("provider") == ("1" if provider else "0") and begin.get("rule") == rule,
+                   status_got(begin, "provider", "rule", "fault")))
+
+    def check(what, problems, evidence):
+        checks.append((what, not problems, "; ".join(problems) if problems else evidence))
+
+    query = lines.get("status_query")
+    check(STATUS_ENUM, status_enum_problems(launch, provider), status_got(query, "providers", "waited_ms"))
+    check(STATUS_BEFORE_DRAW, [] if query is not None and query.get("calls_before_first_draw") == "0" else
+          [status_got(query, "calls_before_first_draw")], status_got(query, "calls", "registers"))
+    settles = launch.status_settles
+    check(STATUS_SETTLE, [] if settles and all(s.get("status") == "ok" for s in settles) else
+          ["; ".join(status_got(s, "status", "waited_ms", "work", "changes", "quiet") for s in settles) or "no status_settle line"],
+          "%d settled" % len(settles))
+    if not provider:
+        check(STATUS_NONE, status_none_problems(launch), status_got(lines.get("status_hooks"), "panel_hops", "first_draw_hops"))
+    else:
+        check(STATUS_SHOW, status_show_problems(launch, rule),
+              status_got(lines.get("status_show"), "panel", "pill_w", "pill_h", "right_margin", "bottom_margin"))
+        if rule == "none":
+            check(STATUS_STORM, status_storm_problems(launch),
+                  status_got(lines.get("status_storm"), "fires", "ms", "reads", "draws", "list_draws", "off_main"))
+            hit = lines.get("status_hit")
+            check(STATUS_HIT, [] if hit is not None and hit.get("inside") == "pill" and hit.get("corner") == "list" and
+                  hit.get("scroll_moved") == "1" and hit.get("drag_types_same") == "1" else
+                  [status_got(hit, "inside", "corner", "scroll_moved", "drag_types_same")], "inside=pill corner=list")
+            check(STATUS_POPOVER, status_popover_problems(launch),
+                  status_got(lines.get("status_popover"), "rows", "progress", "items_calls"))
+            hidden = lines.get("status_hide")
+            check(STATUS_HIDE, [] if hidden is not None and hidden.get("shown_before") == "1" and hidden.get("shown") == "0"
+                  else [status_got(hidden, "shown_before", "shown")], "shown=0")
+            written = [r.get("file") for r in launch.status_pngs if r.get("status") == "ok"]
+            missing = [name for name in STATUS_PNGS if name not in written]
+            check(STATUS_IMAGES, ["missing " + ", ".join(missing)] if missing else [], "%d written" % len(STATUS_PNGS))
+            hooks = lines.get("status_hooks")
+            check(STATUS_HOOKS, [] if hooks is not None and hooks.get("switched") == "1" and
+                  (to_int(hooks.get("panel_hops"), 0) or 0) >= 1 else [status_got(hooks, "switched", "panel_hops")],
+                  status_got(hooks, "panel_hops", "reads"))
+        else:
+            check(STATUS_RULE if rule == "panels" else STATUS_MIXED, status_rule_problems(launch, rule),
+                  "; ".join("%s: %s" % (r.get("step", "-"), r.get("pill_on", r.get("active", "-"))) for r in launch.status_rules))
+            hidden = lines.get("status_hide")
+            check(STATUS_HIDE, [] if hidden is not None and hidden.get("shown") == "0" else
+                  [status_got(hidden, "shown_before", "shown")], "shown=0")
+        check(STATUS_QUIT, status_quit_problems(launch), status_got(lines.get("status_quit"), "unregistered", "late_fires"))
+    check(STATUS_EXIT, status_exit_problems(launch, provider), status_got(launch.status_exit, "unregistered", "calls"))
+    checks.append((STATUS_QUIT_CLEAN, launch.done.get("quit") == "clean", "quit=%s" % launch.done.get("quit", "-")))
+    checks.append((STATUS_PLAYED, launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
+                   "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops,
+                                                                  trial.end_fields.get("guard_stops", "-"))))
+    return checks
+
+
+def status_failures(launch):
+    return [what for what, passed, _ in status_checks(launch) if not passed]
+
+
+def status_verdict(folder):
+    """One status launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    if status_trial_of(launch) is None:
+        return "fail: no status trial in this launch"
+    failed = status_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def status_launches(launches):
+    return [l for l in launches if status_trial_of(l) is not None]
+
+
+def status_lines_of(launches):
+    """The status launches' checks, or nothing for a label with none."""
+    taken = status_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Status line", "",
+             "The status line host (p9s-design S6, \"Status line\" in docs/OPEN_PATH_PROBE.md): the probe's own provider's line "
+             "in the pill, the storm read and drawn within its bounds, the popover, the panel rule, the stop with the run loop "
+             "running (C4); with no provider, nothing at all (D3, C7). The images are in each launch's folder and show the "
+             "list: look, don't publish.", ""]
+    for launch in taken:
+        checks = status_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed]
+        fault = launch.status_fault
+        lines.extend(["%s%s: %s." % (launch.describe(), ", status_fault %s (a negative control: it must fail)" % fault
+                                     if fault else "", "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def status_flags(launches):
+    """A failing status launch's checks, but a negative control's, whose failure is what it shows."""
+    flags = []
+    for launch in status_launches(launches):
+        if launch.status_fault:
+            continue
+        flags.extend("status line, %s: %s" % (launch.describe(), what) for what in status_failures(launch))
+    return flags
+
+
 # A group pattern (P9-5, N6; measure_open_path.sh --group-pattern, "Group pattern" in docs/OPEN_PATH_PROBE.md): launch 1's
 # group_pattern trial holds the fixture's split and next tracks to N6's gate with the option off and on, in List, Rows and
 # Grid, unless the fixture is unsupported, and the invariant on the 10k and 50k fixtures; launch 2 pins the invariant's B and
@@ -9711,6 +10074,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(welcome_lines(launches))
     lines.extend(browsing_hidden_lines(launches))
     lines.extend(prefs_lines(launches))
+    lines.extend(status_lines_of(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -9720,7 +10084,8 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) +
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
-             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) + group_flags(launches) +
+             browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
+             status_flags(launches) + group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -9816,6 +10181,8 @@ def main():
                         "(P9-1): pass, or fail and which checks")
     parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4, with Try JL "
                         "Shell's card from P9-10): pass, or fail and which checks")
+    parser.add_argument("--status-verdict", metavar="FOLDER", help="prints what one --status launch came to (p9s-design S6): "
+                        "pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -9858,6 +10225,14 @@ def main():
         if not os.path.isdir(args.prefs_verdict):
             sys.exit("no such folder: " + args.prefs_verdict)
         print(prefs_verdict(args.prefs_verdict))
+        return
+    if args.status_verdict:
+        if not os.path.isdir(args.status_verdict):
+            sys.exit("no such folder: " + args.status_verdict)
+        verdict = status_verdict(args.status_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
         return
     if args.group_pattern_verdict:
         for folder in args.group_pattern_verdict:

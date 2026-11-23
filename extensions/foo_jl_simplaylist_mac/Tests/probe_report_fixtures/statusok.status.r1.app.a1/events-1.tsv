@@ -1,0 +1,36 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+1100000000	draw_r1	259	0	40	10
+1200000000	status_enum	259	1	0	0
+# trial	index=0 kind=status	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=status provider=1 rule=none fault=none panels=1
+# status_query	2000000001	index=0 enumerated=1 providers=1 calls=40 calls_before_first_draw=0 registers=1 waited_ms=0
+# status_settle	2000000002	index=0 status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1
+2100000000	status_read	259	1	0	0
+2100000001	status_pill	259	1	1	1
+# status_show	2100000002	index=0 shown=1 panel=plain pill_views=1 pill_w=96 pill_h=20 right_margin=6 bottom_margin=6 above=1 scroll_same=1 clip_same=1 doc_same=1 reads=1 draws=1 waited_ms=60
+# status_settle	2200000000	index=0 status=ok waited_ms=300 panels=1 work=0 changes=0 quiet=1
+# status_storm	5300000000	index=0 fires=150 hz=50 ms=2981 reads=13 line_calls=13 draws=13 list_draws=0 list_draws_all=0 off_main=0 shown=1
+# status_hit	6000000000	index=0 inside=pill corner=list scroll_moved=1 drag_types_same=1
+# status_popover	7000000000	index=0 pressed=1 open=1 rows=3 progress=8/10 refreshed=1 items_calls=3 fires=5
+# status_png	7000000001	status=ok file=status-popover.png w=680 h=240
+# status_popover_hide	7700000000	index=0 open=1 stale=1 shown=1
+# status_popover_close	8400000000	index=0 open=0 shown=0
+# status_hide	9000000000	index=0 shown_before=1 shown=0
+# status_png	10000000000	status=ok file=status-aqua.png w=384 h=232
+# status_png	10700000000	status=ok file=status-dark.png w=384 h=232
+# status_png	11400000000	status=ok file=status-glass.png w=384 h=232
+# status_hooks	12000000000	index=0 switched=1 panel_hops=2 first_draw_hops=1 reads=2 pill_views=1 providers=1
+# status_quit	13500000000	index=0 stop=guarded provider=1 unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0 shown=1
+# trial_end	20000000000	index=0 kind=status status=ok elapsed_ms=18000 guard_stops=0
+# trial	quit	loadavg=1.00 1.00 1.00
+20500000000	quit_wait_b	259	0	0	0
+20500000001	quit_wait_e	259	0	0	0
+# status_exit	21000000000	provider=1 unregistered=1 calls=40 calls_after_stop=0 off_main=0 registers=1

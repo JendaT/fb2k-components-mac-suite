@@ -83,6 +83,12 @@ NS_ASSUME_NONNULL_BEGIN
 // -showLine:stale:.
 - (void)place;
 
+#if SIMPLAYLIST_PROBE
+// How many times -drawRect: has run: the probe's status trial (S6) holds the pill's draws to its reads (D5). Probe builds
+// only.
+@property (nonatomic, readonly) NSUInteger probeStatusDraws;
+#endif
+
 @end
 
 // The state's colours, which the pill and the popover's rows draw with: the glyph's (secondary text while queued or

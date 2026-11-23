@@ -6697,6 +6697,229 @@ check("version 5: no control file may allow the layout", census_case(lambda fold
     V5(folder), edit_after(lambda lines: as_version_5(lines, ("2b" * 32, "124")))(folder)), deltas="* layout\n"),
       "changed: layout (UI-Layout.txt changed); not read: the host deltas file's line 1: layout isn't a delta a control may allow")
 
+# The status line host (p9s-design S6, with C4, C5 and C8; measure_open_path.sh --status): statusok (one plain panel),
+# statusrule (status-panels.txt), statusmixed (bound-mixed.txt) and statusnone (no provider) pass; each failing case is a
+# copy of one with one thing broken.
+ST_OK = "statusok.status.r1.app.a1"
+ST_RULE = "statusrule.status.r1.app.a1"
+ST_MIXED = "statusmixed.status.r1.app.a1"
+ST_NONE = "statusnone.status.r1.app.a1"
+
+
+def st_case(change=None, name=ST_OK):
+    """The status verdict of a copy of the fixture after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        if change:
+            change(copied)
+        return report.status_verdict(copied)
+
+
+def st_field(tag, field, value, holding=""):
+    """The first "# <tag>" line holding that text with field= set to value."""
+    return pf_field(tag, field, value, holding)
+
+
+def st_fail(*whats):
+    return "fail: " + "; ".join(whats)
+
+
+def st_events(edit):
+    return edit_file("events-1.tsv", edit)
+
+
+check("status: statusok passes", st_case(), "pass")
+check("status: statusrule passes", st_case(name=ST_RULE), "pass")
+check("status: statusmixed passes", st_case(name=ST_MIXED), "pass")
+check("status: statusnone passes", st_case(name=ST_NONE), "pass")
+check("status: statusok's checks", [what for what, _, _ in report.status_checks(report.verdict_launch(
+    os.path.join(FIXTURES, ST_OK)))], [
+    "The trial ran to its end", "The trial as the plan asked: a provider, rule none", report.STATUS_ENUM,
+    report.STATUS_BEFORE_DRAW, report.STATUS_SETTLE, report.STATUS_SHOW, report.STATUS_STORM, report.STATUS_HIT,
+    report.STATUS_POPOVER, report.STATUS_HIDE, report.STATUS_IMAGES, report.STATUS_HOOKS, report.STATUS_QUIT,
+    report.STATUS_EXIT, report.STATUS_QUIT_CLEAN, report.STATUS_PLAYED])
+check("status: statusnone's checks", [what for what, _, _ in report.status_checks(report.verdict_launch(
+    os.path.join(FIXTURES, ST_NONE)))], [
+    "The trial ran to its end", "The trial as the plan asked: no provider, rule none", report.STATUS_ENUM, report.STATUS_BEFORE_DRAW,
+    report.STATUS_SETTLE, report.STATUS_NONE, report.STATUS_EXIT, report.STATUS_QUIT_CLEAN, report.STATUS_PLAYED])
+
+# D4: one read at the storm's start and one per 250 ms after it.
+check("status: the storm's bound at 3000 ms", report.status_storm_bound(3000), 13)
+check("status: at 2981 ms", report.status_storm_bound(2981), 13)
+check("status: at 3001 ms", report.status_storm_bound(3001), 14)
+check("status: at 0 ms", report.status_storm_bound(0), 1)
+check("status: one read too many", st_case(st_field("status_storm", "reads", "14")), st_fail(report.STATUS_STORM))
+check("status: the nocoalesce control's storm, a read a fire", st_case(st_events(lambda lines: [
+    l.replace("reads=13 line_calls=13 draws=13", "reads=150 line_calls=150 draws=150") for l in lines])),
+      st_fail(report.STATUS_STORM))
+check("status: and its evidence says so", [evidence for what, _, evidence in report.status_checks(report.verdict_launch(
+    os.path.join(FIXTURES, ST_OK))) if what == report.STATUS_STORM], ["fires=150 ms=2981 reads=13 draws=13 list_draws=0 off_main=0"])
+check("status: no read in the storm", st_case(st_field("status_storm", "reads", "0")), st_fail(report.STATUS_STORM))
+check("status: more pill draws than reads and one", st_case(st_field("status_storm", "draws", "15")),
+      st_fail(report.STATUS_STORM))
+check("status: reads and one is the most draws", st_case(st_field("status_storm", "draws", "14")), "pass")
+check("status: a list draw under the pill (C8)", st_case(st_field("status_storm", "list_draws", "1")),
+      st_fail(report.STATUS_STORM))
+check("status: list draws elsewhere don't count", st_case(st_field("status_storm", "list_draws_all", "4")), "pass")
+check("status: a provider call off main", st_case(st_field("status_storm", "off_main", "1")), st_fail(report.STATUS_STORM))
+check("status: fewer fires than the storm's", st_case(st_field("status_storm", "fires", "149")), st_fail(report.STATUS_STORM))
+check("status: no storm line", st_case(pf_drop("# status_storm")), st_fail(report.STATUS_STORM))
+
+# D2: once, after the first draw, nothing asked before it.
+check("status: a provider call before the first draw", st_case(st_field("status_query", "calls_before_first_draw", "1")),
+      st_fail(report.STATUS_BEFORE_DRAW))
+check("status: two status_enum marks", st_case(st_events(lambda lines: lines + ["3000000000\tstatus_enum\t259\t1\t0\t0"])),
+      st_fail(report.STATUS_ENUM))
+check("status: status_enum before the first draw", st_case(st_events(lambda lines: [
+    l.replace("1200000000\tstatus_enum", "1050000000\tstatus_enum") for l in lines])), st_fail(report.STATUS_ENUM))
+check("status: no provider found", st_case(st_events(lambda lines: [
+    l.replace("status_enum\t259\t1", "status_enum\t259\t0").replace("enumerated=1 providers=1", "enumerated=1 providers=0")
+    for l in lines])), st_fail(report.STATUS_ENUM))
+check("status: the plan asked for a provider and the launch had none", st_case(st_field("trial_begin", "provider", "0")),
+      st_fail("The trial as the plan asked: a provider, rule none"))
+check("status: never enumerated", st_case(st_field("status_query", "enumerated", "0")), st_fail(report.STATUS_ENUM))
+check("status: a settle that timed out (C8)", st_case(st_field("status_settle", "status", "timeout")),
+      st_fail(report.STATUS_SETTLE))
+check("status: no settle line", st_case(pf_drop("# status_settle")), st_fail(report.STATUS_SETTLE))
+
+# D3, D6, D11: the pill, and nothing under it moved.
+check("status: the scroll view moved", st_case(st_field("status_show", "scroll_same", "0")), st_fail(report.STATUS_SHOW))
+check("status: the clip scrolled", st_case(st_field("status_show", "clip_same", "0")), st_fail(report.STATUS_SHOW))
+check("status: the document resized", st_case(st_field("status_show", "doc_same", "0")), st_fail(report.STATUS_SHOW))
+check("status: a pill of another height", st_case(st_field("status_show", "pill_h", "22")), st_fail(report.STATUS_SHOW))
+check("status: closer than 6 pt to the clip's edge", st_case(st_field("status_show", "right_margin", "2")),
+      st_fail(report.STATUS_SHOW))
+check("status: under the scroll view", st_case(st_field("status_show", "above", "0")), st_fail(report.STATUS_SHOW))
+check("status: two pill views", st_case(st_field("status_show", "pill_views", "2")), st_fail(report.STATUS_SHOW))
+check("status: no pill", st_case(st_field("status_show", "shown", "0")), st_fail(report.STATUS_SHOW))
+check("status: the rule's panel there is the plain one", st_case(st_field("status_show", "panel", "f10k")),
+      st_fail(report.STATUS_SHOW))
+
+# D11's hit tests, D9's popover, the hide and the images.
+check("status: the frame's corner takes the click", st_case(st_field("status_hit", "corner", "pill")),
+      st_fail(report.STATUS_HIT))
+check("status: the pill misses its own click", st_case(st_field("status_hit", "inside", "list")),
+      st_fail(report.STATUS_HIT))
+check("status: the wheel didn't reach the list", st_case(st_field("status_hit", "scroll_moved", "0")),
+      st_fail(report.STATUS_HIT))
+check("status: other drag types", st_case(st_field("status_hit", "drag_types_same", "0")), st_fail(report.STATUS_HIT))
+check("status: the press didn't open it", st_case(st_field("status_popover", "open", "0")), st_fail(report.STATUS_POPOVER))
+check("status: its rows not read again", st_case(st_field("status_popover", "refreshed", "0")),
+      st_fail(report.STATUS_POPOVER))
+check("status: another number of rows", st_case(st_field("status_popover", "rows", "4")), st_fail(report.STATUS_POPOVER))
+check("status: a hide while open drops the line", st_case(st_field("status_popover_hide", "shown", "0")),
+      st_fail(report.STATUS_POPOVER))
+check("status: a hide while open not stale", st_case(st_field("status_popover_hide", "stale", "0")),
+      st_fail(report.STATUS_POPOVER))
+check("status: the pill stays after the close", st_case(st_field("status_popover_close", "shown", "1")),
+      st_fail(report.STATUS_POPOVER))
+check("status: a hidden line leaves the pill", st_case(st_field("status_hide", "shown", "1")), st_fail(report.STATUS_HIDE))
+check("status: an image missing", st_case(pf_drop("file=status-glass.png")), st_fail(report.STATUS_IMAGES))
+check("status: an image that failed", st_case(st_events(lambda lines: [
+    l.replace("status=ok file=status-dark.png", "status=failed reason=no_part file=status-dark.png") for l in lines])),
+      st_fail(report.STATUS_IMAGES))
+check("status: a switch that queued no hop", st_case(st_field("status_hooks", "panel_hops", "0")),
+      st_fail(report.STATUS_HOOKS))
+
+# C4: the stop with the run loop running, and the real quit's at exit.
+check("status: the noguard control's late callbacks reach the provider", st_case(st_events(lambda lines: [
+    l.replace("unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0",
+              "unregistered=1 calls_after_stop=1 late_fires=20 pill_draws=1 reads=1") for l in lines])),
+      st_fail(report.STATUS_QUIT))
+check("status: a pill draw after the stop", st_case(st_field("status_quit", "pill_draws", "1")), st_fail(report.STATUS_QUIT))
+check("status: a read after the stop", st_case(st_field("status_quit", "reads", "1")), st_fail(report.STATUS_QUIT))
+check("status: not unregistered by the stop", st_case(st_field("status_quit", "unregistered", "0")),
+      st_fail(report.STATUS_QUIT))
+check("status: fewer late fires", st_case(st_field("status_quit", "late_fires", "3")), st_fail(report.STATUS_QUIT))
+check("status: unregistered twice at exit", st_case(st_field("status_exit", "unregistered", "2")),
+      st_fail(report.STATUS_EXIT))
+check("status: a call after the real quit's stop", st_case(st_field("status_exit", "calls_after_stop", "1")),
+      st_fail(report.STATUS_EXIT))
+check("status: no exit line", st_case(pf_drop("# status_exit")), st_fail(report.STATUS_EXIT))
+check("status: a crash at the quit", st_case(edit_file("measure.done", lambda lines: [
+    l for l in lines if not l.startswith("quit=")])), st_fail(report.STATUS_QUIT_CLEAN))
+check("status: a guard stop", st_case(st_events(lambda lines: lines + ["# guard\t9000000000\tstop why=starting"])),
+      st_fail(report.STATUS_PLAYED))
+check("status: an unfinished trial", st_case(pf_drop("# trial_end")),
+      st_fail("The trial ran to its end", report.STATUS_PLAYED))
+
+# D6 on status-panels.txt and bound-mixed.txt (C3).
+check("status: the pill on the chrome-none panel", st_case(st_events(lambda lines: [
+    l.replace("step=scratch active=scratch pill_on=f10k pills=1 chrome_none_pill=0",
+              "step=scratch active=scratch pill_on=chrome_none pills=1 chrome_none_pill=1") for l in lines]), ST_RULE),
+      st_fail(report.STATUS_RULE))
+check("status: S's pill on the other bound panel passes", st_case(st_events(lambda lines: [
+    l.replace("step=scratch active=scratch pill_on=f10k", "step=scratch active=scratch pill_on=f50k") for l in lines]),
+    ST_RULE), "pass")
+check("status: two pills at once", st_case(st_field("status_rule", "pills", "2", "step=f50k"), ST_RULE),
+      st_fail(report.STATUS_RULE))
+check("status: the 10k fixture's pill on the 50k panel", st_case(st_field("status_rule", "pill_on", "f50k", "step=f10k"),
+                                                                  ST_RULE), st_fail(report.STATUS_RULE))
+check("status: a scroll frame moved by a step", st_case(st_field("status_rule", "scroll_same", "0", "step=f50k"), ST_RULE),
+      st_fail(report.STATUS_RULE))
+check("status: a step that never settled", st_case(st_field("status_rule", "settle", "timeout", "step=scratch"), ST_RULE),
+      st_fail(report.STATUS_RULE))
+check("status: S left behind", st_case(st_field("status_rule", "scratch_gone", "0", "step=back"), ST_RULE),
+      st_fail(report.STATUS_RULE))
+check("status: another playlist left active", st_case(st_field("status_rule", "active", "f50k", "step=back"), ST_RULE),
+      st_fail(report.STATUS_RULE))
+check("status: a rule step missing", st_case(pf_drop("step=f50k"), ST_RULE), st_fail(report.STATUS_RULE))
+check("status: the bound panel takes it from the plain one", st_case(st_field("status_rule", "pill_on", "f10k",
+                                                                              "step=mixed_f10k"), ST_MIXED),
+      st_fail(report.STATUS_MIXED))
+check("status: the popover stays open on a hidden panel (C3)", st_case(st_field("status_rule", "popover", "1", "step=gone"),
+                                                                       ST_MIXED), st_fail(report.STATUS_MIXED))
+check("status: the pill stays on the hidden panel (C3)", st_case(st_field("status_rule", "pill_on", "-", "step=gone"),
+                                                                 ST_MIXED), st_fail(report.STATUS_MIXED))
+check("status: a popover that never opened proves nothing", st_case(st_field("status_rule", "opened", "0", "step=gone"),
+                                                                    ST_MIXED), st_fail(report.STATUS_MIXED))
+check("status: not back on the plain panel", st_case(st_field("status_rule", "pill_on", "f10k", "step=unhidden"), ST_MIXED),
+      st_fail(report.STATUS_MIXED))
+
+# D3, C7: no provider.
+check("status: a panel hop queued with no provider", st_case(st_field("status_hooks", "panel_hops", "1"), ST_NONE),
+      st_fail(report.STATUS_NONE))
+check("status: a first draw hop more", st_case(st_field("status_hooks", "first_draw_hops", "2"), ST_NONE),
+      st_fail(report.STATUS_NONE))
+check("status: a pill view with no provider", st_case(st_field("status_show", "pill_views", "1"), ST_NONE),
+      st_fail(report.STATUS_NONE))
+check("status: a read with no provider", st_case(st_events(lambda lines: lines + ["3000000000\tstatus_read\t259\t0\t0\t0"]),
+                                                 ST_NONE), st_fail(report.STATUS_NONE))
+check("status: the plan asked for none and the launch had one", st_case(st_events(lambda lines: [
+    l.replace("status_enum\t259\t0", "status_enum\t259\t1") for l in lines]), ST_NONE), st_fail(report.STATUS_ENUM))
+check("status: an unregister at exit with none", st_case(st_field("status_exit", "unregistered", "1"), ST_NONE),
+      st_fail(report.STATUS_EXIT))
+
+# The report: a section, a flag for a failing launch, none for a negative control.
+with tempfile.TemporaryDirectory() as folder:
+    for name, label in ((ST_OK, "stpass"), (ST_OK, "stbad"), (ST_OK, "stfault")):
+        target = os.path.join(folder, name.replace("statusok", label))
+        shutil.copytree(os.path.join(FIXTURES, name), target)
+    st_field("status_storm", "list_draws", "2")(os.path.join(folder, "stbad.status.r1.app.a1"))
+    fault_folder = os.path.join(folder, "stfault.status.r1.app.a1")
+    st_events(lambda lines: [l for l in lines] + ["# status_fault\t400000000\tnocoalesce"])(fault_folder)
+    st_field("status_storm", "reads", "150")(fault_folder)
+    st_pass_text = report.make_report(folder, "stpass")[0]
+    st_bad_text = report.make_report(folder, "stbad")[0]
+    st_fault_text = report.make_report(folder, "stfault")[0]
+check_true("status: the report has its section", "## Status line" in st_pass_text and "status r1 app: pass." in st_pass_text)
+check_true("status: a failing launch is flagged", "- status line, status r1 app: " + report.STATUS_STORM in st_bad_text)
+check_true("status: the negative control says so", "status_fault nocoalesce (a negative control: it must fail): FAIL." in
+           st_fault_text)
+check_true("status: and isn't flagged", "- status line, " not in st_fault_text)
+
+# The command line: exit 2 on a fail.
+with tempfile.TemporaryDirectory() as folder:
+    shutil.copytree(os.path.join(FIXTURES, ST_OK), os.path.join(folder, ST_OK))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--status-verdict", os.path.join(folder, ST_OK)],
+                          stdout=subprocess.PIPE, text=True)
+    check("status: the verdict's exit on a pass", (done.returncode, done.stdout.strip()), (0, "pass"))
+    st_field("status_quit", "calls_after_stop", "2")(os.path.join(folder, ST_OK))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--status-verdict", os.path.join(folder, ST_OK)],
+                          stdout=subprocess.PIPE, text=True)
+    check("status: the verdict's exit on a fail", (done.returncode, done.stdout.strip()), (2, st_fail(report.STATUS_QUIT)))
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

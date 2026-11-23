@@ -132,6 +132,12 @@
 //   queue_map          the queue column's map took the queue's entries by handle in a role playlist (W15, D223), with
 //                      Browsing on: a = the tracks queued by handle, b = the rows of the playlist that hold one of them,
 //                      c = the playlist. Never in mode 0, nor with no entry by handle in the queue
+//   status_enum        the status line host enumerated jl_status_provider, once, a main hop after the first registered
+//                      panel's first draw (p9s-design D2, S6): a = the providers found, 0 with none
+//   status_read        the host read the providers' lines (a read tick, D4): a = 1 if a line shows, 0 for none; b = 1 if
+//                      the line shows stale (the popover open, D9); c = 1 while the popover is open
+//   status_pill        the host showed, moved or hid the pill (apply): a = 1 shown, 0 hidden; b = the panel's draw order,
+//                      0 for none; c = 1 if the pill was asked to show the line again (a redraw or a move, D5)
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep) X(v1_cache_sweep)                                \
@@ -151,7 +157,8 @@
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
     X(rl) X(win_note) X(style_preview) X(style_menu)                               \
-    X(router_lock) X(router_prop) X(finder_role_skip) X(queue_map)
+    X(router_lock) X(router_prop) X(finder_role_skip) X(queue_map)                 \
+    X(status_enum) X(status_read) X(status_pill)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:

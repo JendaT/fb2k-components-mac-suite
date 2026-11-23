@@ -1,0 +1,29 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+1100000000	draw_r1	259	0	40	10
+1200000000	status_enum	259	0	0	0
+# trial	index=0 kind=status	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=status provider=0 rule=none fault=none panels=1
+# status_query	2000000001	index=0 enumerated=1 providers=0 calls=0 calls_before_first_draw=0 registers=0 waited_ms=0
+# status_settle	2000000002	index=0 status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1
+# status_show	2100000002	index=0 shown=0 panel=- pill_views=0 pill_w=0 pill_h=0 right_margin=0 bottom_margin=0 above=0 scroll_same=1 clip_same=1 doc_same=1 reads=0 draws=-1 waited_ms=0
+# status_settle	2200000000	index=0 status=ok waited_ms=300 panels=1 work=0 changes=0 quiet=1
+# status_storm	2200000001	index=0 skipped=no_provider fires=0 reads=0
+# status_hit	2200000002	index=0 skipped=no_provider
+# status_popover	2200000003	index=0 skipped=no_provider
+# status_hide	2200000004	index=0 skipped=no_provider shown=0
+# status_png	2200000005	status=failed reason=no_provider file=-
+# status_hooks	3700000000	index=0 switched=1 panel_hops=0 first_draw_hops=1 reads=0 pill_views=0 providers=0
+# status_quit	4200000000	index=0 stop=guarded provider=0 unregistered=0 calls_after_stop=0 late_fires=0 pill_draws=0 reads=0 shown=0
+# trial_end	20000000000	index=0 kind=status status=ok elapsed_ms=18000 guard_stops=0
+# trial	quit	loadavg=1.00 1.00 1.00
+20500000000	quit_wait_b	259	0	0	0
+20500000001	quit_wait_e	259	0	0	0
+# status_exit	21000000000	provider=0 unregistered=0 calls=0 calls_after_stop=0 off_main=0 registers=0

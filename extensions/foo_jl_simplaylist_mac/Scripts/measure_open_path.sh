@@ -36,8 +36,10 @@
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shell-trial <run> --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --status --label <name> [--layout <file>] [--status-fault nocoalesce|noguard]
+#       [--no-provider] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
-#   Every mode but --fixtures and --styles also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles and --status also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -398,6 +400,36 @@
 #                  Otherwise a failed run says R2 was not measured, and why. The copy is the label's: no --reuse-run runs
 #                  on it. A run, a label,
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Shell trial" in docs/OPEN_PATH_PROBE.md.
+#   --status       The status line host (p9s-design S6, with C4, C5 and C8), with no playback: one launch on a fresh run copy
+#                  with the 10k fixture active and the probe's own status provider registered (probe_sandbox.sh launch
+#                  --status). The status trial waits for the launch to settle, shows a line ("Probe 3/10") and reads where
+#                  the pill went and that nothing under it moved, fires the provider's callback at 50 Hz for 3 s and counts
+#                  the host's reads, the pill's draws and the list's draws under the pill, hit-tests the pill and a corner of
+#                  its frame, sends it a wheel event, opens its popover as VoiceOver presses it and changes an item while it
+#                  is open, hides the line while it is open and closes it, hides the line, takes status-aqua.png,
+#                  status-dark.png, status-glass.png and status-popover.png in the launch's folder (they show the list:
+#                  look, don't publish), switches to the 50k fixture and back, and last stops the host as the quit does
+#                  while the run loop still runs and fires the provider's saved callback 20 times (C4). The verdict is
+#                  probe_report.py --status-verdict: one provider, enumerated once after the first draw and asked nothing
+#                  before it; the pill shown with nothing moved; the storm's reads at most one per 250 ms and one more, the
+#                  pill's draws at most its reads and one more, no list draw under the pill and no provider call off main;
+#                  the hit tests, the wheel and the drag types; the popover's rows read again, stale on a hide, gone on
+#                  close; the images; no provider call and no pill draw after the stop, unregistered once at exit; the
+#                  launch quit clean; nothing played. The copy is the label's: no --reuse-run runs on it. See "Status line"
+#                  in docs/OPEN_PATH_PROBE.md.
+#   --status --layout <file>
+#                  The panel rule (D6) on Scripts/layouts/status-panels.txt (a jl_chrome=none panel, one bound to the 10k
+#                  fixture, one to the 50k fixture): a scratch playlist active (the pill on a bound panel, the fallback),
+#                  then the 50k fixture (its panel), then the 10k fixture (its panel), never the chrome-none panel, one pill
+#                  at a time and every scroll frame unmoved; the active playlist put back and the scratch playlist removed.
+#                  Or on Scripts/layouts/bound-mixed.txt (a plain panel and one bound to the 10k fixture): the plain panel
+#                  keeps the pill, then C3's step: its popover open and its root hidden, so within one hop the popover is
+#                  closed and the pill on the bound panel, and back on the plain panel once it shows again.
+#   --status-fault The status trial's negative controls, each a probe-only plan field whose verdict must fail (the driver
+#                  exits 2): nocoalesce reads every change at once, so the storm's reads break their bound (not with
+#                  --layout); noguard stops the host without its guard, so the late callbacks reach the provider (C4).
+#   --no-provider  The status trial with no provider registered: nothing is added to the panel, no hop is queued on any
+#                  hook, no line is read (D3, C7). Not with --layout or --status-fault.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -590,6 +622,14 @@ SORT_VARIANT=main
 # --own-window (P9-8's A/B, N15): on, off or "" for none; and the plan's own_window from it, true, false or "" for no field.
 OWN_WINDOW=""
 OWN_WINDOW_PLAN=""
+# --status (p9s-design S6): its fault, no provider, and its layout's rule (panels, mixed or "" for none); and what the next
+# launch takes: --status for the provider, and the plan's status_fault.
+STATUS=0
+STATUS_FAULT=""
+STATUS_NO_PROVIDER=0
+STATUS_RULE=""
+STATUS_PROVIDER=()
+STATUS_FAULT_PLAN=""
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -730,7 +770,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort or --shell-trial): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1208,11 +1248,12 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")$([ -z "$STATUS_FAULT_PLAN" ] || printf '\n "status_fault": "%s",' "$STATUS_FAULT_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
-    if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"}; then
+    if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"} \
+        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"}; then
         sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" \
             ${WAIT_ARGS[@]+"${WAIT_ARGS[@]}"} || status=$?
     else
@@ -1335,13 +1376,14 @@ set_run_owner() {
 # (Z6), welcome_seen and what the sheet wrote; one --prefs had (P9-4), the layout files of settings its drive tried; one
 # --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B; one --sort had (P9-7), the
 # fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch;
-# one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout.
+# one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
+# and the settings its glass step tried.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
-        *.sort|*.sort_bound|*.sort_quit|*.shell_trial) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status) return 0 ;;
     esac
     return 1
 }
@@ -2762,6 +2804,88 @@ run_prefs() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the prefs trial failed. See the report's \"Preferences\"."
 }
 
+# ---------------------------------------------------------------------------------- the status line
+
+# What the status run is, for its lines: its layout's rule, no provider, or its fault.
+status_run_text() {
+    case "$STATUS_RULE" in
+        panels) printf ' (the panel rule, status-panels.txt)' ;;
+        mixed) printf ' (the panel rule, bound-mixed.txt)' ;;
+    esac
+    [ "$STATUS_NO_PROVIDER" = 0 ] || printf ' (no provider)'
+    [ -z "$STATUS_FAULT" ] || printf ' (fault %s)' "$STATUS_FAULT"
+}
+
+status_trials_text() {
+    if [ "$STATUS_NO_PROVIDER" = 1 ]; then
+        say "status with no provider: each step's line with nothing to drive, the hooks, the quit"
+        return 0
+    fi
+    case "$STATUS_RULE" in
+        panels) say "status: the line shown, the panel rule (S, the 50k fixture, the 10k fixture, put back), hidden, the quit check$([ -z "$STATUS_FAULT" ] || printf ', fault %s' "$STATUS_FAULT")" ;;
+        mixed) say "status: the line shown, the plain panel keeping it, the popover's panel hidden and shown again (C3), hidden, the quit check$([ -z "$STATUS_FAULT" ] || printf ', fault %s' "$STATUS_FAULT")" ;;
+        *) say "status: the line shown, a 50 Hz storm, hit tests, the popover, hidden, the images, the hooks, the quit check$([ -z "$STATUS_FAULT" ] || printf ', fault %s' "$STATUS_FAULT")" ;;
+    esac
+}
+
+# S6: one launch on a fresh copy, owned at once, with the 10k fixture active (and the layout, for the rule's runs), the probe's
+# status provider registered unless --no-provider, and a quit-check: no crash at the quit.
+status_attempt() {
+    local index result
+    local -a prepare
+    reset_run || return $?
+    index="$(target_index 10k)"
+    prepare=(--active "${index:-0}")
+    [ -z "$PANELS_LAYOUT" ] || prepare+=(--layout "$PANELS_LAYOUT")
+    sandbox prepare-run "${prepare[@]}" || return $?
+    set_run_owner "$LABEL.status"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    STATUS_FAULT_PLAN="$STATUS_FAULT"
+    STATUS_PROVIDER=()
+    [ "$STATUS_NO_PROVIDER" = 1 ] || STATUS_PROVIDER=(--status)
+    TRIALS_JSON="{\"kind\": \"status\", \"provider\": $([ "$STATUS_NO_PROVIDER" = 1 ] && say false || say true), \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}$([ -z "$STATUS_RULE" ] || printf ', \"rule\": \"%s\"' "$STATUS_RULE")}"
+    TRIALS_TEXT="$(status_trials_text)"
+    run_launch "$LABEL.status.r1.app" status 1 app
+    result=$?
+    STATUS_PROVIDER=()
+    STATUS_FAULT_PLAN=""
+    return "$result"
+}
+
+run_status() {
+    local verdict latest code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.status.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The status run$(status_run_text): one launch on a fresh run copy with the 10k fixture active. Estimate: about 1 min, not measured yet."
+        with_retry status_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        [ -n "$STATUS_RULE" ] || [ "$STATUS_NO_PROVIDER" = 1 ] || say "  The images land in $OUTS/$LABEL.status.r1.app.a<n>/status-*.png"
+        say "  probe_report.py --status-verdict $OUTS/$LABEL.status.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.status.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished status launch for $LABEL"
+    verdict="$("$REPORT" --status-verdict "$latest")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+    say "Status line$(status_run_text): $verdict"
+    [ -n "$STATUS_RULE" ] || [ "$STATUS_NO_PROVIDER" = 1 ] ||
+        say "The images: $latest/status-*.png (they show the list: look, don't publish)"
+    [ -z "$STATUS_FAULT" ] || say "--status-fault $STATUS_FAULT is a negative control: its verdict must fail."
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the status trial failed. See the report's \"Status line\"."
+}
+
 # ---------------------------------------------------------------------------------- the group pattern
 
 # P9-5: the fixture's folder under the probe root, made once and never written after (make_group_fixture.py refuses a folder
@@ -3390,6 +3514,9 @@ main() {
             --welcome) [ $# -ge 2 ] || die "--welcome needs a run: $WELCOME_RUNS"; WELCOME="$2"; shift ;;
             --welcome-fault) [ $# -ge 2 ] || die "--welcome-fault needs pinned or extra_write"; WELCOME_FAULT="$2"; shift ;;
             --prefs) PREFS=1 ;;
+            --status) STATUS=1 ;;
+            --status-fault) [ $# -ge 2 ] || die "--status-fault needs nocoalesce or noguard"; STATUS_FAULT="$2"; shift ;;
+            --no-provider) STATUS_NO_PROVIDER=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -3445,6 +3572,41 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --status (p9s-design S6) is a mode of its own: a label, and --layout, --status-fault or --no-provider for its runs.
+    [ "$STATUS" = 1 ] || [ -z "$STATUS_FAULT" ] || die "--status-fault goes with --status"
+    [ "$STATUS" = 1 ] || [ "$STATUS_NO_PROVIDER" = 0 ] || die "--no-provider goes with --status"
+    if [ "$STATUS" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--status takes a label, --layout, --status-fault, --no-provider, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$STATUS_FAULT" in
+            ""|nocoalesce|noguard) ;;
+            *) die "--status-fault takes nocoalesce or noguard: '$STATUS_FAULT'" ;;
+        esac
+        if [ -n "$PANELS_LAYOUT" ]; then
+            case "$(basename "$PANELS_LAYOUT")" in
+                status-panels.txt) STATUS_RULE=panels ;;
+                bound-mixed.txt) STATUS_RULE=mixed ;;
+                *) die "--status takes --layout Scripts/layouts/status-panels.txt or bound-mixed.txt: '$PANELS_LAYOUT'" ;;
+            esac
+            [ -f "$PANELS_LAYOUT" ] || die "no such layout: $PANELS_LAYOUT"
+        fi
+        [ "$STATUS_FAULT" != nocoalesce ] || [ -z "$STATUS_RULE" ] || die "--status-fault nocoalesce needs the storm, which runs without --layout"
+        [ "$STATUS_NO_PROVIDER" = 0 ] || [ -z "$STATUS_FAULT$STATUS_RULE" ] || die "--no-provider takes no --layout and no --status-fault"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=status
+        run_status
+        return
+    fi
     # --shell-trial (P9-9) is a mode of its own: a run and a label.
     if [ -n "$SHELL_TRIAL" ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

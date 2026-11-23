@@ -19,6 +19,8 @@
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
 #import "SimPlaylistRowProvider.h"
+#import "SimPlaylistStatusPill.h"
+#import "SimPlaylistStatusPopover.h"
 #import "SimPlaylistView.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -308,6 +310,56 @@
     if (!current) return -1;
     const t_size index = _host->indexOf(*current);
     return index == SIZE_MAX ? -1 : (NSInteger)index;
+}
+
+- (NSDictionary<NSString *, id> *)probeStatusSummary {
+    NSView *root = self.view;
+    SimPlaylistStatusPill *pill = _statusPill;
+    NSUInteger pillViews = 0;
+    NSInteger pillIndex = -1;
+    NSInteger scrollIndex = -1;
+    NSArray<NSView *> *subviews = root.subviews;
+    for (NSUInteger i = 0; i < subviews.count; i++) {
+        if ([subviews[i] isKindOfClass:[SimPlaylistStatusPill class]]) pillViews++;
+        if (subviews[i] == pill) pillIndex = (NSInteger)i;
+        if (subviews[i] == _scrollView) scrollIndex = (NSInteger)i;
+    }
+    NSClipView *clip = _scrollView.contentView;
+    // The scroll view is the root's own subview, and so is the pill (D11): their frames are in the root's coordinates.
+    const NSRect clipFrame = [root convertRect:clip.frame fromView:_scrollView];
+    const NSRect pillFrame = pill ? pill.frame : NSZeroRect;
+    double rightMargin = 0;
+    double bottomMargin = 0;
+    if (pill) {
+        rightMargin = NSMaxX(clipFrame) - NSMaxX(pillFrame);
+        bottomMargin = root.isFlipped ? NSMaxY(clipFrame) - NSMaxY(pillFrame) : NSMinY(pillFrame) - NSMinY(clipFrame);
+    }
+    // The popover's rows only once it exists: its getter would make one.
+    SimPlaylistStatusPopover *popover = pill.popoverShown ? pill.popover : nil;
+    NSString *progress = popover.rows.count > 0 ? popover.rows[0].progress : @"";
+    return @{
+        @"has_pill": @(pill != nil),
+        @"pill_views": @(pillViews),
+        @"shown": @(pill != nil && !pill.hidden),
+        @"visible": @(pill != nil && !pill.isHiddenOrHasHiddenAncestor),
+        @"above": @(pillIndex >= 0 && scrollIndex >= 0 && pillIndex > scrollIndex),
+        @"draws": @(pill ? pill.probeStatusDraws : 0),
+        @"popover": @(pill.popoverShown),
+        @"rows": @(popover ? (NSInteger)popover.rows.count : -1),
+        @"stale": @(pill.stale),
+        @"progress": progress ?: @"",
+        @"pill_frame": [NSValue valueWithRect:pillFrame],
+        @"scroll_frame": [NSValue valueWithRect:_scrollView.frame],
+        @"clip_frame": [NSValue valueWithRect:clipFrame],
+        @"clip_bounds": [NSValue valueWithRect:clip.bounds],
+        @"doc_frame": [NSValue valueWithRect:clip.documentView ? clip.documentView.frame : NSZeroRect],
+        @"right_margin": @(rightMargin),
+        @"bottom_margin": @(bottomMargin),
+    };
+}
+
+- (NSView *)probeStatusPill {
+    return _statusPill;
 }
 
 @end
