@@ -16,6 +16,7 @@
 #import "../API/TidalAPI.h"
 #import "../Services/TidalAlbumTrackStore.h"
 #import "../Services/TidalAuthService.h"
+#import "../Services/TidalSearchService.h"
 #import "../Services/TidalStreamResolver.h"
 #include "../fb2k_sdk.h"
 #import "../../../../shared/UIStyles.h"
@@ -1285,108 +1286,111 @@ public:
     }
 }
 
+// The search service answers on main and hands the generation back; a
+// stale answer is dropped here, as before. It also seeds track results into
+// the metadata cache.
 - (void)searchTracksWithQuery:(NSString *)query offset:(NSInteger)offset {
-    NSUInteger generation = self.searchGeneration;
-    [[JLTidalAPI shared] searchTracksWithQuery:query
-                                         limit:kPageSize
-                                        offset:offset
-                                    completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (generation != self.searchGeneration) return; // Stale result
-            [self finishLoading];
-            self.isLoadingMore = NO;
+    [[JLTidalSearchService shared] searchText:query
+                                        kinds:JLTidalSearchKindTracks
+                                        limit:kPageSize
+                                       offset:offset
+                                   generation:self.searchGeneration
+                                   completion:^(JLTidalSearchResults *results, NSError *error,
+                                                NSUInteger generation) {
+        if (generation != self.searchGeneration) return; // Stale result
+        [self finishLoading];
+        self.isLoadingMore = NO;
 
-            if (error) {
-                [self showError:error.localizedDescription forQuery:query];
-                return;
-            }
+        if (error) {
+            [self showError:error.localizedDescription forQuery:query];
+            return;
+        }
 
-            if (tracks) {
-                [[JLTidalStreamResolver shared] seedMetadataForTracks:tracks];
-                [self.trackResults addObjectsFromArray:tracks];
-            }
-            self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                      returnedCount:(NSInteger)tracks.count];
-            self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
-                                                                             pageSize:kPageSize];
-            [self.tableView reloadData];
+        NSArray<JLTidalTrack *> *tracks = results.tracks;
+        [self.trackResults addObjectsFromArray:tracks];
+        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
+                                                                  returnedCount:(NSInteger)tracks.count];
+        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)tracks.count
+                                                                         pageSize:kPageSize];
+        [self.tableView reloadData];
 
-            if (self.trackResults.count == 0) {
-                self.statusLabel.stringValue = [NSString stringWithFormat:@"No tracks for \"%@\"", query];
-            } else {
-                self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
-                                                               noun:@"track"
-                                                            hasMore:self.hasMoreResults];
-            }
-        });
+        if (self.trackResults.count == 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"No tracks for \"%@\"", query];
+        } else {
+            self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
+                                                           noun:@"track"
+                                                        hasMore:self.hasMoreResults];
+        }
     }];
 }
 
 - (void)searchAlbumsWithQuery:(NSString *)query offset:(NSInteger)offset {
-    NSUInteger generation = self.searchGeneration;
-    [[JLTidalAPI shared] searchAlbumsWithQuery:query
-                                         limit:kPageSize
-                                        offset:offset
-                                    completion:^(NSArray<JLTidalAlbum *> *albums, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (generation != self.searchGeneration) return; // Stale result
-            [self finishLoading];
-            self.isLoadingMore = NO;
+    [[JLTidalSearchService shared] searchText:query
+                                        kinds:JLTidalSearchKindAlbums
+                                        limit:kPageSize
+                                       offset:offset
+                                   generation:self.searchGeneration
+                                   completion:^(JLTidalSearchResults *results, NSError *error,
+                                                NSUInteger generation) {
+        if (generation != self.searchGeneration) return; // Stale result
+        [self finishLoading];
+        self.isLoadingMore = NO;
 
-            if (error) {
-                [self showError:error.localizedDescription forQuery:query];
-                return;
-            }
+        if (error) {
+            [self showError:error.localizedDescription forQuery:query];
+            return;
+        }
 
-            if (albums) [self.albumResults addObjectsFromArray:albums];
-            self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                      returnedCount:(NSInteger)albums.count];
-            self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
-                                                                             pageSize:kPageSize];
-            [self.tableView reloadData];
+        NSArray<JLTidalAlbum *> *albums = results.albums;
+        [self.albumResults addObjectsFromArray:albums];
+        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
+                                                                  returnedCount:(NSInteger)albums.count];
+        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)albums.count
+                                                                         pageSize:kPageSize];
+        [self.tableView reloadData];
 
-            if (self.albumResults.count == 0) {
-                self.statusLabel.stringValue = [NSString stringWithFormat:@"No albums for \"%@\"", query];
-            } else {
-                self.statusLabel.stringValue = [self statusForCount:self.albumResults.count
-                                                               noun:@"album"
-                                                            hasMore:self.hasMoreResults];
-            }
-        });
+        if (self.albumResults.count == 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"No albums for \"%@\"", query];
+        } else {
+            self.statusLabel.stringValue = [self statusForCount:self.albumResults.count
+                                                           noun:@"album"
+                                                        hasMore:self.hasMoreResults];
+        }
     }];
 }
 
 - (void)searchArtistsWithQuery:(NSString *)query offset:(NSInteger)offset {
-    NSUInteger generation = self.searchGeneration;
-    [[JLTidalAPI shared] searchArtistsWithQuery:query
-                                          limit:kPageSize
-                                         offset:offset
-                                     completion:^(NSArray<JLTidalArtist *> *artists, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (generation != self.searchGeneration) return; // Stale result
-            [self finishLoading];
-            self.isLoadingMore = NO;
+    [[JLTidalSearchService shared] searchText:query
+                                        kinds:JLTidalSearchKindArtists
+                                        limit:kPageSize
+                                       offset:offset
+                                   generation:self.searchGeneration
+                                   completion:^(JLTidalSearchResults *results, NSError *error,
+                                                NSUInteger generation) {
+        if (generation != self.searchGeneration) return; // Stale result
+        [self finishLoading];
+        self.isLoadingMore = NO;
 
-            if (error) {
-                [self showError:error.localizedDescription forQuery:query];
-                return;
-            }
+        if (error) {
+            [self showError:error.localizedDescription forQuery:query];
+            return;
+        }
 
-            if (artists) [self.artistResults addObjectsFromArray:artists];
-            self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
-                                                                      returnedCount:(NSInteger)artists.count];
-            self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)artists.count
-                                                                             pageSize:kPageSize];
-            [self.tableView reloadData];
+        NSArray<JLTidalArtist *> *artists = results.artists;
+        [self.artistResults addObjectsFromArray:artists];
+        self.currentOffset = [JLTidalBrowserLogic offsetAfterSearchPageAtOffset:offset
+                                                                  returnedCount:(NSInteger)artists.count];
+        self.hasMoreResults = [JLTidalBrowserLogic hasMorePagesAfterReturnedCount:(NSInteger)artists.count
+                                                                         pageSize:kPageSize];
+        [self.tableView reloadData];
 
-            if (self.artistResults.count == 0) {
-                self.statusLabel.stringValue = [NSString stringWithFormat:@"No artists for \"%@\"", query];
-            } else {
-                self.statusLabel.stringValue = [self statusForCount:self.artistResults.count
-                                                               noun:@"artist"
-                                                            hasMore:self.hasMoreResults];
-            }
-        });
+        if (self.artistResults.count == 0) {
+            self.statusLabel.stringValue = [NSString stringWithFormat:@"No artists for \"%@\"", query];
+        } else {
+            self.statusLabel.stringValue = [self statusForCount:self.artistResults.count
+                                                           noun:@"artist"
+                                                        hasMore:self.hasMoreResults];
+        }
     }];
 }
 

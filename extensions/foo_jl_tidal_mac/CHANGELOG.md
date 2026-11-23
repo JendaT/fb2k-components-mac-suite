@@ -19,6 +19,7 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Resolve service**: `JLTidalResolveService` turns albums, playlists, artist top tracks and queries (up to 300 tracks) into `tidal://track/` URLs in order, seeded and cancellable; failed refs are skipped and counted.
 - **Source mappers**: Tested mappers from tracks, albums, artists, playlists, sign-in state and error codes to the draft source-provider fields.
 - **Quit**: Search and resolve deliver nothing once on_quit has started.
+- **Browser search**: Runs through the search service; same requests, paging, error text and debounce.
 
 ## [0.4.1] - 2026-11-15
 
