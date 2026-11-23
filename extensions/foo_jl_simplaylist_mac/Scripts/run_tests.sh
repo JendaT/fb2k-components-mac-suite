@@ -42,9 +42,9 @@
 #
 # Scripts/check_sdk_free.sh is a suite too, check_sdk_free: the view and what it draws
 # and drops with compile with no SDK, plain and as the probe build, after a negative
-# control that shows the SDK can't be reached; shared/JLPlayRouterCore.h and
-# src/Core/WelcomeSheetPolicy.h compile as plain C++, and shared/jl_pasteboard.h with
-# Foundation and AppKit alone.
+# control that shows the SDK can't be reached; shared/JLPlayRouterCore.h,
+# src/Core/WelcomeSheetPolicy.h and src/Core/StatusLineModel.h compile as plain C++, and
+# shared/jl_pasteboard.h with Foundation and AppKit alone.
 #
 # Scripts/check_shared_versions.sh is the suite shared_versions (p7-design K16): for
 # shared/JLPlayRouterCore.h and shared/jl_pasteboard.h each, two dylibs built from the header

@@ -317,13 +317,15 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
   `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
   `WelcomeSheetPolicy.h` as Objective-C++), `SimPlaylistPrefsCards.mm` (P9-3, the Preferences page's card helpers),
-  `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), `ColumnFitter.mm`, `PlaylistCommands.mm`, four one-line files
-  importing `SimPlaylistController.h`, (since BX2) `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since
-  Y13) `SimPlaylistController+Styles.h` and (since W7) `SimPlaylistController+Binding.h`, and (since W9) a one-line file
+  `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since P9-7) `SimPlaylistHeaderSortMenu.mm`,
+  `ColumnFitter.mm`, `PlaylistCommands.mm`, five one-line files importing `SimPlaylistController.h`, (since BX2)
+  `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since Y13) `SimPlaylistController+Styles.h`, (since W7)
+  `SimPlaylistController+Binding.h` and (since P9-7) `SimPlaylistController+HeaderSort.h`, and (since W9) a one-line file
   including `shared/jl_pasteboard.h` (Foundation and AppKit only; since W10 the view, `SimPlaylistDropPayload.mm` and
   `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
-  and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h` and (since Z3) one
-  including `src/Core/WelcomeSheetPolicy.h`, compiled as C++ (`-x c++`) so Foundation fails them too: 44 compiles. First, in both variants, a negative
+  and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, (since Z3) one
+  including `src/Core/WelcomeSheetPolicy.h` and (since P9-S, S3) one including `src/Core/StatusLineModel.h`, compiled as C++
+  (`-x c++`) so Foundation fails them too: 50 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
