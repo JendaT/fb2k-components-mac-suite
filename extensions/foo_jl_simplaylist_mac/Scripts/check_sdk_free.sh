@@ -3,7 +3,7 @@
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16), the welcome
 # sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4), the header menu's sort items (P9-7),
-# the status pill and its popover (p9s-design S4) and the controller's five headers;
+# the status pill and its popover (p9s-design S4) and the controller's six headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), the welcome sheet's rules,
 # src/Core/WelcomeSheetPolicy.h (Z3), and the status pill's rules, src/Core/StatusLineModel.h (p9s-design S3),
 # compile as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag
@@ -57,8 +57,9 @@ fi
 # headers and, as Objective-C++, Core/StatusLineModel.h. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
 # CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h and Core/ColumnSort.h through it),
-# CONTROLLER_STYLES_HEADER (the display style glue's category), CONTROLLER_BINDING_HEADER (the binding glue's, W7) and
-# CONTROLLER_HEADERSORT_HEADER (the header sort's, P9-7): one line each, written below as the control is.
+# CONTROLLER_STYLES_HEADER (the display style glue's category), CONTROLLER_BINDING_HEADER (the binding glue's, W7),
+# CONTROLLER_HEADERSORT_HEADER (the header sort's, P9-7) and CONTROLLER_STATUS_HEADER (the status line's, p9s-design S5,
+# with the pill's header and Core/StatusLineModel.h): one line each, written below as the control is.
 # shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the view,
 # SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
@@ -66,6 +67,7 @@ CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.m
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
 CONTROLLER_BINDING_HEADER=build/tests/check_sdk_free_controller_binding_header.mm
 CONTROLLER_HEADERSORT_HEADER=build/tests/check_sdk_free_controller_headersort_header.mm
+CONTROLLER_STATUS_HEADER=build/tests/check_sdk_free_controller_status_header.mm
 ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
 WELCOME_POLICY=build/tests/check_sdk_free_welcome_policy.cpp
 STATUS_MODEL=build/tests/check_sdk_free_status_model.cpp
@@ -94,6 +96,7 @@ FILES=(
     "$CONTROLLER_STYLES_HEADER"
     "$CONTROLLER_BINDING_HEADER"
     "$CONTROLLER_HEADERSORT_HEADER"
+    "$CONTROLLER_STATUS_HEADER"
     "$PASTEBOARD_HEADER"
 )
 
@@ -119,6 +122,7 @@ printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DI
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+HeaderSort.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADERSORT_HEADER"
+printf '#import "../../src/UI/SimPlaylistController+Status.h"\n' > "$PROJECT_DIR/$CONTROLLER_STATUS_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
 printf '#include "../../src/Core/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
 printf '#include "../../src/Core/StatusLineModel.h"\n' > "$PROJECT_DIR/$STATUS_MODEL"

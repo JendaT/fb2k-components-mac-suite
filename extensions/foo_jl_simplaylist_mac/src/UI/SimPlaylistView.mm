@@ -164,6 +164,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // The clip's width as the watch on its frame last saw it, from the time the view became its document: a change from
     // this goes to the delegate (-clipFrameDidChange:).
     CGFloat _clipWidth;
+    // The first draw has ended and the delegate has been told (-noteFirstDraw).
+    BOOL _firstDrawSent;
 }
 
 #pragma mark - Initialization
@@ -746,6 +748,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         [self drawEmptyStateInRect:dirtyRect];
         SPL_END(draw);
         SPL_ON_DRAW(self, dirtyRect);
+        [self noteFirstDraw];
         return;
     }
 
@@ -753,6 +756,16 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     [self drawSparseModelInRect:dirtyRect];
     SPL_END(draw);
     SPL_ON_DRAW(self, dirtyRect);
+    [self noteFirstDraw];
+}
+
+// Once in the view's life, after everything the first draw drew: the delegate's playlistViewDidFirstDraw:, when it has
+// one (p9s-design S5). Nothing is drawn here.
+- (void)noteFirstDraw {
+    if (_firstDrawSent) return;
+    _firstDrawSent = YES;
+    id<SimPlaylistViewDelegate> delegate = _delegate;
+    if ([delegate respondsToSelector:@selector(playlistViewDidFirstDraw:)]) [delegate playlistViewDidFirstDraw:self];
 }
 
 #pragma mark - Sparse Model Drawing

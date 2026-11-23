@@ -10,7 +10,8 @@
 //  data source is asked for, that List asks for no Rows text and the cache clear empties Rows' text cache, and the
 //  same bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. The echo (W17): -1 draws
 //  as before it existed; at a row the playing fill at half its alpha and the first column's mark, unlike a plain row and
-//  unlike the playing row, which wins on its own row; with shading off the mark alone. Written before B8b
+//  unlike the playing row, which wins on its own row; with shading off the mark alone. The first draw's signal to the
+//  delegate (p9s-design S5): once in the view's life, an empty list's first draw included. Written before B8b
 //  split the view's one protocol into a data source and a delegate: each now has its own fake, and the assertions are
 //  as they were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with
 //  no window has it. Run by Scripts/build.sh.
@@ -416,6 +417,38 @@ void testHostSelectionWriteSendsNothing() {
     CHECK([host.view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:5]], "for the track clicked");
 }
 
+// The first draw's signal (p9s-design S5): once in the view's life, after a list's first draw and after an empty one's,
+// and drawing the same bytes as before it existed (the slice twice, the second with nothing sent).
+void testFirstDrawSignal() {
+    g_context = "first draw signal";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(40, 8)];
+    CHECK_EQ(host.delegate.firstDraws, 0, "nothing before the first draw");
+    const Bitmap first = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
+    CHECK_EQ(host.delegate.firstDraws, 1, "the first draw sends playlistViewDidFirstDraw:");
+    const Bitmap second = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
+    CHECK_EQ(host.delegate.firstDraws, 1, "a second draw sends nothing");
+    CHECK(first.bytes == second.bytes, "and both draw the same bytes");
+    [host.view applyDisplayLayout:flatLayout(0)];
+    drawSlice(host.view, kSlice, NSAppearanceNameAqua);
+    CHECK_EQ(host.delegate.firstDraws, 1, "nor does a later empty one");
+
+    g_context = "first draw signal, empty list";
+    HostedView empty = hostedView(kVisible);
+    [empty.view applyDisplayLayout:flatLayout(0)];
+    drawSlice(empty.view, kSlice, NSAppearanceNameAqua);
+    CHECK_EQ(empty.delegate.firstDraws, 1, "an empty list's first draw sends it too");
+
+    g_context = "first draw signal, no delegate";
+    HostedView alone = hostedView(kVisible);
+    alone.view.delegate = nil;
+    [alone.view applyDisplayLayout:groupedLayout(40, 8)];
+    drawSlice(alone.view, kSlice, NSAppearanceNameAqua);
+    alone.view.delegate = alone.delegate;
+    drawSlice(alone.view, kSlice, NSAppearanceNameAqua);
+    CHECK_EQ(alone.delegate.firstDraws, 0, "a delegate set after the first draw never hears it");
+}
+
 }  // namespace
 
 int main() {
@@ -431,6 +464,7 @@ int main() {
         testClearEmptiesRowsTextCache();
         testSameSliceTwiceSameBytes();
         testHostSelectionWriteSendsNothing();
+        testFirstDrawSignal();
     }
     TEST_MAIN_END();
 }

@@ -20,6 +20,7 @@
 #include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#import "StatusHost.h"
 #import "WelcomeCoordinator.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
@@ -141,6 +142,9 @@ void SimPlaylistCallbackManager::onPlaylistSwitched() {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handlePlaylistSwitched];
     });
+    // After the panels' hop, so the status pill's rule reads what their handlers opened (p9s-design S5). Nothing is queued
+    // with no status provider (C7).
+    simplaylistStatusQueuePanelsChanged();
 }
 
 // The playlist a playlist_callback_single event is about, which is the active one. A null ref on a
@@ -571,6 +575,8 @@ void SimPlaylistCallbackManager::onPlaylistSetChanged() {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handlePlaylistSetChanged];
     });
+    // As for a switch: the status pill's rule after the panels' handlers, nothing queued with no status provider.
+    simplaylistStatusQueuePanelsChanged();
 }
 
 void SimPlaylistCallbackManager::initCallbacks() {
@@ -633,6 +639,9 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     simplaylist::stopHeaderSortsForQuit();
     // The welcome sheet, if it's up, ends as Closed with nothing written, and nothing more is shown (p8-design 4.1, Z5).
     simplaylist::stopWelcome();
+    // The status line host: its popover closes, it unregisters from its providers and drops them, and no provider is
+    // called from here on (p9s-design S5).
+    simplaylistStopStatusForQuit();
     [AlbumArtCache stopLoadsForHostShutdown];
     // Its build sees the flag at its next chunk, and nothing more is looked at.
     simplaylist::stopBackgroundBuilderForQuit();

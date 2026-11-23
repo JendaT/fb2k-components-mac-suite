@@ -11,7 +11,8 @@
 
 #pragma once
 
-// Both protocols are all @required: a fake missing a method fails the build, as the controller and the row provider do.
+// Both protocols are @required but for the delegate's playlistViewDidFirstDraw: (p9s-design S5), which the fake has too: a
+// fake missing a required method fails the build, as the controller and the row provider do.
 #pragma clang diagnostic error "-Wprotocol"
 
 #import <Cocoa/Cocoa.h>
@@ -100,8 +101,8 @@ inline void startAppKitWithNoWindow() {
 // The view's delegate (SimPlaylistViewDelegate): the selection changes, the four key requests and the times it became
 // first responder counted, search saying it took the key, and each new visible width counted with the document's size
 // when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus, answered
-// with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the rest does nothing,
-// and gives no pressed track and no drag.
+// with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first draw's
+// signal, the one optional method, counted (p9s-design S5); the rest does nothing, and gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *activations;
@@ -117,6 +118,7 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) CGFloat lastVisibleWidth;
 @property (nonatomic) NSSize documentSizeAtVisibleWidthChange;  // The view's frame size as the last one came
 @property (nonatomic) NSInteger firstResponderChanges;
+@property (nonatomic) NSInteger firstDraws;
 @end
 
 @implementation FakeViewDelegate
@@ -187,6 +189,10 @@ inline void startAppKitWithNoWindow() {
 
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
     _firstResponderChanges++;
+}
+
+- (void)playlistViewDidFirstDraw:(SimPlaylistView *)view {
+    _firstDraws++;
 }
 
 @end

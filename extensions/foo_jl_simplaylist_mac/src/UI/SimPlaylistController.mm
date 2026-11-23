@@ -5,7 +5,8 @@
 //  View controller for SimPlaylist UI element
 //
 
-// The view's delegate: every method of SimPlaylistViewDelegate is @required, and one missing fails the build.
+// The view's delegate: every method of SimPlaylistViewDelegate but its first draw's is @required, and one missing fails the
+// build. The first draw's, @optional, is the status category's (SimPlaylistController+Status.mm).
 #pragma clang diagnostic error "-Wprotocol"
 
 #import "SimPlaylistController.h"
@@ -48,6 +49,7 @@
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
+#import "../Integration/StatusHost.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -564,6 +566,9 @@
     [_knobWatcher stopObserving];
     // Unregister from callbacks
     SimPlaylistCallbackManager_unregisterController(self);
+    // The status pill may have been this panel's: the host applies its rule again a hop later. Nothing is queued with no
+    // status provider (p9s-design S5, C7). Safe off main.
+    simplaylistStatusQueuePanelsChanged();
 }
 
 #pragma mark - Playlist Data Loading (SPARSE MODEL)

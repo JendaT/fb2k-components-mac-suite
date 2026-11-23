@@ -10,8 +10,9 @@
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
 //  host is only forward-declared here; both .mm files include its header. The binding category
-//  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, and the header sort
-//  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here.
+//  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, the header sort
+//  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here, and the status line's
+//  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -27,6 +28,7 @@
 #include "../Core/RoleBandText.h"
 #include "../Core/RolePanelPlan.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,6 +44,7 @@ class SdkPlaylistHost;
 @class SimPlaylistKnobWatcher;
 @class SimPlaylistRoleBand;
 @class SimPlaylistRowProvider;
+@class SimPlaylistStatusPill;
 
 @interface SimPlaylistController () {
     // The column list, the header bar's delegate, and row formatting.
@@ -83,6 +86,11 @@ class SdkPlaylistHost;
     // Set by the header sort category after a sort's own flush, ended by what SimPlaylistController+HeaderSort.h names
     // (Core/ColumnSort.h's SortMarkKeeper).
     simplaylist::SortMarkKeeper _sortMark;
+    // The status line's (p9s-design S5, SimPlaylistController+Status.h): the panel's draw order, set at its view's first
+    // draw from a process-wide counter, 0 before; and its status pill, made at the first line the host shows on it (D3),
+    // nil before and in every panel while no provider has shown a line here.
+    uint64_t _statusDrawOrder;
+    SimPlaylistStatusPill *_statusPill;
 }
 
 @end

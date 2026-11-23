@@ -311,6 +311,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // window holds it as its first responder only once that returns, so view.window.firstResponder doesn't name it yet.
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view;
 
+@optional
+// The view's first draw has ended: once in its life, at the end of the first -drawRect:, an empty list's included, after
+// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. The one
+// optional method: a delegate without it is never asked.
+- (void)playlistViewDidFirstDraw:(SimPlaylistView *)view;
+
 @end
 
 #if SIMPLAYLIST_PROBE

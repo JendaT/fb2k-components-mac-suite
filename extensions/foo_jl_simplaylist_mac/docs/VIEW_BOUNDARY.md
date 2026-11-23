@@ -32,6 +32,8 @@ Elsewhere:
 | `Core/PlaylistEditHost.h` | no | What those commands ask of the host and do to it |
 | `Core/PlaylistActionPlan.{h,cpp}`, `Core/ReorderPlanner.{h,cpp}` | no | The decisions a command takes before it writes: removal and focus, locks, a local drop, a queue replay, an import's place, a reorder |
 | `UI/SimPlaylistController.{h,mm}` | header no, .mm yes | The panel: the delegate, the session's side, the wiring |
+| `UI/SimPlaylistController+Status.{h,mm}` | header no, .mm yes | The panel's side of the status line: its draw order at the first draw, its facts for the panel rule, its pill made at the first line, the pill's delegate (P9-S, S5) |
+| `Integration/StatusHost.{h,mm}` | yes | The status line host: the `jl_status_provider` services read on main, one pill per process on the panel the rule chooses (P9-S, S5) |
 | `UI/SimPlaylistRowProvider.{h,mm}` | yes | The data source: covers and the art plan, decorations, column values |
 | `Integration/SdkPlaylistHost.{h,mm}` | yes | `PlaylistHost` and `PlaylistEditHost` on `playlist_manager_v5` |
 | `Integration/DragSourceBuilder.{h,mm}` | yes | The delegate's drag source: payload, paths, file writers and promises from a capture |
@@ -56,9 +58,9 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 
 ## The delegate
 
-`SimPlaylistViewDelegate`, sixteen methods, all `@required`. Every index is a playlist index. With no delegate the view still
-selects, focuses and scrolls, starts no drag, and passes Space and the key equivalents it would take to super. In the app it's
-the controller, which sets it in `-loadView`.
+`SimPlaylistViewDelegate`, sixteen methods `@required` and one `@optional` (since P9-S, S5). Every index is a playlist
+index. With no delegate the view still selects, focuses and scrolls, starts no drag, and passes Space and the key
+equivalents it would take to super. In the app it's the controller, which sets it in `-loadView`.
 
 | Method | Sent | The controller |
 |---|---|---|
@@ -77,6 +79,7 @@ the controller, which sets it in `-loadView`.
 | `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
 | `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
 | `playlistViewDidBecomeFirstResponder:` | Once each time `-becomeFirstResponder` accepts, before the window holds the view as its first responder; never for a resign (phase 7, W6) | The panel side's `followSelection`: Selection Properties follows the first responder (`Core/SelectionHolderPolicy.h`, D209, K10) |
+| `playlistViewDidFirstDraw:` (`@optional`) | Once in the view's life, at the end of its first `-drawRect:`, an empty list's included; nothing drawn differs (P9-S, S5) | The status category's draw order, and, when the status host wants it, one hop to `simplaylistStatusPanelDrew`: the process's first draw, which enumerates the providers, and every panel once there are any (C7) |
 
 What the protocols leave out, on purpose (design section 1, correction 6):
 
@@ -87,14 +90,17 @@ What the protocols leave out, on purpose (design section 1, correction 6):
 
 **Required means required.** The controller, the row provider and `Tests/ViewFixtures.h` turn `-Wprotocol` into an error, so a
 method left out of any of them, or added to a protocol without them, fails the build. The view calls each method with no
-`respondsToSelector:`; a nil data source or delegate is the only optional case.
+`respondsToSelector:`; a nil data source or delegate is the only optional case, apart from `playlistViewDidFirstDraw:`, the
+delegate's one `@optional` method, which the view asks about first (P9-S, S5: the controller's status category implements it,
+the fake delegate counts it).
 
 **One notification, beside the delegate.** The view posts `SimPlaylistViewRevealedNotification` (`Core/SimPlaylistNotifications.h`),
 with itself as the object, when it can be seen where it couldn't: from `viewDidUnhide` (a hidden ancestor shown again, as a
 shell page is) and from `viewDidMoveToWindow` (put back into a window, as a tab view's tab is), each only with a window and
 nothing above it hidden. Neither opens a playlist, so neither reaches the panel's `landed()`. The welcome sheet's coordinator
-observes it while the sheet is unanswered (p8-design L8); nothing else does, so the controller and the delegate are as they
-were. Every suite that links `SimPlaylistView.mm` lists `src/Core/SimPlaylistNotifications.mm` in its `TEST_DEPS`.
+observes it while the sheet is unanswered (p8-design L8), and the status line host once it has found a provider (P9-S, S5:
+the panel rule applied again a hop later); nothing else does, so the controller and the delegate are as they were. Every
+suite that links `SimPlaylistView.mm` lists `src/Core/SimPlaylistNotifications.mm` in its `TEST_DEPS`.
 
 **State the controller writes into the view:** `-applyDisplayLayout:` (the rows, once per push), `-applySettings:`, `columns` and
 `groupColumnWidth` (the columns controller is their one writer), `-applySelection:` and `focusIndex` from the host,
@@ -320,14 +326,15 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `WelcomeSheetPolicy.h` as Objective-C++), `SimPlaylistPrefsCards.mm` (P9-3, the Preferences page's card helpers),
   `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since P9-7) `SimPlaylistHeaderSortMenu.mm`, (since
   P9-S, S4) `SimPlaylistStatusPill.mm` and `SimPlaylistStatusPopover.mm` (with `StatusLineModel.h` as Objective-C++),
-  `ColumnFitter.mm`, `PlaylistCommands.mm`, five one-line files importing `SimPlaylistController.h`, (since BX2)
+  `ColumnFitter.mm`, `PlaylistCommands.mm`, six one-line files importing `SimPlaylistController.h`, (since BX2)
   `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since Y13) `SimPlaylistController+Styles.h`, (since W7)
-  `SimPlaylistController+Binding.h` and (since P9-7) `SimPlaylistController+HeaderSort.h`, and (since W9) a one-line file
+  `SimPlaylistController+Binding.h`, (since P9-7) `SimPlaylistController+HeaderSort.h` and (since P9-S, S5)
+  `SimPlaylistController+Status.h` (with the pill's header and `StatusLineModel.h`), and (since W9) a one-line file
   including `shared/jl_pasteboard.h` (Foundation and AppKit only; since W10 the view, `SimPlaylistDropPayload.mm` and
   `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
   and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, (since Z3) one
   including `src/Core/WelcomeSheetPolicy.h` and (since P9-S, S3) one including `src/Core/StatusLineModel.h`, compiled as C++
-  (`-x c++`) so Foundation fails them too: 54 compiles. First, in both variants, a negative
+  (`-x c++`) so Foundation fails them too: 56 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
@@ -338,7 +345,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 - **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
   selected row and the playing row in light and dark, each header style and glass, an empty playlist's text with no fill, the
   drop indicator, how many rows the data source is asked for, the same bytes twice; the echo (W17): -1 as before it existed,
-  a row's half tint and mark unlike a plain or the playing row, which wins on its own row.
+  a row's half tint and mark unlike a plain or the playing row, which wins on its own row; the first draw's signal (P9-S, S5):
+  once in the view's life, an empty list's first draw included, the same bytes drawn with it and without.
 - **`SimPlaylistHeaderBarTests`**: the column header bar drawn the same way, in light and dark, glass off and on: a cell's
   interior, the dividers, the bottom border, the first cell's text and a hovered cell; and a table of `-resizeHandleAtX:`.
 - **`SimPlaylistStatusPillTests`** (P9-S, S4): the status pill over the real view in a borderless scroll view inside a
