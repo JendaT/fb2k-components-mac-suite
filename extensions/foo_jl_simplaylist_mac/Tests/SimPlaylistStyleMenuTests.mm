@@ -113,7 +113,7 @@ std::string titlesOf(NSMenu *menu) {
 }
 
 const char *const kExpectedTitles =
-    "List | Above tracks | Album art aligned | Inline (no header row) | Under album art | - | "
+    "List (Classic SimPlaylist) | Above tracks | Album art aligned | Inline (no header row) | Under album art | - | "
     "Rows (Experimental) | With Group Headers | Without Group Headers | - | "
     "Grid (Prototype) | Small Tiles | Medium Tiles | Large Tiles";
 

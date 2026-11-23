@@ -109,15 +109,6 @@ NS_ASSUME_NONNULL_BEGIN
                            y:(CGFloat)y
                        width:(CGFloat)width;
 
-// An orange box (NSBoxCustom, radius 6, systemOrangeColor at 0.10 inside and 0.35 for its 1 pt border) holding the SF
-// Symbol exclamationmark.triangle.fill tinted orange, then the text in 11 pt labelColor, wrapped and indented 20 from
-// the box's padding. lead, when given, comes first in semibold. Advances the box's height.
-- (NSBox *)addWarningBox:(NSString *)text
-                    lead:(nullable NSString *)lead
-                       x:(CGFloat)x
-                       y:(CGFloat *)y
-                   width:(CGFloat)width;
-
 // A (?) button, NSBezelStyleHelpButton, 21 x 21, 6 pt right of the anchor and centred on it vertically, in the anchor's
 // superview; its accessibility label "Help: <topic>". An anchor that is a control is first narrowed to the width its
 // text needs (never widened), so the button sits right after the words and on nothing. A click shows text in the

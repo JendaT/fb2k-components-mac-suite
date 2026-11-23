@@ -230,8 +230,8 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   a separator (the header shows only in List), and in Rows and Grid a standalone menu with the same items on a right-click
   that names no track: empty space with nothing selected, or a panel with no playlist or one that isn't the active one
   (`rightClickMenu`), so Rows and Grid stay switchable. List keeps nothing there (D180). Three sections, each a disabled
-  title item (the macOS 12 target has no `sectionHeaderWithTitle:`) with its options indented: List's four header styles
-  with Preferences' Header Display titles; Rows (Experimental) With / Without Group Headers; Grid (Prototype) Small /
+  title item (the macOS 12 target has no `sectionHeaderWithTitle:`) with its options indented: List (Classic SimPlaylist)
+  with its four header styles in Preferences' Header Display titles; Rows (Experimental) With / Without Group Headers; Grid (Prototype) Small /
   Medium / Large Tiles. One check mark, by the stored settings. No option can reach kGrouping (`DisplayStyleOptionsTests`,
   over 810 stored states).
 - **Choosing** writes the style key and its option's key (`storeDisplayStyleKeyWrite`) and posts

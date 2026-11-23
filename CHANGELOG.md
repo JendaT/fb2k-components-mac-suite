@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Layout parameter `jl_style`**: list, rows or grid fixes one panel's display style; its menu is untested in the app.
 - **Drag and drop**: drags between JL components keep their order and exact subsongs; TIDAL drags work as before; untested in the app.
 - **Column menu**: Right-click a column header and choose Stretch “<column>” to Fill to have that column follow the panel's width, sharing the spare width with any other stretch columns in proportion to their widths, saved with the layout; untested in the app.
-- **Display Style**: New Display Style submenu in the track and column header menus: List (default), Rows (Experimental) and Grid (Prototype); untested in the app.
+- **Display Style**: New Display Style submenu in the track and column header menus: List (Classic SimPlaylist, the default), Rows (Experimental) and Grid (Prototype); untested in the app.
 - **Rows (Experimental)**: Tall rows with the album cover in each, title over artist and the duration on the right; light or no group headers.
 - **Grid (Prototype)**: Album tiles; a click opens the album's tracks under its row of tiles, a double-click plays it from its first track; untested in the app.
 - **Style preview**: Resting on a Display Style option shows it in the panel around the right-clicked track; leaving the menu puts the panel back; untested in the app.

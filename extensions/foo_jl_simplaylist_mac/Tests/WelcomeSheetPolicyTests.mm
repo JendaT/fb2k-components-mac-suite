@@ -1181,7 +1181,7 @@ int main() {
         const char *title = prefsItemTitle(DisplayStylePrefsControl::Style, item);
         CHECK(title && std::strlen(title) > 0, "each Style item has a title");
     }
-    CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 0), "List", "List");
+    CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 0), "List (Classic SimPlaylist)", "List");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 1), "Rows (Experimental)", "Rows");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 2), "Grid (Prototype)", "Grid");
 

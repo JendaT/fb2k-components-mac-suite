@@ -160,14 +160,6 @@ NSString *popoverText(NSButton *button) {
     return nil;
 }
 
-// A warning box's text, its lead included (UI/SimPlaylistPrefsCards' addWarningBox).
-NSString *warningText(NSBox *box) {
-    for (NSView *sub in box.contentView.subviews) {
-        if ([sub isKindOfClass:[NSTextField class]]) return ((NSTextField *)sub).attributedStringValue.string;
-    }
-    return nil;
-}
-
 bool inside(NSRect outer, NSRect inner) {
     return NSMinX(inner) >= NSMinX(outer) - 0.001 && NSMinY(inner) >= NSMinY(outer) - 0.001 &&
            NSMaxX(inner) <= NSMaxX(outer) + 0.001 && NSMaxY(inner) <= NSMaxY(outer) + 0.001;
@@ -258,8 +250,7 @@ void checkMainPage() {
         CHECK_EQ(target.calls.count, calls + 1, "one call");
     }
     for (NSString *other in @[SimPlaylistPrefsPresetId, SimPlaylistPrefsHeaderPatternId, SimPlaylistPrefsGroupPatternCheckboxId,
-                              SimPlaylistPrefsGroupPatternId, SimPlaylistPrefsGroupPatternWarningId,
-                              SimPlaylistPrefsSubgroupPatternId, SimPlaylistPrefsLibrarySortPatternId,
+                              SimPlaylistPrefsGroupPatternId, SimPlaylistPrefsSubgroupPatternId, SimPlaylistPrefsLibrarySortPatternId,
                               SimPlaylistPrefsClearArtCacheId, SimPlaylistPrefsWelcomeSheetId,
                               SimPlaylistPrefsLayoutLinePlaylistId, SimPlaylistPrefsCopyLineId]) {
         CHECK_EQ(viewsWithIdentifier(page, other).count, 1u, other.UTF8String);
@@ -313,22 +304,13 @@ void checkMainPage() {
         CHECK(NSMinY(line.frame) >= NSMaxY(field.frame), "under the field");
         CHECK(line.maximumNumberOfLines >= 2 && line.stringValue.length == 0, "two lines or more, empty until the controller sets it");
 
-        NSBox *warning = c.groupPatternWarning;
-        CHECK([viewsWithIdentifier(page, SimPlaylistPrefsGroupPatternWarningId).firstObject isEqual:warning],
-              "the warning by its id");
-        CHECK(warning.boxType == NSBoxCustom && warning.cornerRadius == 6 && !warning.hidden, "a warning box, always shown");
-        CHECK(NSMinY(warning.frame) >= NSMaxY(line.frame), "under the line");
-        CHECK_DOUBLE_EQ(NSMinX(warning.frame), NSMinX(box.frame), "at the card's inner edge");
-        CHECK_DOUBLE_EQ(NSWidth(warning.frame), kColumnWidth - 2 * kCardPad, "the card's inner width");
-        NSString *wanted = [NSString stringWithFormat:@"%@ %@", ns(prefs_text::kGroupPatternWarningLead),
-                                                      ns(prefs_text::kGroupPatternWarning)];
-        CHECK([warningText(warning) isEqualToString:wanted], "the lead, then the warning, as the design writes them");
         NSTextField *subgroup = findLabel(page, ns(prefs_text::kSubgroupPatternHeading));
-        CHECK(subgroup != nil && NSMinY(subgroup.frame) >= NSMaxY(warning.frame) + kRowGap - 0.001,
-              "the subgroup pattern after it");
+        CHECK(subgroup != nil && NSMinY(subgroup.frame) >= NSMaxY(line.frame) + kRowGap - 0.001 &&
+                  NSMinY(subgroup.frame) < NSMaxY(line.frame) + kRowGap + 10,
+              "the subgroup pattern right after the line: no warning box between, its advice is in the (?) text");
         NSBox *grouping = cardTitled(page, c.cards, prefs_text::kGroupingCard);
         CHECK(grouping != nil && cardOf(c.cards, box) == grouping && cardOf(c.cards, field) == grouping &&
-                  cardOf(c.cards, warning) == grouping,
+                  cardOf(c.cards, line) == grouping,
               "all of it in Grouping");
     }
 

@@ -227,19 +227,20 @@ inline constexpr const char *kPatternSyntaxHelp =
 
 inline constexpr const char *kGroupPatternTopic = "Group pattern";
 inline constexpr const char *kGroupPatternHelp =
-    "Normally the group header pattern does two jobs: its text is the group's name, and a new group starts wherever "
-    "that text changes from one track to the next.\n"
+    "Normally the group header pattern does two jobs: its text names the group, and a new group starts wherever that "
+    "text changes from one track to the next.\n"
     "\n"
-    "With this option on, the jobs are split:\n"
-    "• The group header pattern above still names the group, from the group's first track.\n"
-    "• This pattern decides which tracks form a group: neighbouring tracks that give the same text here stay in one "
-    "group, even when their header text differs.\n"
+    "With this option on, the header pattern still names the group, from its first track, and this pattern decides "
+    "which neighbouring tracks form one group, even when their header text differs.\n"
     "\n"
-    "Example: header [%album artist% - ][%album%] and group pattern ['['%date%']' ][%album%]. A compilation whose "
-    "tracks each carry their own album artist shows as one group, named after its first track.\n"
+    "Example: header [%album artist% - ][%album%] and group pattern ['['%date%']' ][%album%] show a compilation whose "
+    "tracks carry different album artists as one group.\n"
     "\n"
-    "Only neighbouring tracks can form a group, so the playlist's order still matters. Clearing this field turns the "
-    "option off.";
+    "The right fix is correct tags. Give every track of a release the same Album Artist (for example \"Various "
+    "Artists\") and it shows as one album here, in the library and in other components. A group pattern without the "
+    "artist also joins neighbouring albums that share a title and year.\n"
+    "\n"
+    "Clearing this field turns the option off.";
 
 inline constexpr const char *kTryALineTopic = "Try a line";
 inline constexpr const char *kTryALineHelp =
@@ -286,14 +287,6 @@ inline constexpr const char *kTryShellHelp =
     "profile, writes a one-line JL Shell layout with the panels you have installed, and restarts.\n"
     "\n"
     "Back to My Layout puts the saved file back exactly as it was and restarts.";
-
-// The warning box under the group pattern block (P9-6), always shown: its lead in bold, then the rest.
-inline constexpr const char *kGroupPatternWarningLead = "The right fix is correct tags.";
-inline constexpr const char *kGroupPatternWarning =
-    "A release splits into several groups when its tracks carry different Album Artist tags. Give every track of the "
-    "release the same Album Artist (for example \"Various Artists\" on a compilation) and it shows as one album here, "
-    "in the library and in other components. Use a separate group pattern only when you can't change the tags. A "
-    "group pattern without the artist also joins neighbouring albums that share a title and year.";
 
 // Pop-up items, by stored value
 inline constexpr const char *kSizeItems[] = {"Compact", "Normal", "Large"};  // Row size, and the column header's Size
@@ -381,8 +374,6 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kTryALineHelp", kTryALineHelp, true},
     {"kKeepPlayingTopic", kKeepPlayingTopic, false},
     {"kKeepPlayingHelp", kKeepPlayingHelp, true},
-    {"kGroupPatternWarningLead", kGroupPatternWarningLead, false},
-    {"kGroupPatternWarning", kGroupPatternWarning, false},
     {"kTryShellCard", kTryShellCard, false},
     {"kTryShellBadge", kTryShellBadge, false},
     {"kTryShellIntro", kTryShellIntro, false},

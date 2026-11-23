@@ -52,7 +52,6 @@ extern NSString *const SimPlaylistPrefsPresetId;                 // the preset p
 extern NSString *const SimPlaylistPrefsHeaderPatternId;          // the group header pattern field
 extern NSString *const SimPlaylistPrefsGroupPatternCheckboxId;   // "Use different pattern for the group"
 extern NSString *const SimPlaylistPrefsGroupPatternId;           // its field, the group pattern
-extern NSString *const SimPlaylistPrefsGroupPatternWarningId;    // the warning box under it
 extern NSString *const SimPlaylistPrefsSubgroupPatternId;        // the subgroup pattern field
 extern NSString *const SimPlaylistPrefsLibrarySortPatternId;     // the library selection's sort pattern field
 extern NSString *const SimPlaylistPrefsClearArtCacheId;          // [Clear]
@@ -162,7 +161,6 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *groupPatternCheckbox;    // "Use different pattern for the group"
 @property (nonatomic, readonly) NSTextField *groupPatternField;
 @property (nonatomic, readonly) NSTextField *groupPatternLine;     // its typo warning, a field's note, or "Preview: ..."
-@property (nonatomic, readonly) NSBox *groupPatternWarning;
 @property (nonatomic, readonly) NSTextField *subgroupPatternField;
 @property (nonatomic, readonly) NSTextField *subgroupPatternLine;
 @property (nonatomic, readonly) NSButton *showFirstSubgroupCheckbox;

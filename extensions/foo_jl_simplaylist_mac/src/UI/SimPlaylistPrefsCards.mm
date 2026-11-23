@@ -24,21 +24,9 @@ constexpr CGFloat kHelpButtonSide = 21.0;
 constexpr CGFloat kHelpButtonGap = 6.0;
 constexpr CGFloat kHelpTextWidth = 340.0;
 constexpr CGFloat kHelpInset = 14.0;
-constexpr CGFloat kWarningPad = 8.0;
-constexpr CGFloat kWarningIconSide = 13.0;
 constexpr CGFloat kValueLabelWidth = 60.0;
 
 }  // namespace
-
-// The warning box's content: flipped, so its icon and text lay out from the top.
-@interface SimPlaylistPrefsWarningContent : NSView
-@end
-
-@implementation SimPlaylistPrefsWarningContent
-- (BOOL)isFlipped {
-    return YES;
-}
-@end
 
 @implementation SimPlaylistPrefsCards {
     NSView *_page;
@@ -195,56 +183,6 @@ constexpr CGFloat kValueLabelWidth = 60.0;
     return button;
 }
 
-- (NSBox *)addWarningBox:(NSString *)text lead:(NSString *)lead x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
-    const CGFloat textX = kWarningPad + kHintIndent;
-    const CGFloat textWidth = std::max<CGFloat>(width - textX - kWarningPad, 1);
-
-    NSMutableAttributedString *string = [[NSMutableAttributedString alloc] init];
-    if (lead.length > 0) {
-        [string appendAttributedString:[[NSAttributedString alloc]
-            initWithString:[lead stringByAppendingString:@" "]
-                attributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
-                              NSForegroundColorAttributeName: [NSColor labelColor] }]];
-    }
-    [string appendAttributedString:[[NSAttributedString alloc]
-        initWithString:text
-            attributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:11],
-                          NSForegroundColorAttributeName: [NSColor labelColor] }]];
-    NSTextField *label = [NSTextField wrappingLabelWithString:@""];
-    label.attributedStringValue = string;
-    label.selectable = NO;
-    label.preferredMaxLayoutWidth = textWidth;
-    const CGFloat textHeight = std::ceil([label.cell cellSizeForBounds:NSMakeRect(0, 0, textWidth, 10000)].height);
-    const CGFloat height = std::max(textHeight, kWarningIconSide) + 2 * kWarningPad;
-
-    NSBox *box = [[NSBox alloc] initWithFrame:NSMakeRect(x, *y, width, height)];
-    box.boxType = NSBoxCustom;
-    box.titlePosition = NSNoTitle;
-    box.cornerRadius = 6.0;
-    box.borderWidth = 1.0;
-    box.borderColor = [[NSColor systemOrangeColor] colorWithAlphaComponent:0.35];
-    box.fillColor = [[NSColor systemOrangeColor] colorWithAlphaComponent:0.10];
-    box.contentViewMargins = NSZeroSize;
-    NSView *content = [[SimPlaylistPrefsWarningContent alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
-    box.contentView = content;
-
-    NSImage *symbol = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
-                                accessibilityDescription:@"Warning"];
-    NSImageView *icon = [NSImageView imageViewWithImage:symbol ?: [[NSImage alloc] init]];
-    icon.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightRegular];
-    icon.contentTintColor = [NSColor systemOrangeColor];
-    icon.imageScaling = NSImageScaleProportionallyDown;
-    icon.frame = NSMakeRect(kWarningPad, kWarningPad, kWarningIconSide, kWarningIconSide);
-    [content addSubview:icon];
-
-    label.frame = NSMakeRect(textX, kWarningPad, textWidth, textHeight);
-    [content addSubview:label];
-
-    [_page addSubview:box];
-    *y += height;
-    return box;
-}
-
 - (NSButton *)addHelpButtonAfter:(NSView *)anchor text:(NSString *)text topic:(NSString *)topic {
     if ([anchor isKindOfClass:[NSControl class]]) {
         NSRect frame = anchor.frame;
@@ -273,16 +211,15 @@ constexpr CGFloat kValueLabelWidth = 60.0;
     if (popover) return popover;
 
     NSString *text = objc_getAssociatedObject(button, &kHelpTextKey) ?: @"";
-    NSFont *font = [NSFont systemFontOfSize:12];
-    const NSRect textRect = [text boundingRectWithSize:NSMakeSize(kHelpTextWidth, CGFLOAT_MAX)
-                                               options:NSStringDrawingUsesLineFragmentOrigin
-                                            attributes:@{ NSFontAttributeName: font }];
-    const CGFloat textHeight = std::ceil(textRect.size.height) + 4;
+    NSTextField *label = [NSTextField wrappingLabelWithString:text];
+    label.font = [NSFont systemFontOfSize:12];
+    label.preferredMaxLayoutWidth = kHelpTextWidth;
+    // Measured by the label's own cell, which wraps narrower than the bare string would (its padding), so the last line
+    // isn't cut off.
+    const CGFloat textHeight = std::ceil([label.cell cellSizeForBounds:NSMakeRect(0, 0, kHelpTextWidth, CGFLOAT_MAX)].height);
 
     NSView *content = [[NSView alloc]
         initWithFrame:NSMakeRect(0, 0, kHelpTextWidth + 2 * kHelpInset, textHeight + 2 * kHelpInset)];
-    NSTextField *label = [NSTextField wrappingLabelWithString:text];
-    label.font = font;
     label.frame = NSMakeRect(kHelpInset, kHelpInset, kHelpTextWidth, textHeight);
     [content addSubview:label];
 

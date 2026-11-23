@@ -68,14 +68,6 @@ NSTextField *findLabel(NSView *view, NSString *text) {
     return nil;
 }
 
-NSImageView *findImageView(NSView *view) {
-    for (NSView *sub in view.subviews) {
-        if ([sub isKindOfClass:[NSImageView class]]) return (NSImageView *)sub;
-        if (NSImageView *found = findImageView(sub)) return found;
-    }
-    return nil;
-}
-
 PrefsCardsTestPage *newPage() {
     return [[PrefsCardsTestPage alloc] initWithFrame:NSMakeRect(0, 0, pageWidth(2), 800)];
 }
@@ -203,27 +195,6 @@ int main() {
             CHECK(button.frame.size.width >= [button.cell cellSize].width - 0.001, "wide enough for its title");
             CHECK(button.frame.size.width < w, "sized to fit, not the row");
             CHECK(button.target == target && button.action == @selector(buttonClicked:), "the target's action");
-
-            const CGFloat warnY = 300;
-            y = warnY;
-            NSBox *warning = [cards addWarningBox:@"Give every track the same Album Artist."
-                                             lead:@"The right fix is correct tags."
-                                                x:x
-                                                y:&y
-                                            width:w];
-            CHECK(warning.superview == page, "on the page");
-            CHECK_DOUBLE_EQ(y, warnY + NSHeight(warning.frame), "advances its height");
-            CHECK(NSMinX(warning.frame) == x && NSWidth(warning.frame) == w, "at x, the width given");
-            CHECK(warning.boxType == NSBoxCustom && warning.cornerRadius == 6, "custom, radius 6");
-            CHECK(std::fabs(warning.fillColor.alphaComponent - 0.10) < 0.001, "orange at 0.10 inside");
-            CHECK(std::fabs(warning.borderColor.alphaComponent - 0.35) < 0.001, "and 0.35 for the border");
-            NSTextField *text = findLabel(warning,
-                                          @"The right fix is correct tags. Give every track the same Album Artist.");
-            CHECK(text != nil, "the lead, then the text");
-            NSImageView *icon = findImageView(warning);
-            CHECK(icon != nil && icon.image != nil, "the warning symbol");
-            CHECK(text != nil && icon != nil && NSMinX(text.frame) >= NSMaxX(icon.frame), "the text right of the symbol");
-            CHECK(text != nil && rectContains(warning.contentView.bounds, text.frame), "the text inside the box");
         }
 
         g_context = "a help button";
@@ -255,6 +226,24 @@ int main() {
             CHECK(shown != nil, "holding the text given");
             CHECK(shown != nil && shown.font.pointSize == 12 && NSWidth(shown.frame) == 340, "12 pt, 340 wide");
             CHECK(shown != nil && NSMinX(shown.frame) == 14 && NSMinY(shown.frame) == 14, "14 pt insets");
+            CHECK(shown != nil && NSHeight(shown.frame) >= [shown.cell cellSizeForBounds:NSMakeRect(0, 0, 340, CGFLOAT_MAX)].height,
+                  "tall enough for its last line, as its own cell wraps it");
+            // A long text of several paragraphs, as the group pattern's (?) has: its last line still fits (the popover was
+            // measured by the bare string before, which wraps wider than the label, and cut the last line off).
+            NSMutableString *longText = [NSMutableString string];
+            for (int i = 0; i < 6; i++) {
+                if (i) [longText appendString:@"\n\n"];
+                [longText appendString:@"Neighbouring tracks that give the same text here stay in one group, even when their "
+                                       @"header text differs; the playlist's order still matters."];
+            }
+            NSButton *longHelp = [cards addHelpButtonAfter:heading text:longText topic:@"Long"];
+            NSTextField *longShown = findLabel([SimPlaylistPrefsCards helpPopoverForButton:longHelp].contentViewController.view,
+                                               longText);
+            CHECK(longShown != nil &&
+                      NSHeight(longShown.frame) >= [longShown.cell cellSizeForBounds:NSMakeRect(0, 0, 340, CGFLOAT_MAX)].height,
+                  "a long text's last line fits too");
+            CHECK(longShown != nil && NSMaxY(longShown.frame) + 14 <= NSHeight(longShown.superview.frame) + 0.001,
+                  "inside the popover with its inset");
             CHECK([NSApp sendAction:help.action to:help.target from:help], "a second click");
             CHECK([SimPlaylistPrefsCards helpPopoverForButton:help] == popover, "the same popover comes back");
 

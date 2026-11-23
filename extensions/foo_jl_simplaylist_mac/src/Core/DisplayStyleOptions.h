@@ -66,7 +66,7 @@ constexpr const char *displayStyleSectionTitle(long style) {
         case kDisplayStyleGrid:
             return "Grid (Prototype)";
         default:
-            return "List";
+            return "List (Classic SimPlaylist)";
     }
 }
 
@@ -161,7 +161,7 @@ inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(const DisplayStyle
 // and a choice there is the menu's choice of the same option. The page reads the keys when it opens and doesn't refresh
 // while open: it shows what the panels draw until a panel's menu stores another choice.
 enum class DisplayStylePrefsControl {
-    Style,             // display_style: List, Rows (Experimental), Grid (Prototype)
+    Style,             // display_style: List (Classic SimPlaylist), Rows (Experimental), Grid (Prototype)
     RowsGroupHeaders,  // rows_group_headers: Rows' options
     GridTileSize,      // grid_tile_size: Grid's options
 };

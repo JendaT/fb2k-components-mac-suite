@@ -153,7 +153,7 @@ void testTable() {
         CHECK_EQ(set, 1, "one option set, the other two -1");
     }
     g_context = "section titles";
-    CHECK_STR(displayStyleSectionTitle(kDisplayStyleList), "List", "List");
+    CHECK_STR(displayStyleSectionTitle(kDisplayStyleList), "List (Classic SimPlaylist)", "List");
     CHECK_STR(displayStyleSectionTitle(kDisplayStyleRows), "Rows (Experimental)", "Rows");
     CHECK_STR(displayStyleSectionTitle(kDisplayStyleGrid), "Grid (Prototype)", "Grid");
 }
@@ -315,7 +315,7 @@ const char *prefsName(DisplayStylePrefsControl control) {
 void testPrefsItems() {
     g_context = "prefs: Style";
     CHECK_EQ(prefsItemCount(DisplayStylePrefsControl::Style), 3, "List, Rows, Grid");
-    const char *styleTitles[] = {"List", "Rows (Experimental)", "Grid (Prototype)"};
+    const char *styleTitles[] = {"List (Classic SimPlaylist)", "Rows (Experimental)", "Grid (Prototype)"};
     for (long item = 0; item < 3; item++) {
         CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, item), styleTitles[item], "the menu's section title");
         const std::optional<DisplayStyleKeyWrite> write = prefsItemKeyWrite(DisplayStylePrefsControl::Style, item);

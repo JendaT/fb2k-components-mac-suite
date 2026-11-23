@@ -28,7 +28,6 @@ NSString *const SimPlaylistPrefsPresetId = @"preset";
 NSString *const SimPlaylistPrefsHeaderPatternId = @"header_pattern";
 NSString *const SimPlaylistPrefsGroupPatternCheckboxId = @"grouping_pattern_enabled";
 NSString *const SimPlaylistPrefsGroupPatternId = @"grouping_pattern";
-NSString *const SimPlaylistPrefsGroupPatternWarningId = @"grouping_pattern_warning";
 NSString *const SimPlaylistPrefsSubgroupPatternId = @"subgroup_pattern";
 NSString *const SimPlaylistPrefsLibrarySortPatternId = @"library_selection_sort_pattern";
 NSString *const SimPlaylistPrefsClearArtCacheId = @"clear_art_cache";
@@ -58,7 +57,6 @@ constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the va
 constexpr CGFloat kCustomColumnsTableHeight = 300;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
 constexpr CGFloat kFieldUnderCheckbox = 4;  // a field that belongs to the checkbox above it sits this much closer
-constexpr CGFloat kWarningGap = 4;          // between the group pattern's line and the warning box under it
 constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
 constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
 constexpr CGFloat kShellLineGap = 4;        // between the switch row's lines
@@ -300,7 +298,6 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *groupPatternCheckbox;
 @property (nonatomic, readwrite) NSTextField *groupPatternField;
 @property (nonatomic, readwrite) NSTextField *groupPatternLine;
-@property (nonatomic, readwrite) NSBox *groupPatternWarning;
 @property (nonatomic, readwrite) NSTextField *subgroupPatternField;
 @property (nonatomic, readwrite) NSTextField *subgroupPatternLine;
 @property (nonatomic, readwrite) NSButton *showFirstSubgroupCheckbox;
@@ -689,8 +686,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
     y += kRowGap;
 
-    // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), the field indented under
-    // it with its line, and the warning, always shown. The controller enables them (Core/PrefsRules.h).
+    // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), whose text ends with the
+    // advice to fix the tags instead, then the field indented under it with its line. The controller enables them
+    // (Core/PrefsRules.h).
     _c.groupPatternCheckbox = [self addCheckbox:prefs_text::kGroupPatternCheckbox
                                            hint:nullptr
                                               x:x
@@ -706,13 +704,6 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                           width:w - kHintIndent];
     _c.groupPatternField.identifier = SimPlaylistPrefsGroupPatternId;
     _c.groupPatternLine = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent fixed:nullptr];
-    y += kWarningGap;
-    _c.groupPatternWarning = [_cards addWarningBox:ns(prefs_text::kGroupPatternWarning)
-                                              lead:ns(prefs_text::kGroupPatternWarningLead)
-                                                 x:x
-                                                 y:&y
-                                             width:w];
-    _c.groupPatternWarning.identifier = SimPlaylistPrefsGroupPatternWarningId;
     y += kRowGap;
 
     [self addHeading:prefs_text::kSubgroupPatternHeading x:x y:&y width:w];
