@@ -10,6 +10,8 @@
 #import <Foundation/Foundation.h>
 #import "TidalSession.h"
 #import "TidalConstants.h"
+#import "TidalRequestHandle.h"
+#import "../Core/TidalSearchResults.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -50,6 +52,7 @@ typedef void (^JLTidalPlaylistCompletion)(JLTidalPlaylist * _Nullable playlist, 
 typedef void (^JLTidalFolderTreeCompletion)(JLTidalFolderTree * _Nullable tree, NSError * _Nullable error);
 typedef void (^JLTidalBoolCompletion)(BOOL success, NSError * _Nullable error);
 typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Nullable error);
+typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable results, NSError * _Nullable error);
 
 @interface JLTidalAPI : NSObject
 
@@ -112,23 +115,35 @@ typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Null
 
 #pragma mark - Search API
 
+// Each returns the request's cancel handle, or nil for an empty query, whose
+// completion (an empty list) has already run.
+
 /// Search for tracks
-- (void)searchTracksWithQuery:(NSString *)query
-                        limit:(NSInteger)limit
-                       offset:(NSInteger)offset
-                   completion:(JLTidalTracksCompletion)completion;
+- (nullable JLTidalRequestHandle *)searchTracksWithQuery:(NSString *)query
+                                                   limit:(NSInteger)limit
+                                                  offset:(NSInteger)offset
+                                              completion:(JLTidalTracksCompletion)completion;
 
 /// Search for albums
-- (void)searchAlbumsWithQuery:(NSString *)query
-                        limit:(NSInteger)limit
-                       offset:(NSInteger)offset
-                   completion:(JLTidalAlbumsCompletion)completion;
+- (nullable JLTidalRequestHandle *)searchAlbumsWithQuery:(NSString *)query
+                                                   limit:(NSInteger)limit
+                                                  offset:(NSInteger)offset
+                                              completion:(JLTidalAlbumsCompletion)completion;
 
 /// Search for artists
-- (void)searchArtistsWithQuery:(NSString *)query
-                         limit:(NSInteger)limit
-                        offset:(NSInteger)offset
-                    completion:(JLTidalArtistsCompletion)completion;
+- (nullable JLTidalRequestHandle *)searchArtistsWithQuery:(NSString *)query
+                                                    limit:(NSInteger)limit
+                                                   offset:(NSInteger)offset
+                                               completion:(JLTidalArtistsCompletion)completion;
+
+/// One /v1/search request for every kind in `kinds` (types=TRACKS,ALBUMS,...),
+/// `limit` per kind. For a single kind the URL is the per-kind method's. A
+/// requested kind whose block the answer lacks is absent from presentKinds.
+- (nullable JLTidalRequestHandle *)searchWithQuery:(NSString *)query
+                                             kinds:(JLTidalSearchKinds)kinds
+                                             limit:(NSInteger)limit
+                                            offset:(NSInteger)offset
+                                        completion:(JLTidalSearchResultsCompletion)completion;
 
 #pragma mark - Album API
 
@@ -139,21 +154,24 @@ typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Null
                 completion:(JLTidalAlbumCompletion)completion;
 
 /// Get tracks for an album (ordered by track number)
-/// One page of an album's tracks.
-- (void)getAlbumTracksForAlbumID:(NSString *)albumID
-                           limit:(NSInteger)limit
-                          offset:(NSInteger)offset
-                      completion:(JLTidalTracksCompletion)completion;
+/// One page of an album's tracks. nil for an empty album ID (completion ran).
+- (nullable JLTidalRequestHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
+                                                      limit:(NSInteger)limit
+                                                     offset:(NSInteger)offset
+                                                 completion:(JLTidalTracksCompletion)completion;
 
-- (void)getAlbumTracksForAlbumID:(NSString *)albumID
-                      completion:(JLTidalTracksCompletion)completion;
+/// Every page of an album's tracks. Cancelling the handle cancels the page in
+/// flight and starts no further page; the completion then reports
+/// JLTidalErrorCancelled.
+- (JLTidalOperationHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
+                                          completion:(JLTidalTracksCompletion)completion;
 
 #pragma mark - Artist API
 
-/// Get top tracks for an artist
-- (void)getArtistTopTracksForArtistID:(NSString *)artistID
-                                limit:(NSInteger)limit
-                           completion:(JLTidalTracksCompletion)completion;
+/// Get top tracks for an artist. nil for an empty artist ID (completion ran).
+- (nullable JLTidalRequestHandle *)getArtistTopTracksForArtistID:(NSString *)artistID
+                                                           limit:(NSInteger)limit
+                                                      completion:(JLTidalTracksCompletion)completion;
 
 /// Get albums for an artist
 - (void)getArtistAlbumsForArtistID:(NSString *)artistID
@@ -195,16 +213,17 @@ typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Null
 /// result is always the complete list (or an error — never truncated).
 - (void)getUserPlaylistsWithCompletion:(JLTidalPlaylistsCompletion)completion;
 
-/// Get tracks for a playlist (single page)
-- (void)getPlaylistTracksForPlaylistID:(NSString *)playlistUUID
-                                 limit:(NSInteger)limit
-                                offset:(NSInteger)offset
-                            completion:(JLTidalTracksCompletion)completion;
+/// Get tracks for a playlist (single page). nil for an empty UUID (completion ran).
+- (nullable JLTidalRequestHandle *)getPlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                            limit:(NSInteger)limit
+                                                           offset:(NSInteger)offset
+                                                       completion:(JLTidalTracksCompletion)completion;
 
 /// Get ALL tracks for a playlist, paging until a short page (same failure
-/// semantics as getAllFavoriteTracksWithCompletion:).
-- (void)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
-                               completion:(JLTidalTracksCompletion)completion;
+/// semantics as getAllFavoriteTracksWithCompletion:). Cancels like
+/// getAlbumTracksForAlbumID:completion:.
+- (JLTidalOperationHandle *)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                   completion:(JLTidalTracksCompletion)completion;
 
 /// Create a new playlist
 - (void)createPlaylistWithTitle:(NSString *)title
@@ -252,37 +271,42 @@ typedef void (^JLTidalDataHeadersCompletion)(NSDictionary * _Nullable json,
                                              NSDictionary * _Nullable headers,
                                              NSError * _Nullable error);
 
+// Every request form returns the request's cancel handle; callers may ignore
+// it. The completion runs exactly once. After a cancel it reports
+// JLTidalErrorCancelled: at once for a request in flight, and for one still
+// waiting for a request slot as soon as it gets one (it then sends nothing).
+
 /// Make authenticated API request
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(nullable NSDictionary *)body
-            completion:(JLTidalDataCompletion)completion;
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(nullable NSDictionary *)body
+                              completion:(JLTidalDataCompletion)completion;
 
 /// Make authenticated API request with extra headers
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(nullable NSDictionary *)body
-               headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
-            completion:(JLTidalDataCompletion)completion;
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(nullable NSDictionary *)body
+                                 headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
+                              completion:(JLTidalDataCompletion)completion;
 
 /// As above; `formEncoded` posts the body as application/x-www-form-urlencoded
 /// instead of JSON. The v1 mutation endpoints (favorites add, playlist create,
 /// playlist items add) bind request parameters and ignore a JSON body.
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(nullable NSDictionary *)body
-           formEncoded:(BOOL)formEncoded
-               headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
-            completion:(JLTidalDataCompletion)completion;
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(nullable NSDictionary *)body
+                             formEncoded:(BOOL)formEncoded
+                                 headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
+                              completion:(JLTidalDataCompletion)completion;
 
 /// As above, but the completion also receives the response headers. Used by
 /// the ETag probe so it inherits token refresh, rate limiting, countryCode
 /// injection, retry and status mapping like every other request.
-- (void)requestWithURL:(NSURL *)url
-                method:(NSString *)method
-                  body:(nullable NSDictionary *)body
-               headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
-     headersCompletion:(JLTidalDataHeadersCompletion)completion;
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                                    body:(nullable NSDictionary *)body
+                                 headers:(nullable NSDictionary<NSString *, NSString *> *)extraHeaders
+                       headersCompletion:(JLTidalDataHeadersCompletion)completion;
 
 @end
 

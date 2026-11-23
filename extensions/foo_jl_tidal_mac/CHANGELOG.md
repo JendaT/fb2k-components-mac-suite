@@ -11,6 +11,11 @@ All notable changes to TIDAL Integration will be documented in this file.
 ### Changed
 - **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.
 
+### Technical
+- **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.
+- **Multi-kind search**: One `/v1/search` request can ask for tracks, albums, artists and playlists; a single kind sends the same URL as before.
+- **Pipeline tests**: The API client runs against an NSURLProtocol stub; cancel while queued, in flight, in the retry wait and during a 401 refresh, with a request-slot check after each.
+
 ## [0.4.1] - 2026-11-15
 
 ### Added

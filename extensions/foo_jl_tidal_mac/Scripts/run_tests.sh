@@ -181,6 +181,50 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SaveCancelStateTests.mm" \
     -o "$TEST_BUILD_DIR/save_cancel_state_tests"
 
+echo "==> Compiling unit tests (RequestHandle)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
+    "$PROJECT_DIR/src/API/TidalRequestHandle.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/request_handle_tests"
+
+echo "==> Compiling unit tests (SearchResults)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/SearchResultsTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalSearchResults.mm" \
+    "$PROJECT_DIR/src/Core/ResponseParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/API/TidalSession.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/search_results_tests"
+
+# The whole API client, Foundation-only, against an NSURLProtocol stub.
+API_CLIENT_SOURCES=(
+    "$PROJECT_DIR/src/API/TidalAPI.mm"
+    "$PROJECT_DIR/src/API/TidalRequestHandle.mm"
+    "$PROJECT_DIR/src/API/RateLimiter.mm"
+    "$PROJECT_DIR/src/API/TidalSession.mm"
+    "$PROJECT_DIR/src/Core/TidalSearchResults.mm"
+    "$PROJECT_DIR/src/Core/ResponseParser.mm"
+    "$PROJECT_DIR/src/Core/TidalModels.mm"
+    "$PROJECT_DIR/src/Core/ManifestParser.mm"
+    "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm"
+    "$PROJECT_DIR/src/Core/PaginationPolicy.mm"
+    "$PROJECT_DIR/src/Core/FolderTreeWalker.mm"
+    "$PROJECT_DIR/src/Core/PKCEAuth.mm"
+    "$PROJECT_DIR/src/Core/TidalErrors.mm"
+    "$PROJECT_DIR/src/Core/TidalLog.mm"
+)
+
+echo "==> Compiling unit tests (RequestCancel)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/RequestCancelTests.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/request_cancel_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
@@ -201,3 +245,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/save_cancel_state_tests"
 "$TEST_BUILD_DIR/pkce_auth_tests"
 "$TEST_BUILD_DIR/keychain_codec_tests"
+"$TEST_BUILD_DIR/request_handle_tests"
+"$TEST_BUILD_DIR/search_results_tests"
+"$TEST_BUILD_DIR/request_cancel_tests"
