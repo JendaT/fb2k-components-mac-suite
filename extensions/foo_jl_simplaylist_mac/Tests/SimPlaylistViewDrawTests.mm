@@ -11,7 +11,10 @@
 //  same bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. The echo (W17): -1 draws
 //  as before it existed; at a row the playing fill at half its alpha and the first column's mark, unlike a plain row and
 //  unlike the playing row, which wins on its own row; with shading off the mark alone. The first draw's signal to the
-//  delegate (p9s-design S5): once in the view's life, an empty list's first draw included. Written before B8b
+//  delegate (p9s-design S5): once in the view's life, an empty list's first draw included. Header style 3's badges
+//  (p9s-design G2): with decorations on, its draw asks for the detected groups its rows and their overscan meet, once a
+//  draw, and draws each badge under its cover; styles 0, 1 and 2, decorations off, no group column or no groups ask for
+//  none, and decorations off draws a plain view's bytes. Written before B8b
 //  split the view's one protocol into a data source and a delegate: each now has its own fake, and the assertions are
 //  as they were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with
 //  no window has it. Run by Scripts/build.sh.
@@ -26,12 +29,58 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/Core/DecorationStore.h"
 
 #include <algorithm>
 #include <set>
 #include <string>
 
 using namespace fixtures;
+
+// The decoration cache as the row provider keeps it, by hand: a group's badge, "GGGG" in pure green, only once a draw has
+// asked for its group to be prepared (prepareDecorationsForGroupRange:); the group ranges and row ranges asked for, in
+// order, and each group whose badge a draw looked up.
+@interface ListGroupDecorationSource : FakeViewDataSource
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *groupRanges;
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *rowRanges;
+@property (nonatomic, readonly) NSMutableIndexSet *prepared;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *badgesAsked;
+- (void)forget;
+@end
+
+@implementation ListGroupDecorationSource
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _groupRanges = [NSMutableArray array];
+        _rowRanges = [NSMutableArray array];
+        _prepared = [NSMutableIndexSet indexSet];
+        _badgesAsked = [NSMutableArray array];
+    }
+    return self;
+}
+- (void)forget {
+    [_groupRanges removeAllObjects];
+    [_rowRanges removeAllObjects];
+    [_prepared removeAllIndexes];
+    [_badgesAsked removeAllObjects];
+}
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
+    [_rowRanges addObject:[NSValue valueWithRange:rowRange]];
+}
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange {
+    [_groupRanges addObject:[NSValue valueWithRange:groupRange]];
+    [_prepared addIndexesInRange:groupRange];
+}
+- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroup:(NSInteger)groupIndex {
+    [_badgesAsked addObject:@(groupIndex)];
+    if (![_prepared containsIndex:(NSUInteger)groupIndex]) return nil;
+    GroupDecoration *decoration = [[GroupDecoration alloc] init];
+    decoration.badgeText = @"GGGG";
+    decoration.badgeRGBA = 0x00FF00FF;
+    return decoration;
+}
+@end
 
 namespace {
 
@@ -449,6 +498,168 @@ void testFirstDrawSignal() {
     CHECK_EQ(alone.delegate.firstDraws, 0, "a delegate set after the first draw never hears it");
 }
 
+// A view on ListGroupDecorationSource in this header style, groups of 8 from groupedLayout(400, 8) (50 groups, every row a
+// track's in style 3, so track i is row i, y 22i, and group g rows 8g to 8g+7), scrolled to top.
+struct DecoratedHost {
+    HostedView host;
+    ListGroupDecorationSource *source = nil;
+};
+
+DecoratedHost decoratedHost(long headerStyle, const simplaylist::DisplayLayout &layout, CGFloat top) {
+    DecoratedHost d;
+    d.host = hostedView(kVisible, settings(headerStyle));
+    d.source = [[ListGroupDecorationSource alloc] init];
+    d.source.columnCount = d.host.source.columnCount;
+    d.host.source = d.source;
+    d.host.view.dataSource = d.source;
+    [d.host.view applyDisplayLayout:layout];
+    scrollTo(d.host, top);
+    return d;
+}
+
+NSRect visibleSlice(const DecoratedHost &d) {
+    return NSMakeRect(0, clipOriginY(d.host), kVisible.width, kVisible.height);
+}
+
+std::string rangesText(NSArray<NSValue *> *ranges) {
+    std::string text;
+    for (NSValue *value in ranges) {
+        const NSRange r = value.rangeValue;
+        if (!text.empty()) text += " ";
+        text += "(" + std::to_string((unsigned long)r.location) + "," + std::to_string((unsigned long)r.length) + ")";
+    }
+    return text.empty() ? "none" : text;
+}
+
+bool onlyRange(NSArray<NSValue *> *ranges, NSRange want) {
+    return ranges.count == 1 && NSEqualRanges(ranges.firstObject.rangeValue, want);
+}
+
+// Header style 3's group decorations (p9s-design G2). Style 3 has no header rows, so the row range a draw prepares names no
+// group, and before G2 a provider's group badge never showed. The view at y 2200 shows rows 100 to 113: with 32 rows of
+// overscan each way, rows 68 to 145, groups 8 to 18. A draw asks once for exactly those groups, detected ones only, beside
+// the row range it always asked for, and the badges under the covers of groups 12 and 13 draw in their colour. A strip asks
+// for what its own rows meet, as the row range does; a draw inside the group column (a cover's arrival) asks too, as its
+// badges draw there; the end of the list stops at the last group. Styles 0, 1 and 2 ask for none (their header rows are in
+// the row range), and neither do decorations off, no group column, no groups or no detected group in reach. Decorations off
+// draws a plain view's bytes.
+void testHeaderStyle3AsksForItsGroups() {
+    const NSAppearanceName appearance = NSAppearanceNameAqua;
+    const RGBA green = {0, 255, 0, 255};
+    const auto greenCount = [&](const Bitmap &bitmap, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
+        int count = 0;
+        for (CGFloat y = y0; y < y1; y++) {
+            for (CGFloat x = x0; x < x1; x++) {
+                if (sameRGB(bitmap.at(x, y), green, 40)) count++;
+            }
+        }
+        return count;
+    };
+    // Group g's text under its cover: 4 points under the cover's bottom (the group's top + 6 + 64), to 8 above its end.
+    const auto badgeArea = [&](const Bitmap &bitmap, NSInteger group) {
+        const CGFloat groupTop = kRow * 8 * (CGFloat)group;
+        return greenCount(bitmap, 4, groupTop + 74, kGroupColumn - 4, groupTop + 8 * kRow - 8);
+    };
+    const simplaylist::DisplayLayout layout = groupedLayout(400, 8);
+
+    {
+        g_context = "header style 3, decorations off";
+        DecoratedHost d = decoratedHost(3, layout, 2200);
+        const Bitmap off = drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK_EQ(d.source.groupRanges.count, (NSUInteger)0, "no group range asked");
+        CHECK_EQ(d.source.rowRanges.count, (NSUInteger)0, "nor a row range");
+        CHECK_EQ(d.source.badgesAsked.count, (NSUInteger)0, "and no badge looked up");
+        CHECK_EQ(badgeArea(off, 12) + badgeArea(off, 13), 0, "no badge drawn");
+        HostedView plain = hostedView(kVisible, settings(3));
+        [plain.view applyDisplayLayout:layout];
+        scrollTo(plain, 2200);
+        CHECK(drawSlice(plain.view, visibleSlice(d), appearance).bytes == off.bytes, "a plain view's bytes");
+    }
+    {
+        g_context = "header style 3, decorations on";
+        DecoratedHost d = decoratedHost(3, layout, 2200);
+        d.host.view.decorationsEnabled = YES;
+        const Bitmap on = drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK(onlyRange(d.source.groupRanges, NSMakeRange(8, 11)),
+              ("once, groups 8 to 18: the rows in view and 32 each way; got " + rangesText(d.source.groupRanges)).c_str());
+        CHECK(onlyRange(d.source.rowRanges, NSMakeRange(68, 78)), "the row range as before: rows 68 to 145");
+        CHECK(badgeArea(on, 12) > 10, "group 12's badge under its cover, in its colour");
+        CHECK(badgeArea(on, 13) > 10, "and group 13's");
+        CHECK(greenCount(on, kGroupColumn, 2200, kVisible.width, 2500) == 0, "nothing green right of the group column");
+        CHECK(d.source.badgesAsked.count > 0, "the draw looked the badges up");
+        bool asked = true;
+        for (NSNumber *group in d.source.badgesAsked) asked = asked && [d.source.prepared containsIndex:group.unsignedIntegerValue];
+        CHECK(asked, "only for groups it had asked to be prepared");
+
+        g_context = "header style 3, a strip";
+        [d.source forget];
+        drawSlice(d.host.view, NSMakeRect(0, 2478, kVisible.width, kRow), appearance);
+        CHECK(onlyRange(d.source.groupRanges, NSMakeRange(10, 9)),
+              ("rows 112 and 113 and 32 each way, rows 80 to 145: groups 10 to 18; got " +
+               rangesText(d.source.groupRanges)).c_str());
+
+        g_context = "header style 3, inside the group column";
+        [d.source forget];
+        const Bitmap column = drawSlice(d.host.view, NSMakeRect(0, 2200, kGroupColumn, kVisible.height), appearance);
+        CHECK(onlyRange(d.source.groupRanges, NSMakeRange(8, 11)), "a cover's redraw asks for the same groups");
+        CHECK(badgeArea(column, 13) > 10, "and draws the badge it shows");
+
+        g_context = "header style 3, the end of the list";
+        scrollTo(d.host, 400 * kRow - kVisible.height);
+        [d.source forget];
+        drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK(onlyRange(d.source.groupRanges, NSMakeRange(44, 6)),
+              ("rows 386 to 399, from row 354: groups 44 to 49; got " + rangesText(d.source.groupRanges)).c_str());
+    }
+    {
+        g_context = "header style 3, estimated groups around";
+        simplaylist::DisplayLayout window = layout;
+        window.detectedGroups = NSMakeRange(10, 5);
+        DecoratedHost d = decoratedHost(3, window, 2200);
+        d.host.view.decorationsEnabled = YES;
+        const Bitmap bitmap = drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK(onlyRange(d.source.groupRanges, NSMakeRange(10, 5)),
+              ("the detected part alone, groups 10 to 14; got " + rangesText(d.source.groupRanges)).c_str());
+        CHECK(badgeArea(bitmap, 12) > 10, "a detected group's badge draws");
+        bool detected = true;
+        for (NSNumber *group in d.source.badgesAsked) detected = detected && [d.host.view isGroupDetected:group.integerValue];
+        CHECK(detected, "no estimated group's badge looked up");
+
+        g_context = "header style 3, no detected group in reach";
+        window.detectedGroups = NSMakeRange(30, 5);
+        DecoratedHost far = decoratedHost(3, window, 2200);
+        far.host.view.decorationsEnabled = YES;
+        drawSlice(far.host.view, visibleSlice(far), appearance);
+        CHECK_EQ(far.source.groupRanges.count, (NSUInteger)0, "nothing asked");
+        CHECK(far.source.rowRanges.count == 1, "the row range still is");
+    }
+    {
+        g_context = "header style 3, no group column";
+        DecoratedHost d = decoratedHost(3, layout, 2200);
+        d.host.view.groupColumnWidth = 0;
+        d.host.view.decorationsEnabled = YES;
+        drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK_EQ(d.source.groupRanges.count, (NSUInteger)0, "nothing shows a badge: nothing asked");
+        CHECK(d.source.rowRanges.count == 1, "the row range still is");
+    }
+    {
+        g_context = "header style 3, no groups";
+        DecoratedHost d = decoratedHost(3, flatLayout(400), 2200);
+        d.host.view.decorationsEnabled = YES;
+        drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK_EQ(d.source.groupRanges.count, (NSUInteger)0, "nothing asked");
+        CHECK(d.source.rowRanges.count == 1, "the row range still is");
+    }
+    for (long headerStyle : {0L, 1L, 2L}) {
+        g_context = "header style " + std::to_string(headerStyle) + ", decorations on";
+        DecoratedHost d = decoratedHost(headerStyle, layout, 2200);
+        d.host.view.decorationsEnabled = YES;
+        drawSlice(d.host.view, visibleSlice(d), appearance);
+        CHECK_EQ(d.source.groupRanges.count, (NSUInteger)0, "no group range asked: the header rows are in the row range");
+        CHECK(d.source.rowRanges.count == 1, "the row range is asked for, once");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -465,6 +676,7 @@ int main() {
         testSameSliceTwiceSameBytes();
         testHostSelectionWriteSendsNothing();
         testFirstDrawSignal();
+        testHeaderStyle3AsksForItsGroups();
     }
     TEST_MAIN_END();
 }

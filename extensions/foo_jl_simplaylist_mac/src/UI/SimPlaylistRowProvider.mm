@@ -496,9 +496,10 @@ static BOOL isRemotePath(const char *path) {
     }
 }
 
-// Grid's captions and open header (the view's doc comment): each detected group prepared as a header row's is above. No
-// prepared range is kept: the coordinator passes over a group it has resolved or has in flight, so a draw that asks again
-// costs a lookup a group, and a change that clears the group decorations needs nothing here.
+// Grid's captions and open header, and List's badges in header style 3 (the view's doc comment): each detected group
+// prepared as a header row's is above. No prepared range is kept: the coordinator passes over a group it has resolved or
+// has in flight, so a draw that asks again costs a lookup a group, and a change that clears the group decorations needs
+// nothing here.
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange {
     if (!_decorationCoordinator) return;
     const NSInteger current = [self currentPlaylistIndex];

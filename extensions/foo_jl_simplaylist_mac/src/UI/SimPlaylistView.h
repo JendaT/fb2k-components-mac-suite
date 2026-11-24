@@ -239,7 +239,9 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // The Grid style's (p6-design Y9, Y11), also only while decorationsEnabled is YES: called once per draw with the groups
 // whose captions, or the open group's header, the draw may show, as group indices, detected groups only, so the data
 // source can prepare their group decorations, the badge -groupDecorationForGroup: then gives, as it prepares a header
-// row's. Grid's model has no header rows (D172), so no row range above names a group. Never called by List or Rows.
+// row's. Grid's model has no header rows (D172), so no row range above names a group. List calls it too in header style 3
+// alone, which has no header rows either: the detected groups the rows it prepares meet, while a group column shows their
+// badges under the covers (p9s-design G2). Never called by Rows.
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange;
 
 @end

@@ -2002,7 +2002,8 @@ void testQuitReleasesTheHintTrack() {
 // A caption's badge (Y9) and the open block's header's (Y11) are the decoration cache's, which only a preparation fills:
 // Grid's model has no header rows, so the draw asks for the groups of the tiles it meets, detected ones only, one tile row
 // each way, and the open group with its header. The badge then shows; never before it's prepared, never with decorations
-// off. List's draw, header style 3 too, asks for no group range.
+// off. List's draw asks for no group range in header styles 0, 1 and 2, whose header rows are in its row range; style 3's
+// asks (p9s-design G2) are SimPlaylistViewDrawTests'.
 void testCaptionBadges() {
     const RGBA green = {0, 255, 0, 255};
     const auto greenCount = [&](const Bitmap &bitmap, NSRect rect) {
@@ -2064,9 +2065,8 @@ void testCaptionBadges() {
     CHECK(greenCount(headerOnly, header) > 10, "and its badge shows in the header");
 
     g_context = "List asks for no group range";
-    for (long headerStyle : {0L, 1L, 3L}) {
-        simplaylist::SimPlaylistSettings list = settings();
-        list.headerStyle = headerStyle;
+    for (long headerStyle : {0L, 1L, 2L}) {
+        const simplaylist::SimPlaylistSettings list = settings(headerStyle);
         HostedView host = hostedView(NSMakeSize(400, 700), list);
         GridGroupDecorationSource *listSource = [[GridGroupDecorationSource alloc] init];
         listSource.columnCount = host.source.columnCount;

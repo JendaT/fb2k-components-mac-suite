@@ -9815,16 +9815,28 @@ void estimatedStep(const EstimatedRunPtr &run, NS_NOESCAPE dispatch_block_t step
     }
 }
 
+// Whether a decoration a draw of what's in view shows is still unanswered: a track row's, a header row's group's, or in
+// List's header style 3, which has no header rows, the group's of each detected group the rows in view meet, while a group
+// column shows its badge under the cover (p9s-design G2).
 bool estimatedDecorationsPending(SimPlaylistView *view) {
     if (!view.decorationsEnabled) return false;
     NSInteger first = 0;
     NSInteger last = 0;
     [view probeRowsInRect:view.visibleRect first:&first last:&last];
+    const bool inlineHeaders = [view probeDisplayStyle] == simplaylist::kDisplayStyleList && view.headerDisplayStyle == 3 &&
+                               view.groupColumnWidth > 0 && view.groupStarts.count > 0;
+    NSInteger inlineGroup = -1;
     for (NSInteger row = first; row <= last; row++) {
         const NSInteger index = [view playlistIndexForRow:row];
         if (index >= 0 && ![view probeRowDecorationAt:index]) return true;
         if ([view isRowGroupHeader:row]) {
             const NSInteger group = [view groupIndexForRow:row];
+            if ([view isGroupDetected:group] && ![view probeGroupDecorationAt:group]) return true;
+        }
+        if (inlineHeaders) {
+            const NSInteger group = [view groupIndexForRow:row];
+            if (group == inlineGroup) continue;
+            inlineGroup = group;
             if ([view isGroupDetected:group] && ![view probeGroupDecorationAt:group]) return true;
         }
     }

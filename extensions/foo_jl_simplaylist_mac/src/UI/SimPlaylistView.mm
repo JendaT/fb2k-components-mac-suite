@@ -784,7 +784,8 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     if (lastRow < 0 || lastRow >= totalRows) lastRow = totalRows - 1;
 
     // Decorator providers: let the data source batch-resolve decorations for the
-    // visible range + overscan (off-main; results land via invalidation).
+    // visible range + overscan (off-main; results land via invalidation), and
+    // in header style 3 the groups those rows meet.
     // Zero providers registered => decorationsEnabled is NO and this whole
     // block is a single branch.
     if (_decorationsEnabled) {
@@ -793,6 +794,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         NSInteger prepLast = MIN(totalRows - 1, lastRow + overscan);
         [_dataSource playlistView:self
             prepareDecorationsForRowRange:NSMakeRange(prepFirst, prepLast - prepFirst + 1)];
+        if (_layout.headerDisplayStyle == 3) [self prepareInlineHeaderDecorationsFromRow:prepFirst toRow:prepLast];
     }
 
     // STEP 1: Fill group column background FIRST (before any content)
@@ -842,6 +844,21 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     if (_dropTargetRow >= 0) {
         [self drawDropIndicatorAtRow:_dropTargetRow];
     }
+}
+
+// Header style 3 (p9s-design G2): its badges are under the covers (drawInlineHeaderForGroup:), and with no header rows
+// the row range the draw prepares names no group. So the groups those rows meet, detected ones only, go to the data source
+// for their group decorations, as Grid's captions' do (grid_prepareGroupDecorationsForRect:layout:). Only where the draw
+// puts the covers and their text: with no group column there's nothing to show a badge in.
+- (void)prepareInlineHeaderDecorationsFromRow:(NSInteger)firstRow toRow:(NSInteger)lastRow {
+    if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0) return;
+    const NSInteger firstGroup = [self groupIndexForRow:firstRow];
+    const NSInteger lastGroup = [self groupIndexForRow:lastRow];
+    if (firstGroup < 0 || lastGroup < firstGroup) return;
+    const NSRange groups =
+        [_layout detectedPartOfGroupRange:NSMakeRange((NSUInteger)firstGroup, (NSUInteger)(lastGroup - firstGroup + 1))];
+    if (groups.length == 0) return;
+    [_dataSource playlistView:self prepareDecorationsForGroupRange:groups];
 }
 
 // Draw a single row using sparse model
