@@ -15756,13 +15756,17 @@ void statusImages(StatusRunPtr run) {
         return;
     }
     statusShowAndWait(run, ^(bool, uint64_t) {
+        // Light, then dark, on the pill's window itself, as the shots trial sets its window's (shotAppearance). The first
+        // image used to be taken in the app's own look, so with the system in dark mode all three came out dark.
+        NSWindow *window = [statusPills(*run).first probeStatusPill].window;
+        NSAppearance *saved = window.appearance;
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         afterMs(kStatusReadWaitMs, ^{
             statusPillPng(statusPills(*run).first, "status-aqua.png");
-            NSAppearance *saved = NSApp.appearance;
-            NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
             afterMs(kStatusReadWaitMs, ^{
                 statusPillPng(statusPills(*run).first, "status-dark.png");
-                NSApp.appearance = saved;
+                window.appearance = saved;
                 // Glass through the config overlay, as the panels trial's glass1 sets it.
                 const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
                 configOverlay().setOn(true);

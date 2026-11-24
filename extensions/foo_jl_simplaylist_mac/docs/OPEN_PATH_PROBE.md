@@ -4221,7 +4221,8 @@ active, the provider registered, a quit-check after it, its plan `{"kind": "stat
    no Screen Recording, D154); then the line hidden while it is open (`# status_popover_hide`: the line kept, `stale`), and
    the popover closed (`# status_popover_close`: the pill gone, as the read after the close finds nothing).
 8. `hide`: the line shown again, then hidden: `shown_before`, `shown`.
-9. `images`: the line shown, then `status-aqua.png`, `status-dark.png` (after `NSApp.appearance` dark) and `status-glass.png`
+9. `images`: the line shown, then `status-aqua.png` and `status-dark.png` (the pill's window set to light, then dark, as the
+   shots trial sets its window's, then given its own look back) and `status-glass.png`
    (glass on through the config overlay, then off), each cut from the window's own image around the pill with the display
    on, or drawn again from the root by `cacheDisplayInRect:` with it off or when the capture fails (`# status_capture` says
    so; no blur behind glass then, and only what each view draws now, not what its layer holds). They show the list: they
@@ -4345,11 +4346,14 @@ broken one at a time, both controls' sets included: each control's exact set pas
 the real quit's stop, one that doesn't fail its stop, a nocoalesce control with a check more or with its storm in bounds, and
 a fault the probe didn't run each fail.
 
-**Not verified in the host** until `--status` runs on this step's archive: whether an `NSPopover` opened by
-`accessibilityPerformPress` in a launch behind the daily instance's window stays open for the popover step, whether a
-CGEvent-made wheel event sent to the pill scrolls the list, and the images. P9S-G's additions (`wheel_reached`, the display
-fields, the display-off images) and the ghost's absence from `status-*.png` (a run with the display on) wait for a run on
-P9S-G's archive.
+**Measured in the host** (2026-11-24): on b0d98a48 the popover opened by `accessibilityPerformPress` stayed open for the
+popover step and the CGEvent-made wheel sent to the pill scrolled the list. On P9S-G's archive (5326b8ff), with the display
+on: `wheel_reached=1 scroll_moved=1 display=on`, the three images `capture=window`, and nothing right of the pill in them
+(the ghost gone). Every status run passed there, the rule runs and both controls included. Those three images were all dark:
+the step took the first in the app's own look, dark as the system is, and set only dark through `NSApp.appearance` for the
+second. It now sets the pill's window to light, then dark, and `status-aqua.png` in the light look is **not verified in the
+host** until a run on an archive with that change. The display-off path (images drawn from the root, scroll not judged) has
+run only in the self-test's fake app.
 
 ## Decorated rows
 
