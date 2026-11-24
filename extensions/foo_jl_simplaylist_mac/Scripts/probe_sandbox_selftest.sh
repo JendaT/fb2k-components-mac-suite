@@ -5295,23 +5295,32 @@ output_has "its verdict" "Status line (no provider): pass"
 same "none asked for" "$(cat "$FAKE/status_env")" "0"
 same "the plan says so" "$(plan_status "$ROOT/out/stl2.status.r1.app.a1/plan.json")" \
     "['status'] False None ['f10k', 'f50k', 'kind', 'provider'] None status"
-expect_measure "the nocoalesce control fails" 2 -- --status --status-fault nocoalesce --label stl3
-output_has "says which" "Status line (fault nocoalesce): fail: The storm: reads at most one per 250 ms and one more"
-output_has "says it must" "--status-fault nocoalesce is a negative control: its verdict must fail."
-output_has "and exits" "a check of the status trial failed"
+# A negative control passes when it fails exactly its own checks (D324: probe_report.py's STATUS_FAULT_FAILS), and fails on
+# any other set: one missing, or one more.
+expect_measure "the nocoalesce control fails its storm, and only that: a pass of the control" 0 -- --status --status-fault nocoalesce --label stl3
+output_has "says so" "Status line (fault nocoalesce): control ok, failed as expected: The storm: reads at most one per 250 ms and one more"
+same "naming the storm alone" "$(grep -F "Status line (fault nocoalesce)" <<< "$OUTPUT")" \
+    "Status line (fault nocoalesce): control ok, failed as expected: The storm: reads at most one per 250 ms and one more, pill draws at most the reads and one more, no list draw under the pill, no provider call off main (D4, D5, C8)"
+if grep -Fq "FAILED" <<< "$OUTPUT"; then bad "a control that failed as expected says FAILED"; else ok; fi
 same "the plan's fault" "$(plan_status "$ROOT/out/stl3.status.r1.app.a1/plan.json" | awk '{ print $(NF - 1) }')" "nocoalesce"
 if report_of stl3 | grep -q '^- status line'; then bad "the report flags the negative control"; else ok; fi
-expect_measure "the noguard control fails" 2 -- --status --status-fault noguard --label stl4
-output_has "says which" "Status line (fault noguard): fail: The stop while the run loop runs (C4)"
-output_has "and the real quit's second unregister" "At exit, after the real quit: one unregister in all"
+if report_of stl3 | grep -Fq 'status_fault nocoalesce (a negative control: it must fail exactly the checks marked expected): control ok'; then ok; else bad "the report doesn't say the control is ok"; fi
+expect_measure "the noguard control fails the stop and the exit, and only those: a pass of the control" 0 -- --status --status-fault noguard --label stl4
+output_has "says so" "Status line (fault noguard): control ok, failed as expected: The stop while the run loop runs (C4)"
+output_has "with the real quit's second unregister" "; At exit, after the real quit: one unregister in all"
 if grep -Fq "The real quit stopped the host too" <<< "$OUTPUT"; then bad "the noguard control fails the real quit's own stop"; else ok; fi
 echo status_noquitstop > "$FAKE/app_mode"
 expect_measure "a real quit that never stops the host fails it (C4)" 2 -- --status --label stl9
 output_has "says which" "Status line: fail: The real quit stopped the host too (C4)"
 expect_measure "and with no provider" 2 -- --status --no-provider --label stl10
 output_has "says which" "Status line (no provider): fail: The real quit stopped the host too (C4)"
-expect_measure "and the noguard control's real quit unregisters nothing" 2 -- --status --status-fault noguard --label stl11
-output_has "says which" "The real quit stopped the host too (C4)"
+expect_measure "a noguard control that also fails the real quit's stop is wrong" 2 -- --status --status-fault noguard --label stl11
+output_has "says which" "Status line (fault noguard): fail: control wrong: also failed: The real quit stopped the host too (C4)"
+output_has "and exits" "the --status-fault noguard negative control didn't fail exactly its own checks"
+if report_of stl11 | grep -q '^- status line, status r1 app: the noguard control, control wrong: also failed: The real quit stopped the host too (C4)'; then ok; else bad "the report doesn't flag the wrong control"; fi
+expect_measure "and a nocoalesce control with a check more is wrong too" 2 -- --status --status-fault nocoalesce --label stl12
+output_has "says which" "Status line (fault nocoalesce): fail: control wrong: also failed: The real quit stopped the host too (C4)"
+output_has "and exits" "the --status-fault nocoalesce negative control didn't fail exactly its own checks"
 echo status_listdraw > "$FAKE/app_mode"
 expect_measure "a list draw under the pill fails it (C8)" 2 -- --status --label stl5
 output_has "says which" "Status line: fail: The storm: reads at most one per 250 ms and one more"
@@ -5326,8 +5335,8 @@ if [ -n "$(ls "$ROOT/out/stl6.status.r1.app.a1" | grep '^status-.*\.png$')" ]; t
 expect_measure "and on bound-mixed.txt (C3)" 0 -- --status --layout "$PL/bound-mixed.txt" --label stl7
 output_has "its verdict" "Status line (the panel rule, bound-mixed.txt): pass"
 same "its rule" "$(plan_status "$ROOT/out/stl7.status.r1.app.a1/plan.json" | awk '{ print $3 }')" "mixed"
-expect_measure "noguard with a rule fails too" 2 -- --status --status-fault noguard --layout "$PL/bound-mixed.txt" --label stl8
-output_has "says which" "Status line (the panel rule, bound-mixed.txt) (fault noguard): fail: The stop while the run loop runs (C4)"
+expect_measure "noguard with a rule fails its set too: a pass of the control" 0 -- --status --status-fault noguard --layout "$PL/bound-mixed.txt" --label stl8
+output_has "says so" "Status line (the panel rule, bound-mixed.txt) (fault noguard): control ok, failed as expected: The stop while the run loop runs (C4)"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: group pattern (P9-5)"

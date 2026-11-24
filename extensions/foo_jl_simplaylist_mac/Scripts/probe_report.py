@@ -124,8 +124,10 @@ The status line host (p9s-design S6, measure_open_path.sh --status): one launch 
 provider. --status-verdict prints its verdict, pass or fail and which, and exits 2 on a fail: one provider enumerated after the
 first draw and asked nothing before it, the pill shown with nothing moved, the storm's reads, draws and list draws in their
 bounds (C8), the hit tests, the popover, the images or the panel rule's steps, the stop with the run loop running (C4), one
-unregister at exit, a clean quit; or with no provider, nothing read, made or queued (D3, C7). The report's "Status line"
-section holds the checks; a negative control's (status_fault) failure isn't flagged.
+unregister at exit, a clean quit; or with no provider, nothing read, made or queued (D3, C7). A negative control (the plan's
+status_fault) must fail exactly its own checks (STATUS_FAULT_FAILS): then it prints "control ok, failed as expected: " and
+them, and exits 0; any other set prints "fail: control wrong: " and the difference, and exits 2. The report's "Status line"
+section holds the checks, and flags a control only when its set is wrong.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -7892,8 +7894,8 @@ def prefs_flags(launches):
 # and last the stop with the run loop running (C4): no provider call and no pill draw after it, and at exit one unregister
 # in all and the real quit's own stop one more than the trial's. With "rule": "panels" (status-panels.txt) or "mixed"
 # (bound-mixed.txt) the rule steps take the storm's place (D6, C3). With "provider": false (--no-provider) nothing is read,
-# no pill made and no panel hop queued (D3, C7). The plan's status_fault (nocoalesce, noguard) is a negative control whose
-# verdict must fail.
+# no pill made and no panel hop queued (D3, C7). The plan's status_fault (nocoalesce, noguard) is a negative control, which
+# must fail exactly its checks in STATUS_FAULT_FAILS.
 STATUS_PNGS = ("status-aqua.png", "status-dark.png", "status-glass.png", "status-popover.png")
 STATUS_READ_MS = 250       # Core/StatusLineModel.h's Coalescer::kIntervalMs
 STATUS_STORM_FIRES = 150   # OpenPathProbe.mm's kStatusStormFires: 50 Hz for 3 s
@@ -7933,6 +7935,18 @@ STATUS_NONE = ("No provider: nothing read, no pill made, no panel hop queued, on
 STATUS_QUIT_CLEAN = "The launch quit clean: on_quit reached, its wait ended, no crash (quit-check)"
 STATUS_PLAYED = "Nothing played: no guard stop (K2)"
 
+# Each negative control's exact failure set (D324), the one place it is kept: measure_open_path.sh --status-fault prints the
+# verdict and exits by it. A control whose failed checks are exactly these is a pass of the control; one that misses one, or
+# fails one more, failed for a reason it wasn't built to show. nocoalesce breaks the storm's read bound and nothing else.
+# noguard fails the stop while the run loop runs and the at-exit check (the late callbacks reach the provider; the real
+# quit's stop unregisters the kept providers a second time), never STATUS_REAL_QUIT: that one more unregister at exit is
+# the only check that the real quit's stop unregisters at all.
+STATUS_FAULT_FAILS = {
+    "nocoalesce": (STATUS_STORM,),
+    "noguard": (STATUS_QUIT, STATUS_EXIT),
+}
+STATUS_CONTROL_OK = "control ok"
+
 
 def status_trial_of(launch):
     return next((t for t in launch.trials if t.fields.get("kind") == "status"), None)
@@ -7951,6 +7965,13 @@ def status_spec(launch, trial):
     """What the plan asked of the trial: whether a provider is registered, and the rule."""
     spec = plan_trial(launch, trial)
     return spec.get("provider", True) is not False, spec.get("rule") or "none"
+
+
+def status_fault_of(launch):
+    """The negative control a launch is: its plan's status_fault, or with none there the probe's "# status_fault" line;
+    None for a plain status launch."""
+    asked = launch.plan.get("status_fault") if isinstance(launch.plan, dict) else None
+    return asked or launch.status_fault or None
 
 
 def status_enum_problems(launch, provider):
@@ -8131,8 +8152,12 @@ def status_checks(launch):
     status = trial.end_fields.get("status")
     checks = [("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished"))]
     begin = trial.fields
-    checks.append(("The trial as the plan asked: %s, rule %s" % ("a provider" if provider else "no provider", rule),
-                   begin.get("provider") == ("1" if provider else "0") and begin.get("rule") == rule,
+    fault = status_fault_of(launch)
+    # The fault as the trial began: a plan's status_fault the probe didn't run is no control at all.
+    checks.append(("The trial as the plan asked: %s, rule %s%s" % ("a provider" if provider else "no provider", rule,
+                                                                  ", fault %s" % fault if fault else ""),
+                   begin.get("provider") == ("1" if provider else "0") and begin.get("rule") == rule and
+                   begin.get("fault", "none") == (fault or "none"),
                    status_got(begin, "provider", "rule", "fault")))
 
     def check(what, problems, evidence):
@@ -8192,14 +8217,37 @@ def status_failures(launch):
     return [what for what, passed, _ in status_checks(launch) if not passed]
 
 
+def status_verdict_of(launch, checks=None):
+    """A status launch's verdict from its checks: pass, or fail and which; for a negative control, "control ok, failed as
+    expected: " and its checks when exactly its STATUS_FAULT_FAILS failed, else "fail: control wrong: " and the difference."""
+    failed = [what for what, passed, _ in (status_checks(launch) if checks is None else checks) if not passed]
+    fault = status_fault_of(launch)
+    if fault is None:
+        return "pass" if not failed else "fail: " + "; ".join(failed)
+    expected = STATUS_FAULT_FAILS.get(fault)
+    if expected is None:
+        return "fail: status_fault %s is no negative control this report knows (%s)" % (fault,
+                                                                                       ", ".join(sorted(STATUS_FAULT_FAILS)))
+    extra = [what for what in failed if what not in expected]
+    missing = [what for what in expected if what not in failed]
+    if not extra and not missing:
+        return "%s, failed as expected: %s" % (STATUS_CONTROL_OK, "; ".join(expected))
+    return "fail: control wrong: " + " | ".join((["also failed: " + "; ".join(extra)] if extra else []) +
+                                                (["expected to fail but passed: " + "; ".join(missing)] if missing else []))
+
+
+def status_passed(verdict):
+    """Whether a status verdict passes: a plain launch's pass, or a negative control that failed as expected."""
+    return verdict == "pass" or verdict.startswith(STATUS_CONTROL_OK + ", ")
+
+
 def status_verdict(folder):
-    """One status launch: pass, or fail and which checks."""
+    """One status launch: pass, or fail and which checks; a negative control, whether it failed exactly as expected."""
     launch = verdict_launch(folder)
     launch.done = read_done(folder)
     if status_trial_of(launch) is None:
         return "fail: no status trial in this launch"
-    failed = status_failures(launch)
-    return "pass" if not failed else "fail: " + "; ".join(failed)
+    return status_verdict_of(launch)
 
 
 def status_launches(launches):
@@ -8218,22 +8266,34 @@ def status_lines_of(launches):
              "list: look, don't publish.", ""]
     for launch in taken:
         checks = status_checks(launch)
-        failed = [what for what, passed, _ in checks if not passed]
-        fault = launch.status_fault
-        lines.extend(["%s%s: %s." % (launch.describe(), ", status_fault %s (a negative control: it must fail)" % fault
-                                     if fault else "", "FAIL" if failed else "pass"), "",
-                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        verdict = status_verdict_of(launch, checks)
+        fault = status_fault_of(launch)
+        expected = STATUS_FAULT_FAILS.get(fault, ()) if fault else ()
+        if fault:
+            head = "%s, status_fault %s (a negative control: it must fail exactly the checks marked expected): %s." % (
+                launch.describe(), fault, verdict)
+        else:
+            head = "%s: %s." % (launch.describe(), "pass" if status_passed(verdict) else "FAIL")
+        lines.extend([head, "", "| Check | Result | What it rests on |", "|---|---|---|"])
         for what, passed, evidence in checks:
-            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+            if what in expected:
+                result = "pass, expected to FAIL" if passed else "FAIL, expected"
+            else:
+                result = "pass" if passed else "FAIL"
+            lines.append("| %s | %s | %s |" % (what, result, evidence))
         lines.append("")
     return lines
 
 
 def status_flags(launches):
-    """A failing status launch's checks, but a negative control's, whose failure is what it shows."""
+    """A failing status launch's checks; for a negative control, whose failure is what it shows, only a wrong set."""
     flags = []
     for launch in status_launches(launches):
-        if launch.status_fault:
+        fault = status_fault_of(launch)
+        if fault:
+            verdict = status_verdict_of(launch)
+            if not status_passed(verdict):
+                flags.append("status line, %s: the %s control, %s" % (launch.describe(), fault, verdict[len("fail: "):]))
             continue
         flags.extend("status line, %s: %s" % (launch.describe(), what) for what in status_failures(launch))
     return flags
@@ -10208,7 +10268,9 @@ def main():
     parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4, with Try JL "
                         "Shell's card from P9-10): pass, or fail and which checks")
     parser.add_argument("--status-verdict", metavar="FOLDER", help="prints what one --status launch came to (p9s-design S6): "
-                        "pass, or fail and which checks; exits 2 on a fail")
+                        "pass, or fail and which checks; a negative control (the plan's status_fault), \"control ok, failed "
+                        "as expected: \" and its checks when it failed exactly those, else \"fail: control wrong: \" and the "
+                        "difference; exits 2 on a fail")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -10257,7 +10319,7 @@ def main():
             sys.exit("no such folder: " + args.status_verdict)
         verdict = status_verdict(args.status_verdict)
         print(verdict)
-        if verdict != "pass":
+        if not status_passed(verdict):
             sys.exit(2)
         return
     if args.group_pattern_verdict:

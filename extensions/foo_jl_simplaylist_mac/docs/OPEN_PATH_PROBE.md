@@ -2804,9 +2804,9 @@ Browsing would (`browsingModeRead` with offered true), the negative control of `
 probe logs `# browsing_offered on`, and `# browsing_offered_error reason=not_a_bool` for a value that is neither `true` nor
 `false`, which changes nothing. A normal build has no such field: it never offers Browsing (`kBrowsingOffered`).
 `status_fault` is optional, from S6 (p9s-design section 6, C4): `"nocoalesce"` has the status line host read every change at
-once, and `"noguard"` has the status trial's quit step stop the host without its guard, each a negative control whose verdict
-must fail ("Status line"). The probe logs `# status_fault nocoalesce|noguard`, and `# status_fault_error reason=unknown_fault`
-for any other value, which runs no fault and which the report flags. A normal build has no such field.
+once, and `"noguard"` has the status trial's quit step stop the host without its guard, each a negative control that must
+fail exactly its own checks ("Status line"). The probe logs `# status_fault nocoalesce|noguard`, and `# status_fault_error
+reason=unknown_fault` for any other value, which runs no fault and which the report flags. A normal build has no such field.
 `group_preset` is optional, from P9-5: `"invariant"` pins the group pattern trial's preset B as `group_presets` for the whole
 launch, before any panel reads its settings ("Group pattern"). The probe logs `# group_preset name=invariant status=pinned
 spec_hash=`, and `# group_preset status=unknown` for any other value, which pins nothing.
@@ -4250,9 +4250,16 @@ The negative controls, each a probe-only plan field, `status_fault`: `--status-f
 at once (`Core/StatusLineModel.h`'s `Coalescer` at interval 0, set at enumeration), so the storm's reads break their bound;
 `--status-fault noguard` has the quit step's stop unregister from the provider but set no quitting flag and keep the providers,
 so the late callbacks reach it (a read, a call after the stop, a pill draw) and the real quit's stop unregisters a second time.
-Each must fail the verdict (noguard on the stop and at exit, never on the real quit's own stop, which unregisters there), and
-the driver says so and exits 2. The probe logs `# status_fault nocoalesce|noguard`, and `# status_fault_error
-reason=unknown_fault` for any other value, which runs no fault.
+Each must fail exactly its own checks, kept in one place, `probe_report.py`'s `STATUS_FAULT_FAILS` (D324): nocoalesce only the
+storm; noguard only the stop while the run loop runs (`STATUS_QUIT`) and the at-exit check (`STATUS_EXIT`), never the real
+quit's own stop (`STATUS_REAL_QUIT`), whose one more unregister at exit is the only check that the real quit's stop
+unregisters. Exactly that set is a pass of the control: the driver prints `Status line (fault nocoalesce): control ok, failed
+as expected: The storm: ...` (or `(fault noguard): control ok, failed as expected: The stop while the run loop runs (C4):
+...; At exit, after the real quit: ...`) and exits 0. Any other set, one expected check that passed or one more that failed,
+is a control that failed for another reason: `fail: control wrong: also failed: <checks> | expected to fail but passed:
+<checks>`, and exit 2. The probe logs `# status_fault nocoalesce|noguard`, and `# status_fault_error reason=unknown_fault` for
+any other value, which runs no fault: the trial then begins with `fault=none`, which the plan-asked check fails, so such a
+launch is a wrong control too.
 
 ```
 # trial_begin    <t_ns>  index= kind=status provider=0|1 rule=none|panels|mixed fault=none|nocoalesce|noguard panels=
@@ -4282,11 +4289,12 @@ A panel's class is `plain` (no `jl_bind`, its chrome shown), `chrome_none`, or w
 `other`); a playlist's is the bound steps' (`f10k`, `f50k`, `scratch`, `other`). Nothing but the probe's own text reaches the
 events file.
 
-`probe_report.py --status-verdict <folder>` passes, and exits 0, when: the trial ended `ok`, with the provider and the rule the
-plan asked for; one `status_enum` after the first `draw_r1`, finding 1 provider (0 with none), and no provider call before the
-first draw; every `status_settle` ok; and with a provider: the pill shown on the panel the rule picks first (`plain`, or `f10k`
-on status-panels.txt), 20 pt high, at least 6 pt from the clip's right and bottom, above the scroll view, the only pill view,
-with nothing moved; then without a rule: 150 fires, reads at least 1 and at most ⌈ms/250⌉+1, draws at most reads+1,
+`probe_report.py --status-verdict <folder>` passes, and exits 0, when: the trial ended `ok`, with the provider, the rule and
+the fault (`trial_begin`'s `fault=`) the plan asked for; one `status_enum` after the first `draw_r1`, finding 1 provider (0
+with none), and no provider call before the first draw; every `status_settle` ok; and with a provider: the pill shown on the
+panel the rule picks first (`plain`, or `f10k` on status-panels.txt), 20 pt high, at least 6 pt from the clip's right and
+bottom, above the scroll view, the only pill view, with nothing moved; then without a rule: 150 fires, reads at least 1 and
+at most ⌈ms/250⌉+1, draws at most reads+1,
 `list_draws=0`, `off_main=0`; `inside=pill corner=list scroll_moved=1 drag_types_same=1`; the popover pressed open with its 3
 rows and `refreshed=1`, stale and shown on the hide, gone on the close; the hide; the four images; `panel_hops` at least 1
 (C7's counter counts); with a rule: each step's pill on its expected panel, one pill, none on the chrome-none panel, nothing
@@ -4296,13 +4304,18 @@ provider, `shown=0` in every line, no pill view, `panel_hops=0`, `first_draw_hop
 `status_pill` mark. Always: `status_exit` with one unregister (none with no provider), no call after it and none off main;
 its `stops` one more than `status_quit`'s (the real quit's own stop), and after a noguard stop its `unregistered` one more
 too; the launch's quit clean (`quit=clean`, quit-check: no crash report); nothing played. A fail prints `fail:` and the
-checks, and exits 2. The report's "Status line" section holds the checks for each launch of a label, and a negative
-control's launch (`status_fault`) is shown as one and not flagged.
+checks, and exits 2. A negative control's launch (the plan's `status_fault`, or the probe's `# status_fault` line with none
+there) is judged against its set instead: `control ok, failed as expected: <checks>` and exit 0, or `fail: control wrong: ...`
+and exit 2, as above. The report's "Status line" section holds the checks for each launch of a label, a control's expected
+checks marked `FAIL, expected` (or `pass, expected to FAIL`); it flags a failing launch, and a control only when its set is
+wrong.
 
 The unit side: `Tests/StatusLineModelTests.cpp` holds the model's rules (the coalescer at 250 ms and at 0, the panel rule,
 the reducer), `Tests/SimPlaylistStatusPillTests.mm` and `Tests/SimPlaylistStatusPopoverTests.mm` the views window-less, and
 `Tests/probe_report_check.py` the verdict on four fixtures (`statusok`, `statusrule`, `statusmixed`, `statusnone`), each check
-broken one at a time, both controls' shapes included.
+broken one at a time, both controls' sets included: each control's exact set passes, and a noguard control that also fails
+the real quit's stop, one that doesn't fail its stop, a nocoalesce control with a check more or with its storm in bounds, and
+a fault the probe didn't run each fail.
 
 **Not verified in the host** until `--status` runs on this step's archive: whether an `NSPopover` opened by
 `accessibilityPerformPress` in a launch behind the daily instance's window stays open for the popover step, whether a

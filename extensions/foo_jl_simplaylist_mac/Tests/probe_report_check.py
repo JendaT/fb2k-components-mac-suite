@@ -6867,12 +6867,72 @@ def st_noguard(exit_unregistered="2", exit_stops="1"):
     return st_events(edit)
 
 
-check("status: the noguard control fails the stop and the exit, not the real quit's stop", st_case(st_noguard()),
+def st_fault(fault, ran=None):
+    """A --status-fault launch: the plan's status_fault as measure_open_path.sh writes it, and what the probe ran (ran, the
+    fault asked for unless given; "none" for none): its "# status_fault" line and the trial's fault= as it began."""
+    ran = fault if ran is None else ran
+
+    def plan(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            loaded = json.load(f)
+        loaded["status_fault"] = fault
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(loaded, f)
+
+    def events(lines):
+        out = [l.replace(" fault=none ", " fault=%s " % ran) if l.startswith("# trial_begin\t") else l for l in lines]
+        return out + (["# status_fault\t400000000\t%s" % ran] if ran != "none" else [])
+    return both(plan, st_events(events))
+
+
+def st_ok(*whats):
+    return "control ok, failed as expected: " + "; ".join(whats)
+
+
+def st_wrong(extra=(), missing=()):
+    return "fail: control wrong: " + " | ".join((["also failed: " + "; ".join(extra)] if extra else []) +
+                                                (["expected to fail but passed: " + "; ".join(missing)] if missing else []))
+
+
+ST_NOCOALESCE_STORM = st_events(lambda lines: [
+    l.replace("reads=13 line_calls=13 draws=13", "reads=150 line_calls=150 draws=150") for l in lines])
+
+# Each control's exact set (D324): noguard fails the stop and the exit, never the real quit's stop; nocoalesce the storm.
+check("status: the controls' sets", report.STATUS_FAULT_FAILS,
+      {"nocoalesce": (report.STATUS_STORM,), "noguard": (report.STATUS_QUIT, report.STATUS_EXIT)})
+check("status: noguard's lines without the plan's fault, a plain run: the stop and the exit fail", st_case(st_noguard()),
       st_fail(report.STATUS_QUIT, report.STATUS_EXIT))
-check("status: a noguard control whose real quit didn't unregister", st_case(st_noguard(exit_unregistered="1")),
-      st_fail(report.STATUS_QUIT, report.STATUS_EXIT, report.STATUS_REAL_QUIT))
-check("status: a noguard control whose real quit never stopped", st_case(st_noguard(exit_unregistered="1", exit_stops="0")),
-      st_fail(report.STATUS_QUIT, report.STATUS_EXIT, report.STATUS_REAL_QUIT))
+check("status: the noguard control fails its set: control ok", st_case(both(st_noguard(), st_fault("noguard"))),
+      st_ok(report.STATUS_QUIT, report.STATUS_EXIT))
+check("status: a noguard control whose real quit didn't unregister also fails the real quit's stop",
+      st_case(both(st_noguard(exit_unregistered="1"), st_fault("noguard"))), st_wrong(extra=[report.STATUS_REAL_QUIT]))
+check("status: a noguard control whose real quit never stopped", st_case(both(st_noguard(exit_unregistered="1", exit_stops="0"),
+                                                                              st_fault("noguard"))),
+      st_wrong(extra=[report.STATUS_REAL_QUIT]))
+check("status: a noguard control whose stop held the late callbacks", st_case(both(st_noguard(), st_fault("noguard"),
+                                                                                   st_events(lambda lines: [
+    l.replace("calls_after_stop=1 late_fires=20 pill_draws=1 reads=1", "calls_after_stop=0 late_fires=20 pill_draws=0 reads=0")
+    for l in lines]))), st_wrong(missing=[report.STATUS_QUIT]))
+check("status: a noguard control that also missed the popover", st_case(both(st_noguard(), st_fault("noguard"),
+                                                                             st_field("status_popover", "open", "0"))),
+      st_wrong(extra=[report.STATUS_POPOVER]))
+check("status: the nocoalesce control fails its set: control ok", st_case(both(ST_NOCOALESCE_STORM, st_fault("nocoalesce"))),
+      st_ok(report.STATUS_STORM))
+check("status: a nocoalesce control that also fails another check", st_case(both(
+    ST_NOCOALESCE_STORM, st_fault("nocoalesce"), st_field("status_hit", "corner", "pill"))), st_wrong(extra=[report.STATUS_HIT]))
+check("status: a nocoalesce control whose storm kept its bound", st_case(st_fault("nocoalesce")),
+      st_wrong(missing=[report.STATUS_STORM]))
+check("status: a nocoalesce control the probe didn't run", st_case(both(ST_NOCOALESCE_STORM, st_fault("nocoalesce", "none"))),
+      st_wrong(extra=["The trial as the plan asked: a provider, rule none, fault nocoalesce"]))
+check("status: one the probe ran with no plan's fault is a control too", st_case(both(ST_NOCOALESCE_STORM, st_events(
+    lambda lines: [l.replace(" fault=none ", " fault=nocoalesce ") for l in lines] + ["# status_fault\t400000000\tnocoalesce"]))),
+      st_ok(report.STATUS_STORM))
+check("status: a fault the report doesn't know", st_case(st_fault("other")),
+      "fail: status_fault other is no negative control this report knows (nocoalesce, noguard)")
+check("status: a control ok passes", report.status_passed(st_ok(report.STATUS_STORM)), True)
+check("status: a wrong one doesn't", report.status_passed(st_wrong(missing=[report.STATUS_STORM])), False)
+check("status: nor a plain fail", report.status_passed(st_fail(report.STATUS_STORM)), False)
 check("status: a crash at the quit", st_case(edit_file("measure.done", lambda lines: [
     l for l in lines if not l.startswith("quit=")])), st_fail(report.STATUS_QUIT_CLEAN))
 check("status: a guard stop", st_case(st_events(lambda lines: lines + ["# guard\t9000000000\tstop why=starting"])),
@@ -6927,23 +6987,30 @@ check("status: the plan asked for none and the launch had one", st_case(st_event
 check("status: an unregister at exit with none", st_case(st_field("status_exit", "unregistered", "1"), ST_NONE),
       st_fail(report.STATUS_EXIT))
 
-# The report: a section, a flag for a failing launch, none for a negative control.
+# The report: a section, a flag for a failing launch, none for a negative control that failed as expected, one for a control
+# whose set is wrong.
 with tempfile.TemporaryDirectory() as folder:
-    for name, label in ((ST_OK, "stpass"), (ST_OK, "stbad"), (ST_OK, "stfault")):
+    for name, label in ((ST_OK, "stpass"), (ST_OK, "stbad"), (ST_OK, "stfault"), (ST_OK, "stwrong")):
         target = os.path.join(folder, name.replace("statusok", label))
         shutil.copytree(os.path.join(FIXTURES, name), target)
     st_field("status_storm", "list_draws", "2")(os.path.join(folder, "stbad.status.r1.app.a1"))
     fault_folder = os.path.join(folder, "stfault.status.r1.app.a1")
-    st_events(lambda lines: [l for l in lines] + ["# status_fault\t400000000\tnocoalesce"])(fault_folder)
-    st_field("status_storm", "reads", "150")(fault_folder)
+    both(st_fault("nocoalesce"), st_field("status_storm", "reads", "150"))(fault_folder)
+    both(st_fault("nocoalesce"), st_field("status_storm", "reads", "150"),
+         st_field("status_hit", "corner", "pill"))(os.path.join(folder, "stwrong.status.r1.app.a1"))
     st_pass_text = report.make_report(folder, "stpass")[0]
     st_bad_text = report.make_report(folder, "stbad")[0]
     st_fault_text = report.make_report(folder, "stfault")[0]
+    st_wrong_text = report.make_report(folder, "stwrong")[0]
 check_true("status: the report has its section", "## Status line" in st_pass_text and "status r1 app: pass." in st_pass_text)
 check_true("status: a failing launch is flagged", "- status line, status r1 app: " + report.STATUS_STORM in st_bad_text)
-check_true("status: the negative control says so", "status_fault nocoalesce (a negative control: it must fail): FAIL." in
-           st_fault_text)
+check_true("status: the negative control says so", "status_fault nocoalesce (a negative control: it must fail exactly the "
+           "checks marked expected): " + st_ok(report.STATUS_STORM) + "." in st_fault_text)
+check_true("status: its storm row reads as expected", "| " + report.STATUS_STORM + " | FAIL, expected | " in st_fault_text)
 check_true("status: and isn't flagged", "- status line, " not in st_fault_text)
+check_true("status: a wrong control says why", st_wrong(extra=[report.STATUS_HIT]) + "." in st_wrong_text)
+check_true("status: and is flagged", "- status line, status r1 app: the nocoalesce control, control wrong: also failed: " +
+           report.STATUS_HIT in st_wrong_text)
 
 # The command line: exit 2 on a fail.
 with tempfile.TemporaryDirectory() as folder:
@@ -6955,6 +7022,16 @@ with tempfile.TemporaryDirectory() as folder:
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--status-verdict", os.path.join(folder, ST_OK)],
                           stdout=subprocess.PIPE, text=True)
     check("status: the verdict's exit on a fail", (done.returncode, done.stdout.strip()), (2, st_fail(report.STATUS_QUIT)))
+    control = os.path.join(folder, "control", ST_OK)
+    shutil.copytree(os.path.join(FIXTURES, ST_OK), control)
+    both(st_noguard(), st_fault("noguard"))(control)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--status-verdict", control], stdout=subprocess.PIPE, text=True)
+    check("status: the verdict's exit on a control ok", (done.returncode, done.stdout.strip()),
+          (0, st_ok(report.STATUS_QUIT, report.STATUS_EXIT)))
+    st_field("status_exit", "unregistered", "1")(control)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--status-verdict", control], stdout=subprocess.PIPE, text=True)
+    check("status: and on a wrong control", (done.returncode, done.stdout.strip()),
+          (2, st_wrong(extra=[report.STATUS_REAL_QUIT])))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

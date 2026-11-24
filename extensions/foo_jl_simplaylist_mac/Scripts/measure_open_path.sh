@@ -425,9 +425,13 @@
 #                  Or on Scripts/layouts/bound-mixed.txt (a plain panel and one bound to the 10k fixture): the plain panel
 #                  keeps the pill, then C3's step: its popover open and its root hidden, so within one hop the popover is
 #                  closed and the pill on the bound panel, and back on the plain panel once it shows again.
-#   --status-fault The status trial's negative controls, each a probe-only plan field whose verdict must fail (the driver
-#                  exits 2): nocoalesce reads every change at once, so the storm's reads break their bound (not with
-#                  --layout); noguard stops the host without its guard, so the late callbacks reach the provider (C4).
+#   --status-fault The status trial's negative controls, each a probe-only plan field that must fail exactly its own
+#                  checks (probe_report.py's STATUS_FAULT_FAILS, the one place they are kept): nocoalesce reads every change
+#                  at once, so the storm's reads break their bound, and only the storm fails (not with --layout); noguard
+#                  stops the host without its guard, so the late callbacks reach the provider (C4): only the stop while the
+#                  run loop runs and the at-exit check fail, never the real quit's own stop. Exactly that set is a pass of
+#                  the control: "Status line (fault <name>): control ok, failed as expected: <checks>", exit 0. Any other
+#                  set (one missing, or one more) prints "fail: control wrong: " and the difference, and exits 2.
 #   --no-provider  The status trial with no provider registered: nothing is added to the panel, no hop is queued on any
 #                  hook, no line is read (D3, C7). Not with --layout or --status-fault.
 #   --welcome-fault
@@ -2876,14 +2880,17 @@ run_status() {
     fi
     latest="$(roles_latest "$LABEL.status.r1.app")"
     [ -n "$latest" ] || fail_exit "no finished status launch for $LABEL"
+    # The report judges a negative control against its own failure set (STATUS_FAULT_FAILS) and exits by it: 0 for a pass
+    # or a control that failed exactly as expected, 2 for anything else.
     verdict="$("$REPORT" --status-verdict "$latest")"
     code=$?
     [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
     say "Status line$(status_run_text): $verdict"
     [ -n "$STATUS_RULE" ] || [ "$STATUS_NO_PROVIDER" = 1 ] ||
         say "The images: $latest/status-*.png (they show the list: look, don't publish)"
-    [ -z "$STATUS_FAULT" ] || say "--status-fault $STATUS_FAULT is a negative control: its verdict must fail."
-    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the status trial failed. See the report's \"Status line\"."
+    [ "$code" = 0 ] && return 0
+    [ -z "$STATUS_FAULT" ] || fail_exit "the --status-fault $STATUS_FAULT negative control didn't fail exactly its own checks. See the report's \"Status line\"."
+    fail_exit "a check of the status trial failed. See the report's \"Status line\"."
 }
 
 # ---------------------------------------------------------------------------------- the group pattern
