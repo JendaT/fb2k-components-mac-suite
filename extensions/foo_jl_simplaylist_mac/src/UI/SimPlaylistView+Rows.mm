@@ -20,6 +20,9 @@
 //  - A cover's arrival redraws the cell column (ArtColumnMarks.h's functions, the column rowsArtSide + 2 x
 //    kArtColumnGap wide), and a draw that stays inside it paints the rows' backgrounds, the headers and the covers, and
 //    lays out no track text, which starts right of it.
+//  - A decorator's row icon (p9s-design G1): while a provider exists (decorationGutterWidth > 0), the text band's last
+//    16 points, just left of the length's gap, hold it, centred, in List's font and colour; the title and artist end
+//    short of them. The cover cell, its marks and its redraw column stay put, and with no provider nothing moves.
 //
 //  SDK-free, as the view is: check_sdk_free compiles this file plain and as the probe build. Every target that links
 //  SimPlaylistView.mm links this file too (see SimPlaylistView+Styles.h).
@@ -29,6 +32,7 @@
 #import "SimPlaylistView+Styles.h"
 #import "SimPlaylistView+ListParts.h"
 #import "SimPlaylistViewDrawing.h"
+#import "IconGlyphs.h"
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
 #import "../Core/DecorationStore.h"
@@ -54,10 +58,17 @@ constexpr CGFloat kRowsCellTextGap = 4;
 constexpr CGFloat kRowsLengthGap = 12;
 // Between the title's line and the artist's.
 constexpr CGFloat kRowsLineGap = 1;
+// A decorator's row icon (G1): taken from the text band's right end, as wide as List's gutter column.
+constexpr CGFloat kRowsIconSlot = 16;
 
 // The covers' cell: the cover with kArtColumnGap on either side. ArtColumnMarks.h's column width.
 constexpr CGFloat rowsCellWidth(CGFloat side) {
     return side + 2 * kArtColumnGap;
+}
+
+// Where track text starts: right of the cell column, or kRowsTextInset in for an ungrouped playlist, which has no cell.
+constexpr CGFloat rowsTextX(bool grouped, CGFloat side) {
+    return grouped ? rowsCellWidth(side) + kRowsCellTextGap : kRowsTextInset;
 }
 
 // Immutable, one each for the process: the title, artist and header text cut at the end, the length right-aligned.
@@ -95,16 +106,22 @@ struct RowsText {
     NSDictionary *artist[2] = {nil, nil};
     NSDictionary *length[2] = {nil, nil};
     BOOL dimParentheses = NO;
+    // A decorator's row icon (G1), only while a provider exists: List's font for it, and its colour when the decoration
+    // gives none, unselected [0] and selected [1].
+    BOOL iconSlot = NO;
+    NSFont *iconFont = nil;
+    NSColor *iconColor[2] = {nil, nil};
 };
 
 CGFloat lineHeight(NSFont *font) {
     return font.ascender - font.descender;
 }
 
-RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX) {
+RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX, BOOL iconSlot) {
     RowsText text;
     text.textX = textX;
     text.dimParentheses = dimParentheses;
+    text.iconSlot = iconSlot;
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(displaySize);
     text.titleFont = fb2k_ui::rowFont(size);
     NSFont *artistFont = [NSFont systemFontOfSize:text.titleFont.pointSize - 1];
@@ -131,7 +148,53 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX)
         text.length[s] = @{NSFontAttributeName: lengthFont, NSForegroundColorAttributeName: secondary[s],
                            NSParagraphStyleAttributeName: right};
     }
+    if (iconSlot) {
+        // List's gutter rule (SimPlaylistView.mm's -drawSparseTrackRow:): the system font at the row font's size, the
+        // secondary text colour, or the selected text colour on a selected row.
+        text.iconFont = [NSFont systemFontOfSize:text.titleFont.pointSize];
+        text.iconColor[0] = fb2k_ui::secondaryTextColor();
+        text.iconColor[1] = selectedText;
+    }
     return text;
+}
+
+// Where a track row's length goes, right-aligned kRowsTextInset in from the row's right edge, and where its title and
+// artist end: kRowsLengthGap short of the length, or at that inset with no length. Before any icon slot is taken.
+struct RowsTrailing {
+    NSRect length = NSZeroRect;
+    CGFloat textRight = 0;
+};
+
+RowsTrailing rowsTrailing(NSRect rect, NSString *length, NSDictionary *lengthAttrs, CGFloat lengthHeight) {
+    RowsTrailing trailing;
+    const CGFloat right = NSMaxX(rect) - kRowsTextInset;
+    trailing.textRight = right;
+    if (length.length > 0) {
+        const CGFloat width = std::ceil([length sizeWithAttributes:lengthAttrs].width);
+        const CGFloat y = NSMinY(rect) + std::round((NSHeight(rect) - lengthHeight) / 2);
+        trailing.length = NSMakeRect(right - width, y, width, lengthHeight);
+        trailing.textRight = right - width - kRowsLengthGap;
+    }
+    return trailing;
+}
+
+// The icon slot (G1): the last kRowsIconSlot points of a text band that ends at textRight, the row's full height.
+NSRect rowsIconSlot(NSRect rect, CGFloat textRight) {
+    return NSMakeRect(textRight - kRowsIconSlot, NSMinY(rect), kRowsIconSlot, NSHeight(rect));
+}
+
+// A decoration's icon centred in its slot, in List's font and colour: the decoration's own colour, else the text's
+// (RowsText's iconColor). Nothing for no decoration, no icon, or an id IconGlyphs.h doesn't know.
+void drawRowIcon(RowDecoration *decoration, NSRect slot, BOOL selected, const RowsText &text) {
+    if (decoration.iconId == 0) return;
+    NSString *glyph = glyphForIconId(decoration.iconId);
+    if (!glyph) return;
+    NSColor *color = simplaylist::drawing::colorFromRGBA(decoration.iconRGBA) ?: text.iconColor[selected ? 1 : 0];
+    NSDictionary *attrs = @{NSFontAttributeName: text.iconFont, NSForegroundColorAttributeName: color};
+    const NSSize size = [glyph sizeWithAttributes:attrs];
+    [glyph drawAtPoint:NSMakePoint(NSMinX(slot) + std::round((NSWidth(slot) - size.width) / 2),
+                                   NSMinY(slot) + std::round((NSHeight(slot) - size.height) / 2))
+        withAttributes:attrs];
 }
 
 // The track's title, artist and length, from the view's cache or else the data source, which may answer nil (no text
@@ -150,7 +213,8 @@ NSArray<NSString *> *rowsTextForIndex(SimPlaylistView *view, NSInteger playlistI
 
 // Title over artist from text.textX, the length right-aligned 8 points in from the right, each line cut where the next
 // thing starts. The title carries the playing mark, or the echo's (W17), and List's dimmed parentheses; a decoration's
-// strikethrough strikes all three, as List's strikes every cell. With no artist the title is centred alone.
+// strikethrough strikes all three, as List's strikes every cell. With no artist the title is centred alone. With an icon
+// slot (G1) the decoration's icon sits just left of the length's gap, and the title and artist end where the slot starts.
 void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect rect, BOOL selected, BOOL playing,
                    BOOL echo, RowDecoration *decoration, const RowsText &text) {
     const int s = selected ? 1 : 0;
@@ -164,14 +228,15 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     }
     const BOOL strike = decoration.strikethrough;
 
-    const CGFloat right = NSMaxX(rect) - kRowsTextInset;
-    CGFloat textRight = right;
-    if (length.length > 0) {
-        NSDictionary *attrs = strike ? struck(text.length[s]) : text.length[s];
-        const CGFloat width = std::ceil([length sizeWithAttributes:attrs].width);
-        const CGFloat y = NSMinY(rect) + std::round((NSHeight(rect) - text.lengthHeight) / 2);
-        [length drawInRect:NSMakeRect(right - width, y, width, text.lengthHeight) withAttributes:attrs];
-        textRight = right - width - kRowsLengthGap;
+    NSDictionary *lengthAttrs = nil;
+    if (length.length > 0) lengthAttrs = strike ? struck(text.length[s]) : text.length[s];
+    const RowsTrailing trailing = rowsTrailing(rect, length, lengthAttrs, text.lengthHeight);
+    if (length.length > 0) [length drawInRect:trailing.length withAttributes:lengthAttrs];
+    CGFloat textRight = trailing.textRight;
+    if (text.iconSlot) {
+        const NSRect slot = rowsIconSlot(rect, textRight);
+        if (NSMinX(slot) >= text.textX) drawRowIcon(decoration, slot, selected, text);
+        textRight = NSMinX(slot);
     }
     const CGFloat width = textRight - text.textX;
     if (width <= 0) return;
@@ -232,9 +297,10 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     // again; no track text, which is all right of it.
     const BOOL onlyCell =
         grouped && NSMaxX(dirtyRect) <= simplaylist::art::artColumnRightEdge(cellWidth, side, [self artScale]);
+    // The icon slot only while a provider exists (G1), so with none every row draws as before.
     const RowsText text = onlyCell ? RowsText{}
-                                   : makeRowsText(self.displaySize, self.dimParentheses,
-                                                  grouped ? cellWidth + kRowsCellTextGap : kRowsTextInset);
+                                   : makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, side),
+                                                  self.decorationGutterWidth > 0);
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playingIndex = self.playingIndex;
     const NSInteger echoIndex = self.echoIndex;

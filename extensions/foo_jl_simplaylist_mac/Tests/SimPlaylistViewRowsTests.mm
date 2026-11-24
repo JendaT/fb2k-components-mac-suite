@@ -11,8 +11,11 @@
 //  and with none the first track at 0; the selection and the playing row filled from x 0; the art plan with no group
 //  column to gate it; the cell column a cover's arrival redraws and marks, and a draw inside it that lays out no text;
 //  and List's bytes the same after a round trip through Rows in the same process; the echo (W17): -1 draws as before it
-//  existed, a row from x 0 in the playing tint at half its alpha with the title's mark, unlike a plain or the playing row.
-//  Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//  existed, a row from x 0 in the playing tint at half its alpha with the title's mark, unlike a plain or the playing row;
+//  a decorator's row icon (p9s-design G1): inked in the 16-point slot just left of the length's gap and nowhere else, in
+//  its own colour or the text's, the title cut where the slot starts, none with decorations off (today's bytes) or for no
+//  or an unknown icon, and none where the row has no room for the slot. Art is at scale 1, as a view with no window has it.
+//  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -25,6 +28,8 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/Core/DecorationStore.h"
+#import "../../../shared/UIStyles.h"
 #include "../src/Core/DisplayStyle.h"
 
 #include <cmath>
@@ -49,6 +54,29 @@ using namespace fixtures;
     _plans++;
     _lastGroups = groups;
     _lastVisibleGroups = visibleGroups;
+}
+@end
+
+// Decorations as a provider's come back (G1): every track iconId in iconRGBA, no tint, and with iconId 0 a decoration
+// with no icon. With longTitles each title is 200 l's, which runs into the length and, being narrow, is cut within a few
+// points of where its band ends.
+@interface IconDecorationSource : FakeViewDataSource
+@property (nonatomic) uint32_t iconId;
+@property (nonatomic) uint32_t iconRGBA;
+@property (nonatomic) BOOL longTitles;
+@end
+
+@implementation IconDecorationSource
+- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForIndex:(NSInteger)playlistIndex {
+    RowDecoration *decoration = [[RowDecoration alloc] init];
+    decoration.iconId = _iconId;
+    decoration.iconRGBA = _iconRGBA;
+    return decoration;
+}
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    NSArray<NSString *> *values = [super playlistView:view rowsTextForIndex:playlistIndex];
+    if (!_longTitles) return values;
+    return @[[@"" stringByPaddingToLength:200 withString:@"l" startingAtIndex:0], values[1], values[2]];
 }
 @end
 
@@ -494,6 +522,193 @@ void testRoundTripThroughRows() {
     }
 }
 
+// --- A decorator's row icon (p9s-design G1) ---
+
+// Pure green, 0xRRGGBBAA, which nothing else in Rows draws.
+const uint32_t kGreenRGBA = 0x00FF00FF;
+// jl_icon_circle_filled (shared/jl_decorator_api.h): the most ink of the glyphs.
+const uint32_t kIconFilled = 4;
+
+// Pixels at least half covered by pure green over the light background: the icon.
+int greenCount(const Bitmap &bitmap, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
+    int count = 0;
+    for (CGFloat y = y0; y < y1; y++) {
+        for (CGFloat x = x0; x < x1; x++) {
+            const RGBA p = bitmap.at(x, y);
+            if (p.g > 200 && p.r < 128 && p.b < 128) count++;
+        }
+    }
+    return count;
+}
+
+// As the controller makes a view with a provider: decorations on and List's 16-point gutter.
+void decorate(const HostedView &host) {
+    host.view.decorationsEnabled = YES;
+    host.view.decorationGutterWidth = 16;
+}
+
+// Track index's icon slot as the draw takes it: its length "D<index>" right-aligned 8 points in from the right, 12 points
+// between the length and the text band, and the band's last 16 points, across the row's height.
+NSRect iconSlot(const HostedView &host, NSInteger index) {
+    NSFont *lengthFont = fb2k_ui::monospacedDigitFont(static_cast<fb2k_ui::SizeVariant>(1));
+    NSString *length = [NSString stringWithFormat:@"D%ld", (long)index];
+    const CGFloat width = std::ceil([length sizeWithAttributes:@{NSFontAttributeName: lengthFont}].width);
+    const NSRect row = trackRect(host, index);
+    const CGFloat textRight = NSMaxX(row) - 8 - width - 12;
+    return NSMakeRect(textRight - 16, NSMinY(row), 16, NSHeight(row));
+}
+
+// With a provider each track row's icon is in its slot, in the decoration's colour, and nowhere else: not in the cover's
+// cell, the text, the length or a header; the covers and titles draw as before.
+void testDecoratorIcon() {
+    g_context = "decorator icon";
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    HostedView host = rowsView(rowsSettings(1), rawGrouped(), 0, [IconDecorationSource class]);
+    IconDecorationSource *source = (IconDecorationSource *)host.source;
+    source.iconId = kIconFilled;
+    source.iconRGBA = kGreenRGBA;
+    source.artImage = solidCover();
+    decorate(host);
+    CHECK_DOUBLE_EQ(NSWidth(host.view.bounds), kVisible.width, "the gutter widens no Rows document");
+    const Bitmap bitmap = drawSlice(host.view, host.view.bounds, kLight);
+    bool inked = true, onlyThere = true, centred = true, covers = true, titles = true, lengths = true;
+    for (NSInteger i = 0; i < 24; i++) {
+        const NSRect row = trackRect(host, i);
+        const NSRect slot = iconSlot(host, i);
+        const int inSlot = greenCount(bitmap, NSMinX(slot), NSMinY(slot), NSMaxX(slot), NSMaxY(slot));
+        if (inSlot < 20) inked = false;
+        if (greenCount(bitmap, 0, NSMinY(row), NSWidth(row), NSMaxY(row)) != inSlot) onlyThere = false;
+        const int left = greenCount(bitmap, NSMinX(slot), NSMinY(slot), NSMidX(slot), NSMaxY(slot));
+        const int top = greenCount(bitmap, NSMinX(slot), NSMinY(slot), NSMaxX(slot), NSMidY(slot));
+        if (std::abs(2 * left - inSlot) > inSlot / 4 || std::abs(2 * top - inSlot) > inSlot / 4) centred = false;
+        if (!coverInCell(bitmap, row)) covers = false;
+        if (inkCount(bitmap, kTextX, NSMinY(row), NSMinX(slot), NSMinY(row) + 25, background, 24) < 10) titles = false;
+        if (inkCount(bitmap, NSMaxX(slot) + 12, NSMinY(row), NSWidth(row), NSMaxY(row), background, 24) < 10) {
+            lengths = false;
+        }
+    }
+    CHECK(inked, "each track row's icon inks its 16-point slot");
+    CHECK(onlyThere, "and none of it falls anywhere else in the row");
+    CHECK(centred, "centred in the slot, across and down");
+    CHECK(covers, "the covers stay in their cells");
+    CHECK(titles, "the titles still draw from x 56");
+    CHECK(lengths, "and the lengths right of the slot's gap");
+    int inHeaders = 0;
+    for (NSInteger g = 0; g < 4; g++) {
+        const NSRect header = [host.view rectForRow:[host.view rowForGroupHeader:g]];
+        inHeaders += greenCount(bitmap, 0, NSMinY(header), NSWidth(header), NSMaxY(header));
+    }
+    CHECK_EQ(inHeaders, 0, "no header row has an icon");
+    CHECK_EQ(host.source.valuesAsked.count, (NSUInteger)0, "still no column values asked");
+}
+
+// A colour as it lands over an opaque one: the secondary text colour is translucent.
+RGBA over(RGBA top, RGBA under) {
+    const double a = top.a / 255.0;
+    return {(int)std::lround(top.r * a + under.r * (1 - a)), (int)std::lround(top.g * a + under.g * (1 - a)),
+            (int)std::lround(top.b * a + under.b * (1 - a)), 255};
+}
+
+// A decoration with no colour of its own: List's rule, the secondary text colour, and the selected text colour on a
+// selected row, in light and dark.
+void testDecoratorIconColour() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("decorator icon colour, ") + ([appearance isEqualToString:kLight] ? "light" : "dark");
+        HostedView host = rowsView(rowsSettings(1), rawGrouped(), 0, [IconDecorationSource class]);
+        ((IconDecorationSource *)host.source).iconId = kIconFilled;
+        decorate(host);
+        [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA secondary = over(resolved(fb2k_ui::secondaryTextColor(), appearance), background);
+        const RGBA selectedText = over(resolved(fb2k_ui::selectedTextColor(), appearance), selection);
+        const NSRect plain = iconSlot(host, 3);
+        const NSRect selected = iconSlot(host, 2);
+        CHECK(inkCount(bitmap, NSMinX(plain), NSMinY(plain), NSMaxX(plain), NSMaxY(plain), background, 24) > 20,
+              "an unselected row's icon inks its slot");
+        CHECK(sameRGB(bitmap.at(NSMidX(plain), NSMidY(plain)), secondary, 40), "in the secondary text colour");
+        CHECK(inkCount(bitmap, NSMinX(selected), NSMinY(selected), NSMaxX(selected), NSMaxY(selected), selection, 24) > 20,
+              "a selected row's icon inks its slot over the selection");
+        CHECK(sameRGB(bitmap.at(NSMidX(selected), NSMidY(selected)), selectedText, 40), "in the selected text colour");
+    }
+}
+
+// With decorations off, as with no provider, a source full of icons changes nothing: no icon, and today's bytes, at the top
+// and scrolled, light and dark.
+void testNoIconWithDecorationsOff() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        for (CGFloat top : {(CGFloat)0, (CGFloat)200}) {
+            g_context = std::string("no icon with decorations off, ") +
+                        ([appearance isEqualToString:kLight] ? "light" : "dark") + ", y " + std::to_string((long)top);
+            const NSRect slice = NSMakeRect(0, top, kVisible.width, kVisible.height);
+            HostedView plain = rowsView(rowsSettings(1), rawGrouped());
+            plain.source.artImage = solidCover();
+            scrollTo(plain, top);
+            const Bitmap before = drawSlice(plain.view, slice, appearance);
+
+            HostedView host = rowsView(rowsSettings(1), rawGrouped(), 0, [IconDecorationSource class]);
+            ((IconDecorationSource *)host.source).iconId = kIconFilled;
+            ((IconDecorationSource *)host.source).iconRGBA = kGreenRGBA;
+            host.source.artImage = solidCover();
+            scrollTo(host, top);
+            CHECK(!host.view.decorationsEnabled && host.view.decorationGutterWidth == 0, "off, as with no provider");
+            const Bitmap off = drawSlice(host.view, slice, appearance);
+            CHECK_EQ(greenCount(off, 0, top, kVisible.width, top + kVisible.height), 0, "no icon");
+            CHECK(off.bytes == before.bytes, "and the bytes of a view with no decorations at all");
+        }
+    }
+}
+
+// The slot is taken whenever a provider exists, so a title stops where it starts whether or not its row has an icon, and
+// nothing moves when an icon arrives; no icon, or an id with no glyph, leaves it blank. With decorations off the same title
+// runs on into it.
+void testIconSlotCutsTheTitle() {
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    {
+        g_context = "long titles, decorations off";
+        HostedView host = rowsView(rowsSettings(1), rawGrouped(), 0, [IconDecorationSource class]);
+        ((IconDecorationSource *)host.source).longTitles = YES;
+        const Bitmap bitmap = drawSlice(host.view, kSlice, kLight);
+        const NSRect slot = iconSlot(host, 1);
+        CHECK(inkCount(bitmap, NSMinX(slot), NSMinY(slot), NSMaxX(slot), NSMinY(slot) + 25, background, 24) > 10,
+              "the title runs on through where the slot would be");
+    }
+    for (uint32_t icon : {0u, 99u}) {
+        g_context = "long titles, icon " + std::to_string(icon);
+        HostedView host = rowsView(rowsSettings(1), rawGrouped(), 0, [IconDecorationSource class]);
+        IconDecorationSource *source = (IconDecorationSource *)host.source;
+        source.longTitles = YES;
+        source.iconId = icon;
+        source.iconRGBA = kGreenRGBA;
+        decorate(host);
+        const Bitmap bitmap = drawSlice(host.view, kSlice, kLight);
+        const NSRect slot = iconSlot(host, 1);
+        CHECK_EQ(inkCount(bitmap, NSMinX(slot), NSMinY(slot), NSMaxX(slot), NSMaxY(slot), background, 4), 0,
+                 "the slot stays blank: the title stops where it starts, and no icon");
+        CHECK(inkCount(bitmap, NSMinX(slot) - 20, NSMinY(slot), NSMinX(slot), NSMinY(slot) + 25, background, 24) > 10,
+              "the title reaches up to it");
+    }
+}
+
+// A row with no room for the slot right of where the text starts draws no icon, and nothing over the cover's cell.
+void testNoRoomForTheSlot() {
+    g_context = "no room for the slot";
+    HostedView host = hostedView(NSMakeSize(100, 300));
+    IconDecorationSource *source = [[IconDecorationSource alloc] init];
+    source.columnCount = host.source.columnCount;
+    source.iconId = kIconFilled;
+    source.iconRGBA = kGreenRGBA;
+    source.artImage = solidCover();
+    host.source = source;
+    host.view.dataSource = source;
+    showRows(host, rowsSettings(1), rawGrouped());
+    decorate(host);
+    const Bitmap bitmap = drawSlice(host.view, NSMakeRect(0, 0, 100, 300), kLight);
+    CHECK_EQ(greenCount(bitmap, 0, 0, 100, 300), 0, "no icon");
+    CHECK(coverInCell(bitmap, trackRect(host, 0)), "the cover in its cell");
+}
+
 }  // namespace
 
 int main() {
@@ -510,6 +725,11 @@ int main() {
         testArtPlanWithNoGroupColumn();
         testCellColumn();
         testRoundTripThroughRows();
+        testDecoratorIcon();
+        testDecoratorIconColour();
+        testNoIconWithDecorationsOff();
+        testIconSlotCutsTheTitle();
+        testNoRoomForTheSlot();
     }
     TEST_MAIN_END();
 }
