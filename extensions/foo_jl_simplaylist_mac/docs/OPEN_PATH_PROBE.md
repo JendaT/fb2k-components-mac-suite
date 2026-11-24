@@ -4590,8 +4590,14 @@ holds the rows a round changes, the watched rows, the header test and how the pi
 from the model and the waits are on notes and work, so a run with the display off (P9S-G) judges the same. `trial_begin` says
 how the display was.
 
-**Not verified in the host** until `--fields` runs on this step's archive: the whole trial, the provider's answers in the host's
-title formatting (v1 or v2), whether the host makes the callbacks inside `dispatch_refresh` or after it, and every number.
+**Measured in the host** (2026-11-25, `p9sf-fields` on 142d024d, 10k fixture, display off or on doesn't matter): pass. The
+host's title formatting called the provider (`field_calls`), and SimPlaylist's `on_changed_sorted` came with `fromhook` set.
+SimPlaylist's main-thread time per refresh was 1.0 to 3.2 ms from 1 row to all 10,000, and the storm's p50 2.0 ms, max 2.3.
+Headers showed the new value 9 to 22 ms after `dispatch_refresh`. Contiguous changes re-read only around them (10 tracks inline
+for 1 row, 64 for 50, 258 off main for 256, 2,001 for 2,000). Scattered ones re-read from the first changed row to the last,
+nearly the whole list, off main: 9,806 to 10,000 tracks in 7 to 10 ms (`groupsChangedAt` merges the lookup's positions into
+one range). C10 passed: the switch back found its entry marked, validated the 10k list off main, and showed the new value
+after 22 ms. Not measured: lists far larger than 10k, where a scattered refresh's off-main re-read grows with the list.
 
 ## Census
 

@@ -5729,3 +5729,20 @@ Each is measured in its subsection below; in short:
   crash report. Nothing sits right of "Probe 3/10" in the images: the ghost is gone. The three images were all dark,
   though: the step took the first in the app's own look (dark, as the system is). It now sets the pill's window to light,
   then dark, as the shots trial does.
+
+### A field refresh storm, measured (P9S-F; D331-D334)
+
+- **Why**: Intake's title fields (`%intake_status%`, `%intake_target%`, `%intake_collection%`) come through
+  `metadb_display_field_provider` and call `dispatch_refresh` for the changed tracks alone, at most once a second. Nothing had
+  measured what that costs SimPlaylist, or checked C10 (a field change on a list that isn't on screen shows on the switch back).
+- **The trial** (cec286f5, 622c817a, 142d024d): `--fields`, a probe-only provider (`%spl_probe_field%`, registered only with
+  `SPL_PROBE_FIELDS=1`) in the group header, rounds of 1, 50, 256, 257, 2,000 and all 10,000 rows, contiguous and scattered,
+  a ten-round storm of 100 scattered rows once a second, then C10. The verdict judges correctness only. "Fields refresh" in
+  OPEN_PATH_PROBE.md.
+- **Measured** (2026-11-25, 10k fixture): every round and storm round updated, and C10 passed (22 ms after the switch back,
+  through a validation). Main thread per refresh: 1.0 to 3.2 ms; storm p50 2.0, max 2.3. Latency to the headers: 9 to 22 ms.
+- **Scattered changes re-read nearly the whole list.** `PlaylistViewportSession::groupsChangedAt` merges the lookup's
+  positions into one range, first to last, so 50 scattered rows re-read 9,806 tracks: off main, 7 to 10 ms at 10k. Contiguous
+  changes re-read only around them. Kept as it is: the cost is off main and small at this size. Several narrow spans would be
+  the change if much larger lists with scattered refreshes ever show it.
+
