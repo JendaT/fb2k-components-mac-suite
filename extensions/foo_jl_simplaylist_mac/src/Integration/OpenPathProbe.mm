@@ -55,8 +55,10 @@
 #import "../UI/SimPlaylistStatusPopover.h"
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
+#import "../UI/IconGlyphs.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
+#import "../Core/DecorationStore.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../Core/PlaylistCommands.h"
@@ -260,6 +262,7 @@ struct EstimatedSpy {
 EstimatedSpy g_estimatedSpy;  // main thread
 std::atomic<uint64_t> g_decorateCalls{0};
 std::atomic<uint64_t> g_decorateGroupCalls{0};
+bool g_probeDecoratorRegistered = false;  // SPL_PROBE_DECORATOR=1 registered probe_decorator (the decorated trial's provider=)
 
 const char *const kEventNames[] = {
 #define SPL_PROBE_POINT_NAME(name) #name,
@@ -15944,6 +15947,208 @@ void writeStatusExit(FILE *file) {
             simplaylistProbeStatusCounts().stops);
 }
 
+// --- Trial kind "decorated" (p9s-design S7 and C9): a decorator provider's row icons, where each style draws them. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Decorated rows". measure_open_path.sh --decorated runs it in one launch on a fresh run copy with
+// the 10k fixture active and the probe's own decorator registered (probe_sandbox.sh launch --decorator, SPL_PROBE_DECORATOR=1),
+// which tints and marks every track it's asked about. Once the launch has settled (waitForLaunchSettled), each of the
+// plan's steps writes its settings through the config overlay, as a styles step does, marks the panel for display (a step
+// that changes nothing still needs its draw) and waits: the settings applied, the style asked for taken, no panel work out,
+// every decoration in view answered (estimatedDecorationsPending) and a draw that has stood for kSettledQuietNs, or
+// kDecoratedStepWaitNs. Then a render of what's in view as the estimated trial's look takes it, and for each track row wholly
+// in view: its decoration, the place its style draws the icon (-spl_probeIconSlotForRow:: List's gutter column, Rows' slot
+// left of the length's gap) and whether that place, less kDecoratedSlotInsetPt all round (the focus ring's 2 pt stroke at
+// the row's edges and List's gutter's left), is one colour. The render goes next to the plan as decorated-<step>.png: it
+// shows the library. The overlay stays on to the end of the process, so nothing the panel writes from the first step on
+// reaches the run copy.
+constexpr uint64_t kDecoratedStepWaitNs = 15 * NSEC_PER_SEC;
+constexpr CGFloat kDecoratedSlotInsetPt = 3;
+
+struct DecoratedRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    __weak SimPlaylistController *panel = nil;
+    NSArray *steps = nil;
+    NSUInteger step = 0;
+    uint64_t stepNs = 0;
+    uint64_t appliedAtPost = 0;
+    uint64_t drawsAtPost = 0;
+    NSInteger asked = -1;  // the step's display_style, -1 when it gives none
+};
+using DecoratedRunPtr = std::shared_ptr<DecoratedRun>;
+
+// What a step's look counts.
+struct DecoratedLook {
+    unsigned rows = 0;       // track rows wholly in view (top to bottom)
+    unsigned slots = 0;      // of those, with a place for the icon, wholly in view
+    unsigned decorated = 0;  // of those, with a decoration whose icon has a glyph
+    unsigned inked = 0;      // decorated, and the place isn't one colour
+    unsigned stray = 0;      // not decorated, and the place isn't one colour all the same
+};
+
+DecoratedLook decoratedLook(SimPlaylistView *view, NSBitmapImageRep *rep) {
+    DecoratedLook look;
+    const NSRect visible = view.visibleRect;
+    NSInteger first = 0;
+    NSInteger last = 0;
+    [view probeRowsInRect:visible first:&first last:&last];
+    for (NSInteger row = first; row <= last; row++) {
+        const NSInteger index = [view playlistIndexForRow:row];
+        if (index < 0) continue;
+        const NSRect rect = [view rectForRow:row];
+        if (NSMinY(rect) < NSMinY(visible) || NSMaxY(rect) > NSMaxY(visible)) continue;
+        look.rows++;
+        const NSRect slot = NSInsetRect([view spl_probeIconSlotForRow:row], kDecoratedSlotInsetPt, kDecoratedSlotInsetPt);
+        if (NSIsEmptyRect(slot) || !NSContainsRect(visible, slot)) continue;
+        bool hasPixels = false;
+        const bool blank = estimatedOneColour(rep, visible, slot, &hasPixels);
+        if (!hasPixels) continue;
+        look.slots++;
+        RowDecoration *decoration = view.decorationsEnabled ? [view probeRowDecorationAt:index] : nil;
+        if (decoration.iconId != 0 && glyphForIconId(decoration.iconId)) {
+            look.decorated++;
+            if (!blank) look.inked++;
+        } else if (!blank) {
+            look.stray++;
+        }
+    }
+    return look;
+}
+
+void decoratedEnd(const DecoratedRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=decorated status=%s elapsed_ms=%llu steps=%lu decorate_calls=%llu",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, (unsigned long)run->step,
+         g_decorateCalls.load(std::memory_order_relaxed));
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+void decoratedStartStep(DecoratedRunPtr run);
+
+// The step's line and render, then the next step.
+void decoratedLookStep(DecoratedRunPtr run, const char *settle) {
+    SimPlaylistController *panel = run->panel;
+    SimPlaylistView *view = panel.playlistView;
+    NSDictionary *step = run->steps[run->step];
+    std::string name;
+    for (const char *c = (stringField(step, @"name") ?: @"").UTF8String; c && *c; c++) {
+        if (std::isalnum((unsigned char)*c) || *c == '_' || *c == '-') name += *c;
+    }
+    if (name.empty() || name.size() > 32) name = formatted("step%lu", (unsigned long)run->step);
+    NSBitmapImageRep *rep = estimatedRender(view);
+    const DecoratedLook look = decoratedLook(view, rep);
+    note("decorated_step",
+         "index=%lu step=%s asked=%ld style=%ld gutter=%.0f decorations=%d rows=%u slots=%u decorated=%u inked=%u stray=%u "
+         "settle=%s waited_ms=%llu draws=%llu",
+         (unsigned long)run->index, name.c_str(), (long)run->asked, (long)[view probeDisplayStyle],
+         view.decorationGutterWidth, view.decorationsEnabled ? 1 : 0, look.rows, look.slots, look.decorated, look.inked,
+         look.stray, settle, (nowNs() - run->stepNs) / NSEC_PER_MSEC, g_drawCount - run->drawsAtPost);
+    if (rep.CGImage) {
+        writeImagePng(rep.CGImage, ("decorated-" + name + ".png").c_str(), "decorated_png");
+    } else {
+        note("decorated_png", "status=failed reason=no_render");
+    }
+    run->step++;
+    afterMs(kSettledPollMs, ^{
+        decoratedStartStep(run);
+    });
+}
+
+void decoratedWait(DecoratedRunPtr run) {
+    try {
+        SimPlaylistController *panel = run->panel;
+        if (!panel) {
+            decoratedEnd(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = panel.playlistView;
+        const uint64_t now = nowNs();
+        const bool settled = g_settingsApplied.load(std::memory_order_relaxed) > run->appliedAtPost &&
+                             (run->asked < 0 || [view probeDisplayStyle] == run->asked) &&
+                             g_drawCount > run->drawsAtPost && now - g_lastDrawNs >= kSettledQuietNs &&
+                             ![panel probeEditWorkPending] && !estimatedDecorationsPending(view);
+        if (settled || now - run->stepNs >= kDecoratedStepWaitNs) {
+            decoratedLookStep(run, settled ? "ok" : "timeout");
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            decoratedWait(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        decoratedEnd(run, "error");
+    }
+}
+
+void decoratedStartStep(DecoratedRunPtr run) {
+    if (run->step >= run->steps.count) {
+        decoratedEnd(run, "ok");
+        return;
+    }
+    try {
+        SimPlaylistController *panel = run->panel;
+        if (!panel) {
+            decoratedEnd(run, "no_panel");
+            return;
+        }
+        id step = run->steps[run->step];
+        NSDictionary *settings = [step isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)step)[@"settings"] : nil;
+        if (![settings isKindOfClass:[NSDictionary class]]) settings = @{};
+        run->asked = -1;
+        NSInteger asked = 0;
+        if (integerField(settings, @"display_style", &asked)) run->asked = asked;
+        run->appliedAtPost = g_settingsApplied.load(std::memory_order_relaxed);
+        run->drawsAtPost = g_drawCount;
+        run->stepNs = nowNs();
+        configOverlay().setOn(true);
+        for (NSString *key in settings) {
+            id value = settings[key];
+            if ([value isKindOfClass:[NSNumber class]]) {
+                configOverlay().writeInt(key.UTF8String, [(NSNumber *)value longLongValue]);
+            } else if ([value isKindOfClass:[NSString class]]) {
+                configOverlay().writeString(key.UTF8String, [(NSString *)value UTF8String]);
+            } else {
+                note("decorated_error", "step=%lu bad_setting key=%s", (unsigned long)run->step, key.UTF8String);
+            }
+        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        [panel.playlistView setNeedsDisplay:YES];
+        afterMs(kSettledPollMs, ^{
+            decoratedWait(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        decoratedEnd(run, "error");
+    }
+}
+
+void startDecorated(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    SimPlaylistController *panel = g_controller ?: SimPlaylistCallbackManager_probeControllers().firstObject;
+    id steps = spec[@"steps"];
+    auto run = std::make_shared<DecoratedRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->panel = panel;
+    run->steps = [steps isKindOfClass:[NSArray class]] ? (NSArray *)steps : @[];
+    note("trial_begin", "index=%lu kind=decorated provider=%d steps=%lu gutter=%.0f", (unsigned long)index,
+         g_probeDecoratorRegistered ? 1 : 0, (unsigned long)run->steps.count, panel.playlistView.decorationGutterWidth);
+    if (!panel) {
+        note("trial_error", "index=%lu reason=no_panel", (unsigned long)index);
+        decoratedEnd(run, "no_panel");
+        return;
+    }
+    decoratedStartStep(run);
+}
+
+void runDecoratedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "decorated_settle", ^{
+            startDecorated(index, spec, next);
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -16036,6 +16241,8 @@ void runNextTrial() {
         runShellTrialTrial(index, trial, next);
     } else if ([name isEqualToString:@"status"]) {
         runStatusTrial(index, trial, next);
+    } else if ([name isEqualToString:@"decorated"]) {
+        runDecoratedTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -16319,6 +16526,7 @@ __attribute__((constructor)) void armFromEnvironment() {
     const char *decorator = getenv("SPL_PROBE_DECORATOR");
     if (decorator && strcmp(decorator, "1") == 0) {
         static service_factory_single_t<probe_decorator> factory;
+        g_probeDecoratorRegistered = true;
     }
     // The same for the status trial's provider (S6, D12): only with SPL_PROBE_STATUS=1 (probe_sandbox.sh launch --status).
     const char *status = getenv("SPL_PROBE_STATUS");

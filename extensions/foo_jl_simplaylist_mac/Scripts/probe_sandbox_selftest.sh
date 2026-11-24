@@ -829,6 +829,7 @@ def sort_trial(index, trial):
 # the guarded quit step's (none with noguard), then the real quit's. With app_mode status_listdraw the storm draws the list
 # under the pill; with status_noquitstop the real quit never calls the host's stop.
 status_plan = any(t.get("kind") == "status" for t in plan["trials"])
+decorated_plan = any(t.get("kind") == "decorated" for t in plan["trials"])
 status_state = {"provider": False, "unregistered": 0, "calls": 0, "after": 0, "stops": 0}
 def status_trial(index, trial):
     global now
@@ -908,6 +909,36 @@ def status_trial(index, trial):
     lines.append("# status_quit\t%d\tindex=%d stop=%s provider=1 unregistered=1 calls_after_stop=%d late_fires=20 pill_draws=%d "
                  "reads=%d shown=1 stops=%d" % (now, index, "noguard" if late else "guarded", late, late, late, 1 - late))
     lines.append("# trial_end\t%d\tindex=%d kind=status status=ok elapsed_ms=18000 guard_stops=0" % (now, index))
+
+# p9s-design S7 and C9: the decorated trial, as the probe writes it for a build that draws the decorator's icon in each step's
+# style: every track row in view with its place, its icon and ink there. The provider is the launch's SPL_PROBE_DECORATOR
+# (launch --decorator), recorded in decorated_env; with none, no gutter and nothing decorated. With app_mode
+# decorated_rows_blank the Rows step's places stay blank, as a build from before G1 draws them.
+def decorated_trial(index, trial):
+    global now
+    provider = os.environ.get("SPL_PROBE_DECORATOR") == "1"
+    with open(os.path.join(fake, "decorated_env"), "w") as f:
+        f.write(os.environ.get("SPL_PROBE_DECORATOR", "unset"))
+    now += 1000000
+    lines.append("# decorated_settle\t%d\tindex=%d status=ok waited_ms=800 panels=1 work=0 changes=0 quiet=1" % (now, index))
+    steps = trial.get("steps", [])
+    lines.append("# trial_begin\t%d\tindex=%d kind=decorated provider=%d steps=%d gutter=%d"
+                 % (now, index, 1 if provider else 0, len(steps), 16 if provider else 0))
+    for step in steps:
+        now += 600000000
+        name = step["name"]
+        style = step["settings"].get("display_style", 0)
+        rows = 14 if style == 1 else 31
+        drawn = provider and not (mode == "decorated_rows_blank" and style == 1)
+        lines.append("# decorated_step\t%d\tindex=%d step=%s asked=%d style=%d gutter=%d decorations=%d rows=%d slots=%d "
+                     "decorated=%d inked=%d stray=0 settle=ok waited_ms=600 draws=2"
+                     % (now, index, name, style, style, 16 if provider else 0, 1 if provider else 0, rows,
+                        rows if provider else 0, rows if provider else 0, rows if drawn else 0))
+        png = "decorated-%s.png" % name
+        write_png(os.path.join(os.path.dirname(plan_path), png), 90)
+        lines.append("# decorated_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, png))
+    lines.append("# trial_end\t%d\tindex=%d kind=decorated status=ok elapsed_ms=2500 steps=%d decorate_calls=%d"
+                 % (now, index, len(steps), 12 if provider else 0))
 
 # P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: the launch settled before the
 # count (D309), nothing written on open, each control writing its key (Album Art's size also group_column_width), the
@@ -1148,6 +1179,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "status":
         status_trial(index, trial)
+        continue
+    if kind == "decorated":
+        decorated_trial(index, trial)
         continue
     if kind == "sort":
         sort_trial(index, trial)
@@ -1955,6 +1989,11 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
+if decorated_plan:
+    # The quit, which quit-check reads.
+    lines.append("# trial\tquit\tloadavg=0 0 0")
+    ev("quit_wait_b")
+    ev("quit_wait_e", 0)
 if welcome_plan or shell_plan:
     # The quit: on_quit's flush and the wait for workers, which smoke-check reads (a shell trial's launch 3 has one), and a
     # sheet still up ends closed, nothing written (Z5).
@@ -2050,7 +2089,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated)"|"matrix": "welcome"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -5245,6 +5284,43 @@ expect_measure "Try JL Shell cutting a text in one mode fails it (P9-10)" 2 -- -
 output_has "says which" "Preferences: fail: Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text cut, its row and gate as its inputs give, rendered light and dark (P9-10)"
 output_has "and exits" "a check of the prefs trial failed"
 if report_of pf3 | grep -q 'layout_changed: cut=1'; then ok; else bad "the report doesn't say which mode cut a text"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: decorated rows (p9s-design S7, C9)"
+plan_decorated() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], [(s["name"], s["settings"]) for s in t["steps"]], p.get("pin_settings"), p["matrix"])' "$1"; }
+expect_measure "it needs a label" 1 -- --decorated
+expect_measure "not with the status line" 1 -- --decorated --status --label dec0
+output_has "says so" "--decorated takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor Preferences" 1 -- --decorated --prefs --label dec0
+expect_measure "nor the estimated trial" 1 -- --decorated --estimated --label dec0
+expect_measure "nor a reused copy" 1 -- --decorated --reuse-run --label dec0
+expect_measure "nor a style" 1 -- --decorated --style rows --label dec0
+expect_measure "nor a layout" 1 -- --decorated --layout "$PL/bound-mixed.txt" --label dec0
+expect_measure "nor a matrix" 1 -- --decorated --matrix hit --label dec0
+expect_measure "a dry run" 0 -- --decorated --label decdry --dry-run
+output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
+output_has "the provider registered" "--plan-file $ROOT/out/decdry.decorated.r1.app.a1/plan-input.json --decorator"
+output_has "the launch" "decdry.decorated.r1.app.a1: decorated: the probe's decorator, then List (the control) and Rows through the config overlay, each step's icons in view read from a render"
+output_has "the quit's check" "probe_sandbox.sh quit-check decdry.decorated.r1.app.a1"
+output_has "where the renders land" "decdry.decorated.r1.app.a<n>/decorated-*.png"
+output_has "the verdict to come" "probe_report.py --decorated-verdict"
+same "it writes nothing" "$(launch_folders decdry)" "0"
+expect_measure "the launch" 0 -- --decorated --label dec1
+output_has "its verdict" "Decorated rows: pass"
+same "the plan: the trial, List then Rows through the overlay, nothing pinned" "$(plan_decorated "$ROOT/out/dec1.decorated.r1.app.a1/plan.json")" \
+    "['decorated'] [('list', {'display_style': 0}), ('rows', {'display_style': 1, 'rows_group_headers': 1})] None decorated"
+same "with the provider asked for" "$(cat "$FAKE/decorated_env")" "1"
+same "the renders in the launch's folder" "$(ls "$ROOT/out/dec1.decorated.r1.app.a1" | grep -c '^decorated-.*\.png$')" "2"
+same "its quit checked" "$(inflight_status dec1.decorated.r1.app.a1)" "clean"
+if report_of dec1 | grep -q '^## Decorated rows'; then ok; else bad "the report has no Decorated rows section"; fi
+expect_measure "a rerun has nothing to do" 0 -- --decorated --label dec1
+output_has "says so" "Nothing to run."
+echo decorated_rows_blank > "$FAKE/app_mode"
+expect_measure "Rows with no icon in its slot fails it (G1)" 2 -- --decorated --label dec2
+output_has "says which" "Decorated rows: fail: Rows: every track row in view draws the decorator's icon in its slot left of the length (G1)"
+output_has "and exits" "a check of the decorated trial failed"
+if report_of dec2 | grep -q '^- decorated rows, decorated r1 app: Rows: every track row in view'; then ok; else bad "the report doesn't flag the failed decorated launch"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

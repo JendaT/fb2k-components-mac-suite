@@ -2429,6 +2429,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     return [_dataSource playlistView:self groupDecorationForGroup:groupIndex];
 }
 
+- (NSRect)spl_probeIconSlotForRow:(NSInteger)row {
+    if (_decorationGutterWidth <= 0 || [self playlistIndexForRow:row] < 0) return NSZeroRect;
+    if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_spl_probeIconSlotForRow:row];
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return NSZeroRect;
+    // -drawSparseTrackRow:'s gutter column, right of the group column, the row's full height.
+    const NSRect rect = [self rectForRow:row];
+    return NSMakeRect(_groupColumnWidth, NSMinY(rect), _decorationGutterWidth, NSHeight(rect));
+}
+
 - (void)probeSetOptionHeld:(BOOL)held {
     _probeOptionHeld = held ? 1 : 0;
 }

@@ -1,0 +1,1 @@
+{"matrix": "decorated", "label": "decoratedok", "row": "decorated", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "decorated", "steps": [{"name": "list", "settings": {"display_style": 0}}, {"name": "rows", "settings": {"display_style": 1, "rows_group_headers": 1}}]}], "then": "quit"}

@@ -7033,6 +7033,93 @@ with tempfile.TemporaryDirectory() as folder:
     check("status: and on a wrong control", (done.returncode, done.stdout.strip()),
           (2, st_wrong(extra=[report.STATUS_REAL_QUIT])))
 
+# Decorated rows (p9s-design S7 G1, C9; measure_open_path.sh --decorated): decoratedok (List, then Rows, every track row in
+# view with its icon) passes; each failing case is a copy of it with one thing broken.
+DC_OK = "decoratedok.decorated.r1.app.a1"
+DC_LIST = report.DECORATED_STEP_WHAT["list"]
+DC_ROWS = report.DECORATED_STEP_WHAT["rows"]
+
+
+def dc_case(change=None):
+    """The decorated verdict of a copy of decoratedok after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, DC_OK)
+        shutil.copytree(os.path.join(FIXTURES, DC_OK), copied)
+        if change:
+            change(copied)
+        return report.decorated_verdict(copied)
+
+
+def dc_step(step, field, value):
+    """The "# decorated_step" line of that step with field= set to value."""
+    return pf_field("decorated_step", field, value, " step=%s " % step)
+
+
+def dc_fail(*whats):
+    return "fail: " + "; ".join(whats)
+
+
+def dc_plan(edit):
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        edit(plan)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+check("decorated: decoratedok passes", dc_case(), "pass")
+check("decorated: its checks", [what for what, _, _ in report.decorated_checks(report.verdict_launch(
+    os.path.join(FIXTURES, DC_OK)))], [
+    "The trial ran to its end", report.DECORATED_PROVIDER, report.DECORATED_SETTLE, report.DECORATED_STEPS, DC_LIST, DC_ROWS,
+    report.DECORATED_QUIT_CLEAN, report.DECORATED_PLAYED])
+check("decorated: Rows drew no icon (the build before G1)", dc_case(dc_step("rows", "inked", "0")),
+      dc_fail(DC_ROWS))
+check("decorated: and says so", [evidence for what, _, evidence in report.decorated_checks(report.verdict_launch(
+    os.path.join(FIXTURES, DC_OK))) if what == DC_ROWS], ["rows=14 inked=14 stray=0"])
+check("decorated: one Rows row without its icon", dc_case(dc_step("rows", "inked", "13")), dc_fail(DC_ROWS))
+check("decorated: one Rows row with no slot in view", dc_case(dc_step("rows", "slots", "13")), dc_fail(DC_ROWS))
+check("decorated: one Rows row with no decoration", dc_case(dc_step("rows", "decorated", "13")), dc_fail(DC_ROWS))
+check("decorated: ink where no icon is", dc_case(dc_step("rows", "stray", "1")), dc_fail(DC_ROWS))
+check("decorated: no track row in view", dc_case(lambda folder: [dc_step("rows", key, "0")(folder) for key in (
+    "rows", "slots", "decorated", "inked")]), dc_fail(DC_ROWS))
+check("decorated: List's control fails too", dc_case(dc_step("list", "inked", "0")), dc_fail(DC_LIST))
+check("decorated: no provider", dc_case(lambda folder: (pf_field("trial_begin", "provider", "0")(folder),
+                                                        dc_step("list", "gutter", "0")(folder),
+                                                        dc_step("rows", "gutter", "0")(folder))),
+      dc_fail(report.DECORATED_PROVIDER))
+check("decorated: decorations off in a step", dc_case(dc_step("rows", "decorations", "0")), dc_fail(report.DECORATED_PROVIDER))
+check("decorated: Rows never taken", dc_case(dc_step("rows", "style", "0")), dc_fail(report.DECORATED_STEPS))
+check("decorated: a step that timed out", dc_case(dc_step("rows", "settle", "timeout")), dc_fail(report.DECORATED_STEPS))
+check("decorated: the Rows step missing", dc_case(pf_drop(" step=rows ")), dc_fail(report.DECORATED_STEPS, DC_ROWS))
+check("decorated: a plan with no steps", dc_case(dc_plan(lambda plan: plan["trials"][0].pop("steps"))),
+      dc_fail(report.DECORATED_STEPS))
+check("decorated: the launch not settled", dc_case(pf_field("decorated_settle", "status", "timeout")),
+      dc_fail(report.DECORATED_SETTLE))
+check("decorated: the trial cut short", dc_case(pf_field("trial_end", "status", "no_panel")),
+      dc_fail("The trial ran to its end"))
+check("decorated: a quit that crashed", dc_case(edit_file("measure.done", lambda lines: [
+    "quit=crashed" if l == "quit=clean" else l for l in lines])), dc_fail(report.DECORATED_QUIT_CLEAN))
+check("decorated: a guard stop", dc_case(edit_file("events-1.tsv", lambda lines: lines + [
+    "# guard\t5000000000\tstopped playback"])), dc_fail(report.DECORATED_PLAYED))
+check("decorated: not a decorated launch", dc_case(pf_drop("kind=decorated")), "fail: no decorated trial in this launch")
+with tempfile.TemporaryDirectory() as folder:
+    failing = os.path.join(folder, DC_OK)
+    shutil.copytree(os.path.join(FIXTURES, DC_OK), failing)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--decorated-verdict", failing], stdout=subprocess.PIPE, text=True)
+    check("decorated: the verdict's exit on a pass", (done.returncode, done.stdout.strip()), (0, "pass"))
+    dc_step("rows", "inked", "0")(failing)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--decorated-verdict", failing], stdout=subprocess.PIPE, text=True)
+    check("decorated: and on a fail", (done.returncode, done.stdout.strip()), (2, dc_fail(DC_ROWS)))
+    launches_here, _ = report.load_launches(folder, "decoratedok")
+    for launch in launches_here:
+        report.analyse_launch(launch)
+    check("decorated: the report flags it", report.decorated_flags(launches_here),
+          ["decorated rows, decorated r1 app: " + DC_ROWS])
+    check("decorated: and has its section", report.decorated_lines(launches_here)[0], "## Decorated rows")
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

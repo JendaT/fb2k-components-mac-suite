@@ -23,6 +23,7 @@ Usage:
     probe_report.py --sort-ab <a launch's folder> <a launch's folder>...
     probe_report.py --shell-trial-verdict <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
     probe_report.py --shell-trial-r2 <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
+    probe_report.py --decorated-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -128,6 +129,13 @@ unregister at exit, a clean quit; or with no provider, nothing read, made or que
 status_fault) must fail exactly its own checks (STATUS_FAULT_FAILS): then it prints "control ok, failed as expected: " and
 them, and exits 0; any other set prints "fail: control wrong: " and the difference, and exits 2. The report's "Status line"
 section holds the checks, and flags a control only when its set is wrong.
+
+Decorated rows (p9s-design S7 G1, C9; measure_open_path.sh --decorated): one launch with the probe's own decorator registered,
+whose decorated trial sets List (the control) and then Rows through the config overlay and reads each track row in view from
+a render. --decorated-verdict prints its verdict, pass or fail and which, and exits 2 on a fail: the provider registered and
+its 16 pt gutter taken, the launch settled, every planned step in its style and settled, in each step every track row wholly in
+view with its icon place in view, an icon, and ink there, and no ink in a place with no icon; a clean quit, no guard stop. The
+report's "Decorated rows" section holds the checks.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -590,6 +598,8 @@ class Launch:
         self.status_rules = []        # of each "# status_rule", in order
         self.status_exit = None       # of "# status_exit", None with none: written at exit, after the real quit's stop
         self.status_fault = None      # the plan's status_fault as "# status_fault" says it, None with none
+        self.decorated_settle = None  # of "# decorated_settle", None with none (p9s-design S7, C9)
+        self.decorated_steps = []     # of each "# decorated_step", in order
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -810,6 +820,10 @@ def read_events(launch):
                     launch.status_exit = key_values(parts[2])
                 elif tag == "status_fault" and len(parts) > 2:
                     launch.status_fault = parts[2].strip()
+                elif tag == "decorated_settle" and len(parts) > 2:
+                    launch.decorated_settle = key_values(parts[2])
+                elif tag == "decorated_step" and len(parts) > 2:
+                    launch.decorated_steps.append(key_values(parts[2]))
                 elif tag == "status_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's status_fault, %s: no fault ran" % parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
@@ -8299,6 +8313,153 @@ def status_flags(launches):
     return flags
 
 
+# Decorated rows (p9s-design S7 G1, C9; measure_open_path.sh --decorated, "Decorated rows" in docs/OPEN_PATH_PROBE.md): one
+# launch with the probe's own decorator registered (SPL_PROBE_DECORATOR=1), which marks every track it's asked about with an
+# icon. Each of the plan's steps sets a style through the config overlay, and its "# decorated_step" line counts, among the
+# track rows wholly in view: rows; slots, those whose icon place (List's gutter column, Rows' slot left of the length's gap)
+# is in view; decorated, those with an icon; inked, those whose place isn't one colour in the render; stray, places with ink
+# and no icon. Every track row in view must have its place, its icon and ink there, in every step, and no place stray ink:
+# list is the control (List's gutter, from before 2.0), rows is G1.
+DECORATED_GUTTER = "16"  # SimPlaylistController.mm's gutter with a provider
+DECORATED_STEP_WHAT = {
+    "list": "List, the control: every track row in view has its icon in the gutter column",
+    "rows": "Rows: every track row in view draws the decorator's icon in its slot left of the length (G1)",
+}
+DECORATED_PROVIDER = "The probe's decorator was registered and the panel took its 16 pt gutter (SPL_PROBE_DECORATOR=1)"
+DECORATED_SETTLE = "The launch settled before the first step"
+DECORATED_STEPS = "Every step of the plan ran, drew in its style and settled with its decorations in view answered"
+DECORATED_QUIT_CLEAN = "The launch quit clean"
+DECORATED_PLAYED = "Nothing played: no guard stop"
+
+
+def decorated_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "decorated"), None)
+
+
+def decorated_plan_steps(launch, trial):
+    """The plan's steps, each a dict with a name and its settings."""
+    steps = plan_trial(launch, trial).get("steps")
+    return [step for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+
+
+def decorated_got(record, *keys):
+    if record is None:
+        return "no line"
+    return " ".join("%s=%s" % (key, record.get(key, "-")) for key in keys)
+
+
+def decorated_step_what(name):
+    return DECORATED_STEP_WHAT.get(name, "%s: every track row in view has its icon where the style draws it" % name)
+
+
+def decorated_icon_problems(step):
+    """What a step's line says is missing: a track row in view, or for each of them its place, its icon or ink there; or
+    stray ink."""
+    if step is None:
+        return ["no decorated_step line"]
+    problems = []
+    if (to_int(step.get("rows"), 0) or 0) <= 0:
+        problems.append("rows=%s: no track row wholly in view" % step.get("rows", "-"))
+    for key in ("slots", "decorated", "inked"):
+        if step.get(key) != step.get("rows"):
+            problems.append("%s=%s of rows=%s" % (key, step.get(key, "-"), step.get("rows", "-")))
+    if step.get("stray") != "0":
+        problems.append("stray=%s" % step.get("stray", "-"))
+    return problems
+
+
+def decorated_checks(launch):
+    """The decorated launch's checks: (what, passed, what it rests on)."""
+    trial = decorated_trial_of(launch)
+    if trial is None:
+        return [("The decorated trial ran", False, "no decorated trial in this launch")]
+    status = trial.end_fields.get("status")
+    checks = [("The trial ran to its end", status == "ok", "ended %s" % (status or "unfinished"))]
+    steps = launch.decorated_steps
+    planned = decorated_plan_steps(launch, trial)
+    begin = trial.fields
+    gutters = sorted(set(step.get("gutter", "-") for step in steps))
+    checks.append((DECORATED_PROVIDER,
+                   begin.get("provider") == "1" and bool(steps) and
+                   all(step.get("gutter") == DECORATED_GUTTER and step.get("decorations") == "1" for step in steps),
+                   "provider=%s, gutter %s" % (begin.get("provider", "-"), ", ".join(gutters) or "none")))
+    settle = launch.decorated_settle
+    checks.append((DECORATED_SETTLE, settle is not None and settle.get("status") == "ok",
+                   decorated_got(settle, "status", "waited_ms")))
+    problems = []
+    if not planned:
+        problems.append("the plan's trial has no steps")
+    if len(steps) != len(planned):
+        problems.append("%d of %d steps" % (len(steps), len(planned)))
+    for spec, step in zip(planned, steps):
+        name = spec.get("name", "-")
+        settings = spec.get("settings") if isinstance(spec.get("settings"), dict) else {}
+        asked = settings.get("display_style")
+        if step.get("step") != name:
+            problems.append("step=%s where the plan has %s" % (step.get("step", "-"), name))
+        if asked is not None and step.get("style") != str(asked):
+            problems.append("%s: style=%s, asked %s" % (name, step.get("style", "-"), asked))
+        if step.get("settle") != "ok":
+            problems.append("%s: settle=%s after %s ms" % (name, step.get("settle", "-"), step.get("waited_ms", "-")))
+    checks.append((DECORATED_STEPS, not problems, "; ".join(problems) if problems else "%d steps" % len(steps)))
+    for spec in planned:
+        name = spec.get("name", "-")
+        step = next((s for s in steps if s.get("step") == name), None)
+        found = decorated_icon_problems(step)
+        checks.append((decorated_step_what(name), not found,
+                       "; ".join(found) if found else decorated_got(step, "rows", "inked", "stray")))
+    checks.append((DECORATED_QUIT_CLEAN, launch.done.get("quit") == "clean", "quit=%s" % launch.done.get("quit", "-")))
+    checks.append((DECORATED_PLAYED, launch.guard_stops == 0, "%d guard stops" % launch.guard_stops))
+    return checks
+
+
+def decorated_failures(launch):
+    return [what for what, passed, _ in decorated_checks(launch) if not passed]
+
+
+def decorated_verdict(folder):
+    """One decorated launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    if decorated_trial_of(launch) is None:
+        return "fail: no decorated trial in this launch"
+    failed = decorated_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def decorated_launches(launches):
+    return [l for l in launches if decorated_trial_of(l) is not None]
+
+
+def decorated_lines(launches):
+    """The decorated launches' checks, or nothing for a label with none."""
+    taken = decorated_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Decorated rows", "",
+             "A decorator provider's row icons where each style draws them (p9s-design S7 G1, C9, \"Decorated rows\" in "
+             "docs/OPEN_PATH_PROBE.md): the probe's own decorator, then List (the control) and Rows through the config "
+             "overlay, each track row in view read from a render. The renders are in each launch's folder and show the "
+             "list: look, don't publish.", ""]
+    for launch in taken:
+        checks = decorated_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed]
+        lines.extend(["%s: %s." % (launch.describe(), "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def decorated_flags(launches):
+    """A failing decorated launch's checks."""
+    flags = []
+    for launch in decorated_launches(launches):
+        flags.extend("decorated rows, %s: %s" % (launch.describe(), what) for what in decorated_failures(launch))
+    return flags
+
+
 # A group pattern (P9-5, N6; measure_open_path.sh --group-pattern, "Group pattern" in docs/OPEN_PATH_PROBE.md): launch 1's
 # group_pattern trial holds the fixture's split and next tracks to N6's gate with the option off and on, in List, Rows and
 # Grid, unless the fixture is unsupported, and the invariant on the 10k and 50k fixtures; launch 2 pins the invariant's B and
@@ -10161,6 +10322,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(browsing_hidden_lines(launches))
     lines.extend(prefs_lines(launches))
     lines.extend(status_lines_of(launches))
+    lines.extend(decorated_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -10171,7 +10333,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
-             status_flags(launches) + group_flags(launches) +
+             status_flags(launches) + decorated_flags(launches) + group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -10271,6 +10433,8 @@ def main():
                         "pass, or fail and which checks; a negative control (the plan's status_fault), \"control ok, failed "
                         "as expected: \" and its checks when it failed exactly those, else \"fail: control wrong: \" and the "
                         "difference; exits 2 on a fail")
+    parser.add_argument("--decorated-verdict", metavar="FOLDER", help="prints what one --decorated launch came to "
+                        "(p9s-design S7, C9): pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -10320,6 +10484,14 @@ def main():
         verdict = status_verdict(args.status_verdict)
         print(verdict)
         if not status_passed(verdict):
+            sys.exit(2)
+        return
+    if args.decorated_verdict:
+        if not os.path.isdir(args.decorated_verdict):
+            sys.exit("no such folder: " + args.decorated_verdict)
+        verdict = decorated_verdict(args.decorated_verdict)
+        print(verdict)
+        if verdict != "pass":
             sys.exit(2)
         return
     if args.group_pattern_verdict:

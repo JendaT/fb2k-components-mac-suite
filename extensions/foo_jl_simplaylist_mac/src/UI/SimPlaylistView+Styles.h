@@ -142,6 +142,9 @@ struct GridViewState {
 // group's first cell that reaches below the view's top, and a drawn cover's cell across its row's full height.
 - (void)rows_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 - (NSRect)rows_probeShownRectOfDrawnArt:(NSRect)rect;
+// A track row's icon slot (G1) as the draw takes it, from the row's cached text: empty with no provider, no text cached or
+// no room for it.
+- (NSRect)rows_spl_probeIconSlotForRow:(NSInteger)row;
 #endif
 @end
 

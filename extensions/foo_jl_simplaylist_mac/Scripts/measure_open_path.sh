@@ -38,8 +38,9 @@
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --status --label <name> [--layout <file>] [--status-fault nocoalesce|noguard]
 #       [--no-provider] [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles and --status also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles, --status and --decorated also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -434,6 +435,18 @@
 #                  set (one missing, or one more) prints "fail: control wrong: " and the difference, and exits 2.
 #   --no-provider  The status trial with no provider registered: nothing is added to the panel, no hop is queued on any
 #                  hook, no line is read (D3, C7). Not with --layout or --status-fault.
+#   --decorated    A decorator provider's row icons where each style draws them (p9s-design S7 G1, C9), with no playback:
+#                  one launch on a fresh run copy with the 10k fixture active and the probe's own decorator registered
+#                  (probe_sandbox.sh launch --decorator), which tints and marks every track. Once the launch has settled,
+#                  two steps through the config overlay: List (display_style 0), the control, then Rows with light headers
+#                  (display_style 1). Each waits for its style, its decorations in view and a draw that has stood, then
+#                  renders what's in view and reads each track row wholly in it: List's gutter column, or Rows' slot just
+#                  left of the length's gap, must not be one colour where the row has an icon, and must be where it has
+#                  none. decorated-list.png and decorated-rows.png land in the launch's folder (they show the list: look,
+#                  don't publish). The verdict is probe_report.py --decorated-verdict: the provider registered and the
+#                  16 pt gutter taken, every step in its style and settled, every track row in view with its icon drawn
+#                  in each step, the launch quit clean. A label, --component, --dry-run and --no-daily-ok, nothing else.
+#                  See "Decorated rows" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -634,6 +647,8 @@ STATUS_NO_PROVIDER=0
 STATUS_RULE=""
 STATUS_PROVIDER=()
 STATUS_FAULT_PLAN=""
+# --decorated (p9s-design S7, C9).
+DECORATED=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -2893,6 +2908,61 @@ run_status() {
     fail_exit "a check of the status trial failed. See the report's \"Status line\"."
 }
 
+# ---------------------------------------------------------------------------------- decorated rows
+
+# p9s-design S7 and C9: the steps, each a name and the settings it writes through the config overlay. list is the control
+# (List's gutter column, from before 2.0), rows is G1 (Rows' slot left of the length).
+DECORATED_STEPS_JSON='[{"name": "list", "settings": {"display_style": 0}}, {"name": "rows", "settings": {"display_style": 1, "rows_group_headers": 1}}]'
+
+# One launch on a fresh copy with the 10k fixture active, the probe's decorator registered, and a quit-check: no crash at the
+# quit. No owner: the trial's settings stay in the overlay, as the estimated trial's do.
+decorated_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    DECORATOR=(--decorator)
+    TRIALS_JSON="{\"kind\": \"decorated\", \"steps\": $DECORATED_STEPS_JSON}"
+    TRIALS_TEXT="decorated: the probe's decorator, then List (the control) and Rows through the config overlay, each step's icons in view read from a render"
+    run_launch "$LABEL.decorated.r1.app" decorated 1 app
+    result=$?
+    DECORATOR=()
+    return "$result"
+}
+
+run_decorated() {
+    local verdict latest code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.decorated.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The decorated run: one launch on a fresh run copy with the 10k fixture active and the probe's decorator. Estimate: about 1 min, not measured yet."
+        with_retry decorated_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  The renders land in $OUTS/$LABEL.decorated.r1.app.a<n>/decorated-*.png"
+        say "  probe_report.py --decorated-verdict $OUTS/$LABEL.decorated.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.decorated.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished decorated launch for $LABEL"
+    verdict="$("$REPORT" --decorated-verdict "$latest")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+    say "Decorated rows: $verdict"
+    say "The renders: $latest/decorated-*.png (they show the list: look, don't publish)"
+    [ "$code" = 0 ] || fail_exit "a check of the decorated trial failed. See the report's \"Decorated rows\"."
+}
+
 # ---------------------------------------------------------------------------------- the group pattern
 
 # P9-5: the fixture's folder under the probe root, made once and never written after (make_group_fixture.py refuses a folder
@@ -3524,6 +3594,7 @@ main() {
             --status) STATUS=1 ;;
             --status-fault) [ $# -ge 2 ] || die "--status-fault needs nocoalesce or noguard"; STATUS_FAULT="$2"; shift ;;
             --no-provider) STATUS_NO_PROVIDER=1 ;;
+            --decorated) DECORATED=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -3579,6 +3650,26 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --decorated (p9s-design S7, C9) is a mode of its own: a label and nothing else.
+    if [ "$DECORATED" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--decorated takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=decorated
+        run_decorated
+        return
+    fi
     # --status (p9s-design S6) is a mode of its own: a label, and --layout, --status-fault or --no-provider for its runs.
     [ "$STATUS" = 1 ] || [ -z "$STATUS_FAULT" ] || die "--status-fault goes with --status"
     [ "$STATUS" = 1 ] || [ "$STATUS_NO_PROVIDER" = 0 ] || die "--no-provider goes with --status"

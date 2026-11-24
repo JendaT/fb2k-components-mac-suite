@@ -381,6 +381,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // yet. Whether decorations are on is the caller's to ask, as the draw asks it first.
 - (nullable RowDecoration *)probeRowDecorationAt:(NSInteger)playlistIndex;
 - (nullable GroupDecoration *)probeGroupDecorationAt:(NSInteger)groupIndex;
+// Where a track row's decorator icon goes as its style draws it (p9s-design G1; the decorated trial, C9): List's gutter
+// column, Rows' slot left of the length's gap. Empty with no provider (no gutter), for a row that isn't a track's, in Grid,
+// and in Rows for a row with no text cached (its draw drew none) or no room for the slot. Named for C5's release gate.
+- (NSRect)spl_probeIconSlotForRow:(NSInteger)row;
 // The list-operations trial's drags (BT3). A drop reads the keyboard for Option, to copy rather than move: this holds it
 // down, or up, for the drops the trial drives, until -probeEndDrag gives it back to the keyboard.
 - (void)probeSetOptionHeld:(BOOL)held;

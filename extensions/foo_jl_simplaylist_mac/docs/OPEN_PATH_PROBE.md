@@ -535,7 +535,7 @@ What a build from before today's driver does with it, phase 1's 3d647e3 (the bas
 `{"display_style": 0|1|2, "rows_group_headers": 1}`, and from Y10 grid's has `"grid_tile_size": 1` too, the probe's run-wide
 pin of the style keys ("Settings: the config overlay"), the first visiting launch's too. Without it a plan has no
 `pin_settings` and the probe pins List, exactly as before, so every invocation without `--style` is unchanged. Every mode
-takes it but `--fixtures` and `--styles`, whose steps set the style themselves. `grid` draws Grid with medium tiles from Y9;
+takes it but `--fixtures`, `--styles` and `--decorated`, whose steps set the style themselves, and `--status`. `grid` draws Grid with medium tiles from Y9;
 a build from before Y9 reads it as List, as the loader reads a style it doesn't accept yet. Rows here has light group
 headers; a Rows run with none, or Grid at another tile size, is a plan the driver doesn't write.
 
@@ -1357,7 +1357,7 @@ a held worker lets a quit go, and marks `worker_released` with `a` = 0. The wind
    `# estimated_straddle` has `host_same` too, read a hop after the release.
 
 **The provider.** `probe_sandbox.sh launch --decorator` sets `SPL_PROBE_DECORATOR=1`, and the probe's constructor then registers its own
-`jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every other launch has none. It tints and marks every track and badges every group
+`jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every launch but these and `--decorated`'s ("Decorated rows") has none. It tints and marks every track and badges every group
 it's asked about, so anything asked of it shows. `noteGroupBadgeAsked` in `playlistView:groupDecorationForGroup:` and `noteGroupPrepared` just inside the guard
 in `prepareDecorationsForRowRange:` count by group. With the gutter it adds, these launches' columns start 16 pt further on, which is why they aren't timed or compared.
 
@@ -2819,7 +2819,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles`, `browser`, `browsing_hidden`, `shell_trial` or `status`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles`, `browser`, `browsing_hidden`, `shell_trial`, `status` or `decorated`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -2844,6 +2844,8 @@ Kinds:
 - `status`: under "Status line" (S6). `measure_open_path.sh --status` writes it, with `provider` (false for `--no-provider`),
   `f10k` and `f50k`, and `rule` (`panels` or `mixed`) for a rule layout. With a rule it makes a scratch playlist in the run copy
   and removes it; the glass image sets a setting in the config overlay and takes it out.
+- `decorated`: under "Decorated rows" (S7, C9). `measure_open_path.sh --decorated` writes it, with its `steps`, each a `name`
+  and the `settings` it writes through the config overlay. It changes nothing in the run copy.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -4320,6 +4322,66 @@ a fault the probe didn't run each fail.
 **Not verified in the host** until `--status` runs on this step's archive: whether an `NSPopover` opened by
 `accessibilityPerformPress` in a launch behind the daily instance's window stays open for the popover step, whether a
 CGEvent-made wheel event sent to the pill scrolls the list, and the images.
+
+## Decorated rows
+
+S7 (`code-reviews/2026-11-05-v2/p9s-design.md` section 7, G1) with C9's decorated launch: with a decorator provider, Rows
+draws each track row's icon in a 16 pt slot taken from the right end of its text band, just left of the length's gap, as
+List draws it in its gutter column. Unit tests (`Tests/SimPlaylistViewRowsTests.mm`) hold the pixels window-less; this is the
+same in the real host, with a provider. With no provider nothing changes, which the classic, styles and roles shot sets
+compared against their references show (C6), not this.
+
+`measure_open_path.sh --decorated --label <name>` runs it, with no playback: one launch on a fresh run copy with the 10k
+fixture active, `probe_sandbox.sh launch --decorator` (the estimated trial's provider, `probe_decorator`, which tints and
+marks every track with `jl_icon_circle_open` and badges every group it's asked about), a quit-check after it, its plan
+`{"kind": "decorated", "steps": [{"name": "list", "settings": {"display_style": 0}}, {"name": "rows", "settings":
+{"display_style": 1, "rows_group_headers": 1}}]}`. No owner: the steps' settings stay in the config overlay, as the
+estimated trial's do. The trial (`decorated`), from the first draw:
+
+1. Waits for the launch to settle as the prefs trial does (D309), `# decorated_settle`, then `# trial_begin` with
+   `provider` (1 when `SPL_PROBE_DECORATOR=1` registered the provider), the plan's `steps` and the panel's `gutter`.
+2. Each step writes its settings through the config overlay, as a styles step does, posts
+   `SimPlaylistSettingsChangedNotification` and marks the panel for display (a step that changes nothing still needs its
+   draw). It waits for the settings applied, the style asked for taken, no panel work out, every decoration in view
+   answered (`estimatedDecorationsPending`, the estimated trial's) and a draw that has stood for `kSettledQuietNs`, up to
+   15 s. List is the control: its gutter column has drawn the icon since 1.x. Rows is G1.
+3. The look: a render of what's in view through `cacheDisplayInRect:`, as the estimated trial's look takes it, and for each
+   track row wholly in view (top to bottom) the place its style draws the icon, `-spl_probeIconSlotForRow:`: List's gutter
+   column, or Rows' slot from the row's cached text and the same helpers the draw uses (`rowsTrailing`, `rowsIconSlot`),
+   empty with no gutter, in Grid, or in Rows with no text cached or no room. That place, less 3 pt all round (the focus
+   ring's 2 pt stroke at the row's edges and on List's gutter's left), is read for one colour. Then `# decorated_step`:
+   `step asked style gutter decorations rows slots decorated inked stray settle waited_ms draws`, where `rows` is the track
+   rows wholly in view, `slots` those whose place is in view, `decorated` those with an icon `IconGlyphs.h` knows, `inked`
+   those whose place isn't one colour, and `stray` places not one colour with no icon. The render goes next to the plan as
+   `decorated-<step>.png` (`# decorated_png`): it shows the library, so look, don't publish.
+4. `# trial_end` with `status` (ok, no_panel or error), the steps done and `decorate_calls`. The overlay stays on to the end
+   of the process.
+
+**The verdict**, `probe_report.py --decorated-verdict <launch folder>`, which the driver prints, and exits 2 on a fail:
+
+| Check | Goes by |
+|---|---|
+| The trial ran to its end | `trial_end status=ok` |
+| The probe's decorator was registered and the panel took its 16 pt gutter | `trial_begin provider=1`, each step's `gutter=16 decorations=1` |
+| The launch settled before the first step | `decorated_settle status=ok` |
+| Every step of the plan ran, drew in its style and settled with its decorations in view answered | a line per planned step, in order, `style` the step's `display_style`, `settle=ok` |
+| List, the control: every track row in view has its icon in the gutter column | the list step's `rows` > 0, and `slots`, `decorated` and `inked` all `rows`, `stray=0` |
+| Rows: every track row in view draws the decorator's icon in its slot left of the length (G1) | the same for the rows step |
+| The launch quit clean | `quit=clean` (quit-check: no crash report) |
+| Nothing played | no `# guard` line |
+
+On a build from before S7 the Rows step reads `inked=0` and the List step passes, which tells a Rows draw without its icon
+from a provider that answered nothing. The report's "Decorated rows" section holds the checks for each launch of a label and
+flags a failing one. `Tests/probe_report_check.py` holds the verdict on a fixture (`decoratedok`), each check broken one at a
+time; `probe_sandbox_selftest.sh` the driver's refusals, the plan and the provider asked for, and a Rows step with blank
+slots failing it.
+
+**C5.** The view's two readers are named for the release gate (`spl_probeIconSlotForRow:` and
+`rows_spl_probeIconSlotForRow:`, each under `#if SIMPLAYLIST_PROBE`), so `nm <release binary> | grep -cE
+'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` would count them if one leaked.
+
+**Not verified in the host** until `--decorated` runs on this step's archive: the whole trial. S8 (G2) adds a List header
+style 3 step and its group checks to the same trial.
 
 ## Census
 

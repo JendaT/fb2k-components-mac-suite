@@ -506,6 +506,22 @@ static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side)
     const NSRect band = [self rectForRow:row];
     return NSMakeRect(NSMinX(rect), NSMinY(band), NSWidth(rect), NSHeight(band));
 }
+
+// The slot as drawTrackText takes it, from the same helpers: the length's width doesn't change with the selection or a
+// strikethrough, so the unselected attributes give it.
+- (NSRect)rows_spl_probeIconSlotForRow:(NSInteger)row {
+    const NSInteger index = [self playlistIndexForRow:row];
+    if (index < 0 || self.decorationGutterWidth <= 0) return NSZeroRect;
+    NSArray<NSString *> *values = [self.rowsTextCache objectForKey:@(index)];
+    if (!values) return NSZeroRect;
+    const BOOL grouped = self.layout.groupStarts.count > 0;
+    const RowsText text = makeRowsText(self.displaySize, self.dimParentheses,
+                                       rowsTextX(grouped, simplaylist::rowsArtSide(self.displaySize)), YES);
+    const NSRect rect = [self rectForRow:row];
+    NSString *length = values.count > 2 ? values[2] : @"";
+    const NSRect slot = rowsIconSlot(rect, rowsTrailing(rect, length, text.length[0], text.lengthHeight).textRight);
+    return NSMinX(slot) >= text.textX ? slot : NSZeroRect;
+}
 #endif
 
 @end

@@ -1,0 +1,21 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+1100000000	draw_r1	259	0	40	10
+# trial	index=0 kind=decorated	loadavg=1.00 1.00 1.00
+# decorated_settle	1900000000	index=0 status=ok waited_ms=800 panels=1 work=0 changes=0 quiet=1
+# trial_begin	2000000000	index=0 kind=decorated provider=1 steps=2 gutter=16
+# decorated_step	2600000000	index=0 step=list asked=0 style=0 gutter=16 decorations=1 rows=31 slots=31 decorated=31 inked=31 stray=0 settle=ok waited_ms=600 draws=2
+# decorated_png	2600000001	status=ok file=decorated-list.png w=1600 h=1400
+# decorated_step	3800000000	index=0 step=rows asked=1 style=1 gutter=16 decorations=1 rows=14 slots=14 decorated=14 inked=14 stray=0 settle=ok waited_ms=1100 draws=3
+# decorated_png	3800000001	status=ok file=decorated-rows.png w=1600 h=1400
+# trial_end	4500000000	index=0 kind=decorated status=ok elapsed_ms=2500 steps=2 decorate_calls=12
+# trial	quit	loadavg=1.00 1.00 1.00
+20500000000	quit_wait_b	259	0	0	0
+20500000001	quit_wait_e	259	0	0	0
