@@ -5685,3 +5685,47 @@ Each is measured in its subsection below; in short:
 - **Docs**: OPEN_PATH_PROBE.md's Header sort (the host's undo on the active playlist, P9-8's A/B).
 - **Classic**: unchanged: no header sort, no mark (benchmark checksum 4419639474). Untested in the host until `--sort` and
   P9-8's A/B run again: the on arm's active undo steps should then read `own_windows` 1, the off arm's 0.
+
+### The status line host in the sandbox (P9-S; D327, D328)
+
+- **What landed** (D323-D326): the status line host of `code-reviews/2026-11-05-v2/p9s-design.md`. Intake's
+  `shared/jl_status_api.h` byte for byte, the model, the pill and its popover, the host, the probe's dummy provider and
+  the status trial (S1-S6), two review lows (a883c402, d33fd2d2), then S7 (Rows draws the decorator's row icon) and S8
+  (header style 3 asks for its groups' decorations). How it works: `docs/STATUS_LINE_HOST.md`.
+- **Builds**: 92 suites at f93ee029, b0d98a48 and 5326b8ff (`SimPlaylistStatusPillTests` 229 checks at the last); the
+  release `nm` gates, C5's probe names and the router's, 0 each time.
+- **Sandbox gate** (b0d98a48, 2026-11-24 10:31-11:19; batches B and C at once, f93ee029's archive kept for bisecting):
+  status plain passed: the storm's 150 fires gave 13 reads in 2985 ms (the bound), `list_draws=0`; the popover opened
+  with 3 rows; the quit step read `calls_after_stop=0`, the host's stops 1 after the trial and 2 at exit. Mixed passed,
+  C3's hide step included. No provider passed (`panel_hops=0`). The nocoalesce and noguard controls each failed exactly
+  their own checks ("control ok"). Decorated passed (List, Rows with S7's icon, List style 3 with S8's groups). Smoke
+  passed (prefs clean, manifest unchanged); listops 33/33 and 6/6 checks. C6's pixel comparison of the classic, styles
+  and roles sets against 09661567 found no difference; identity hashes 1fb6b587a552, 47bf50e3c049 and 851bfd36b0aa
+  unchanged.
+- **The panels rule run failed on a probe bug**: its show and put-back checks found another playlist active and the pill
+  on a bound panel. The host goes back at launch to the playlist it remembers, by identity (D46), not to `prepare-run
+  --active`'s seed. With no candidate showing the active playlist, the fallback picked a bound panel, as the rule says.
+  ccc1a0b4 has the trial make the 10k fixture active itself, as the mixed rule does. The re-run passed: the pill on the
+  10k panel, the fixture active again at the end, the scratch playlist gone.
+- **A repeat with the display off**: a control re-run of the plain status run at 11:25 failed its hit check
+  (`scroll_moved=0`) and gave blank pill images. The display had turned off at 11:13. With it off the window server
+  updates no window capture and runs no display-linked scrolling. Not a product failure.
+- **Crash report**: one, during the listops launch: Album Art's known crash (a null dereference in its fetcher on a
+  background queue), not SimPlaylist's. Listops still ended ok.
+- **The ghost** (P9S-G): the 10:31 images, display on, showed a piece of an older, wider pill ("50" and a full bar)
+  right of the current pill's right edge. From macOS 14 a view doesn't clip unless told, and AppKit backs a drawing view
+  with a content layer wider than the view. When the right-anchored pill narrowed, its origin moved right, and that
+  layer kept the old drawing past the new edge: only the bounds are drawn again. Confirmed in a scratch program first.
+  a5448a76: the pill sets `clipsToBounds = YES`. `testNothingOutsideItsFrame` composites the root's layers with
+  `CARenderer` and fails without the fix (183 and 185 pixels outside the frame). The mechanism is in the root
+  `docs/TROUBLESHOOTING.md`, "Stale Pixels Beside a Layer-Backed View After It Shrinks".
+- **Display-off robustness** (P9S-G, 5326b8ff): the trial records `display=on|off` and `locked` on `trial_begin`,
+  `status_hit` and each `status_png`. `wheel_reached` counts the wheel reaching the list's own scroll handling, so the
+  hit check has evidence with the display off. `scroll_moved` and the window captures are judged only with the display
+  on; otherwise the images are drawn again from the root after a `# status_capture status=failed` line. Those can't show
+  a layer's leftovers, so the ghost's absence needs a run with the display on.
+- **Follow-up run (5326b8ff)**: all six status runs pass with the display on: plain (`wheel_reached=1 scroll_moved=1
+  display=on`, the images `capture=window`), the panels rule, bound-mixed, no provider, and both controls `control ok`. No
+  crash report. Nothing sits right of "Probe 3/10" in the images: the ghost is gone. The three images were all dark,
+  though: the step took the first in the app's own look (dark, as the system is). It now sets the pill's window to light,
+  then dark, as the shots trial does.
