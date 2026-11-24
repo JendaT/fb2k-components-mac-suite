@@ -28,7 +28,8 @@ JL_COMPONENT_ABOUT(
     "- Import from Windows foo_plorg, Strawberry, DeaDBeeF, Vox\n"
     "- Folder tree export and import as YAML\n"
     "- Corrupted playlist detection and safe removal\n"
-    "- Volume UUID repair for playlists on network shares\n\n"
+    "- Volume UUID repair for playlists on network shares\n"
+    "- %plorg_mirror_status% field: whether a track is on a mirror SSD\n\n"
     "Based on foo_plorg by Holger Stenger."
 );
 

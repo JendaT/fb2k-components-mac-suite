@@ -33,6 +33,13 @@ static const char* const kAutoVolumeSync = "auto_volume_sync";                  
 static const char* const kAutoRestartAfterVolumeSync = "auto_restart_after_volume_sync"; // Prompt for restart after a UUID repair (opt-in)
 static const char* const kVolumeSelfHeal = "volume_self_heal";                   // Self-register mounted volumes that have no working bookmark
 
+// Mirror SSD (%plorg_mirror_status%). Setup, not taste: "Reset to Defaults"
+// leaves these alone. All default to "" (feature off).
+static const char* const kMirrorVolumeUUID = "mirror_volume_uuid";     // DiskArbitration volume UUID, uppercase
+static const char* const kMirrorVolumeName = "mirror_volume_name";     // last seen volume name, for display
+static const char* const kMirrorSubfolder = "mirror_subfolder";        // folder on the SSD, relative; "" = disk root
+static const char* const kMirrorShareFolder = "mirror_share_folder";   // folder foobar2000's share paths start with
+
 // Default values.
 //
 // The Network Volumes group defaults to OFF: automatic volume-UUID repair

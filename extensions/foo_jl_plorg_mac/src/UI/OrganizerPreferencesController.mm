@@ -6,8 +6,21 @@
 #import "OrganizerPreferencesController.h"
 #import "../Core/TreeModel.h"
 #import "../Core/ConfigHelper.h"
+#import "../Core/MirrorStatusService.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/MirrorStatusField.h"
+
+// Flipped document view: the page scrolls from the top.
+@interface PlorgPreferencesFlippedView : NSView
+@end
+
+@implementation PlorgPreferencesFlippedView
+- (BOOL)isFlipped { return YES; }
+@end
+
+static NSString * const kMirrorSubfolderHintText = @"Folder on the SSD: relative, e.g. music.hq. Empty = whole disk.";
+static NSString * const kMirrorShareFolderHintText = @"Share folder: the folder foobar2000's paths start with (the link).";
 
 @interface OrganizerPreferencesController ()
 @property (nonatomic, strong) NSButton *singleClickActivateCheckbox;
@@ -23,6 +36,13 @@
 @property (nonatomic, strong) NSButton *autoVolumeSyncCheckbox;
 @property (nonatomic, strong) NSButton *autoRestartAfterSyncCheckbox;
 @property (nonatomic, strong) NSButton *volumeSelfHealCheckbox;
+@property (nonatomic, strong) NSPopUpButton *mirrorVolumePopup;
+@property (nonatomic, strong) NSTextField *mirrorSubfolderField;
+@property (nonatomic, strong) NSTextField *mirrorSubfolderHint;
+@property (nonatomic, strong) NSTextField *mirrorShareFolderField;
+@property (nonatomic, strong) NSTextField *mirrorShareFolderHint;
+@property (nonatomic, strong) NSTextField *mirrorStatusLabel;
+@property (nonatomic, strong) NSTextField *mirrorCountLabel;
 @end
 
 @implementation OrganizerPreferencesController
@@ -37,7 +57,10 @@
     // Using manual frame positioning with y counting down will align content to bottom.
     // Solution: Use Auto Layout with constraints pinned to TOP of container.
 
-    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 555)];
+    // The page is taller than the host's 400x555 box: build it in a flipped
+    // document view sized to its content, inside a scroll view.
+    NSView *container = [[PlorgPreferencesFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 400, 555)];
+    container.autoresizingMask = 0;
 
     CGFloat leftMargin = 20;
     __block CGFloat currentY = 20;  // Start from top with padding
@@ -203,18 +226,114 @@
                                                       action:@selector(checkCorruptedNow:)];
     addIndentedRow(self.checkCorruptedNowButton, rowHeight + sectionGap);
 
+    // Mirror SSD section (%plorg_mirror_status%)
+    currentY += sectionGap;
+    NSTextField *mirrorLabel = [NSTextField labelWithString:@"Mirror SSD:"];
+    mirrorLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+    mirrorLabel.textColor = [NSColor secondaryLabelColor];
+    addRow(mirrorLabel, rowHeight);
+
+    const CGFloat labelWidth = 110;
+    const CGFloat controlX = leftMargin + 10 + labelWidth + 6;
+    const CGFloat controlWidth = 400 - controlX - leftMargin;
+
+    // Label on the left, control at controlX, one row
+    void (^addLabeledRow)(NSString *, NSView *, CGFloat) = ^(NSString *text, NSView *control, CGFloat height) {
+        NSTextField *label = [NSTextField labelWithString:text];
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        control.translatesAutoresizingMaskIntoConstraints = NO;
+        [container addSubview:label];
+        [container addSubview:control];
+        [NSLayoutConstraint activateConstraints:@[
+            [control.topAnchor constraintEqualToAnchor:container.topAnchor constant:currentY],
+            [control.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:controlX],
+            [control.widthAnchor constraintEqualToConstant:controlWidth],
+            [label.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:leftMargin + 10],
+            [label.widthAnchor constraintEqualToConstant:labelWidth],
+            [label.firstBaselineAnchor constraintEqualToAnchor:control.firstBaselineAnchor],
+        ]];
+        currentY += height;
+    };
+
+    self.mirrorVolumePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    self.mirrorVolumePopup.target = self;
+    self.mirrorVolumePopup.action = @selector(mirrorVolumeChanged:);
+    addLabeledRow(@"SSD:", self.mirrorVolumePopup, 30);
+
+    self.mirrorSubfolderField = [[NSTextField alloc] init];
+    self.mirrorSubfolderField.placeholderString = @"whole disk";
+    self.mirrorSubfolderField.target = self;
+    self.mirrorSubfolderField.action = @selector(mirrorSubfolderChanged:);
+    self.mirrorSubfolderField.cell.sendsActionOnEndEditing = YES;
+    addLabeledRow(@"Folder on the SSD:", self.mirrorSubfolderField, 24);
+
+    self.mirrorSubfolderHint = [NSTextField labelWithString:kMirrorSubfolderHintText];
+    self.mirrorSubfolderHint.font = [NSFont systemFontOfSize:10];
+    self.mirrorSubfolderHint.textColor = [NSColor tertiaryLabelColor];
+    addIndentedRow(self.mirrorSubfolderHint, rowHeight);
+
+    self.mirrorShareFolderField = [[NSTextField alloc] init];
+    self.mirrorShareFolderField.placeholderString = @"~/Music/NAS/music";
+    self.mirrorShareFolderField.target = self;
+    self.mirrorShareFolderField.action = @selector(mirrorShareFolderChanged:);
+    self.mirrorShareFolderField.cell.sendsActionOnEndEditing = YES;
+    addLabeledRow(@"Share folder:", self.mirrorShareFolderField, 24);
+
+    self.mirrorShareFolderHint = [NSTextField labelWithString:kMirrorShareFolderHintText];
+    self.mirrorShareFolderHint.font = [NSFont systemFontOfSize:10];
+    self.mirrorShareFolderHint.textColor = [NSColor tertiaryLabelColor];
+    addIndentedRow(self.mirrorShareFolderHint, rowHeight + 4);
+
+    self.mirrorStatusLabel = [NSTextField wrappingLabelWithString:@""];
+    self.mirrorStatusLabel.font = [NSFont systemFontOfSize:11];
+    self.mirrorStatusLabel.preferredMaxLayoutWidth = 340;
+    addIndentedRow(self.mirrorStatusLabel, 32);
+
+    self.mirrorCountLabel = [NSTextField labelWithString:@""];
+    self.mirrorCountLabel.font = [NSFont systemFontOfSize:11];
+    self.mirrorCountLabel.textColor = [NSColor secondaryLabelColor];
+    addIndentedRow(self.mirrorCountLabel, rowHeight);
+
+    NSButton *rescanButton = [NSButton buttonWithTitle:@"Rescan now"
+                                                target:self
+                                                action:@selector(mirrorRescanNow:)];
+    addIndentedRow(rescanButton, rowHeight + 4);
+
+    NSTextField *mirrorFieldHint = [NSTextField labelWithString:@"Title formatting field: %plorg_mirror_status%"];
+    mirrorFieldHint.font = [NSFont systemFontOfSize:10];
+    mirrorFieldHint.textColor = [NSColor tertiaryLabelColor];
+    addIndentedRow(mirrorFieldHint, rowHeight + sectionGap);
+
     // Reset button
     NSButton *resetButton = [NSButton buttonWithTitle:@"Reset to Defaults"
                                                target:self
                                                action:@selector(resetToDefaults:)];
     addIndentedRow(resetButton, 30);
 
-    self.view = container;
+    container.frame = NSMakeRect(0, 0, 400, currentY + 20);
+
+    NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 400, 555)];
+    scrollView.hasVerticalScroller = YES;
+    scrollView.hasHorizontalScroller = NO;
+    scrollView.autohidesScrollers = YES;
+    scrollView.borderType = NSNoBorder;
+    scrollView.drawsBackground = NO;
+    scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scrollView.documentView = container;
+    self.view = scrollView;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self loadSettings];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(mirrorStatusChanged:)
+                                                 name:PlorgMirrorStatusChangedNotification
+                                               object:nil];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)loadSettings {
@@ -244,6 +363,11 @@
     self.autoRestartAfterSyncCheckbox.state = autoRestartAfterSync ? NSControlStateValueOn : NSControlStateValueOff;
     self.volumeSelfHealCheckbox.state = volumeSelfHeal ? NSControlStateValueOn : NSControlStateValueOff;
     self.nodeFormatField.stringValue = format ?: @"%node_name%";
+
+    self.mirrorSubfolderField.stringValue = plorg_config::getConfigString(plorg_config::kMirrorSubfolder, "");
+    self.mirrorShareFolderField.stringValue = plorg_config::getConfigString(plorg_config::kMirrorShareFolder, "");
+    [self rebuildMirrorVolumePopup];
+    [self updateMirrorStatus];
 }
 
 - (void)saveSettings {
@@ -282,6 +406,7 @@
     [self saveSettings];
 }
 
+// The Mirror SSD settings are setup, not taste: reset leaves them alone.
 - (void)resetToDefaults:(id)sender {
     auto stateFor = [](bool defaultValue) {
         return defaultValue ? NSControlStateValueOn : NSControlStateValueOff;
@@ -353,6 +478,109 @@
 
     // Notify that settings changed
     [[NSNotificationCenter defaultCenter] postNotificationName:@"PlorgSettingsChanged" object:nil];
+}
+
+#pragma mark - Mirror SSD
+
+- (void)rebuildMirrorVolumePopup {
+    NSString *savedUUID = [plorg_config::getConfigString(plorg_config::kMirrorVolumeUUID, "") uppercaseString] ?: @"";
+    NSString *savedName = plorg_config::getConfigString(plorg_config::kMirrorVolumeName, "") ?: @"";
+
+    NSMenu *menu = self.mirrorVolumePopup.menu;
+    [menu removeAllItems];
+
+    NSMenuItem *noneItem = [[NSMenuItem alloc] initWithTitle:@"None" action:nil keyEquivalent:@""];
+    noneItem.representedObject = @{};
+    [menu addItem:noneItem];
+    NSMenuItem *selected = noneItem;
+
+    for (NSDictionary<NSString *, NSString *> *volume in [PlorgMirrorStatusService connectedLocalVolumes]) {
+        NSString *title = [NSString stringWithFormat:@"%@ (%@)",
+                           volume[PlorgMirrorVolumeNameKey], volume[PlorgMirrorVolumeMountPathKey]];
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+        item.representedObject = volume;
+        [menu addItem:item];
+        if (savedUUID.length > 0 && [volume[PlorgMirrorVolumeUUIDKey] isEqualToString:savedUUID]) {
+            selected = item;
+        }
+    }
+
+    if (savedUUID.length > 0 && selected == noneItem) {
+        NSString *title = [NSString stringWithFormat:@"%@ (not connected)",
+                           savedName.length > 0 ? savedName : savedUUID];
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+        item.representedObject = @{ PlorgMirrorVolumeUUIDKey: savedUUID, PlorgMirrorVolumeNameKey: savedName };
+        [menu addItem:item];
+        selected = item;
+    }
+    [self.mirrorVolumePopup selectItem:selected];
+}
+
+- (void)updateMirrorStatus {
+    self.mirrorStatusLabel.stringValue = [PlorgMirrorStatusService shared].statusText;
+    NSString *count = [NSNumberFormatter localizedStringFromNumber:@(PlorgMirrorCountPlaylistTracksUnderShare())
+                                                       numberStyle:NSNumberFormatterDecimalStyle];
+    self.mirrorCountLabel.stringValue = [NSString stringWithFormat:@"%@ playlist tracks under the share folder", count];
+}
+
+- (void)mirrorStatusChanged:(NSNotification *)note {
+    // Connects and disconnects arrive here too: the popup lists mounted disks.
+    if (!self.mirrorVolumePopup.menu.highlightedItem) [self rebuildMirrorVolumePopup];
+    [self updateMirrorStatus];
+}
+
+- (void)mirrorVolumeChanged:(id)sender {
+    NSDictionary<NSString *, NSString *> *volume = self.mirrorVolumePopup.selectedItem.representedObject;
+    NSString *uuid = [volume isKindOfClass:[NSDictionary class]] ? (volume[PlorgMirrorVolumeUUIDKey] ?: @"") : @"";
+    NSString *name = [volume isKindOfClass:[NSDictionary class]] ? (volume[PlorgMirrorVolumeNameKey] ?: @"") : @"";
+    NSString *current = [plorg_config::getConfigString(plorg_config::kMirrorVolumeUUID, "") uppercaseString] ?: @"";
+    if ([uuid isEqualToString:current]) return;
+    plorg_config::setConfigString(plorg_config::kMirrorVolumeUUID, uuid);
+    plorg_config::setConfigString(plorg_config::kMirrorVolumeName, name);
+    [[PlorgMirrorStatusService shared] settingsChanged];
+    [self rebuildMirrorVolumePopup];
+}
+
+- (void)mirrorSubfolderChanged:(id)sender {
+    NSString *saved = plorg_config::getConfigString(plorg_config::kMirrorSubfolder, "");
+    NSString *value = [PlorgMirrorStatusService normalizedSubfolderSetting:self.mirrorSubfolderField.stringValue ?: @""];
+    if (!value) {
+        NSBeep();
+        self.mirrorSubfolderHint.stringValue = @"Refused: the folder on the SSD takes no \"..\" and no leading \"/\".";
+        self.mirrorSubfolderHint.textColor = [NSColor systemRedColor];
+        self.mirrorSubfolderField.stringValue = saved;
+        return;
+    }
+    self.mirrorSubfolderHint.stringValue = kMirrorSubfolderHintText;
+    self.mirrorSubfolderHint.textColor = [NSColor tertiaryLabelColor];
+    self.mirrorSubfolderField.stringValue = value;
+    if ([value isEqualToString:saved]) return;
+    plorg_config::setConfigString(plorg_config::kMirrorSubfolder, value);
+    [[PlorgMirrorStatusService shared] settingsChanged];
+}
+
+- (void)mirrorShareFolderChanged:(id)sender {
+    NSString *saved = plorg_config::getConfigString(plorg_config::kMirrorShareFolder, "");
+    NSString *value = [self.mirrorShareFolderField.stringValue ?: @""
+                       stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (![PlorgMirrorStatusService isValidShareFolderSetting:value]) {
+        NSBeep();
+        self.mirrorShareFolderHint.stringValue = @"Refused: the share folder must be absolute or start with ~/.";
+        self.mirrorShareFolderHint.textColor = [NSColor systemRedColor];
+        self.mirrorShareFolderField.stringValue = saved;
+        return;
+    }
+    self.mirrorShareFolderHint.stringValue = kMirrorShareFolderHintText;
+    self.mirrorShareFolderHint.textColor = [NSColor tertiaryLabelColor];
+    self.mirrorShareFolderField.stringValue = value;
+    if ([value isEqualToString:saved]) return;
+    plorg_config::setConfigString(plorg_config::kMirrorShareFolder, value);
+    [[PlorgMirrorStatusService shared] settingsChanged];
+}
+
+- (void)mirrorRescanNow:(id)sender {
+    [[PlorgMirrorStatusService shared] rescanNow];
+    [self updateMirrorStatus];
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
