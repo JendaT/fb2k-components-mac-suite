@@ -24,6 +24,20 @@ Kept outside this repo, because it carries home-network addresses.
 - Swap with `ln -sh` to a temporary name in the same folder, then `rename(2)`. Not `mv -h`: BSD `mv` stats the destination through the link first, which reaches into the share.
 - Never replace something at the link path that is not a symlink.
 
+## Mirror status field
+
+`%plorg_mirror_status%` says per track whether its file is on the partial mirror SSD: `on SSD`, `not on SSD`, `SSD not connected` or `SSD indexing`. Tracks outside the share (other disks, streams, archive members, `mac-volume://` rows) get nothing, so `[%plorg_mirror_status%]` collapses. Set it up under Preferences > Display > Playlist Organizer > Mirror SSD:
+- **SSD**: picked from the mounted local disks and saved by its volume UUID. It is matched by UUID only, never by mount point: when its name collides with the share's mount point it mounts as `/Volumes/<name> 1`.
+- **Folder on the SSD**: optional, relative; empty means the disk root.
+- **Share folder**: the link, e.g. `~/Music/NAS/music`. The link's current target is accepted too (read with readlink, never a stat inside the share), so `file:///Volumes/<share>/...` rows map the same way.
+
+How it decides:
+- `<share folder>/<rel>` is on the SSD when `<SSD>/<folder>/<rel>` exists. Names compare ignoring case and Unicode composition, like exFAT. A present path counts; size and mtime are not compared.
+- plorg lists the SSD in the background on connect, every 15 minutes, after a settings change and on "Rescan now". No live updates. Skipped: `@eaDir`, `#recycle`, `.Spotlight-V100`, `.fseventsd`, `.Trashes`, `.DS_Store`, `._*`. Nothing is written to the SSD or the share.
+- Before each walk the root is checked: a local file system, mounted where DiskArbitration says, with the saved volume UUID. An unreadable folder fails the scan. A failed rescan keeps the previous answers; when the first scan of a mount fails, the field stays empty until a scan succeeds. Either way the preferences show the error.
+- While the SSD is unplugged every share track reads `SSD not connected`. Nothing is kept from the last scan.
+- After each change plorg refreshes the affected tracks in one `metadb_io::dispatch_refresh` call (playlists, Media Library, playing track), since SimPlaylist rebuilds its view on each one.
+
 ## Migration: `Scripts/shadow_link_migrate.py`
 
 A one-time rewrite of an existing profile. Run it with foobar2000 quit.

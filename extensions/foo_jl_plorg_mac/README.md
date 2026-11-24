@@ -41,6 +41,14 @@ Settings are stored via `fb2k::configStore` and persist automatically.
 
 The Node Format field in the preferences (default `%node_name%`) is saved but not applied yet: the tree shows plain names, with item counts in their own column.
 
+## Title formatting fields
+
+| Field | Values |
+|-------|--------|
+| `%plorg_mirror_status%` | `on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`; nothing for tracks outside the share folder |
+
+Set it up in **Preferences > Display > Playlist Organizer > Mirror SSD**: the disk, an optional folder on it, and the share folder foobar2000's paths start with. Use it in a SimPlaylist column or tooltip, e.g. `[%plorg_mirror_status%]`. Details: [Shadow link](../../docs/shadow-link.md#mirror-status-field).
+
 ## Project Structure
 
 ```
