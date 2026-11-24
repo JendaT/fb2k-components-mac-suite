@@ -4235,7 +4235,10 @@ active, the provider registered, a quit-check after it, its plan `{"kind": "stat
     nothing left to unregister, so its `stops` one more than `status_quit`'s is what shows it ran.
 
 With `--layout Scripts/layouts/status-panels.txt` (a `jl_chrome=none` panel, one bound to the 10k fixture, one to the 50k
-fixture, side by side; `"rule": "panels"`) the rule steps take steps 4 to 10's place: a scratch playlist S (5 of the 10k
+fixture, side by side; `"rule": "panels"`) the trial first makes the 10k fixture active itself, before the settle: the host
+goes back at launch to the playlist it remembers (D46), not to `prepare-run --active`'s seed, so without it the show finds
+some other playlist active and the pill on whichever bound panel the fallback picks. The rule steps take steps 4 to 10's
+place: a scratch playlist S (5 of the 10k
 fixture's tracks, in the run copy only) made active, then the 50k fixture, then the 10k fixture, each waited for until
 exactly one pill shows on a panel of an expected class (up to 3 s) and read again 350 ms later: S's pill on a bound panel (the
 fallback: no candidate shows the active playlist, D6), each fixture's on its own panel, never on the chrome-none panel, with

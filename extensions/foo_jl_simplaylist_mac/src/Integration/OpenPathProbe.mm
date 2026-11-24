@@ -15922,6 +15922,10 @@ void startStatus(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     id f50k = spec[@"f50k"];
     if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
     if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
+    // The host goes back at launch to the playlist it remembers, by identity (D46), not to prepare-run --active's seed. So
+    // the panels rule makes the 10k fixture active itself, before the settle and the show, as the mixed rule does before
+    // its steps: its show and its put-back expect the 10k panel's pill.
+    if (run->rule == StatusRule::Panels) statusSetActive(playlistIndexOfGuidText(run->refs.f10k));
     const char *fault = g_statusNocoalesce ? "nocoalesce" : (g_statusFaultNoguard ? "noguard" : "none");
     note("trial_begin", "index=%lu kind=status provider=%d rule=%s fault=%s panels=%lu", (unsigned long)index,
          g_probeStatus ? 1 : 0, statusRuleName(run->rule), fault, (unsigned long)panels.count);
