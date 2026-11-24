@@ -197,9 +197,14 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
     [self updateHidden];
 }
 
+// C3: no popover stays open on a hidden pill, whatever hid it. -hidePill has closed it already; the clip losing its room
+// for the pill (pillFrame) is the other way, which the host can't see, as the panel still reads as visible. The delegate
+// hears that close as any other (statusPillPopoverDidClose:, once), so the host applies the rule and reads again.
 - (void)updateHidden {
     const BOOL hide = !(_showsLine && _hasFrame);
-    if (self.hidden != hide) self.hidden = hide;
+    if (self.hidden == hide) return;
+    self.hidden = hide;
+    if (hide) [self closePopover];
 }
 
 - (void)requestRedraw {

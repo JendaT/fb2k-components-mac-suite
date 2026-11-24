@@ -10,7 +10,7 @@
 //  of its own): the 0.94 fill, the border, the text, the stale text, the state's glyph colour and the bar; the capsule's
 //  hit test and what the list gets at its corners; a click, a Control-click and a right-click; the popover's open and
 //  close as the delegate hears them, through a test popover that opens with no window, and the press that closed it not
-//  opening it again; the panel going away (an
+//  opening it again; the pill's hide for lack of room closing an open popover, told once (C3); the panel going away (an
 //  ancestor's hide, leaving the window) before the popover closes, and none for the pill's own hide; that neither the pill
 //  nor its popover keeps the delegate or each other alive; the wheel and the drags reaching the list; and accessibility.
 //  Run by Scripts/build.sh.
@@ -40,10 +40,12 @@ using simplaylist::status::State;
 #pragma mark - Recorders
 
 // What the pill tells its delegate, in order, in one log with what the test popover is asked to do. onWillOpen plays the
-// host's part at an open: it gives the items, or hides the pill.
+// host's part at an open: it gives the items, or hides the pill. onClosed plays it at a close: the rule applied and the
+// line read again, inside the close.
 @interface PillRecorder : NSObject <SimPlaylistStatusPillDelegate>
 @property (nonatomic, strong) NSMutableArray<NSString *> *log;
 @property (nonatomic, copy) void (^onWillOpen)(SimPlaylistStatusPill *pill);
+@property (nonatomic, copy) void (^onClosed)(SimPlaylistStatusPill *pill);
 @end
 
 @implementation PillRecorder
@@ -58,6 +60,7 @@ using simplaylist::status::State;
 }
 - (void)statusPillPopoverDidClose:(SimPlaylistStatusPill *)pill {
     [_log addObject:@"closed"];
+    if (_onClosed) _onClosed(pill);
 }
 - (void)statusPillPanelDidGoAway:(SimPlaylistStatusPill *)pill {
     [_log addObject:@"gone"];
@@ -345,6 +348,55 @@ void testNoRoom() {
     [host.root setFrameSize:NSMakeSize(600, kHeader + 60)];
     CHECK(!host.pill.hidden, "60 is enough");
     CHECK(host.recorder.log.count == 0, ("no hide of its own is the panel's: " + logText(host.recorder.log)).c_str());
+}
+
+// C3: the pill hiding itself for lack of room closes an open popover, which the host can't see (the panel still reads as
+// visible): the delegate hears the close once, as for any other, and nothing closes twice.
+void testNoRoomClosesThePopover() {
+    const struct {
+        const char *what;
+        NSSize size;
+    } cramped[] = {{"no room, the popover open: too narrow", NSMakeSize(150, 400)},
+                   {"no room, the popover open: too low", NSMakeSize(600, kHeader + 59)}};
+    for (const auto &c : cramped) {
+        g_context = c.what;
+        PillHost host = pillHost();
+        [host.pill showLine:line("Probe 3/10") stale:NO];
+        [host.pill openPopover];
+        CHECK(host.pill.popoverShown, "open");
+        [host.recorder.log removeAllObjects];
+        __block int reread = 0;
+        host.recorder.onClosed = ^(SimPlaylistStatusPill *pill) {
+            [pill showLine:line("Probe 3/10") stale:NO];
+            reread++;
+        };
+        [host.root setFrameSize:c.size];
+        CHECK(host.pill.hidden, "hidden for lack of room");
+        CHECK(!host.pill.popoverShown, "its popover closed");
+        CHECK(sameLog(host.recorder.log, @[@"dismiss", @"closed"]),
+              ("dismissed once, the host told once, and no gone: " + logText(host.recorder.log)).c_str());
+        CHECK_EQ(reread, 1, "the host read again inside the close");
+        CHECK(host.pill.hidden, "and the pill it showed the line on again stays hidden");
+        CHECK(host.pill.showsLine, "with its line kept");
+        host.recorder.onClosed = nil;
+
+        [host.root setFrameSize:NSMakeSize(c.size.width - 10, c.size.height - 10)];
+        [host.pill closePopover];
+        CHECK(host.recorder.log.count == 2, ("less room still, and a close: nothing more: " +
+                                             logText(host.recorder.log)).c_str());
+        [host.root setFrameSize:kRoot];
+        CHECK(!host.pill.hidden, "back with the room");
+        CHECK(!host.pill.popoverShown, "the popover still closed");
+        [host.pill hidePill];
+        CHECK(host.recorder.log.count == 2, ("a hide of a pill with no popover: nothing more: " +
+                                             logText(host.recorder.log)).c_str());
+
+        [host.pill showLine:line("Probe 3/10") stale:NO];
+        [host.recorder.log removeAllObjects];
+        [host.pill openPopover];
+        CHECK(sameLog(host.recorder.log, @[@"will", @"present"]), ("it opens again: " + logText(host.recorder.log)).c_str());
+        [host.pill closePopover];
+    }
 }
 
 void testWidths() {
@@ -832,6 +884,7 @@ int main() {
         testShowPlaces();
         testFollowsTheClip();
         testNoRoom();
+        testNoRoomClosesThePopover();
         testWidths();
         testFlippedRoot();
         testRedrawsOnChange();

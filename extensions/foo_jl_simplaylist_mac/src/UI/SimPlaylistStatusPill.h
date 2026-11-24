@@ -33,8 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 // this returns: the host reads its provider's items here (afterPopoverOpened) and passes them to -setPopoverItems:, so
 // the popover opens at its size with them. If the popover can't open after all, statusPillPopoverDidClose: follows.
 - (void)statusPillWillOpenPopover:(SimPlaylistStatusPill *)pill;
-// The popover closed, whoever closed it: an outside click or Escape, -closePopover, -hidePill, or the panel going away.
-// Once for each open.
+// The popover closed, whoever closed it: an outside click or Escape, -closePopover, -hidePill, the pill hiding itself
+// because the clip has no room for it, or the panel going away. Once for each open.
 - (void)statusPillPopoverDidClose:(SimPlaylistStatusPill *)pill;
 // The pill's panel went away (C3): an ancestor of the shown pill was hidden, or the pill is leaving its window. Sent
 // before the pill closes its popover, so the host's afterPanelGone still sees it open; once for each time the panel goes
@@ -55,7 +55,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) id<SimPlaylistStatusPillDelegate> delegate;
 
 // Shows line, dimmed when stale (D9). Asks for a redraw only when the line or the stale flag changed, or the width did
-// (D5). The pill stays hidden while the clip has no room for it (pillFrame).
+// (D5). The pill stays hidden while the clip has no room for it (pillFrame), and any hide of the pill closes an open
+// popover (C3).
 - (void)showLine:(const simplaylist::status::Line &)line stale:(BOOL)stale;
 // Hides the pill, closing its popover first if it is open. The line is kept, so the same line shown again draws nothing
 // new.
@@ -66,7 +67,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL stale;
 
 // The popover: opened by a click or an accessibility press (statusPillWillOpenPopover: first), closed by the host, by
-// the pill's panel going away, or by AppKit (transient: at any press outside it, so a click on the pill while it is open
+// the pill hiding (no line, or no room), by the pill's panel going away, or by AppKit (transient: at any press outside it, so a click on the pill while it is open
 // closes it, and that click doesn't open it again). The rows come from -setPopoverItems:, on every read tick while it
 // is open (D9).
 - (void)openPopover;
