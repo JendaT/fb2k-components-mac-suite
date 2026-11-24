@@ -78,6 +78,9 @@ struct SimPlaylistProbeStatusCounts {
     uint64_t panelHops = 0;   // simplaylistStatusPanelsChanged hops queued (C7: none with no provider)
     uint64_t firstDrawHops = 0;  // first draws that queued their hop to the host (C7: one with no provider)
     uint64_t pillPanel = 0;   // the pill's panel's draw order, 0 for none
+    // simplaylistStopStatusForQuit's calls: the status trial's guarded stop, then the real quit's (C4). The trial's stop does
+    // the stop's work, so this is how # status_exit sees that the real quit's ran at all.
+    uint64_t stops = 0;
 };
 SimPlaylistProbeStatusCounts simplaylistProbeStatusCounts();
 

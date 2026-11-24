@@ -14994,13 +14994,15 @@ bool g_statusTrialRan = false;
 //                    chrome_none_pill=0|1 popover=0|1 scroll_same=0|1 settle=ok|timeout waited_ms=
 //   # status_rule    index= step=back active=<class> scratch_gone=0|1
 //   # status_quit    index= stop=guarded|noguard provider=0|1 unregistered= calls_after_stop= late_fires= pill_draws= reads=
-//                    shown=0|1
+//                    shown=0|1 stops=
 //   # trial_end      index= kind=status status=ok|no_panel|error elapsed_ms= guard_stops=
 //
 // and at exit, after the real quit's stop: # status_exit provider=0|1 unregistered= calls= calls_after_stop= off_main=
-// registers=. A step with nothing to drive (no provider) writes skipped=no_provider. A panel's class is plain (no jl_bind,
-// chrome shown), chrome_none, or what its jl_bind names (f10k, f50k, other); a playlist's is boundRefClass's (f10k, f50k,
-// scratch, other). No text but the probe's own and no name reaches the events file.
+// registers= stops=. stops is the host's simplaylistStopStatusForQuit calls so far (simplaylistProbeStatusCounts): the
+// guarded quit step's makes it 1 in status_quit (noguard's doesn't call it: 0), and the real quit's one more at exit. A step
+// with nothing to drive (no provider) writes skipped=no_provider. A panel's class is plain (no jl_bind, chrome shown),
+// chrome_none, or what its jl_bind names (f10k, f50k, other); a playlist's is boundRefClass's (f10k, f50k, scratch, other).
+// No text but the probe's own and no name reaches the events file.
 
 constexpr int64_t kStatusPollMs = 50;
 constexpr int64_t kStatusShowWaitMs = 3000;    // a line shown or hidden reaches the pill within a read or two
@@ -15845,10 +15847,11 @@ void statusQuit(StatusRunPtr run) {
         const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
         simplaylistProbeStatusStop(run->noguard);
         afterMs(kStatusLateRunMs, ^{
+            const SimPlaylistProbeStatusCounts counts = simplaylistProbeStatusCounts();
             note("status_quit",
-                 "index=%lu stop=%s provider=0 unregistered=0 calls_after_stop=0 late_fires=0 pill_draws=0 reads=%llu shown=%d",
-                 (unsigned long)run->index, stop, simplaylistProbeStatusCounts().reads - readsBefore,
-                 statusPills(*run).count > 0 ? 1 : 0);
+                 "index=%lu stop=%s provider=0 unregistered=0 calls_after_stop=0 late_fires=0 pill_draws=0 reads=%llu shown=%d "
+                 "stops=%llu",
+                 (unsigned long)run->index, stop, counts.reads - readsBefore, statusPills(*run).count > 0 ? 1 : 0, counts.stops);
             statusNext(run);
         });
         return;
@@ -15865,13 +15868,14 @@ void statusQuit(StatusRunPtr run) {
             g_probeStatus->fire(kStatusLateFires, kStatusLateHz, probe_status::Fire::Plain, true, ^(uint64_t) {
                 afterMs(kStatusLateRunMs, ^{
                     const ProbeStatusCalls calls = probeStatusCalls();
+                    const SimPlaylistProbeStatusCounts counts = simplaylistProbeStatusCounts();
                     NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
                     note("status_quit",
                          "index=%lu stop=%s provider=1 unregistered=%llu calls_after_stop=%llu late_fires=%llu pill_draws=%ld "
-                         "reads=%llu shown=%d",
+                         "reads=%llu shown=%d stops=%llu",
                          (unsigned long)run->index, stop, calls.unregisters, calls.afterStop, calls.fires - firesBefore,
-                         on ? statusNumber(summary, @"draws") - drawsBefore : 0,
-                         simplaylistProbeStatusCounts().reads - readsBefore, statusFlag(summary, @"shown") ? 1 : 0);
+                         on ? statusNumber(summary, @"draws") - drawsBefore : 0, counts.reads - readsBefore,
+                         statusFlag(summary, @"shown") ? 1 : 0, counts.stops);
                     statusNext(run);
                 });
             });
@@ -15927,12 +15931,17 @@ void runStatusTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     });
 }
 
-// At exit, after the real quit's stop (C4: keep the real quit for unregistered=1). From writeOverlayAtExit.
+// At exit, after the real quit's stop (C4: keep the real quit for unregistered=1). From writeOverlayAtExit. stops is the
+// host's simplaylistStopStatusForQuit calls: the real quit's is one more than status_quit's, since after the trial's guarded
+// stop it has nothing left to unregister and nothing else shows it ran.
 void writeStatusExit(FILE *file) {
     if (!g_statusTrialRan) return;
     const ProbeStatusCalls calls = probeStatusCalls();
-    fprintf(file, "# status_exit\t%llu\tprovider=%d unregistered=%llu calls=%llu calls_after_stop=%llu off_main=%llu registers=%llu\n",
-            nowNs(), g_probeStatus ? 1 : 0, calls.unregisters, calls.calls, calls.afterStop, calls.offMain, calls.registers);
+    fprintf(file,
+            "# status_exit\t%llu\tprovider=%d unregistered=%llu calls=%llu calls_after_stop=%llu off_main=%llu registers=%llu "
+            "stops=%llu\n",
+            nowNs(), g_probeStatus ? 1 : 0, calls.unregisters, calls.calls, calls.afterStop, calls.offMain, calls.registers,
+            simplaylistProbeStatusCounts().stops);
 }
 
 void finishPlan() {

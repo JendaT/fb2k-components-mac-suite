@@ -28,9 +28,9 @@ t_ns	event	thread	a	b	c
 # status_png	10700000000	status=ok file=status-dark.png w=384 h=232
 # status_png	11400000000	status=ok file=status-glass.png w=384 h=232
 # status_hooks	12000000000	index=0 switched=1 panel_hops=2 first_draw_hops=1 reads=2 pill_views=1 providers=1
-# status_quit	13500000000	index=0 stop=guarded provider=1 unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0 shown=1
+# status_quit	13500000000	index=0 stop=guarded provider=1 unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0 shown=1 stops=1
 # trial_end	20000000000	index=0 kind=status status=ok elapsed_ms=18000 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 20500000000	quit_wait_b	259	0	0	0
 20500000001	quit_wait_e	259	0	0	0
-# status_exit	21000000000	provider=1 unregistered=1 calls=40 calls_after_stop=0 off_main=0 registers=1
+# status_exit	21000000000	provider=1 unregistered=1 calls=40 calls_after_stop=0 off_main=0 registers=1 stops=2

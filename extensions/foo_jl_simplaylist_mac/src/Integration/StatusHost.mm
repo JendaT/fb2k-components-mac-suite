@@ -84,6 +84,7 @@ std::atomic<uint64_t> g_probeStatusPanelHops{0};
 std::atomic<uint64_t> g_probeStatusFirstDrawHops{0};
 uint64_t g_probeStatusReads = 0;
 uint64_t g_probeStatusItemReads = 0;
+uint64_t g_probeStatusStops = 0;  // simplaylistStopStatusForQuit's calls, on main
 #endif
 
 bool stopped() {
@@ -432,6 +433,9 @@ void simplaylistStatusPillPanelGone(SimPlaylistController *controller) {
 }
 
 void simplaylistStopStatusForQuit() {
+#if SIMPLAYLIST_PROBE
+    g_probeStatusStops++;
+#endif
     g_quitting.store(true, std::memory_order_release);
     g_hasProviders.store(false, std::memory_order_release);
     StatusHost &h = host();
@@ -469,6 +473,7 @@ SimPlaylistProbeStatusCounts simplaylistProbeStatusCounts() {
     counts.firstDrawHops = g_probeStatusFirstDrawHops.load(std::memory_order_relaxed);
     SimPlaylistController *panel = h.pillPanel;
     counts.pillPanel = panel ? panel.statusDrawOrder : status::kNoPanel;
+    counts.stops = g_probeStatusStops;
     return counts;
 }
 

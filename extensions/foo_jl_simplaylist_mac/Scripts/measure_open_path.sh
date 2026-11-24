@@ -414,9 +414,9 @@
 #                  before it; the pill shown with nothing moved; the storm's reads at most one per 250 ms and one more, the
 #                  pill's draws at most its reads and one more, no list draw under the pill and no provider call off main;
 #                  the hit tests, the wheel and the drag types; the popover's rows read again, stale on a hide, gone on
-#                  close; the images; no provider call and no pill draw after the stop, unregistered once at exit; the
-#                  launch quit clean; nothing played. The copy is the label's: no --reuse-run runs on it. See "Status line"
-#                  in docs/OPEN_PATH_PROBE.md.
+#                  close; the images; no provider call and no pill draw after the stop, unregistered once at exit, the
+#                  real quit's own stop counted after the trial's; the launch quit clean; nothing played. The copy is the
+#                  label's: no --reuse-run runs on it. See "Status line" in docs/OPEN_PATH_PROBE.md.
 #   --status --layout <file>
 #                  The panel rule (D6) on Scripts/layouts/status-panels.txt (a jl_chrome=none panel, one bound to the 10k
 #                  fixture, one to the 50k fixture): a scratch playlist active (the pill on a bound panel, the fallback),

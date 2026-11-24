@@ -21,9 +21,9 @@ t_ns	event	thread	a	b	c
 # status_hide	2200000004	index=0 skipped=no_provider shown=0
 # status_png	2200000005	status=failed reason=no_provider file=-
 # status_hooks	3700000000	index=0 switched=1 panel_hops=0 first_draw_hops=1 reads=0 pill_views=0 providers=0
-# status_quit	4200000000	index=0 stop=guarded provider=0 unregistered=0 calls_after_stop=0 late_fires=0 pill_draws=0 reads=0 shown=0
+# status_quit	4200000000	index=0 stop=guarded provider=0 unregistered=0 calls_after_stop=0 late_fires=0 pill_draws=0 reads=0 shown=0 stops=1
 # trial_end	20000000000	index=0 kind=status status=ok elapsed_ms=18000 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 20500000000	quit_wait_b	259	0	0	0
 20500000001	quit_wait_e	259	0	0	0
-# status_exit	21000000000	provider=0 unregistered=0 calls=0 calls_after_stop=0 off_main=0 registers=0
+# status_exit	21000000000	provider=0 unregistered=0 calls=0 calls_after_stop=0 off_main=0 registers=0 stops=2

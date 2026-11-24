@@ -825,10 +825,11 @@ def sort_trial(index, trial):
 # the coalescer's bound, nothing under the pill drawn, the popover, the rule steps for status-panels.txt and bound-mixed.txt,
 # the stop with the run loop running (C4), one unregister at exit. The provider is the launch's SPL_PROBE_STATUS (launch
 # --status), recorded in status_env. The plan's status_fault: nocoalesce reads a fire a time, noguard lets the late callbacks
-# through (calls after the stop, a read and a pill draw, and the real quit's unregister a second one). With app_mode
-# status_listdraw the storm draws the list under the pill.
+# through (calls after the stop, a read and a pill draw, and the real quit's unregister a second one). The host's stops:
+# the guarded quit step's (none with noguard), then the real quit's. With app_mode status_listdraw the storm draws the list
+# under the pill; with status_noquitstop the real quit never calls the host's stop.
 status_plan = any(t.get("kind") == "status" for t in plan["trials"])
-status_state = {"provider": False, "unregistered": 0, "calls": 0, "after": 0}
+status_state = {"provider": False, "unregistered": 0, "calls": 0, "after": 0, "stops": 0}
 def status_trial(index, trial):
     global now
     provider = os.environ.get("SPL_PROBE_STATUS") == "1"
@@ -860,8 +861,9 @@ def status_trial(index, trial):
         lines.append("# status_png\t%d\tstatus=failed reason=no_provider file=-" % now)
         lines.append("# status_hooks\t%d\tindex=%d switched=1 panel_hops=0 first_draw_hops=1 reads=0 pill_views=0 providers=0"
                      % (now, index))
+        status_state.update(stops=1)
         lines.append("# status_quit\t%d\tindex=%d stop=guarded provider=0 unregistered=0 calls_after_stop=0 late_fires=0 "
-                     "pill_draws=0 reads=0 shown=0" % (now, index))
+                     "pill_draws=0 reads=0 shown=0 stops=1" % (now, index))
         lines.append("# trial_end\t%d\tindex=%d kind=status status=ok elapsed_ms=3000 guard_stops=0" % (now, index))
         return
     ev("status_read", 1)
@@ -902,9 +904,9 @@ def status_trial(index, trial):
                          "scroll_same=1 settle=ok waited_ms=0" % (now, index, step, extra, on))
         lines.append("# status_hide\t%d\tindex=%d shown_before=1 shown=0" % (now, index))
     late = 1 if fault == "noguard" else 0
-    status_state.update(unregistered=1, calls=calls, after=late)
+    status_state.update(unregistered=1, calls=calls, after=late, stops=1 - late)
     lines.append("# status_quit\t%d\tindex=%d stop=%s provider=1 unregistered=1 calls_after_stop=%d late_fires=20 pill_draws=%d "
-                 "reads=%d shown=1" % (now, index, "noguard" if late else "guarded", late, late, late))
+                 "reads=%d shown=1 stops=%d" % (now, index, "noguard" if late else "guarded", late, late, late, 1 - late))
     lines.append("# trial_end\t%d\tindex=%d kind=status status=ok elapsed_ms=18000 guard_stops=0" % (now, index))
 
 # P9-4: the prefs trial, as the probe writes it, for a build whose pages lay out clean: the launch settled before the
@@ -1943,13 +1945,16 @@ if sort_quit_plan:
     ev("quit_wait_e", 0)
 if status_plan:
     # The quit, which quit-check reads, and at exit the provider's counts after the real quit's stop (C4): with noguard the
-    # providers were kept, so that stop unregisters again.
+    # providers were kept, so that stop unregisters again. The real quit's stop is one more of the host's, but with
+    # status_noquitstop, where it never runs (nor its unregister).
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
     ev("quit_wait_e", 0)
-    lines.append("# status_exit\t%d\tprovider=%d unregistered=%d calls=%d calls_after_stop=%d off_main=0 registers=%d"
-                 % (now, 1 if status_state["provider"] else 0, status_state["unregistered"] + status_state["after"],
-                    status_state["calls"], status_state["after"], 1 if status_state["provider"] else 0))
+    real_stop = 0 if mode == "status_noquitstop" else 1
+    lines.append("# status_exit\t%d\tprovider=%d unregistered=%d calls=%d calls_after_stop=%d off_main=0 registers=%d stops=%d"
+                 % (now, 1 if status_state["provider"] else 0,
+                    status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
+                    status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
 if welcome_plan or shell_plan:
     # The quit: on_quit's flush and the wait for workers, which smoke-check reads (a shell trial's launch 3 has one), and a
     # sheet still up ends closed, nothing written (Z5).
@@ -5299,6 +5304,14 @@ if report_of stl3 | grep -q '^- status line'; then bad "the report flags the neg
 expect_measure "the noguard control fails" 2 -- --status --status-fault noguard --label stl4
 output_has "says which" "Status line (fault noguard): fail: The stop while the run loop runs (C4)"
 output_has "and the real quit's second unregister" "At exit, after the real quit: one unregister in all"
+if grep -Fq "The real quit stopped the host too" <<< "$OUTPUT"; then bad "the noguard control fails the real quit's own stop"; else ok; fi
+echo status_noquitstop > "$FAKE/app_mode"
+expect_measure "a real quit that never stops the host fails it (C4)" 2 -- --status --label stl9
+output_has "says which" "Status line: fail: The real quit stopped the host too (C4)"
+expect_measure "and with no provider" 2 -- --status --no-provider --label stl10
+output_has "says which" "Status line (no provider): fail: The real quit stopped the host too (C4)"
+expect_measure "and the noguard control's real quit unregisters nothing" 2 -- --status --status-fault noguard --label stl11
+output_has "says which" "The real quit stopped the host too (C4)"
 echo status_listdraw > "$FAKE/app_mode"
 expect_measure "a list draw under the pill fails it (C8)" 2 -- --status --label stl5
 output_has "says which" "Status line: fail: The storm: reads at most one per 250 ms and one more"

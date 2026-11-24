@@ -20,9 +20,9 @@ t_ns	event	thread	a	b	c
 # status_rule	3000000001	index=0 step=gone opened=1 active=f10k pill_on=f10k pills=1 chrome_none_pill=0 popover=0 scroll_same=1 settle=- waited_ms=0
 # status_rule	3000000002	index=0 step=unhidden active=f10k pill_on=plain pills=1 chrome_none_pill=0 popover=0 scroll_same=1 settle=- waited_ms=0
 # status_hide	9000000000	index=0 shown_before=1 shown=0
-# status_quit	13500000000	index=0 stop=guarded provider=1 unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0 shown=1
+# status_quit	13500000000	index=0 stop=guarded provider=1 unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0 shown=1 stops=1
 # trial_end	20000000000	index=0 kind=status status=ok elapsed_ms=18000 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 20500000000	quit_wait_b	259	0	0	0
 20500000001	quit_wait_e	259	0	0	0
-# status_exit	21000000000	provider=1 unregistered=1 calls=40 calls_after_stop=0 off_main=0 registers=1
+# status_exit	21000000000	provider=1 unregistered=1 calls=40 calls_after_stop=0 off_main=0 registers=1 stops=2

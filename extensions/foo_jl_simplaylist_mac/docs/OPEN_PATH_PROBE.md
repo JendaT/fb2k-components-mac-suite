@@ -4225,9 +4225,11 @@ active, the provider registered, a quit-check after it, its plan `{"kind": "stat
 11. `quit` (C4), last: the line shown, then changed without a fire ("Probe late 9/10"), the host stopped through
     `simplaylistProbeStatusStop` as the quit stops it (`simplaylistStopStatusForQuit`) while the run loop still runs, the
     saved callback fired 20 times from a background queue at 100 Hz, and main run 500 ms: `unregistered`, `calls_after_stop`,
-    `late_fires`, `pill_draws` and `reads` since the stop. Queued main blocks need not run after `on_quit`, which is why it
-    isn't checked at the real quit; the real quit's own stop is held at exit instead: `# status_exit` (written after
-    `on_quit`, by the probe's exit writer) gives the provider's counts then.
+    `late_fires`, `pill_draws` and `reads` since the stop, and `stops` (the host's `simplaylistStopStatusForQuit` calls so
+    far: 1, or 0 with noguard). Queued main blocks need not run after `on_quit`, which is why it isn't checked at the real
+    quit; the real quit's own stop is held at exit instead: `# status_exit` (written after `on_quit`, by the probe's exit
+    writer) gives the provider's counts then, and the host's `stops`. After the trial's guarded stop the real quit's has
+    nothing left to unregister, so its `stops` one more than `status_quit`'s is what shows it ran.
 
 With `--layout Scripts/layouts/status-panels.txt` (a `jl_chrome=none` panel, one bound to the 10k fixture, one to the 50k
 fixture, side by side; `"rule": "panels"`) the rule steps take steps 4 to 10's place: a scratch playlist S (5 of the 10k
@@ -4248,8 +4250,9 @@ The negative controls, each a probe-only plan field, `status_fault`: `--status-f
 at once (`Core/StatusLineModel.h`'s `Coalescer` at interval 0, set at enumeration), so the storm's reads break their bound;
 `--status-fault noguard` has the quit step's stop unregister from the provider but set no quitting flag and keep the providers,
 so the late callbacks reach it (a read, a call after the stop, a pill draw) and the real quit's stop unregisters a second time.
-Each must fail the verdict, and the driver says so and exits 2. The probe logs `# status_fault nocoalesce|noguard`, and
-`# status_fault_error reason=unknown_fault` for any other value, which runs no fault.
+Each must fail the verdict (noguard on the stop and at exit, never on the real quit's own stop, which unregisters there), and
+the driver says so and exits 2. The probe logs `# status_fault nocoalesce|noguard`, and `# status_fault_error
+reason=unknown_fault` for any other value, which runs no fault.
 
 ```
 # trial_begin    <t_ns>  index= kind=status provider=0|1 rule=none|panels|mixed fault=none|nocoalesce|noguard panels=
@@ -4270,9 +4273,9 @@ Each must fail the verdict, and the driver says so and exits 2. The probe logs `
                          pills= chrome_none_pill=0|1 popover=0|1 scroll_same=0|1 settle=ok|timeout|- waited_ms=
 # status_rule    <t_ns>  index= step=back active=<class> scratch_gone=0|1
 # status_quit    <t_ns>  index= stop=guarded|noguard provider=0|1 unregistered= calls_after_stop= late_fires= pill_draws=
-                         reads= shown=0|1
+                         reads= shown=0|1 stops=
 # trial_end      <t_ns>  index= kind=status status=ok|no_panel|error elapsed_ms= guard_stops=
-# status_exit    <t_ns>  provider=0|1 unregistered= calls= calls_after_stop= off_main= registers=   (at exit)
+# status_exit    <t_ns>  provider=0|1 unregistered= calls= calls_after_stop= off_main= registers= stops=   (at exit)
 ```
 
 A panel's class is `plain` (no `jl_bind`, its chrome shown), `chrome_none`, or what its `jl_bind` names (`f10k`, `f50k`,
@@ -4291,9 +4294,10 @@ moved, each settled (status-panels.txt also back on the 10k fixture with S gone;
 opened and then closed); the quit's `unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0`; or with no
 provider, `shown=0` in every line, no pill view, `panel_hops=0`, `first_draw_hops=1`, no read and no `status_read` or
 `status_pill` mark. Always: `status_exit` with one unregister (none with no provider), no call after it and none off main;
-the launch's quit clean (`quit=clean`, quit-check: no crash report); nothing played. A fail prints `fail:` and the checks, and
-exits 2. The report's "Status line" section holds the checks for each launch of a label, and a negative control's launch
-(`status_fault`) is shown as one and not flagged.
+its `stops` one more than `status_quit`'s (the real quit's own stop), and after a noguard stop its `unregistered` one more
+too; the launch's quit clean (`quit=clean`, quit-check: no crash report); nothing played. A fail prints `fail:` and the
+checks, and exits 2. The report's "Status line" section holds the checks for each launch of a label, and a negative
+control's launch (`status_fault`) is shown as one and not flagged.
 
 The unit side: `Tests/StatusLineModelTests.cpp` holds the model's rules (the coalescer at 250 ms and at 0, the panel rule,
 the reducer), `Tests/SimPlaylistStatusPillTests.mm` and `Tests/SimPlaylistStatusPopoverTests.mm` the views window-less, and

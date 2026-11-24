@@ -6738,11 +6738,12 @@ check("status: statusok's checks", [what for what, _, _ in report.status_checks(
     "The trial ran to its end", "The trial as the plan asked: a provider, rule none", report.STATUS_ENUM,
     report.STATUS_BEFORE_DRAW, report.STATUS_SETTLE, report.STATUS_SHOW, report.STATUS_STORM, report.STATUS_HIT,
     report.STATUS_POPOVER, report.STATUS_HIDE, report.STATUS_IMAGES, report.STATUS_HOOKS, report.STATUS_QUIT,
-    report.STATUS_EXIT, report.STATUS_QUIT_CLEAN, report.STATUS_PLAYED])
+    report.STATUS_EXIT, report.STATUS_REAL_QUIT, report.STATUS_QUIT_CLEAN, report.STATUS_PLAYED])
 check("status: statusnone's checks", [what for what, _, _ in report.status_checks(report.verdict_launch(
     os.path.join(FIXTURES, ST_NONE)))], [
     "The trial ran to its end", "The trial as the plan asked: no provider, rule none", report.STATUS_ENUM, report.STATUS_BEFORE_DRAW,
-    report.STATUS_SETTLE, report.STATUS_NONE, report.STATUS_EXIT, report.STATUS_QUIT_CLEAN, report.STATUS_PLAYED])
+    report.STATUS_SETTLE, report.STATUS_NONE, report.STATUS_EXIT, report.STATUS_REAL_QUIT, report.STATUS_QUIT_CLEAN,
+    report.STATUS_PLAYED])
 
 # D4: one read at the storm's start and one per 250 ms after it.
 check("status: the storm's bound at 3000 ms", report.status_storm_bound(3000), 13)
@@ -6836,7 +6837,42 @@ check("status: unregistered twice at exit", st_case(st_field("status_exit", "unr
       st_fail(report.STATUS_EXIT))
 check("status: a call after the real quit's stop", st_case(st_field("status_exit", "calls_after_stop", "1")),
       st_fail(report.STATUS_EXIT))
-check("status: no exit line", st_case(pf_drop("# status_exit")), st_fail(report.STATUS_EXIT))
+check("status: no exit line", st_case(pf_drop("# status_exit")), st_fail(report.STATUS_EXIT, report.STATUS_REAL_QUIT))
+
+# C4: the real quit's own stop. After the trial's guarded stop it has nothing left to unregister, so the host's stop count
+# shows it ran: one more at exit than in status_quit.
+check("status: the real quit's stop never ran", st_case(st_field("status_exit", "stops", "1")),
+      st_fail(report.STATUS_REAL_QUIT))
+check("status: nor with no provider", st_case(st_field("status_exit", "stops", "1"), ST_NONE),
+      st_fail(report.STATUS_REAL_QUIT))
+check("status: two stops after the trial's", st_case(st_field("status_exit", "stops", "3")),
+      st_fail(report.STATUS_REAL_QUIT))
+check("status: no stop count, as from an older build", st_case(st_events(lambda lines: [
+    l.replace(" stops=1", "").replace(" stops=2", "") for l in lines])), st_fail(report.STATUS_REAL_QUIT))
+check("status: the real quit's evidence", [evidence for what, _, evidence in report.status_checks(report.verdict_launch(
+    os.path.join(FIXTURES, ST_OK))) if what == report.STATUS_REAL_QUIT], ["stops=1, then 2 at exit"])
+
+
+def st_noguard(exit_unregistered="2", exit_stops="1"):
+    """statusok as the noguard control writes it: the trial's stop unregisters but keeps the providers and doesn't call the
+    host's stop, the late callbacks reach the provider, and the real quit's stop is the first, with its own unregister."""
+    def edit(lines):
+        return [l.replace("stop=guarded provider=1 unregistered=1 calls_after_stop=0 late_fires=20 pill_draws=0 reads=0 "
+                          "shown=1 stops=1",
+                          "stop=noguard provider=1 unregistered=1 calls_after_stop=1 late_fires=20 pill_draws=1 reads=1 "
+                          "shown=1 stops=0")
+                 .replace("provider=1 unregistered=1 calls=40 calls_after_stop=0 off_main=0 registers=1 stops=2",
+                          "provider=1 unregistered=%s calls=42 calls_after_stop=1 off_main=0 registers=1 stops=%s"
+                          % (exit_unregistered, exit_stops)) for l in lines]
+    return st_events(edit)
+
+
+check("status: the noguard control fails the stop and the exit, not the real quit's stop", st_case(st_noguard()),
+      st_fail(report.STATUS_QUIT, report.STATUS_EXIT))
+check("status: a noguard control whose real quit didn't unregister", st_case(st_noguard(exit_unregistered="1")),
+      st_fail(report.STATUS_QUIT, report.STATUS_EXIT, report.STATUS_REAL_QUIT))
+check("status: a noguard control whose real quit never stopped", st_case(st_noguard(exit_unregistered="1", exit_stops="0")),
+      st_fail(report.STATUS_QUIT, report.STATUS_EXIT, report.STATUS_REAL_QUIT))
 check("status: a crash at the quit", st_case(edit_file("measure.done", lambda lines: [
     l for l in lines if not l.startswith("quit=")])), st_fail(report.STATUS_QUIT_CLEAN))
 check("status: a guard stop", st_case(st_events(lambda lines: lines + ["# guard\t9000000000\tstop why=starting"])),

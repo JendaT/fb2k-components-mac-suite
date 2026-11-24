@@ -7890,9 +7890,10 @@ def prefs_flags(launches):
 # panel has settled (C8), no provider call off main; the hit tests, the wheel and the drag types (D11); the popover's rows
 # read again while open, the line kept stale on a hide and the pill gone on close (D9); the images; the hooks' hops queued;
 # and last the stop with the run loop running (C4): no provider call and no pill draw after it, and at exit one unregister
-# in all. With "rule": "panels" (status-panels.txt) or "mixed" (bound-mixed.txt) the rule steps take the storm's place (D6,
-# C3). With "provider": false (--no-provider) nothing is read, no pill made and no panel hop queued (D3, C7). The plan's
-# status_fault (nocoalesce, noguard) is a negative control whose verdict must fail.
+# in all and the real quit's own stop one more than the trial's. With "rule": "panels" (status-panels.txt) or "mixed"
+# (bound-mixed.txt) the rule steps take the storm's place (D6, C3). With "provider": false (--no-provider) nothing is read,
+# no pill made and no panel hop queued (D3, C7). The plan's status_fault (nocoalesce, noguard) is a negative control whose
+# verdict must fail.
 STATUS_PNGS = ("status-aqua.png", "status-dark.png", "status-glass.png", "status-popover.png")
 STATUS_READ_MS = 250       # Core/StatusLineModel.h's Coalescer::kIntervalMs
 STATUS_STORM_FIRES = 150   # OpenPathProbe.mm's kStatusStormFires: 50 Hz for 3 s
@@ -7926,6 +7927,8 @@ STATUS_MIXED = ("The panel rule with a plain and a bound panel: following wins; 
 STATUS_QUIT = ("The stop while the run loop runs (C4): unregistered once, the 20 late callbacks reach no provider call, no read "
                "and no pill draw")
 STATUS_EXIT = "At exit, after the real quit: one unregister in all, no call after it, none off main"
+STATUS_REAL_QUIT = ("The real quit stopped the host too (C4): one stop at exit more than after the trial's, and after a noguard "
+                    "stop, which kept the providers, its own unregister")
 STATUS_NONE = ("No provider: nothing read, no pill made, no panel hop queued, one first-draw hop, the pill nowhere (D3, C7)")
 STATUS_QUIT_CLEAN = "The launch quit clean: on_quit reached, its wait ended, no crash (quit-check)"
 STATUS_PLAYED = "Nothing played: no guard stop (K2)"
@@ -8077,6 +8080,26 @@ def status_exit_problems(launch, provider):
     return []
 
 
+def status_real_quit_problems(launch):
+    """The real quit's own stop (C4). After the trial's guarded stop it has nothing left to unregister, so only the host's
+    stop count shows it ran: one more at exit than in status_quit. After a noguard stop the providers were kept, and its
+    unregister is the one more at exit."""
+    quit, ended = launch.status_lines.get("status_quit"), launch.status_exit
+    if quit is None or ended is None:
+        return ["no status_quit line" if quit is None else "no status_exit line"]
+    problems = []
+    stops, stops_at_exit = to_int(quit.get("stops")), to_int(ended.get("stops"))
+    if stops is None or stops_at_exit != stops + 1:
+        problems.append("stops=%s after the trial's stop, stops=%s at exit, wanted one more" % (quit.get("stops", "-"),
+                                                                                            ended.get("stops", "-")))
+    if quit.get("stop") == "noguard" and quit.get("provider") == "1":
+        unregistered = to_int(quit.get("unregistered"))
+        if unregistered is None or to_int(ended.get("unregistered")) != unregistered + 1:
+            problems.append("unregistered=%s after the noguard stop, unregistered=%s at exit, wanted one more" % (
+                quit.get("unregistered", "-"), ended.get("unregistered", "-")))
+    return problems
+
+
 def status_none_problems(launch):
     """No provider (D3, C7): nothing read, no pill made, no panel hop queued, one first-draw hop, shown=0 everywhere."""
     lines = launch.status_lines
@@ -8155,6 +8178,9 @@ def status_checks(launch):
                   [status_got(hidden, "shown_before", "shown")], "shown=0")
         check(STATUS_QUIT, status_quit_problems(launch), status_got(lines.get("status_quit"), "unregistered", "late_fires"))
     check(STATUS_EXIT, status_exit_problems(launch, provider), status_got(launch.status_exit, "unregistered", "calls"))
+    check(STATUS_REAL_QUIT, status_real_quit_problems(launch),
+          "stops=%s, then %s at exit" % ((lines.get("status_quit") or {}).get("stops", "-"),
+                                         (launch.status_exit or {}).get("stops", "-")))
     checks.append((STATUS_QUIT_CLEAN, launch.done.get("quit") == "clean", "quit=%s" % launch.done.get("quit", "-")))
     checks.append((STATUS_PLAYED, launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
                    "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops,
