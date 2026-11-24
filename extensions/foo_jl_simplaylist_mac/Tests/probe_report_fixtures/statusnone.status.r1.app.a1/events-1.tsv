@@ -10,7 +10,7 @@ t_ns	event	thread	a	b	c
 1100000000	draw_r1	259	0	40	10
 1200000000	status_enum	259	0	0	0
 # trial	index=0 kind=status	loadavg=1.00 1.00 1.00
-# trial_begin	2000000000	index=0 kind=status provider=0 rule=none fault=none panels=1
+# trial_begin	2000000000	index=0 kind=status provider=0 rule=none fault=none panels=1 display=on locked=0
 # status_query	2000000001	index=0 enumerated=1 providers=0 calls=0 calls_before_first_draw=0 registers=0 waited_ms=0
 # status_settle	2000000002	index=0 status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1
 # status_show	2100000002	index=0 shown=0 panel=- pill_views=0 pill_w=0 pill_h=0 right_margin=0 bottom_margin=0 above=0 scroll_same=1 clip_same=1 doc_same=1 reads=0 draws=-1 waited_ms=0

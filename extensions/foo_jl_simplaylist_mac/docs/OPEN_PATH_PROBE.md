@@ -4185,10 +4185,10 @@ or the one it saved at register, after its unregister: C4's late fire). It count
 made before the first draw, its unregisters, and the calls other than an unregister after the first unregister
 (`calls_after_stop`). The host's side of the trial is probe-only too (D12): `Integration/StatusHost.mm`'s
 `simplaylistProbeStatusCounts` (enumerated, providers, reads, item reads, the panel hops and first-draw hops it queued) and
-`simplaylistProbeStatusStop`, the controller's `probeStatusSummary` and `probeStatusPill`, and the pill's `probeStatusDraws`,
-each under `#if SIMPLAYLIST_PROBE`. C5's release gate holds them to their names: `nm <release binary> | grep -cE
-'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` must be 0 (local symbols included: the release binary keeps them), beside
-`nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::'`.
+`simplaylistProbeStatusStop`, the controller's `probeStatusSummary` and `probeStatusPill`, the pill's `probeStatusDraws`, and
+the list view's `probeStatusWheelScrolls` (P9S-G), each under `#if SIMPLAYLIST_PROBE`. C5's release gate holds them to their
+names: `nm <release binary> | grep -cE 'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` must be 0 (local symbols included: the
+release binary keeps them), beside `nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::'`.
 
 **Points.** `status_enum` (a = the providers found, once, a hop after the first registered panel's first draw), `status_read`
 (a read tick: a = a line shows, b = stale, c = the popover open) and `status_pill` (the pill shown, moved or hidden: a = shown,
@@ -4211,8 +4211,10 @@ active, the provider registered, a quit-check after it, its plan `{"kind": "stat
    pill's), `list_draws` (the list's draws whose dirty rect, in the root, meets the pill's frame: C8), `list_draws_all` (all
    of that panel's, reported only), `off_main` (provider calls off main) and `ms`, the fires' span.
 6. `hit`: the window's content view hit-tested at the pill's centre and at a point 1 pt inside its frame's corner, outside
-   the capsule (`inside`, `corner`: pill, list or other); a three-line wheel event sent to the pill, then the list scrolled
-   back (`scroll_moved`); the pill's registered dragged types against the list view's (`drag_types_same`).
+   the capsule (`inside`, `corner`: pill, list or other); a three-line wheel event sent to the pill: whether the list view's
+   `-scrollWheel:` handed it to the scroll view as a scroll (`wheel_reached`, the view's probe-only
+   `probeStatusWheelScrolls`), and whether the list scrolled (`scroll_moved`), then the list scrolled back; the pill's
+   registered dragged types against the list view's (`drag_types_same`); and the display (below).
 7. `popover`: three items, one running, one queued, one succeeded; the pill pressed with `accessibilityPerformPress`, then 5
    fires, each one more done on the first item: `open`, `rows`, the first row's `progress` (8/10 once the rows are read
    again), `items_calls`, `refreshed`; then `status-popover.png` (the popover's content by `cacheDisplayInRect:`, as there is
@@ -4220,9 +4222,10 @@ active, the provider registered, a quit-check after it, its plan `{"kind": "stat
    the popover closed (`# status_popover_close`: the pill gone, as the read after the close finds nothing).
 8. `hide`: the line shown again, then hidden: `shown_before`, `shown`.
 9. `images`: the line shown, then `status-aqua.png`, `status-dark.png` (after `NSApp.appearance` dark) and `status-glass.png`
-   (glass on through the config overlay, then off), each cut from the window's own image around the pill, or drawn again from
-   the root by `cacheDisplayInRect:` when the capture fails (`# status_capture` says so; no blur behind glass then). They show
-   the list: they stay in the launch's folder.
+   (glass on through the config overlay, then off), each cut from the window's own image around the pill with the display
+   on, or drawn again from the root by `cacheDisplayInRect:` with it off or when the capture fails (`# status_capture` says
+   so; no blur behind glass then, and only what each view draws now, not what its layer holds). They show the list: they
+   stay in the launch's folder.
 10. `hooks`: the 50k fixture made active, then the 10k fixture: `panel_hops` (the hops to the host's recompute the switch
     queued), `first_draw_hops`, `reads`.
 11. `quit` (C4), last: the line shown, then changed without a fire ("Probe late 9/10"), the host stopped through
@@ -4233,6 +4236,18 @@ active, the provider registered, a quit-check after it, its plan `{"kind": "stat
     quit; the real quit's own stop is held at exit instead: `# status_exit` (written after `on_quit`, by the probe's exit
     writer) gives the provider's counts then, and the host's `stops`. After the trial's guarded stop the real quit's has
     nothing left to unregister, so its `stops` one more than `status_quit`'s is what shows it ran.
+
+**The display** (P9S-G). Sandbox runs wait for the user to be away, so the display may well be off. Then the window server
+updates no window's capture (the images came back blank white) and runs no display-linked scroll animation (a wheel sent to
+the pill scrolled nothing: `scroll_moved=0`). `trial_begin`, `status_hit` and each `status_png` say whether the panel
+window's display was on (`CGDisplayIsAsleep` on its screen) and whether the screen was locked (the session dictionary's
+`CGSSessionScreenIsLocked`, read with no permission; `-` with no dictionary); `status_hit`'s display is off if it was off at
+the wheel or at the look at the scroll. The hit check judges `wheel_reached` always and `scroll_moved` only with the display
+on; with it off its evidence says `display off: scroll not judged`. With the display
+off the pill's images aren't taken from the window: each is drawn again from the root, after `# status_capture
+status=failed reason=display_off file=<name>`, and its `status_png` says `capture=root`. Those can't show anything a layer
+holds that its view wouldn't draw now, so a look for the pill's ghost (fixed in P9S-G: a wider line's right end left past
+the pill's edge after it narrowed) needs a run with the display on.
 
 With `--layout Scripts/layouts/status-panels.txt` (a `jl_chrome=none` panel, one bound to the 10k fixture, one to the 50k
 fixture, side by side; `"rule": "panels"`) the trial first makes the 10k fixture active itself, before the settle: the host
@@ -4269,15 +4284,19 @@ launch is a wrong control too.
 
 ```
 # trial_begin    <t_ns>  index= kind=status provider=0|1 rule=none|panels|mixed fault=none|nocoalesce|noguard panels=
+                         display=on|off locked=0|1|-
 # status_query   <t_ns>  index= enumerated=0|1 providers= calls= calls_before_first_draw= registers= waited_ms=
 # status_settle  <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error)
 # status_show    <t_ns>  index= shown=0|1 panel=<class>|- pill_views= pill_w= pill_h= right_margin= bottom_margin= above=0|1
                          scroll_same=0|1 clip_same=0|1 doc_same=0|1 reads= draws= waited_ms=
 # status_storm   <t_ns>  index= fires= hz= ms= reads= line_calls= draws= list_draws= list_draws_all= off_main= shown=0|1
 # status_hit     <t_ns>  index= inside=pill|list|other corner=pill|list|other scroll_moved=0|1 drag_types_same=0|1
+                         wheel_reached=0|1 display=on|off locked=0|1|-
 # status_popover <t_ns>  index= pressed=0|1 open=0|1 rows= progress=<n/m>|- refreshed=0|1 items_calls= fires=
-# status_png     <t_ns>  status=ok file= w= h=          (or status=failed reason= file=)
-# status_capture <t_ns>  status=failed reason=          (the window's capture failed; that image is drawn again)
+# status_png     <t_ns>  status=ok file= w= h= display=on|off locked=0|1|- capture=window|root
+                         (or status=failed reason= file=)
+# status_capture <t_ns>  status=failed reason= [file=]  (no window capture: that image is drawn again from the root;
+                         reason=display_off with the display off, when none is tried)
 # status_popover_hide  <t_ns>  index= open=0|1 stale=0|1 shown=0|1
 # status_popover_close <t_ns>  index= open=0|1 shown=0|1
 # status_hide    <t_ns>  index= shown_before=0|1 shown=0|1
@@ -4301,7 +4320,8 @@ with none), and no provider call before the first draw; every `status_settle` ok
 panel the rule picks first (`plain`, or `f10k` on status-panels.txt), 20 pt high, at least 6 pt from the clip's right and
 bottom, above the scroll view, the only pill view, with nothing moved; then without a rule: 150 fires, reads at least 1 and
 at most ⌈ms/250⌉+1, draws at most reads+1,
-`list_draws=0`, `off_main=0`; `inside=pill corner=list scroll_moved=1 drag_types_same=1`; the popover pressed open with its 3
+`list_draws=0`, `off_main=0`; `inside=pill corner=list wheel_reached=1 drag_types_same=1`, and `scroll_moved=1` unless
+`status_hit` says `display=off`; the popover pressed open with its 3
 rows and `refreshed=1`, stale and shown on the hide, gone on the close; the hide; the four images; `panel_hops` at least 1
 (C7's counter counts); with a rule: each step's pill on its expected panel, one pill, none on the chrome-none panel, nothing
 moved, each settled (status-panels.txt also back on the 10k fixture with S gone; bound-mixed.txt's `gone` with the popover
@@ -4327,7 +4347,9 @@ a fault the probe didn't run each fail.
 
 **Not verified in the host** until `--status` runs on this step's archive: whether an `NSPopover` opened by
 `accessibilityPerformPress` in a launch behind the daily instance's window stays open for the popover step, whether a
-CGEvent-made wheel event sent to the pill scrolls the list, and the images.
+CGEvent-made wheel event sent to the pill scrolls the list, and the images. P9S-G's additions (`wheel_reached`, the display
+fields, the display-off images) and the ghost's absence from `status-*.png` (a run with the display on) wait for a run on
+P9S-G's archive.
 
 ## Decorated rows
 

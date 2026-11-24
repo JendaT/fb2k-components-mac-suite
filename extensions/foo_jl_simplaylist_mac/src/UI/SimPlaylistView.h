@@ -387,6 +387,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // column, Rows' slot left of the length's gap. Empty with no provider (no gutter), for a row that isn't a track's, in Grid,
 // and in Rows for a row with no text cached (its draw drew none) or no room for the slot. Named for C5's release gate.
 - (NSRect)spl_probeIconSlotForRow:(NSInteger)row;
+// How many wheel events -scrollWheel: has handed to the scroll view as a scroll (not a Ctrl resize): the status trial's hit
+// step (P9S-G) counts that a wheel sent to the pill reaches the list's own scroll handling, which a display that's off can't
+// show by the scroll itself. Named for C5's release gate.
+- (NSUInteger)probeStatusWheelScrolls;
 // The list-operations trial's drags (BT3). A drop reads the keyboard for Option, to copy rather than move: this holds it
 // down, or up, for the drops the trial drives, until -probeEndDrag gives it back to the keyboard.
 - (void)probeSetOptionHeld:(BOOL)held;

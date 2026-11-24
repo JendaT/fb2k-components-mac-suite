@@ -136,6 +136,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 #if SIMPLAYLIST_PROBE
 @property (nonatomic, assign) CGFloat probeArtScale;  // 0: the window's
 @property (nonatomic, assign) NSInteger probeOptionHeld;  // -1: the keyboard's. 0 up, 1 down
+@property (nonatomic, assign) NSUInteger probeStatusWheelCount;  // wheel events handed to the scroll view
 #endif
 // What a drag of these playlist indices puts on the pasteboard and keeps, with no session and no event: what the delegate
 // says it carries (playlistView:dragSourceForIndices:), and its one item's writer. nil if the delegate gives none. Sets
@@ -2056,6 +2057,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         }
     } else {
         // Normal scroll - pass to super (scroll view handles it)
+#if SIMPLAYLIST_PROBE
+        _probeStatusWheelCount++;
+#endif
         [super scrollWheel:event];
     }
 }
@@ -2453,6 +2457,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // -drawSparseTrackRow:'s gutter column, right of the group column, the row's full height.
     const NSRect rect = [self rectForRow:row];
     return NSMakeRect(_groupColumnWidth, NSMinY(rect), _decorationGutterWidth, NSHeight(rect));
+}
+
+- (NSUInteger)probeStatusWheelScrolls {
+    return _probeStatusWheelCount;
 }
 
 - (void)probeSetOptionHeld:(BOOL)held {

@@ -827,7 +827,8 @@ def sort_trial(index, trial):
 # --status), recorded in status_env. The plan's status_fault: nocoalesce reads a fire a time, noguard lets the late callbacks
 # through (calls after the stop, a read and a pill draw, and the real quit's unregister a second one). The host's stops:
 # the guarded quit step's (none with noguard), then the real quit's. With app_mode status_listdraw the storm draws the list
-# under the pill; with status_noquitstop the real quit never calls the host's stop.
+# under the pill; with status_noquitstop the real quit never calls the host's stop; with status_displayoff the display is
+# off (P9S-G): the wheel reaches the list but nothing scrolls, and the pill's images are drawn again from the root.
 status_plan = any(t.get("kind") == "status" for t in plan["trials"])
 decorated_plan = any(t.get("kind") == "decorated" for t in plan["trials"])
 status_state = {"provider": False, "unregistered": 0, "calls": 0, "after": 0, "stops": 0}
@@ -846,8 +847,9 @@ def status_trial(index, trial):
     panels = {"none": 1, "panels": 3, "mixed": 2}[rule]
     calls = 40 if provider else 0
     now += 1000000
-    lines.append("# trial_begin\t%d\tindex=%d kind=status provider=%d rule=%s fault=%s panels=%d"
-                 % (now, index, 1 if provider else 0, rule, fault or "none", panels))
+    display = "off" if mode == "status_displayoff" else "on"
+    lines.append("# trial_begin\t%d\tindex=%d kind=status provider=%d rule=%s fault=%s panels=%d display=%s locked=0"
+                 % (now, index, 1 if provider else 0, rule, fault or "none", panels, display))
     lines.append("# status_query\t%d\tindex=%d enumerated=1 providers=%d calls=%d calls_before_first_draw=0 registers=%d waited_ms=0"
                  % (now, index, 1 if provider else 0, 1 if provider else 0, 1 if provider else 0))
     settle = "# status_settle\t%d\tindex=%d status=ok waited_ms=300 panels=%d work=0 changes=0 quiet=1"
@@ -879,17 +881,21 @@ def status_trial(index, trial):
                      "list_draws_all=%d off_main=0 shown=1"
                      % (now, index, reads, reads, reads, 1 if mode == "status_listdraw" else 0,
                         1 if mode == "status_listdraw" else 0))
-        lines.append("# status_hit\t%d\tindex=%d inside=pill corner=list scroll_moved=1 drag_types_same=1" % (now, index))
+        lines.append("# status_hit\t%d\tindex=%d inside=pill corner=list scroll_moved=%d drag_types_same=1 wheel_reached=1 "
+                     "display=%s locked=0" % (now, index, 0 if display == "off" else 1, display))
         lines.append("# status_popover\t%d\tindex=%d pressed=1 open=1 rows=3 progress=8/10 refreshed=1 items_calls=3 fires=5"
                      % (now, index))
         names = ("status-popover.png", "status-aqua.png", "status-dark.png", "status-glass.png")
-        lines.append("# status_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, names[0]))
+        lines.append("# status_png\t%d\tstatus=ok file=%s w=4 h=3 display=%s locked=0 capture=root" % (now, names[0], display))
         write_png(os.path.join(os.path.dirname(plan_path), names[0]), 70)
         lines.append("# status_popover_hide\t%d\tindex=%d open=1 stale=1 shown=1" % (now, index))
         lines.append("# status_popover_close\t%d\tindex=%d open=0 shown=0" % (now, index))
         lines.append("# status_hide\t%d\tindex=%d shown_before=1 shown=0" % (now, index))
         for name in names[1:]:
-            lines.append("# status_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+            if display == "off":
+                lines.append("# status_capture\t%d\tstatus=failed reason=display_off file=%s" % (now, name))
+            lines.append("# status_png\t%d\tstatus=ok file=%s w=4 h=3 display=%s locked=0 capture=%s"
+                         % (now, name, display, "root" if display == "off" else "window"))
             write_png(os.path.join(os.path.dirname(plan_path), name), 80)
         lines.append("# status_hooks\t%d\tindex=%d switched=1 panel_hops=2 first_draw_hops=1 reads=2 pill_views=1 providers=1"
                      % (now, index))
@@ -5411,6 +5417,11 @@ if report_of stl11 | grep -q '^- status line, status r1 app: the noguard control
 expect_measure "and a nocoalesce control with a check more is wrong too" 2 -- --status --status-fault nocoalesce --label stl12
 output_has "says which" "Status line (fault nocoalesce): fail: control wrong: also failed: The real quit stopped the host too (C4)"
 output_has "and exits" "the --status-fault nocoalesce negative control didn't fail exactly its own checks"
+echo status_displayoff > "$FAKE/app_mode"
+expect_measure "with the display off the scroll isn't judged, the wheel's reaching the list is (P9S-G)" 0 -- --status --label stl13
+output_has "its verdict" "Status line: pass"
+if report_of stl13 | grep -Fq 'display off: scroll not judged (scroll_moved=0)'; then ok; else bad "the report doesn't say the scroll wasn't judged"; fi
+if report_of stl13 | grep -Fq 'drawn again from the root, display off: status-aqua.png, status-dark.png, status-glass.png'; then ok; else bad "the report doesn't say the images were drawn again"; fi
 echo status_listdraw > "$FAKE/app_mode"
 expect_measure "a list draw under the pill fails it (C8)" 2 -- --status --label stl5
 output_has "says which" "Status line: fail: The storm: reads at most one per 250 ms and one more"

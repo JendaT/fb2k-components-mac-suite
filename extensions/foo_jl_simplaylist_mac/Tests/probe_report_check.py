@@ -6802,9 +6802,47 @@ check("status: the frame's corner takes the click", st_case(st_field("status_hit
       st_fail(report.STATUS_HIT))
 check("status: the pill misses its own click", st_case(st_field("status_hit", "inside", "list")),
       st_fail(report.STATUS_HIT))
-check("status: the wheel didn't reach the list", st_case(st_field("status_hit", "scroll_moved", "0")),
+check("status: the list didn't scroll, the display on", st_case(st_field("status_hit", "scroll_moved", "0")),
       st_fail(report.STATUS_HIT))
 check("status: other drag types", st_case(st_field("status_hit", "drag_types_same", "0")), st_fail(report.STATUS_HIT))
+
+# P9S-G: the wheel's reaching the list's own scroll handling (the view's count) is judged always; the scroll, which is
+# display-linked, only with the display on. With it off the images are drawn again from the root.
+check("status: the wheel didn't reach the list's scroll handling", st_case(st_field("status_hit", "wheel_reached", "0")),
+      st_fail(report.STATUS_HIT))
+check("status: no wheel_reached, as from a build before P9S-G", st_case(st_events(lambda lines: [
+    l.replace(" wheel_reached=1", "") for l in lines])), st_fail(report.STATUS_HIT))
+ST_DISPLAY_OFF_HIT = both(st_field("status_hit", "display", "off"), st_field("status_hit", "scroll_moved", "0"))
+check("status: the display off, the list not scrolled: not judged", st_case(ST_DISPLAY_OFF_HIT), "pass")
+
+
+def st_evidence(change, what):
+    """What a check of a copy of statusok after the change rests on."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, ST_OK)
+        shutil.copytree(os.path.join(FIXTURES, ST_OK), copied)
+        change(copied)
+        return [evidence for name, _, evidence in report.status_checks(report.verdict_launch(copied)) if name == what]
+
+
+check("status: and its evidence says so", st_evidence(ST_DISPLAY_OFF_HIT, report.STATUS_HIT),
+      ["inside=pill corner=list wheel_reached=1; display off: scroll not judged (scroll_moved=0)"])
+check("status: the display on, the scroll is in its evidence", st_evidence(lambda folder: None, report.STATUS_HIT),
+      ["inside=pill corner=list wheel_reached=1 scroll_moved=1"])
+check("status: the display off, the wheel not reaching the list still fails", st_case(both(
+    ST_DISPLAY_OFF_HIT, st_field("status_hit", "wheel_reached", "0"))), st_fail(report.STATUS_HIT))
+check("status: the display off, the corner taking the click still fails", st_case(both(
+    ST_DISPLAY_OFF_HIT, st_field("status_hit", "corner", "pill"))), st_fail(report.STATUS_HIT))
+ST_DISPLAY_OFF_PNGS = st_events(lambda lines: [out for l in lines for out in (
+    ["# status_capture\t%s\tstatus=failed reason=display_off file=%s" % (l.split("\t")[1], l.split("file=")[1].split(" ")[0]),
+     l.replace("display=on", "display=off").replace("capture=window", "capture=root")]
+    if l.startswith("# status_png\t") and "capture=window" in l else
+    [l.replace("display=on", "display=off") if l.startswith("# status_png\t") else l])])
+check("status: the display off, the images drawn again from the root", st_case(ST_DISPLAY_OFF_PNGS), "pass")
+check("status: and their evidence says so", st_evidence(ST_DISPLAY_OFF_PNGS, report.STATUS_IMAGES),
+      ["4 written; drawn again from the root, display off: status-aqua.png, status-dark.png, status-glass.png"])
+check("status: the display on, the images from the window", st_evidence(lambda folder: None, report.STATUS_IMAGES),
+      ["4 written"])
 check("status: the press didn't open it", st_case(st_field("status_popover", "open", "0")), st_fail(report.STATUS_POPOVER))
 check("status: its rows not read again", st_case(st_field("status_popover", "refreshed", "0")),
       st_fail(report.STATUS_POPOVER))

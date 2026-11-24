@@ -3494,8 +3494,8 @@ CGImageRef captureWindowImage(NSWindow *window, const char *tag) {
     return image;
 }
 
-// The image as a PNG next to the plan, and its line under tag.
-void writeImagePng(CGImageRef image, const char *name, const char *tag) {
+// The image as a PNG next to the plan, and its line under tag, tail (" key=value ...") at the end of a written one's.
+void writeImagePng(CGImageRef image, const char *name, const char *tag, const std::string &tail = std::string()) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
     const size_t width = CGImageGetWidth(image);
     const size_t height = CGImageGetHeight(image);
@@ -3505,7 +3505,7 @@ void writeImagePng(CGImageRef image, const char *name, const char *tag) {
         note(tag, "status=failed reason=no_file");
         return;
     }
-    note(tag, "status=ok file=%s w=%zu h=%zu", name, width, height);
+    note(tag, "status=ok file=%s w=%zu h=%zu%s", name, width, height, tail.c_str());
 }
 
 void writeWindowPng(SimPlaylistController *controller, const char *name, const char *tag) {
@@ -14967,13 +14967,15 @@ bool g_statusTrialRan = false;
 //   storm     the callback at 50 Hz for 3 s, the line changing each time: the host's reads (D4), the pill's draws (D5), the
 //             list's draws whose dirty rect meets the pill's frame (C8: none), the provider's calls off main (none)
 //   hit       hit tests at the pill's centre (the pill) and at a corner of its frame outside the capsule (the list), a wheel
-//             event sent to the pill (the list scrolls, D11), the dragged types the pill registers (the list's)
+//             event sent to the pill (the list view's -scrollWheel: hands it to the scroll view, counted by the view's
+//             probeStatusWheelScrolls, and the list scrolls, D11), the dragged types the pill registers (the list's)
 //   popover   3 items, the pill pressed as VoiceOver does (accessibilityPerformPress), then 5 changes to the first item: the
 //             rows read again on the ticks (D9); status-popover.png; then a hide while open (the line kept, stale) and a close
 //             (the pill goes)
 //   hide      the line shown again, then hidden: the pill goes
 //   images    the line shown, then status-aqua.png, status-dark.png (NSApp.appearance dark) and status-glass.png (glass
-//             through the config overlay), each cut from the window's own image around the pill
+//             through the config overlay), each cut from the window's own image around the pill with the display on, and
+//             drawn again from the panel's root with it off
 //   hooks     the 50k fixture made active and the 10k fixture again: the panel-changed hops the host queued (C7: none with
 //             no provider)
 //   quit      the last step (C4): the line shown, the line changed without a fire, the host stopped through
@@ -14989,18 +14991,27 @@ bool g_statusTrialRan = false;
 // is closed and the pill on the bound panel; then shown again, so within one hop the pill is back on the plain panel.
 // Without a provider each step writes its line with nothing driven, and hooks and quit run as they do with one.
 //
+// The display (P9S-G): sandbox runs wait for the user to be away, so the display may well be off. Then the window server
+// updates no window's capture (the images come back blank) and runs no display-linked scroll animation (a wheel scrolls
+// nothing). trial_begin, status_hit and each status_png say whether the panel window's display was on, and whether the
+// screen was locked, as the session says it (no permission needed): the hit step's scroll is judged only with it on, its
+// wheel_reached always, and with it off the images are drawn again from the root (# status_capture reason=display_off).
+//
 // The trial's lines:
 //
 //   # trial_begin    index= kind=status provider=0|1 rule=none|panels|mixed fault=none|nocoalesce|noguard panels=
+//                    display=on|off locked=0|1|-
 //   # status_query   index= enumerated=0|1 providers= calls= calls_before_first_draw= registers= waited_ms=
 //   # status_settle  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error)
 //   # status_show    index= shown=0|1 panel=<class>|- pill_views= pill_w= pill_h= right_margin= bottom_margin= above=0|1
 //                    scroll_same=0|1 clip_same=0|1 doc_same=0|1 reads= draws= waited_ms=
 //   # status_storm   index= fires= hz= ms= reads= line_calls= draws= list_draws= list_draws_all= off_main= shown=0|1
 //   # status_hit     index= inside=pill|list|other corner=pill|list|other scroll_moved=0|1 drag_types_same=0|1
+//                    wheel_reached=0|1 display=on|off locked=0|1|-
 //   # status_popover index= pressed=0|1 open=0|1 rows= progress=<n/m>|- refreshed=0|1 items_calls= fires=
-//   # status_png     status=ok file= w= h=       (or status=failed reason= file=)
-//   # status_capture status=failed reason=      (the window's capture failed: that image is drawn again from the root)
+//   # status_png     status=ok file= w= h= display=on|off locked=0|1|- capture=window|root   (or status=failed reason= file=)
+//   # status_capture status=failed reason= [file=]  (no window capture: that image is drawn again from the root;
+//                                                    reason=display_off with the display off, when none is tried)
 //   # status_popover_hide  index= open=0|1 stale=0|1 shown=0|1
 //   # status_popover_close index= open=0|1 shown=0|1
 //   # status_hide    index= shown_before=0|1 shown=0|1
@@ -15293,6 +15304,35 @@ long statusNumber(NSDictionary<NSString *, id> *summary, NSString *key) {
     return [value isKindOfClass:[NSNumber class]] ? [(NSNumber *)value longValue] : -1;
 }
 
+// Whether window's display is on (CGDisplayIsAsleep on its screen, the main display's with none), and whether the
+// session's screen is locked (its dictionary's CGSSessionScreenIsLocked, which needs no permission; -1 with no dictionary).
+struct StatusDisplay {
+    bool on = true;
+    int locked = -1;
+};
+
+StatusDisplay statusDisplayOf(NSWindow *window) {
+    StatusDisplay out;
+    NSScreen *screen = window.screen ?: NSScreen.mainScreen;
+    id number = screen.deviceDescription[@"NSScreenNumber"];
+    const CGDirectDisplayID display =
+        [number isKindOfClass:[NSNumber class]] ? (CGDirectDisplayID)[(NSNumber *)number unsignedIntValue] : CGMainDisplayID();
+    out.on = !CGDisplayIsAsleep(display);
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (session) {
+        id locked = ((__bridge NSDictionary *)session)[@"CGSSessionScreenIsLocked"];
+        out.locked = [locked isKindOfClass:[NSNumber class]] && [(NSNumber *)locked boolValue] ? 1 : 0;
+        CFRelease(session);
+    }
+    return out;
+}
+
+// "display=on|off locked=0|1|-".
+std::string statusDisplayText(const StatusDisplay &display) {
+    return formatted("display=%s locked=%s", display.on ? "on" : "off",
+                     display.locked < 0 ? "-" : (display.locked ? "1" : "0"));
+}
+
 NSArray<NSValue *> *statusGeometryOf(SimPlaylistController *controller) {
     NSDictionary<NSString *, id> *summary = [controller probeStatusSummary];
     return @[[NSValue valueWithRect:statusRect(summary, @"scroll_frame")],
@@ -15535,16 +15575,24 @@ void statusHit(StatusRunPtr run) {
     NSArray<NSPasteboardType> *viewTypes = on.playlistView.registeredDraggedTypes;
     const bool dragSame = pillTypes.count > 0 && [[NSSet setWithArray:pillTypes] isEqualToSet:[NSSet setWithArray:viewTypes]];
     const double before = [on probeScrollY];
-    // Three lines down, as a mouse wheel sends them, to the pill: the list's own wheel handling takes it (D11).
+    // Three lines down, as a mouse wheel sends them, to the pill: the list's own wheel handling takes it (D11). That it got
+    // there is the view's count, which holds with the display off; the scroll itself needs the display on, from the wheel
+    // to the look at the scroll, or it reads as off (P9S-G).
+    const StatusDisplay atWheel = statusDisplayOf(root.window);
+    const NSUInteger wheelsBefore = [on.playlistView probeStatusWheelScrolls];
     CGEventRef cgWheel = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, -3);
     NSEvent *wheel = cgWheel ? [NSEvent eventWithCGEvent:cgWheel] : nil;
     if (cgWheel) CFRelease(cgWheel);
     if (wheel) [pill scrollWheel:wheel];
+    const bool wheelReached = [on.playlistView probeStatusWheelScrolls] > wheelsBefore;
     afterMs(kStatusReadWaitMs, ^{
         const double after = [on probeScrollY];
         [on probeScrollBy:before - after];
-        note("status_hit", "index=%lu inside=%s corner=%s scroll_moved=%d drag_types_same=%d", (unsigned long)run->index,
-             inside, corner, after != before ? 1 : 0, dragSame ? 1 : 0);
+        StatusDisplay display = statusDisplayOf(root.window);
+        display.on = display.on && atWheel.on;
+        note("status_hit", "index=%lu inside=%s corner=%s scroll_moved=%d drag_types_same=%d wheel_reached=%d %s",
+             (unsigned long)run->index, inside, corner, after != before ? 1 : 0, dragSame ? 1 : 0, wheelReached ? 1 : 0,
+             statusDisplayText(display).c_str());
         afterMs(kStatusReadWaitMs, ^{
             statusNext(run);
         });
@@ -15567,7 +15615,7 @@ void statusPopoverPng(SimPlaylistStatusPill *pill) {
         note("status_png", "status=failed reason=no_image file=%s", name);
         return;
     }
-    writeImagePng(image, name, "status_png");
+    writeImagePng(image, name, "status_png", " " + statusDisplayText(statusDisplayOf(pill.window)) + " capture=root");
 }
 
 void statusPopover(StatusRunPtr run) {
@@ -15643,8 +15691,8 @@ void statusHide(StatusRunPtr run) {
 }
 
 // The pill and what is around it, drawn again by cacheDisplayInRect: from the panel's root: what the window capture can't
-// give. It draws each view's drawRect:, so no blur behind glass.
-void statusPillCachedPng(NSView *pill, const char *name) {
+// give. It draws each view's drawRect:, so no blur behind glass, and only what each view draws now.
+void statusPillCachedPng(NSView *pill, const char *name, const StatusDisplay &display) {
     NSView *root = pill.superview;
     const NSRect around = NSIntersectionRect(NSInsetRect(pill.frame, -kStatusPngPad, -kStatusPngPad), root.bounds);
     NSBitmapImageRep *rep = NSIsEmptyRect(around) ? nil : [root bitmapImageRepForCachingDisplayInRect:around];
@@ -15658,11 +15706,12 @@ void statusPillCachedPng(NSView *pill, const char *name) {
         note("status_png", "status=failed reason=no_image file=%s", name);
         return;
     }
-    writeImagePng(image, name, "status_png");
+    writeImagePng(image, name, "status_png", " " + statusDisplayText(display) + " capture=root");
 }
 
 // The pill and what is around it, cut from the window's own image (captureWindowImage: no Screen Recording needed for this
-// process's own window), else drawn again from the root (statusPillCachedPng).
+// process's own window), else drawn again from the root (statusPillCachedPng): with the display off the window server
+// doesn't update the window's image, so it isn't tried (P9S-G).
 void statusPillPng(SimPlaylistController *on, const char *name) {
     NSView *pill = [on probeStatusPill];
     NSWindow *window = pill.window;
@@ -15670,9 +15719,15 @@ void statusPillPng(SimPlaylistController *on, const char *name) {
         note("status_png", "status=failed reason=no_pill file=%s", name);
         return;
     }
+    const StatusDisplay display = statusDisplayOf(window);
+    if (!display.on) {
+        note("status_capture", "status=failed reason=display_off file=%s", name);
+        statusPillCachedPng(pill, name, display);
+        return;
+    }
     CGImageRef image = captureWindowImage(window, "status_capture");
     if (!image) {
-        statusPillCachedPng(pill, name);
+        statusPillCachedPng(pill, name, display);
         return;
     }
     // The window's points from its bottom left, as the image's from its top left at its scale.
@@ -15690,7 +15745,7 @@ void statusPillPng(SimPlaylistController *on, const char *name) {
         note("status_png", "status=failed reason=no_part file=%s", name);
         return;
     }
-    writeImagePng(cut, name, "status_png");
+    writeImagePng(cut, name, "status_png", " " + statusDisplayText(display) + " capture=window");
     CGImageRelease(cut);
 }
 
@@ -15927,8 +15982,9 @@ void startStatus(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     // its steps: its show and its put-back expect the 10k panel's pill.
     if (run->rule == StatusRule::Panels) statusSetActive(playlistIndexOfGuidText(run->refs.f10k));
     const char *fault = g_statusNocoalesce ? "nocoalesce" : (g_statusFaultNoguard ? "noguard" : "none");
-    note("trial_begin", "index=%lu kind=status provider=%d rule=%s fault=%s panels=%lu", (unsigned long)index,
-         g_probeStatus ? 1 : 0, statusRuleName(run->rule), fault, (unsigned long)panels.count);
+    note("trial_begin", "index=%lu kind=status provider=%d rule=%s fault=%s panels=%lu %s", (unsigned long)index,
+         g_probeStatus ? 1 : 0, statusRuleName(run->rule), fault, (unsigned long)panels.count,
+         statusDisplayText(statusDisplayOf(panel.view.window)).c_str());
     switch (run->rule) {
         case StatusRule::None:
             run->steps = {statusQuery, statusSettle, statusShow, statusSettle, statusStorm, statusHit, statusPopover,

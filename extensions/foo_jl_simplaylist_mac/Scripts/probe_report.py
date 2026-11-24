@@ -124,11 +124,12 @@ trial" section holds the checks and notes (the window after the outside write, M
 The status line host (p9s-design S6, measure_open_path.sh --status): one launch whose status trial drives the probe's own
 provider. --status-verdict prints its verdict, pass or fail and which, and exits 2 on a fail: one provider enumerated after the
 first draw and asked nothing before it, the pill shown with nothing moved, the storm's reads, draws and list draws in their
-bounds (C8), the hit tests, the popover, the images or the panel rule's steps, the stop with the run loop running (C4), one
-unregister at exit, a clean quit; or with no provider, nothing read, made or queued (D3, C7). A negative control (the plan's
-status_fault) must fail exactly its own checks (STATUS_FAULT_FAILS): then it prints "control ok, failed as expected: " and
-them, and exits 0; any other set prints "fail: control wrong: " and the difference, and exits 2. The report's "Status line"
-section holds the checks, and flags a control only when its set is wrong.
+bounds (C8), the hit tests (the wheel's reaching the list always, its scroll only with the display on: P9S-G), the popover,
+the images or the panel rule's steps, the stop with the run loop running (C4), one unregister at exit, a clean quit; or with
+no provider, nothing read, made or queued (D3, C7). A negative control (the plan's status_fault) must fail exactly its own
+checks (STATUS_FAULT_FAILS): then it prints "control ok, failed as expected: " and them, and exits 0; any other set prints
+"fail: control wrong: " and the difference, and exits 2. The report's "Status line" section holds the checks, and flags a
+control only when its set is wrong.
 
 Decorated rows (p9s-design S7 G1, S8 G2, C9; measure_open_path.sh --decorated): one launch with the probe's own decorator
 registered, whose decorated trial sets List (the control), Rows and List with header style 3 through the config overlay and
@@ -597,6 +598,7 @@ class Launch:
         self.status_lines = {}        # each "# status_<step>" line of STATUS_TAGS by its tag (p9s-design S6)
         self.status_settles = []      # of each "# status_settle", in order
         self.status_pngs = []         # of each "# status_png"
+        self.status_captures = []     # of each "# status_capture": a window capture not taken (display_off) or failed
         self.status_rules = []        # of each "# status_rule", in order
         self.status_exit = None       # of "# status_exit", None with none: written at exit, after the real quit's stop
         self.status_fault = None      # the plan's status_fault as "# status_fault" says it, None with none
@@ -816,6 +818,8 @@ def read_events(launch):
                     launch.status_settles.append(key_values(parts[2]))
                 elif tag == "status_png" and len(parts) > 2:
                     launch.status_pngs.append(key_values(parts[2]))
+                elif tag == "status_capture" and len(parts) > 2:
+                    launch.status_captures.append(key_values(parts[2]))
                 elif tag == "status_rule" and len(parts) > 2:
                     launch.status_rules.append(key_values(parts[2]))
                 elif tag == "status_exit" and len(parts) > 2:
@@ -7905,13 +7909,14 @@ def prefs_flags(launches):
 # SPL_PROBE_STATUS=1). One provider, enumerated once a hop after the first draw and asked nothing before it (D2); the line
 # shown in a pill 20 pt high at the bottom right with nothing under it moved (D3, D11); a 50 Hz storm read at most once per
 # 250 ms and once more (D4), the pill drawn at most once a read and once more (D5), no list draw under the pill once the
-# panel has settled (C8), no provider call off main; the hit tests, the wheel and the drag types (D11); the popover's rows
-# read again while open, the line kept stale on a hide and the pill gone on close (D9); the images; the hooks' hops queued;
-# and last the stop with the run loop running (C4): no provider call and no pill draw after it, and at exit one unregister
-# in all and the real quit's own stop one more than the trial's. With "rule": "panels" (status-panels.txt) or "mixed"
-# (bound-mixed.txt) the rule steps take the storm's place (D6, C3). With "provider": false (--no-provider) nothing is read,
-# no pill made and no panel hop queued (D3, C7). The plan's status_fault (nocoalesce, noguard) is a negative control, which
-# must fail exactly its checks in STATUS_FAULT_FAILS.
+# panel has settled (C8), no provider call off main; the hit tests, the wheel (its reaching the list's scroll handling
+# always, the scroll only with the display on, P9S-G) and the drag types (D11); the popover's rows read again while open,
+# the line kept stale on a hide and the pill gone on close (D9); the images; the hooks' hops queued; and last the stop with
+# the run loop running (C4): no provider call and no pill draw after it, and at exit one unregister in all and the real
+# quit's own stop one more than the trial's. With "rule": "panels" (status-panels.txt) or "mixed" (bound-mixed.txt) the
+# rule steps take the storm's place (D6, C3). With "provider": false (--no-provider) nothing is read, no pill made and no
+# panel hop queued (D3, C7). The plan's status_fault (nocoalesce, noguard) is a negative control, which must fail exactly
+# its checks in STATUS_FAULT_FAILS.
 STATUS_PNGS = ("status-aqua.png", "status-dark.png", "status-glass.png", "status-popover.png")
 STATUS_READ_MS = 250       # Core/StatusLineModel.h's Coalescer::kIntervalMs
 STATUS_STORM_FIRES = 150   # OpenPathProbe.mm's kStatusStormFires: 50 Hz for 3 s
@@ -7933,7 +7938,8 @@ STATUS_SHOW = ("The line shows in one pill, 20 pt high at the clip's bottom righ
                "picks, with the scroll view, the clip and the document unmoved (D3, D6, D11)")
 STATUS_STORM = ("The storm: reads at most one per 250 ms and one more, pill draws at most the reads and one more, no list draw "
                 "under the pill, no provider call off main (D4, D5, C8)")
-STATUS_HIT = "The pill takes the click, its frame's corner is the list's, the wheel scrolls the list, the list's drag types (D11)"
+STATUS_HIT = ("The pill takes the click, its frame's corner is the list's, the wheel reaches the list's own scroll handling "
+              "and, with the display on, scrolls it, the list's drag types (D11)")
 STATUS_POPOVER = ("The popover opens on a press with its 3 rows, read again on the ticks; a hide while open keeps the line, stale; "
                   "a close takes the pill away (D9, D10)")
 STATUS_HIDE = "A hidden line takes the pill away"
@@ -8046,6 +8052,46 @@ def status_storm_problems(launch):
     if storm.get("off_main") != "0":
         problems.append("off_main=%s" % storm.get("off_main", "-"))
     return problems
+
+
+def status_display_off(record):
+    """Whether a line says the panel window's display was off (P9S-G). A line with no display= is from a build before it,
+    which judged everything as with the display on."""
+    return (record or {}).get("display") == "off"
+
+
+def status_hit_problems(launch):
+    """D11's hit step. The hit tests, the drag types and the wheel's reaching the list's own scroll handling (the view's
+    count) hold with the display off; the scroll itself is display-linked, so it's judged only with the display on."""
+    hit = launch.status_lines.get("status_hit")
+    if hit is None:
+        return ["no status_hit line"]
+    keys = ["inside", "corner", "wheel_reached", "drag_types_same"]
+    if not status_display_off(hit):
+        keys.insert(3, "scroll_moved")
+    want = {"inside": "pill", "corner": "list"}
+    wrong = [key for key in keys if hit.get(key) != want.get(key, "1")]
+    return [status_got(hit, *wrong)] if wrong else []
+
+
+def status_hit_evidence(launch):
+    hit = launch.status_lines.get("status_hit")
+    if status_display_off(hit):
+        return "inside=pill corner=list wheel_reached=1; display off: scroll not judged (scroll_moved=%s)" % (
+            hit.get("scroll_moved", "-"))
+    return "inside=pill corner=list wheel_reached=1 scroll_moved=1"
+
+
+def status_images_evidence(launch):
+    """How the images were taken: from the window's own image, or drawn again from the root (the display off, or no
+    capture), which shows what each view draws now and not what its layer holds."""
+    written = [r for r in launch.status_pngs if r.get("status") == "ok"]
+    redrawn = [r.get("file", "-") for r in written if r.get("capture") == "root" and r.get("file") != "status-popover.png"]
+    off = sum(1 for r in launch.status_captures if r.get("reason") == "display_off")
+    text = "%d written" % len(written)
+    if redrawn:
+        text += "; drawn again from the root%s: %s" % (", display off" if off else "", ", ".join(redrawn))
+    return text
 
 
 def status_popover_problems(launch):
@@ -8195,10 +8241,7 @@ def status_checks(launch):
         if rule == "none":
             check(STATUS_STORM, status_storm_problems(launch),
                   status_got(lines.get("status_storm"), "fires", "ms", "reads", "draws", "list_draws", "off_main"))
-            hit = lines.get("status_hit")
-            check(STATUS_HIT, [] if hit is not None and hit.get("inside") == "pill" and hit.get("corner") == "list" and
-                  hit.get("scroll_moved") == "1" and hit.get("drag_types_same") == "1" else
-                  [status_got(hit, "inside", "corner", "scroll_moved", "drag_types_same")], "inside=pill corner=list")
+            check(STATUS_HIT, status_hit_problems(launch), status_hit_evidence(launch))
             check(STATUS_POPOVER, status_popover_problems(launch),
                   status_got(lines.get("status_popover"), "rows", "progress", "items_calls"))
             hidden = lines.get("status_hide")
@@ -8206,7 +8249,7 @@ def status_checks(launch):
                   else [status_got(hidden, "shown_before", "shown")], "shown=0")
             written = [r.get("file") for r in launch.status_pngs if r.get("status") == "ok"]
             missing = [name for name in STATUS_PNGS if name not in written]
-            check(STATUS_IMAGES, ["missing " + ", ".join(missing)] if missing else [], "%d written" % len(STATUS_PNGS))
+            check(STATUS_IMAGES, ["missing " + ", ".join(missing)] if missing else [], status_images_evidence(launch))
             hooks = lines.get("status_hooks")
             check(STATUS_HOOKS, [] if hooks is not None and hooks.get("switched") == "1" and
                   (to_int(hooks.get("panel_hops"), 0) or 0) >= 1 else [status_got(hooks, "switched", "panel_hops")],
