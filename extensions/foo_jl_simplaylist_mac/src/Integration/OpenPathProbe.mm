@@ -16323,8 +16323,8 @@ void runDecoratedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t ne
 //             10k fixture made active again: whether its cache entry was clean (cache_e's freshness), what completed it
 //             (groups_complete), whether a validation ran, and whether and when its headers show the value
 //   put back  the playlist active as the trial began made active again, the provider off (it answers nothing), and
-//             every track it ever gave a value refreshed, so every list and cache drops them. The overlay stays on to the
-//             end of the process, as the group pattern trial's does
+//             every track it ever gave a value refreshed, so every list and cache drops them, and let go of on main
+//             (takeHeld). The overlay stays on to the end of the process, as the group pattern trial's does
 //
 // The trial's lines:
 //
@@ -16369,7 +16369,8 @@ constexpr size_t kFieldsC10Rows = 16;
 std::atomic<uint64_t> g_metadbCallbacks{0};
 
 class probe_fields;
-// The one instance, from its constructor: null in a launch without SPL_PROBE_FIELDS=1. Never freed.
+// The one instance, from its constructor: null in a launch without SPL_PROBE_FIELDS=1. Never reset; the instance itself goes
+// at exit with its factory, holding no handle by then (takeHeld at the put back and at on_quit).
 probe_fields *g_probeFields = nullptr;
 
 // %spl_probe_field%: the value the trial gave a track, while the trial has it on. The host calls it from any thread, inside
@@ -16413,8 +16414,19 @@ public:
         for (const metadb_handle_ptr &track : fresh) m_held.add_item(track);
     }
 
-    // Every track it has given a value. Main thread.
-    metadb_handle_list held() const { return m_held; }
+    // Off, every value forgotten, and every track it has given one handed to the caller, whose list lets them go on main.
+    // The instance is the factory's, a local static destroyed in exit's __cxa_finalize, where a handle released is the
+    // quit crash of DEVLOG's 2026-11-06 entry, so it holds none by then. Main thread.
+    metadb_handle_list takeHeld() {
+        {
+            std::unique_lock<std::shared_mutex> lock(m_mutex);
+            m_on = false;
+            m_values.clear();
+        }
+        metadb_handle_list held = m_held;
+        m_held.remove_all();
+        return held;
+    }
 
     uint64_t calls() const { return m_calls.load(std::memory_order_relaxed); }
 
@@ -16705,8 +16717,7 @@ void fieldsFinish(const FieldsRunPtr &run, const char *status) {
     g_fieldsWatch.on.store(false, std::memory_order_relaxed);
     // Cut short: the provider off and its tracks refreshed, unwaited, so nothing after this trial sees its values.
     if (strcmp(status, "ok") != 0 && g_probeFields) {
-        g_probeFields->setOn(false);
-        const metadb_handle_list held = g_probeFields->held();
+        const metadb_handle_list held = g_probeFields->takeHeld();
         if (held.get_count() > 0) metadb_io::get()->dispatch_refresh(held);
     }
     note("trial_end", "index=%lu kind=fields status=%s elapsed_ms=%llu rounds=%u storm=%u guard_stops=%u",
@@ -17013,8 +17024,7 @@ void fieldsPutBack(FieldsRunPtr run) {
         size_t handles = 0;
         uint64_t callbacksBefore = UINT64_MAX;
         if (g_probeFields) {
-            g_probeFields->setOn(false);
-            const metadb_handle_list held = g_probeFields->held();
+            const metadb_handle_list held = g_probeFields->takeHeld();
             handles = held.get_count();
             if (handles > 0) {
                 callbacksBefore = g_metadbCallbacks.load(std::memory_order_relaxed);
@@ -17447,6 +17457,8 @@ public:
         if (!g_interlockPassed.load(std::memory_order_acquire)) return;
         delete g_playlistWatch;
         g_playlistWatch = nullptr;
+        // A fields trial cut short by the quit: its provider's handles go now, on main, not at exit.
+        if (g_probeFields) g_probeFields->takeHeld();
         recordWindows();
         flush("quit");
     }

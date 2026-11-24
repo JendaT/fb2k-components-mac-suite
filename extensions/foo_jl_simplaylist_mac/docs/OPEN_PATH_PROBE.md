@@ -4522,8 +4522,11 @@ The trial (`fields`), from the first draw:
    what completed it (`completion`: `clean`, `validate`, `window`), whether a validation ran and changed the groups, and
    whether and when the headers showed the value. The refresh moved the epoch, so the entry should read `epoch`, a validation
    run and the headers follow. A clean entry with the headers unchanged is S21's gap that C10 is about.
-5. **Put back.** The playlist active as the trial began made active again, the provider's store off, and every track it ever
-   gave a value refreshed, so every list and the host drop them (`# fields_put_back`). Then `trial_end`.
+5. **Put back.** The playlist active as the trial began made active again, the provider's store off and emptied, and every
+   track it ever gave a value refreshed, so every list and the host drop them (`# fields_put_back`). Then `trial_end`. The
+   provider lets go of its handles there, on main (`takeHeld`; on a cut-short trial in `trial_end`, and in the probe's
+   `on_quit` for one the quit cuts short): it is a local static, destroyed in exit's `__cxa_finalize`, and a handle released
+   there is the quit crash of DEVLOG's 2026-11-06 entry.
 
 ```
 # trial_begin     <t_ns>  index= kind=fields provider=0|1 setting=header panels= rounds= storm= display=on|off locked=0|1|-
