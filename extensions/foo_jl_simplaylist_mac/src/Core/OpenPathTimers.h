@@ -220,6 +220,17 @@
 //   find_bg            where the metadb's changed tracks are in the list on screen, off main on a queue of its
 //                      own. a = tracks found, b = changed tracks, c = the list's count
 //   find_hop           its answer on main: the flush it takes first, the decorations and what it reads
+//   metadb_cb          SimPlaylist's own on_changed_sorted, on main (P9S-F): the metadb epoch moved, the art cache's look at
+//                      the tracks unless from a display hook, and the note for the next flush. a = tracks, b = 1 from a
+//                      display hook, c = 1 if a panel was there to take the note. A component's dispatch_refresh for its
+//                      metadb_display_field_provider's fields reaches the panels this way
+//   cb_flush           a flush of what the item and metadb callbacks noted (SimPlaylistCallbackManager::flushPendingNow), on
+//                      main, whichever hop takes it: its own, a handler's, an answer's. Only one that had something to take:
+//                      the h_* and b_edits marks and every panel's refresh of it are inside (P9S-F)
+//   job_land           a detection job's answer on main (GroupDetectionService::detectAsync's hop), from the hop's start: the
+//                      flush it takes first and the answer's commit. cont_hop, val_main and span_hop begin off main as the
+//                      answer is queued, so they hold the wait for main too; this doesn't. a = 1 a continuation's, 2 a
+//                      validation's, 3 a span's. None for an answer cancelled before its hop ran (P9S-F)
 //   frame_cb           the view's watch on its clip's frame (-[SimPlaylistView clipFrameDidChange:]), with the
 //                      refit in it through the delegate. A refit can change the clip again, so they nest: the report
 //                      takes the outermost. Until B1a the controller had two, the scroll view's and the clip's
@@ -267,7 +278,7 @@
     X(quit_wait)                                                                   \
     X(delta) X(delta_handles) X(span_sync) X(span_bg) X(span_hop)                  \
     X(delta_plan) X(delta_store) X(delta_finish) X(span_compile) X(span_print)     \
-    X(find_bg) X(find_hop)                                                         \
+    X(find_bg) X(find_hop) X(metadb_cb) X(cb_flush) X(job_land)                    \
     X(frame_cb) X(win_order) X(win_layout) X(win_display)                          \
     X(bld_handles) X(bld_read) X(bld_hop)                                          \
     X(router_fork)                                                                 \

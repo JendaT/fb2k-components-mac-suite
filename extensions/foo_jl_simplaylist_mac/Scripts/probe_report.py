@@ -24,6 +24,7 @@ Usage:
     probe_report.py --shell-trial-verdict <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
     probe_report.py --shell-trial-r2 <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
     probe_report.py --decorated-verdict <a launch's folder>
+    probe_report.py --fields-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -139,6 +140,15 @@ and settled, in each step every track row wholly in view with its icon place in 
 place with no icon; in a step the plan marks "groups" (header style 3), the render's draw asking for exactly the detected
 groups the rows in view and 32 rows each way meet, none outside them, and each group in view with its badge; a clean quit, no
 guard stop. The report's "Decorated rows" section holds the checks.
+
+Fields refresh (P9S-F; measure_open_path.sh --fields): one launch with the probe's own title-formatting field provider
+registered, whose fields trial puts its field in the group header and refreshes K rows at a time as Intake refreshes its
+fields (dispatch_refresh for the changed tracks alone, on main, at most once a second), a storm of rounds, then C10's switch
+back to a list refreshed while another was on screen. --fields-verdict prints its verdict, correctness only, pass or fail and
+which, and exits 2 on a fail: the provider registered, every planned round ran, every round's and the storm's headers showed
+the new value within the cap, the switch back's too, nothing of SimPlaylist's main-thread work marked off main, a clean quit,
+no guard stop. The numbers (main-thread time by piece, the lookup off main, what was read again and how many tracks, the
+latency to the headers) are in the report's "Fields refresh" section and never judged.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -327,6 +337,12 @@ NESTING_SPANS = ("frame_cb",)
 # case ours, that was in Unaccounted in every label before them. They stay out of it, so that row still
 # compares, and the table of the gap says what they found.
 GAP_SPANS = ("frame_cb", "win_order", "win_layout", "win_display")
+
+# What P9S-F adds for the fields trial: SimPlaylist's metadb callback, a flush of the callbacks' notes, and a job's answer
+# landing on main. They wrap work other spans held in part (delta and the h_* marks inside a flush, cont_merge or val_main's
+# commit inside a landing) and work no span held, so they stay out of the sums of every measured span on main, as the gap's
+# do, and the rows from those sums still compare with labels from before them. The fields trial reads them itself.
+FIELDS_SPANS = ("metadb_cb", "cb_flush", "job_land")
 GAP_MARKS = ("rl", "win_note") + tuple(name + end for name in GAP_SPANS for end in ("_b", "_e"))
 
 # rl's a, a CFRunLoopActivity, and its b: OpenPathTimers.h, RunLoopObserver.
@@ -604,6 +620,13 @@ class Launch:
         self.status_fault = None      # the plan's status_fault as "# status_fault" says it, None with none
         self.decorated_settle = None  # of "# decorated_settle", None with none (p9s-design S7, C9)
         self.decorated_steps = []     # of each "# decorated_step", in order
+        self.fields_settle = None     # of "# fields_settle", None with none (P9S-F)
+        self.fields_ready = None      # of "# fields_ready", None with none
+        self.fields_rounds = []       # of each "# fields_round", in order, the storm's after the rounds'
+        self.fields_away = None       # of "# fields_away", C10's settle on the 50k fixture
+        self.fields_c10 = {}          # each "# fields_c10" by its step: away, refresh, back
+        self.fields_put_back = None   # of "# fields_put_back", None with none
+        self.fields_errors = []       # of each "# fields_error", in order
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -830,6 +853,21 @@ def read_events(launch):
                     launch.decorated_settle = key_values(parts[2])
                 elif tag == "decorated_step" and len(parts) > 2:
                     launch.decorated_steps.append(key_values(parts[2]))
+                elif tag == "fields_settle" and len(parts) > 2:
+                    launch.fields_settle = key_values(parts[2])
+                elif tag == "fields_ready" and len(parts) > 2:
+                    launch.fields_ready = key_values(parts[2])
+                elif tag == "fields_round" and len(parts) > 2:
+                    launch.fields_rounds.append(key_values(parts[2]))
+                elif tag == "fields_away" and len(parts) > 2:
+                    launch.fields_away = key_values(parts[2])
+                elif tag == "fields_c10" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    launch.fields_c10[fields.get("step", "-")] = fields
+                elif tag == "fields_put_back" and len(parts) > 2:
+                    launch.fields_put_back = key_values(parts[2])
+                elif tag == "fields_error" and len(parts) > 2:
+                    launch.fields_errors.append(key_values(parts[2]))
                 elif tag == "status_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's status_fault, %s: no fault ran" % parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
@@ -1000,7 +1038,7 @@ def main_thread_covered_ms(events, main_thread, low, high):
     """How much of [low, high] the main thread spent inside measured spans, nesting counted once."""
     intervals = []
     for name in span_names(events):
-        if name in GAP_SPANS:
+        if name in GAP_SPANS or name in FIELDS_SPANS:
             continue
         for begin, end in spans_of(events, name):
             if begin.thread != main_thread or end.thread != main_thread:
@@ -1119,7 +1157,7 @@ def gap_parts(launch, events, origin, first):
         return found
 
     passes, sleeps = runloop_intervals(events, high)
-    not_other = ("load_view", "draw") + GAP_SPANS
+    not_other = ("load_view", "draw") + GAP_SPANS + FIELDS_SPANS
     sources = {
         "load_view": spans("load_view"),
         "draw": spans("draw"),
@@ -1500,7 +1538,7 @@ def first_paint_parts(launch, events, origin, first_t):
         return [(begin.t, end.t) for name in names for begin, end in spans_of(events, name)
                 if begin.thread == main_thread and end.thread == main_thread]
 
-    measured = [name for name in span_names(events) if name not in GAP_SPANS]
+    measured = [name for name in span_names(events) if name not in GAP_SPANS and name not in FIELDS_SPANS]
     left = [[origin, first_t]]
     parts = {}
     for metric, names in (("pre_rebuild", ["rebuild"]), ("pre_draws", ["draw"]), ("pre_other", measured)):
@@ -8546,6 +8584,248 @@ def decorated_flags(launches):
     return flags
 
 
+# Fields refresh (P9S-F; measure_open_path.sh --fields, "Fields refresh" in docs/OPEN_PATH_PROBE.md): one launch with the
+# probe's own field provider registered (SPL_PROBE_FIELDS=1), whose fields trial puts %spl_probe_field% in the group header
+# and refreshes rows as Intake does. Each "# fields_round" holds a round's numbers and whether the headers of its watched rows,
+# read from the view's model, showed the round's value within the cap (updated); "# fields_c10" step=back the same for C10's
+# switch back. The verdict judges correctness only; the numbers go in the section's tables and are never judged.
+FIELDS_RAN = "The trial ran to its end"
+FIELDS_PROVIDER = "The probe's field provider was registered (SPL_PROBE_FIELDS=1)"
+FIELDS_PLANNED = "Every round and storm round of the plan ran"
+FIELDS_ROUNDS = "Every round's headers showed its new value within the cap"
+FIELDS_STORM = "Every storm round's headers showed its new value within the cap"
+FIELDS_C10 = "C10: refreshed while another list was on screen, the switch back's headers showed the new value"
+FIELDS_MAIN = "Nothing of SimPlaylist's main-thread work was marked off main"
+FIELDS_QUIT_CLEAN = "The launch quit clean"
+FIELDS_PLAYED = "Nothing played: no guard stop"
+
+
+def fields_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "fields"), None)
+
+
+def fields_plan_counts(launch, trial):
+    """How many rounds and storm rounds the plan asks for."""
+    spec = plan_trial(launch, trial)
+    rounds = spec.get("rounds")
+    storm = spec.get("storm")
+    planned = len(rounds) if isinstance(rounds, list) else 0
+    storm_rounds = storm.get("rounds") if isinstance(storm, dict) else 0
+    return planned, storm_rounds if isinstance(storm_rounds, int) and storm_rounds > 0 else 0
+
+
+def fields_phase(launch, phase):
+    return [r for r in launch.fields_rounds if r.get("phase") == phase]
+
+
+def fields_round_name(record):
+    return "%s %s (k=%s %s)" % ("storm round" if record.get("phase") == "storm" else "round", record.get("round", "-"),
+                                record.get("k", "-"), record.get("layout", "-"))
+
+
+def fields_updated_check(records, what):
+    """Whether every one of these rounds showed its value: (passed, what it rests on)."""
+    if not records:
+        return False, "no %s" % what
+    stale = [r for r in records if r.get("updated") != "1"]
+    if not stale:
+        return True, "%d of %d updated" % (len(records), len(records))
+    return False, "; ".join("%s: updated=%s quiet=%s" % (fields_round_name(r), r.get("updated", "-"), r.get("quiet", "-"))
+                            for r in stale)
+
+
+def fields_checks(launch):
+    """The fields launch's checks: (what, passed, what it rests on)."""
+    trial = fields_trial_of(launch)
+    if trial is None:
+        return [("The fields trial ran", False, "no fields trial in this launch")]
+    status = trial.end_fields.get("status")
+    checks = [(FIELDS_RAN, status == "ok", "ended %s" % (status or "unfinished"))]
+    checks.append((FIELDS_PROVIDER, trial.fields.get("provider") == "1", "provider=%s" % trial.fields.get("provider", "-")))
+    planned, storm = fields_plan_counts(launch, trial)
+    rounds, storms = fields_phase(launch, "round"), fields_phase(launch, "storm")
+    problems = []
+    if planned == 0:
+        problems.append("the plan has no rounds")
+    if len(rounds) != planned:
+        problems.append("%d of %d rounds" % (len(rounds), planned))
+    if len(storms) != storm:
+        problems.append("%d of %d storm rounds" % (len(storms), storm))
+    problems.extend("the probe left out: %s" % " ".join("%s=%s" % kv for kv in sorted(e.items())) for e in launch.fields_errors)
+    checks.append((FIELDS_PLANNED, not problems,
+                   "; ".join(problems) if problems else "%d rounds, %d storm rounds" % (len(rounds), len(storms))))
+    passed, evidence = fields_updated_check(rounds, "round")
+    checks.append((FIELDS_ROUNDS, passed, evidence))
+    if storm or storms:
+        passed, evidence = fields_updated_check(storms, "storm round")
+        checks.append((FIELDS_STORM, passed, evidence))
+    back = launch.fields_c10.get("back")
+    if back is None:
+        away = launch.fields_c10.get("away") or {}
+        checks.append((FIELDS_C10, False, "no switch back%s" % (": skipped=" + away["skipped"] if "skipped" in away else "")))
+    else:
+        checks.append((FIELDS_C10, back.get("updated") == "1",
+                       " ".join("%s=%s" % (key, back.get(key, "-"))
+                                for key in ("updated", "latency_ms", "freshness", "completion", "validated", "quiet"))))
+    marked = [(fields_round_name(r), r.get("off_main")) for r in launch.fields_rounds]
+    marked += [("C10 " + step, launch.fields_c10[step].get("off_main")) for step in ("refresh", "back")
+               if step in launch.fields_c10]
+    off = [(name, value) for name, value in marked if value != "0"]
+    checks.append((FIELDS_MAIN, bool(marked) and not off,
+                   "; ".join("%s: off_main=%s" % (name, value or "-") for name, value in off) if off
+                   else "off_main=0 in %d lines" % len(marked)))
+    checks.append((FIELDS_QUIT_CLEAN, launch.done.get("quit") == "clean", "quit=%s" % launch.done.get("quit", "-")))
+    checks.append((FIELDS_PLAYED, launch.guard_stops == 0, "%d guard stops" % launch.guard_stops))
+    return checks
+
+
+def fields_failures(launch):
+    return [what for what, passed, _ in fields_checks(launch) if not passed]
+
+
+def fields_verdict(folder):
+    """One fields launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    if fields_trial_of(launch) is None:
+        return "fail: no fields trial in this launch"
+    failed = fields_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def fields_launches(launches):
+    return [l for l in launches if fields_trial_of(l) is not None]
+
+
+def fields_cell(record, key):
+    value = record.get(key, "-")
+    return value if value not in ("", None) else "-"
+
+
+def fields_reread_ms(record):
+    """The re-read's time: the inline span's on main when that's all it read, span_bg and val_bg's off main otherwise."""
+    if record.get("reread") == "inline":
+        return fields_cell(record, "inline_ms")
+    if record.get("reread") in ("none", None):
+        return "-"
+    return fields_cell(record, "reread_ms")
+
+
+def fields_tracks(record):
+    main, bg = to_int(record.get("main_tracks"), 0) or 0, to_int(record.get("bg_tracks"), 0) or 0
+    if main and bg:
+        return "%d + %d off main" % (main, bg)
+    if bg:
+        return "%d off main" % bg
+    return "%d" % main
+
+
+FIELDS_TABLE_HEAD = ["| Round | K | Layout | Up | Main ms | Callback | Flush | Lookup answer | Landing | Lookup ms (found) | "
+                     "Re-read | Tracks | Re-read ms | Refresh ms | Latency ms | Updated |",
+                     "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+
+
+def fields_table_row(record):
+    return "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s (%s) | %s | %s | %s | %s | %s | %s |" % (
+        fields_cell(record, "round"), fields_cell(record, "k"), fields_cell(record, "layout"), fields_cell(record, "up"),
+        fields_cell(record, "main_ms"), fields_cell(record, "cb_ms"), fields_cell(record, "flush_ms"),
+        fields_cell(record, "find_hop_ms"), fields_cell(record, "land_ms"), fields_cell(record, "lookup_ms"),
+        fields_cell(record, "found"), fields_cell(record, "reread"), fields_tracks(record), fields_reread_ms(record),
+        fields_cell(record, "refresh_ms"), fields_cell(record, "latency_ms"),
+        "yes" if record.get("updated") == "1" else "FAIL")
+
+
+def fields_p50_max(records, key):
+    values = [v for v in (to_float(r.get(key)) for r in records) if v is not None]
+    if not values:
+        return "-"
+    return "p50 %.2f, max %.2f" % (statistics.median(values), max(values))
+
+
+def fields_storm_line(storms):
+    """The storm's p50 and max of each number, over its rounds."""
+    updated = sum(1 for r in storms if r.get("updated") == "1")
+    reread = [dict(r, _reread_ms=fields_reread_ms(r)) for r in storms]
+    return ("Storm over %d rounds: main ms %s; lookup ms %s; re-read ms %s; latency ms %s; updated %d of %d."
+            % (len(storms), fields_p50_max(storms, "main_ms"), fields_p50_max(storms, "lookup_ms"),
+               fields_p50_max(reread, "_reread_ms"), fields_p50_max(storms, "latency_ms"), updated, len(storms)))
+
+
+def fields_c10_line(launch):
+    away, refresh, back = (launch.fields_c10.get(step) for step in ("away", "refresh", "back"))
+    if back is None:
+        return "C10: no switch back%s." % (" (skipped=%s)" % away["skipped"] if away and "skipped" in away else "")
+    parts = ["C10: %s rows of the 10k fixture the 50k fixture hasn't got (%s shared ones passed over)"
+             % (fields_cell(away or {}, "rows"), fields_cell(away or {}, "skipped_shared"))]
+    if refresh:
+        parts.append("refreshed with the 50k fixture on screen (lookups %s, found %s, main ms %s)"
+                     % (fields_cell(refresh, "lookups"), fields_cell(refresh, "found"), fields_cell(refresh, "main_ms")))
+    parts.append("then the 10k fixture again: cache hit %s, entry %s, completed by %s, a validation %s"
+                 % (fields_cell(back, "hit"), fields_cell(back, "freshness"), fields_cell(back, "completion"),
+                    "ran" if back.get("validated") == "1" else "didn't run"))
+    parts.append("headers %s after %s ms (main ms %s, re-read %s, %s tracks off main)"
+                 % ("showed the new value" if back.get("updated") == "1" else "did NOT show the new value",
+                    fields_cell(back, "latency_ms"), fields_cell(back, "main_ms"), fields_cell(back, "reread"),
+                    fields_cell(back, "bg_tracks")))
+    return "; ".join(parts) + "."
+
+
+def fields_lines(launches):
+    """The fields launches' checks and numbers, or nothing for a label with none."""
+    taken = fields_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Fields refresh", "",
+             "What a component's title-formatting field refresh costs SimPlaylist (P9S-F, \"Fields refresh\" in "
+             "docs/OPEN_PATH_PROBE.md): the probe's own field provider, %spl_probe_field% in the group header, and "
+             "dispatch_refresh for the changed tracks alone, on main, at most once a second, as Intake does. The verdict "
+             "judges correctness only: the numbers are reported, not judged.", ""]
+    for launch in taken:
+        checks = fields_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed]
+        lines.extend(["%s: %s." % (launch.describe(), "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+        ready = launch.fields_ready or {}
+        settle = launch.fields_settle or {}
+        lines.extend(["Before the rounds: the panel on %s with %s up, %s tracks in %s groups, settled %s after %s ms."
+                      % (fields_cell(ready, "shown"), fields_cell(ready, "up"), fields_cell(ready, "count"),
+                         fields_cell(ready, "groups"), fields_cell(settle, "status"), fields_cell(settle, "waited_ms")), ""])
+        rounds, storms = fields_phase(launch, "round"), fields_phase(launch, "storm")
+        if rounds:
+            lines.extend(["Rounds, in ms. Main: SimPlaylist's main-thread pieces together, each instant once (its callback, "
+                          "the flush, the lookup's answer with an inline span inside it, a job's landing, an open). Lookup: "
+                          "off main, with the tracks it found. Re-read ms: the inline span's on main, otherwise the span or "
+                          "validation off main, queued to read. Refresh: the host's dispatch_refresh call, every component's "
+                          "callbacks in it. Latency: from the refresh to the watched headers in the view's model showing the "
+                          "value.", ""])
+            lines.extend(FIELDS_TABLE_HEAD)
+            lines.extend(fields_table_row(r) for r in rounds)
+            lines.append("")
+        if storms:
+            lines.extend(["Storm, one round a second of scattered rows:", ""])
+            lines.extend(FIELDS_TABLE_HEAD)
+            lines.extend(fields_table_row(r) for r in storms)
+            lines.extend(["", fields_storm_line(storms), ""])
+        lines.extend([fields_c10_line(launch), ""])
+        put_back = launch.fields_put_back
+        if put_back:
+            lines.extend(["Put back: %s tracks refreshed with the provider off, the first playlist active again: %s, quiet %s."
+                          % (fields_cell(put_back, "handles"), "yes" if put_back.get("active_back") == "1" else "no",
+                             fields_cell(put_back, "quiet")), ""])
+    return lines
+
+
+def fields_flags(launches):
+    """A failing fields launch's checks."""
+    flags = []
+    for launch in fields_launches(launches):
+        flags.extend("fields refresh, %s: %s" % (launch.describe(), what) for what in fields_failures(launch))
+    return flags
+
+
 # A group pattern (P9-5, N6; measure_open_path.sh --group-pattern, "Group pattern" in docs/OPEN_PATH_PROBE.md): launch 1's
 # group_pattern trial holds the fixture's split and next tracks to N6's gate with the option off and on, in List, Rows and
 # Grid, unless the fixture is unsupported, and the invariant on the 10k and 50k fixtures; launch 2 pins the invariant's B and
@@ -10409,6 +10689,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(prefs_lines(launches))
     lines.extend(status_lines_of(launches))
     lines.extend(decorated_lines(launches))
+    lines.extend(fields_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -10419,7 +10700,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
-             status_flags(launches) + decorated_flags(launches) + group_flags(launches) +
+             status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -10521,6 +10802,8 @@ def main():
                         "difference; exits 2 on a fail")
     parser.add_argument("--decorated-verdict", metavar="FOLDER", help="prints what one --decorated launch came to "
                         "(p9s-design S7, C9): pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--fields-verdict", metavar="FOLDER", help="prints what one --fields launch came to (P9S-F): pass, "
+                        "or fail and which checks, correctness only; exits 2 on a fail")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -10576,6 +10859,14 @@ def main():
         if not os.path.isdir(args.decorated_verdict):
             sys.exit("no such folder: " + args.decorated_verdict)
         verdict = decorated_verdict(args.decorated_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.fields_verdict:
+        if not os.path.isdir(args.fields_verdict):
+            sys.exit("no such folder: " + args.fields_verdict)
+        verdict = fields_verdict(args.fields_verdict)
         print(verdict)
         if verdict != "pass":
             sys.exit(2)

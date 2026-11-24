@@ -39,8 +39,9 @@
 #   ./Scripts/measure_open_path.sh --status --label <name> [--layout <file>] [--status-fault nocoalesce|noguard]
 #       [--no-provider] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --fields --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles, --status and --decorated also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles, --status, --decorated and --fields also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -453,6 +454,25 @@
 #                  view with its icon drawn in each step, groups asked for only where visible in the header style 3 step,
 #                  the launch quit clean. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Decorated
 #                  rows" in docs/OPEN_PATH_PROBE.md.
+#   --fields       What a component's title-formatting field refresh costs SimPlaylist, as Intake refreshes its fields
+#                  (P9S-F), and C10, with no playback: one launch on a fresh run copy with the 10k fixture active and the
+#                  probe's own field provider registered (probe_sandbox.sh launch --fields), which answers %spl_probe_field%
+#                  from values the trial sets. The trial makes the 10k fixture active, installs a group header with the
+#                  field in it through the config overlay, and waits for the launch to settle. Then rounds at least 1 s apart,
+#                  each giving K rows a new value and calling dispatch_refresh for those tracks alone, on main, as Intake
+#                  does: K 1, 50, 256, 257 and 2000 from the top row in view, 50 to 2000 spread over the list too, and all
+#                  10,000; then a storm of 10 rounds of 100 scattered rows, one a second. Each round's line has the main
+#                  thread's time in SimPlaylist (its callback, the flush, the lookup's answer, a job's landing), the lookup
+#                  off main, what was read again (an inline span, a span off main, a window, a validation) and how many
+#                  tracks, and the time from the refresh to the headers in the view's model showing the value. Then C10: the
+#                  50k fixture active, rows of the 10k fixture it hasn't got given a value, the 10k fixture active again:
+#                  whether its cache entry was clean or validated, and whether its headers show the value. The verdict is
+#                  probe_report.py --fields-verdict, correctness only: every round's and C10's headers showed the value
+#                  within the cap, nothing of SimPlaylist's main-thread work marked off main, the launch quit clean, nothing
+#                  played. The numbers are in the report's "Fields refresh" section, never judged. Nothing in it waits on a
+#                  draw, a window capture or an animation, so the display may be off. The copy is the label's: no
+#                  --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Fields
+#                  refresh" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -655,6 +675,9 @@ STATUS_PROVIDER=()
 STATUS_FAULT_PLAN=""
 # --decorated (p9s-design S7, C9).
 DECORATED=0
+# --fields (P9S-F), and what the next launch takes for its provider.
+FIELDS=0
+FIELDS_PROVIDER=()
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -795,7 +818,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial or --status): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1278,7 +1301,7 @@ run_launch() {
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"} \
-        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"}; then
+        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"} ${FIELDS_PROVIDER[@]+"${FIELDS_PROVIDER[@]}"}; then
         sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" \
             ${WAIT_ARGS[@]+"${WAIT_ARGS[@]}"} || status=$?
     else
@@ -1402,13 +1425,13 @@ set_run_owner() {
 # --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B; one --sort had (P9-7), the
 # fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch;
 # one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
-# and the settings its glass step tried.
+# and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
-        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields) return 0 ;;
     esac
     return 1
 }
@@ -2970,6 +2993,63 @@ run_decorated() {
     [ "$code" = 0 ] || fail_exit "a check of the decorated trial failed. See the report's \"Decorated rows\"."
 }
 
+# ---------------------------------------------------------------------------------- fields refresh
+
+# P9S-F: the rounds, each K rows and how they lie (contiguous from the top row in view, scattered over the list, or all), and
+# the storm, as the probe reads them. 256 and 257 sit either side of kInlineSpanTracks (PlaylistDelta.h), though what decides
+# inline or off main is the span a lookup's tracks make, which the report shows.
+FIELDS_ROUNDS_JSON='[{"k": 1, "layout": "contiguous"}, {"k": 50, "layout": "contiguous"}, {"k": 50, "layout": "scattered"}, {"k": 256, "layout": "contiguous"}, {"k": 256, "layout": "scattered"}, {"k": 257, "layout": "contiguous"}, {"k": 257, "layout": "scattered"}, {"k": 2000, "layout": "contiguous"}, {"k": 2000, "layout": "scattered"}, {"layout": "all"}]'
+FIELDS_STORM_JSON='{"rounds": 10, "k": 100, "gap_ms": 1000}'
+
+# One launch on a fresh copy, owned at once (it leaves the fixtures' layout files under its header), with the 10k fixture
+# active, the probe's field provider registered, and a quit-check: no crash at the quit.
+fields_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.fields"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    FIELDS_PROVIDER=(--fields)
+    TRIALS_JSON="{\"kind\": \"fields\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}, \"gap_ms\": 1000, \"rounds\": $FIELDS_ROUNDS_JSON, \"storm\": $FIELDS_STORM_JSON}"
+    TRIALS_TEXT="fields: the probe's field provider, a header with its field, 10 refresh rounds 1 s apart (K 1 to all, contiguous and scattered), a storm of 10, C10's switch back"
+    run_launch "$LABEL.fields.r1.app" fields 1 app
+    result=$?
+    FIELDS_PROVIDER=()
+    return "$result"
+}
+
+run_fields() {
+    local verdict latest code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.fields.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The fields run: one launch on a fresh run copy with the 10k fixture active and the probe's field provider. Estimate: about 2 min, not measured yet."
+        with_retry fields_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --fields-verdict $OUTS/$LABEL.fields.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.fields.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished fields launch for $LABEL"
+    verdict="$("$REPORT" --fields-verdict "$latest")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+    say "Fields refresh: $verdict"
+    say "The numbers: the report's \"Fields refresh\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the fields trial failed. See the report's \"Fields refresh\"."
+}
+
 # ---------------------------------------------------------------------------------- the group pattern
 
 # P9-5: the fixture's folder under the probe root, made once and never written after (make_group_fixture.py refuses a folder
@@ -3602,6 +3682,7 @@ main() {
             --status-fault) [ $# -ge 2 ] || die "--status-fault needs nocoalesce or noguard"; STATUS_FAULT="$2"; shift ;;
             --no-provider) STATUS_NO_PROVIDER=1 ;;
             --decorated) DECORATED=1 ;;
+            --fields) FIELDS=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -3657,6 +3738,26 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --fields (P9S-F) is a mode of its own: a label and nothing else.
+    if [ "$FIELDS" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--fields takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=fields
+        run_fields
+        return
+    fi
     # --decorated (p9s-design S7, C9) is a mode of its own: a label and nothing else.
     if [ "$DECORATED" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

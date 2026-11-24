@@ -535,7 +535,7 @@ What a build from before today's driver does with it, phase 1's 3d647e3 (the bas
 `{"display_style": 0|1|2, "rows_group_headers": 1}`, and from Y10 grid's has `"grid_tile_size": 1` too, the probe's run-wide
 pin of the style keys ("Settings: the config overlay"), the first visiting launch's too. Without it a plan has no
 `pin_settings` and the probe pins List, exactly as before, so every invocation without `--style` is unchanged. Every mode
-takes it but `--fixtures`, `--styles` and `--decorated`, whose steps set the style themselves, and `--status`. `grid` draws Grid with medium tiles from Y9;
+takes it but `--fixtures`, `--styles` and `--decorated`, whose steps set the style themselves, and `--status` and `--fields`. `grid` draws Grid with medium tiles from Y9;
 a build from before Y9 reads it as List, as the loader reads a style it doesn't accept yet. Rows here has light group
 headers; a Rows run with none, or Grid at another tile size, is a plan the driver doesn't write.
 
@@ -2819,7 +2819,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles`, `browser`, `browsing_hidden`, `shell_trial`, `status` or `decorated`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels`, `styles`, `router`, `roles`, `browser`, `browsing_hidden`, `shell_trial`, `status`, `decorated` or `fields`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -2847,6 +2847,10 @@ Kinds:
 - `decorated`: under "Decorated rows" (S7, S8, C9). `measure_open_path.sh --decorated` writes it, with its `steps`, each a
   `name`, the `settings` it writes through the config overlay and, for the verdict alone, `groups` on a step whose group asks
   it checks. It changes nothing in the run copy.
+- `fields`: under "Fields refresh" (P9S-F). `measure_open_path.sh --fields` writes it, with `f10k` and `f50k`, `gap_ms`, its
+  `rounds` (each a `layout`, `contiguous`, `scattered` or `all`, and a `k` but for `all`) and its `storm` (`rounds`, `k`,
+  `gap_ms`). It edits no list; its group header goes in the config overlay, and the fixtures' layout files under that header
+  stay in the run copy.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -2952,6 +2956,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
 # trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
 # trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset= round_trip_diff_px= round_trip_scroller_diff_px=
+# trial_end    <t_ns>  index= kind=fields status=ok|no_panel|no_provider|no_fixture|lost_fixture|error elapsed_ms= rounds= storm= guard_stops=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= key= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
@@ -4431,6 +4436,157 @@ step with blank slots failing it, and a list3 step asking for no group failing i
 **Not verified in the host** until `--decorated` runs on S8's archive: the whole trial, the list3 step and its group checks
 with it.
 
+## Fields refresh
+
+P9S-F, for D331: Intake ships title-formatting fields (`%intake_status%`, `%intake_target%`, `%intake_collection%`) through
+`metadb_display_field_provider`, and when a value changes it calls `metadb_io::dispatch_refresh` with the tracks whose value
+changed, at most once a second, those tracks alone. SimPlaylist takes each `on_changed_sorted` by moving its metadb epoch
+(S21, `Integration/LayoutCache.h`) and, for the list on screen, finding the changed tracks off main and reading a span around
+them again (S20: within `kInlineSpanTracks`, 256, on main; longer off main; a window read again). Other lists' cached layouts
+stop being clean, so their next switch back validates off main. This trial copies Intake's pattern with a field of the
+probe's own and reports what it costs and whether the headers follow, and holds C10 (`p9s-design.md`): a field changed on a
+list that isn't on screen shows in its header when that list comes back.
+
+**The provider.** `probe_sandbox.sh launch --fields` sets `SPL_PROBE_FIELDS=1`, and the probe's constructor then registers
+its own `metadb_display_field_provider_v2`, `probe_fields` in `OpenPathProbe.mm`, a local static as the status provider's is,
+so every other launch has none (the host enumerates field providers once, so it has to be there at load). It answers one
+field, `%spl_probe_field%`, from a store of values by track, read under a shared lock from whichever thread formats a title
+(detection's parallel reads several at once) and written under an exclusive one on main. With the trial's store off, or for a
+track with no value, it answers false, so nothing else changes. As Intake does, a round sets the values first, then calls
+`dispatch_refresh` with only those tracks, on main.
+
+**The timers it reads** (`Core/OpenPathTimers.h`), three of them new with it, each in a normal build nothing:
+
+- `metadb_cb`: SimPlaylist's own `on_changed_sorted` (`Integration/PlaylistCallbacks.mm`): the epoch moved, the art cache's
+  look at the tracks unless from a display hook, the note for the next flush. `a` tracks, `b` 1 from a display hook, `c` 1 if
+  a panel was there.
+- `cb_flush`: a flush of what the callbacks noted (`SimPlaylistCallbackManager::flushPendingNow`), whichever hop takes it, only
+  one with something to take. The `h_*` marks and every panel's refresh are inside.
+- `job_land`: a detection job's answer on main (`GroupDetectionService::detectAsync`'s hop), from the hop's start: the flush it
+  takes first and the commit. `cont_hop`, `val_main` and `span_hop` begin off main as the answer is queued, so they hold the
+  wait for main too; this doesn't. `a` 1 a continuation's, 2 a validation's, 3 a span's.
+- And from before: `find_bg` and `find_hop` (the lookup off main and its answer on main), `span_sync` (an inline span, inside
+  the answer), `span_bg` (a span off main, queued to read), `sync` (a window read on main), `rebuild` (an open), `val_bg` (a
+  validation off main), `query_called` (`c` the tracks a read asks for), `cache_e` (`b` the entry's freshness) and
+  `groups_complete`.
+
+The report's sums of every measured span on main (the timing tables' first paint, the gap's "ours", Unaccounted) leave the
+three new ones out, as they do the gap's spans (`probe_report.py`'s `FIELDS_SPANS`), so those rows still compare with labels
+from before them.
+
+`measure_open_path.sh --fields --label <name>` runs it, with no playback: one launch on a fresh run copy with the 10k fixture
+active, `--fields` to the launch, a quit-check after it, the copy owned by the label (it keeps the fixtures' layout files
+under the trial's header, so no `--reuse-run` runs on it). Its plan:
+
+```json
+{"kind": "fields", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}, "gap_ms": 1000,
+ "rounds": [{"k": 1, "layout": "contiguous"}, {"k": 50, "layout": "contiguous"}, {"k": 50, "layout": "scattered"},
+            {"k": 256, "layout": "contiguous"}, {"k": 256, "layout": "scattered"}, {"k": 257, "layout": "contiguous"},
+            {"k": 257, "layout": "scattered"}, {"k": 2000, "layout": "contiguous"}, {"k": 2000, "layout": "scattered"},
+            {"layout": "all"}],
+ "storm": {"rounds": 10, "k": 100, "gap_ms": 1000}}
+```
+
+The trial (`fields`), from the first draw:
+
+1. **Ready.** The 10k fixture made active (the host goes back at launch to the playlist it remembers, D46, not to
+   `prepare-run --active`'s seed). Then, through the config overlay as Preferences saves a preset, the group header
+   `[%album artist% - ][%album%][ %spl_probe_field%]` (`OpenPathProbeCore.h`'s `kFieldsHeader`), no group pattern, no
+   subgroups. With no group pattern a group starts where its header text changes, so the header pattern is the setting that
+   makes a value change both the groups and the header text: a track whose value differs from its neighbours' starts a group
+   of its own, and the header of every changed track's group ends in `" "` and its value. Then the settings taken
+   (`settings_applied`) and the launch settled as the prefs trial waits (`# fields_settle`), and `# fields_ready`: the
+   playlist on screen, what's up (`full`, `window`, `flat`), its tracks and groups. The overlay stays on to the end of the
+   process.
+2. **Rounds**, in the plan's order, each at least `gap_ms` after the one before and after that one went quiet. K rows:
+   `contiguous` from the top row in view (the last K if the top is too near the end), `scattered` evenly over the list,
+   moved on by the round's number times 7 modulo the gap so rounds change other rows, `all` every row. They get the round's
+   value, `fr<nn>`, then `dispatch_refresh`. Up to 16 of the rows (the first, the last and spread between: `fieldsWatchedRows`)
+   are watched: their group's header, read from the view's model (`groupStarts`, `groupHeaders`, `isGroupDetected:`), not
+   from pixels, every 2 ms until each ends in the value (`updated=1`) or 3 s have gone (`updated=0`). Then the panels quiet:
+   no note waiting for its flush, no panel work out, three looks 5 ms apart, once SimPlaylist's callback has come, up to 5 s.
+   While the round is open the probe's watch takes from the marks the main thread's pieces, the lookup and the re-reads (any
+   main piece marked off main counts in `off_main`), and `# fields_round` writes them.
+3. **Storm.** `storm.rounds` rounds of `storm.k` scattered rows, each with its own value (`fs<nn>`) and rows, one each
+   `storm.gap_ms`, with the same line. Rounds don't overlap: each starts at least a gap after the one before and not before
+   that one is quiet, and `gap_ms` says when it came.
+4. **C10.** Up to 16 rows of the 10k fixture from its top row in view whose tracks the 50k fixture hasn't got (the fixtures
+   share some), so nothing on screen changes. Then the 50k fixture made active and settled (`# fields_away`, the 50k list read
+   under the new header, off main), `# fields_c10 step=away`. Those tracks get `fc01` and a refresh (`step=refresh`: the 50k
+   panel's lookup finds none of them, `found=0`). Then the 10k fixture made active again, and its C10 rows' headers watched as
+   a round's are, up to 5 s (a validation of the whole list off main): `step=back` says whether the open was a cache hit
+   (`hit`), how the entry stood (`freshness`: `clean`, `file`, `marked`, `epoch` for one put at another metadb epoch, `none`),
+   what completed it (`completion`: `clean`, `validate`, `window`), whether a validation ran and changed the groups, and
+   whether and when the headers showed the value. The refresh moved the epoch, so the entry should read `epoch`, a validation
+   run and the headers follow. A clean entry with the headers unchanged is S21's gap that C10 is about.
+5. **Put back.** The playlist active as the trial began made active again, the provider's store off, and every track it ever
+   gave a value refreshed, so every list and the host drop them (`# fields_put_back`). Then `trial_end`.
+
+```
+# trial_begin     <t_ns>  index= kind=fields provider=0|1 setting=header panels= rounds= storm= display=on|off locked=0|1|-
+# fields_settle   <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
+# fields_ready    <t_ns>  index= shown=<class> up=full|window|flat|none count= groups= applied=0|1 spec_hash=
+# fields_round    <t_ns>  index= round= phase=round|storm k= layout=contiguous|scattered|all up= watched= in_view= gap_ms=
+                          refresh_ms= cb_ms= cb_tracks= hook=0|1|- flush_ms= find_hop_ms= inline_ms= land_ms= rebuild_ms=
+                          main_ms= lookups= lookup_ms= found= reread=<inline+bg+window+validation+open>|none main_tracks=
+                          bg_tracks= reread_ms= field_calls= latency_ms=<ms>|- updated=0|1 quiet=ok|timeout off_main=
+# fields_away     <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
+# fields_c10      <t_ns>  index= step=away shown=<class> rows= skipped_shared=     (or skipped=no_fixture|no_rows)
+# fields_c10      <t_ns>  index= step=refresh rows= refresh_ms= cb_ms= lookups= found= main_ms= quiet=ok|timeout off_main=
+# fields_c10      <t_ns>  index= step=back shown=<class> hit=0|1|- freshness=clean|file|marked|epoch|none|-
+                          completion=clean|validate|window|sync_full|...|- validated=0|1 val_changed=0|1|- watched= in_view=
+                          main_ms= reread= bg_tracks= reread_ms= latency_ms=<ms>|- updated=0|1 quiet=ok|timeout off_main=
+# fields_put_back <t_ns>  index= handles= active_back=0|1 provider_off=0|1 quiet=ok|timeout
+# fields_error    <t_ns>  index= reason=bad_round round= | reason=bad_storm | reason=fixture_not_shown round=
+# trial_end       <t_ns>  index= kind=fields status=ok|no_panel|no_provider|no_fixture|lost_fixture|error elapsed_ms= rounds=
+                          storm= guard_stops=
+```
+
+**How to read a round.** `main_ms` is SimPlaylist's work on main from the callback to the commit: how long `metadb_cb`,
+`cb_flush`, `find_hop`, `job_land`, `rebuild` and `span_sync` cover together, each instant once (an inline span is inside the
+lookup's answer, a flush inside a landing). Each piece is beside it: `cb_ms` the callback, `flush_ms` the flush,
+`find_hop_ms` the lookup's answer with an inline span (`inline_ms`) and its commit inside, `land_ms` a span's or validation's
+landing, `rebuild_ms` an open. Not in it: the draws, and the host's own work. `refresh_ms` is the `dispatch_refresh` call,
+every component's callbacks in it if the host makes them there. `lookup_ms` is `find_bg`, off main, with `found` the tracks
+it found in the list. `reread` says what was read again: `inline` (a span on main), `bg` (a span off main), `window`,
+`validation`, `open` (an open with no window), several with `+`, or `none`; `main_tracks` and `bg_tracks` the tracks those
+reads asked for, on main and off it; `reread_ms` the span off main and the validation, queued to read. `latency_ms` is from the
+refresh to the watched headers in the model all showing the value: what a user sees within the next draw. `field_calls` is how
+often the host asked the provider during the round. S20's span runs from the first found track to the last, so scattered rows
+read most of the list again off main however few they are; contiguous ones read a span around them, inline while it stays
+within 256 tracks.
+
+**The verdict**, `probe_report.py --fields-verdict <launch folder>`, which the driver prints, and exits 2 on a fail. It judges
+correctness only; no number ever fails it:
+
+| Check | Goes by |
+|---|---|
+| The trial ran to its end | `trial_end status=ok` |
+| The probe's field provider was registered (SPL_PROBE_FIELDS=1) | `trial_begin provider=1` |
+| Every round and storm round of the plan ran | as many `phase=round` lines as the plan's `rounds`, `phase=storm` as its `storm.rounds`, no `fields_error` |
+| Every round's headers showed its new value within the cap | `updated=1` in every round |
+| Every storm round's headers showed its new value within the cap | `updated=1` in every storm round |
+| C10: refreshed while another list was on screen, the switch back's headers showed the new value | `fields_c10 step=back updated=1` |
+| Nothing of SimPlaylist's main-thread work was marked off main | `off_main=0` in every round and in C10's refresh and switch back |
+| The launch quit clean | `quit=clean` (quit-check: no crash report) |
+| Nothing played | no `# guard` line |
+
+The report's "Fields refresh" section holds the checks, a table of the rounds and one of the storm (K, layout, what was up,
+main ms and its pieces, lookup ms and what it found, the re-read and its tracks and time, the refresh call, the latency,
+updated), the storm's p50 and max of main ms, lookup ms, re-read ms and latency, C10's line and the put back. It flags a
+failing launch. `Tests/probe_report_check.py` holds the verdict on a fixture (`fieldsok`, synthetic): a round, a storm round
+or C10's switch back that didn't update fails; a main piece marked off main fails; numbers alone, however large, and a clean
+hit whose headers still showed the value never fail. `probe_sandbox_selftest.sh` holds the driver's refusals, the plan, the
+provider asked for, the owned copy, and a stale round and a stale switch back failing it. `Tests/OpenPathProbeCoreTests.cpp`
+holds the rows a round changes, the watched rows, the header test and how the pieces add up.
+
+**The display.** Nothing in the trial waits for a draw, a window capture or a display-linked animation: the headers are read
+from the model and the waits are on notes and work, so a run with the display off (P9S-G) judges the same. `trial_begin` says
+how the display was.
+
+**Not verified in the host** until `--fields` runs on this step's archive: the whole trial, the provider's answers in the host's
+title formatting (v1 or v2), whether the host makes the callbacks inside `dispatch_refresh` or after it, and every number.
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
@@ -4766,6 +4922,9 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
 - `knob_wait` (S23): an answer came back while the scroller's knob was held, and waits for the live scroll's end. `a` is 1 for a job's,
   2 for a lookup's. `cont_hop` and `find_hop` end as it comes; `val_main` and `span_hop` end in its routine, so for an answer that
   waited they hold the wait. No timing trial holds a knob, so no label has one; the knob trial does ("Knob held").
+- `metadb_cb`, `cb_flush` and `job_land` (P9S-F): SimPlaylist's own `on_changed_sorted`, a flush of what the callbacks noted (one
+  with something to take), and a job's answer on main from its hop's start, where `cont_hop`, `val_main` and `span_hop` begin off
+  main as it's queued. The fields trial sums them ("Fields refresh"); the report's generic sums of spans on main leave them out.
 
 ## Adding or moving a timer
 

@@ -207,6 +207,8 @@ bool SimPlaylistCallbackManager::changesPending() const {
 void SimPlaylistCallbackManager::flushPendingNow() {
     const simplaylist::PlaylistChangesPtr changes = g_changes.take();
     if (!changes) return;
+    // Only a flush with something to take, to every return (P9S-F).
+    SPL_SCOPE(cb_flush);
     const std::shared_ptr<const metadb_handle_list> changedTracks = std::move(g_changedTracks);
     g_changedTracks.reset();
     // Queued before on_quit, running after it. A refresh could start new workers.
@@ -372,14 +374,19 @@ static simplaylist_playlist_callback* g_playlist_callback = nullptr;
 class simplaylist_metadb_callback : public metadb_io_callback_dynamic_impl_base {
 public:
     void on_changed_sorted(metadb_handle_list_cref items, bool fromhook) override {
+        SPL_BEGIN(metadb_cb);
         // Before anything, whatever the tracks and whether or not a panel exists: no layout put before this is
         // clean after it (S21). From a display hook too, as what a title formats to is what detection reads.
         simplaylist::advanceMetadbEpoch();
         // With fromhook the file is as it was, and only what a title formats to has changed. First, as
         // what's in memory outlives every panel.
         if (!fromhook) [AlbumArtCache tracksDidChange:items];
-        if (!hasControllers()) return;  // skip the list copy when no panel exists
+        if (!hasControllers()) {  // skip the list copy when no panel exists
+            SPL_END(metadb_cb, (int32_t)items.get_count(), fromhook ? 1 : 0, 0);
+            return;
+        }
         SimPlaylistCallbackManager::instance().onMetadbChanged(items);
+        SPL_END(metadb_cb, (int32_t)items.get_count(), fromhook ? 1 : 0, 1);
     }
 };
 static simplaylist_metadb_callback* g_metadb_callback = nullptr;

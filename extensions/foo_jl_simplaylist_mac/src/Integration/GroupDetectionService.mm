@@ -410,12 +410,15 @@ void GroupDetectionService::detectAsync(Job job, Done done, Failed failed) {
             markHopBegin(path);
             dispatchAsyncGuarded(dispatch_get_main_queue(), hopName(path), ^{
                 if (cancelled()) return;
+                // From the hop's start on main, where markHopBegin's spans hold the wait for main too (P9S-F).
+                SPL_BEGIN(job_land);
                 // The flush-first rule, for an answer: it's about the tracks as they were when the job
                 // began, and an edit noted since has its flush queued behind this. A flush that refreshes
                 // this panel cancels the job, and its new one answers instead, so a list from before
                 // the edit never goes up over it. One that changes nothing here leaves the answer to land.
                 SimPlaylistCallbackManager::instance().flushPendingNow();
                 if (!cancelled()) done(result);
+                SPL_END(job_land, path == Path::Continuation ? 1 : (path == Path::Validation ? 2 : 3));
             });
         });
         // It threw, and the guard has logged it: no answer is coming. A job still wanted says so on main, flush first as

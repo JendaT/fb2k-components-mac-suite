@@ -589,7 +589,7 @@ void testPutBackSettled() {
 void testPlanEndWaitsForLoads() {
     for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops",
                              "panels", "styles", "router", "roles", "browser", "browsing_hidden", "shell_trial", "status",
-                             "decorated"}) {
+                             "decorated", "fields"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -2101,6 +2101,111 @@ void testPrefsDepHashes() {
     CHECK(prefsDepEntriesHash({}) != folder, "an empty folder");
 }
 
+// The fields trial (P9S-F): which rows a round changes, which it watches, its values, the header that shows one, and how
+// the main thread's pieces add up.
+void testFieldsTrial() {
+    using spl_probe::FieldsLayout;
+    using spl_probe::FieldsMainTally;
+    using spl_probe::FieldsRereads;
+    g_context = "fields trial";
+    CHECK(spl_probe::fieldsLayoutNamed("contiguous") == FieldsLayout::Contiguous, "contiguous");
+    CHECK(spl_probe::fieldsLayoutNamed("scattered") == FieldsLayout::Scattered, "scattered");
+    CHECK(spl_probe::fieldsLayoutNamed("all") == FieldsLayout::All, "all");
+    CHECK(!spl_probe::fieldsLayoutNamed("Scattered").has_value(), "exactly");
+    CHECK(std::string(spl_probe::fieldsLayoutName(FieldsLayout::Scattered)) == "scattered", "named back");
+
+    using Rows = std::vector<size_t>;
+    CHECK(spl_probe::fieldsRoundRows(10, 3, FieldsLayout::Contiguous, 4, 0) == Rows({4, 5, 6}), "contiguous from the top row");
+    CHECK(spl_probe::fieldsRoundRows(10, 3, FieldsLayout::Contiguous, 9, 0) == Rows({7, 8, 9}), "near the end: the last k");
+    CHECK(spl_probe::fieldsRoundRows(10, 1, FieldsLayout::Contiguous, 0, 0) == Rows({0}), "one row");
+    CHECK(spl_probe::fieldsRoundRows(10, 4, FieldsLayout::Scattered, 0, 0) == Rows({0, 2, 5, 7}), "spread evenly");
+    CHECK(spl_probe::fieldsRoundRows(10, 4, FieldsLayout::Scattered, 0, 1) == Rows({1, 3, 6, 8}), "moved on by the offset");
+    CHECK(spl_probe::fieldsRoundRows(10, 4, FieldsLayout::Scattered, 0, 3) == Rows({1, 3, 6, 8}), "modulo the gap");
+    CHECK(spl_probe::fieldsRoundRows(4, 2, FieldsLayout::All, 3, 1) == Rows({0, 1, 2, 3}), "all: every row, k aside");
+    CHECK(spl_probe::fieldsRoundRows(4, 9, FieldsLayout::Scattered, 0, 0) == Rows({0, 1, 2, 3}), "k past the count: every row");
+    CHECK(spl_probe::fieldsRoundRows(0, 3, FieldsLayout::Contiguous, 0, 0).empty(), "an empty list");
+    CHECK(spl_probe::fieldsRoundRows(10, 0, FieldsLayout::Scattered, 0, 0).empty(), "k 0");
+    for (size_t k : {1u, 50u, 100u, 256u, 257u, 2000u, 9999u}) {
+        for (size_t offset : {0u, 7u, 63u, 70u}) {
+            const Rows rows = spl_probe::fieldsRoundRows(10000, k, FieldsLayout::Scattered, 0, offset);
+            bool ascending = rows.size() == k;
+            for (size_t i = 1; i < rows.size(); i++) ascending = ascending && rows[i] > rows[i - 1];
+            CHECK(ascending && rows.back() < 10000, ("10k scattered: k rows, ascending, in the list, k=" + std::to_string(k)).c_str());
+        }
+        const Rows rows = spl_probe::fieldsRoundRows(10000, k, FieldsLayout::Contiguous, 9990, 0);
+        const size_t first = std::min<size_t>(9990, 10000 - k);
+        CHECK(rows.size() == k && rows.front() == first && rows.back() == first + k - 1,
+              ("10k contiguous near the end, k=" + std::to_string(k)).c_str());
+    }
+    const Rows spread = spl_probe::fieldsRoundRows(10000, 2000, FieldsLayout::Scattered, 0, 0);
+    CHECK(spread.front() == 0 && spread[1] == 5 && spread.back() == 9995, "2000 of 10k: every fifth row");
+
+    CHECK(spl_probe::fieldsWatchedRows({3, 4, 5}) == Rows({3, 4, 5}), "a few: all watched");
+    const Rows many = spl_probe::fieldsRoundRows(10000, 2000, FieldsLayout::Scattered, 0, 0);
+    const Rows watched = spl_probe::fieldsWatchedRows(many);
+    CHECK_EQ(watched.size(), spl_probe::kFieldsWatchedRows, "many: kFieldsWatchedRows of them");
+    CHECK(watched.front() == many.front() && watched.back() == many.back(), "the first and the last among them");
+    CHECK(spl_probe::fieldsWatchedRows({}).empty(), "none");
+
+    CHECK(spl_probe::fieldsToken("fr", 3) == "fr03", "two digits");
+    CHECK(spl_probe::fieldsToken("fs", 10) == "fs10", "ten");
+    CHECK(spl_probe::fieldsHeaderShows("Artist - Album fr03", "fr03"), "at the end, after a space");
+    CHECK(!spl_probe::fieldsHeaderShows("Artist - Album fr02", "fr03"), "another round's");
+    CHECK(!spl_probe::fieldsHeaderShows("Artist - Album", "fr03"), "none");
+    CHECK(!spl_probe::fieldsHeaderShows("Artist - Albumfr03", "fr03"), "with no space before it");
+    CHECK(!spl_probe::fieldsHeaderShows("Artist - Album fr03 x", "fr03"), "not at the end");
+    CHECK(!spl_probe::fieldsHeaderShows("fr03", "fr03"), "the token alone has no space before it");
+    CHECK(spl_probe::fieldsHeaderShows(" fr03", "fr03"), "no album text: the field alone");
+    CHECK(!spl_probe::fieldsHeaderShows("x", ""), "no token");
+
+    CHECK_EQ(spl_probe::fieldsCoveredNs({}), 0, "nothing covered");
+    CHECK_EQ(spl_probe::fieldsCoveredNs({{10, 20}, {30, 35}}), 15, "apart: added");
+    CHECK_EQ(spl_probe::fieldsCoveredNs({{10, 40}, {15, 20}}), 30, "nested: once");
+    CHECK_EQ(spl_probe::fieldsCoveredNs({{30, 50}, {10, 40}}), 40, "overlapping, out of order: once");
+    CHECK_EQ(spl_probe::fieldsCoveredNs({{10, 20}, {20, 30}}), 20, "touching");
+
+    FieldsMainTally tally;
+    tally.begin(spl_probe::fields_callback, 100);
+    tally.end(spl_probe::fields_callback, 150);
+    tally.begin(spl_probe::fields_find_hop, 400);
+    tally.begin(spl_probe::fields_inline, 410);
+    tally.end(spl_probe::fields_inline, 450);
+    tally.end(spl_probe::fields_find_hop, 500);
+    tally.end(spl_probe::fields_land, 900);  // an end with no begin: left out
+    tally.begin(spl_probe::fields_flush, 950);  // a begin with no end: left out
+    CHECK_EQ(tally.sums[spl_probe::fields_callback], 50, "the callback");
+    CHECK_EQ(tally.sums[spl_probe::fields_find_hop], 100, "the lookup's answer");
+    CHECK_EQ(tally.sums[spl_probe::fields_inline], 40, "the inline span inside it");
+    CHECK_EQ(tally.counts[spl_probe::fields_land], 0, "an end with no begin");
+    CHECK_EQ(tally.counts[spl_probe::fields_flush], 0, "a begin with no end");
+    CHECK_EQ(tally.coveredNs(), 150, "covered: the callback and the answer, the span inside it once");
+    tally.begin(spl_probe::fields_rebuild, 600);
+    tally.end(spl_probe::fields_rebuild, 590);
+    CHECK_EQ(tally.counts[spl_probe::fields_rebuild], 0, "an end before its begin");
+
+    FieldsRereads seen;
+    CHECK(spl_probe::fieldsRereadText(seen) == "none", "nothing read again");
+    seen.inlineSpans = 1;
+    CHECK(spl_probe::fieldsRereadText(seen) == "inline", "inline");
+    seen.bgSpans = 2;
+    CHECK(spl_probe::fieldsRereadText(seen) == "inline+bg", "inline and off main");
+    FieldsRereads opened;
+    opened.opens = 1;
+    CHECK(spl_probe::fieldsRereadText(opened) == "open", "an open with no window: a hit");
+    opened.windows = 1;
+    opened.validations = 1;
+    CHECK(spl_probe::fieldsRereadText(opened) == "window+validation", "an open's window is the window");
+
+    CHECK(std::string(spl_probe::fieldsFreshnessName(1)) == "clean", "clean");
+    CHECK(std::string(spl_probe::fieldsFreshnessName(4)) == "epoch", "put at another epoch");
+    CHECK(std::string(spl_probe::fieldsFreshnessName(-1)) == "-", "none seen");
+    CHECK(std::string(spl_probe::fieldsCompletionName(3)) == "validate", "validated");
+    CHECK(std::string(spl_probe::fieldsCompletionName(7)) == "clean", "a clean hit");
+    CHECK(std::string(spl_probe::fieldsCompletionName(0)) == "-", "none seen");
+    CHECK(std::string(spl_probe::kFieldsHeader).find(std::string("%") + spl_probe::kFieldsFieldName + "%") != std::string::npos,
+          "the header names the field");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -2154,5 +2259,6 @@ int main() {
     testShellTrialPlan();
     testPrefsShellCases();
     testPrefsDepHashes();
+    testFieldsTrial();
     TEST_MAIN_END();
 }

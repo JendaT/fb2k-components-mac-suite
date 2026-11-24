@@ -447,7 +447,7 @@ inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
            lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels" ||
            lastTrialKind == "styles" || lastTrialKind == "router" || lastTrialKind == "roles" || lastTrialKind == "browser" ||
            lastTrialKind == "browsing_hidden" || lastTrialKind == "shell_trial" || lastTrialKind == "status" ||
-           lastTrialKind == "decorated";
+           lastTrialKind == "decorated" || lastTrialKind == "fields";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
@@ -1749,6 +1749,181 @@ inline bool shellTrialPlanFits(const std::string &action, const std::string &fau
 inline bool shellTrialFaultExits(const std::string &fault) {
     return fault == "after_saved" || fault == "after_state" || fault == "after_layout" || fault == "back_after_edited_copy" ||
            fault == "back_after_restore";
+}
+
+// --- The fields trial (P9S-F, docs/OPEN_PATH_PROBE.md "Fields refresh"). ---
+
+// The field the trial's provider answers, and the group header it installs through the config overlay: with no group
+// pattern a group starts where this text changes, so a value that changes for some of an album's tracks splits it, and
+// every changed track's group starts at a changed track whose header ends in " " and its value.
+inline constexpr const char *kFieldsFieldName = "spl_probe_field";
+inline constexpr const char *kFieldsHeader = "[%album artist% - ][%album%][ %spl_probe_field%]";
+
+// Which rows a round changes: contiguous, k rows from the top row in view; scattered, k rows spread evenly over the list;
+// all, every row.
+enum class FieldsLayout { Contiguous, Scattered, All };
+
+inline std::optional<FieldsLayout> fieldsLayoutNamed(const std::string &name) {
+    if (name == "contiguous") return FieldsLayout::Contiguous;
+    if (name == "scattered") return FieldsLayout::Scattered;
+    if (name == "all") return FieldsLayout::All;
+    return std::nullopt;
+}
+
+inline const char *fieldsLayoutName(FieldsLayout layout) {
+    switch (layout) {
+        case FieldsLayout::Contiguous: return "contiguous";
+        case FieldsLayout::Scattered: return "scattered";
+        case FieldsLayout::All: return "all";
+    }
+    return "all";
+}
+
+// A round's rows in a list of count, ascending, each once. Contiguous: k from top, or the last k when top is too near the
+// end. Scattered: row i at i * count / k, each moved on by offset modulo count / k (the gap between two at least), so
+// rounds with other offsets change other rows. All, or k of count or more: every row. None for an empty list or k 0.
+inline std::vector<size_t> fieldsRoundRows(size_t count, size_t k, FieldsLayout layout, size_t top, size_t offset) {
+    std::vector<size_t> rows;
+    if (count == 0 || (k == 0 && layout != FieldsLayout::All)) return rows;
+    if (layout == FieldsLayout::All || k >= count) {
+        rows.reserve(count);
+        for (size_t row = 0; row < count; row++) rows.push_back(row);
+        return rows;
+    }
+    rows.reserve(k);
+    if (layout == FieldsLayout::Contiguous) {
+        const size_t first = std::min(top, count - k);
+        for (size_t i = 0; i < k; i++) rows.push_back(first + i);
+        return rows;
+    }
+    const size_t step = count / k;  // at least 1, as k < count
+    const size_t shift = offset % step;
+    for (size_t i = 0; i < k; i++) {
+        rows.push_back(std::min(count - 1, (size_t)((unsigned long long)i * count / k) + shift));
+    }
+    return rows;
+}
+
+// The rows of a round whose headers it watches: all of them up to most, otherwise most spread evenly from the first to the
+// last (sampledGroups' rule).
+inline constexpr size_t kFieldsWatchedRows = 16;
+
+inline std::vector<size_t> fieldsWatchedRows(const std::vector<size_t> &rows, size_t most = kFieldsWatchedRows) {
+    std::vector<size_t> watched;
+    for (size_t i : sampledGroups(rows.size(), most)) watched.push_back(rows[i]);
+    return watched;
+}
+
+// A value as the provider gives it for a round: "fr" and the round's number for the timed rounds, "fs" for the storm's,
+// "fc" for C10's, two digits at least. Never a tag: the probe's own text.
+inline std::string fieldsToken(const char *prefix, unsigned number) {
+    return formatted("%s%02u", prefix, number);
+}
+
+// Whether a group's header shows token as kFieldsHeader puts it: at its end, after a space.
+inline bool fieldsHeaderShows(const std::string &header, const std::string &token) {
+    if (token.empty() || header.size() < token.size() + 1) return false;
+    return header.compare(header.size() - token.size() - 1, token.size() + 1, " " + token) == 0;
+}
+
+// How long a set of spans covers, overlapping and nested ones once. Each a begin and an end, the end at or after it.
+inline uint64_t fieldsCoveredNs(std::vector<std::pair<uint64_t, uint64_t>> spans) {
+    std::sort(spans.begin(), spans.end());
+    uint64_t covered = 0;
+    uint64_t reached = 0;
+    for (const auto &span : spans) {
+        const uint64_t start = std::max(span.first, reached);
+        if (span.second > start) {
+            covered += span.second - start;
+            reached = span.second;
+        }
+    }
+    return covered;
+}
+
+// The main thread's pieces of SimPlaylist's work a round's watch takes from the marks: its callback (metadb_cb), the flush
+// (cb_flush), a lookup's answer (find_hop), a job's landing (job_land), an open (rebuild), an inline span (span_sync,
+// inside a lookup's answer or a flush). Each piece's sum and count, and how long they cover together, each instant once.
+enum FieldsPiece : size_t {
+    fields_callback = 0,
+    fields_flush,
+    fields_find_hop,
+    fields_land,
+    fields_rebuild,
+    fields_inline,
+    kFieldsPieces
+};
+
+struct FieldsMainTally {
+    uint64_t open[kFieldsPieces] = {};  // the begin of one with no end yet, 0 for none
+    uint64_t sums[kFieldsPieces] = {};
+    unsigned counts[kFieldsPieces] = {};
+    std::vector<std::pair<uint64_t, uint64_t>> spans;
+
+    void begin(FieldsPiece piece, uint64_t t) { open[piece] = t; }
+
+    // An end with no begin, or before it, is left out; so is a begin no end comes for.
+    void end(FieldsPiece piece, uint64_t t) {
+        const uint64_t began = open[piece];
+        open[piece] = 0;
+        if (began == 0 || t < began) return;
+        sums[piece] += t - began;
+        counts[piece]++;
+        spans.emplace_back(began, t);
+    }
+
+    uint64_t coveredNs() const { return fieldsCoveredNs(spans); }
+};
+
+// What a round read again, from what its watch saw: an inline span, a span off main (bg), a window read on main, a
+// validation, or an open with none of those (a clean hit). "+" between several, "none" for nothing.
+struct FieldsRereads {
+    unsigned inlineSpans = 0;
+    unsigned bgSpans = 0;
+    unsigned windows = 0;
+    unsigned validations = 0;
+    unsigned opens = 0;
+};
+
+inline std::string fieldsRereadText(const FieldsRereads &seen) {
+    std::string text;
+    auto add = [&text](bool on, const char *name) {
+        if (!on) return;
+        if (!text.empty()) text += "+";
+        text += name;
+    };
+    add(seen.inlineSpans > 0, "inline");
+    add(seen.bgSpans > 0, "bg");
+    add(seen.windows > 0, "window");
+    add(seen.validations > 0, "validation");
+    add(seen.opens > 0 && seen.windows == 0, "open");
+    return text.empty() ? "none" : text;
+}
+
+// cache_e's b and groups_complete's a as C10's line names them (OpenPathTimers.h: GroupCacheStore::Freshness,
+// CompletionPath), "-" for none seen.
+inline const char *fieldsFreshnessName(int32_t freshness) {
+    switch (freshness) {
+        case 0: return "none";
+        case 1: return "clean";
+        case 2: return "file";
+        case 3: return "marked";
+        case 4: return "epoch";
+        default: return "-";
+    }
+}
+
+inline const char *fieldsCompletionName(int32_t completion) {
+    switch (completion) {
+        case 1: return "window";
+        case 2: return "async";
+        case 3: return "validate";
+        case 4: return "sync_full";
+        case 5: return "ungrouped";
+        case 6: return "empty";
+        case 7: return "clean";
+        default: return "-";
+    }
 }
 
 }  // namespace spl_probe

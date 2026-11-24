@@ -26,7 +26,8 @@
 //  removes, with the router's owner keys, which stay in the run copy (W12), and the roles trial's
 //  Browser, Now Playing and copies of the Browser, which its second launch removes (W13), and the shell
 //  trial's UI-Layout.txt and simplaylist_shell/ in the run copy's profile, after a check that the profile is
-//  the one the interlock passed (P9-9), and the status trial's scratch playlist, which it removes (S6). From W12 nothing
+//  the one the interlock passed (P9-9), and the status trial's scratch playlist, which it removes (S6). The fields trial
+//  (P9S-F) edits no list: its metadb_io::dispatch_refresh opens no file and writes none. From W12 nothing
 //  here starts playback at all: the router's start, the panel's default action and its
 //  play/pause are recorders (K2).
 //
@@ -104,8 +105,10 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <crt_externs.h>
@@ -16288,6 +16291,866 @@ void runDecoratedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t ne
     });
 }
 
+// --- Trial kind "fields" (P9S-F): what a component's field refresh costs SimPlaylist, and C10. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Fields refresh". measure_open_path.sh --fields runs it in one launch on a fresh run copy with the
+// 10k fixture active and the probe's own field provider registered (probe_sandbox.sh launch --fields, SPL_PROBE_FIELDS=1).
+// probe_fields below answers one title-formatting field, %spl_probe_field%, from a store of values by track, as Intake's
+// metadb_display_field_provider answers %intake_status%: the trial sets values for some tracks, then calls
+// metadb_io::dispatch_refresh with those tracks alone, on main, at most once a second, as Intake does. With no trial
+// running, or for a track with no value, it answers nothing (false), so no other trial or field changes. Nothing of it
+// ships: the whole file is probe-only, and the host side has only timers (metadb_cb, cb_flush, job_land).
+//
+// The trial, from the first draw:
+//   ready     the 10k fixture made active (the host goes back at launch to the playlist it remembers, D46), the group
+//             header OpenPathProbeCore.h's kFieldsHeader ("[%album artist% - ][%album%][ %spl_probe_field%]", no group
+//             pattern, no subgroups) installed through the config overlay as Preferences saves a preset, and the launch
+//             settled with it (fields_settle). With no group pattern a group starts where its header changes, so a value
+//             changes the groups as well as the header text
+//   rounds    the plan's rounds, each at least gap_ms after the one before and after that one went quiet: k rows from
+//             the top row in view (contiguous), spread over the list (scattered) or every row (all) given the round's
+//             value ("fr<n>"), then dispatch_refresh for those tracks. The watched rows' headers (up to 16 of the rows) are
+//             read from the view's model, not pixels, every kFieldsPollMs until each ends in the value or
+//             kFieldsUpdateCapNs has gone, then the panels go quiet (no note waiting for its flush, no work out). The
+//             watch on the marks meanwhile takes the main thread's pieces (metadb_cb, cb_flush, find_hop, job_land,
+//             rebuild, span_sync), the lookup off main (find_bg), what was read again and how many tracks (span_sync,
+//             span_bg, sync, val_bg, and query_called's tracks by thread), and any of the main pieces marked off main
+//   storm     the plan's storm: storm.rounds rounds of storm.k scattered rows, each with its own value ("fs<n>") and its
+//             own rows, one each storm.gap_ms, with the same lines
+//   c10       C10 (p9s-design): up to kFieldsC10Rows rows of the 10k fixture from its top row in view whose tracks the 50k
+//             fixture hasn't got, then the 50k fixture made active and settled; those tracks given "fc01" and refreshed,
+//             so nothing on screen changes; then the 10k fixture made active again: whether its cache entry was clean
+//             (cache_e's freshness), what completed it (groups_complete), whether a validation ran, and whether and when
+//             its headers show the value
+//   put back  the playlist active as the trial began made active again, the provider off (it answers nothing), and
+//             every track it ever gave a value refreshed, so every list and cache drops them. The overlay stays on to the
+//             end of the process, as the group pattern trial's does
+//
+// The trial's lines:
+//
+//   # trial_begin     index= kind=fields provider=0|1 setting=header panels= rounds= storm= display=on|off locked=0|1|-
+//   # fields_settle   index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
+//   # fields_ready    index= shown=<class> up=full|window|flat|none count= groups= applied=0|1 spec_hash=
+//   # fields_round    index= round= phase=round|storm k= layout=contiguous|scattered|all up= watched= in_view= gap_ms=
+//                     refresh_ms= cb_ms= cb_tracks= hook=0|1|- flush_ms= find_hop_ms= inline_ms= land_ms= rebuild_ms=
+//                     main_ms= lookups= lookup_ms= found= reread=<inline+bg+window+validation+open>|none main_tracks=
+//                     bg_tracks= reread_ms= field_calls= latency_ms=<ms>|- updated=0|1 quiet=ok|timeout off_main=
+//   # fields_away     index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (C10's 50k settle)
+//   # fields_c10      index= step=away shown=<class> rows= skipped_shared=   (or step=away skipped=no_fixture|no_rows)
+//   # fields_c10      index= step=refresh rows= refresh_ms= cb_ms= lookups= found= main_ms= quiet=ok|timeout off_main=
+//   # fields_c10      index= step=back shown=<class> hit=0|1|- freshness=clean|file|marked|epoch|none|-
+//                     completion=clean|validate|window|sync_full|...|- validated=0|1 val_changed=0|1|- watched= in_view=
+//                     main_ms= reread= bg_tracks= reread_ms= latency_ms=<ms>|- updated=0|1 quiet=ok|timeout off_main=
+//   # fields_put_back index= handles= active_back=0|1 provider_off=0|1 quiet=ok|timeout
+//   # fields_error    index= reason=bad_round round= | reason=bad_storm | reason=fixture_not_shown round=
+//   # trial_end       index= kind=fields status=ok|no_panel|no_provider|no_fixture|lost_fixture|error elapsed_ms= rounds=
+//                     storm= guard_stops=
+//
+// main_ms is how long the main pieces cover together, each instant once (an inline span is inside a lookup's answer, a
+// flush inside a job's landing); refresh_ms is the host's dispatch_refresh call, every component's callbacks in it if the
+// host calls them there; reread_ms is span_bg and val_bg, off main, queued to read. A playlist's class is boundRefClass's
+// (f10k, f50k, other). Only the probe's own text (its values, classes and counts) reaches the events file: never a
+// header, a tag or a name.
+
+constexpr int64_t kFieldsPollMs = 2;                           // the watched headers read again
+constexpr uint64_t kFieldsUpdateCapNs = 3 * NSEC_PER_SEC;      // a round's headers show its value within this, or updated=0
+constexpr uint64_t kFieldsC10CapNs = 5 * NSEC_PER_SEC;         // the switch back: a validation of the whole list off main
+constexpr uint64_t kFieldsQuietCapNs = 5 * NSEC_PER_SEC;
+constexpr uint64_t kFieldsPutBackQuietNs = 15 * NSEC_PER_SEC;  // every track refreshed once more
+constexpr int64_t kFieldsQuietPollMs = 5;
+constexpr unsigned kFieldsQuietLooks = 3;                      // quiet this many looks in a row
+constexpr int64_t kFieldsDefaultGapMs = 1000;                  // Intake refreshes at most once a second
+constexpr int64_t kFieldsAppliedWaitMs = 5000;
+constexpr int64_t kFieldsAwayShowMs = 5000;
+constexpr size_t kFieldsC10Rows = 16;
+constexpr size_t kFieldsC10Scan = 4000;                        // rows looked at for C10's, from the top row in view
+
+// SimPlaylist's on_changed_sorted calls so far (metadb_cb_e, from mark()), so a wait for quiet can wait for the callback
+// a refresh brings first, whether or not the host makes it inside dispatch_refresh.
+std::atomic<uint64_t> g_metadbCallbacks{0};
+
+class probe_fields;
+// The one instance, from its constructor: null in a launch without SPL_PROBE_FIELDS=1. Never freed.
+probe_fields *g_probeFields = nullptr;
+
+// %spl_probe_field%: the value the trial gave a track, while the trial has it on. The host calls it from any thread, inside
+// its metadb lock, detection's parallel reads several at once, so the values are read under a shared lock and written
+// under an exclusive one, on main, before the refresh that says they changed.
+class probe_fields : public metadb_display_field_provider_v2 {
+public:
+    probe_fields() { g_probeFields = this; }
+
+    t_uint32 get_field_count() override { return 1; }
+
+    void get_field_name(t_uint32 index, pfc::string_base &out) override {
+        if (index == 0) out.set_string(spl_probe::kFieldsFieldName);
+    }
+
+    bool process_field(t_uint32 index, metadb_handle *handle, titleformat_text_out *out) override {
+        return answer(index, handle, out);
+    }
+
+    bool process_field_v2(t_uint32 index, metadb_handle *handle, metadb_v2::rec_t const &, titleformat_text_out *out) override {
+        return answer(index, handle, out);
+    }
+
+    // The trial's side, on main.
+    void setOn(bool on) {
+        std::unique_lock<std::shared_mutex> lock(m_mutex);
+        m_on = on;
+    }
+
+    // Each of tracks given value. Each is held from its first value on, so its pointer names it while its value stands.
+    void setValues(const metadb_handle_list &tracks, const std::string &value) {
+        std::vector<metadb_handle_ptr> fresh;
+        {
+            std::unique_lock<std::shared_mutex> lock(m_mutex);
+            for (t_size i = 0; i < tracks.get_count(); i++) {
+                const metadb_handle_ptr &track = tracks[i];
+                if (!track.is_valid()) continue;
+                if (m_values.insert_or_assign(track.get_ptr(), value).second) fresh.push_back(track);
+            }
+        }
+        for (const metadb_handle_ptr &track : fresh) m_held.add_item(track);
+    }
+
+    // Every track it has given a value. Main thread.
+    metadb_handle_list held() const { return m_held; }
+
+    uint64_t calls() const { return m_calls.load(std::memory_order_relaxed); }
+
+private:
+    bool answer(t_uint32 index, metadb_handle *handle, titleformat_text_out *out) {
+        m_calls.fetch_add(1, std::memory_order_relaxed);
+        if (index != 0 || !handle || !out) return false;
+        std::shared_lock<std::shared_mutex> lock(m_mutex);
+        if (!m_on) return false;
+        const auto found = m_values.find(handle);
+        if (found == m_values.end()) return false;
+        out->write(titleformat_inputtypes::meta, found->second.c_str());
+        return true;
+    }
+
+    std::shared_mutex m_mutex;
+    bool m_on = false;
+    std::unordered_map<const metadb_handle *, std::string> m_values;
+    metadb_handle_list m_held;  // main thread
+    std::atomic<uint64_t> m_calls{0};
+};
+
+// What a round's watch takes from the marks while it's on (mark() calls noteFieldsMark). The main thread's pieces and what
+// they found on main; the rest from any thread, in atomics.
+struct FieldsWatch {
+    std::atomic<bool> on{false};
+    // Main thread only.
+    spl_probe::FieldsMainTally main;
+    spl_probe::FieldsRereads rereads;  // inline spans, windows and opens; span_bg and val_bg are below
+    int64_t cbTracks = 0;
+    int32_t cbHook = -1;
+    int32_t cacheHit = -1;    // the first cache_e's a
+    int32_t freshness = -1;   // and its b
+    int32_t completion = -1;  // the last groups_complete's a
+    int32_t valChanged = -1;  // the last val_main_e's a
+    // Any thread.
+    std::atomic<uint64_t> findBegin{0};
+    std::atomic<uint64_t> findNs{0};
+    std::atomic<uint64_t> found{0};
+    std::atomic<unsigned> finds{0};
+    std::atomic<uint64_t> spanBgBegin{0};
+    std::atomic<uint64_t> spanBgNs{0};
+    std::atomic<unsigned> spanBgs{0};
+    std::atomic<uint64_t> valBgBegin{0};
+    std::atomic<uint64_t> valBgNs{0};
+    std::atomic<unsigned> valBgs{0};
+    std::atomic<uint64_t> mainTracks{0};  // query_called's tracks on main, the background builder's aside
+    std::atomic<uint64_t> bgTracks{0};    // and off main
+    std::atomic<unsigned> offMain{0};     // a main piece marked off main
+
+    // On main, with the watch off.
+    void reset() {
+        main = spl_probe::FieldsMainTally();
+        rereads = spl_probe::FieldsRereads();
+        cbTracks = 0;
+        cbHook = -1;
+        cacheHit = -1;
+        freshness = -1;
+        completion = -1;
+        valChanged = -1;
+        for (std::atomic<uint64_t> *value :
+             {&findBegin, &findNs, &found, &spanBgBegin, &spanBgNs, &valBgBegin, &valBgNs, &mainTracks, &bgTracks}) {
+            value->store(0, std::memory_order_relaxed);
+        }
+        for (std::atomic<unsigned> *value : {&finds, &spanBgs, &valBgs, &offMain}) value->store(0, std::memory_order_relaxed);
+    }
+};
+FieldsWatch g_fieldsWatch;
+
+// A span off main that may begin on one thread and end on another (span_bg and val_bg begin on main as they're queued):
+// its begin kept, its length added at its end.
+void fieldsSpanEnd(std::atomic<uint64_t> &begin, std::atomic<uint64_t> &total, std::atomic<unsigned> &count, uint64_t t) {
+    const uint64_t began = begin.exchange(0, std::memory_order_relaxed);
+    if (began != 0 && t >= began) total.fetch_add(t - began, std::memory_order_relaxed);
+    count.fetch_add(1, std::memory_order_relaxed);
+}
+
+// From mark(), while the watch is on, on whichever thread marked.
+void noteFieldsMark(uint16_t ev, int32_t a, int32_t b, int32_t c, uint64_t t) {
+    FieldsWatch &w = g_fieldsWatch;
+    const bool onMain = pthread_main_np() != 0;
+    auto piece = [&](spl_probe::FieldsPiece which, bool begins) {
+        if (!onMain) {
+            w.offMain.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (begins) {
+            w.main.begin(which, t);
+        } else {
+            w.main.end(which, t);
+        }
+    };
+    switch (ev) {
+        case metadb_cb_b: piece(spl_probe::fields_callback, true); break;
+        case metadb_cb_e:
+            piece(spl_probe::fields_callback, false);
+            if (onMain) {
+                w.cbTracks += a;
+                w.cbHook = b;
+            }
+            break;
+        case cb_flush_b: piece(spl_probe::fields_flush, true); break;
+        case cb_flush_e: piece(spl_probe::fields_flush, false); break;
+        case find_hop_b: piece(spl_probe::fields_find_hop, true); break;
+        case find_hop_e: piece(spl_probe::fields_find_hop, false); break;
+        case job_land_b: piece(spl_probe::fields_land, true); break;
+        case job_land_e: piece(spl_probe::fields_land, false); break;
+        case rebuild_b: piece(spl_probe::fields_rebuild, true); break;
+        case rebuild_e:
+            piece(spl_probe::fields_rebuild, false);
+            if (onMain) w.rereads.opens++;
+            break;
+        case span_sync_b: piece(spl_probe::fields_inline, true); break;
+        case span_sync_e:
+            piece(spl_probe::fields_inline, false);
+            if (onMain) w.rereads.inlineSpans++;
+            break;
+        case sync_e:
+            if (onMain) w.rereads.windows++;
+            break;
+        case find_bg_b: w.findBegin.store(t, std::memory_order_relaxed); break;
+        case find_bg_e:
+            fieldsSpanEnd(w.findBegin, w.findNs, w.finds, t);
+            w.found.fetch_add((uint64_t)std::max(a, 0), std::memory_order_relaxed);
+            break;
+        case span_bg_b: w.spanBgBegin.store(t, std::memory_order_relaxed); break;
+        case span_bg_e: fieldsSpanEnd(w.spanBgBegin, w.spanBgNs, w.spanBgs, t); break;
+        case val_bg_b: w.valBgBegin.store(t, std::memory_order_relaxed); break;
+        case val_bg_e: fieldsSpanEnd(w.valBgBegin, w.valBgNs, w.valBgs, t); break;
+        case query_called:
+            if (b != 2) (onMain ? w.mainTracks : w.bgTracks).fetch_add((uint64_t)std::max(c, 0), std::memory_order_relaxed);
+            break;
+        case cache_e:
+            if (onMain && w.cacheHit < 0) {
+                w.cacheHit = a;
+                w.freshness = b;
+            }
+            break;
+        case groups_complete:
+            if (onMain) w.completion = a;
+            break;
+        case val_main_e:
+            if (onMain) w.valChanged = a;
+            break;
+        default:
+            break;
+    }
+}
+
+struct FieldsRoundSpec {
+    size_t k = 0;  // asked; all ignores it
+    spl_probe::FieldsLayout layout = spl_probe::FieldsLayout::Contiguous;
+    bool storm = false;
+    unsigned number = 0;  // from 1, in its phase
+};
+
+struct FieldsRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    __weak SimPlaylistController *panel = nil;
+    BoundRefs refs;
+    std::string back;  // the playlist active as the trial began, as GUID text
+    std::vector<FieldsRoundSpec> rounds;
+    size_t round = 0;
+    int64_t gapMs = kFieldsDefaultGapMs;
+    int64_t stormGapMs = kFieldsDefaultGapMs;
+    unsigned roundsDone = 0;
+    unsigned stormDone = 0;
+    uint64_t lastRefreshNs = 0;
+    uint64_t appliedAtPost = 0;
+    // C10's.
+    std::vector<size_t> c10Rows;
+    metadb_handle_list c10Tracks;
+    size_t c10Skipped = 0;
+    std::string c10Token;
+};
+using FieldsRunPtr = std::shared_ptr<FieldsRun>;
+
+// One round, or C10's switch back, as it goes.
+struct FieldsRoundState {
+    FieldsRoundSpec spec;
+    std::string token;
+    std::vector<size_t> rows;
+    std::vector<size_t> watched;
+    size_t inView = 0;
+    std::string up;
+    uint64_t gapNs = 0;
+    uint64_t startNs = 0;      // dispatch_refresh's start, or the switch's
+    uint64_t refreshEndNs = 0;
+    uint64_t updatedNs = 0;
+    uint64_t fieldCallsBefore = 0;
+};
+using FieldsRoundPtr = std::shared_ptr<FieldsRoundState>;
+
+// What the panel has up: every group detected (full), a window, rows with no groups (flat), or no rows (none).
+const char *fieldsUp(SimPlaylistView *view) {
+    if (!view || view.itemCount == 0) return "none";
+    const NSUInteger groups = view.groupStarts.count;
+    if (groups == 0) return "flat";
+    const NSRange detected = view.detectedGroupRange;
+    return detected.location == 0 && NSMaxRange(detected) >= groups ? "full" : "window";
+}
+
+// The playlist indices of the first and the last track row in view; false with none.
+bool fieldsTracksInView(SimPlaylistView *view, size_t *first, size_t *last) {
+    if (!view) return false;
+    NSInteger firstRow = -1, lastRow = -1;
+    [view probeRowsInRect:view.visibleRect first:&firstRow last:&lastRow];
+    bool any = false;
+    for (NSInteger row = std::max<NSInteger>(firstRow, 0); row <= lastRow; row++) {
+        const NSInteger index = [view playlistIndexForRow:row];
+        if (index < 0) continue;
+        if (!any || (size_t)index < *first) *first = (size_t)index;
+        if (!any || (size_t)index > *last) *last = (size_t)index;
+        any = true;
+    }
+    return any;
+}
+
+size_t fieldsCountInView(SimPlaylistView *view, const std::vector<size_t> &rows) {
+    size_t first = 0, last = 0;
+    if (!fieldsTracksInView(view, &first, &last)) return 0;
+    return (size_t)std::count_if(rows.begin(), rows.end(), [&](size_t row) { return row >= first && row <= last; });
+}
+
+// The group a playlist index is in, by the view's starts; -1 for none.
+NSInteger fieldsGroupOf(NSArray<NSNumber *> *starts, size_t index) {
+    NSInteger lo = 0, hi = (NSInteger)starts.count - 1, found = -1;
+    while (lo <= hi) {
+        const NSInteger mid = lo + (hi - lo) / 2;
+        if ((size_t)starts[(NSUInteger)mid].integerValue <= index) {
+            found = mid;
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return found;
+}
+
+// Whether every watched row's group header, in the view's model, shows token: a detected group whose header ends in it.
+bool fieldsHeadersShow(SimPlaylistView *view, const std::vector<size_t> &rows, const std::string &token) {
+    if (!view || rows.empty()) return false;
+    NSArray<NSNumber *> *starts = view.groupStarts;
+    NSArray<NSString *> *headers = view.groupHeaders;
+    for (size_t row : rows) {
+        const NSInteger group = fieldsGroupOf(starts, row);
+        if (group < 0 || (NSUInteger)group >= headers.count || ![view isGroupDetected:group]) return false;
+        if (!spl_probe::fieldsHeaderShows(headers[(NSUInteger)group].UTF8String ?: "", token)) return false;
+    }
+    return true;
+}
+
+std::string fieldsShownClass(const FieldsRun &run) {
+    NSString *current = [run.panel probePanelSummary][@"current"];
+    return boundRefClass(run.refs, [current isKindOfClass:[NSString class]] ? std::string(current.UTF8String ?: "") : "");
+}
+
+bool fieldsPanelsQuiet() {
+    if (SimPlaylistCallbackManager::instance().changesPending()) return false;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if ([controller probeEditWorkPending]) return false;
+    }
+    return true;
+}
+
+// Polls every kFieldsQuietPollMs until no note waits for its flush and no panel has work out, kFieldsQuietLooks looks in a
+// row, or capNs has gone, then then(whether it was). With callbacksBefore other than UINT64_MAX, a look counts only once
+// SimPlaylist's metadb callback has come since: a refresh's flush can't be missed by looking before its callback.
+void fieldsWaitQuiet(uint64_t startNs, uint64_t capNs, uint64_t callbacksBefore, unsigned looks, void (^then)(bool quiet)) {
+    const bool called = callbacksBefore == UINT64_MAX || g_metadbCallbacks.load(std::memory_order_relaxed) > callbacksBefore;
+    looks = called && fieldsPanelsQuiet() ? looks + 1 : 0;
+    if (looks >= kFieldsQuietLooks) {
+        then(true);
+        return;
+    }
+    if (nowNs() - startNs >= capNs) {
+        then(false);
+        return;
+    }
+    afterMs(kFieldsQuietPollMs, ^{
+        fieldsWaitQuiet(startNs, capNs, callbacksBefore, looks, then);
+    });
+}
+
+void fieldsFinish(const FieldsRunPtr &run, const char *status) {
+    g_fieldsWatch.on.store(false, std::memory_order_relaxed);
+    // Cut short: the provider off and its tracks refreshed, unwaited, so nothing after this trial sees its values.
+    if (strcmp(status, "ok") != 0 && g_probeFields) {
+        g_probeFields->setOn(false);
+        const metadb_handle_list held = g_probeFields->held();
+        if (held.get_count() > 0) metadb_io::get()->dispatch_refresh(held);
+    }
+    note("trial_end", "index=%lu kind=fields status=%s elapsed_ms=%llu rounds=%u storm=%u guard_stops=%u",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->roundsDone, run->stormDone,
+         g_guardStops);
+    flush(nullptr);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) afterMs(kBetweenTrialsMs, next);
+}
+
+// As in waitUntilSettled: libdispatch isn't exception-transparent.
+void fieldsGuard(const FieldsRunPtr &run, void (^body)(void)) {
+    try {
+        body();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        fieldsFinish(run, "error");
+    }
+}
+
+double fieldsMs(uint64_t ns) {
+    return (double)ns / 1e6;
+}
+
+std::string fieldsLatency(const FieldsRoundState &state) {
+    return state.updatedNs != 0 ? formatted("%.2f", fieldsMs(state.updatedNs - state.startNs)) : std::string("-");
+}
+
+// The watch's re-reads: what it saw on main, with the spans off main.
+spl_probe::FieldsRereads fieldsRereads(const FieldsWatch &w) {
+    spl_probe::FieldsRereads rereads = w.rereads;
+    rereads.bgSpans = w.spanBgs.load(std::memory_order_relaxed);
+    rereads.validations = w.valBgs.load(std::memory_order_relaxed);
+    return rereads;
+}
+
+void fieldsRound(FieldsRunPtr run);
+void fieldsC10(FieldsRunPtr run);
+void fieldsPutBack(FieldsRunPtr run);
+
+void fieldsRoundEnd(FieldsRunPtr run, FieldsRoundPtr state, bool quiet) {
+    fieldsGuard(run, ^{
+        FieldsWatch &w = g_fieldsWatch;
+        w.on.store(false, std::memory_order_relaxed);
+        const spl_probe::FieldsMainTally &m = w.main;
+        note("fields_round",
+             "index=%lu round=%u phase=%s k=%zu layout=%s up=%s watched=%zu in_view=%zu gap_ms=%.0f refresh_ms=%.2f "
+             "cb_ms=%.2f cb_tracks=%lld hook=%s flush_ms=%.2f find_hop_ms=%.2f inline_ms=%.2f land_ms=%.2f rebuild_ms=%.2f "
+             "main_ms=%.2f lookups=%u lookup_ms=%.2f found=%llu reread=%s main_tracks=%llu bg_tracks=%llu reread_ms=%.2f "
+             "field_calls=%llu latency_ms=%s updated=%d quiet=%s off_main=%u",
+             (unsigned long)run->index, state->spec.number, state->spec.storm ? "storm" : "round", state->rows.size(),
+             spl_probe::fieldsLayoutName(state->spec.layout), state->up.c_str(), state->watched.size(), state->inView,
+             fieldsMs(state->gapNs), fieldsMs(state->refreshEndNs - state->startNs), fieldsMs(m.sums[spl_probe::fields_callback]),
+             (long long)w.cbTracks, w.cbHook < 0 ? "-" : (w.cbHook ? "1" : "0"), fieldsMs(m.sums[spl_probe::fields_flush]),
+             fieldsMs(m.sums[spl_probe::fields_find_hop]), fieldsMs(m.sums[spl_probe::fields_inline]),
+             fieldsMs(m.sums[spl_probe::fields_land]), fieldsMs(m.sums[spl_probe::fields_rebuild]), fieldsMs(m.coveredNs()),
+             w.finds.load(std::memory_order_relaxed), fieldsMs(w.findNs.load(std::memory_order_relaxed)),
+             (unsigned long long)w.found.load(std::memory_order_relaxed), spl_probe::fieldsRereadText(fieldsRereads(w)).c_str(),
+             (unsigned long long)w.mainTracks.load(std::memory_order_relaxed),
+             (unsigned long long)w.bgTracks.load(std::memory_order_relaxed),
+             fieldsMs(w.spanBgNs.load(std::memory_order_relaxed) + w.valBgNs.load(std::memory_order_relaxed)),
+             (unsigned long long)(g_probeFields->calls() - state->fieldCallsBefore), fieldsLatency(*state).c_str(),
+             state->updatedNs != 0 ? 1 : 0, quiet ? "ok" : "timeout", w.offMain.load(std::memory_order_relaxed));
+        if (state->spec.storm) {
+            run->stormDone++;
+        } else {
+            run->roundsDone++;
+        }
+        run->round++;
+        flush(nullptr);
+        fieldsRound(run);
+    });
+}
+
+// The round's headers read from the model until they show its value, then the panels quiet.
+void fieldsWaitUpdated(FieldsRunPtr run, FieldsRoundPtr state, uint64_t callbacksBefore) {
+    fieldsGuard(run, ^{
+        const uint64_t now = nowNs();
+        if (state->updatedNs == 0 && fieldsHeadersShow(run->panel.playlistView, state->watched, state->token)) {
+            state->updatedNs = now;
+        }
+        if (state->updatedNs != 0 || now - state->startNs >= kFieldsUpdateCapNs) {
+            fieldsWaitQuiet(nowNs(), kFieldsQuietCapNs, callbacksBefore, 0, ^(bool quiet) {
+                fieldsRoundEnd(run, state, quiet);
+            });
+            return;
+        }
+        afterMs(kFieldsPollMs, ^{
+            fieldsWaitUpdated(run, state, callbacksBefore);
+        });
+    });
+}
+
+void fieldsRound(FieldsRunPtr run) {
+    fieldsGuard(run, ^{
+        if (run->round >= run->rounds.size()) {
+            fieldsC10(run);
+            return;
+        }
+        const FieldsRoundSpec spec = run->rounds[run->round];
+        const int64_t gapMs = spec.storm ? run->stormGapMs : run->gapMs;
+        const uint64_t now = nowNs();
+        if (run->lastRefreshNs != 0) {
+            const uint64_t due = run->lastRefreshNs + (uint64_t)gapMs * NSEC_PER_MSEC;
+            if (now < due) {
+                afterMs((int64_t)((due - now + NSEC_PER_MSEC - 1) / NSEC_PER_MSEC), ^{
+                    fieldsRound(run);
+                });
+                return;
+            }
+        }
+        SimPlaylistController *panel = run->panel;
+        SimPlaylistView *view = panel.playlistView;
+        const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
+        if (!panel || f10k == SIZE_MAX || panelPlaylist(panel) != f10k) {
+            note("fields_error", "index=%lu reason=fixture_not_shown round=%lu", (unsigned long)run->index,
+                 (unsigned long)run->round);
+            fieldsFinish(run, "lost_fixture");
+            return;
+        }
+        auto manager = playlist_manager::get();
+        const size_t count = manager->playlist_get_item_count(f10k);
+        NSInteger top = 0;
+        double offset = 0;
+        if (![panel probeAnchorIndex:&top offset:&offset] || top < 0) top = 0;
+        auto state = std::make_shared<FieldsRoundState>();
+        state->spec = spec;
+        state->token = spl_probe::fieldsToken(spec.storm ? "fs" : "fr", spec.number);
+        state->rows = spl_probe::fieldsRoundRows(count, spec.k, spec.layout, (size_t)top, (size_t)spec.number * 7);
+        state->watched = spl_probe::fieldsWatchedRows(state->rows);
+        state->inView = fieldsCountInView(view, state->rows);
+        state->up = fieldsUp(view);
+        state->gapNs = run->lastRefreshNs != 0 ? now - run->lastRefreshNs : 0;
+        pfc::bit_array_bittable mask(count);
+        for (size_t row : state->rows) mask.set(row, true);
+        metadb_handle_list tracks;
+        manager->playlist_get_items(f10k, tracks, mask);
+        // As Intake does: the values first, then the refresh for the tracks whose value changed, on main.
+        g_probeFields->setValues(tracks, state->token);
+        g_fieldsWatch.reset();
+        state->fieldCallsBefore = g_probeFields->calls();
+        const uint64_t callbacksBefore = g_metadbCallbacks.load(std::memory_order_relaxed);
+        g_fieldsWatch.on.store(true, std::memory_order_relaxed);
+        state->startNs = nowNs();
+        metadb_io::get()->dispatch_refresh(tracks);
+        state->refreshEndNs = nowNs();
+        run->lastRefreshNs = state->startNs;
+        fieldsWaitUpdated(run, state, callbacksBefore);
+    });
+}
+
+void fieldsC10End(FieldsRunPtr run, FieldsRoundPtr state, bool quiet) {
+    fieldsGuard(run, ^{
+        FieldsWatch &w = g_fieldsWatch;
+        w.on.store(false, std::memory_order_relaxed);
+        SimPlaylistView *view = run->panel.playlistView;
+        note("fields_c10",
+             "index=%lu step=back shown=%s hit=%s freshness=%s completion=%s validated=%d val_changed=%s watched=%zu "
+             "in_view=%zu main_ms=%.2f reread=%s bg_tracks=%llu reread_ms=%.2f latency_ms=%s updated=%d quiet=%s off_main=%u",
+             (unsigned long)run->index, fieldsShownClass(*run).c_str(),
+             w.cacheHit < 0 ? "-" : (w.cacheHit ? "1" : "0"), spl_probe::fieldsFreshnessName(w.freshness),
+             spl_probe::fieldsCompletionName(w.completion), w.valBgs.load(std::memory_order_relaxed) > 0 ? 1 : 0,
+             w.valChanged < 0 ? "-" : (w.valChanged ? "1" : "0"), state->watched.size(),
+             fieldsCountInView(view, state->watched), fieldsMs(w.main.coveredNs()),
+             spl_probe::fieldsRereadText(fieldsRereads(w)).c_str(),
+             (unsigned long long)w.bgTracks.load(std::memory_order_relaxed),
+             fieldsMs(w.spanBgNs.load(std::memory_order_relaxed) + w.valBgNs.load(std::memory_order_relaxed)),
+             fieldsLatency(*state).c_str(), state->updatedNs != 0 ? 1 : 0, quiet ? "ok" : "timeout",
+             w.offMain.load(std::memory_order_relaxed));
+        flush(nullptr);
+        fieldsPutBack(run);
+    });
+}
+
+// The 10k fixture on screen again, and its C10 rows' headers read until they show C10's value.
+void fieldsC10WaitUpdated(FieldsRunPtr run, FieldsRoundPtr state) {
+    fieldsGuard(run, ^{
+        const uint64_t now = nowNs();
+        const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
+        if (state->updatedNs == 0 && f10k != SIZE_MAX && panelPlaylist(run->panel) == f10k &&
+            fieldsHeadersShow(run->panel.playlistView, state->watched, state->token)) {
+            state->updatedNs = now;
+        }
+        if (state->updatedNs != 0 || now - state->startNs >= kFieldsC10CapNs) {
+            fieldsWaitQuiet(nowNs(), kFieldsQuietCapNs, UINT64_MAX, 0, ^(bool quiet) {
+                fieldsC10End(run, state, quiet);
+            });
+            return;
+        }
+        afterMs(kFieldsPollMs, ^{
+            fieldsC10WaitUpdated(run, state);
+        });
+    });
+}
+
+void fieldsC10Back(FieldsRunPtr run) {
+    fieldsGuard(run, ^{
+        const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
+        if (f10k == SIZE_MAX) {
+            note("fields_error", "index=%lu reason=fixture_not_shown round=c10", (unsigned long)run->index);
+            fieldsFinish(run, "lost_fixture");
+            return;
+        }
+        auto state = std::make_shared<FieldsRoundState>();
+        state->token = run->c10Token;
+        state->watched = spl_probe::fieldsWatchedRows(run->c10Rows);
+        g_fieldsWatch.reset();
+        g_fieldsWatch.on.store(true, std::memory_order_relaxed);
+        state->startNs = nowNs();
+        playlist_manager::get()->set_active_playlist(f10k);
+        fieldsC10WaitUpdated(run, state);
+    });
+}
+
+// C10's tracks given their value and refreshed while the 50k fixture is on screen, which hasn't got them.
+void fieldsC10Refresh(FieldsRunPtr run) {
+    fieldsGuard(run, ^{
+        run->c10Token = spl_probe::fieldsToken("fc", 1);
+        g_probeFields->setValues(run->c10Tracks, run->c10Token);
+        g_fieldsWatch.reset();
+        const uint64_t callbacksBefore = g_metadbCallbacks.load(std::memory_order_relaxed);
+        g_fieldsWatch.on.store(true, std::memory_order_relaxed);
+        const uint64_t startNs = nowNs();
+        metadb_io::get()->dispatch_refresh(run->c10Tracks);
+        const uint64_t refreshEndNs = nowNs();
+        fieldsWaitQuiet(nowNs(), kFieldsQuietCapNs, callbacksBefore, 0, ^(bool quiet) {
+            fieldsGuard(run, ^{
+                FieldsWatch &w = g_fieldsWatch;
+                w.on.store(false, std::memory_order_relaxed);
+                note("fields_c10",
+                     "index=%lu step=refresh rows=%zu refresh_ms=%.2f cb_ms=%.2f lookups=%u found=%llu main_ms=%.2f quiet=%s "
+                     "off_main=%u",
+                     (unsigned long)run->index, run->c10Rows.size(), fieldsMs(refreshEndNs - startNs),
+                     fieldsMs(w.main.sums[spl_probe::fields_callback]), w.finds.load(std::memory_order_relaxed),
+                     (unsigned long long)w.found.load(std::memory_order_relaxed), fieldsMs(w.main.coveredNs()),
+                     quiet ? "ok" : "timeout", w.offMain.load(std::memory_order_relaxed));
+                flush(nullptr);
+                afterMs(kBetweenTrialsMs, ^{
+                    fieldsC10Back(run);
+                });
+            });
+        });
+    });
+}
+
+void fieldsC10(FieldsRunPtr run) {
+    fieldsGuard(run, ^{
+        SimPlaylistController *panel = run->panel;
+        auto manager = playlist_manager::get();
+        const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
+        const size_t f50k = playlistIndexOfGuidText(run->refs.f50k);
+        if (!panel || f10k == SIZE_MAX || f50k == SIZE_MAX) {
+            note("fields_c10", "index=%lu step=away skipped=no_fixture", (unsigned long)run->index);
+            fieldsPutBack(run);
+            return;
+        }
+        // From the 10k fixture's top row in view, the tracks the 50k fixture hasn't got (they share some), so the refresh
+        // changes nothing on screen.
+        NSInteger top = 0;
+        double offset = 0;
+        if (![panel probeAnchorIndex:&top offset:&offset] || top < 0) top = 0;
+        metadb_handle_list other;
+        manager->playlist_get_all_items(f50k, other);
+        std::unordered_set<const metadb_handle *> inOther;
+        inOther.reserve(other.get_count());
+        for (t_size i = 0; i < other.get_count(); i++) inOther.insert(other[i].get_ptr());
+        metadb_handle_list all;
+        manager->playlist_get_all_items(f10k, all);
+        const size_t count = all.get_count();
+        run->c10Rows.clear();
+        run->c10Tracks.remove_all();
+        run->c10Skipped = 0;
+        for (size_t seen = 0; seen < std::min(count, kFieldsC10Scan) && run->c10Rows.size() < kFieldsC10Rows; seen++) {
+            const size_t row = ((size_t)top + seen) % count;
+            if (inOther.count(all[row].get_ptr()) > 0) {
+                run->c10Skipped++;
+                continue;
+            }
+            run->c10Rows.push_back(row);
+            run->c10Tracks.add_item(all[row]);
+        }
+        if (run->c10Rows.empty()) {
+            note("fields_c10", "index=%lu step=away skipped=no_rows skipped_shared=%zu", (unsigned long)run->index,
+                 run->c10Skipped);
+            fieldsPutBack(run);
+            return;
+        }
+        manager->set_active_playlist(f50k);
+        statusWaitUntil(nowNs(), kFieldsAwayShowMs, ^{
+            return panelPlaylist(run->panel) == playlistIndexOfGuidText(run->refs.f50k);
+        }, ^(bool, uint64_t) {
+            waitForLaunchSettled(run->index, nowNs(), "fields_away", ^{
+                fieldsGuard(run, ^{
+                    note("fields_c10", "index=%lu step=away shown=%s rows=%zu skipped_shared=%zu", (unsigned long)run->index,
+                         fieldsShownClass(*run).c_str(), run->c10Rows.size(), run->c10Skipped);
+                    flush(nullptr);
+                    fieldsC10Refresh(run);
+                });
+            });
+        });
+    });
+}
+
+// The playlist active at the start again, the provider off, and every track it gave a value refreshed.
+void fieldsPutBack(FieldsRunPtr run) {
+    fieldsGuard(run, ^{
+        auto manager = playlist_manager::get();
+        const size_t back = playlistIndexOfGuidText(run->back);
+        if (back != SIZE_MAX && back != manager->get_active_playlist()) manager->set_active_playlist(back);
+        size_t handles = 0;
+        uint64_t callbacksBefore = UINT64_MAX;
+        if (g_probeFields) {
+            g_probeFields->setOn(false);
+            const metadb_handle_list held = g_probeFields->held();
+            handles = held.get_count();
+            if (handles > 0) {
+                callbacksBefore = g_metadbCallbacks.load(std::memory_order_relaxed);
+                metadb_io::get()->dispatch_refresh(held);
+            }
+        }
+        fieldsWaitQuiet(nowNs(), kFieldsPutBackQuietNs, callbacksBefore, 0, ^(bool quiet) {
+            fieldsGuard(run, ^{
+                note("fields_put_back", "index=%lu handles=%zu active_back=%d provider_off=%d quiet=%s",
+                     (unsigned long)run->index, handles,
+                     sameGuidText(playlistGuidText(playlist_manager::get()->get_active_playlist()), run->back) ? 1 : 0,
+                     g_probeFields ? 1 : 0, quiet ? "ok" : "timeout");
+                fieldsFinish(run, "ok");
+            });
+        });
+    });
+}
+
+void fieldsReady(FieldsRunPtr run, bool applied) {
+    fieldsGuard(run, ^{
+        SimPlaylistView *view = run->panel.playlistView;
+        note("fields_ready", "index=%lu shown=%s up=%s count=%ld groups=%lu applied=%d spec_hash=%s",
+             (unsigned long)run->index, fieldsShownClass(*run).c_str(), fieldsUp(view), (long)view.itemCount,
+             (unsigned long)view.groupStarts.count, applied ? 1 : 0, groupSpecHash().c_str());
+        flush(nullptr);
+        fieldsRound(run);
+    });
+}
+
+// The plan's rounds and storm, in order. A round or a storm it can't read is left out, with a fields_error line.
+void fieldsPlanRounds(FieldsRun &run, NSDictionary *spec) {
+    NSInteger gap = 0;
+    if (integerField(spec, @"gap_ms", &gap) && gap > 0) run.gapMs = gap;
+    id rounds = spec[@"rounds"];
+    unsigned number = 0;
+    for (id item in [rounds isKindOfClass:[NSArray class]] ? (NSArray *)rounds : @[]) {
+        number++;
+        NSDictionary *round = [item isKindOfClass:[NSDictionary class]] ? (NSDictionary *)item : nil;
+        NSString *layoutName = round ? stringField(round, @"layout") : nil;
+        const std::optional<spl_probe::FieldsLayout> layout = spl_probe::fieldsLayoutNamed(layoutName.UTF8String ?: "");
+        NSInteger k = 0;
+        const bool hasK = round && integerField(round, @"k", &k) && k > 0;
+        if (!layout || (*layout != spl_probe::FieldsLayout::All && !hasK)) {
+            note("fields_error", "index=%lu reason=bad_round round=%u", (unsigned long)run.index, number);
+            continue;
+        }
+        run.rounds.push_back({hasK ? (size_t)k : 0, *layout, false, number});
+    }
+    id stormField = spec[@"storm"];
+    if (!stormField) return;
+    NSDictionary *storm = [stormField isKindOfClass:[NSDictionary class]] ? (NSDictionary *)stormField : nil;
+    NSInteger stormRounds = 0, stormK = 0, stormGap = 0;
+    if (!storm || !integerField(storm, @"rounds", &stormRounds) || !integerField(storm, @"k", &stormK) || stormRounds <= 0 ||
+        stormK <= 0) {
+        note("fields_error", "index=%lu reason=bad_storm", (unsigned long)run.index);
+        return;
+    }
+    if (integerField(storm, @"gap_ms", &stormGap) && stormGap > 0) run.stormGapMs = stormGap;
+    for (NSInteger i = 0; i < stormRounds; i++) {
+        run.rounds.push_back({(size_t)stormK, spl_probe::FieldsLayout::Scattered, true, (unsigned)(i + 1)});
+    }
+}
+
+void startFields(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    SimPlaylistController *panel = g_controller ?: panels.firstObject;
+    auto manager = playlist_manager::get();
+    auto run = std::make_shared<FieldsRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->panel = panel;
+    std::string resolvedBy;
+    id f10k = spec[@"f10k"];
+    id f50k = spec[@"f50k"];
+    if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+    if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
+    run->back = playlistGuidText(manager->get_active_playlist());
+    fieldsPlanRounds(*run, spec);
+    unsigned planned = 0, storm = 0;
+    for (const FieldsRoundSpec &round : run->rounds) (round.storm ? storm : planned)++;
+    note("trial_begin", "index=%lu kind=fields provider=%d setting=header panels=%lu rounds=%u storm=%u %s",
+         (unsigned long)index, g_probeFields ? 1 : 0, (unsigned long)panels.count, planned, storm,
+         statusDisplayText(statusDisplayOf(panel.view.window)).c_str());
+    if (!panel) {
+        note("trial_error", "index=%lu reason=no_panel", (unsigned long)index);
+        fieldsFinish(run, "no_panel");
+        return;
+    }
+    if (!g_probeFields) {
+        fieldsFinish(run, "no_provider");
+        return;
+    }
+    const size_t target = playlistIndexOfGuidText(run->refs.f10k);
+    if (target == SIZE_MAX) {
+        note("trial_error", "index=%lu reason=no_fixture", (unsigned long)index);
+        fieldsFinish(run, "no_fixture");
+        return;
+    }
+    // The host goes back at launch to the playlist it remembers (D46), not to prepare-run --active's seed.
+    if (manager->get_active_playlist() != target) manager->set_active_playlist(target);
+    // The header through the overlay, as Preferences saves a preset, and the panels told.
+    configOverlay().setOn(true);
+    GroupPreset *preset = [GroupPreset presetWithName:@"probe fields"];
+    preset.headerPattern = @(spl_probe::kFieldsHeader);
+    run->appliedAtPost = g_settingsApplied.load(std::memory_order_relaxed);
+    if (![GroupPreset savePresets:@[preset] activeIndex:0]) {
+        note("trial_error", "index=%lu reason=preset_not_saved", (unsigned long)index);
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    g_probeFields->setOn(true);
+    statusWaitUntil(nowNs(), kFieldsAppliedWaitMs, ^{
+        return g_settingsApplied.load(std::memory_order_relaxed) > run->appliedAtPost;
+    }, ^(bool applied, uint64_t) {
+        afterMs(kFirstSettledPollMs, ^{
+            waitForLaunchSettled(index, nowNs(), "fields_settle", ^{
+                fieldsReady(run, applied);
+            });
+        });
+    });
+}
+
+void runFieldsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startFields(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -16382,6 +17245,8 @@ void runNextTrial() {
         runStatusTrial(index, trial, next);
     } else if ([name isEqualToString:@"decorated"]) {
         runDecoratedTrial(index, trial, next);
+    } else if ([name isEqualToString:@"fields"]) {
+        runFieldsTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -16672,6 +17537,12 @@ __attribute__((constructor)) void armFromEnvironment() {
     if (status && strcmp(status, "1") == 0) {
         static service_factory_single_t<probe_status> statusFactory;
     }
+    // The same for the fields trial's field provider (P9S-F): only with SPL_PROBE_FIELDS=1 (probe_sandbox.sh launch --fields).
+    // Here, at dlopen, as the host enumerates the field providers once.
+    const char *fields = getenv("SPL_PROBE_FIELDS");
+    if (fields && strcmp(fields, "1") == 0) {
+        static service_factory_single_t<probe_fields> fieldsFactory;
+    }
     // The same, armed only: the list-operations trial's console lines. It keeps nothing unless a step of that trial runs.
     static service_factory_single_t<probe_console_receiver> consoleReceiver;
 
@@ -16694,6 +17565,7 @@ namespace spl_probe {
 void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
     const uint64_t t = writeNow(*g_ring, ev, a, b, c);
     if (g_stylesCounting.load(std::memory_order_relaxed)) countForStyles(ev, a, t);
+    if (g_fieldsWatch.on.load(std::memory_order_relaxed)) noteFieldsMark(ev, a, b, c, t);
     switch (ev) {
         case rebuild_b:
             watchFirstRebuild();
@@ -16780,6 +17652,9 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case move_readback:
             (a != 0 ? g_readbacksFound : g_readbacksMissing).fetch_add(1, std::memory_order_relaxed);
+            break;
+        case metadb_cb_e:  // the fields trial's waits (P9S-F)
+            g_metadbCallbacks.fetch_add(1, std::memory_order_relaxed);
             break;
         default:
             break;

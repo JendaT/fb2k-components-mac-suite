@@ -7192,6 +7192,137 @@ with tempfile.TemporaryDirectory() as folder:
           ["decorated rows, decorated r1 app: " + DC_ROWS])
     check("decorated: and has its section", report.decorated_lines(launches_here)[0], "## Decorated rows")
 
+# Fields refresh (P9S-F; measure_open_path.sh --fields): fieldsok (10 rounds and a storm of 10, every one's headers showing
+# its value, C10's switch back validated and showing it, nothing off main) passes; each failing case is a copy of it with one
+# thing broken. The verdict judges correctness only: numbers alone never fail it.
+FL_OK = "fieldsok.fields.r1.app.a1"
+
+
+def fl_case(change=None):
+    """The fields verdict of a copy of fieldsok after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, FL_OK)
+        shutil.copytree(os.path.join(FIXTURES, FL_OK), copied)
+        if change:
+            change(copied)
+        return report.fields_verdict(copied)
+
+
+def fl_round(phase, number, field, value):
+    """The "# fields_round" line of that round with field= set to value."""
+    return pf_field("fields_round", field, value, " round=%d phase=%s " % (number, phase))
+
+
+def fl_fail(*whats):
+    return "fail: " + "; ".join(whats)
+
+
+def fl_checks(change=None):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, FL_OK)
+        shutil.copytree(os.path.join(FIXTURES, FL_OK), copied)
+        if change:
+            change(copied)
+        launch = report.verdict_launch(copied)
+        launch.done = report.read_done(copied)
+        return report.fields_checks(launch)
+
+
+def fl_evidence(what, change=None):
+    return [evidence for check_what, _, evidence in fl_checks(change) if check_what == what]
+
+
+check("fields: fieldsok passes", fl_case(), "pass")
+check("fields: its checks", [what for what, _, _ in fl_checks()], [
+    report.FIELDS_RAN, report.FIELDS_PROVIDER, report.FIELDS_PLANNED, report.FIELDS_ROUNDS, report.FIELDS_STORM,
+    report.FIELDS_C10, report.FIELDS_MAIN, report.FIELDS_QUIT_CLEAN, report.FIELDS_PLAYED])
+check("fields: a round that didn't update fails", fl_case(fl_round("round", 4, "updated", "0")), fl_fail(report.FIELDS_ROUNDS))
+check("fields: and says which", fl_evidence(report.FIELDS_ROUNDS, fl_round("round", 4, "updated", "0")),
+      ["round 4 (k=256 contiguous): updated=0 quiet=ok"])
+check("fields: the one-row round too", fl_case(fl_round("round", 1, "updated", "0")), fl_fail(report.FIELDS_ROUNDS))
+check("fields: the all round too", fl_case(fl_round("round", 10, "updated", "0")), fl_fail(report.FIELDS_ROUNDS))
+check("fields: a storm round that didn't update fails", fl_case(fl_round("storm", 7, "updated", "0")),
+      fl_fail(report.FIELDS_STORM))
+check("fields: a C10 switch back that didn't update fails", fl_case(pf_field("fields_c10", "updated", "0", " step=back ")),
+      fl_fail(report.FIELDS_C10))
+check("fields: and says so", fl_evidence(report.FIELDS_C10, pf_field("fields_c10", "updated", "0", " step=back ")),
+      ["updated=0 latency_ms=205.30 freshness=epoch completion=validate validated=1 quiet=ok"])
+check("fields: a clean hit that still showed the value is no fail: correctness only",
+      fl_case(lambda folder: [pf_field("fields_c10", key, value, " step=back ")(folder)
+                              for key, value in (("freshness", "clean"), ("completion", "clean"), ("validated", "0"))]),
+      "pass")
+check("fields: a clean hit that didn't show it fails (C10)",
+      fl_case(lambda folder: [pf_field("fields_c10", key, value, " step=back ")(folder)
+                              for key, value in (("freshness", "clean"), ("completion", "clean"), ("validated", "0"),
+                                                 ("updated", "0"), ("latency_ms", "-"))]),
+      fl_fail(report.FIELDS_C10))
+check("fields: no switch back fails C10", fl_case(pf_drop(" step=back ")), fl_fail(report.FIELDS_C10))
+check("fields: C10 skipped fails it and says why", fl_evidence(report.FIELDS_C10, lambda folder: (
+    pf_drop(" step=back ")(folder), pf_drop(" step=refresh ")(folder),
+    edit_file("events-1.tsv", lambda lines: [l.replace("step=away shown=f50k rows=16 skipped_shared=3",
+                                                       "step=away skipped=no_rows skipped_shared=4000") for l in lines])(folder))),
+      ["no switch back: skipped=no_rows"])
+check("fields: a main piece marked off main fails", fl_case(fl_round("round", 3, "off_main", "1")), fl_fail(report.FIELDS_MAIN))
+check("fields: in a storm round too", fl_case(fl_round("storm", 2, "off_main", "2")), fl_fail(report.FIELDS_MAIN))
+check("fields: and in C10's switch back", fl_case(pf_field("fields_c10", "off_main", "1", " step=back ")),
+      fl_fail(report.FIELDS_MAIN))
+check("fields: and says where", fl_evidence(report.FIELDS_MAIN, fl_round("round", 3, "off_main", "1")),
+      ["round 3 (k=50 scattered): off_main=1"])
+check("fields: numbers alone never fail it", fl_case(lambda folder: [
+    fl_round("round", 10, key, value)(folder) for key, value in (
+        ("main_ms", "950.00"), ("latency_ms", "2999.00"), ("lookup_ms", "400.00"), ("reread_ms", "2500.00"),
+        ("refresh_ms", "300.00"), ("quiet", "timeout"), ("up", "window"), ("reread", "window+validation"))]), "pass")
+check("fields: nor a storm round's", fl_case(lambda folder: [
+    fl_round("storm", 5, key, value)(folder) for key, value in (("main_ms", "120.00"), ("gap_ms", "1800"))]), "pass")
+check("fields: nor a launch that didn't settle first", fl_case(pf_field("fields_settle", "status", "timeout")), "pass")
+check("fields: a round missing", fl_case(pf_drop(" round=6 phase=round ")), fl_fail(report.FIELDS_PLANNED))
+check("fields: a storm round missing", fl_case(pf_drop(" round=10 phase=storm ")), fl_fail(report.FIELDS_PLANNED))
+check("fields: a round the probe couldn't read", fl_evidence(report.FIELDS_PLANNED, lambda folder: (
+    pf_drop(" round=6 phase=round ")(folder),
+    edit_file("events-1.tsv", lambda lines: lines[:-4] + ["# fields_error\t9000000000\tindex=0 reason=bad_round round=6"] +
+              lines[-4:])(folder))), ["9 of 10 rounds; the probe left out: index=0 reason=bad_round round=6"])
+check("fields: no rounds at all", fl_case(lambda folder: (pf_drop("phase=round ")(folder))),
+      fl_fail(report.FIELDS_PLANNED, report.FIELDS_ROUNDS))
+check("fields: no provider", fl_case(pf_field("trial_begin", "provider", "0")), fl_fail(report.FIELDS_PROVIDER))
+check("fields: the trial cut short", fl_case(pf_field("trial_end", "status", "lost_fixture")), fl_fail(report.FIELDS_RAN))
+check("fields: a quit that crashed", fl_case(edit_file("measure.done", lambda lines: [
+    "quit=crashed" if l == "quit=clean" else l for l in lines])), fl_fail(report.FIELDS_QUIT_CLEAN))
+check("fields: a guard stop", fl_case(edit_file("events-1.tsv", lambda lines: lines + [
+    "# guard\t95000000000\tstopped playback"])), fl_fail(report.FIELDS_PLAYED))
+check("fields: not a fields launch", fl_case(pf_drop("kind=fields")), "fail: no fields trial in this launch")
+with tempfile.TemporaryDirectory() as folder:
+    failing = os.path.join(folder, FL_OK)
+    shutil.copytree(os.path.join(FIXTURES, FL_OK), failing)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fields-verdict", failing], stdout=subprocess.PIPE, text=True)
+    check("fields: the verdict's exit on a pass", (done.returncode, done.stdout.strip()), (0, "pass"))
+    launches_here, _ = report.load_launches(folder, "fieldsok")
+    for launch in launches_here:
+        report.analyse_launch(launch)
+    fl_text = "\n".join(report.fields_lines(launches_here))
+    check("fields: the section", report.fields_lines(launches_here)[0], "## Fields refresh")
+    check_true("fields: a row per round, its numbers as the probe gave them",
+               "| 3 | 50 | scattered | full | 3.70 | 0.12 | 0.20 | 0.50 | 2.40 | 0.90 (50) | bg | 9990 off main | 140.20 | 0.80 | "
+               "146.00 | yes |" in fl_text)
+    check_true("fields: an inline round's re-read time is the span's on main",
+               "| 1 | 1 | contiguous | full | 1.52 | 0.12 | 0.20 | 1.20 | 0.00 | 0.90 (1) | inline | 18 | 0.70 | 0.80 | 4.10 | yes |"
+               in fl_text)
+    check_true("fields: the storm's p50 and max",
+               "Storm over 10 rounds: main ms p50 3.15, max 3.60; lookup ms p50 0.90, max 0.90; re-read ms p50 122.50, max "
+               "135.00; latency ms p50 131.50, max 144.00; updated 10 of 10." in fl_text)
+    check_true("fields: C10's line", "then the 10k fixture again: cache hit 1, entry epoch, completed by validate, a validation "
+               "ran; headers showed the new value after 205.30 ms" in fl_text)
+    check_true("fields: no strings in it", "SENTINEL" not in fl_text and "/Users/" not in fl_text)
+    check("fields: nothing flagged on a pass", report.fields_flags(launches_here), [])
+    fl_round("round", 4, "updated", "0")(failing)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fields-verdict", failing], stdout=subprocess.PIPE, text=True)
+    check("fields: and on a fail", (done.returncode, done.stdout.strip()), (2, fl_fail(report.FIELDS_ROUNDS)))
+    launches_here, _ = report.load_launches(folder, "fieldsok")
+    for launch in launches_here:
+        report.analyse_launch(launch)
+    check("fields: the report flags it", report.fields_flags(launches_here), ["fields refresh, fields r1 app: " + report.FIELDS_ROUNDS])
+    check_true("fields: the round's row says FAIL", "| 4 | 256 | contiguous |" in "\n".join(report.fields_lines(launches_here)) and
+               "| FAIL |" in "\n".join(report.fields_lines(launches_here)))
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")
