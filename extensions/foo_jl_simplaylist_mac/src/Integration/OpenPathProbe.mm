@@ -16317,11 +16317,11 @@ void runDecoratedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t ne
 //             span_bg, sync, val_bg, and query_called's tracks by thread), and any of the main pieces marked off main
 //   storm     the plan's storm: storm.rounds rounds of storm.k scattered rows, each with its own value ("fs<n>") and its
 //             own rows, one each storm.gap_ms, with the same lines
-//   c10       C10 (p9s-design): up to kFieldsC10Rows rows of the 10k fixture from its top row in view whose tracks the 50k
-//             fixture hasn't got, then the 50k fixture made active and settled; those tracks given "fc01" and refreshed,
-//             so nothing on screen changes; then the 10k fixture made active again: whether its cache entry was clean
-//             (cache_e's freshness), what completed it (groups_complete), whether a validation ran, and whether and when
-//             its headers show the value
+//   c10       C10 (p9s-design): kFieldsC10Rows rows of the 10k fixture from its top row in view (contiguous), then the 50k
+//             fixture made active and settled; those tracks given "fc01" and refreshed while the 10k fixture is off
+//             screen (the 50k fixture holds them too, so its panel takes the refresh as a list on screen does); then the
+//             10k fixture made active again: whether its cache entry was clean (cache_e's freshness), what completed it
+//             (groups_complete), whether a validation ran, and whether and when its headers show the value
 //   put back  the playlist active as the trial began made active again, the provider off (it answers nothing), and
 //             every track it ever gave a value refreshed, so every list and cache drops them. The overlay stays on to the
 //             end of the process, as the group pattern trial's does
@@ -16336,7 +16336,7 @@ void runDecoratedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t ne
 //                     main_ms= lookups= lookup_ms= found= reread=<inline+bg+window+validation+open>|none main_tracks=
 //                     bg_tracks= reread_ms= field_calls= latency_ms=<ms>|- updated=0|1 quiet=ok|timeout off_main=
 //   # fields_away     index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (C10's 50k settle)
-//   # fields_c10      index= step=away shown=<class> rows= skipped_shared=   (or step=away skipped=no_fixture|no_rows)
+//   # fields_c10      index= step=away shown=<class> rows= shared=   (or step=away skipped=no_fixture|no_rows)
 //   # fields_c10      index= step=refresh rows= refresh_ms= cb_ms= lookups= found= main_ms= quiet=ok|timeout off_main=
 //   # fields_c10      index= step=back shown=<class> hit=0|1|- freshness=clean|file|marked|epoch|none|-
 //                     completion=clean|validate|window|sync_full|...|- validated=0|1 val_changed=0|1|- watched= in_view=
@@ -16363,7 +16363,6 @@ constexpr int64_t kFieldsDefaultGapMs = 1000;                  // Intake refresh
 constexpr int64_t kFieldsAppliedWaitMs = 5000;
 constexpr int64_t kFieldsAwayShowMs = 5000;
 constexpr size_t kFieldsC10Rows = 16;
-constexpr size_t kFieldsC10Scan = 4000;                        // rows looked at for C10's, from the top row in view
 
 // SimPlaylist's on_changed_sorted calls so far (metadb_cb_e, from mark()), so a wait for quiet can wait for the callback
 // a refresh brings first, whether or not the host makes it inside dispatch_refresh.
@@ -16590,7 +16589,7 @@ struct FieldsRun {
     // C10's.
     std::vector<size_t> c10Rows;
     metadb_handle_list c10Tracks;
-    size_t c10Skipped = 0;
+    size_t c10Shared = 0;  // of c10Tracks, those the 50k fixture holds too
     std::string c10Token;
 };
 using FieldsRunPtr = std::shared_ptr<FieldsRun>;
@@ -16923,7 +16922,7 @@ void fieldsC10Back(FieldsRunPtr run) {
     });
 }
 
-// C10's tracks given their value and refreshed while the 50k fixture is on screen, which hasn't got them.
+// C10's tracks given their value and refreshed while the 50k fixture is on screen, the 10k fixture not.
 void fieldsC10Refresh(FieldsRunPtr run) {
     fieldsGuard(run, ^{
         run->c10Token = spl_probe::fieldsToken("fc", 1);
@@ -16965,45 +16964,38 @@ void fieldsC10(FieldsRunPtr run) {
             fieldsPutBack(run);
             return;
         }
-        // From the 10k fixture's top row in view, the tracks the 50k fixture hasn't got (they share some), so the refresh
-        // changes nothing on screen.
+        // kFieldsC10Rows rows from the 10k fixture's top row in view, as a contiguous round's. The 50k fixture is built from
+        // the same sources and holds every track of the 10k fixture, so the refresh reaches the list on screen too, rows it
+        // holds elsewhere (shared= counts them); C10 asks only that the 10k fixture isn't on screen when it comes.
         NSInteger top = 0;
         double offset = 0;
         if (![panel probeAnchorIndex:&top offset:&offset] || top < 0) top = 0;
+        const size_t count = manager->playlist_get_item_count(f10k);
+        run->c10Rows = spl_probe::fieldsRoundRows(count, kFieldsC10Rows, spl_probe::FieldsLayout::Contiguous, (size_t)top, 0);
+        run->c10Tracks.remove_all();
+        run->c10Shared = 0;
+        if (run->c10Rows.empty()) {
+            note("fields_c10", "index=%lu step=away skipped=no_rows", (unsigned long)run->index);
+            fieldsPutBack(run);
+            return;
+        }
+        pfc::bit_array_bittable mask(count);
+        for (size_t row : run->c10Rows) mask.set(row, true);
+        manager->playlist_get_items(f10k, run->c10Tracks, mask);
         metadb_handle_list other;
         manager->playlist_get_all_items(f50k, other);
         std::unordered_set<const metadb_handle *> inOther;
         inOther.reserve(other.get_count());
         for (t_size i = 0; i < other.get_count(); i++) inOther.insert(other[i].get_ptr());
-        metadb_handle_list all;
-        manager->playlist_get_all_items(f10k, all);
-        const size_t count = all.get_count();
-        run->c10Rows.clear();
-        run->c10Tracks.remove_all();
-        run->c10Skipped = 0;
-        for (size_t seen = 0; seen < std::min(count, kFieldsC10Scan) && run->c10Rows.size() < kFieldsC10Rows; seen++) {
-            const size_t row = ((size_t)top + seen) % count;
-            if (inOther.count(all[row].get_ptr()) > 0) {
-                run->c10Skipped++;
-                continue;
-            }
-            run->c10Rows.push_back(row);
-            run->c10Tracks.add_item(all[row]);
-        }
-        if (run->c10Rows.empty()) {
-            note("fields_c10", "index=%lu step=away skipped=no_rows skipped_shared=%zu", (unsigned long)run->index,
-                 run->c10Skipped);
-            fieldsPutBack(run);
-            return;
-        }
+        for (t_size i = 0; i < run->c10Tracks.get_count(); i++) run->c10Shared += inOther.count(run->c10Tracks[i].get_ptr());
         manager->set_active_playlist(f50k);
         statusWaitUntil(nowNs(), kFieldsAwayShowMs, ^{
             return panelPlaylist(run->panel) == playlistIndexOfGuidText(run->refs.f50k);
         }, ^(bool, uint64_t) {
             waitForLaunchSettled(run->index, nowNs(), "fields_away", ^{
                 fieldsGuard(run, ^{
-                    note("fields_c10", "index=%lu step=away shown=%s rows=%zu skipped_shared=%zu", (unsigned long)run->index,
-                         fieldsShownClass(*run).c_str(), run->c10Rows.size(), run->c10Skipped);
+                    note("fields_c10", "index=%lu step=away shown=%s rows=%zu shared=%zu", (unsigned long)run->index,
+                         fieldsShownClass(*run).c_str(), run->c10Rows.size(), run->c10Shared);
                     flush(nullptr);
                     fieldsC10Refresh(run);
                 });

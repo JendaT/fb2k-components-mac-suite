@@ -7259,8 +7259,8 @@ check("fields: a clean hit that didn't show it fails (C10)",
 check("fields: no switch back fails C10", fl_case(pf_drop(" step=back ")), fl_fail(report.FIELDS_C10))
 check("fields: C10 skipped fails it and says why", fl_evidence(report.FIELDS_C10, lambda folder: (
     pf_drop(" step=back ")(folder), pf_drop(" step=refresh ")(folder),
-    edit_file("events-1.tsv", lambda lines: [l.replace("step=away shown=f50k rows=16 skipped_shared=3",
-                                                       "step=away skipped=no_rows skipped_shared=4000") for l in lines])(folder))),
+    edit_file("events-1.tsv", lambda lines: [l.replace("step=away shown=f50k rows=16 shared=16", "step=away skipped=no_rows")
+                                             for l in lines])(folder))),
       ["no switch back: skipped=no_rows"])
 check("fields: a main piece marked off main fails", fl_case(fl_round("round", 3, "off_main", "1")), fl_fail(report.FIELDS_MAIN))
 check("fields: in a storm round too", fl_case(fl_round("storm", 2, "off_main", "2")), fl_fail(report.FIELDS_MAIN))
@@ -7311,6 +7311,9 @@ with tempfile.TemporaryDirectory() as folder:
                "135.00; latency ms p50 131.50, max 144.00; updated 10 of 10." in fl_text)
     check_true("fields: C10's line", "then the 10k fixture again: cache hit 1, entry epoch, completed by validate, a validation "
                "ran; headers showed the new value after 205.30 ms" in fl_text)
+    check_true("fields: C10's rows, and those the 50k fixture holds too",
+               "C10: 16 rows of the 10k fixture, 16 of them in the 50k fixture too; refreshed with the 50k fixture on screen "
+               "(lookups 1, found 16, main ms 0.30)" in fl_text)
     check_true("fields: no strings in it", "SENTINEL" not in fl_text and "/Users/" not in fl_text)
     check("fields: nothing flagged on a pass", report.fields_flags(launches_here), [])
     fl_round("round", 4, "updated", "0")(failing)

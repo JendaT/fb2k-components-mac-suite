@@ -998,8 +998,8 @@ def fields_trial(index, trial):
         round_line(number, "storm", storm.get("k", 0), "scattered", True)
     now += 1000000
     lines.append("# fields_away\t%d\tindex=%d status=ok waited_ms=2500 panels=1 work=0 changes=0 quiet=1" % (now, index))
-    lines.append("# fields_c10\t%d\tindex=%d step=away shown=f50k rows=16 skipped_shared=2" % (now, index))
-    lines.append("# fields_c10\t%d\tindex=%d step=refresh rows=16 refresh_ms=0.30 cb_ms=0.05 lookups=1 found=0 main_ms=0.20 "
+    lines.append("# fields_c10\t%d\tindex=%d step=away shown=f50k rows=16 shared=16" % (now, index))
+    lines.append("# fields_c10\t%d\tindex=%d step=refresh rows=16 refresh_ms=0.30 cb_ms=0.05 lookups=1 found=16 main_ms=0.20 "
                  "quiet=ok off_main=0" % (now, index))
     stale = mode == "fields_c10stale"
     lines.append("# fields_c10\t%d\tindex=%d step=back shown=f10k hit=1 freshness=%s completion=%s validated=%d val_changed=%s "

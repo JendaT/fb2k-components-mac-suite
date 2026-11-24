@@ -33,8 +33,8 @@ t_ns	event	thread	a	b	c
 # fields_round	24000000000	index=0 round=9 phase=storm k=100 layout=scattered up=full watched=16 in_view=1 gap_ms=1000 refresh_ms=0.80 cb_ms=0.12 cb_tracks=100 hook=0 flush_ms=0.20 find_hop_ms=0.50 inline_ms=0.00 land_ms=2.40 rebuild_ms=0.00 main_ms=3.10 lookups=1 lookup_ms=0.90 found=100 reread=bg main_tracks=0 bg_tracks=9950 reread_ms=123.00 field_calls=9950 latency_ms=132.00 updated=1 quiet=ok off_main=0
 # fields_round	25000000000	index=0 round=10 phase=storm k=100 layout=scattered up=full watched=16 in_view=1 gap_ms=1000 refresh_ms=0.80 cb_ms=0.12 cb_tracks=100 hook=0 flush_ms=0.20 find_hop_ms=0.50 inline_ms=0.00 land_ms=2.40 rebuild_ms=0.00 main_ms=3.20 lookups=1 lookup_ms=0.90 found=100 reread=bg main_tracks=0 bg_tracks=9950 reread_ms=124.00 field_calls=9950 latency_ms=133.00 updated=1 quiet=ok off_main=0
 # fields_away	29000000000	index=0 status=ok waited_ms=3100 panels=1 work=0 changes=0 quiet=1
-# fields_c10	29000000000	index=0 step=away shown=f50k rows=16 skipped_shared=3
-# fields_c10	29300000000	index=0 step=refresh rows=16 refresh_ms=0.40 cb_ms=0.05 lookups=1 found=0 main_ms=0.30 quiet=ok off_main=0
+# fields_c10	29000000000	index=0 step=away shown=f50k rows=16 shared=16
+# fields_c10	29300000000	index=0 step=refresh rows=16 refresh_ms=0.40 cb_ms=0.05 lookups=1 found=16 main_ms=0.30 quiet=ok off_main=0
 # fields_c10	30100000000	index=0 step=back shown=f10k hit=1 freshness=epoch completion=validate validated=1 val_changed=1 watched=16 in_view=16 main_ms=12.40 reread=validation+open bg_tracks=10000 reread_ms=180.00 latency_ms=205.30 updated=1 quiet=ok off_main=0
 # fields_put_back	31100000000	index=0 handles=10019 active_back=1 provider_off=1 quiet=ok
 # trial_end	31100000000	index=0 kind=fields status=ok elapsed_ms=29100 rounds=10 storm=10 guard_stops=0

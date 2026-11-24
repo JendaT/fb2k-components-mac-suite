@@ -4510,11 +4510,14 @@ The trial (`fields`), from the first draw:
 3. **Storm.** `storm.rounds` rounds of `storm.k` scattered rows, each with its own value (`fs<nn>`) and rows, one each
    `storm.gap_ms`, with the same line. Rounds don't overlap: each starts at least a gap after the one before and not before
    that one is quiet, and `gap_ms` says when it came.
-4. **C10.** Up to 16 rows of the 10k fixture from its top row in view whose tracks the 50k fixture hasn't got (the fixtures
-   share some), so nothing on screen changes. Then the 50k fixture made active and settled (`# fields_away`, the 50k list read
-   under the new header, off main), `# fields_c10 step=away`. Those tracks get `fc01` and a refresh (`step=refresh`: the 50k
-   panel's lookup finds none of them, `found=0`). Then the 10k fixture made active again, and its C10 rows' headers watched as
-   a round's are, up to 5 s (a validation of the whole list off main): `step=back` says whether the open was a cache hit
+4. **C10.** 16 rows of the 10k fixture from its top row in view, as a contiguous round's. Then the 50k fixture made active
+   and settled (`# fields_away`, the 50k list read under the new header, off main), `# fields_c10 step=away`, with `shared`
+   the rows whose tracks the 50k fixture holds too. It is built from the same source playlists and, in base's fixtures
+   (p2 and the start of p4 in the 10k one, all of p2 and p4 in the 50k one), holds every track of the 10k fixture, so all 16:
+   C10 asks only that the 10k fixture is off screen when the refresh comes. Those tracks get `fc01` and a refresh
+   (`step=refresh`: the 50k panel's lookup finds the ones it holds, `found`, and reads them again as for any refresh of the
+   list on screen). Then the 10k fixture made active again, and its C10 rows' headers watched as a round's are, up to 5 s (a
+   validation of the whole list off main): `step=back` says whether the open was a cache hit
    (`hit`), how the entry stood (`freshness`: `clean`, `file`, `marked`, `epoch` for one put at another metadb epoch, `none`),
    what completed it (`completion`: `clean`, `validate`, `window`), whether a validation ran and changed the groups, and
    whether and when the headers showed the value. The refresh moved the epoch, so the entry should read `epoch`, a validation
@@ -4531,7 +4534,7 @@ The trial (`fields`), from the first draw:
                           main_ms= lookups= lookup_ms= found= reread=<inline+bg+window+validation+open>|none main_tracks=
                           bg_tracks= reread_ms= field_calls= latency_ms=<ms>|- updated=0|1 quiet=ok|timeout off_main=
 # fields_away     <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
-# fields_c10      <t_ns>  index= step=away shown=<class> rows= skipped_shared=     (or skipped=no_fixture|no_rows)
+# fields_c10      <t_ns>  index= step=away shown=<class> rows= shared=     (or skipped=no_fixture|no_rows)
 # fields_c10      <t_ns>  index= step=refresh rows= refresh_ms= cb_ms= lookups= found= main_ms= quiet=ok|timeout off_main=
 # fields_c10      <t_ns>  index= step=back shown=<class> hit=0|1|- freshness=clean|file|marked|epoch|none|-
                           completion=clean|validate|window|sync_full|...|- validated=0|1 val_changed=0|1|- watched= in_view=

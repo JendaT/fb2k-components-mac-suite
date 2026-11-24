@@ -8755,8 +8755,8 @@ def fields_c10_line(launch):
     away, refresh, back = (launch.fields_c10.get(step) for step in ("away", "refresh", "back"))
     if back is None:
         return "C10: no switch back%s." % (" (skipped=%s)" % away["skipped"] if away and "skipped" in away else "")
-    parts = ["C10: %s rows of the 10k fixture the 50k fixture hasn't got (%s shared ones passed over)"
-             % (fields_cell(away or {}, "rows"), fields_cell(away or {}, "skipped_shared"))]
+    parts = ["C10: %s rows of the 10k fixture, %s of them in the 50k fixture too"
+             % (fields_cell(away or {}, "rows"), fields_cell(away or {}, "shared"))]
     if refresh:
         parts.append("refreshed with the 50k fixture on screen (lookups %s, found %s, main ms %s)"
                      % (fields_cell(refresh, "lookups"), fields_cell(refresh, "found"), fields_cell(refresh, "main_ms")))

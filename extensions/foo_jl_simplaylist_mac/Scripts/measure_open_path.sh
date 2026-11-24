@@ -465,14 +465,14 @@
 #                  thread's time in SimPlaylist (its callback, the flush, the lookup's answer, a job's landing), the lookup
 #                  off main, what was read again (an inline span, a span off main, a window, a validation) and how many
 #                  tracks, and the time from the refresh to the headers in the view's model showing the value. Then C10: the
-#                  50k fixture active, rows of the 10k fixture it hasn't got given a value, the 10k fixture active again:
-#                  whether its cache entry was clean or validated, and whether its headers show the value. The verdict is
-#                  probe_report.py --fields-verdict, correctness only: every round's and C10's headers showed the value
-#                  within the cap, nothing of SimPlaylist's main-thread work marked off main, the launch quit clean, nothing
-#                  played. The numbers are in the report's "Fields refresh" section, never judged. Nothing in it waits on a
-#                  draw, a window capture or an animation, so the display may be off. The copy is the label's: no
-#                  --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Fields
-#                  refresh" in docs/OPEN_PATH_PROBE.md.
+#                  50k fixture active, 16 rows of the 10k fixture given a value (the 50k fixture holds them too), the 10k
+#                  fixture active again: whether its cache entry was clean or validated, and whether its headers show the
+#                  value. The verdict is probe_report.py --fields-verdict, correctness only: every round's and C10's
+#                  headers showed the value within the cap, nothing of SimPlaylist's main-thread work marked off main, the
+#                  launch quit clean, nothing played. The numbers are in the report's "Fields refresh" section, never
+#                  judged. Nothing in it waits on a draw, a window capture or an animation, so the display may be off. The
+#                  copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
+#                  nothing else. See "Fields refresh" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
