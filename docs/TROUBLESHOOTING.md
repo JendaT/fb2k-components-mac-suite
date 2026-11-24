@@ -127,6 +127,20 @@ foo_jl_plorg/
 - Main thread blocked by I/O
 - Uncaught exceptions in callbacks
 
+### Stale Pixels Beside a Layer-Backed View After It Shrinks
+
+**Symptoms:** A small layer-backed view that draws in `drawRect:` (an overlay, a pill, a badge) shows a piece of its earlier,
+wider drawing just past its edge after it gets narrower, often after a hide and show. A redraw of the view doesn't remove it.
+
+**Cause:** From macOS 14, `NSView.clipsToBounds` defaults to NO. AppKit then backs a drawing view with a content layer wider
+than the view, for what it might draw past its edges, and the view's layer doesn't mask it. When the view shrinks and its
+origin moves (anchored at its right, say), that layer keeps the old drawing past the new edge: only the bounds are drawn
+again. `renderInContext:` doesn't show it (it has each view draw again); the window's capture and `CARenderer` do.
+
+**Solution:** `self.clipsToBounds = YES` on the view (available back to 10.9; earlier systems clip by default). Found on
+SimPlaylist's status pill (P9S-G); `extensions/foo_jl_simplaylist_mac/Tests/SimPlaylistStatusPillTests.mm` composites a
+window's layers with `CARenderer` to check it.
+
 ---
 
 ## Directory Reference

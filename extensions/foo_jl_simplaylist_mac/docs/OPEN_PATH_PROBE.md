@@ -4317,7 +4317,9 @@ checks marked `FAIL, expected` (or `pass, expected to FAIL`); it flags a failing
 wrong.
 
 The unit side: `Tests/StatusLineModelTests.cpp` holds the model's rules (the coalescer at 250 ms and at 0, the panel rule,
-the reducer), `Tests/SimPlaylistStatusPillTests.mm` and `Tests/SimPlaylistStatusPopoverTests.mm` the views window-less, and
+the reducer), `Tests/SimPlaylistStatusPillTests.mm` and `Tests/SimPlaylistStatusPopoverTests.mm` the views window-less (the
+pill's composited check aside: in a window never ordered in, `CARenderer` draws the layers as they are, and nothing may show
+outside the pill's frame after its line narrows, P9S-G), and
 `Tests/probe_report_check.py` the verdict on four fixtures (`statusok`, `statusrule`, `statusmixed`, `statusnone`), each check
 broken one at a time, both controls' sets included: each control's exact set passes, and a noguard control that also fails
 the real quit's stop, one that doesn't fail its stop, a nocoalesce control with a check more or with its storm in bounds, and

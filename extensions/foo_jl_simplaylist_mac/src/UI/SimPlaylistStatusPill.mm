@@ -154,6 +154,11 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
         // Above the layer-backed scroll view; drawn again only when asked (D5).
         self.wantsLayer = YES;
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
+        // Nothing past its bounds. From macOS 14 a view doesn't clip unless told, and AppKit then backs it with a content
+        // layer wider than the view, for what it might draw past its edges. When the line narrows, the pill, anchored at
+        // its right, moves its origin right; that layer kept the wider line's drawing past the new right edge, as only the
+        // bounds are drawn again (P9S-G: "50" and a full bar right of "Probe 3/10" in the status trial's images).
+        self.clipsToBounds = YES;
         NSArray<NSPasteboardType> *types = playlistView.registeredDraggedTypes;
         if (types.count > 0) [self registerForDraggedTypes:types];
     }

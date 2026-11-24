@@ -7,7 +7,9 @@
 //  clip's bottom right, 6 points in, plus the overlay scroller's thickness; after a root resize, a scroller style change,
 //  in a flipped root; hidden with no room) with the list's frames untouched; that it asks for a redraw only when its line
 //  changes (D5); what it draws, in light and dark, over nothing (as with glass or the shell, where the panel has no fill
-//  of its own): the 0.94 fill, the border, the text, the stale text, the state's glyph colour and the bar; the capsule's
+//  of its own): the 0.94 fill, the border, the text, the stale text, the state's glyph colour and the bar; in a window never
+//  ordered in, composited by CARenderer from the layers, nothing outside its frame through the status trial's lines, the
+//  wide storm line, a hide and the narrow line again (P9S-G: no ghost of the wider line past its right edge); the capsule's
 //  hit test and what the list gets at its corners; a click, a Control-click and a right-click; the popover's open and
 //  close as the delegate hears them, through a test popover that opens with no window, and the press that closed it not
 //  opening it again; the pill's hide for lack of room closing an open popover, told once (C3); the panel going away (an
@@ -21,7 +23,7 @@
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
-// TEST_FRAMEWORKS: AppKit QuartzCore
+// TEST_FRAMEWORKS: AppKit QuartzCore Metal
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
@@ -29,8 +31,13 @@
 #import "../src/UI/SimPlaylistStatusPopover.h"
 #import "../../../shared/UIStyles.h"
 
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+
 #include <algorithm>
+#include <cstdio>
 #include <string>
+#include <vector>
 
 using namespace fixtures;
 using simplaylist::status::Icon;
@@ -153,7 +160,9 @@ struct PillHost {
     RecordingPopover *popover = nil;
 };
 
-PillHost pillHost(NSScrollerStyle style = NSScrollerStyleLegacy, bool flipped = false) {
+// container, when given, takes the root before the pill is made, as a panel's root is in its window when the host makes
+// the pill: the root and the scroll view layer-backed then, as the controller's are.
+PillHost pillHost(NSScrollerStyle style = NSScrollerStyleLegacy, bool flipped = false, NSView *container = nil) {
     PillHost host;
     host.root = [[(flipped ? [FlippedRoot class] : [NSView class]) alloc]
         initWithFrame:NSMakeRect(0, 0, kRoot.width, kRoot.height)];
@@ -165,6 +174,11 @@ PillHost pillHost(NSScrollerStyle style = NSScrollerStyleLegacy, bool flipped = 
     host.list.scrollView.scrollerStyle = style;
     if (flipped) [host.list.scrollView setFrameOrigin:NSMakePoint(0, kHeader)];
     [host.root addSubview:host.list.scrollView];
+    if (container) {
+        host.root.wantsLayer = YES;
+        host.list.scrollView.wantsLayer = YES;
+        [container addSubview:host.root];
+    }
     host.pill = [CountingPill pillAboveScrollView:host.list.scrollView forwardingTo:host.list.view];
     host.recorder = [[PillRecorder alloc] init];
     host.pill.delegate = host.recorder;
@@ -507,6 +521,142 @@ void testDrawing() {
         CHECK(inkCount(plain, 8, 15, NSWidth(host.pill.bounds) - 8, 18, fill, 30) < 6,
               "the text centres in the pill, so little reaches the bar's band");
     }
+}
+
+#pragma mark - Nothing left outside the pill
+
+// Every view in the window drawn and committed, as a pass of the run loop leaves them.
+void commitWindow(NSWindow *window) {
+    [window displayIfNeeded];
+    [CATransaction flush];
+}
+
+// root's layer tree as the window server composites it: CARenderer draws it into a Metal texture from what each layer holds
+// (the backing stores AppKit drew), at a point a pixel, row 0 at the top, premultiplied RGBA. renderInContext: can't show a
+// pixel a backing store kept, as it has each view draw itself again. CARenderer takes root's layer from the window's tree
+// while it draws and gives it back after; empty with no Metal device.
+std::vector<uint8_t> composited(NSView *root) {
+    static id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    static id<MTLCommandQueue> queue = [device newCommandQueue];
+    const int width = (int)NSWidth(root.bounds), height = (int)NSHeight(root.bounds);
+    if (!device || !queue || width <= 0 || height <= 0) return {};
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                          width:(NSUInteger)width
+                                                                                         height:(NSUInteger)height
+                                                                                      mipmapped:NO];
+    descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    descriptor.storageMode = MTLStorageModeShared;
+    id<MTLTexture> texture = [device newTextureWithDescriptor:descriptor];
+    CARenderer *renderer = [CARenderer rendererWithMTLTexture:texture options:@{kCARendererMetalCommandQueue: queue}];
+    renderer.layer = root.layer;
+    renderer.bounds = CGRectMake(0, 0, width, height);
+    [CATransaction flush];
+    [renderer beginFrameAtTime:CACurrentMediaTime() timeStamp:nullptr];
+    [renderer addUpdateRect:renderer.bounds];
+    [renderer render];
+    [renderer endFrame];
+    renderer.layer = nil;
+    // The renderer's work went on queue: a buffer committed after it ends after it.
+    id<MTLCommandBuffer> after = [queue commandBuffer];
+    [after commit];
+    [after waitUntilCompleted];
+    const size_t rowBytes = (size_t)width * 4;
+    std::vector<uint8_t> upward((size_t)height * rowBytes), out((size_t)height * rowBytes);
+    [texture getBytes:upward.data() bytesPerRow:rowBytes fromRegion:MTLRegionMake2D(0, 0, (NSUInteger)width,
+                                                                                    (NSUInteger)height) mipmapLevel:0];
+    // The texture's row 0 is the layer's y 0, its bottom.
+    for (int y = 0; y < height; y++) {
+        std::copy_n(upward.data() + (size_t)(height - 1 - y) * rowBytes, rowBytes, out.data() + (size_t)y * rowBytes);
+    }
+    return out;
+}
+
+// How many of render's pixels inside (or outside) rect, in the unflipped root's points, differ from base's.
+int pixelsDiffering(const std::vector<uint8_t> &render, const std::vector<uint8_t> &base, NSSize size, NSRect rect,
+                    bool inside) {
+    const int width = (int)size.width, height = (int)size.height;
+    if (render.size() != base.size() || render.size() != (size_t)width * (size_t)height * 4) return -1;
+    int count = 0;
+    for (int row = 0; row < height; row++) {
+        for (int x = 0; x < width; x++) {
+            const NSPoint centre = NSMakePoint(x + 0.5, height - row - 0.5);
+            if (NSPointInRect(centre, rect) != inside) continue;
+            const size_t at = ((size_t)row * (size_t)width + (size_t)x) * 4;
+            for (int c = 0; c < 4; c++) {
+                if (std::abs(render[at + c] - base[at + c]) > 2) {
+                    count++;
+                    break;
+                }
+            }
+        }
+    }
+    return count;
+}
+
+// The status trial's lines in a window never ordered in, as the layers composite them: "Probe 3/10" shown, the storm's
+// wider counts to "Probe 150/150" with its full bar, that line stale, hidden, then "Probe 3/10" again. Outside the pill's
+// frame every pixel is what the panel showed with no pill. On macOS 14 and later a view doesn't clip to its bounds unless
+// told (clipsToBounds), and AppKit backs one that draws with a content layer wider than the view, for what it might draw
+// past its edges; a pill that shrank, right-anchored so its origin moved right, kept its earlier, wider drawing in that
+// layer past its new right edge: the trial's images showed "50" and a full bar there, after the narrow line.
+void testNothingOutsideItsFrame() {
+    g_context = "nothing outside the pill, composited";
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, kRoot.width, kRoot.height)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentView.wantsLayer = YES;
+    // Overlay scrollers, as the panels have: the pill sits their thickness in, so there's room past its right edge.
+    PillHost host = pillHost(NSScrollerStyleOverlay, false, window.contentView);
+    commitWindow(window);
+    const std::vector<uint8_t> base = composited(host.root);
+    CHECK(!base.empty(), "a Metal device to composite with");
+    if (base.empty()) return;
+
+    const NSSize size = host.root.bounds.size;
+    const auto look = [&](const char *step) {
+        commitWindow(window);
+        const std::vector<uint8_t> now = composited(host.root);
+        const NSRect frame = host.pill.hidden ? NSZeroRect : host.pill.frame;
+        CHECK_EQ(pixelsDiffering(now, base, size, frame, false), 0,
+                 (std::string(step) + ": outside the pill's frame, as with no pill").c_str());
+        if (!host.pill.hidden) {
+            CHECK(pixelsDiffering(now, base, size, frame, true) > 100, (std::string(step) + ": the pill drawn").c_str());
+        }
+    };
+    [host.pill showLine:line("Probe 3/10", 3, 10, Icon::CircleLeftHalf) stale:NO];
+    look("Probe 3/10");
+    const CGFloat narrow = NSWidth(host.pill.frame);
+    for (uint32_t i = 1; i <= 150; i++) {
+        char text[32];
+        snprintf(text, sizeof text, "Probe %03u/150", i);
+        [host.pill showLine:line(text, i, 150, Icon::CircleLeftHalf) stale:NO];
+        if (i == 1 || i == 150) {
+            look(text);
+        } else {
+            commitWindow(window);
+        }
+    }
+    CHECK(NSWidth(host.pill.frame) > narrow + 10, "the storm's line is wider");
+    [host.pill showLine:line("Probe 150/150", 150, 150, Icon::CircleLeftHalf) stale:YES];
+    look("stale");
+    [host.pill hidePill];
+    look("hidden");
+    [host.pill showLine:line("Probe 3/10", 3, 10, Icon::CircleLeftHalf) stale:NO];
+    CHECK_DOUBLE_EQ(NSWidth(host.pill.frame), narrow, "narrow again");
+    look("Probe 3/10 again, after the hide");
+    [host.pill hidePill];
+    commitWindow(window);
+    [host.pill showLine:line("Probe 3/10", 3, 10, Icon::CircleLeftHalf) stale:NO];
+    look("the same line shown again, with no redraw");
+
+    g_context = "shrinking while shown, composited";
+    [host.pill showLine:line("Probe 150/150", 150, 150, Icon::CircleLeftHalf) stale:NO];
+    look("wide");
+    [host.pill showLine:line("Probe 3/10", 3, 10, Icon::CircleLeftHalf) stale:NO];
+    look("narrow");
+    [window close];
 }
 
 // The darkest (light) or brightest (dark) the text's ink gets, by the sum of its channels.
@@ -891,6 +1041,7 @@ int main() {
         testDrawing();
         testStaleText();
         testGlyphColours();
+        testNothingOutsideItsFrame();
         testHitTest();
         testClicks();
         testRealPopoverNeedsAWindow();
