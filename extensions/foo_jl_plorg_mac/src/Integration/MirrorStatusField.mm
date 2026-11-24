@@ -14,6 +14,9 @@
 #include "../fb2k_sdk.h"
 #import "../Core/MirrorStatusService.h"
 #include "MirrorStatusField.h"
+// [plorg mirror selftest] begin (temporary, revert before merge)
+#include "MirrorSelfTest.h"
+// [plorg mirror selftest] end
 
 #include <atomic>
 #include <cstring>
@@ -60,6 +63,11 @@ struct RefreshPass {
     std::shared_ptr<const MirrorSnapshot> from;   // last dispatched (null = none yet)
     std::shared_ptr<const MirrorSnapshot> to;
     std::vector<size_t> changed;                  // indexes into handles
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    double startTime = 0;
+    size_t collected = 0;
+    size_t unique = 0;
+    // [plorg mirror selftest] end
 };
 
 std::shared_ptr<const MirrorSnapshot> g_lastDispatched;
@@ -100,6 +108,10 @@ void finishRefreshPass(RefreshPass *pass) {
     for (size_t i : pass->changed) changed.add_item(pass->handles[i]);
     if (changed.get_count() > 0) metadb_io::get()->dispatch_refresh(changed);
     g_lastDispatched = pass->to;
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    PlorgMirrorSelfTestRefresh(CFAbsoluteTimeGetCurrent() - pass->startTime, pass->collected,
+                               pass->unique, pass->changed.size());
+    // [plorg mirror selftest] end
     delete pass;
 
     g_passRunning = false;
@@ -125,11 +137,20 @@ void startRefreshPass() {
     RefreshPass *pass = new RefreshPass();
     pass->from = g_lastDispatched;
     pass->to = target;
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    pass->startTime = CFAbsoluteTimeGetCurrent();
+    // [plorg mirror selftest] end
     collectHandles(pass->handles);
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    pass->collected = pass->handles.get_count();
+    // [plorg mirror selftest] end
 
     dispatch_async(refreshQueue(), ^{
         pass->handles.sort_by_pointer_remove_duplicates();
         const size_t count = pass->handles.get_count();
+        // [plorg mirror selftest] begin (temporary, revert before merge)
+        pass->unique = count;
+        // [plorg mirror selftest] end
         for (size_t i = 0; i < count; i++) {
             if ((i & 4095) == 0 && g_quitting.load()) break;
             const char *path = pass->handles[i]->get_path();

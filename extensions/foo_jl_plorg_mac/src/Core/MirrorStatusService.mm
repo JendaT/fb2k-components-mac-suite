@@ -17,6 +17,10 @@
 
 #import <DiskArbitration/DiskArbitration.h>
 
+// [plorg mirror selftest] begin (temporary, revert before merge)
+#include "../Integration/MirrorSelfTest.h"
+// [plorg mirror selftest] end
+
 #include <sys/mount.h>
 #include <pwd.h>
 #include <unistd.h>
@@ -458,6 +462,12 @@ static void mirrorDiskChanged(DADiskRef disk, CFArrayRef keys, void *context) {
     std::string bsd = bsdName ? bsdName : "";
     NSString *path = mountPathFromDescription(desc);
 
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    PlorgMirrorSelfTestDiskEvent(kind == PlorgMirrorDiskEventAppeared ? "appeared"
+                                 : kind == PlorgMirrorDiskEventDisappeared ? "disappeared" : "changed",
+                                 bsd, uuid, path);
+    // [plorg mirror selftest] end
+
     if (_uuid.length == 0) return;
     BOOL matches = uuid && [uuid isEqualToString:_uuid];
     BOOL isOurDisk = !bsd.empty() && bsd == _bsdName;
@@ -578,6 +588,11 @@ static void mirrorDiskChanged(DADiskRef disk, CFArrayRef keys, void *context) {
     _scanning = NO;
     if (_stopped) return;
 
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    PlorgMirrorSelfTestScan(seconds, result->fileCount, result->ok, result->error,
+                            generation != _generation);
+    // [plorg mirror selftest] end
+
     BOOL failedWithoutIndex = NO;
     if (generation == _generation) {
         if (result->ok) {
@@ -633,6 +648,9 @@ static void mirrorDiskChanged(DADiskRef disk, CFArrayRef keys, void *context) {
         snapshot->state = MirrorState::Indexing;
     }
     setCurrentSnapshot(std::move(snapshot));
+    // [plorg mirror selftest] begin (temporary, revert before merge)
+    PlorgMirrorSelfTestSnapshot();
+    // [plorg mirror selftest] end
 
     if (self.snapshotPublishedHandler) self.snapshotPublishedHandler();
     [self postStatus];
