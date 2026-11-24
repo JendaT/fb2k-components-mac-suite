@@ -7033,11 +7033,14 @@ with tempfile.TemporaryDirectory() as folder:
     check("status: and on a wrong control", (done.returncode, done.stdout.strip()),
           (2, st_wrong(extra=[report.STATUS_REAL_QUIT])))
 
-# Decorated rows (p9s-design S7 G1, C9; measure_open_path.sh --decorated): decoratedok (List, then Rows, every track row in
-# view with its icon) passes; each failing case is a copy of it with one thing broken.
+# Decorated rows (p9s-design S7 G1, S8 G2, C9; measure_open_path.sh --decorated): decoratedok (List, then Rows, then List
+# with header style 3, every track row in view with its icon, and in the last exactly the groups in reach asked for, each in
+# view with its badge) passes; each failing case is a copy of it with one thing broken.
 DC_OK = "decoratedok.decorated.r1.app.a1"
 DC_LIST = report.DECORATED_STEP_WHAT["list"]
 DC_ROWS = report.DECORATED_STEP_WHAT["rows"]
+DC_LIST3 = report.DECORATED_STEP_WHAT["list3"]
+DC_GROUPS = report.DECORATED_GROUPS_WHAT["list3"]
 
 
 def dc_case(change=None):
@@ -7074,7 +7077,8 @@ check("decorated: decoratedok passes", dc_case(), "pass")
 check("decorated: its checks", [what for what, _, _ in report.decorated_checks(report.verdict_launch(
     os.path.join(FIXTURES, DC_OK)))], [
     "The trial ran to its end", report.DECORATED_PROVIDER, report.DECORATED_SETTLE, report.DECORATED_STEPS, DC_LIST, DC_ROWS,
-    report.DECORATED_QUIT_CLEAN, report.DECORATED_PLAYED])
+    DC_LIST3, DC_GROUPS, report.DECORATED_QUIT_CLEAN, report.DECORATED_PLAYED])
+check("decorated: the pass line the gate greps", "groups asked for only where visible" in DC_GROUPS, True)
 check("decorated: Rows drew no icon (the build before G1)", dc_case(dc_step("rows", "inked", "0")),
       dc_fail(DC_ROWS))
 check("decorated: and says so", [evidence for what, _, evidence in report.decorated_checks(report.verdict_launch(
@@ -7088,8 +7092,38 @@ check("decorated: no track row in view", dc_case(lambda folder: [dc_step("rows",
 check("decorated: List's control fails too", dc_case(dc_step("list", "inked", "0")), dc_fail(DC_LIST))
 check("decorated: no provider", dc_case(lambda folder: (pf_field("trial_begin", "provider", "0")(folder),
                                                         dc_step("list", "gutter", "0")(folder),
-                                                        dc_step("rows", "gutter", "0")(folder))),
+                                                        dc_step("rows", "gutter", "0")(folder),
+                                                        dc_step("list3", "gutter", "0")(folder))),
       dc_fail(report.DECORATED_PROVIDER))
+check("decorated: header style 3's groups, and says so", [evidence for what, _, evidence in report.decorated_checks(
+    report.verdict_launch(os.path.join(FIXTURES, DC_OK))) if what == DC_GROUPS],
+      ["groups=4 reach=10 group_asks=10 asks_outside=0 asks_missing=0 badged=4"])
+check("decorated: style 3 asked for no group (the build before G2)", dc_case(lambda folder: [
+    dc_step("list3", key, value)(folder) for key, value in (("group_asks", "0"), ("asks_missing", "10"), ("badged", "0"))]),
+      dc_fail(DC_GROUPS))
+check("decorated: a group asked for out of reach", dc_case(lambda folder: [
+    dc_step("list3", key, value)(folder) for key, value in (("group_asks", "11"), ("asks_outside", "1"))]),
+      dc_fail(DC_GROUPS))
+check("decorated: an ask outside even at the reach's count", dc_case(dc_step("list3", "asks_outside", "1")),
+      dc_fail(DC_GROUPS))
+check("decorated: a group in reach not asked for", dc_case(dc_step("list3", "asks_missing", "1")), dc_fail(DC_GROUPS))
+check("decorated: fewer asks than the reach", dc_case(dc_step("list3", "group_asks", "9")), dc_fail(DC_GROUPS))
+check("decorated: a group in view with no badge", dc_case(dc_step("list3", "badged", "3")), dc_fail(DC_GROUPS))
+check("decorated: no group in view", dc_case(lambda folder: [
+    dc_step("list3", key, "0")(folder) for key in ("groups", "badged")]), dc_fail(DC_GROUPS))
+check("decorated: nothing in reach", dc_case(lambda folder: [
+    dc_step("list3", key, "0")(folder) for key in ("reach", "group_asks")]), dc_fail(DC_GROUPS))
+check("decorated: a line with no group counts", dc_case(edit_file("events-1.tsv", lambda lines: [
+    " ".join(w for w in l.split(" ") if not w.startswith("group_asks=")) if " step=list3 " in l else l for l in lines])),
+      dc_fail(DC_GROUPS))
+check("decorated: header style 3 never taken", dc_case(dc_step("list3", "header", "0")), dc_fail(report.DECORATED_STEPS))
+check("decorated: the group counts of a step not marked groups go unchecked", dc_case(dc_step("list", "asks_missing", "9")),
+      "pass")
+check("decorated: and unmarked, list3's are too", dc_case(lambda folder: (
+    dc_plan(lambda plan: plan["trials"][0]["steps"][2].pop("groups"))(folder),
+    dc_step("list3", "group_asks", "0")(folder))), "pass")
+check("decorated: the list3 step missing", dc_case(pf_drop(" step=list3 ")),
+      dc_fail(report.DECORATED_STEPS, DC_LIST3, DC_GROUPS))
 check("decorated: decorations off in a step", dc_case(dc_step("rows", "decorations", "0")), dc_fail(report.DECORATED_PROVIDER))
 check("decorated: Rows never taken", dc_case(dc_step("rows", "style", "0")), dc_fail(report.DECORATED_STEPS))
 check("decorated: a step that timed out", dc_case(dc_step("rows", "settle", "timeout")), dc_fail(report.DECORATED_STEPS))

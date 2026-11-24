@@ -435,18 +435,22 @@
 #                  set (one missing, or one more) prints "fail: control wrong: " and the difference, and exits 2.
 #   --no-provider  The status trial with no provider registered: nothing is added to the panel, no hop is queued on any
 #                  hook, no line is read (D3, C7). Not with --layout or --status-fault.
-#   --decorated    A decorator provider's row icons where each style draws them (p9s-design S7 G1, C9), with no playback:
-#                  one launch on a fresh run copy with the 10k fixture active and the probe's own decorator registered
-#                  (probe_sandbox.sh launch --decorator), which tints and marks every track. Once the launch has settled,
-#                  two steps through the config overlay: List (display_style 0), the control, then Rows with light headers
-#                  (display_style 1). Each waits for its style, its decorations in view and a draw that has stood, then
-#                  renders what's in view and reads each track row wholly in it: List's gutter column, or Rows' slot just
-#                  left of the length's gap, must not be one colour where the row has an icon, and must be where it has
-#                  none. decorated-list.png and decorated-rows.png land in the launch's folder (they show the list: look,
-#                  don't publish). The verdict is probe_report.py --decorated-verdict: the provider registered and the
-#                  16 pt gutter taken, every step in its style and settled, every track row in view with its icon drawn
-#                  in each step, the launch quit clean. A label, --component, --dry-run and --no-daily-ok, nothing else.
-#                  See "Decorated rows" in docs/OPEN_PATH_PROBE.md.
+#   --decorated    A decorator provider's row icons where each style draws them (p9s-design S7 G1, S8 G2, C9), with no
+#                  playback: one launch on a fresh run copy with the 10k fixture active and the probe's own decorator
+#                  registered (probe_sandbox.sh launch --decorator), which tints and marks every track and badges every
+#                  group. Once the launch has settled, three steps through the config overlay: List (display_style 0), the
+#                  control, then Rows with light headers (display_style 1), then List with header style 3, the header under
+#                  the cover (header_display_style 3). Each waits for its style, its decorations in view and a draw that has
+#                  stood, then renders what's in view and reads each track row wholly in it: List's gutter column, or Rows'
+#                  slot just left of the length's gap, must not be one colour where the row has an icon, and must be where
+#                  it has none. The render's draw is watched for the groups it asks to be prepared: in the header style 3
+#                  step exactly the detected groups the rows in view and 32 rows each way meet, and each group in view has
+#                  its badge. decorated-list.png, decorated-rows.png and decorated-list3.png land in the launch's folder
+#                  (they show the list: look, don't publish). The verdict is probe_report.py --decorated-verdict: the
+#                  provider registered and the 16 pt gutter taken, every step in its style and settled, every track row in
+#                  view with its icon drawn in each step, groups asked for only where visible in the header style 3 step,
+#                  the launch quit clean. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Decorated
+#                  rows" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -2910,9 +2914,10 @@ run_status() {
 
 # ---------------------------------------------------------------------------------- decorated rows
 
-# p9s-design S7 and C9: the steps, each a name and the settings it writes through the config overlay. list is the control
-# (List's gutter column, from before 2.0), rows is G1 (Rows' slot left of the length).
-DECORATED_STEPS_JSON='[{"name": "list", "settings": {"display_style": 0}}, {"name": "rows", "settings": {"display_style": 1, "rows_group_headers": 1}}]'
+# p9s-design S7, S8 and C9: the steps, each a name and the settings it writes through the config overlay. list is the control
+# (List's gutter column, from before 2.0), rows is G1 (Rows' slot left of the length), list3 is G2 (List's header style 3
+# asks for the groups its rows meet), with "groups" asking the verdict for its group checks.
+DECORATED_STEPS_JSON='[{"name": "list", "settings": {"display_style": 0}}, {"name": "rows", "settings": {"display_style": 1, "rows_group_headers": 1}}, {"name": "list3", "settings": {"display_style": 0, "header_display_style": 3}, "groups": 1}]'
 
 # One launch on a fresh copy with the 10k fixture active, the probe's decorator registered, and a quit-check: no crash at the
 # quit. No owner: the trial's settings stay in the overlay, as the estimated trial's do.
@@ -2926,7 +2931,7 @@ decorated_attempt() {
     QUIT_CHECK=1
     DECORATOR=(--decorator)
     TRIALS_JSON="{\"kind\": \"decorated\", \"steps\": $DECORATED_STEPS_JSON}"
-    TRIALS_TEXT="decorated: the probe's decorator, then List (the control) and Rows through the config overlay, each step's icons in view read from a render"
+    TRIALS_TEXT="decorated: the probe's decorator, then List (the control), Rows and List with header style 3 through the config overlay, each step's icons and groups in view read from a render"
     run_launch "$LABEL.decorated.r1.app" decorated 1 app
     result=$?
     DECORATOR=()

@@ -910,10 +910,12 @@ def status_trial(index, trial):
                  "reads=%d shown=1 stops=%d" % (now, index, "noguard" if late else "guarded", late, late, late, 1 - late))
     lines.append("# trial_end\t%d\tindex=%d kind=status status=ok elapsed_ms=18000 guard_stops=0" % (now, index))
 
-# p9s-design S7 and C9: the decorated trial, as the probe writes it for a build that draws the decorator's icon in each step's
-# style: every track row in view with its place, its icon and ink there. The provider is the launch's SPL_PROBE_DECORATOR
-# (launch --decorator), recorded in decorated_env; with none, no gutter and nothing decorated. With app_mode
-# decorated_rows_blank the Rows step's places stay blank, as a build from before G1 draws them.
+# p9s-design S7, S8 and C9: the decorated trial, as the probe writes it for a build that draws the decorator's icon in each
+# step's style: every track row in view with its place, its icon and ink there; and in header style 3 exactly the groups in
+# reach asked for, each in view with its badge. The provider is the launch's SPL_PROBE_DECORATOR (launch --decorator),
+# recorded in decorated_env; with none, no gutter and nothing decorated. With app_mode decorated_rows_blank the Rows step's
+# places stay blank, as a build from before G1 draws them; with decorated_groups_none header style 3 asks for no group, as a
+# build from before G2.
 def decorated_trial(index, trial):
     global now
     provider = os.environ.get("SPL_PROBE_DECORATOR") == "1"
@@ -928,12 +930,19 @@ def decorated_trial(index, trial):
         now += 600000000
         name = step["name"]
         style = step["settings"].get("display_style", 0)
+        header = step["settings"].get("header_display_style", 0)
         rows = 14 if style == 1 else 31
         drawn = provider and not (mode == "decorated_rows_blank" and style == 1)
-        lines.append("# decorated_step\t%d\tindex=%d step=%s asked=%d style=%d gutter=%d decorations=%d rows=%d slots=%d "
-                     "decorated=%d inked=%d stray=0 settle=ok waited_ms=600 draws=2"
-                     % (now, index, name, style, style, 16 if provider else 0, 1 if provider else 0, rows,
-                        rows if provider else 0, rows if provider else 0, rows if drawn else 0))
+        # Groups of 8 in List: 31 rows in view meet 4 groups, and with 32 rows each way 10.
+        groups, reach = (2, 8) if style == 1 else (4, 10)
+        asks = reach if provider and style == 0 and header == 3 and mode != "decorated_groups_none" else 0
+        badged = groups if provider and (header != 3 or asks) else 0
+        lines.append("# decorated_step\t%d\tindex=%d step=%s asked=%d style=%d header=%d column=80 gutter=%d decorations=%d "
+                     "rows=%d slots=%d decorated=%d inked=%d stray=0 groups=%d reach=%d group_asks=%d asks_outside=0 "
+                     "asks_missing=%d badged=%d settle=ok waited_ms=600 draws=2"
+                     % (now, index, name, style, style, header, 16 if provider else 0, 1 if provider else 0, rows,
+                        rows if provider else 0, rows if provider else 0, rows if drawn else 0, groups, reach, asks,
+                        reach - asks, badged))
         png = "decorated-%s.png" % name
         write_png(os.path.join(os.path.dirname(plan_path), png), 90)
         lines.append("# decorated_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, png))
@@ -5288,7 +5297,7 @@ if report_of pf3 | grep -q 'layout_changed: cut=1'; then ok; else bad "the repor
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: decorated rows (p9s-design S7, C9)"
-plan_decorated() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], [(s["name"], s["settings"]) for s in t["steps"]], p.get("pin_settings"), p["matrix"])' "$1"; }
+plan_decorated() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], [(s["name"], s["settings"], s.get("groups")) for s in t["steps"]], p.get("pin_settings"), p["matrix"])' "$1"; }
 expect_measure "it needs a label" 1 -- --decorated
 expect_measure "not with the status line" 1 -- --decorated --status --label dec0
 output_has "says so" "--decorated takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
@@ -5301,17 +5310,18 @@ expect_measure "nor a matrix" 1 -- --decorated --matrix hit --label dec0
 expect_measure "a dry run" 0 -- --decorated --label decdry --dry-run
 output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
 output_has "the provider registered" "--plan-file $ROOT/out/decdry.decorated.r1.app.a1/plan-input.json --decorator"
-output_has "the launch" "decdry.decorated.r1.app.a1: decorated: the probe's decorator, then List (the control) and Rows through the config overlay, each step's icons in view read from a render"
+output_has "the launch" "decdry.decorated.r1.app.a1: decorated: the probe's decorator, then List (the control), Rows and List with header style 3 through the config overlay, each step's icons and groups in view read from a render"
 output_has "the quit's check" "probe_sandbox.sh quit-check decdry.decorated.r1.app.a1"
 output_has "where the renders land" "decdry.decorated.r1.app.a<n>/decorated-*.png"
 output_has "the verdict to come" "probe_report.py --decorated-verdict"
 same "it writes nothing" "$(launch_folders decdry)" "0"
 expect_measure "the launch" 0 -- --decorated --label dec1
 output_has "its verdict" "Decorated rows: pass"
-same "the plan: the trial, List then Rows through the overlay, nothing pinned" "$(plan_decorated "$ROOT/out/dec1.decorated.r1.app.a1/plan.json")" \
-    "['decorated'] [('list', {'display_style': 0}), ('rows', {'display_style': 1, 'rows_group_headers': 1})] None decorated"
+same "the plan: the trial, List, Rows and List with header style 3 through the overlay, nothing pinned" "$(plan_decorated "$ROOT/out/dec1.decorated.r1.app.a1/plan.json")" \
+    "['decorated'] [('list', {'display_style': 0}, None), ('rows', {'display_style': 1, 'rows_group_headers': 1}, None), ('list3', {'display_style': 0, 'header_display_style': 3}, 1)] None decorated"
 same "with the provider asked for" "$(cat "$FAKE/decorated_env")" "1"
-same "the renders in the launch's folder" "$(ls "$ROOT/out/dec1.decorated.r1.app.a1" | grep -c '^decorated-.*\.png$')" "2"
+same "the renders in the launch's folder" "$(ls "$ROOT/out/dec1.decorated.r1.app.a1" | grep -c '^decorated-.*\.png$')" "3"
+if report_of dec1 | grep -q '^| List, header style 3: groups asked for only where visible, every one in reach, each badge in view answered (G2) | pass |'; then ok; else bad "the report has no passing group row for header style 3"; fi
 same "its quit checked" "$(inflight_status dec1.decorated.r1.app.a1)" "clean"
 if report_of dec1 | grep -q '^## Decorated rows'; then ok; else bad "the report has no Decorated rows section"; fi
 expect_measure "a rerun has nothing to do" 0 -- --decorated --label dec1
@@ -5321,6 +5331,10 @@ expect_measure "Rows with no icon in its slot fails it (G1)" 2 -- --decorated --
 output_has "says which" "Decorated rows: fail: Rows: every track row in view draws the decorator's icon in its slot left of the length (G1)"
 output_has "and exits" "a check of the decorated trial failed"
 if report_of dec2 | grep -q '^- decorated rows, decorated r1 app: Rows: every track row in view'; then ok; else bad "the report doesn't flag the failed decorated launch"; fi
+echo decorated_groups_none > "$FAKE/app_mode"
+expect_measure "header style 3 asking for no group fails it (G2)" 2 -- --decorated --label dec3
+output_has "says which" "Decorated rows: fail: List, header style 3: groups asked for only where visible, every one in reach, each badge in view answered (G2)"
+if report_of dec3 | grep -q '^- decorated rows, decorated r1 app: List, header style 3: groups asked for only where visible'; then ok; else bad "the report doesn't flag the decorated launch whose style 3 asked for no group"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

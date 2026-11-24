@@ -1359,7 +1359,7 @@ a held worker lets a quit go, and marks `worker_released` with `a` = 0. The wind
 **The provider.** `probe_sandbox.sh launch --decorator` sets `SPL_PROBE_DECORATOR=1`, and the probe's constructor then registers its own
 `jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every launch but these and `--decorated`'s ("Decorated rows") has none. It tints and marks every track and badges every group
 it's asked about, so anything asked of it shows. `noteGroupBadgeAsked` in `playlistView:groupDecorationForGroup:` and `noteGroupPrepared` just inside the guard
-in `prepareDecorationsForRowRange:` count by group. With the gutter it adds, these launches' columns start 16 pt further on, which is why they aren't timed or compared.
+in `prepareDecorationsForRowRange:` (and for each group in `prepareDecorationsForGroupRange:`, which Grid and List's header style 3 call) count by group. With the gutter it adds, these launches' columns start 16 pt further on, which is why they aren't timed or compared.
 
 **The second launch** (`r2`), with `quit_held`: opens the same way, and with the worker at the hold it quits, `quit-check` judges the quit, and the gate has to end the
 hold with no task left and no crash report.
@@ -2844,8 +2844,9 @@ Kinds:
 - `status`: under "Status line" (S6). `measure_open_path.sh --status` writes it, with `provider` (false for `--no-provider`),
   `f10k` and `f50k`, and `rule` (`panels` or `mixed`) for a rule layout. With a rule it makes a scratch playlist in the run copy
   and removes it; the glass image sets a setting in the config overlay and takes it out.
-- `decorated`: under "Decorated rows" (S7, C9). `measure_open_path.sh --decorated` writes it, with its `steps`, each a `name`
-  and the `settings` it writes through the config overlay. It changes nothing in the run copy.
+- `decorated`: under "Decorated rows" (S7, S8, C9). `measure_open_path.sh --decorated` writes it, with its `steps`, each a
+  `name`, the `settings` it writes through the config overlay and, for the verdict alone, `groups` on a step whose group asks
+  it checks. It changes nothing in the run copy.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -4325,34 +4326,46 @@ CGEvent-made wheel event sent to the pill scrolls the list, and the images.
 
 ## Decorated rows
 
-S7 (`code-reviews/2026-11-05-v2/p9s-design.md` section 7, G1) with C9's decorated launch: with a decorator provider, Rows
-draws each track row's icon in a 16 pt slot taken from the right end of its text band, just left of the length's gap, as
-List draws it in its gutter column. Unit tests (`Tests/SimPlaylistViewRowsTests.mm`) hold the pixels window-less; this is the
-same in the real host, with a provider. With no provider nothing changes, which the classic, styles and roles shot sets
+S7 and S8 (`code-reviews/2026-11-05-v2/p9s-design.md` section 7, G1 and G2) with C9's decorated launch: with a decorator
+provider, Rows draws each track row's icon in a 16 pt slot taken from the right end of its text band, just left of the
+length's gap, as List draws it in its gutter column (G1); and List's header style 3, which has no header rows, asks for the
+group decorations of the detected groups its prepared rows meet, so a group's badge shows under its cover (G2). Unit tests
+(`Tests/SimPlaylistViewRowsTests.mm`, `Tests/SimPlaylistViewDrawTests.mm`) hold the pixels and the asks window-less; this is
+the same in the real host, with a provider. With no provider nothing changes, which the classic, styles and roles shot sets
 compared against their references show (C6), not this.
 
 `measure_open_path.sh --decorated --label <name>` runs it, with no playback: one launch on a fresh run copy with the 10k
 fixture active, `probe_sandbox.sh launch --decorator` (the estimated trial's provider, `probe_decorator`, which tints and
 marks every track with `jl_icon_circle_open` and badges every group it's asked about), a quit-check after it, its plan
 `{"kind": "decorated", "steps": [{"name": "list", "settings": {"display_style": 0}}, {"name": "rows", "settings":
-{"display_style": 1, "rows_group_headers": 1}}]}`. No owner: the steps' settings stay in the config overlay, as the
-estimated trial's do. The trial (`decorated`), from the first draw:
+{"display_style": 1, "rows_group_headers": 1}}, {"name": "list3", "settings": {"display_style": 0, "header_display_style":
+3}, "groups": 1}]}`. No owner: the steps' settings stay in the config overlay, as the estimated trial's do. The trial
+(`decorated`), from the first draw:
 
 1. Waits for the launch to settle as the prefs trial does (D309), `# decorated_settle`, then `# trial_begin` with
    `provider` (1 when `SPL_PROBE_DECORATOR=1` registered the provider), the plan's `steps` and the panel's `gutter`.
 2. Each step writes its settings through the config overlay, as a styles step does, posts
    `SimPlaylistSettingsChangedNotification` and marks the panel for display (a step that changes nothing still needs its
    draw). It waits for the settings applied, the style asked for taken, no panel work out, every decoration in view
-   answered (`estimatedDecorationsPending`, the estimated trial's) and a draw that has stood for `kSettledQuietNs`, up to
-   15 s. List is the control: its gutter column has drawn the icon since 1.x. Rows is G1.
+   answered (`estimatedDecorationsPending`, the estimated trial's: each track row's, each header row's group's, and in List's
+   header style 3 each detected group's the rows in view meet, while a group column shows it) and a draw that has stood for
+   `kSettledQuietNs`, up to 15 s. List is the control: its gutter column has drawn the icon since 1.x. Rows is G1. list3,
+   List with the header under the cover, is G2.
 3. The look: a render of what's in view through `cacheDisplayInRect:`, as the estimated trial's look takes it, and for each
    track row wholly in view (top to bottom) the place its style draws the icon, `-spl_probeIconSlotForRow:`: List's gutter
    column, or Rows' slot from the row's cached text and the same helpers the draw uses (`rowsTrailing`, `rowsIconSlot`),
    empty with no gutter, in Grid, or in Rows with no text cached or no room. That place, less 3 pt all round (the focus
-   ring's 2 pt stroke at the row's edges and on List's gutter's left), is read for one colour. Then `# decorated_step`:
-   `step asked style gutter decorations rows slots decorated inked stray settle waited_ms draws`, where `rows` is the track
-   rows wholly in view, `slots` those whose place is in view, `decorated` those with an icon `IconGlyphs.h` knows, `inked`
-   those whose place isn't one colour, and `stray` places not one colour with no icon. The render goes next to the plan as
+   ring's 2 pt stroke at the row's edges and on List's gutter's left), is read for one colour. While the render draws,
+   `noteGroupPrepared` records the groups that draw of the trial's view asks to be prepared (S8). Then `# decorated_step`:
+   `step asked style header column gutter decorations rows slots decorated inked stray groups reach group_asks asks_outside
+   asks_missing badged settle waited_ms draws`, where `header` is the view's header style, `column` its group column's
+   width, `rows` the track rows wholly in view, `slots` those whose place is in view, `decorated` those with an icon
+   `IconGlyphs.h` knows, `inked` those whose place isn't one colour, and `stray` places not one colour with no icon;
+   `groups` the detected groups the rows in view meet, `reach` the detected groups those rows and 32 more each way meet
+   (List's draw's overscan, `kDecoratedOverscanRows`), `group_asks` the groups the render's draw asked for, `asks_outside`
+   those out of reach, `asks_missing` those in reach it didn't ask for, and `badged` the groups in view whose badge the cache
+   has. In styles 0 to 2 the header rows ask instead, through the row range, which the row provider skips when it's the range
+   it last prepared, so their group counts are for the record only. The render goes next to the plan as
    `decorated-<step>.png` (`# decorated_png`): it shows the library, so look, don't publish.
 4. `# trial_end` with `status` (ok, no_panel or error), the steps done and `decorate_calls`. The overlay stays on to the end
    of the process.
@@ -4364,24 +4377,28 @@ estimated trial's do. The trial (`decorated`), from the first draw:
 | The trial ran to its end | `trial_end status=ok` |
 | The probe's decorator was registered and the panel took its 16 pt gutter | `trial_begin provider=1`, each step's `gutter=16 decorations=1` |
 | The launch settled before the first step | `decorated_settle status=ok` |
-| Every step of the plan ran, drew in its style and settled with its decorations in view answered | a line per planned step, in order, `style` the step's `display_style`, `settle=ok` |
+| Every step of the plan ran, drew in its style and settled with its decorations in view answered | a line per planned step, in order, `style` the step's `display_style`, `header` its `header_display_style` where it gives one, `settle=ok` |
 | List, the control: every track row in view has its icon in the gutter column | the list step's `rows` > 0, and `slots`, `decorated` and `inked` all `rows`, `stray=0` |
 | Rows: every track row in view draws the decorator's icon in its slot left of the length (G1) | the same for the rows step |
+| List, header style 3: every track row in view has its icon in the gutter column | the same for the list3 step |
+| List, header style 3: groups asked for only where visible, every one in reach, each badge in view answered (G2) | for a step the plan marks `groups`: `groups` > 0, `reach` > 0 and `group_asks` = `reach`, `asks_outside=0`, `asks_missing=0`, `badged` = `groups` |
 | The launch quit clean | `quit=clean` (quit-check: no crash report) |
 | Nothing played | no `# guard` line |
 
 On a build from before S7 the Rows step reads `inked=0` and the List step passes, which tells a Rows draw without its icon
-from a provider that answered nothing. The report's "Decorated rows" section holds the checks for each launch of a label and
-flags a failing one. `Tests/probe_report_check.py` holds the verdict on a fixture (`decoratedok`), each check broken one at a
-time; `probe_sandbox_selftest.sh` the driver's refusals, the plan and the provider asked for, and a Rows step with blank
-slots failing it.
+from a provider that answered nothing. A view that asks for no group in header style 3, as before S8, reads `group_asks=0`
+and `asks_missing` = `reach` in the list3 step, which fails the group check; an archive older than this trial's S8 step
+writes no group counts at all, which fails it too. The report's "Decorated rows" section holds the checks for each launch of
+a label and flags a failing one. `Tests/probe_report_check.py` holds the verdict on a fixture (`decoratedok`),
+each check broken one at a time; `probe_sandbox_selftest.sh` the driver's refusals, the plan and the provider asked for, a Rows
+step with blank slots failing it, and a list3 step asking for no group failing it.
 
 **C5.** The view's two readers are named for the release gate (`spl_probeIconSlotForRow:` and
 `rows_spl_probeIconSlotForRow:`, each under `#if SIMPLAYLIST_PROBE`), so `nm <release binary> | grep -cE
 'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` would count them if one leaked.
 
-**Not verified in the host** until `--decorated` runs on this step's archive: the whole trial. S8 (G2) adds a List header
-style 3 step and its group checks to the same trial.
+**Not verified in the host** until `--decorated` runs on S8's archive: the whole trial, the list3 step and its group checks
+with it.
 
 ## Census
 

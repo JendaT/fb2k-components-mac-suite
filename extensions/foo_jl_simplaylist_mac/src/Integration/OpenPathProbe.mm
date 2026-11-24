@@ -15972,9 +15972,22 @@ void writeStatusExit(FILE *file) {
 // left of the length's gap) and whether that place, less kDecoratedSlotInsetPt all round (the focus ring's 2 pt stroke at
 // the row's edges and List's gutter's left), is one colour. The render goes next to the plan as decorated-<step>.png: it
 // shows the library. The overlay stays on to the end of the process, so nothing the panel writes from the first step on
-// reaches the run copy.
+// reaches the run copy. S8 (G2): the same render's draw is watched for the group decorations it asks for (noteGroupPrepared,
+// for the trial's view alone), against the detected groups the rows in view and List's overscan meet, and each group in view
+// is read for its badge, so a List header style 3 step shows whether groups are asked for only where visible.
 constexpr uint64_t kDecoratedStepWaitNs = 15 * NSEC_PER_SEC;
 constexpr CGFloat kDecoratedSlotInsetPt = 3;
+// The rows List's draw prepares decorations for beyond the ones it draws, each way (drawSparseModelInRect:'s overscan).
+constexpr NSInteger kDecoratedOverscanRows = 32;
+
+// The groups a draw of the trial's view asks to be prepared while the look renders it (S8, G2), from noteGroupPrepared: the
+// row provider's header-row and group-range preparations both note there.
+struct DecoratedGroupSpy {
+    bool on = false;
+    const void *view = nullptr;
+    std::set<NSInteger> asked;
+};
+DecoratedGroupSpy g_decoratedGroupSpy;  // main thread
 
 struct DecoratedRun {
     NSUInteger index = 0;
@@ -16028,6 +16041,48 @@ DecoratedLook decoratedLook(SimPlaylistView *view, NSBitmapImageRep *rep) {
     return look;
 }
 
+// What a step's render asked of the group decorations, against what List's draw asks in header style 3: the detected groups
+// the rows it draws and kDecoratedOverscanRows each way meet (styles 0 to 2 ask through their header rows instead, so their
+// counts are only for the record). In List and Rows; Grid's tiles aren't rows, and every ask counts as outside there.
+struct DecoratedGroups {
+    unsigned groups = 0;   // detected groups the rows in view meet
+    unsigned reach = 0;    // detected groups the rows in view and the overscan meet
+    unsigned asks = 0;     // groups the render's draw asked to be prepared
+    unsigned outside = 0;  // of those, out of reach
+    unsigned missing = 0;  // in reach and not asked for
+    unsigned badged = 0;   // of the groups in view, those whose badge the cache has
+};
+
+DecoratedGroups decoratedGroups(SimPlaylistView *view, const std::set<NSInteger> &asked) {
+    DecoratedGroups out;
+    out.asks = (unsigned)asked.size();
+    const NSInteger total = [view rowCount];
+    if ([view probeDisplayStyle] == simplaylist::kDisplayStyleGrid || total <= 0 || view.groupStarts.count == 0) {
+        out.outside = out.asks;
+        return out;
+    }
+    NSInteger first = 0;
+    NSInteger last = 0;
+    [view probeRowsInRect:view.visibleRect first:&first last:&last];
+    const NSInteger inFirst = [view groupIndexForRow:first];
+    const NSInteger inLast = [view groupIndexForRow:last];
+    const NSInteger reachFirst = [view groupIndexForRow:std::max<NSInteger>(0, first - kDecoratedOverscanRows)];
+    const NSInteger reachLast = [view groupIndexForRow:std::min<NSInteger>(total - 1, last + kDecoratedOverscanRows)];
+    for (NSInteger group = std::max<NSInteger>(0, reachFirst); group <= reachLast; group++) {
+        if (![view isGroupDetected:group]) continue;
+        out.reach++;
+        if (!asked.count(group)) out.missing++;
+        if (group < inFirst || group > inLast) continue;
+        out.groups++;
+        GroupDecoration *decoration = view.decorationsEnabled ? [view probeGroupDecorationAt:group] : nil;
+        if (decoration.badgeText.length > 0) out.badged++;
+    }
+    for (const NSInteger group : asked) {
+        if (group < reachFirst || group > reachLast) out.outside++;
+    }
+    return out;
+}
+
 void decoratedEnd(const DecoratedRunPtr &run, const char *status) {
     note("trial_end", "index=%lu kind=decorated status=%s elapsed_ms=%llu steps=%lu decorate_calls=%llu",
          (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, (unsigned long)run->step,
@@ -16047,14 +16102,22 @@ void decoratedLookStep(DecoratedRunPtr run, const char *settle) {
         if (std::isalnum((unsigned char)*c) || *c == '_' || *c == '-') name += *c;
     }
     if (name.empty() || name.size() > 32) name = formatted("step%lu", (unsigned long)run->step);
+    g_decoratedGroupSpy = DecoratedGroupSpy();
+    g_decoratedGroupSpy.view = (__bridge const void *)view;
+    g_decoratedGroupSpy.on = true;
     NSBitmapImageRep *rep = estimatedRender(view);
+    g_decoratedGroupSpy.on = false;
     const DecoratedLook look = decoratedLook(view, rep);
+    const DecoratedGroups groups = decoratedGroups(view, g_decoratedGroupSpy.asked);
     note("decorated_step",
-         "index=%lu step=%s asked=%ld style=%ld gutter=%.0f decorations=%d rows=%u slots=%u decorated=%u inked=%u stray=%u "
+         "index=%lu step=%s asked=%ld style=%ld header=%ld column=%.0f gutter=%.0f decorations=%d rows=%u slots=%u "
+         "decorated=%u inked=%u stray=%u groups=%u reach=%u group_asks=%u asks_outside=%u asks_missing=%u badged=%u "
          "settle=%s waited_ms=%llu draws=%llu",
          (unsigned long)run->index, name.c_str(), (long)run->asked, (long)[view probeDisplayStyle],
-         view.decorationGutterWidth, view.decorationsEnabled ? 1 : 0, look.rows, look.slots, look.decorated, look.inked,
-         look.stray, settle, (nowNs() - run->stepNs) / NSEC_PER_MSEC, g_drawCount - run->drawsAtPost);
+         (long)view.headerDisplayStyle, view.groupColumnWidth, view.decorationGutterWidth, view.decorationsEnabled ? 1 : 0,
+         look.rows, look.slots, look.decorated, look.inked, look.stray, groups.groups, groups.reach, groups.asks,
+         groups.outside, groups.missing, groups.badged, settle, (nowNs() - run->stepNs) / NSEC_PER_MSEC,
+         g_drawCount - run->drawsAtPost);
     if (rep.CGImage) {
         writeImagePng(rep.CGImage, ("decorated-" + name + ".png").c_str(), "decorated_png");
     } else {
@@ -16677,6 +16740,7 @@ void noteGroupBadgeAsked(SimPlaylistView *view, NSInteger group) {
 }
 
 void noteGroupPrepared(SimPlaylistView *view, NSInteger group) {
+    if (g_decoratedGroupSpy.on && (__bridge const void *)view == g_decoratedGroupSpy.view) g_decoratedGroupSpy.asked.insert(group);
     if (!g_estimatedSpy.on) return;
     if ([view isGroupDetected:group]) {
         g_estimatedSpy.prepareReal++;

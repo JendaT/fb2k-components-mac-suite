@@ -130,12 +130,14 @@ status_fault) must fail exactly its own checks (STATUS_FAULT_FAILS): then it pri
 them, and exits 0; any other set prints "fail: control wrong: " and the difference, and exits 2. The report's "Status line"
 section holds the checks, and flags a control only when its set is wrong.
 
-Decorated rows (p9s-design S7 G1, C9; measure_open_path.sh --decorated): one launch with the probe's own decorator registered,
-whose decorated trial sets List (the control) and then Rows through the config overlay and reads each track row in view from
-a render. --decorated-verdict prints its verdict, pass or fail and which, and exits 2 on a fail: the provider registered and
-its 16 pt gutter taken, the launch settled, every planned step in its style and settled, in each step every track row wholly in
-view with its icon place in view, an icon, and ink there, and no ink in a place with no icon; a clean quit, no guard stop. The
-report's "Decorated rows" section holds the checks.
+Decorated rows (p9s-design S7 G1, S8 G2, C9; measure_open_path.sh --decorated): one launch with the probe's own decorator
+registered, whose decorated trial sets List (the control), Rows and List with header style 3 through the config overlay and
+reads each track row in view from a render. --decorated-verdict prints its verdict, pass or fail and which, and exits 2 on a
+fail: the provider registered and its 16 pt gutter taken, the launch settled, every planned step in its style and header style
+and settled, in each step every track row wholly in view with its icon place in view, an icon, and ink there, and no ink in a
+place with no icon; in a step the plan marks "groups" (header style 3), the render's draw asking for exactly the detected
+groups the rows in view and 32 rows each way meet, none outside them, and each group in view with its badge; a clean quit, no
+guard stop. The report's "Decorated rows" section holds the checks.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -8319,11 +8321,19 @@ def status_flags(launches):
 # track rows wholly in view: rows; slots, those whose icon place (List's gutter column, Rows' slot left of the length's gap)
 # is in view; decorated, those with an icon; inked, those whose place isn't one colour in the render; stray, places with ink
 # and no icon. Every track row in view must have its place, its icon and ink there, in every step, and no place stray ink:
-# list is the control (List's gutter, from before 2.0), rows is G1.
+# list is the control (List's gutter, from before 2.0), rows is G1. S8 (G2): the same line counts the groups the render's draw
+# asked to be prepared (group_asks), the detected groups the rows in view meet (groups) and those the rows in view and 32 each
+# way meet (reach), asks outside that reach, groups in reach not asked, and groups in view with a badge (badged). A step the
+# plan marks "groups" (list3, header style 3, which has no header rows) must ask for exactly its reach and each group in view
+# must have its badge: groups asked for only where visible.
 DECORATED_GUTTER = "16"  # SimPlaylistController.mm's gutter with a provider
 DECORATED_STEP_WHAT = {
     "list": "List, the control: every track row in view has its icon in the gutter column",
     "rows": "Rows: every track row in view draws the decorator's icon in its slot left of the length (G1)",
+    "list3": "List, header style 3: every track row in view has its icon in the gutter column",
+}
+DECORATED_GROUPS_WHAT = {
+    "list3": "List, header style 3: groups asked for only where visible, every one in reach, each badge in view answered (G2)",
 }
 DECORATED_PROVIDER = "The probe's decorator was registered and the panel took its 16 pt gutter (SPL_PROBE_DECORATOR=1)"
 DECORATED_SETTLE = "The launch settled before the first step"
@@ -8350,6 +8360,31 @@ def decorated_got(record, *keys):
 
 def decorated_step_what(name):
     return DECORATED_STEP_WHAT.get(name, "%s: every track row in view has its icon where the style draws it" % name)
+
+
+def decorated_groups_what(name):
+    return DECORATED_GROUPS_WHAT.get(
+        name, "%s: groups asked for only where visible, every one in reach, each badge in view answered" % name)
+
+
+def decorated_group_problems(step):
+    """What a "groups" step's line says is wrong: no group in view, the draw asking for other than exactly the groups the rows
+    in view and the overscan meet, or a group in view with no badge."""
+    if step is None:
+        return ["no decorated_step line"]
+    if "group_asks" not in step:
+        return ["no group counts on the line (a build from before S8)"]
+    problems = []
+    if (to_int(step.get("groups"), 0) or 0) <= 0:
+        problems.append("groups=%s: no group in view" % step.get("groups", "-"))
+    if (to_int(step.get("reach"), 0) or 0) <= 0 or step.get("group_asks") != step.get("reach"):
+        problems.append("group_asks=%s of reach=%s" % (step.get("group_asks", "-"), step.get("reach", "-")))
+    for key in ("asks_outside", "asks_missing"):
+        if step.get(key) != "0":
+            problems.append("%s=%s" % (key, step.get(key, "-")))
+    if step.get("badged") != step.get("groups"):
+        problems.append("badged=%s of groups=%s" % (step.get("badged", "-"), step.get("groups", "-")))
+    return problems
 
 
 def decorated_icon_problems(step):
@@ -8395,10 +8430,13 @@ def decorated_checks(launch):
         name = spec.get("name", "-")
         settings = spec.get("settings") if isinstance(spec.get("settings"), dict) else {}
         asked = settings.get("display_style")
+        header = settings.get("header_display_style")
         if step.get("step") != name:
             problems.append("step=%s where the plan has %s" % (step.get("step", "-"), name))
         if asked is not None and step.get("style") != str(asked):
             problems.append("%s: style=%s, asked %s" % (name, step.get("style", "-"), asked))
+        if header is not None and step.get("header") != str(header):
+            problems.append("%s: header=%s, asked %s" % (name, step.get("header", "-"), header))
         if step.get("settle") != "ok":
             problems.append("%s: settle=%s after %s ms" % (name, step.get("settle", "-"), step.get("waited_ms", "-")))
     checks.append((DECORATED_STEPS, not problems, "; ".join(problems) if problems else "%d steps" % len(steps)))
@@ -8408,6 +8446,11 @@ def decorated_checks(launch):
         found = decorated_icon_problems(step)
         checks.append((decorated_step_what(name), not found,
                        "; ".join(found) if found else decorated_got(step, "rows", "inked", "stray")))
+        if spec.get("groups"):
+            found = decorated_group_problems(step)
+            checks.append((decorated_groups_what(name), not found,
+                           "; ".join(found) if found else decorated_got(step, "groups", "reach", "group_asks",
+                                                                        "asks_outside", "asks_missing", "badged")))
     checks.append((DECORATED_QUIT_CLEAN, launch.done.get("quit") == "clean", "quit=%s" % launch.done.get("quit", "-")))
     checks.append((DECORATED_PLAYED, launch.guard_stops == 0, "%d guard stops" % launch.guard_stops))
     return checks
@@ -8437,10 +8480,10 @@ def decorated_lines(launches):
     if not taken:
         return []
     lines = ["## Decorated rows", "",
-             "A decorator provider's row icons where each style draws them (p9s-design S7 G1, C9, \"Decorated rows\" in "
-             "docs/OPEN_PATH_PROBE.md): the probe's own decorator, then List (the control) and Rows through the config "
-             "overlay, each track row in view read from a render. The renders are in each launch's folder and show the "
-             "list: look, don't publish.", ""]
+             "A decorator provider's row icons and group badges where each style draws them (p9s-design S7 G1, S8 G2, C9, "
+             "\"Decorated rows\" in docs/OPEN_PATH_PROBE.md): the probe's own decorator, then List (the control), Rows and "
+             "List with header style 3 through the config overlay, each track row and group in view read from a render. "
+             "The renders are in each launch's folder and show the list: look, don't publish.", ""]
     for launch in taken:
         checks = decorated_checks(launch)
         failed = [what for what, passed, _ in checks if not passed]
