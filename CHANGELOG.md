@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Layout Lines**: The note now says the panel always shows the chosen playlist; a help button explains how to try a line.
 - **Group pattern help**: The advice to fix the tags instead opens with a warning sign.
 - **Preferences, Display Style**: Also holds List's group header and column header settings; settings the chosen style doesn't use are dimmed; untested in the app.
+- **Preferences, wide window**: The cards spread into three or four columns when the window is wide enough, and back to two when it narrows; untested in the app.
 - **Pattern fields**: %albumartist%, %albumartists% and %year% get a note saying which tag each reads and what %album artist% or %date% does, instead of an "Unknown field" warning; untested in the app.
 - **Album art, cold covers**: Up to 8 covers load at once instead of 4, with loads ahead of the view still held to 4; measured in the sandbox, a cold scroll in a 10k playlist fills in about a third sooner and a cold style switch about 10% sooner.
 

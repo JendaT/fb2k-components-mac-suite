@@ -2,9 +2,10 @@
 //  SimPlaylistPrefsPage.h
 //  foo_simplaylist_mac
 //
-//  The Preferences pages laid out in cards (p9-design P9-4, P9-D6, P9-D7): two columns of 302 pt cards on a 660 pt flipped
-//  page, as Waveform Seekbar's preferences lay theirs out, with UI/SimPlaylistPrefsCards' helpers. Each setting is a
-//  heading above its control. The words are Core/PrefsText.h's.
+//  The Preferences pages laid out in cards (p9-design P9-4, P9-D6, P9-D7): columns of 302 pt cards on a flipped page, as
+//  Waveform Seekbar's preferences lay theirs out, with UI/SimPlaylistPrefsCards' helpers. SimPlaylist's page shows two,
+//  three or four columns as the pane's width allows (P10-2, D339), 660, 978 or 1296 pt wide; Custom Columns stays 660.
+//  Each setting is a heading above its control. The words are Core/PrefsText.h's.
 //
 //  +buildInto:target: lays out SimPlaylist's page and returns its controls; the SDK controller
 //  (UI/SimPlaylistPreferences.mm) keeps loading, saving and the handlers. Every control of Core/PrefsControls.h carries
@@ -16,30 +17,52 @@
 //  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
 //  is correct Album Artist tags.
 //
-//  Reading order. Left column: Grouping, Display Style (the style with Rows' and Grid's options, then Group headers,
-//  Column header and Panel). Right column: Track Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art,
-//  Layout Lines. Under both, full width, Try JL Shell (P9-10). The page is as tall as that card's bottom plus kMargin.
+//  Reading order. The six column cards are built in this order, and within a column they stack in it, kCardGap apart:
+//  Grouping, Display Style (the style with Rows' and Grid's options, then Group headers, Column header and Panel), Track
+//  Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art, Layout Lines. Which column holds which is a
+//  fixed table (P10-D2), so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never
+//  move:
+//    2 columns: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines
+//    3 columns: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior
+//    4 columns: Grouping, Album Art | Display Style | Track Lines, Layout Lines | Behavior
+//  Try JL Shell (P9-10) is the last card at every count: 620 wide at the left, kCardGap under the lowest column (P10-D4).
+//  The page is as tall as its bottom plus kMargin.
 //  Display Style took in what was the Headers and Groups card (P10-1, D339), whose group header settings only List reads.
 //  The spacing slot holds Group header spacing and, for the Inline header display, Album spacing, in one frame with one
 //  of them hidden (-showSpacingForHeaderStyle:), and the settings the selected style doesn't read are disabled rather
 //  than hidden (-enableSettingsForDisplayStyle:), so the page is never rebuilt and no field editor or pending save is lost
 //  (P9-D6).
 //
+//  The column count (P10-D1, Core-free in SimPlaylistPrefsCards.h's columnsForWidth): from the scroll view's frame width
+//  less a legacy vertical scroller's (read from AppKit: 17 pt on macOS 27), whatever scroller style shows, so the page's
+//  height never changes it. A column more once that width is 16 pt past where it fits, one fewer once the page no longer
+//  fits: three from 994 and four from 1312, back to three under 1296 and two under 978, so with a 17 pt scroller from a
+//  1011 pt pane, 1329, 1313 and 995. Narrower than two columns, the page stays 660 wide and the pane scrolls sideways.
+//  A change of count only moves views (P9-D6, P10-D3): each card's views, recorded as it was
+//  built, and Try JL Shell's are moved by the same amount, never rebuilt, taken off the page, resized or re-wrapped, so a
+//  field being edited keeps its editor (it sits inside the field), an open (?) popover follows its button, and the gate
+//  stays on the page. The scroll view +scrollViewForPage: makes fits the page whenever its frame is set (the host sets it
+//  before adding it to the pane, and window resizes set it), and once more as +buildInto:target: ends (P10-D5).
+//
 //  Try JL Shell: its title with the "· Experimental" badge and a (?), the intro, then what -layoutShellCard:help:gate:
 //  is given: the install gate (jl_dependency's JLDependencyGate, which the SDK controller makes) with its hint under it,
 //  and the switch row of Core/ShellTrialCard.h, its lines and then its buttons. It is the page's last card, so laying it
 //  out again for another mode moves nothing else: only its own views and the page's height change, and no field editor
 //  is in it. A gate that stays is moved, never taken off the page; once the gate is in a window the page asks it to
-//  refresh (SimPlaylistPrefsSizedView's refreshInWindow), so a busy-elsewhere gate starts its poll (P9-L).
+//  refresh (SimPlaylistPrefsSizedView's refreshInWindow), so a busy-elsewhere gate starts its poll (P9-L). It is two
+//  columns wide at every count, so the gate keeps the width it was made for.
 //
-//  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every control lies
-//  inside a card (the title row aside) and everything inside the page; no label, checkbox or button cuts its text (a
-//  checkbox title too long for the card wraps onto a second line), a label limited to its lines included; every (?)
-//  button has a text. A pattern's line reserves the lines its longest note or fixed text needs (P9-Q), so the library
-//  sort note shows whole; only a preview, the focused track's text, may be longer than its line, and is counted apart.
+//  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every view of a card,
+//  hidden or shown, lies inside its own card, and any other view of the page but the title row counts as outside
+//  (P10-D6); everything shown lies inside the page at its width; no label, checkbox or button cuts its text (a checkbox
+//  title too long for the card wraps onto a second line), a label limited to its lines included; every (?) button has a
+//  text. A pattern's line reserves the lines its longest note or fixed text needs (P9-Q), so the library sort note shows
+//  whole; only a preview, the focused track's text, may be longer than its line, and is counted apart. It lays the page
+//  out first, so the info button is measured where it will be drawn.
 //
 //  No SDK (Scripts/check_sdk_free.sh): AppKit and pure Core headers only. Tested offscreen by
-//  Tests/SimPlaylistPrefsPageTests.mm: with no window, and for the gate's refresh in a borderless window never ordered in.
+//  Tests/SimPlaylistPrefsPageTests.mm: with no window, and for the gate's refresh and the column count's changes in a
+//  borderless window never ordered in.
 //
 
 #pragma once
@@ -128,13 +151,16 @@ extern NSString *const SimPlaylistPrefsShellRestartId;           // [Restart foo
 - (void)addRemoveClicked:(NSSegmentedControl *)sender;
 @end
 
-// What -layoutReport found. overlaps: pairs of shown controls whose frames intersect, and pairs of cards; outside: views
-// past the page's edges, and controls in no card (the title row aside); cut: shown labels, checkboxes and buttons that
-// show less than their whole text: a line too narrow, wrapped lines too low, or more lines than a label limited to some
-// (maximumNumberOfLines, a pattern's line) may show (P9-Q: before it, a limited label wasn't asked); previewsCut: a
-// pattern's line showing a preview longer than its lines, cut at the end on purpose and not in cut.
+// What -layoutReport found. overlaps: pairs of shown controls whose frames intersect, and pairs of cards; outside: shown
+// views past the page's edges, and on SimPlaylist's page views of a card outside their own card, hidden ones included,
+// and views of no card (the title row aside), or on Custom Columns controls in no card; cut: shown labels, checkboxes and
+// buttons that show less than their whole text: a line too narrow, wrapped lines too low, or more lines than a label
+// limited to some (maximumNumberOfLines, a pattern's line) may show (P9-Q: before it, a limited label wasn't asked);
+// previewsCut: a pattern's line showing a preview longer than its lines, cut at the end on purpose and not in cut.
+// columns: the columns SimPlaylist's page shows (2 for Custom Columns); width: the page's own.
 typedef struct {
     NSUInteger cards;
+    NSUInteger columns;
     NSUInteger help;       // (?) buttons
     NSUInteger helpTexts;  // of those, the ones whose popover holds a text
     NSUInteger overlaps;
@@ -150,9 +176,11 @@ typedef struct {
 
 @property (nonatomic, readonly) NSView *page;
 @property (nonatomic, readonly) CGFloat pageHeight;  // Try JL Shell's bottom plus kMargin
-@property (nonatomic, readonly) CGFloat leftColumnBottom;
-@property (nonatomic, readonly) CGFloat rightColumnBottom;
-@property (nonatomic, readonly) NSArray<NSBox *> *cards;
+@property (nonatomic, readonly) NSInteger columns;   // 2 to 4
+@property (nonatomic, readonly) NSArray<NSNumber *> *columnBottoms;  // each column's last card's bottom, left to right
+@property (nonatomic, readonly) NSArray<NSBox *> *cards;  // the six column cards in build order, then Try JL Shell
+// Each column card's views on the page, its box included, in the page's order: what -showColumns: moves together.
+@property (nonatomic, readonly) NSArray<NSArray<NSView *> *> *cardViews;
 @property (nonatomic, readonly) NSArray<NSButton *> *helpButtons;
 @property (nonatomic, readonly) NSTextField *titleLabel;
 @property (nonatomic, readonly) NSButton *infoButton;
@@ -218,10 +246,19 @@ typedef struct {
 @property (nonatomic, readonly) NSArray<NSTextField *> *shellRowLines;  // the row's lines, in order
 @property (nonatomic, readonly) NSArray<NSButton *> *shellButtons;      // the row's buttons, in order
 
-// Lays Try JL Shell out again under both columns, at the same place, with this row, this (?) text and this gate (nil for
+// Lays Try JL Shell out again under every column, at the same place, with this row, this (?) text and this gate (nil for
 // none, otherwise sized at the card's width to its preferredHeight when it answers one). Its old views go; the cards,
-// the (?) buttons, the page's height and its frame follow. Writes nothing.
+// the (?) buttons, the page's height and its frame follow. Moves no column card. Writes nothing.
 - (void)layoutShellCard:(const simplaylist::ShellCardRow &)row help:(NSString *)helpText gate:(nullable NSView *)gate;
+
+// Places the column cards in n columns (clamped to 2-4) by the reading order's table, Try JL Shell under them, and sets
+// the page's frame to pageWidth(n) by its height. Moves views only (P10-D3): nothing is added, taken off, resized or laid
+// out again, and a card already in place isn't touched. Writes nothing.
+- (void)showColumns:(NSInteger)columns;
+
+// The columns for a scroll view this much wider than a legacy vertical scroller (columnsForWidth, from the columns shown):
+// shown, and YES, when they differ; NO, and nothing moved, otherwise.
+- (BOOL)fitToUsableWidth:(CGFloat)usable;
 
 // The row's button for that kind, nil when the row has none.
 - (nullable NSButton *)shellButton:(simplaylist::ShellCardButton)button;
@@ -265,15 +302,23 @@ typedef struct {
 + (NSView *)newPage;
 
 // The scroll view around a page (N14): a vertical scroller, and a horizontal one that shows only while the pane is narrower
-// than the page; both autohide; no border, no background. It fills the host's area.
+// than the page; both autohide; no border, no background. It fills the host's area. The page keeps the width it sets
+// itself (no autoresizing); whenever this view's frame is set, and once here, SimPlaylist's page fits its columns to it
+// (-fitToUsableWidth:, P10-D5). A page with no controls, Custom Columns', stays as it is.
 + (NSScrollView *)scrollViewForPage:(NSView *)page;
 
-// Lays out SimPlaylist's page on page (flipped), every control's target the given one, and sets the page's frame to
-// pageWidth(2) by its height. Writes nothing and reads no setting: the controller loads the values after. Try JL Shell
-// starts with no gate and no row, its (?) naming the files inside the profile folder, until the controller lays it out.
+// Lays out SimPlaylist's page on page (flipped), every control's target the given one, in two columns, and sets the
+// page's frame to pageWidth(2) by its height; then, in a scroll view +scrollViewForPage: made, fits the columns to its
+// width. Writes nothing and reads no setting: the controller loads the values after. Try JL Shell starts with no gate
+// and no row, its (?) naming the files inside the profile folder, until the controller lays it out.
 + (SimPlaylistPrefsControls *)buildInto:(NSView *)page target:(nullable id)target;
 
-// The width of what Try JL Shell holds (the full-width card less its padding): a gate made for it is made this wide.
+// The scroll view frame width at which a page of this width just fits beside a legacy vertical scroller: what the column
+// rule takes off a frame's width, read from AppKit at run time. The tests and the probe size their panes with it.
++ (CGFloat)paneWidthForPageWidth:(CGFloat)width;
+
+// The width of what Try JL Shell holds (the two-column card less its padding, at every count): a gate made for it is made
+// this wide.
 + (CGFloat)shellCardInnerWidth;
 
 // The Custom Columns page the same way.

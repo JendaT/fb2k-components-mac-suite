@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The Preferences pages in cards (UI/SimPlaylistPrefsPage.h, p9-design P9-4), laid out offscreen with no window around a
-//  stub target that answers every action (the gate's refresh alone in a borderless window, never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control
+//  stub target that answers every action (the gate's refresh and the column count's changes in a borderless window,
+//  never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control
 //  with its id, of its kind, whose action reaches the target; the other ids are there once; no two shown controls overlap
 //  and no two cards, every control lies inside a card and everything inside the 660 pt page, in both states of the
 //  spacing slot; the cards are where the design puts them, in reading order, Display Style holding List's group headers,
@@ -23,9 +24,18 @@
 //  own actions, with no gate, a gate of its own height or one that sizes itself, and with a long profile path, its
 //  controls fit inside it (no overlap, nothing outside, no text cut), its lines and buttons are the row's in order, each
 //  button's action reaches the target, and laying it out again moves no other card; once the page is in a window it asks
-//  the gate to refresh, and so on a gate laid onto a page in one (P9-L). Light and dark renders of both pages,
-//  and of the card in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens: system fonts
-//  vary). Run by Scripts/build.sh.
+//  the gate to refresh, and so on a gate laid onto a page in one (P9-L). Two, three and four columns (P10-2): at each
+//  count every card where a copy of the reading order's table puts it, the column bottoms, Try JL Shell 620 wide under
+//  the lowest, the page as wide as its columns, the report clean in every state of the spacing slot (each view inside its
+//  own card, hidden ones too), the controls in their cards, the info button at the right edge, the (?) buttons in order;
+//  every Try JL Shell layout at each count; the same views across counts, back where they were at two; the report fails a
+//  control moved into another card, a hidden one out of its own, a view added after the build. In a borderless window,
+//  as the host holds the scroll view: its frame set or the window resized changes the count at the thresholds and only
+//  there, built into a wide one it starts at three, Custom Columns stays 660, a field being edited keeps its editor and
+//  text with no end of editing while it moves, the gate stays on the page, a short page shows from its top and a page
+//  scrolled to its bottom stays inside it, a narrow pane keeps two. Light and dark renders of both pages, light at three
+//  and four columns, and of the card in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens:
+//  system fonts vary). Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistPrefsPage.mm src/UI/SimPlaylistPrefsCards.mm
 // TEST_FRAMEWORKS: AppKit
@@ -219,6 +229,80 @@ bool writePNG(NSBitmapImageRep *rep, const char *name) {
     NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     const std::string path = g_outDir + "/" + name;
     return png.length > 0 && [png writeToFile:@(path.c_str()) atomically:YES];
+}
+
+// The reading order's table (P10-2, P10-D2), copied on purpose from SimPlaylistPrefsPage.mm's kCardColumn: the column
+// cards in build order, and each one's column at 2, 3 and 4 columns.
+const char *const kColumnCardTitles[] = {prefs_text::kGroupingCard,  prefs_text::kDisplayStyleCard,
+                                         prefs_text::kTrackLinesCard, prefs_text::kBehaviorCard,
+                                         prefs_text::kAlbumArtCard,   prefs_text::kLayoutLinesCard};
+constexpr int kColumnCards = 6;
+constexpr int kTableColumn[3][kColumnCards] = {
+    {0, 0, 1, 1, 1, 1},  // Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines
+    {0, 1, 2, 2, 0, 0},  // Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior
+    {0, 1, 2, 3, 0, 2},  // Grouping, Album Art | Display Style | Track Lines, Layout Lines | Behavior
+};
+
+CGFloat lowestBottom(SimPlaylistPrefsControls *c) {
+    CGFloat bottom = 0;
+    for (NSNumber *value in c.columnBottoms) bottom = std::max(bottom, (CGFloat)value.doubleValue);
+    return bottom;
+}
+
+// Every subview's frame, in the page's order.
+NSArray<NSValue *> *framesOf(NSView *page) {
+    NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+    for (NSView *view in page.subviews) [frames addObject:[NSValue valueWithRect:view.frame]];
+    return frames;
+}
+
+bool sameFrames(NSView *page, NSArray<NSValue *> *frames, CGFloat slack) {
+    if (page.subviews.count != frames.count) return false;
+    for (NSUInteger i = 0; i < frames.count; i++) {
+        const NSRect a = page.subviews[i].frame, b = frames[i].rectValue;
+        if (std::fabs(NSMinX(a) - NSMinX(b)) > slack || std::fabs(NSMinY(a) - NSMinY(b)) > slack ||
+            std::fabs(NSWidth(a) - NSWidth(b)) > slack || std::fabs(NSHeight(a) - NSHeight(b)) > slack) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The page in n columns against the copied table: each card in its column, 302 wide, stacked from 42 in build order
+// kCardGap apart; the column bottoms; Try JL Shell under the lowest, 620 wide at the left; the page as wide as its columns
+// and as tall as that card plus kMargin.
+void checkPlacement(SimPlaylistPrefsControls *c, int n) {
+    NSView *page = c.page;
+    CHECK_EQ(c.columns, n, "the columns asked for");
+    CGFloat bottom[4] = {0, 0, 0, 0};
+    for (int i = 0; i < kColumnCards; i++) {
+        NSBox *card = cardTitled(page, c.cards, kColumnCardTitles[i]);
+        CHECK(card != nil && i < (int)c.cards.count && c.cards[i] == card, kColumnCardTitles[i]);
+        if (!card) continue;
+        const int column = kTableColumn[n - 2][i];
+        CHECK_FLOAT_EQ(NSMinX(card.frame), kMargin + column * (kColumnWidth + kColumnGap), "in its column");
+        CHECK_DOUBLE_EQ(NSWidth(card.frame), kColumnWidth, "302 wide");
+        const CGFloat top = bottom[column] == 0 ? 42.0 : bottom[column] + kCardGap;
+        CHECK(std::fabs(NSMinY(card.frame) - top) < 0.001,
+              "first in its column under the title row, or kCardGap under the one before");
+        bottom[column] = NSMaxY(card.frame);
+    }
+    CHECK_EQ(c.columnBottoms.count, (NSUInteger)n, "a bottom per column");
+    std::string bottoms;
+    CGFloat lowest = 0;
+    for (int column = 0; column < n && column < (int)c.columnBottoms.count; column++) {
+        CHECK(std::fabs(c.columnBottoms[column].doubleValue - bottom[column]) < 0.001, "each column's bottom");
+        bottoms += (column ? " / " : "") + std::to_string((int)std::lround(bottom[column]));
+        lowest = std::max(lowest, bottom[column]);
+    }
+    NSBox *shell = c.shellCard;
+    CHECK(shell != nil && c.cards.lastObject == shell, "Try JL Shell the last card");
+    CHECK(shell != nil && std::fabs(NSMinX(shell.frame) - kMargin) < 0.001 &&
+              std::fabs(NSMinY(shell.frame) - (lowest + kCardGap)) < 0.001 && NSWidth(shell.frame) == 620,
+          "Try JL Shell 620 wide at the left, kCardGap under the lowest column");
+    CHECK(std::fabs(c.pageHeight - (NSMaxY(shell.frame) + kMargin)) < 0.001, "the page ends kMargin under it");
+    CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(n), c.pageHeight)), "the page as wide as its columns");
+    printf("    %d columns: page %.0f x %.0f, columns end at %s\n", n, NSWidth(page.frame), c.pageHeight, bottoms.c_str());
 }
 
 // How many sampled pixels differ between two renders of the same size.
@@ -417,42 +501,127 @@ void checkMainPage() {
     }
 
     g_context = "the page";
-    CGFloat leftBottom = 0, rightBottom = 0;
-    for (NSBox *card in c.cards) {
-        if (card == c.shellCard) continue;
-        CGFloat &bottom = NSMinX(card.frame) == kMargin ? leftBottom : rightBottom;
-        bottom = std::max(bottom, NSMaxY(card.frame));
-    }
-    CHECK_DOUBLE_EQ(c.leftColumnBottom, leftBottom, "the left column ends at its last card");
-    CHECK_DOUBLE_EQ(c.rightColumnBottom, rightBottom, "the right column too");
     CHECK(c.shellCard != nil && [c.cards indexOfObjectIdenticalTo:c.shellCard] == c.cards.count - 1, "Try JL Shell last");
-    CHECK(c.shellCard != nil && NSEqualRects(c.shellCard.frame, NSMakeRect(kMargin, std::max(leftBottom, rightBottom) + kCardGap,
-                                                                          pageWidth(2) - 2 * kMargin,
-                                                                          NSHeight(c.shellCard.frame))),
-          "Try JL Shell full width, kCardGap under the taller column");
     CHECK(cardTitled(page, c.cards, prefs_text::kTryShellCard) == c.shellCard, "its title in it");
-    CHECK_DOUBLE_EQ(c.pageHeight, NSMaxY(c.shellCard.frame) + kMargin, "the page ends kMargin under it");
     CHECK(c.shellGate == nil && c.shellGateHint == nil && c.shellRowLines.count == 0 && c.shellButtons.count == 0,
           "no gate and no row until the controller lays it out");
-    CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(2), c.pageHeight)), "the page's frame, 660 wide");
-    printf("    page %.0f x %.0f, columns end at %.0f and %.0f\n", NSWidth(page.frame), c.pageHeight, leftBottom,
-           rightBottom);
-
-    g_context = "the layout report";
-    for (int64_t style : {0, 1, 2, 3}) {
-        [c showSpacingForHeaderStyle:style];
-        const SimPlaylistPrefsLayoutReport report = [c layoutReport];
-        CHECK_EQ(report.overlaps, 0u, "no overlap");
-        CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
-        CHECK_EQ(report.cut, 0u, "no text cut");
-        CHECK_EQ(report.cards, 7u, "seven cards");
-        CHECK_EQ(report.help, 5u, "five (?) buttons");
-        CHECK_EQ(report.helpTexts, 5u, "each with a text");
-        CHECK_DOUBLE_EQ(report.width, pageWidth(2), "660 wide");
-        CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the page's height");
+    CHECK_EQ(c.cardViews.count, 6u, "the six column cards' views recorded");
+    {
+        // Every page view is the title row's, one card's, or Try JL Shell's, once; each card's views hold its box.
+        NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, nil];
+        bool boxes = c.cardViews.count == 6;
+        for (NSUInteger i = 0; i < c.cardViews.count && i < c.cards.count; i++) {
+            boxes = boxes && [c.cardViews[i] indexOfObjectIdenticalTo:c.cards[i]] != NSNotFound;
+            [seen addObjectsFromArray:c.cardViews[i]];
+        }
+        CHECK(boxes, "each card's views hold its box");
+        NSUInteger shellViews = 0;
+        for (NSView *view in page.subviews) {
+            if ([seen indexOfObjectIdenticalTo:view] == NSNotFound && inside(c.shellCard.frame, view.frame)) shellViews++;
+        }
+        CHECK_EQ(seen.count + shellViews, page.subviews.count, "every view of the page in one of them");
     }
-    CHECK(inside(page.bounds, c.infoButton.frame), "the info button on the page");
-    printf("    info button at %s\n", NSStringFromRect(c.infoButton.frame).UTF8String);
+    g_context = "two columns as built";
+    checkPlacement(c, 2);
+
+    NSArray<NSView *> *subviewsAtStart = [page.subviews copy];
+    NSArray<NSValue *> *framesAtStart = framesOf(page);
+    for (int n : {2, 3, 4}) {
+        g_context = std::to_string(n) + " columns";
+        [c showColumns:n];
+        checkPlacement(c, n);
+
+        g_context = "the layout report, " + std::to_string(n) + " columns";
+        for (int64_t style : {0, 1, 2, 3}) {
+            [c showSpacingForHeaderStyle:style];
+            const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+            CHECK_EQ(report.overlaps, 0u, "no overlap");
+            CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
+            CHECK_EQ(report.cut, 0u, "no text cut");
+            CHECK_EQ(report.cards, 7u, "seven cards");
+            CHECK_EQ(report.help, 5u, "five (?) buttons");
+            CHECK_EQ(report.helpTexts, 5u, "each with a text");
+            CHECK_EQ(report.columns, (NSUInteger)n, "its columns");
+            CHECK_DOUBLE_EQ(report.width, pageWidth(n), "as wide as its columns");
+            CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the page's height");
+        }
+        [c showSpacingForHeaderStyle:simplaylist_config::kDefaultHeaderDisplayStyle];
+
+        g_context = "each control in its card, " + std::to_string(n) + " columns";
+        NSBox *style = cardTitled(page, c.cards, prefs_text::kDisplayStyleCard);
+        CHECK(style != nil && cardOf(c.cards, c.welcomeSheetButton) == style && cardOf(c.cards, c.headerStylePopup) == style &&
+                  cardOf(c.cards, c.showGroupDurationCheckbox) == style && cardOf(c.cards, c.headerSizePopup) == style &&
+                  cardOf(c.cards, c.headerAccentPopup) == style,
+              "Welcome Sheet, Header display, Show album duration, Size and Accent in Display Style");
+        CHECK(NSEqualRects(c.groupHeaderSpacingPopup.frame, c.inlineAlbumSpacingPopup.frame) &&
+                  NSEqualRects(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame) &&
+                  cardOf(c.cards, c.inlineAlbumSpacingPopup) == style && cardOf(c.cards, c.groupHeaderSpacingPopup) == style,
+              "the spacing pairs in one frame inside Display Style");
+        CHECK(cardOf(c.cards, c.displaySizePopup) == cardTitled(page, c.cards, prefs_text::kTrackLinesCard),
+              "Row size in Track Lines");
+        CHECK(cardOf(c.cards, c.albumArtSizeSlider) == cardTitled(page, c.cards, prefs_text::kAlbumArtCard),
+              "the art size in Album Art");
+        NSBox *lines = cardTitled(page, c.cards, prefs_text::kLayoutLinesCard);
+        CHECK(lines != nil && cardOf(c.cards, c.layoutLineCopyButton) == lines &&
+                  std::fabs(NSMaxX(c.layoutLineCopyButton.frame) - (NSMaxX(lines.frame) - kCardPad)) < 0.001,
+              "Copy Line in Layout Lines, at its inner right edge");
+        CHECK(cardOf(c.cards, c.librarySortPatternField) == cardTitled(page, c.cards, prefs_text::kBehaviorCard),
+              "the library sort field in Behavior");
+
+        g_context = "the info button, " + std::to_string(n) + " columns";
+        [page layoutSubtreeIfNeeded];
+        CHECK_FLOAT_EQ(NSMaxX(c.infoButton.frame), pageWidth(n) - 20, "at the page's right edge less 20");
+        CHECK(inside(page.bounds, c.infoButton.frame), "on the page");
+
+        g_context = "the (?) buttons, " + std::to_string(n) + " columns";
+        CHECK_EQ(c.helpButtons.count, 5u, "five");
+        const char *const helpTopics[] = {prefs_text::kPatternSyntaxTopic, prefs_text::kGroupPatternTopic,
+                                          prefs_text::kKeepPlayingTopic, prefs_text::kTryALineTopic,
+                                          prefs_text::kTryShellTopic};
+        bool helpsInOrder = c.helpButtons.count == 5;
+        for (NSUInteger i = 0; helpsInOrder && i < 5; i++) {
+            NSString *label = [@"Help: " stringByAppendingString:ns(helpTopics[i])];
+            helpsInOrder = [c.helpButtons[i].accessibilityLabel isEqualToString:label] &&
+                           popoverText(c.helpButtons[i]).length > 0;
+        }
+        CHECK(helpsInOrder, "in their order, each with its text");
+        CHECK([popoverText(c.helpButtons[1]) isEqualToString:ns(prefs_text::kGroupPatternHelp)], "the group pattern's text");
+
+        if (n > 2) {
+            g_context = "renders, " + std::to_string(n) + " columns";
+            NSBitmapImageRep *light = render(page, NSAppearanceNameAqua);
+            CHECK(light != nil && light.pixelsWide >= (NSInteger)pageWidth(n) && light.pixelsHigh >= (NSInteger)c.pageHeight,
+                  "the whole page");
+            const std::string name = "prefs-page-" + std::to_string(n) + "col-light.png";
+            CHECK(writePNG(light, name.c_str()), "written for eyes");
+            page.appearance = nil;
+        }
+    }
+
+    g_context = "moved, never rebuilt (P10-D3)";
+    {
+        bool same = true;
+        for (int n : {2, 3, 4, 3, 2, 4, 2}) {
+            [c showColumns:n];
+            same = same && c.columns == n && page.subviews.count == subviewsAtStart.count;
+            for (NSUInteger i = 0; same && i < subviewsAtStart.count; i++) same = page.subviews[i] == subviewsAtStart[i];
+        }
+        CHECK(same, "across 2, 3, 4, 3, 2, 4, 2: the same views, in the same order");
+        [page layoutSubtreeIfNeeded];
+        CHECK(sameFrames(page, framesAtStart, 0.001), "and back at two, every one where it started");
+        [c showColumns:2];
+        CHECK(sameFrames(page, framesAtStart, 0), "two again moves nothing");
+        [c showColumns:1];
+        CHECK_EQ(c.columns, 2, "one is taken as two");
+        [c showColumns:7];
+        CHECK_EQ(c.columns, 4, "seven as four");
+        [c showColumns:2];
+        CHECK([c fitToUsableWidth:1100] && c.columns == 3, "fitToUsableWidth: 1100 shows three");
+        CHECK(![c fitToUsableWidth:1100] && c.columns == 3, "and again does nothing");
+        CHECK([c fitToUsableWidth:600] && c.columns == 2, "600 shows two");
+        [page layoutSubtreeIfNeeded];
+        CHECK(sameFrames(page, framesAtStart, 0.001), "where it started");
+    }
 
     g_context = "the spacing slot (Inline)";
     [c showSpacingForHeaderStyle:2];
@@ -556,6 +725,32 @@ void checkMainPage() {
         c.dimParenthesesCheckbox.frame = saved;
         CHECK_EQ([c layoutReport].overlaps + [c layoutReport].outside + [c layoutReport].cut, 0u, "and back");
     }
+    // P10-D6: a view must lie in its own card, and a view of no card is outside, at every count.
+    for (int n : {2, 3, 4}) {
+        g_context = "the report can fail, " + std::to_string(n) + " columns";
+        [c showColumns:n];
+        NSBox *behavior = cardTitled(page, c.cards, prefs_text::kBehaviorCard);
+        NSBox *grouping = cardTitled(page, c.cards, prefs_text::kGroupingCard);
+        const NSRect saved = c.dimParenthesesCheckbox.frame;
+        c.dimParenthesesCheckbox.frame = NSMakeRect(NSMinX(behavior.frame) + kCardPad, NSMaxY(behavior.frame) - kCardPad - 20,
+                                                    60, NSHeight(saved));
+        CHECK(inside(behavior.frame, c.dimParenthesesCheckbox.frame) && [c layoutReport].outside > 0,
+              "a Track Lines control moved into Behavior's card is outside its own");
+        c.dimParenthesesCheckbox.frame = saved;
+        const NSRect help = c.helpButtons[0].frame;
+        c.helpButtons[0].hidden = YES;
+        c.helpButtons[0].frame = NSOffsetRect(help, kColumnWidth, 0);
+        CHECK([c layoutReport].outside > 0, "a hidden view out of its card too");
+        c.helpButtons[0].frame = help;
+        c.helpButtons[0].hidden = NO;
+        NSView *stray = [[NSView alloc] initWithFrame:NSInsetRect(grouping.frame, 40, 40)];
+        [page addSubview:stray];
+        CHECK([c layoutReport].outside > 0, "a view added inside Grouping after the build is in no card");
+        [stray removeFromSuperview];
+        const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+        CHECK_EQ(report.overlaps + report.outside + report.cut, 0u, "and back");
+    }
+    [c showColumns:2];
 
     g_context = "each card's labels fit (P9-Q)";
     {
@@ -737,7 +932,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     const ShellCardRow row = shellCardRow(in);
     const std::string help = shellTrialHelpText(in.profile, shellWayBackCopies(in));
     [c layoutShellCard:row help:ns(help.c_str()) gate:gate];
-    g_context = std::string("Try JL Shell: ") + what;
+    g_context = "Try JL Shell, " + std::to_string(c.columns) + " columns: " + what;
 
     const SimPlaylistPrefsLayoutReport report = [c layoutReport];
     CHECK_EQ(report.overlaps, 0u, "no overlap");
@@ -745,11 +940,15 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     CHECK_EQ(report.cut, 0u, "no text cut");
     CHECK(report.cards == 7 && report.help == 5 && report.helpTexts == 5, "seven cards, five (?) with their texts");
     CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the report's height is the page's");
+    CHECK(report.columns == (NSUInteger)c.columns && report.width == pageWidth((int)c.columns), "the page's columns and width");
 
     NSBox *card = c.shellCard;
     CHECK(card != nil && c.cards.lastObject == card, "the card, last");
-    CHECK_DOUBLE_EQ(NSMinY(card.frame), k.top, "at the same place");
-    CHECK_DOUBLE_EQ(NSWidth(card.frame), pageWidth(2) - 2 * kMargin, "full width");
+    CHECK_FLOAT_EQ(NSMinY(card.frame), k.top, "at the same place");
+    CHECK_FLOAT_EQ(NSMinY(card.frame), lowestBottom(c) + kCardGap, "kCardGap under the lowest column");
+    CHECK_DOUBLE_EQ(NSMinX(card.frame), kMargin, "at the left");
+    CHECK_DOUBLE_EQ(NSWidth(card.frame), pageWidth(2) - 2 * kMargin, "two columns wide, 620, at every count");
+    CHECK_DOUBLE_EQ(NSWidth(c.page.frame), pageWidth((int)c.columns), "the page as wide as its columns");
     bool othersStill = c.cards.count == k.otherCards.count + 1;
     for (NSUInteger i = 0; othersStill && i < k.otherCards.count; i++) {
         othersStill = NSEqualRects(c.cards[i].frame, k.otherCards[i].rectValue);
@@ -835,12 +1034,18 @@ void checkShellCard() {
     ShellLayoutCheck k;
     k.c = c;
     k.target = target;
-    NSMutableArray<NSValue *> *others = [NSMutableArray array];
-    for (NSBox *card in c.cards) {
-        if (card != c.shellCard) [others addObject:[NSValue valueWithRect:card.frame]];
-    }
-    k.otherCards = others;
-    k.top = NSMinY(c.shellCard.frame);
+    // The page in n columns, and where the card must stay: under the lowest column, the other cards still.
+    auto showColumns = [&](int n) {
+        [c showColumns:n];
+        NSMutableArray<NSValue *> *others = [NSMutableArray array];
+        for (NSBox *card in c.cards) {
+            if (card != c.shellCard) [others addObject:[NSValue valueWithRect:card.frame]];
+        }
+        k.otherCards = others;
+        k.top = lowestBottom(c) + kCardGap;
+    };
+    showColumns(2);
+    CHECK_DOUBLE_EQ(k.top, NSMinY(c.shellCard.frame), "as built, under the lowest of two columns");
     const NSUInteger subviewsAtStart = page.subviews.count;
 
     const ShellTrialMode modes[] = {ShellTrialMode::Ready,         ShellTrialMode::AlreadyShell,
@@ -863,50 +1068,55 @@ void checkShellCard() {
         return in;
     };
 
-    for (ShellTrialMode mode : modes) {
-        for (bool resolves : {true, false}) {
-            for (int gateKind = 0; gateKind < 3; gateKind++) {
-                NSView *gate = nil;
-                if (gateKind == 1) gate = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 62)];
-                if (gateKind == 2) {
-                    ShellGateStandIn *standIn = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
-                    standIn.height = 37;
-                    gate = standIn;
+    // Every mode, gate and note at 2, 3 and 4 columns (P10-2).
+    for (int columns : {2, 3, 4}) {
+        showColumns(columns);
+        for (ShellTrialMode mode : modes) {
+            for (bool resolves : {true, false}) {
+                for (int gateKind = 0; gateKind < 3; gateKind++) {
+                    NSView *gate = nil;
+                    if (gateKind == 1) gate = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 62)];
+                    if (gateKind == 2) {
+                        ShellGateStandIn *standIn = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+                        standIn.height = 37;
+                        gate = standIn;
+                    }
+                    const std::string what = std::string(shellTrialModeName(mode)) + (resolves ? ", jl_shell" : ", no jl_shell") +
+                                             (gateKind == 0 ? ", no gate" : gateKind == 1 ? ", a gate" : ", a sized gate");
+                    layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, longProfile), gate, what.c_str());
+                    layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, ""), gate,
+                                            (what + ", no local profile").c_str());
                 }
-                const std::string what = std::string(shellTrialModeName(mode)) + (resolves ? ", jl_shell" : ", no jl_shell") +
-                                         (gateKind == 0 ? ", no gate" : gateKind == 1 ? ", a gate" : ", a sized gate");
-                layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, longProfile), gate, what.c_str());
-                layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, ""), gate,
-                                        (what + ", no local profile").c_str());
+            }
+        }
+        // P9-L: the way back by hand that deletes UI-Layout.txt (no layout file before the switch), and InShellEdited with
+        // UI-Layout.txt missing (N7), each with the long profile, with and without jl_shell.
+        for (bool resolves : {true, false}) {
+            ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+            gate.height = 62;
+            for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::InShellEdited, ShellTrialMode::Ready}) {
+                ShellCardInputs noFile = inputs(mode, resolves, ShellCardNotice::None, longProfile);
+                noFile.savedExisted = false;
+                noFile.layoutPresent = mode != ShellTrialMode::Ready;
+                const std::string what = std::string(shellTrialModeName(mode)) + ", no layout file before the switch";
+                layoutAndCheckShellCard(k, noFile, resolves ? nil : gate, what.c_str());
+            }
+            ShellCardInputs missing = inputs(ShellTrialMode::InShellEdited, resolves, ShellCardNotice::None, longProfile);
+            missing.layoutPresent = false;
+            layoutAndCheckShellCard(k, missing, resolves ? nil : gate, "InShellEdited, UI-Layout.txt missing");
+        }
+        for (ShellCardNotice notice : {ShellCardNotice::SwitchedRestartFailed, ShellCardNotice::RestoredRestartFailed,
+                                       ShellCardNotice::RecordNotRemoved}) {
+            for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::OwnLayout, ShellTrialMode::LayoutChanged}) {
+                ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+                gate.height = 62;
+                const std::string what = std::string("after this page's action, ") + shellTrialModeName(mode);
+                layoutAndCheckShellCard(k, inputs(mode, true, notice, longProfile), gate, what.c_str());
+                layoutAndCheckShellCard(k, inputs(mode, true, notice, longProfile), nil, (what + ", no gate").c_str());
             }
         }
     }
-    // P9-L: the way back by hand that deletes UI-Layout.txt (no layout file before the switch), and InShellEdited with
-    // UI-Layout.txt missing (N7), each with the long profile, with and without jl_shell.
-    for (bool resolves : {true, false}) {
-        ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
-        gate.height = 62;
-        for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::InShellEdited, ShellTrialMode::Ready}) {
-            ShellCardInputs noFile = inputs(mode, resolves, ShellCardNotice::None, longProfile);
-            noFile.savedExisted = false;
-            noFile.layoutPresent = mode != ShellTrialMode::Ready;
-            const std::string what = std::string(shellTrialModeName(mode)) + ", no layout file before the switch";
-            layoutAndCheckShellCard(k, noFile, resolves ? nil : gate, what.c_str());
-        }
-        ShellCardInputs missing = inputs(ShellTrialMode::InShellEdited, resolves, ShellCardNotice::None, longProfile);
-        missing.layoutPresent = false;
-        layoutAndCheckShellCard(k, missing, resolves ? nil : gate, "InShellEdited, UI-Layout.txt missing");
-    }
-    for (ShellCardNotice notice : {ShellCardNotice::SwitchedRestartFailed, ShellCardNotice::RestoredRestartFailed,
-                                   ShellCardNotice::RecordNotRemoved}) {
-        for (ShellTrialMode mode : {ShellTrialMode::InShell, ShellTrialMode::OwnLayout, ShellTrialMode::LayoutChanged}) {
-            ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
-            gate.height = 62;
-            const std::string what = std::string("after this page's action, ") + shellTrialModeName(mode);
-            layoutAndCheckShellCard(k, inputs(mode, true, notice, longProfile), gate, what.c_str());
-            layoutAndCheckShellCard(k, inputs(mode, true, notice, longProfile), nil, (what + ", no gate").c_str());
-        }
-    }
+    showColumns(2);
 
     g_context = "Try JL Shell laid out again";
     layoutAndCheckShellCard(k, inputs(ShellTrialMode::Ready, false, ShellCardNotice::None, ""), nil, "as it started");
@@ -1014,6 +1224,220 @@ void checkShellGateRefresh() {
     [columnsScroll removeFromSuperview];
 }
 
+// P10-2: the page in the scroll view the controller makes, in a borderless window never ordered in, its content view a
+// plain view holding the scroll view as the host's pane holds it (width and height sizable).
+struct ColumnsWindow {
+    NSWindow *window;
+    NSScrollView *scroll;
+    NSView *page;
+    SimPlaylistPrefsControls *c;
+};
+
+ColumnsWindow columnsWindow(PrefsPageTestTarget *target, CGFloat width, CGFloat height) {
+    ColumnsWindow w;
+    w.page = [SimPlaylistPrefsPage newPage];
+    w.scroll = [SimPlaylistPrefsPage scrollViewForPage:w.page];  // first, as the controller's loadView
+    w.c = [SimPlaylistPrefsPage buildInto:w.page target:target];
+    w.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
+                                           styleMask:NSWindowStyleMaskBorderless
+                                             backing:NSBackingStoreBuffered
+                                               defer:YES];
+    w.window.releasedWhenClosed = NO;
+    NSView *pane = w.window.contentView;
+    w.scroll.frame = pane.bounds;  // the host: its frame from the pane, then into it
+    [pane addSubview:w.scroll];
+    return w;
+}
+
+void resize(ColumnsWindow &w, CGFloat width, CGFloat height) {
+    [w.window setContentSize:NSMakeSize(width, height)];
+    [w.window layoutIfNeeded];
+}
+
+void checkColumnsInScrollView() {
+    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
+    auto pane = [](CGFloat pageWidthAsked) { return [SimPlaylistPrefsPage paneWidthForPageWidth:pageWidthAsked]; };
+
+    g_context = "columns: the host's path (P10-D5)";
+    {
+        const CGFloat scroller = pane(0);
+        CHECK(scroller > 0 && scroller < 40, "a legacy scroller's width taken off");
+        printf("    legacy scroller %.0f pt: 3 columns from a %.0f pt pane, 4 from %.0f, back to 3 under %.0f, 2 under %.0f\n",
+               scroller, pane(pageWidth(3) + kColumnHysteresis), pane(pageWidth(4) + kColumnHysteresis), pane(pageWidth(4)),
+               pane(pageWidth(3)));
+        NSView *page = [SimPlaylistPrefsPage newPage];
+        NSScrollView *scroll = [SimPlaylistPrefsPage scrollViewForPage:page];
+        SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
+        CHECK_EQ(c.columns, 2, "built into the scroll view as made: two");
+        scroll.frame = NSMakeRect(0, 0, pane(pageWidth(3) + kColumnHysteresis) - 0.5, 800);
+        CHECK_EQ(c.columns, 2, "a frame half a point short: still two");
+        scroll.frame = NSMakeRect(0, 0, pane(pageWidth(3) + kColumnHysteresis), 800);
+        CHECK_EQ(c.columns, 3, "setFrame: at 978 + 16 past the scroller: three");
+        CHECK_DOUBLE_EQ(NSWidth(page.frame), pageWidth(3), "978 wide");
+        [scroll setFrameSize:NSMakeSize(pane(pageWidth(3)) - 1, 800)];
+        CHECK_EQ(c.columns, 2, "setFrameSize: under 978: two");
+
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, pane(pageWidth(2)), 800)
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:YES];
+        window.releasedWhenClosed = NO;
+        scroll.frame = window.contentView.bounds;
+        [window.contentView addSubview:scroll];
+        [window setContentSize:NSMakeSize(pane(pageWidth(4) + kColumnHysteresis), 800)];
+        CHECK_EQ(c.columns, 4, "the window widened to 1296 + 16 past the scroller: four, through autoresizing");
+        CHECK_DOUBLE_EQ(NSWidth(page.frame), pageWidth(4), "1296 wide");
+        // A window keeps whole points: a point under, not half.
+        [window setContentSize:NSMakeSize(pane(pageWidth(4)) - 1, 800)];
+        CHECK_EQ(c.columns, 3, "a point under 1296: three");
+        [window setContentSize:NSMakeSize(pane(pageWidth(4) + kColumnHysteresis) - 1, 800)];
+        CHECK_EQ(c.columns, 3, "inside the band: still three, no flapping");
+        [window setContentSize:NSMakeSize(500, 800)];
+        CHECK_EQ(c.columns, 2, "a 500 pt pane: two");
+        CHECK_DOUBLE_EQ(NSWidth(page.frame), pageWidth(2), "660 wide, scrolling sideways");
+        CHECK(NSWidth(scroll.contentView.bounds) < NSWidth(page.frame), "narrower than the page");
+        [scroll removeFromSuperview];
+        [window close];
+    }
+
+    g_context = "columns: built into a wide scroll view";
+    {
+        NSView *page = [SimPlaylistPrefsPage newPage];
+        NSScrollView *scroll = [SimPlaylistPrefsPage scrollViewForPage:page];
+        scroll.frame = NSMakeRect(0, 0, 1100, 800);
+        SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
+        CHECK_EQ(c.columns, 3, "three as buildInto: returns");
+        CHECK_EQ([c layoutReport].overlaps + [c layoutReport].outside + [c layoutReport].cut, 0u, "clean");
+        NSView *columnsPage = [SimPlaylistPrefsPage newPage];
+        NSScrollView *columnsScroll = [SimPlaylistPrefsPage scrollViewForPage:columnsPage];
+        SimPlaylistCustomColumnsControls *columns = [SimPlaylistPrefsPage buildCustomColumnsInto:columnsPage target:target];
+        columnsScroll.frame = NSMakeRect(0, 0, 1400, 800);
+        CHECK_DOUBLE_EQ(NSWidth(columnsPage.frame), pageWidth(2), "Custom Columns in a 1400 pt pane stays 660");
+        CHECK_DOUBLE_EQ([columns layoutReport].width, pageWidth(2), "its report too");
+    }
+
+    g_context = "columns: the sweep";
+    {
+        ColumnsWindow w = columnsWindow(target, pane(pageWidth(2)), 800);
+        SimPlaylistPrefsControls *c = w.c;
+        [c fitToUsableWidth:600];
+        std::string up, down;
+        bool stillOtherwise = true;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int step = 0; step <= 800; step++) {
+                const CGFloat usable = pass == 0 ? 600 + step : 1400 - step;
+                NSArray<NSValue *> *frames = framesOf(w.page);
+                const NSRect pageFrame = w.page.frame;
+                if ([c fitToUsableWidth:usable]) {
+                    std::string &changes = pass == 0 ? up : down;
+                    if (!changes.empty()) changes += " ";
+                    changes += std::to_string((int)usable) + ":" + std::to_string((int)c.columns);
+                } else {
+                    stillOtherwise = stillOtherwise && sameFrames(w.page, frames, 0) && NSEqualRects(w.page.frame, pageFrame);
+                }
+            }
+        }
+        CHECK(up == "994:3 1312:4", ("widening changes the count at 994 and 1312 only, got " + up).c_str());
+        CHECK(down == "1295:3 977:2", ("narrowing at 1295 and 977 only, got " + down).c_str());
+        CHECK(stillOtherwise, "and nothing moves on the other steps");
+    }
+
+    g_context = "columns: the field being edited keeps its editor (P9-D6)";
+    {
+        ColumnsWindow w = columnsWindow(target, pane(pageWidth(2)), 800);
+        SimPlaylistPrefsControls *c = w.c;
+        NSTextField *field = c.librarySortPatternField;
+        __block int ended = 0;
+        id observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
+                                                                        object:field
+                                                                         queue:nil
+                                                                    usingBlock:^(NSNotification *) {
+                                                                        ended++;
+                                                                    }];
+        CHECK([w.window makeFirstResponder:field], "the library sort field takes first responder");
+        NSResponder *editor = w.window.firstResponder;
+        CHECK([editor isKindOfClass:[NSText class]] && ((NSText *)editor).delegate == (id)field, "its field editor");
+        if ([editor isKindOfClass:[NSText class]]) ((NSText *)editor).string = @"abc";
+        const NSPoint at2 = field.frame.origin;
+        bool moved = false;
+        struct Step {
+            CGFloat page;
+            int columns;
+        };
+        for (const Step &step : {Step{pageWidth(3) + kColumnHysteresis, 3}, Step{pageWidth(4) + kColumnHysteresis, 4},
+                                 Step{pageWidth(2), 2}}) {
+            resize(w, pane(step.page), 800);
+            g_context = "columns: the field being edited at " + std::to_string(step.columns) + " columns (P9-D6)";
+            CHECK_EQ(c.columns, step.columns, "the columns");
+            CHECK(w.window.firstResponder == editor, "the same responder");
+            CHECK([editor isKindOfClass:[NSText class]] && ((NSText *)editor).delegate == (id)field &&
+                      [(NSView *)editor isDescendantOf:field],
+                  "a field editor inside the field");
+            CHECK([editor isKindOfClass:[NSText class]] && [((NSText *)editor).string isEqualToString:@"abc"],
+                  "its text as typed");
+            CHECK_EQ(ended, 0, "no end of editing");
+            moved = moved || !NSEqualPoints(field.frame.origin, at2);
+        }
+        CHECK(moved, "the field did move");
+        CHECK(NSEqualPoints(field.frame.origin, at2), "and is back where it was");
+        [w.window makeFirstResponder:nil];
+        CHECK_EQ(ended, 1, "let go: one end of editing");
+        [[NSNotificationCenter defaultCenter] removeObserver:observer];
+        [w.scroll removeFromSuperview];
+        [w.window close];
+    }
+
+    g_context = "columns: the gate stays on the page";
+    {
+        ColumnsWindow w = columnsWindow(target, pane(pageWidth(2)), 800);
+        SimPlaylistPrefsControls *c = w.c;
+        simplaylist::ShellCardInputs in;
+        in.mode = simplaylist::ShellTrialMode::Ready;
+        ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
+        gate.height = 62;
+        [c layoutShellCard:simplaylist::shellCardRow(in) help:ns(simplaylist::shellTrialHelpText("", true).c_str()) gate:gate];
+        const int moves = gate.moves, refreshes = gate.refreshes;
+        CHECK(gate.window == w.window && refreshes == 1, "in the window, asked once");
+        bool stays = true;
+        for (int n : {3, 4, 3, 2, 4, 2}) {
+            resize(w, pane(n == 2 ? pageWidth(2) : pageWidth(n) + kColumnHysteresis), 800);
+            stays = stays && c.columns == n && gate.superview == w.page && gate.moves == moves &&
+                    gate.refreshes == refreshes && NSWidth(gate.frame) == [SimPlaylistPrefsPage shellCardInnerWidth] &&
+                    inside(c.shellCard.frame, gate.frame);
+        }
+        CHECK(stays, "across every count: on the page, never moved off it, not asked again, 592 wide, in its card");
+        CHECK_EQ([c layoutReport].overlaps + [c layoutReport].outside + [c layoutReport].cut, 0u, "clean");
+        [w.scroll removeFromSuperview];
+        [w.window close];
+    }
+
+    g_context = "columns: a page shorter than the pane";
+    {
+        ColumnsWindow w = columnsWindow(target, pane(pageWidth(2)), 800);
+        SimPlaylistPrefsControls *c = w.c;
+        const CGFloat tall = c.pageHeight + 200;
+        resize(w, pane(pageWidth(4) + kColumnHysteresis), tall);
+        CHECK_EQ(c.columns, 4, "four");
+        CHECK(c.pageHeight < NSHeight(w.scroll.contentView.bounds), "a page shorter than the pane");
+        CHECK_DOUBLE_EQ(NSMinY(w.scroll.documentVisibleRect), 0.0, "shown from its top");
+
+        resize(w, pane(pageWidth(2)), 400);
+        CHECK_EQ(c.columns, 2, "two in a short pane");
+        const CGFloat twoTall = c.pageHeight;
+        [w.scroll.contentView scrollToPoint:NSMakePoint(0, c.pageHeight - NSHeight(w.scroll.contentView.bounds))];
+        [w.scroll reflectScrolledClipView:w.scroll.contentView];
+        CHECK(NSMaxY(w.scroll.documentVisibleRect) > c.pageHeight - 1, "scrolled to its bottom");
+        resize(w, pane(pageWidth(4) + kColumnHysteresis), 400);
+        CHECK_EQ(c.columns, 4, "then four");
+        const NSRect visible = w.scroll.documentVisibleRect;
+        CHECK(NSMinY(visible) >= -0.001 && NSMaxY(visible) <= c.pageHeight + 0.001, "the visible part still inside the page");
+        printf("    scrolled to the bottom at two (%.0f tall), then four (%.0f tall): visible %s\n",
+               twoTall, c.pageHeight, NSStringFromRect(visible).UTF8String);
+        [w.scroll removeFromSuperview];
+        [w.window close];
+    }
+}
+
 void checkScrollView() {
     g_context = "the scroll view (N14)";
     NSView *page = [SimPlaylistPrefsPage newPage];
@@ -1024,6 +1448,7 @@ void checkScrollView() {
     CHECK(scroll.borderType == NSNoBorder && !scroll.drawsBackground, "no border, no background");
     CHECK(page.autoresizingMask == 0, "the page keeps its width");
     CHECK(scroll.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable), "it fills the host's area");
+    CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(2), 600)), "an empty page left as it is");
 }
 
 }  // namespace
@@ -1040,6 +1465,7 @@ int main(int argc, char **argv) {
         checkCustomColumnsPage();
         checkShellCard();
         checkShellGateRefresh();
+        checkColumnsInScrollView();
         checkScrollView();
         printf("    renders in %s/prefs-*.png\n", g_outDir.c_str());
     }

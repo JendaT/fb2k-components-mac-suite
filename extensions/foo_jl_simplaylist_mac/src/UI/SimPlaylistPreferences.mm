@@ -2,7 +2,8 @@
 //  SimPlaylistPreferences.mm
 //  foo_simplaylist_mac
 //
-//  Preferences page for SimPlaylist: two columns of cards (p9-design P9-4), laid out by UI/SimPlaylistPrefsPage.
+//  Preferences page for SimPlaylist: cards in two to four columns as the pane's width allows (p9-design P9-4, P10-2),
+//  laid out by UI/SimPlaylistPrefsPage.
 //
 
 #import "SimPlaylistPreferences.h"
@@ -164,7 +165,8 @@ static std::string shellProfileForDisplay() {
 }
 
 - (void)loadView {
-    // Two columns of cards on a 660 pt page, in a scroll view for a preferences window shorter or narrower than it (N14).
+    // Cards in two to four columns as the pane's width allows (P10-2), in a scroll view for a preferences window shorter
+    // than the page or narrower than two columns (N14). The scroll view fits the columns whenever the host sets its frame.
     NSView *page = [SimPlaylistPrefsPage newPage];
     self.view = [SimPlaylistPrefsPage scrollViewForPage:page];
     SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:self];

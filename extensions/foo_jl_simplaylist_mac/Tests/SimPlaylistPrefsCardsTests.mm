@@ -3,7 +3,9 @@
 //  foo_simplaylist_mac
 //
 //  The Preferences page's layout helpers (UI/SimPlaylistPrefsCards.h, p9-design P9-3), laid out on a flipped page with
-//  no window. The constants are Waveform's (two columns: 660). A card's box goes in behind the controls laid out before
+//  no window. The constants are Waveform's (two columns: 660, three 978, four 1296). The column rule (P10-2, P10-D1): a
+//  column more 16 pt past where it fits, one fewer once the page doesn't fit, at each threshold from each count, clamped,
+//  NaN to two, and stable: the count it gives, given back, stays. A card's box goes in behind the controls laid out before
 //  it and holds them. Each helper puts its control where the header says and advances as it says: heading 21, pop-up
 //  30 (at x - 2, width + 4), checkbox 21 then its hint and the row gap, or 8 with no hint, subsection 26, text field 26;
 //  the value label and the right button end at the row's right edge; the warning box holds its symbol and its text.
@@ -81,11 +83,49 @@ int main() {
         g_context = "constants";
         CHECK_DOUBLE_EQ(pageWidth(2), 660.0, "two columns: 660");
         CHECK_DOUBLE_EQ(pageWidth(3), 978.0, "three: 978");
+        CHECK_DOUBLE_EQ(pageWidth(4), 1296.0, "four: 1296");
         CHECK_DOUBLE_EQ(kMargin + kColumnWidth + kColumnGap + kColumnWidth + kMargin, pageWidth(2), "the sum");
         CHECK_DOUBLE_EQ(kCardGap, 16.0, "card gap");
         CHECK_DOUBLE_EQ(kCardPad, 14.0, "card padding");
         CHECK_DOUBLE_EQ(kRowGap, 12.0, "row gap");
         CHECK_DOUBLE_EQ(kHintIndent, 20.0, "hint indent");
+
+        // P10-2, P10-D1: a column more 16 pt past where it fits, one fewer as soon as the page doesn't fit.
+        g_context = "the column rule";
+        CHECK(kMinColumns == 2 && kMaxColumns == 4 && kColumnHysteresis == 16.0, "two to four, 16 pt");
+        CHECK_EQ(columnsForWidth(993.99, 2), 2, "from 2: 993.99 stays 2");
+        CHECK_EQ(columnsForWidth(994, 2), 3, "994 gives 3");
+        CHECK_EQ(columnsForWidth(1311.99, 2), 3, "1311.99 gives 3");
+        CHECK_EQ(columnsForWidth(1312, 2), 4, "1312 gives 4");
+        CHECK_EQ(columnsForWidth(1296, 4), 4, "from 4: 1296 stays 4");
+        CHECK_EQ(columnsForWidth(1295.99, 4), 3, "1295.99 gives 3");
+        CHECK_EQ(columnsForWidth(978, 4), 3, "978 gives 3");
+        CHECK_EQ(columnsForWidth(977.99, 4), 2, "977.99 gives 2");
+        CHECK_EQ(columnsForWidth(1311, 3), 3, "from 3: 1311 stays 3");
+        CHECK_EQ(columnsForWidth(978, 3), 3, "978 stays 3");
+        CHECK_EQ(columnsForWidth(977.99, 3), 2, "977.99 gives 2");
+        CHECK_EQ(columnsForWidth(1312, 3), 4, "1312 gives 4");
+        CHECK_EQ(columnsForWidth(0, 3), 2, "0 gives 2");
+        CHECK_EQ(columnsForWidth(5000, 2), 4, "5000 gives 4");
+        CHECK_EQ(columnsForWidth(NAN, 4), 2, "NaN gives 2");
+        CHECK_EQ(columnsForWidth(1000, 0), 3, "a current of 0 is taken as 2");
+        CHECK_EQ(columnsForWidth(1000, 9), 3, "a current of 9 is taken as 4");
+        CHECK_EQ(columnsForWidth(500, 9), 2, "and narrow, 2");
+        static_assert(columnsForWidth(1100, 2) == 3, "constexpr");
+        {
+            bool idempotent = true, inRange = true, fits = true;
+            for (int w = 600; w <= 1400; w++) {
+                for (int current = 2; current <= 4; current++) {
+                    const int n = columnsForWidth(w, current);
+                    idempotent = idempotent && columnsForWidth(w, n) == n;
+                    inRange = inRange && n >= 2 && n <= 4;
+                    fits = fits && (n == 2 || pageWidth(n) <= w);
+                }
+            }
+            CHECK(idempotent, "the count it gives, given back, stays: no flapping");
+            CHECK(inRange, "always 2 to 4");
+            CHECK(fits, "past two, the page always fits");
+        }
 
         PrefsCardsTestTarget *target = [[PrefsCardsTestTarget alloc] init];
         const CGFloat cardX = kMargin;
