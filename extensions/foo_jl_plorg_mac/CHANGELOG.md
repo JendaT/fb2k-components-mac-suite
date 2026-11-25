@@ -6,10 +6,10 @@ All notable changes to Playlist Organizer will be documented in this file.
 
 ### Added
 - **Shadow link migration tool**: `Scripts/shadow_link_migrate.py` moves playlists, track cache, play statistics, BPM grids and the Media Library root from volume-ID paths to a fixed link path, with dry run, backup, drift check and rollback.
-- **Mirror status field**: `%plorg_mirror_status%` shows per track whether its file is on a mirror SSD (`on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`); set up under Preferences > Mirror SSD, rescans on connect, every 15 min and on "Rescan now".
+- **Mirror status field**: `%plorg_mirror_status%` shows per track whether its file is on a mirror SSD (`on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`); turn it on and set it up under Preferences > Mirror SSD, rescans on connect, every 15 min and on "Rescan now".
 
 ### Changed
-- **Preferences page**: Scrolls when it is taller than the window.
+- **Preferences page**: Cards in two columns like Waveform Seekbar; Mirror SSD stays hidden behind a checkbox until turned on; Choose... picks the folder on the SSD; the page scrolls when it is taller than the window.
 - **Script backups**: `shadow_link_migrate.py`, `metadb_cleanup.sh` and `volume_registry_prune.sh` need `--backup-dir` and keep one backup there, outside the profile and replaced each run, instead of piling full copies up inside it; copies are APFS clones where possible.
 
 ### Fixed

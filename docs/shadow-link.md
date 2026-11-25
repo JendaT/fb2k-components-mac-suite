@@ -26,9 +26,9 @@ Kept outside this repo, because it carries home-network addresses.
 
 ## Mirror status field
 
-`%plorg_mirror_status%` says per track whether its file is on the partial mirror SSD: `on SSD`, `not on SSD`, `SSD not connected` or `SSD indexing`. Tracks outside the share (other disks, streams, archive members, `mac-volume://` rows) get nothing, so `[%plorg_mirror_status%]` collapses. Set it up under Preferences > Display > Playlist Organizer > Mirror SSD:
+`%plorg_mirror_status%` says per track whether its file is on the partial mirror SSD: `on SSD`, `not on SSD`, `SSD not connected` or `SSD indexing`. Tracks outside the share (other disks, streams, archive members, `mac-volume://` rows) get nothing, so `[%plorg_mirror_status%]` collapses. Turn it on under Preferences > Display > Playlist Organizer > Mirror SSD ("Show which tracks are on a mirror SSD"; off by default, and unticked the rest of the card is hidden and the field stays empty, with the settings kept), then:
 - **SSD**: picked from the mounted local disks and saved by its volume UUID. It is matched by UUID only, never by mount point: when its name collides with the share's mount point it mounts as `/Volumes/<name> 1`.
-- **Folder on the SSD**: optional, relative; empty means the disk root.
+- **Folder on the SSD**: the folder that holds the same files as the share folder, relative; empty means the disk root. Choose... opens a folder picker on the SSD and refuses folders elsewhere (links are resolved first).
 - **Share folder**: the link, e.g. `~/Music/NAS/music`. The link's current target is accepted too (read with readlink, never a stat inside the share), so `file:///Volumes/<share>/...` rows map the same way.
 
 How it decides:

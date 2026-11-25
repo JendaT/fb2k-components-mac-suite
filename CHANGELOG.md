@@ -327,10 +327,10 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 #### Added
 - **Shadow link migration tool**: moves a profile from volume-ID paths to a fixed link path, with backup and rollback
-- **Mirror status field**: `%plorg_mirror_status%` shows whether a track is on a mirror SSD
+- **Mirror status field**: `%plorg_mirror_status%` shows whether a track is on a mirror SSD; off until turned on in the preferences
 
 #### Changed
-- **Preferences page**: scrolls when it is taller than the window
+- **Preferences page**: cards like Waveform Seekbar; Mirror SSD hidden behind a checkbox; Choose... for the SSD folder; scrolls when taller than the window
 - **Script backups**: the shadow link, metadb cleanup and registry prune scripts need `--backup-dir` and keep one backup outside the profile, replaced each run
 
 #### Fixed

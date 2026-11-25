@@ -47,7 +47,7 @@ The Node Format field in the preferences (default `%node_name%`) is saved but no
 |-------|--------|
 | `%plorg_mirror_status%` | `on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`; nothing for tracks outside the share folder |
 
-Set it up in **Preferences > Display > Playlist Organizer > Mirror SSD**: the disk, an optional folder on it, and the share folder foobar2000's paths start with. Use it in a SimPlaylist column or tooltip, e.g. `[%plorg_mirror_status%]`. Details: [Shadow link](../../docs/shadow-link.md#mirror-status-field).
+Turn it on in **Preferences > Display > Playlist Organizer > Mirror SSD** ("Show which tracks are on a mirror SSD"), then pick the disk, the folder on it that holds the same files as the share folder (empty = its top level, or use Choose...), and the share folder foobar2000's paths start with. Use it in a SimPlaylist column or tooltip, e.g. `[%plorg_mirror_status%]`. Details: [Shadow link](../../docs/shadow-link.md#mirror-status-field).
 
 ## Project Structure
 
