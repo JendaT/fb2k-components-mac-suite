@@ -304,14 +304,17 @@
 #                  probe override in each of the probe's cases (every mode of the shell trial, LayoutChanged included, and
 #                  the notes the page's own switch or restore leaves, RecordNotRemoved included), each with its layout
 #                  report and prefs-shell-<case>-light.png and -dark.png (they show the profile's path), then back as it
-#                  opened. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
+#                  opened; then (P10-2) the library sort field focused and SimPlaylist's window widened to 3 and 4 columns
+#                  and back to 2, each step with its layout report, prefs-cols3-light.png and prefs-cols4-light.png (they
+#                  show the clone's playlist names), then the field let go. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
 #                  another value and back by its own action (all but sort_library_selection, which sorts the library
 #                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
 #                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: the launch settled before
 #                  the count, opening wrote nothing (the field's end of editing included) and the census reads
 #                  untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
 #                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
-#                  as it opened; jl_dependency's keys (names and values) and install folder (entries by name and size)
+#                  as it opened; the page shows 3 and 4 columns as wide as they are and clean, the same views moved and
+#                  back where they were, the field keeping its editor, a shorter page from its top; jl_dependency's keys (names and values) and install folder (entries by name and size)
 #                  are as before the open; each control wrote
 #                  exactly its key (Album Art's size also group_column_width when the fit changed it); the tick stored the
 #                  group pattern on and the panels detected again, the untick stored it off with the pattern kept; Inline
@@ -2820,7 +2823,7 @@ prefs_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON=""
     TRIALS_JSON='{"kind": "prefs", "drive": true}'
-    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, every control driven"
+    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
     run_launch "$LABEL.prefs.r1.app" prefs 1 app
 }
 

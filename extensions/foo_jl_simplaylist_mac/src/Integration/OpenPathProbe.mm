@@ -12244,6 +12244,13 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      count, so laying the card out in every mode writes nothing either. jl_dependency's own footprint, which neither the
 //      hooks nor the census see (its jl.dependency config keys, its .jl-install folder beside user-components), is read at
 //      the trial's start and again at the count: the gate's refresh on open only reads.
+//   1c. Then, in one turn and inside the count too, the columns (P10-2): the library sort field made first responder
+//      (enabled for it, UI state only), and SimPlaylist's window widened past 3 and 4 columns' thresholds
+//      (paneWidthForPageWidth of pageWidth(n) + kColumnHysteresis), narrowed a point short of 4 and back to 660, at its
+//      height as it was. After each, the page's layout report (page=cols_<at>), the same views, the field's editor kept
+//      with no end of editing, a page shorter than the window shown from its top; renders prefs-cols3-light.png and
+//      prefs-cols4-light.png (they show the clone's playlist names: they stay in the out folder); back at 2 every view
+//      where it was. The field's text is never changed, so letting it go saves and sorts nothing.
 //   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page: each row of
 //      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
 //      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
@@ -12260,7 +12267,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //
 //   # prefs_settle   index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error waited_ms=)
 //   # trial_begin    index= kind=prefs drive=0|1
-//   # prefs_layout   index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
+//   # prefs_layout   index= page=main|columns page_w= page_h= columns= cards= help= help_texts= overlaps= outside= cut=
 //                    preview_cut=
 //   # prefs_png      status=ok|failed file= w= h=     (one each: main light, main dark, columns light)
 //   # prefs_shell    index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
@@ -12269,6 +12276,11 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_shell    index= case=<case> ...               (as above)
 //   # prefs_png      status=ok|failed file=prefs-shell-<case>-light.png w= h=      (and -dark.png)
 //   # prefs_shell    index= case=back ...                 (the override off)
+//   # prefs_layout   index= page=cols_<at> ...            (1c: for at 3, 4, 3down and 2, as above)
+//   # prefs_columns  index= at=3|4|3down|2 want= window_w= clip_w= columns= page_w= page_h= views=0|1 editor=0|1 ended=
+//                    top=0|1|- back=0|1|-
+//   # prefs_png      status=ok|failed file=prefs-cols3-light.png w= h=          (and prefs-cols4-light.png)
+//   # prefs_columns  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 //   # prefs_dep      index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
 //                    folder_after= folder_h_before=<hash>|- folder_h_after=
 //   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
@@ -12296,6 +12308,13 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // version (never the version itself, nor a path or a date); card that the card is on the page; gate the install gate shown,
 // want_gate the gate the inputs ask for; lines and texts the row's labels, their count and each one's text, against the
 // row Core/ShellTrialCard.h gives the inputs; buttons the row's buttons in order ("-" for none); card_h the card's height.
+// In prefs_layout, columns is the columns the page showed (2 for Custom Columns; a line without it is from before P10-2).
+// In prefs_columns, want is the columns the step must show and columns those shown; window_w the window's content width
+// and clip_w the scroll view's visible width; views says the page holds the same views in the same order as before 1c;
+// editor that the field's editor is the same first responder, an NSText inside the field with the field as its delegate;
+// ended its end-of-editing notices so far; top, for a page shorter than the window, that it shows from its top (- when
+// it isn't shorter); back, at 2 only, that every view is where it was before 1c. At end: field found, took first
+// responder, enabled as it was before (set back), and ended counts the notices with the field let go.
 
 constexpr int64_t kPrefsSettleMs = 1000;  // after the field lets go: past the 0.5 s debounced save and 0.4 s preview
 constexpr int64_t kPrefsHopMs = 50;       // between driven controls, so the panels' work doesn't pile up
@@ -12360,11 +12379,12 @@ void prefsCloseWindow(NSWindow *__strong &window) {
 
 void notePrefsLayout(const PrefsRun &run, const char *page, const SimPlaylistPrefsLayoutReport &report) {
     note("prefs_layout",
-         "index=%lu page=%s page_w=%.0f page_h=%.0f cards=%lu help=%lu help_texts=%lu overlaps=%lu outside=%lu cut=%lu "
-         "preview_cut=%lu",
-         (unsigned long)run.index, page, report.width, report.height, (unsigned long)report.cards, (unsigned long)report.help,
-         (unsigned long)report.helpTexts, (unsigned long)report.overlaps, (unsigned long)report.outside,
-         (unsigned long)report.cut, (unsigned long)report.previewsCut);
+         "index=%lu page=%s page_w=%.0f page_h=%.0f columns=%lu cards=%lu help=%lu help_texts=%lu overlaps=%lu outside=%lu "
+         "cut=%lu preview_cut=%lu",
+         (unsigned long)run.index, page, report.width, report.height, (unsigned long)report.columns,
+         (unsigned long)report.cards, (unsigned long)report.help, (unsigned long)report.helpTexts,
+         (unsigned long)report.overlaps, (unsigned long)report.outside, (unsigned long)report.cut,
+         (unsigned long)report.previewsCut);
 }
 
 // The page as a window shows it, its background filled, under an appearance, written next to the plan. With a part (in the
@@ -12580,7 +12600,115 @@ void prefsShellFitWindow(const PrefsRunPtr &run, SimPlaylistPrefsControls *contr
 void prefsOpenClose(PrefsRunPtr run);
 void prefsFinish(const PrefsRunPtr &run, const char *status);
 
-// 1b. One case a hop, then the override off and the card again; then the rest of 1.
+// --- 1c (P10-2), the page in 3 and 4 columns and back to 2, a field being edited. ---
+
+// A step of 1c: the window's width, from the page width it is for (past the scroller and the 16 pt band, or a point short
+// of fitting), and the columns that must show.
+struct PrefsColumnsStep {
+    const char *at;
+    int want;
+};
+constexpr PrefsColumnsStep kPrefsColumnsSteps[] = {{"3", 3}, {"4", 4}, {"3down", 3}, {"2", 2}};
+
+CGFloat prefsColumnsWindowWidth(const PrefsColumnsStep &step) {
+    using namespace simplaylist::prefs_cards;
+    const std::string at = step.at;
+    if (at == "3down") return [SimPlaylistPrefsPage paneWidthForPageWidth:pageWidth(4)] - 1;
+    if (step.want == 2) return pageWidth(2);
+    return [SimPlaylistPrefsPage paneWidthForPageWidth:pageWidth(step.want) + kColumnHysteresis];
+}
+
+// 1c, in one turn and inside the open's count: the library sort field made first responder (enabled for it, as UI state
+// only, and set back after), then the window widened to 3 and 4 columns, narrowed to 3 and back to 2 at its height as it
+// was; after each, the page's layout report, whether the page still holds the same views, whether the field still has its
+// editor with no end of editing, and whether a page shorter than the window shows from its top; at 3 and 4 a light render;
+// back at 2, whether every view is where it was. The field's text is never changed, so letting it go saves and sorts
+// nothing (librarySortPatternEditingEnded). Then the rest of 1.
+void prefsColumns(PrefsRunPtr run) {
+    try {
+        SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        NSView *page = prefsPageOf(run->controller);
+        NSScrollView *scroll = page.enclosingScrollView;
+        if (!controls || !page || !scroll || !run->window) {
+            note("prefs_columns", "index=%lu at=end field=0 took=0 enabled=0 ended=0", (unsigned long)run->index);
+            prefsOpenClose(run);
+            return;
+        }
+        [page layoutSubtreeIfNeeded];
+        const CGFloat height = std::max<CGFloat>(controls.pageHeight, 100);
+        NSArray<NSView *> *views = [page.subviews copy];
+        NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:views.count];
+        for (NSView *view in views) [frames addObject:[NSValue valueWithRect:view.frame]];
+
+        NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsLibrarySortPatternId];
+        const bool haveField = [field isKindOfClass:[NSTextField class]];
+        const BOOL wasEnabled = haveField && field.enabled;
+        auto ended = std::make_shared<unsigned>(0);
+        id observer = nil;
+        BOOL took = NO;
+        NSResponder *editor = nil;
+        if (haveField) {
+            field.enabled = YES;
+            observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
+                                                                         object:field
+                                                                          queue:nil
+                                                                     usingBlock:^(NSNotification *) {
+                                                                         (*ended)++;
+                                                                     }];
+            took = [run->window makeFirstResponder:field];
+            editor = run->window.firstResponder;
+        }
+
+        for (const PrefsColumnsStep &step : kPrefsColumnsSteps) {
+            const CGFloat width = prefsColumnsWindowWidth(step);
+            [run->window setContentSize:NSMakeSize(width, height)];
+            [run->window layoutIfNeeded];
+            const std::string name = std::string("cols_") + step.at;
+            notePrefsLayout(*run, name.c_str(), [controls layoutReport]);
+            bool same = page.subviews.count == views.count;
+            for (NSUInteger i = 0; same && i < views.count; i++) same = page.subviews[i] == views[i];
+            const bool editing = took && run->window.firstResponder == editor && [editor isKindOfClass:[NSText class]] &&
+                                 ((NSText *)editor).delegate == (id)field && [(NSView *)editor isDescendantOf:field];
+            const NSRect clip = scroll.contentView.bounds;
+            const bool shorter = NSHeight(page.frame) < NSHeight(clip) - 0.5;
+            const char *top = !shorter ? "-" : std::fabs(NSMinY(scroll.documentVisibleRect)) < 0.5 ? "1" : "0";
+            const char *back = "-";
+            if (step.want == 2) {
+                bool where = same;
+                for (NSUInteger i = 0; where && i < views.count; i++) {
+                    const NSRect a = views[i].frame, b = frames[i].rectValue;
+                    where = std::fabs(NSMinX(a) - NSMinX(b)) < 0.01 && std::fabs(NSMinY(a) - NSMinY(b)) < 0.01 &&
+                            std::fabs(NSWidth(a) - NSWidth(b)) < 0.01 && std::fabs(NSHeight(a) - NSHeight(b)) < 0.01;
+                }
+                back = where ? "1" : "0";
+            }
+            note("prefs_columns",
+                 "index=%lu at=%s want=%d window_w=%.0f clip_w=%.0f columns=%ld page_w=%.0f page_h=%.0f views=%d editor=%d "
+                 "ended=%u top=%s back=%s",
+                 (unsigned long)run->index, step.at, step.want, NSWidth(run->window.contentView.frame),
+                 NSWidth(clip), (long)controls.columns, NSWidth(page.frame), controls.pageHeight, same ? 1 : 0,
+                 editing ? 1 : 0, *ended, top, back);
+            if (std::string(step.at) == "3" || std::string(step.at) == "4") {
+                const std::string png = "prefs-cols" + std::to_string(step.want) + "-light.png";
+                writePrefsPng(page, NSAppearanceNameAqua, png.c_str());
+            }
+        }
+
+        if (haveField) {
+            [run->window makeFirstResponder:nil];
+            field.enabled = wasEnabled;
+        }
+        if (observer) [[NSNotificationCenter defaultCenter] removeObserver:observer];
+        note("prefs_columns", "index=%lu at=end field=%d took=%d enabled=%d ended=%u", (unsigned long)run->index,
+             haveField ? 1 : 0, took ? 1 : 0, wasEnabled ? 1 : 0, *ended);
+        prefsOpenClose(run);
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        prefsFinish(run, "error");
+    }
+}
+
+// 1b. One case a hop, then the override off and the card again; then 1c and the rest of 1.
 void prefsShellCase(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
@@ -12588,7 +12716,7 @@ void prefsShellCase(PrefsRunPtr run) {
             [run->controller probeShowShellCardInputs:nullptr gate:-1];
             prefsShellFitWindow(run, controls);
             notePrefsShell(*run, "back", controls, [run->controller probeShellCardInputs], [run->controller probeShellGateWanted]);
-            prefsOpenClose(run);
+            prefsColumns(run);
             return;
         }
         const spl_probe::PrefsShellCase &shellCase = spl_probe::kPrefsShellCases[run->shellCase++];

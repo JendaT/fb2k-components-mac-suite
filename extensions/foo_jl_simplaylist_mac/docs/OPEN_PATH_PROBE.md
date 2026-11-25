@@ -3624,11 +3624,14 @@ the control must.
 
 ## Preferences
 
-P9-4 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D7, P9-D8, N14): the Preferences page in two columns of cards, laid
-out by the SDK-free `UI/SimPlaylistPrefsPage` with every control of `Core/PrefsControls.h` carrying its row's id as its
-identifier, and the Custom Columns page in the same frame. Opening the page writes nothing: loading only reads, and a
-pattern field's end of editing saves only text that differs from the preset as stored (the library sort field's saves and
-sorts again only when its pattern changed), so a field the window focuses by itself writes nothing as the window closes.
+P9-4 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D7, P9-D8, N14): the Preferences page in cards, laid out by the
+SDK-free `UI/SimPlaylistPrefsPage` with every control of `Core/PrefsControls.h` carrying its row's id as its identifier, and
+the Custom Columns page in the same 660 pt frame. Since P10-2 (D339) SimPlaylist's page shows two, three or four columns as
+the pane's width allows (`columnsForWidth`: the scroll view's width less a legacy scroller's, a column more 16 pt past
+where it fits, one fewer once it doesn't), and a change of count only moves its views. Opening the page writes nothing:
+loading only reads, and a pattern field's end of editing saves only text that differs from the preset as stored (the
+library sort field's saves and sorts again only when its pattern changed), so a field the window focuses by itself writes
+nothing as the window closes.
 
 `measure_open_path.sh --prefs --label <name>` shows it, with no playback: one launch on a fresh run copy with the 10k fixture
 active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the trial (`prefs`):
@@ -3669,6 +3672,19 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    JLComponentInstaller finds it), its top entries counted and every entry below it hashed by path, kind and size (lstat,
    no link followed). Before P9-L only the two counts were compared, so a value or a file size that changed while its count
    stayed passed. The gate's refresh on open only reads.
+
+   1c. Then, in one turn and still inside the count, the columns (P10-2). The main page and every Try JL Shell case above
+   are laid out in a 660 pt window, so at 2 columns. The library sort field is made first responder (enabled for it,
+   as UI state only, and set back after; its text is never changed, so letting it go saves and sorts nothing:
+   `librarySortPatternEditingEnded`), its `NSControlTextDidEndEditingNotification` watched. Then SimPlaylist's window
+   goes, at the height it had, to `paneWidthForPageWidth(pageWidth(3) + kColumnHysteresis)` (`3`),
+   `paneWidthForPageWidth(pageWidth(4) + kColumnHysteresis)` (`4`), `paneWidthForPageWidth(pageWidth(4)) - 1` (`3down`)
+   and `pageWidth(2)` (`2`): with macOS 27's 17 pt legacy scroller 1011, 1329, 1312 and 660 pt. After each, the page's
+   layout report (`page=cols_<at>`) and a `prefs_columns` line: the columns shown, whether the page still holds the same
+   views in the same order, whether the field's editor is still the window's first responder inside the field, whether a
+   page shorter than the window shows from its top, and at `2` whether every view is back where it was before 1c. At `3`
+   and `4`, `prefs-cols3-light.png` and `prefs-cols4-light.png` (the clone's playlist names: they stay in the out folder).
+   Then the field is let go and its notices counted.
 2. With `"drive": true`, turns the overlay on (nothing reaches `config.sqlite`), makes a new SimPlaylist page, and for each row
    finds the control by its id, sets another value (the next item, the other state, 40 px more) and sends its action, the
    keys its handler wrote in that call held to the row's (`prefsDriveExpectedKeys`: the row's key; Album Art's size also
@@ -3692,8 +3708,8 @@ again.
 # prefs_settle   <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
                          (or status=error waited_ms=, after a trial_error)
 # trial_begin    <t_ns>  index= kind=prefs drive=0|1
-# prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= cards= help= help_texts= overlaps= outside= cut=
-                         preview_cut=
+# prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= columns= cards= help= help_texts= overlaps= outside=
+                         cut= preview_cut=
 # prefs_png      <t_ns>  status=ok file=<name> w= h=          (or status=failed reason= file=)
 # prefs_shell    <t_ns>  index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
                          want_lines= texts=0|1 buttons= want_buttons= card_h=
@@ -3701,6 +3717,11 @@ again.
 # prefs_shell    <t_ns>  index= case=<case> ...                 its card,
 # prefs_png      <t_ns>  status=ok file=prefs-shell-<case>-light.png w= h=      and its renders, -light and -dark)
 # prefs_shell    <t_ns>  index= case=back ...                   (the override off)
+# prefs_layout   <t_ns>  index= page=cols_<at> ...              (1c, for at 3, 4, 3down and 2: its layout line,
+# prefs_columns  <t_ns>  index= at=3|4|3down|2 want= window_w= clip_w= columns= page_w= page_h= views=0|1 editor=0|1
+                         ended= top=0|1|- back=0|1|-              its step,
+# prefs_png      <t_ns>  status=ok file=prefs-cols<n>-light.png w= h=          and at 3 and 4 its render)
+# prefs_columns  <t_ns>  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 # prefs_dep      <t_ns>  index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
                          folder_after= folder_h_before=<hash>|- folder_h_after=
 # prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
@@ -3742,6 +3763,17 @@ buttons in order (`-` for none) against `want_buttons`; `card_h` the card's heig
 date and no version reaches the events file. A case's `prefs_layout` line is the whole page's report after the card was
 laid out in that case: the rest of the page doesn't move (the card is the page's last), so what it counts is the card's.
 
+In `prefs_layout`, `columns` is the columns the page showed (2 for Custom Columns; a line without it is from a build
+before P10-2), and since P10-2 `outside` counts, on SimPlaylist's page, every view of a card outside its own card, hidden
+ones included, and any view of no card (the title row aside), so a view moved with the wrong card, left behind or added
+after the build shows. In `prefs_columns`, `want` is the columns the step must show and `columns` those shown;
+`window_w` the window's content width and `clip_w` the scroll view's visible width; `views` that the page holds the same
+views in the same order as before 1c (moved, never rebuilt); `editor` that the field's editor is the same first
+responder, an `NSText` inside the field with the field as its delegate; `ended` the field's end-of-editing notices so
+far; `top`, for a page shorter than the window, that it shows from its top (`-` when it isn't shorter); `back`, at `2`
+only, that every view is where it was before 1c (within 0.01 pt). The `end` line says the field was found, took first
+responder and was enabled before (`enabled`, set back), and `ended` counts the notices once it was let go.
+
 `probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the launch settled before the count
 (`prefs_settle` with `status=ok`; a launch with no such line, from a build before P9-PQ, fails); the open wrote nothing,
 with `field=1 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
@@ -3750,7 +3782,12 @@ written; both layout lines carry `preview_cut` (a line without it comes from a b
 its last line); Try JL Shell opened on the page with its row's lines, texts and buttons and the gate as its inputs give; the
 cases show every mode of `SHELL_TRIAL_MODES` and every note, and each case's layout line passes the main page's check with
 the main page's cards, its card is on the page with its row and gate as its inputs give, and both its renders were
-written; the card went back on its own inputs as it opened (mode, row, gate and height); jl_dependency's keys and folder
+written; the card went back on its own inputs as it opened (mode, row, gate and height); the main page and every case
+showed 2 columns where their line says (P10-2); 1c's four steps each showed the columns the report holds for them (3, 4,
+3 and 2, not the line's `want`), at their page width (`40 + 302n + 16(n-1)`: 978, 1296, 978, 660), with a layout line clean
+by the main page's check with the main page's cards at that width and those columns, `views=1 editor=1 ended=0`, `top=1`
+at 3 and 4 columns, both renders written and `back=1` at 2, and the `end` line with `field=1 took=1` and `ended` at least 1
+(a launch with no `prefs_columns` line, from a build before P10-2, fails); jl_dependency's keys and folder
 read the same after the open as before it, the keys by count and by `keys_h` (names with values) and the folder by state and
 by `folder_h` (every entry's path, kind and size, `-` only with no folder), and both could be read (a count-only line, from a
 build before P9-L, fails); every row was driven but `sort_library_selection`,
@@ -3761,11 +3798,15 @@ least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the
 and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
 
 The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, in every
-state of the spacing slot, the group pattern block in its place, and a report that fails on a control moved onto another,
-off the page, between the columns or narrowed past its title; every text a pattern's line can show but a preview fits in
-each line, and the report counts a note longer than its line's lines, a one-line heading too narrow and a hint too low,
-while a long preview counts apart (P9-Q). `Tests/PrefsRulesTests.cpp` holds the block's rules and
-`Tests/GroupPresetTests.mm` the tick's fill-in round-tripped through what's stored. For Try JL Shell,
+state of the spacing slot and at 2, 3 and 4 columns, the group pattern block in its place, and a report that fails on a
+control moved onto another, off the page, between the columns, into another card, or narrowed past its title, a hidden
+view out of its card and a view added after the build; in a borderless window as the host holds the scroll view, the
+count changes at the thresholds and only there, a field being edited keeps its editor while it moves, the gate stays on
+the page and a shorter page shows from its top (`Tests/SimPlaylistPrefsCardsTests.mm` holds the rule itself); every text
+a pattern's line can show but a preview fits in each line, and the report counts a note longer than its line's lines, a
+one-line heading too narrow and a hint too low, while a long preview counts apart (P9-Q). `Tests/PrefsRulesTests.cpp`
+holds the block's rules and `Tests/GroupPresetTests.mm` the tick's fill-in round-tripped through what's stored. For Try JL
+Shell,
 `Tests/SimPlaylistPrefsPageTests.mm` lays the card out in every mode offscreen and `Tests/ShellTrialTests.cpp` holds each
 row; `Tests/OpenPathProbeCoreTests.cpp` holds that the trial's cases together show every mode, every note, every button and
 every kind of line, and that a case without `jl_shell` shows the gate.
@@ -3781,7 +3822,9 @@ both ways; the census untouched. That run's "no text cut" was the check before P
 with an ellipsis (D306), which P9-Q's check now counts. **Not verified in the host** until `--prefs` runs on an archive from
 P9-10b (268bd0dd) on: P9-Q's cut check, and the Try JL Shell card, whether it draws in a render cut from the page's whole render
 with the gate's layer-backed view in it, as the `prefs-shell-*` renders show; and from P9-L (0c63ba53) on, its two new cases and
-`prefs_dep`'s hashes.
+`prefs_dep`'s hashes. **Not verified in the host** either until `--prefs` runs on an archive from P10-2 on: step 1c, the
+columns in a real window and whether the field editor stays inside the field there. A divider drag or a window resize in the
+app itself is a step no probe takes.
 
 ## Group pattern
 

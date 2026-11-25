@@ -597,6 +597,7 @@ class Launch:
         self.prefs_clicks = []        # of each "# prefs_click", in order (P9-6)
         self.prefs_drive = None       # of "# prefs_drive", None with none
         self.prefs_shells = {}        # each "# prefs_shell" by its case: open, back and each of kPrefsShellCases (P9-10)
+        self.prefs_columns = {}       # each "# prefs_columns" by its at: 3, 4, 3down, 2 and end (P10-2)
         self.prefs_dep = None         # of "# prefs_dep", None with none (P9-10)
         self.group_fixture = None     # of "# group_fixture", None with none (P9-5)
         self.group_patterns = []      # of each "# group_pattern", in order
@@ -805,6 +806,9 @@ def read_events(launch):
                 elif tag == "prefs_shell" and len(parts) > 2:
                     fields = key_values(parts[2])
                     launch.prefs_shells[fields.get("case", "-")] = fields
+                elif tag == "prefs_columns" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    launch.prefs_columns[fields.get("at", "-")] = fields
                 elif tag == "prefs_dep" and len(parts) > 2:
                     launch.prefs_dep = key_values(parts[2])
                 elif tag == "group_fixture" and len(parts) > 2:
@@ -7591,7 +7595,11 @@ def browsing_hidden_flags(launches):
 # switch or restore leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light
 # and dark; back on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither
 # the hooks nor the census see, the same after the open as before it: each key by name and value, each entry of the folder
-# by path, kind and size (P9-L; the counts alone could hide a change).
+# by path, kind and size (P9-L; the counts alone could hide a change). The columns (P10-2, step 1c, inside the count too):
+# the page at 2 columns when it opens and in every Try JL Shell case; widened to 3 and 4 columns and back to 2 with the
+# library sort field being edited, each step showing the columns its width gives, as wide as they are, clean by the same
+# check, with the same views, the field's editor kept, a shorter page shown from its top, 3 and 4 rendered, and back at 2
+# every view where it was.
 PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
 # The notes this page's own action leaves on the card (OpenPathProbeCore.h's prefsShellNoticeName, but none), each of which
 # the cases must show, as they must show every mode (SHELL_TRIAL_MODES). probe_report_check.py holds both to the source.
@@ -7606,16 +7614,19 @@ def prefs_trial_of(launch):
     return next((t for t in launch.trials if t.fields.get("kind") == "prefs"), None)
 
 
-def prefs_layout_problems(record, cards):
-    """What a page's layout line says is wrong: 660 wide, no overlap, nothing outside, nothing cut, the cards, a text for
-    every (?) button. A line with no preview_cut comes from a build whose cut check didn't ask a label limited to its lines
-    (before P9-Q: it passed a library sort note cut at its second line), so its cut=0 shows nothing. preview_cut itself
-    fails nothing: a preview is the focused track's text, cut at its line's end on purpose."""
+def prefs_layout_problems(record, cards, width="660", columns=None):
+    """What a page's layout line says is wrong: as wide as asked (660 but in 1c), no overlap, nothing outside, nothing cut,
+    the cards, a text for every (?) button, and with columns given, those columns when the line says (a line from before
+    P10-2 has no columns). A line with no preview_cut comes from a build whose cut check didn't ask a label limited to its
+    lines (before P9-Q: it passed a library sort note cut at its second line), so its cut=0 shows nothing. preview_cut
+    itself fails nothing: a preview is the focused track's text, cut at its line's end on purpose."""
     if record is None:
         return ["no layout line"]
     problems = []
-    if record.get("page_w") != "660":
+    if record.get("page_w") != width:
         problems.append("page_w=%s" % record.get("page_w", "-"))
+    if columns is not None and "columns" in record and record.get("columns") != columns:
+        problems.append("columns=%s, not %s" % (record.get("columns", "-"), columns))
     for key in ("overlaps", "outside", "cut"):
         if record.get(key) != "0":
             problems.append("%s=%s" % (key, record.get(key, "-")))
@@ -7739,7 +7750,7 @@ def prefs_shell_case_problems(launch):
     main_cards = to_int((launch.prefs_layouts.get("main") or {}).get("cards"), 0)
     written = {r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"}
     for case, record in cases:
-        found = prefs_layout_problems(launch.prefs_layouts.get("shell_" + case), main_cards or None)
+        found = prefs_layout_problems(launch.prefs_layouts.get("shell_" + case), main_cards or None, columns="2")
         found += prefs_shell_row_problems(record)
         found += ["no %s render" % look for look in ("light", "dark")
                   if "prefs-shell-%s-%s.png" % (case, look) not in written]
@@ -7760,6 +7771,60 @@ def prefs_shell_back_problems(launch):
     if changed:
         problems.append("not as it opened: " + " ".join("%s=%s, opened %s" % (key, back.get(key, "-"), opened.get(key, "-"))
                                                          for key in changed))
+    return problems
+
+
+# 1c's steps (P10-2): each at, and the columns it must show. The report holds these itself, not the line's want.
+PREFS_COLUMN_STEPS = (("3", 3), ("4", 4), ("3down", 3), ("2", 2))
+
+
+def prefs_page_width(columns):
+    """SimPlaylistPrefsCards.h's pageWidth: 40 + 302 n + 16 (n - 1)."""
+    return 40 + 302 * columns + 16 * (columns - 1)
+
+
+def prefs_columns_problems(launch):
+    """What 1c's lines say is wrong (P10-2): none at all (a build from before P10-2); for each step, its line missing, other
+    columns than the step's, a page not as wide as they are, its layout line (page=cols_<at>) not clean by the main page's
+    check with the main page's cards at that width and those columns, other views than before, the field's editor lost or
+    an end of editing, a page shorter than the window not shown from its top (3 and 4 columns), the render missing (3 and
+    4), and back at 2 a view not where it was; at the end, no field, no first responder, or no end of editing once let
+    go."""
+    steps = launch.prefs_columns
+    if not steps:
+        return ["no prefs_columns line: a build from before P10-2"]
+    problems = []
+    main_cards = to_int((launch.prefs_layouts.get("main") or {}).get("cards"), 0)
+    written = {r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"}
+    for at, columns in PREFS_COLUMN_STEPS:
+        record = steps.get(at)
+        if record is None:
+            problems.append("at=%s: no line" % at)
+            continue
+        width = str(prefs_page_width(columns))
+        found = []
+        if record.get("columns") != str(columns):
+            found.append("columns=%s, not %d" % (record.get("columns", "-"), columns))
+        if record.get("page_w") != width:
+            found.append("page_w=%s, not %s" % (record.get("page_w", "-"), width))
+        found += prefs_layout_problems(launch.prefs_layouts.get("cols_" + at), main_cards or None, width, str(columns))
+        for key, want in (("views", "1"), ("editor", "1"), ("ended", "0")):
+            if record.get(key) != want:
+                found.append("%s=%s" % (key, record.get(key, "-")))
+        if columns > 2 and record.get("top") != "1":
+            found.append("top=%s" % record.get("top", "-"))
+        if at in ("3", "4") and "prefs-cols%s-light.png" % at not in written:
+            found.append("no prefs-cols%s-light.png" % at)
+        if at == "2" and record.get("back") != "1":
+            found.append("back=%s" % record.get("back", "-"))
+        if found:
+            problems.append("at=%s: %s" % (at, ", ".join(found)))
+    end = steps.get("end")
+    if end is None:
+        problems.append("at=end: no line")
+    elif end.get("field") != "1" or end.get("took") != "1" or to_int(end.get("ended"), 0) < 1:
+        problems.append("at=end: field=%s took=%s ended=%s" % (end.get("field", "-"), end.get("took", "-"),
+                                                               end.get("ended", "-")))
     return problems
 
 
@@ -7787,7 +7852,7 @@ def prefs_checks(launch):
     census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
     checks.append(("The census: profile untouched", census["word"] == "untouched", census["text"]))
     main = launch.prefs_layouts.get("main")
-    problems = prefs_layout_problems(main, None)
+    problems = prefs_layout_problems(main, None, columns="2")
     checks.append(("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) "
                    "with its text", not problems,
                    "; ".join(problems) if problems else got(main, "page_h", "cards", "help", "preview_cut")))
@@ -7816,6 +7881,12 @@ def prefs_checks(launch):
     checks.append((PREFS_SHELL_BACK, not problems,
                    "; ".join(problems) if problems else got(launch.prefs_shells.get("back"), "mode", "gate", "buttons",
                                                            "card_h")))
+    problems = prefs_columns_problems(launch)
+    checks.append((PREFS_COLUMNS, not problems,
+                   "; ".join(problems[:4]) + ("; and %d more" % (len(problems) - 4) if len(problems) > 4 else "")
+                   if problems else "; ".join(
+                       "%s: %s" % (at, got(launch.prefs_columns.get(at), "window_w", "columns", "page_w", "page_h"))
+                       for at, _ in PREFS_COLUMN_STEPS)))
     dep = launch.prefs_dep
     problems = prefs_dep_problems(dep)
     checks.append((PREFS_DEP, not problems,
@@ -7853,6 +7924,10 @@ PREFS_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, text
 PREFS_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
                      "cut, its row and gate as its inputs give, rendered light and dark (P9-10)")
 PREFS_SHELL_BACK = "Try JL Shell back on its own inputs after the cases, as it opened (P9-10)"
+PREFS_COLUMNS = ("SimPlaylist's page in 3 and 4 columns as the pane widens, and back to 2: the columns its width gives, as "
+                 "wide as they are, no overlap, nothing outside its own card or the page, no text cut, every (?) with its "
+                 "text; the same views moved, never rebuilt, back where they were; the field being edited keeps its "
+                 "editor; a page shorter than the window shows from its top; rendered (P10-2)")
 PREFS_DEP = ("Opening writes or changes no jl_dependency key, by name and value, and makes or changes no install folder, "
              "by its entries' names and sizes, which the hooks and the census don't see (P9-D8)")
 
@@ -7920,7 +7995,8 @@ def prefs_lines(launches):
     lines = ["## Preferences", "",
              "The Preferences pages in cards (P9-4, \"Preferences\" in docs/OPEN_PATH_PROBE.md): opened offscreen, they write "
              "nothing; laid out with no overlap, nothing outside, no text cut; Try JL Shell (P9-10) laid out in every mode, "
-             "light and dark; each control writes exactly its key; the group pattern's box (P9-6) stores the option on and "
+             "light and dark; the page widened to 3 and 4 columns and back with a field being edited (P10-2); each control "
+             "writes exactly its key; the group pattern's box (P9-6) stores the option on and "
              "off. The renders are in each launch's folder and show the clone's playlist names and the profile's path: "
              "look, don't publish.", ""]
     for launch in taken:
@@ -10795,7 +10871,7 @@ def main():
     parser.add_argument("--browsing-hidden-verdict", metavar="FOLDER", help="prints what one --browsing-hidden launch came to "
                         "(P9-1): pass, or fail and which checks")
     parser.add_argument("--prefs-verdict", metavar="FOLDER", help="prints what one --prefs launch came to (P9-4, with Try JL "
-                        "Shell's card from P9-10): pass, or fail and which checks")
+                        "Shell's card from P9-10 and the columns from P10-2): pass, or fail and which checks")
     parser.add_argument("--status-verdict", metavar="FOLDER", help="prints what one --status launch came to (p9s-design S6): "
                         "pass, or fail and which checks; a negative control (the plan's status_fault), \"control ok, failed "
                         "as expected: \" and its checks when it failed exactly those, else \"fail: control wrong: \" and the "

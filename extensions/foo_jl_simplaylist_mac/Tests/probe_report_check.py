@@ -5392,6 +5392,10 @@ PF_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts a
 PF_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
                   "cut, its row and gate as its inputs give, rendered light and dark (P9-10)")
 PF_SHELL_BACK = "Try JL Shell back on its own inputs after the cases, as it opened (P9-10)"
+PF_COLS = ("SimPlaylist's page in 3 and 4 columns as the pane widens, and back to 2: the columns its width gives, as wide as "
+           "they are, no overlap, nothing outside its own card or the page, no text cut, every (?) with its text; the same "
+           "views moved, never rebuilt, back where they were; the field being edited keeps its editor; a page shorter than "
+           "the window shows from its top; rendered (P10-2)")
 PF_DEP = ("Opening writes or changes no jl_dependency key, by name and value, and makes or changes no install folder, by "
           "its entries' names and sizes, which the hooks and the census don't see (P9-D8)")
 PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D7)"
@@ -5441,7 +5445,7 @@ check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
       [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK,
-       PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
+       PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5577,6 +5581,56 @@ check("preferences: the card back at another height", pf_case(pf_field("prefs_sh
 check("preferences: the card back in another mode", pf_case(pf_field("prefs_shell", "mode", "in_shell", "case=back mode")),
       "fail: " + PF_SHELL_BACK)
 check("preferences: the card never went back", pf_case(pf_drop("case=back mode")), "fail: " + PF_SHELL_BACK)
+# P10-2: the page at 2 columns as it opens and in every Try JL Shell case; 1c widens it to 3 and 4 and back with the library
+# sort field being edited. prefsok's steps pass; each case below breaks one thing.
+check("preferences: the columns' evidence", pf_evidence(lambda folder: None, PF_COLS)[0].split("; ")[0],
+      "3: window_w=1011 columns=3 page_w=978 page_h=1050")
+check("preferences: the page opened at 3 columns", pf_case(pf_field("prefs_layout", "columns", "3", "page=main")),
+      "fail: " + PF_MAIN)
+check("preferences: a Try JL Shell case at 3 columns", pf_case(pf_field("prefs_layout", "columns", "3",
+                                                                        "page=shell_error page_w")), "fail: " + PF_SHELL_MODES)
+check("preferences: layout lines from before P10-2 pass the 660 checks", pf_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" columns=2 ", " ") if "# prefs_layout\t" in l and "page=cols_" not in l else l for l in lines])), "pass")
+check("preferences: no prefs_columns line, a build from before P10-2", pf_case(pf_drop("# prefs_columns")),
+      "fail: " + PF_COLS)
+check("preferences: says so", pf_evidence(pf_drop("# prefs_columns"), PF_COLS),
+      ["no prefs_columns line: a build from before P10-2"])
+for what, change, evidence in (
+        ("4 columns asked, 3 shown", pf_field("prefs_columns", "columns", "3", "at=4 want"), "at=4: columns=3, not 4"),
+        ("3 columns asked, 4 shown though the line wants 4", both(pf_field("prefs_columns", "columns", "4", "at=3 want"),
+                                                                 pf_field("prefs_columns", "want", "4", "at=3 want")),
+         "at=3: columns=4, not 3"),
+        ("3 columns at the old width", pf_field("prefs_layout", "page_w", "660", "page=cols_3 page_w"),
+         "at=3: page_w=660"),
+        ("the step's page not as wide as its columns", pf_field("prefs_columns", "page_w", "660", "at=4 want"),
+         "at=4: page_w=660, not 1296"),
+        ("an overlap at 4 columns", pf_field("prefs_layout", "overlaps", "1", "page=cols_4 page_w"), "at=4: overlaps=1"),
+        ("a view outside its own card at 3down", pf_field("prefs_layout", "outside", "1", "page=cols_3down page_w"),
+         "at=3down: outside=1"),
+        ("a text cut at 2", pf_field("prefs_layout", "cut", "1", "page=cols_2 page_w"), "at=2: cut=1"),
+        ("a step's layout line at other columns", pf_field("prefs_layout", "columns", "2", "page=cols_4 page_w"),
+         "at=4: columns=2, not 4"),
+        ("a step's layout line missing", pf_drop("page=cols_3 page_w"), "at=3: no layout line"),
+        ("the page rebuilt", pf_field("prefs_columns", "views", "0", "at=3 want"), "at=3: views=0"),
+        ("the field's editor lost", pf_field("prefs_columns", "editor", "0", "at=4 want"), "at=4: editor=0"),
+        ("an end of editing while it moves", pf_field("prefs_columns", "ended", "1", "at=3down want"), "at=3down: ended=1"),
+        ("a shorter page not shown from its top", pf_field("prefs_columns", "top", "0", "at=3 want"), "at=3: top=0"),
+        ("a shorter page's top unread", pf_field("prefs_columns", "top", "-", "at=4 want"), "at=4: top=-"),
+        ("back at 2, a view elsewhere", pf_field("prefs_columns", "back", "0", "at=2 want"), "at=2: back=0"),
+        ("a step missing", pf_drop("at=3down want"), "at=3down: no line"),
+        ("no 4-column render", pf_drop("file=prefs-cols4-light.png"), "at=4: no prefs-cols4-light.png"),
+        ("the 3-column render failed", edit_file("events-1.tsv", lambda lines: [
+            l.replace("status=ok file=prefs-cols3-light.png", "status=failed reason=no_image file=prefs-cols3-light.png")
+            for l in lines]), "at=3: no prefs-cols3-light.png"),
+        ("no end of editing once let go", pf_field("prefs_columns", "ended", "0", "at=end"),
+         "at=end: field=1 took=1 ended=0"),
+        ("the field never took first responder", pf_field("prefs_columns", "took", "0", "at=end"),
+         "at=end: field=1 took=0 ended=1"),
+        ("no field", pf_field("prefs_columns", "field", "0", "at=end"), "at=end: field=0 took=1 ended=1"),
+        ("no end line", pf_drop("at=end field"), "at=end: no line")):
+    check("preferences: " + what, pf_case(change), "fail: " + PF_COLS)
+    check("preferences: and its evidence, " + what, pf_evidence(change, PF_COLS), [evidence])
+check("preferences: 2 at the end needs no top", pf_case(pf_field("prefs_columns", "top", "1", "at=2 want")), "pass")
 check("preferences: the open wrote jl_dependency's resume note", pf_case(pf_field("prefs_dep", "keys_after", "1")),
       "fail: " + PF_DEP)
 check("preferences: the open made the install folder", pf_case(pf_field("prefs_dep", "folder_after", "present:1")),
