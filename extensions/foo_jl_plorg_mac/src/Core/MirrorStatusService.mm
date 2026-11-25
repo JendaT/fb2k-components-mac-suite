@@ -270,6 +270,13 @@ static void mirrorDiskChanged(DADiskRef disk, CFArrayRef keys, void *context) {
     if (_started) return;
     _started = YES;
 
+    // One-time migration: a setup from before the Mirror SSD checkbox that
+    // already has an SSD chosen stays on. From then on the stored value decides.
+    if (plorg_config::getConfigInt(plorg_config::kMirrorEnabled, -1) < 0 &&
+        plorg_config::getConfigString(plorg_config::kMirrorVolumeUUID, "").length > 0) {
+        plorg_config::setConfigInt(plorg_config::kMirrorEnabled, 1);
+    }
+
     [self loadSettings];
     [self rebuildPrefixes];
 
@@ -327,7 +334,11 @@ static void mirrorDiskChanged(DADiskRef disk, CFArrayRef keys, void *context) {
 }
 
 - (void)loadSettings {
-    _uuid = [plorg_config::getConfigString(plorg_config::kMirrorVolumeUUID, "") uppercaseString] ?: @"";
+    // Unticked in the preferences: no SSD, so settingsChanged drops the
+    // connection, timer and index, and the field goes empty (state Off). The
+    // saved SSD is kept for when it is ticked again.
+    NSString *savedUUID = [plorg_config::getConfigString(plorg_config::kMirrorVolumeUUID, "") uppercaseString] ?: @"";
+    _uuid = plorg_config::mirrorEnabled() ? savedUUID : @"";
     _name = plorg_config::getConfigString(plorg_config::kMirrorVolumeName, "") ?: @"";
 
     std::string sub;

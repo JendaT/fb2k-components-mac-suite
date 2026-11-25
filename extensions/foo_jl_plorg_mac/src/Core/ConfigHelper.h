@@ -34,7 +34,8 @@ static const char* const kAutoRestartAfterVolumeSync = "auto_restart_after_volum
 static const char* const kVolumeSelfHeal = "volume_self_heal";                   // Self-register mounted volumes that have no working bookmark
 
 // Mirror SSD (%plorg_mirror_status%). Setup, not taste: "Reset to Defaults"
-// leaves these alone. All default to "" (feature off).
+// leaves these alone. The strings default to "" (feature off).
+static const char* const kMirrorEnabled = "mirror_enabled";            // int: 1 on, 0 off; absent: see mirrorEnabled()
 static const char* const kMirrorVolumeUUID = "mirror_volume_uuid";     // DiskArbitration volume UUID, uppercase
 static const char* const kMirrorVolumeName = "mirror_volume_name";     // last seen volume name, for display
 static const char* const kMirrorSubfolder = "mirror_subfolder";        // folder on the SSD, relative; "" = disk root
@@ -123,6 +124,15 @@ inline void setConfigString(const char* key, NSString* value) {
     } catch (...) {
         FB2K_console_formatter() << "[Plorg] setConfigString exception for key: " << key;
     }
+}
+
+// The Mirror SSD checkbox. Unset (a setup from before the checkbox) counts
+// as on when an SSD is saved; the service's start writes that value once,
+// so later picking "None" in the SSD popup does not untick it.
+inline bool mirrorEnabled() {
+    const int64_t stored = getConfigInt(kMirrorEnabled, -1);
+    if (stored < 0) return getConfigString(kMirrorVolumeUUID, "").length > 0;
+    return stored != 0;
 }
 
 // File-based config helpers
