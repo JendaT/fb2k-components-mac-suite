@@ -49,6 +49,8 @@ typeset -A DIR_MAP=(
     ["jl_spectrogram"]="jl_spectrogram"
     ["levelmeter"]="jl_levelmeter"
     ["jl_levelmeter"]="jl_levelmeter"
+    ["shell"]="jl_shell"
+    ["jl_shell"]="jl_shell"
 )
 
 if [ -z "$1" ]; then
@@ -67,6 +69,7 @@ if [ -z "$1" ]; then
     echo "  vectorscope    - Vectorscope"
     echo "  spectrogram    - Spectrogram"
     echo "  levelmeter     - Level Meter"
+    echo "  shell          - JL Shell"
     exit 1
 fi
 
@@ -75,7 +78,7 @@ DIR_NAME="${DIR_MAP[$INPUT_NAME]}"
 
 if [ -z "$DIR_NAME" ]; then
     echo "Error: Unknown extension '$INPUT_NAME'"
-    echo "Valid names: simplaylist, plorg, waveform-seekbar, scrobble, albumart, queue_manager, biography, tidal, spectrum, vectorscope, spectrogram, levelmeter"
+    echo "Valid names: simplaylist, plorg, waveform-seekbar, scrobble, albumart, queue_manager, biography, tidal, spectrum, vectorscope, spectrogram, levelmeter, shell"
     exit 1
 fi
 

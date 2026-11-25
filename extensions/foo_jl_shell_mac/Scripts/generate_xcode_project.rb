@@ -1,9 +1,7 @@
 #!/usr/bin/env ruby
-# Generate Xcode project for foo_jl_shell (prototype)
+# Generate Xcode project for foo_jl_shell
 #
-# Same structure as the other JL components' generators. Prototype difference:
-# the version is read from src/Integration/ComponentInfo.h (SHELL_VERSION)
-# until the shell is registered in shared/version.h.
+# Same structure as the other JL components' generators.
 
 require 'fileutils'
 require 'securerandom'
@@ -19,9 +17,9 @@ PROJECT_NAME = "foo_jl_shell"
 BUNDLE_ID = "com.foobar2000.foo-jl-shell"
 SDK_PATH = Fb2kSdk.path
 
-component_info = File.read("src/Integration/ComponentInfo.h")
-COMPONENT_VERSION = component_info[/#define\s+SHELL_VERSION\s+"([^"]+)"/, 1]
-abort("ERROR: SHELL_VERSION not found in src/Integration/ComponentInfo.h") unless COMPONENT_VERSION
+# Version from shared/version.h (single source of truth)
+COMPONENT_VERSION = Fb2kVersions.get("shell")
+# Fb2kVersions.get_build_number gives a negative number below 1.0.0
 BUILD_NUMBER = 1
 
 # Generate all the UUIDs we'll need

@@ -19,6 +19,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | – |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
+| [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.0 | – |
 
 ---
 

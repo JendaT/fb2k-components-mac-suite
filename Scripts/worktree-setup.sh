@@ -23,6 +23,7 @@ COMPONENTS=(
     vectorscope
     spectrogram
     levelmeter
+    shell
 )
 
 echo "=== foobar2000 Worktree Setup ==="

@@ -4,12 +4,8 @@
 // Names this component is known by: the About text and the layout element's
 // match_name read them from here.
 //
-// Prototype: the version lives here until the shell is registered in
-// shared/version.h with Scripts/new-component.sh. generate_xcode_project.rb
-// reads SHELL_VERSION from this file.
-//
 
-#define SHELL_VERSION "0.1.3"
+#include "../../../../shared/version.h"
 
 #define JL_COMPONENT_FILE "foo_jl_shell"
 #define JL_COMPONENT_VERSION SHELL_VERSION

@@ -1091,3 +1091,9 @@ First release, contributed by @Scannou (#56).
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
+## JL Shell
+
+### [0.2.0] - 2026-11-25
+
+#### Added
+- **First public release** (experimental): one window hosting JL components; try it from SimPlaylist's Preferences › Try JL Shell.

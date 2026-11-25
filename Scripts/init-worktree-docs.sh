@@ -26,6 +26,7 @@ DISPLAY_NAMES=(
     [vectorscope]="Vectorscope"
     [spectrogram]="Spectrogram"
     [levelmeter]="Level Meter"
+    [shell]="JL Shell"
 )
 
 # Generate BACKLOG.md for a component

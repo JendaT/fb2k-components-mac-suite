@@ -2,7 +2,12 @@
 
 All notable changes to JL Shell will be documented in this file.
 
-## [0.1.3] - Unreleased
+## [0.2.0] - 2026-11-25
+
+### Added
+- **First public release** (experimental): try it from SimPlaylist's Preferences › Try JL Shell. Same code as 0.1.3, version bumped only.
+
+## [0.1.3] - 2026-11-05
 
 ### Added
 - **Playlist identity probe** (census): whether the host serves `playlist_manager_v5`, and whether its playlist GUIDs match the persistent `playlists-v2.0/index.txt` and round-trip through `find_playlist_by_guid`. Prerequisite check for SimPlaylist v2's `PlaylistRef`.

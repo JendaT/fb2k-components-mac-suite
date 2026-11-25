@@ -13,7 +13,9 @@
 #   2. Build the component (Release configuration)
 #   3. Package as .fb2k-component
 #   4. Create a git tag (e.g., simplaylist-v1.0.0)
-#   5. Create a GitHub release with the component attached
+#   5. Create a GitHub release with the component and its SHA256SUMS attached
+#      (the in-app installers in shared/jl_dependency verify the download
+#      against it)
 #
 
 set -e
@@ -52,6 +54,8 @@ typeset -A COMPONENT_MAP=(
     ["jl_spectrogram"]="foo_jl_spectrogram_mac"
     ["levelmeter"]="foo_jl_levelmeter_mac"
     ["jl_levelmeter"]="foo_jl_levelmeter_mac"
+    ["shell"]="foo_jl_shell_mac"
+    ["jl_shell"]="foo_jl_shell_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -85,6 +89,8 @@ typeset -A VERSION_MAP=(
     ["jl_spectrogram"]="SPECTROGRAM_VERSION"
     ["levelmeter"]="LEVELMETER_VERSION"
     ["jl_levelmeter"]="LEVELMETER_VERSION"
+    ["shell"]="SHELL_VERSION"
+    ["jl_shell"]="SHELL_VERSION"
 )
 
 # Display names for release titles
@@ -118,6 +124,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["jl_spectrogram"]="Spectrogram"
     ["levelmeter"]="Level Meter"
     ["jl_levelmeter"]="Level Meter"
+    ["shell"]="JL Shell"
+    ["jl_shell"]="JL Shell"
 )
 
 show_help() {
@@ -136,6 +144,7 @@ show_help() {
     echo "  vectorscope   - Vectorscope (goniometer + correlation meter)"
     echo "  spectrogram   - Spectrogram"
     echo "  levelmeter    - Level Meter (peak / RMS / loudness / VU)"
+    echo "  shell         - JL Shell (experimental; never marked Latest)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"
@@ -197,6 +206,7 @@ fi
 
 COMPONENT="$1"
 DRAFT=""
+LATEST=""
 
 shift
 while [ $# -gt 0 ]; do
@@ -288,6 +298,13 @@ if [ "$COMPONENT" = "levelmeter" ] || [ "$COMPONENT" = "jl_levelmeter" ]; then
     TAG_NAME="levelmeter-v${VERSION}"
 fi
 
+if [ "$COMPONENT" = "shell" ] || [ "$COMPONENT" = "jl_shell" ]; then
+    COMPONENT_FILE="foo_jl_shell.fb2k-component"
+    TAG_NAME="shell-v${VERSION}"
+    # Experimental: a shell release must not become the repository's "Latest"
+    LATEST="--latest=false"
+fi
+
 echo "=== Releasing $DISPLAY_NAME v$VERSION ==="
 echo ""
 echo "  Component:  $COMPONENT"
@@ -355,6 +372,11 @@ fi
 echo ""
 echo "Package created: $COMPONENT_FILE ($(du -h "$PROJECT_ROOT/$COMPONENT_FILE" | cut -f1))"
 
+# The package's SHA-256 in shasum's format, uploaded next to it
+SUMS_FILE="$PROJECT_ROOT/SHA256SUMS"
+(cd "$PROJECT_ROOT" && shasum -a 256 "$COMPONENT_FILE" > "$SUMS_FILE")
+echo "Checksum: $(cat "$SUMS_FILE")"
+
 # Create tag
 echo ""
 echo "Creating tag: $TAG_NAME"
@@ -419,10 +441,12 @@ gh release create "$TAG_NAME" \
     --title "$RELEASE_TITLE" \
     --notes "$RELEASE_NOTES" \
     $DRAFT \
-    "$PROJECT_ROOT/$COMPONENT_FILE"
+    $LATEST \
+    "$PROJECT_ROOT/$COMPONENT_FILE" \
+    "$SUMS_FILE"
 
 # Clean up package file
-rm -f "$PROJECT_ROOT/$COMPONENT_FILE"
+rm -f "$PROJECT_ROOT/$COMPONENT_FILE" "$SUMS_FILE"
 
 # Update README.md with new version (skip for draft releases)
 if [ -z "$DRAFT" ]; then
