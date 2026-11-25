@@ -306,8 +306,10 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   (`prefsListHeaderSettingsEnabled`, `-enableSettingsForDisplayStyle:`): `styledViewSettings` replaces Rows' header style
   and height and gives Grid style 3 (no header row), and the styled derive pads no group. Show album duration (Rows' headers,
   Grid's captions), Size and Accent (a bound panel's band in every style) and Glass background stay enabled. The hint now
-  says the dimmed settings are the ones the chosen style doesn't use. As before, a panel whose `jl_style` differs from the
-  stored style still reads the settings dimmed for the stored one.
+  says the dimmed settings are the ones the chosen style doesn't use. A panel whose `jl_style` differs from the stored
+  style still reads the settings dimmed for the stored one. Rows' and Grid's options and Header display can still be
+  changed from that panel's own Display Style menu (D279); Group header spacing and Album spacing only here, with Style
+  set to List first, as the menu has no spacing items (accepted, D342).
 
 ## The group pattern in Rows and Grid
 
