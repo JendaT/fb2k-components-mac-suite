@@ -2,6 +2,11 @@
 
 All notable changes to Spectrum Analyzer will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ## [1.1.1] - 2026-11-09
 
 ### Fixed
