@@ -7,8 +7,9 @@
 //  with its id, of its kind, whose action reaches the target; the other ids are there once; no two shown controls overlap
 //  and no two cards, every control lies inside a card and everything inside the 660 pt page, in both states of the
 //  spacing slot; the cards are where the design puts them, in reading order; the page is as tall as the taller column plus
-//  kMargin; each (?) button holds its text (the Keep playing one today's, unchanged); the spacing slot shows Album spacing
-//  for Inline and Group header spacing otherwise, in one frame. The group pattern block (P9-6): under the header pattern's
+//  kMargin; each (?) button holds its text, shown whole in its popover (the Keep playing one today's, unchanged; the
+//  group pattern's with its warning sign, D339); the spacing slot shows Album spacing for Inline and Group header spacing
+//  otherwise, in one frame. The group pattern block (P9-6): under the header pattern's
 //  line, the box with its action and (?), the field indented under it with PR #26's pattern as its placeholder, its line,
 //  the warning box with its lead and text, then the subgroup pattern. -layoutReport fails a page with a control moved onto
 //  another or out of its card. Each card's labels fit (P9-Q): the library sort note shows whole, and every text a pattern's
@@ -152,12 +153,28 @@ NSTextField *findLabel(NSView *view, NSString *text) {
     return nil;
 }
 
-NSString *popoverText(NSButton *button) {
+NSTextField *popoverLabel(NSButton *button) {
     NSPopover *popover = [SimPlaylistPrefsCards helpPopoverForButton:button];
     for (NSView *sub in popover.contentViewController.view.subviews) {
-        if ([sub isKindOfClass:[NSTextField class]]) return ((NSTextField *)sub).stringValue;
+        if ([sub isKindOfClass:[NSTextField class]]) return (NSTextField *)sub;
     }
     return nil;
+}
+
+NSString *popoverText(NSButton *button) {
+    return popoverLabel(button).stringValue;
+}
+
+// Whether a (?) popover shows its whole text: its label as tall as the text wrapped at the label's width, and inside the
+// popover's view (D339: the group pattern's text carries a warning sign, drawn from the emoji font).
+bool popoverFits(NSButton *button) {
+    NSTextField *label = popoverLabel(button);
+    if (!label) return false;
+    const NSRect frame = label.frame;
+    const CGFloat whole = [label.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height;
+    const NSRect content = label.superview.bounds;
+    return whole <= NSHeight(frame) + 0.5 && NSMinY(frame) >= 0 && NSMaxY(frame) <= NSHeight(content) + 0.001 &&
+           NSMaxX(frame) <= NSWidth(content) + 0.001;
 }
 
 bool inside(NSRect outer, NSRect inner) {
@@ -440,6 +457,7 @@ void checkMainPage() {
         CHECK([button.accessibilityLabel isEqualToString:[@"Help: " stringByAppendingString:ns(helps[i].topic)]],
               "Help: <topic>");
         CHECK([popoverText(button) isEqualToString:ns(helps[i].text)], "its text");
+        CHECK(popoverFits(button), "its popover shows the whole text");
         CHECK(helps[i].anchor != nil && NSMinX(button.frame) >= NSMaxX(helps[i].anchor.frame), "right of its anchor");
     }
 

@@ -18,7 +18,9 @@
 //  kPrefsTexts lists every text once, for the tests; kPrefsItemLists every pop-up's items.
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsTextsTests.cpp. UTF-8: "…", "›", "⌥" and "•" are typographic
-//  characters, not emoji, and so is "·".
+//  characters, not emoji, and so is "·". The one emoji is the warning sign (U+26A0 U+FE0F, then a space) that opens the
+//  "right fix" paragraph of the group pattern's (?) text, at the user's request (D339). It is written as escapes, so this
+//  source holds no emoji glyph.
 //
 
 #pragma once
@@ -236,6 +238,8 @@ inline constexpr const char *kGroupPatternHelp =
     "Example: header [%album artist% - ][%album%] and group pattern ['['%date%']' ][%album%] show a compilation whose "
     "tracks carry different album artists as one group.\n"
     "\n"
+    // The warning sign, U+26A0 U+FE0F (D339), then a space.
+    "\xE2\x9A\xA0\xEF\xB8\x8F "
     "The right fix is correct tags. Give every track of a release the same Album Artist (for example \"Various "
     "Artists\") and it shows as one album here, in the library and in other components. A group pattern without the "
     "artist also joins neighbouring albums that share a title and year.\n"

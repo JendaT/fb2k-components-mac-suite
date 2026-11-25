@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The Preferences pages' words (Core/PrefsText.h, p9-design P9-3, N12): no text or pop-up item is empty, every one is
-//  valid UTF-8 with no emoji code point, every (?) text is under 900 characters; the Layout Lines note says the panel
+//  valid UTF-8 with no emoji code point but the one warning sign that opens the group pattern's "right fix" paragraph
+//  (D339), every (?) text is under 900 characters; the Layout Lines note says the panel
 //  always shows the chosen playlist (no longer "whichever one is active"); Try a line names "View › Layout › Edit
 //  Layout…"; the Pattern syntax text gives N12's [Disc %discnumber%] example and %album artist%'s fallback, and the old
 //  claim that [%album artist% - ][%album%] gives just "Album" is gone; the group pattern's placeholder is PR #26's
@@ -78,7 +79,14 @@ bool isEmoji(uint32_t p) {
     return false;
 }
 
-void checkText(const char *name, const char *text) {
+// The warning sign the group pattern's (?) opens its "right fix" paragraph with, at the user's request (D339): U+26A0, then
+// VS16 for its emoji form.
+constexpr uint32_t kWarningSign = 0x26A0;
+constexpr uint32_t kEmojiForm = 0xFE0F;
+
+// No text is empty and every one is valid UTF-8 with no emoji code point; warningSigns is how many warning signs (U+26A0
+// U+FE0F) the text holds instead, each followed by a space, and nothing else of an emoji.
+void checkText(const char *name, const char *text, int warningSigns = 0) {
     g_context = name;
     CHECK(text != nullptr && text[0] != '\0', "not empty");
     if (text == nullptr) return;
@@ -86,8 +94,18 @@ void checkText(const char *name, const char *text) {
     CHECK(points.has_value(), "valid UTF-8");
     if (!points) return;
     bool emoji = false;
-    for (uint32_t p : *points) emoji = emoji || isEmoji(p);
-    CHECK(!emoji, "no emoji code point");
+    int signs = 0;
+    for (size_t i = 0; i < points->size(); i++) {
+        const uint32_t p = (*points)[i];
+        if (p == kWarningSign && i + 2 < points->size() && (*points)[i + 1] == kEmojiForm && (*points)[i + 2] == ' ') {
+            signs++;
+            i++;  // and its VS16
+            continue;
+        }
+        emoji = emoji || isEmoji(p);
+    }
+    CHECK(!emoji, "no emoji code point but the warning signs it has");
+    CHECK_EQ(signs, warningSigns, "its warning signs, each U+26A0 U+FE0F and a space");
 }
 
 bool contains(const char *text, const char *part) {
@@ -118,7 +136,8 @@ int main() {
     int helpTexts = 0;
     for (const PrefsTextEntry &entry : kPrefsTexts) {
         names.insert(entry.name);
-        checkText(entry.name, entry.text);
+        // The one emoji: the warning sign at the group pattern's "right fix" (D339).
+        checkText(entry.name, entry.text, std::strcmp(entry.name, "kGroupPatternHelp") == 0 ? 1 : 0);
         if (entry.help) {
             helpTexts++;
             CHECK(characters(entry.text) < 900, "a (?) text is under 900 characters");
@@ -172,6 +191,8 @@ int main() {
     CHECK(contains(kGroupPatternHelp, kHeaderPatternPlaceholder), "with the header field's placeholder");
     CHECK(contains(kGroupPatternHelp, "The right fix is correct tags.") && contains(kGroupPatternHelp, "Album Artist"),
           "its (?) ends with the advice to fix the tags, naming the tag");
+    CHECK(contains(kGroupPatternHelp, "\n\n\xE2\x9A\xA0\xEF\xB8\x8F The right fix is correct tags."),
+          "the advice's paragraph opens with the warning sign, U+26A0 U+FE0F and a space (D339)");
 
     g_context = "placeholders";
     CHECK(std::string(kHeaderPatternPlaceholder) == "[%album artist% - ][%album%]", "the header's, as before P9");

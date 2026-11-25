@@ -218,7 +218,8 @@ the pattern with the flag false; ticking with none fills in `['['%date%']' ][%al
 a track of 8 to 65 us warm and 195 us OS-cold in DEVLOG's span sizing), none while it's off.
 
 **Limits.** Only neighbouring tracks can share a group, so the playlist's order still decides. A key without the artist also
-joins neighbouring albums that share a title and year. Preferences says the right fix is correct Album Artist tags.
+joins neighbouring albums that share a title and year. Preferences says, after a warning sign, that the right fix is correct
+Album Artist tags.
 
 Measured in the sandbox (`--group-pattern`, D301): the cue fixture's split album is three groups off and one on, in List, Rows
 and Grid, with the next album keeping its own; on the 10k and 50k fixtures a spec whose header adds `%title%` with the default
