@@ -46,7 +46,7 @@ NSString *const SimPlaylistPrefsShellRestartId = @"shell_restart";
 namespace {
 
 constexpr CGFloat kInnerWidth = kColumnWidth - 2 * kCardPad;  // 274: a card's controls
-constexpr CGFloat kTitleY = 10;
+constexpr CGFloat kTitleY = 20;  // as far from the top as foobar2000's own pages (Installed Components)
 constexpr CGFloat kCardsTop = kTitleY + 32;  // as Waveform's page
 constexpr CGFloat kNilHintAdvance = 8;       // what addCheckbox adds after a checkbox with no hint
 constexpr CGFloat kButtonGap = 8;            // between a pop-up or a label and the button right of it

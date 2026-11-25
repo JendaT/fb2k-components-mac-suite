@@ -268,7 +268,7 @@ bool sameFrames(NSView *page, NSArray<NSValue *> *frames, CGFloat slack) {
     return true;
 }
 
-// The page in n columns against the copied table: each card in its column, 302 wide, stacked from 42 in build order
+// The page in n columns against the copied table: each card in its column, 302 wide, stacked from 52 (the title row at 20, as foobar2000's own pages) in build order
 // kCardGap apart; the column bottoms; Try JL Shell under the lowest, 620 wide at the left; the page as wide as its columns
 // and as tall as that card plus kMargin.
 void checkPlacement(SimPlaylistPrefsControls *c, int n) {
@@ -282,7 +282,7 @@ void checkPlacement(SimPlaylistPrefsControls *c, int n) {
         const int column = kTableColumn[n - 2][i];
         CHECK_FLOAT_EQ(NSMinX(card.frame), kMargin + column * (kColumnWidth + kColumnGap), "in its column");
         CHECK_DOUBLE_EQ(NSWidth(card.frame), kColumnWidth, "302 wide");
-        const CGFloat top = bottom[column] == 0 ? 42.0 : bottom[column] + kCardGap;
+        const CGFloat top = bottom[column] == 0 ? 52.0 : bottom[column] + kCardGap;
         CHECK(std::fabs(NSMinY(card.frame) - top) < 0.001,
               "first in its column under the title row, or kCardGap under the one before");
         bottom[column] = NSMaxY(card.frame);
@@ -441,7 +441,7 @@ void checkMainPage() {
         if (previous && NSMinX(previous.frame) == NSMinX(card.frame)) {
             CHECK_DOUBLE_EQ(NSMinY(card.frame), NSMaxY(previous.frame) + kCardGap, "under the one before, kCardGap down");
         } else {
-            CHECK_DOUBLE_EQ(NSMinY(card.frame), 42.0, "a column's first card under the title row");
+            CHECK_DOUBLE_EQ(NSMinY(card.frame), 52.0, "a column's first card under the title row");
         }
         printf("    %s: %.0f pt at x %.0f\n", p.title, NSHeight(card.frame), NSMinX(card.frame));
         previous = card;
@@ -856,7 +856,7 @@ void checkCustomColumnsPage() {
     g_context = "Custom Columns";
     CHECK_EQ(c.cards.count, 1u, "one card");
     NSBox *card = c.cards.firstObject;
-    CHECK(NSEqualRects(card.frame, NSMakeRect(kMargin, 42, pageWidth(2) - 2 * kMargin, NSHeight(card.frame))),
+    CHECK(NSEqualRects(card.frame, NSMakeRect(kMargin, 52, pageWidth(2) - 2 * kMargin, NSHeight(card.frame))),
           "full width under the title row");
     CHECK(findLabel(page, ns(prefs_text::kCustomColumnsCard).uppercaseString) != nil, "its title");
     CHECK(findLabel(page, ns(prefs_text::kCustomColumnsHint)) != nil, "its hint");
