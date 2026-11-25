@@ -46,7 +46,7 @@
 }
 
 - (void)loadView {
-    QueueManagerFlippedView *view = [[QueueManagerFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 320)];
+    QueueManagerFlippedView *view = [[QueueManagerFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 330)];
     self.view = view;
 
     [self buildUI];
@@ -54,7 +54,7 @@
 }
 
 - (void)buildUI {
-    CGFloat y = 10;  // Start from top (flipped coordinate system)
+    CGFloat y = 20;  // title as far from the top as foobar2000's own pages (flipped view)
     CGFloat labelX = JLPrefsLeftMargin;
 
     // Page title (non-bold, matches foobar2000 style)

@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ## [1.2.1] - 2026-11-07
 
 Double-click no longer empties the queue, and tracks dragged from SimPlaylist land where you drop them.
