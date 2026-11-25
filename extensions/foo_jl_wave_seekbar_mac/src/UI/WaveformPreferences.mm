@@ -246,7 +246,7 @@ static NSString *formatCacheBytes(size_t bytes) {
 
 - (void)buildUIColumns:(int)columns {
     _columns = columns;
-    CGFloat y = 10;
+    CGFloat y = 20;  // title as far from the top as foobar2000's own pages
     NSTextField *title = JLCreatePreferencesTitle(@"Waveform Seekbar");
     title.frame = NSMakeRect(kMargin, y, 400, 20);
     [_page addSubview:title];
