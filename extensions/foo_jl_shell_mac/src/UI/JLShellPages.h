@@ -1,0 +1,22 @@
+//
+//  JLShellPages.h
+//  foo_jl_shell
+//
+//  The content area: one hosted component per page, a segmented control to
+//  switch. Pages are hidden, never destroyed, so they keep their state and
+//  well-behaved components pause while hidden (readiness contract, section 3).
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface JLShellPagesViewController : NSViewController
+/// `titles` are optional page labels in page order; a missing or empty one
+/// falls back to a short built-in label, then the element's own name.
+- (instancetype)initWithPageElements:(NSArray<NSString*>*)elements titles:(NSArray<NSString*>*)titles;
+@end
+
+NS_ASSUME_NONNULL_END
