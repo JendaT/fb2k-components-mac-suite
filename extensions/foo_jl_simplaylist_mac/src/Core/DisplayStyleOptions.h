@@ -16,7 +16,8 @@
 //
 //  Preferences' Display Style box (Y15) shows the same options as three pop-ups, one key each: the prefs* functions at the
 //  end, from this table, with the menu's titles and values. UI/SimPlaylistPreferences.mm builds the box from them and
-//  stores an item's write through storeDisplayStyleKeyWrite too.
+//  stores an item's write through storeDisplayStyleKeyWrite too. Since P10-1 the card also holds List's group header
+//  settings, enabled only under List (prefsListHeaderSettingsEnabled).
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleOptionsTests.mm.
 //
@@ -259,6 +260,17 @@ constexpr long prefsSelectedItem(DisplayStylePrefsControl control, const SimPlay
 constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displayStyle) {
     if (control == DisplayStylePrefsControl::Style) return true;
     return displayStyle == display_style_prefs_detail::optionStyle(control);
+}
+
+// Whether List's own settings in Preferences' Display Style card (P10-1, D339) are enabled with this style selected: Header
+// display and the spacing slot (Group header spacing, Album spacing), only under List, as an option pop-up only under its
+// own style. Rows and Grid never read them: styledViewSettings (DisplayStyle.h) gives Rows its own header style and header
+// height and Grid header style 3, which has no header row, so neither the header style nor the height group_header_spacing
+// gives reaches them, and the styled derive (GroupLayout.mm) pads no group, so Album spacing doesn't either. The card's
+// other settings are read in every style and stay enabled: Show album duration (Rows' light headers and Grid's captions
+// draw it), the column header's Size and Accent (a bound panel's band takes them in every style) and Glass background.
+constexpr bool prefsListHeaderSettingsEnabled(long displayStyle) {
+    return displayStyle == kDisplayStyleList;
 }
 
 }  // namespace simplaylist

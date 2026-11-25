@@ -299,7 +299,15 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   while Style is its style, and a note pointing to Display Settings for List's Header Display. Each pop-up writes one key,
   the menu choice's own write, then posts SettingsChanged. No hover preview. From P9-4 the box is the Display Style card,
   with Glass background and the Welcome Sheet… button beside the style; its hint points to Headers and Groups for List's group
-  headers and says a panel whose layout line sets `jl_style` keeps its own style.
+  headers and says a panel whose layout line sets `jl_style` keeps its own style. From P10-1 (D339) that card is gone: Display
+  Style holds, after the style and its options, List's group headers (Header display, the spacing slot, Show album
+  duration), the column header (Size, Accent), then Glass background and the Welcome Sheet… button. Header display and both
+  spacing pop-ups are enabled only under List, as Rows' and Grid's options only under their style
+  (`prefsListHeaderSettingsEnabled`, `-enableSettingsForDisplayStyle:`): `styledViewSettings` replaces Rows' header style
+  and height and gives Grid style 3 (no header row), and the styled derive pads no group. Show album duration (Rows' headers,
+  Grid's captions), Size and Accent (a bound panel's band in every style) and Glass background stay enabled. The hint now
+  says the dimmed settings are the ones the chosen style doesn't use. As before, a panel whose `jl_style` differs from the
+  stored style still reads the settings dimmed for the stored one.
 
 ## The group pattern in Rows and Grid
 

@@ -5,8 +5,8 @@
 //  Which Preferences controls show or take input, from what the others hold (p9-design P9-3): the page (UI) asks these
 //  instead of deciding itself, so the rules are tested here.
 //
-//  - The spacing slot of Headers and Groups shows Album spacing for the Inline header display (2), whose header is a plain
-//    row, and Group header spacing otherwise.
+//  - The spacing slot of Display Style's Group headers shows Album spacing for the Inline header display (2), whose
+//    header is a plain row, and Group header spacing otherwise.
 //  - "Use different pattern for the group" (P9-6) can be ticked only while the group header pattern isn't empty, and its
 //    field takes input only while the box is ticked (and the header isn't empty). The option is on only with a pattern:
 //    what a save stores as its flag, and what the box shows for a preset. Clearing the field turns it off (N5): a save

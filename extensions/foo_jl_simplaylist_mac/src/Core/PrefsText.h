@@ -36,7 +36,6 @@ inline constexpr const char *kCustomColumnsPageTitle = "Custom Columns";
 
 // Card titles
 inline constexpr const char *kGroupingCard = "Grouping";
-inline constexpr const char *kHeadersAndGroupsCard = "Headers and Groups";
 inline constexpr const char *kAlbumArtCard = "Album Art";
 inline constexpr const char *kDisplayStyleCard = "Display Style";
 inline constexpr const char *kTrackLinesCard = "Track Lines";
@@ -49,6 +48,7 @@ inline constexpr const char *kTryShellBadge = "· Experimental";  // shown after
 // Subsections
 inline constexpr const char *kGroupHeadersSubsection = "Group headers";
 inline constexpr const char *kColumnHeaderSubsection = "Column header";
+inline constexpr const char *kPanelSubsection = "Panel";  // Display Style's last: Glass background, Welcome Sheet...
 inline constexpr const char *kPlaybackSubsection = "Playback";
 inline constexpr const char *kLibrarySubsection = "Library";
 inline constexpr const char *kFinderSubsection = "Finder";
@@ -92,8 +92,7 @@ inline constexpr const char *kGroupPatternPlaceholder = "['['%date%']' ][%album%
 
 // Hints, notes and tooltips
 inline constexpr const char *kPreviewPrefix = "Preview: ";
-inline constexpr const char *kHeaderDisplayHint =
-    "How List shows a group's header. Rows and Grid set theirs under Display Style.";
+inline constexpr const char *kHeaderDisplayHint = "How List shows a group's header. Rows and Grid draw their own.";
 inline constexpr const char *kAlbumSpacingTooltip =
     "Empty rows between albums, after the tracks or the album art, whichever ends lower";
 // The value right of Album Art's Size heading (a long long), and the cover cache's size in MB (an unsigned long long).
@@ -103,7 +102,7 @@ inline constexpr const char *kCoverCacheHint =
     "Covers kept on this disk, so they show without reaching the music volume. They come back as they're "
     "shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
 inline constexpr const char *kDisplayStyleHint =
-    "List's group headers are under Headers and Groups. A panel whose layout line sets jl_style keeps its own style.";
+    "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
 inline constexpr const char *kGlassBackgroundHint = "A translucent panel background.";
 inline constexpr const char *kKeepPlayingNote =
     "Prevents library browsing (ReFacets) from changing which playlist continues playing when the current track ends";
@@ -312,7 +311,6 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kPageTitle", kPageTitle, false},
     {"kCustomColumnsPageTitle", kCustomColumnsPageTitle, false},
     {"kGroupingCard", kGroupingCard, false},
-    {"kHeadersAndGroupsCard", kHeadersAndGroupsCard, false},
     {"kAlbumArtCard", kAlbumArtCard, false},
     {"kDisplayStyleCard", kDisplayStyleCard, false},
     {"kTrackLinesCard", kTrackLinesCard, false},
@@ -321,6 +319,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCustomColumnsCard", kCustomColumnsCard, false},
     {"kGroupHeadersSubsection", kGroupHeadersSubsection, false},
     {"kColumnHeaderSubsection", kColumnHeaderSubsection, false},
+    {"kPanelSubsection", kPanelSubsection, false},
     {"kPlaybackSubsection", kPlaybackSubsection, false},
     {"kLibrarySubsection", kLibrarySubsection, false},
     {"kFinderSubsection", kFinderSubsection, false},

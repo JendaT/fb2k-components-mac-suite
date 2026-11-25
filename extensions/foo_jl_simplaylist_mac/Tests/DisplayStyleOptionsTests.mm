@@ -10,10 +10,11 @@
 //  (jl_style, W8, D221) its own style's option alone, nothing for another style's. Preferences' Display Style box (Y15): each
 //  pop-up's items, titles and key writes, the menu's; over the sweep, the item the stored settings select, which the loader
 //  reads back after that item's write; an option item's write, with its style showing, is the menu's choice of that option;
-//  the option pop-ups enabled with their own style only. What a right-click pops (D180): the track menu for tracks named in
-//  the active playlist, else the Display Style menu on its own in Rows and Grid, whatever the panel shows, and nothing in
-//  List. The loader here does what Integration/SimPlaylistSettingsLoader.mm does for these keys, with its row heights
-//  (shared/UIStyles.h). Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  the option pop-ups enabled with their own style only, and List's header display and spacing with List only (P10-1), as
+//  Rows' and Grid's view settings come out the same whatever those are. What a right-click pops (D180): the track menu for
+//  tracks named in the active playlist, else the Display Style menu on its own in Rows and Grid, whatever the panel shows,
+//  and nothing in List. The loader here does what Integration/SimPlaylistSettingsLoader.mm does for these keys, with its
+//  row heights (shared/UIStyles.h). Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
 // TEST_FRAMEWORKS: AppKit
@@ -443,6 +444,36 @@ void testPrefsEnabled() {
                  "Rows' options in Rows only");
         CHECK_EQ(prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, style), style == kDisplayStyleGrid,
                  "Grid's options in Grid only");
+        CHECK_EQ(prefsListHeaderSettingsEnabled(style), style == kDisplayStyleList,
+                 "List's header display and spacing in List only (P10-1)");
+    }
+
+    // Why: in Rows and Grid the view's header style and header height come out the same whatever List's header display and
+    // group header spacing are, and Grid's header style has no header row (PlaylistLayoutModel: style 3).
+    for (long style : {(long)kDisplayStyleRows, (long)kDisplayStyleGrid}) {
+        for (long displaySize = 0; displaySize <= 2; displaySize++) {
+            g_context = "List's header settings unread, style " + std::to_string(style) + ", size " +
+                        std::to_string(displaySize);
+            std::optional<SimPlaylistSettings> first;
+            bool same = true;
+            for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+                for (long spacing = 0; spacing <= 2; spacing++) {
+                    SimPlaylistSettings s;
+                    s.displayStyle = style;
+                    s.displaySize = displaySize;
+                    s.rowHeight = 20 + 2 * displaySize;
+                    s.headerStyle = headerStyle;
+                    s.groupHeaderSpacing = spacing;
+                    s.headerHeight = groupHeaderHeight(s.rowHeight, headerStyle, spacing);
+                    const SimPlaylistSettings styled = styledViewSettings(s);
+                    if (!first) first = styled;
+                    same = same && styled.headerStyle == first->headerStyle &&
+                           (style == kDisplayStyleGrid || styled.headerHeight == first->headerHeight);
+                    if (style == kDisplayStyleGrid) CHECK_EQ(styled.headerStyle, 3, "Grid: no header row");
+                }
+            }
+            CHECK(same, "the view's header style, and in Rows its header height, whatever List's settings");
+        }
     }
 }
 

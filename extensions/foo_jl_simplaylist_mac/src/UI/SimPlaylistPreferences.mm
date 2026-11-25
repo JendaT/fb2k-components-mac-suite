@@ -58,7 +58,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSSlider *albumArtSizeSlider;
 @property (nonatomic, strong) NSTextField *albumArtSizeLabel;
 @property (nonatomic, strong) NSTextField *artCacheSizeLabel;
-@property (nonatomic, strong) NSPopUpButton *headerStylePopup;
+@property (nonatomic, strong) NSPopUpButton *headerStylePopup;  // enabled in List only, as the spacing slot's pop-ups
 @property (nonatomic, strong) NSButton *nowPlayingShadingCheckbox;
 @property (nonatomic, strong) NSButton *showFirstSubgroupCheckbox;
 @property (nonatomic, strong) NSButton *hideSingleSubgroupCheckbox;
@@ -81,9 +81,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *displayStylePopup;
-@property (nonatomic, strong) NSTextField *rowsGroupHeadersLabel;
 @property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled in Rows only
-@property (nonatomic, strong) NSTextField *gridTileSizeLabel;
 @property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled in Grid only
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
@@ -192,9 +190,7 @@ static std::string shellProfileForDisplay() {
     _albumArtSizeLabel = c.albumArtSizeLabel;
     _artCacheSizeLabel = c.artCacheSizeLabel;
     _displayStylePopup = c.displayStylePopup;
-    _rowsGroupHeadersLabel = c.rowsGroupHeadersHeading;
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
-    _gridTileSizeLabel = c.gridTileSizeHeading;
     _gridTileSizePopup = c.gridTileSizePopup;
     _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
     _displaySizePopup = c.displaySizePopup;
@@ -996,14 +992,10 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification object:nil];
 }
 
-// The Rows and Grid pop-ups are enabled only while their style is selected, their labels dimmed with them.
+// The Rows and Grid pop-ups are enabled only while their style is selected, and List's Header display and spacing only
+// while List is (P10-1), their headings dimmed with them: the page's -enableSettingsForDisplayStyle:.
 - (void)updateDisplayStyleOptionsForStyle:(long)style {
-    const BOOL rows = simplaylist::prefsControlEnabled(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, style);
-    const BOOL grid = simplaylist::prefsControlEnabled(simplaylist::DisplayStylePrefsControl::GridTileSize, style);
-    _rowsGroupHeadersPopup.enabled = rows;
-    _rowsGroupHeadersLabel.textColor = rows ? [NSColor labelColor] : [NSColor disabledControlTextColor];
-    _gridTileSizePopup.enabled = grid;
-    _gridTileSizeLabel.textColor = grid ? [NSColor labelColor] : [NSColor disabledControlTextColor];
+    [_controls enableSettingsForDisplayStyle:style];
 }
 
 // The chosen item's one key write (Core/DisplayStyleOptions.h), stored as the Display Style menu stores its choices, then

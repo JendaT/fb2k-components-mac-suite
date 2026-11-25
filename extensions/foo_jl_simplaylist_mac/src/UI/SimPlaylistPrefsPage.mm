@@ -155,6 +155,12 @@ bool textCut(NSView *view) {
     return button.cell.cellSize.width > NSWidth(frame) + 0.5;
 }
 
+// A control the selected display style reads or doesn't: enabled or not, its heading in label colour or dimmed with it.
+void enableWithHeading(NSControl *control, NSTextField *heading, BOOL enabled) {
+    control.enabled = enabled;
+    heading.textColor = enabled ? [NSColor labelColor] : [NSColor disabledControlTextColor];
+}
+
 // A pattern's line showing its preview: the focused track's text, which may be longer than the line's lines on purpose.
 bool showsPreview(NSView *view) {
     if (![view isKindOfClass:[NSTextField class]]) return false;
@@ -302,6 +308,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSTextField *subgroupPatternLine;
 @property (nonatomic, readwrite) NSButton *showFirstSubgroupCheckbox;
 @property (nonatomic, readwrite) NSButton *hideSingleSubgroupCheckbox;
+@property (nonatomic, readwrite) NSTextField *headerDisplayHeading;
 @property (nonatomic, readwrite) NSPopUpButton *headerStylePopup;
 @property (nonatomic, readwrite) NSTextField *groupHeaderSpacingHeading;
 @property (nonatomic, readwrite) NSPopUpButton *groupHeaderSpacingPopup;
@@ -486,6 +493,18 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _inlineAlbumSpacingPopup.hidden = !album;
 }
 
+- (void)enableSettingsForDisplayStyle:(long)displayStyle {
+    using simplaylist::DisplayStylePrefsControl;
+    const BOOL rows = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, displayStyle);
+    const BOOL grid = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, displayStyle);
+    const BOOL list = simplaylist::prefsListHeaderSettingsEnabled(displayStyle);
+    enableWithHeading(_rowsGroupHeadersPopup, _rowsGroupHeadersHeading, rows);
+    enableWithHeading(_gridTileSizePopup, _gridTileSizeHeading, grid);
+    enableWithHeading(_headerStylePopup, _headerDisplayHeading, list);
+    enableWithHeading(_groupHeaderSpacingPopup, _groupHeaderSpacingHeading, list);
+    enableWithHeading(_inlineAlbumSpacingPopup, _albumSpacingHeading, list);
+}
+
 - (NSView *)viewWithIdentifier:(NSString *)identifier {
     return viewWithIdentifierIn(_page, identifier);
 }
@@ -649,18 +668,17 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
     const CGFloat step = kColumnWidth + kColumnGap;
     CGFloat left = [self buildGroupingAtX:kMargin y:kCardsTop];
-    left = [self buildHeadersAtX:kMargin y:left + kCardGap];
-    left = [self buildAlbumArtAtX:kMargin y:left + kCardGap];
-    CGFloat right = [self buildDisplayStyleAtX:kMargin + step y:kCardsTop];
-    right = [self buildTrackLinesAtX:kMargin + step y:right + kCardGap];
+    left = [self buildDisplayStyleAtX:kMargin y:left + kCardGap];
+    CGFloat right = [self buildTrackLinesAtX:kMargin + step y:kCardsTop];
     right = [self buildBehaviorAtX:kMargin + step y:right + kCardGap];
+    right = [self buildAlbumArtAtX:kMargin + step y:right + kCardGap];
     right = [self buildLayoutLinesAtX:kMargin + step y:right + kCardGap];
 
     _c.leftColumnBottom = left;
     _c.rightColumnBottom = right;
     _c.cards = [_cardBoxes copy];
     _c.helpButtons = [_help copy];
-    // 8. Try JL Shell under both columns (P9-10): no gate and no row until the controller lays it out with its mode; it
+    // 7. Try JL Shell under both columns (P9-10): no gate and no row until the controller lays it out with its mode; it
     // sets the page's height and frame.
     _c.layoutHelper = _cards;
     [_c layoutShellCard:simplaylist::ShellCardRow{} help:ns(simplaylist::shellTrialHelpText("", true).c_str()) gate:nil];
@@ -730,14 +748,43 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
 }
 
-// 2. Headers and Groups: List's group headers, and the column header.
-- (CGFloat)buildHeadersAtX:(CGFloat)cardX y:(CGFloat)top {
+// 2. Display Style (P10-1, D339): the style and Rows' and Grid's options; List's group headers; the column header; then the
+// glass background and the welcome sheet again. The controller enables each setting for the style selected
+// (-enableSettingsForDisplayStyle:).
+- (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kHeadersAndGroupsCard x:x y:&y];
+    [self addCardTitle:prefs_text::kDisplayStyleCard x:x y:&y];
 
+    [self addHeading:prefs_text::kStyleHeading x:x y:&y width:w];
+    _c.displayStylePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::Style)
+                                     action:@selector(displayStyleChanged:)
+                                          x:x
+                                          y:&y
+                                      width:w];
+    _c.displayStylePopup.identifier = @"display_style";
+    y += kRowGap;
+    _c.rowsGroupHeadersHeading = [self addHeading:prefs_text::kRowsHeading x:x y:&y width:w];
+    _c.rowsGroupHeadersPopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders)
+                                         action:@selector(rowsGroupHeadersChanged:)
+                                              x:x
+                                              y:&y
+                                          width:w];
+    _c.rowsGroupHeadersPopup.identifier = @"rows_group_headers";
+    y += kRowGap;
+    _c.gridTileSizeHeading = [self addHeading:prefs_text::kGridHeading x:x y:&y width:w];
+    _c.gridTileSizePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::GridTileSize)
+                                     action:@selector(gridTileSizeChanged:)
+                                          x:x
+                                          y:&y
+                                      width:w];
+    _c.gridTileSizePopup.identifier = @"grid_tile_size";
+    [_cards addHint:ns(prefs_text::kDisplayStyleHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
+
+    // List's group headers.
     [self addSubsection:prefs_text::kGroupHeadersSubsection x:x y:&y];
-    [self addHeading:prefs_text::kHeaderDisplayHeading x:x y:&y width:w];
+    _c.headerDisplayHeading = [self addHeading:prefs_text::kHeaderDisplayHeading x:x y:&y width:w];
     _c.headerStylePopup = [_cards addPopup:headerDisplayItems() action:@selector(headerStyleChanged:) x:x y:&y width:w];
     _c.headerStylePopup.identifier = @"header_display_style";
     [_cards addHint:ns(prefs_text::kHeaderDisplayHint) x:x y:&y width:w lines:1];
@@ -770,6 +817,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                               action:@selector(showGroupDurationChanged:)
                                           identifier:@"show_group_duration"];
 
+    // The column header.
     [self addSubsection:prefs_text::kColumnHeaderSubsection x:x y:&y];
     [self addHeading:prefs_text::kColumnHeaderSizeHeading x:x y:&y width:w];
     _c.headerSizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(headerSizeChanged:) x:x y:&y width:w];
@@ -784,73 +832,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.headerAccentPopup.identifier = @"header_accent_color";
     y += kRowGap;
     // P9-7 adds the sort hint here.
-    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
-}
 
-// 3. Album Art: its size, and the cover cache.
-- (CGFloat)buildAlbumArtAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kAlbumArtCard x:x y:&y];
-
-    const CGFloat headingY = y;
-    [self addHeading:prefs_text::kAlbumArtSizeHeading x:x y:&y width:w - kValueLabelReserve];
-    _c.albumArtSizeLabel = [_cards addValueLabel:@"" x:x y:headingY width:w];
-    NSSlider *slider = [[NSSlider alloc] initWithFrame:NSMakeRect(x, y, w, kSliderHeight)];
-    slider.minValue = 40;
-    slider.maxValue = 300;
-    slider.target = _target;
-    slider.action = @selector(albumArtSizeChanged:);
-    slider.identifier = @"album_art_size";
-    [_page addSubview:slider];
-    _c.albumArtSizeSlider = slider;
-    y += kSliderHeight + 4 + kRowGap;
-
-    // The cover cache's size at the left, [Clear] at the right, on one row.
-    NSButton *clear = [_cards addRightButton:ns(prefs_text::kClearButton) action:@selector(clearArtCache:) x:x y:y width:w];
-    clear.toolTip = ns(prefs_text::kCoverCacheHint);
-    clear.identifier = SimPlaylistPrefsClearArtCacheId;
-    _c.clearArtCacheButton = clear;
-    const NSSize button = clear.frame.size;
-    _c.artCacheSizeLabel = [_cards addSmallLabel:@""
-                                           frame:NSMakeRect(x, y + (button.height - 15) / 2,
-                                                            w - button.width - kButtonGap, 15)];
-    y += button.height + 4;
-    [_cards addHint:ns(prefs_text::kCoverCacheHint) x:x y:&y width:w lines:1];
-    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
-}
-
-// 4. Display Style: the style and its options, the glass background, and the welcome sheet again.
-- (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
-    CGFloat y = top + kCardPad;
-    [self addCardTitle:prefs_text::kDisplayStyleCard x:x y:&y];
-
-    [self addHeading:prefs_text::kStyleHeading x:x y:&y width:w];
-    _c.displayStylePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::Style)
-                                     action:@selector(displayStyleChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.displayStylePopup.identifier = @"display_style";
-    y += kRowGap;
-    _c.rowsGroupHeadersHeading = [self addHeading:prefs_text::kRowsHeading x:x y:&y width:w];
-    _c.rowsGroupHeadersPopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders)
-                                         action:@selector(rowsGroupHeadersChanged:)
-                                              x:x
-                                              y:&y
-                                          width:w];
-    _c.rowsGroupHeadersPopup.identifier = @"rows_group_headers";
-    y += kRowGap;
-    _c.gridTileSizeHeading = [self addHeading:prefs_text::kGridHeading x:x y:&y width:w];
-    _c.gridTileSizePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::GridTileSize)
-                                     action:@selector(gridTileSizeChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.gridTileSizePopup.identifier = @"grid_tile_size";
-    [_cards addHint:ns(prefs_text::kDisplayStyleHint) x:x y:&y width:w lines:1];
-    y += kRowGap;
+    // The panel: its glass background, and the welcome sheet at the card's end.
+    [self addSubsection:prefs_text::kPanelSubsection x:x y:&y];
     _c.glassBackgroundCheckbox = [self addCheckbox:prefs_text::kGlassBackgroundCheckbox
                                               hint:prefs_text::kGlassBackgroundHint
                                                  x:x
@@ -869,7 +853,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
 }
 
-// 5. Track Lines: the rows themselves.
+// 3. Track Lines: the rows themselves.
 - (CGFloat)buildTrackLinesAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -902,7 +886,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
 }
 
-// 6. Behavior: playback, the library selection, Finder, troubleshooting.
+// 4. Behavior: playback, the library selection, Finder, troubleshooting.
 - (CGFloat)buildBehaviorAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -970,7 +954,40 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
 }
 
-// 7. Layout Lines: a line that binds a panel to one playlist, and how to try it.
+// 5. Album Art: its size, and the cover cache.
+- (CGFloat)buildAlbumArtAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:prefs_text::kAlbumArtCard x:x y:&y];
+
+    const CGFloat headingY = y;
+    [self addHeading:prefs_text::kAlbumArtSizeHeading x:x y:&y width:w - kValueLabelReserve];
+    _c.albumArtSizeLabel = [_cards addValueLabel:@"" x:x y:headingY width:w];
+    NSSlider *slider = [[NSSlider alloc] initWithFrame:NSMakeRect(x, y, w, kSliderHeight)];
+    slider.minValue = 40;
+    slider.maxValue = 300;
+    slider.target = _target;
+    slider.action = @selector(albumArtSizeChanged:);
+    slider.identifier = @"album_art_size";
+    [_page addSubview:slider];
+    _c.albumArtSizeSlider = slider;
+    y += kSliderHeight + 4 + kRowGap;
+
+    // The cover cache's size at the left, [Clear] at the right, on one row.
+    NSButton *clear = [_cards addRightButton:ns(prefs_text::kClearButton) action:@selector(clearArtCache:) x:x y:y width:w];
+    clear.toolTip = ns(prefs_text::kCoverCacheHint);
+    clear.identifier = SimPlaylistPrefsClearArtCacheId;
+    _c.clearArtCacheButton = clear;
+    const NSSize button = clear.frame.size;
+    _c.artCacheSizeLabel = [_cards addSmallLabel:@""
+                                           frame:NSMakeRect(x, y + (button.height - 15) / 2,
+                                                            w - button.width - kButtonGap, 15)];
+    y += button.height + 4;
+    [_cards addHint:ns(prefs_text::kCoverCacheHint) x:x y:&y width:w lines:1];
+    return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
+}
+
+// 6. Layout Lines: a line that binds a panel to one playlist, and how to try it.
 - (CGFloat)buildLayoutLinesAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;

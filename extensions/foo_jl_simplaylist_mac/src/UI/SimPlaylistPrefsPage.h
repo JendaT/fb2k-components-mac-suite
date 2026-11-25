@@ -16,11 +16,14 @@
 //  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
 //  is correct Album Artist tags.
 //
-//  Reading order. Left column: Grouping, Headers and Groups (Group headers, Column header), Album Art. Right column:
-//  Display Style, Track Lines, Behavior (Playback, Library, Finder, Troubleshooting), Layout Lines. Under both, full width,
-//  Try JL Shell (P9-10). The page is as tall as that card's bottom plus kMargin. The spacing slot holds Group header
-//  spacing and, for the Inline header display, Album spacing, in one frame with one of them hidden
-//  (-showSpacingForHeaderStyle:), so the page is never rebuilt and no field editor or pending save is lost (P9-D6).
+//  Reading order. Left column: Grouping, Display Style (the style with Rows' and Grid's options, then Group headers,
+//  Column header and Panel). Right column: Track Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art,
+//  Layout Lines. Under both, full width, Try JL Shell (P9-10). The page is as tall as that card's bottom plus kMargin.
+//  Display Style took in what was the Headers and Groups card (P10-1, D339), whose group header settings only List reads.
+//  The spacing slot holds Group header spacing and, for the Inline header display, Album spacing, in one frame with one
+//  of them hidden (-showSpacingForHeaderStyle:), and the settings the selected style doesn't read are disabled rather
+//  than hidden (-enableSettingsForDisplayStyle:), so the page is never rebuilt and no field editor or pending save is lost
+//  (P9-D6).
 //
 //  Try JL Shell: its title with the "· Experimental" badge and a (?), the intro, then what -layoutShellCard:help:gate:
 //  is given: the install gate (jl_dependency's JLDependencyGate, which the SDK controller makes) with its hint under it,
@@ -165,26 +168,24 @@ typedef struct {
 @property (nonatomic, readonly) NSTextField *subgroupPatternLine;
 @property (nonatomic, readonly) NSButton *showFirstSubgroupCheckbox;
 @property (nonatomic, readonly) NSButton *hideSingleSubgroupCheckbox;
-// Headers and Groups
+// Display Style: the style and its options
+@property (nonatomic, readonly) NSPopUpButton *displayStylePopup;
+@property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
+@property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
+@property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
+@property (nonatomic, readonly) NSPopUpButton *gridTileSizePopup;
+// Display Style: Group headers
+@property (nonatomic, readonly) NSTextField *headerDisplayHeading;
 @property (nonatomic, readonly) NSPopUpButton *headerStylePopup;
 @property (nonatomic, readonly) NSTextField *groupHeaderSpacingHeading;
 @property (nonatomic, readonly) NSPopUpButton *groupHeaderSpacingPopup;
 @property (nonatomic, readonly) NSTextField *albumSpacingHeading;
 @property (nonatomic, readonly) NSPopUpButton *inlineAlbumSpacingPopup;  // in the spacing slot for Inline
 @property (nonatomic, readonly) NSButton *showGroupDurationCheckbox;
+// Display Style: Column header
 @property (nonatomic, readonly) NSPopUpButton *headerSizePopup;
 @property (nonatomic, readonly) NSPopUpButton *headerAccentPopup;
-// Album Art
-@property (nonatomic, readonly) NSSlider *albumArtSizeSlider;
-@property (nonatomic, readonly) NSTextField *albumArtSizeLabel;  // "N px", right of the heading
-@property (nonatomic, readonly) NSTextField *artCacheSizeLabel;  // "Cover cache: N MB"
-@property (nonatomic, readonly) NSButton *clearArtCacheButton;
-// Display Style
-@property (nonatomic, readonly) NSPopUpButton *displayStylePopup;
-@property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
-@property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
-@property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
-@property (nonatomic, readonly) NSPopUpButton *gridTileSizePopup;
+// Display Style: Panel
 @property (nonatomic, readonly) NSButton *glassBackgroundCheckbox;
 @property (nonatomic, readonly) NSButton *welcomeSheetButton;
 // Track Lines
@@ -201,6 +202,11 @@ typedef struct {
 @property (nonatomic, readonly) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, readonly) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, readonly) NSButton *debugRenderingCheckbox;
+// Album Art
+@property (nonatomic, readonly) NSSlider *albumArtSizeSlider;
+@property (nonatomic, readonly) NSTextField *albumArtSizeLabel;  // "N px", right of the heading
+@property (nonatomic, readonly) NSTextField *artCacheSizeLabel;  // "Cover cache: N MB"
+@property (nonatomic, readonly) NSButton *clearArtCacheButton;
 // Layout Lines
 @property (nonatomic, readonly) NSPopUpButton *layoutLinePlaylistPopup;  // no items: the controller fills it
 @property (nonatomic, readonly) NSButton *layoutLineCopyButton;
@@ -223,6 +229,12 @@ typedef struct {
 // The spacing slot: Album spacing for the Inline header display (Core/PrefsRules.h), Group header spacing for the others,
 // each pop-up with its heading; the other pair hidden.
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle;
+
+// The Display Style card's settings for the style selected (Core/DisplayStyleOptions.h): Rows' and Grid's pop-ups
+// enabled only under their own style, and List's own settings (Header display, and both pop-ups of the spacing slot)
+// only under List, each heading dimmed with its pop-up. The card's other settings are read in every style and stay
+// enabled. Moves and hides nothing. The controller calls it as it loads and on a style change.
+- (void)enableSettingsForDisplayStyle:(long)displayStyle;
 
 // The page's first view, at any depth, with that identifier; nil for none.
 - (nullable NSView *)viewWithIdentifier:(NSString *)identifier;

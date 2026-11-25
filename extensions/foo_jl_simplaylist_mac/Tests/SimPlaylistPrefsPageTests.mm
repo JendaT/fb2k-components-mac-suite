@@ -6,8 +6,10 @@
 //  stub target that answers every action (the gate's refresh alone in a borderless window, never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control
 //  with its id, of its kind, whose action reaches the target; the other ids are there once; no two shown controls overlap
 //  and no two cards, every control lies inside a card and everything inside the 660 pt page, in both states of the
-//  spacing slot; the cards are where the design puts them, in reading order; the page is as tall as the taller column plus
-//  kMargin; each (?) button holds its text, shown whole in its popover (the Keep playing one today's, unchanged; the
+//  spacing slot; the cards are where the design puts them, in reading order, Display Style holding List's group headers,
+//  the column header and the panel's settings after the style's own (P10-1, D339); each style enables the settings it
+//  reads and disables the others, moving and hiding nothing; the page is as tall as the taller column plus kMargin; each
+//  (?) button holds its text, shown whole in its popover (the Keep playing one today's, unchanged; the
 //  group pattern's with its warning sign, D339); the spacing slot shows Album spacing for Inline and Group header spacing
 //  otherwise, in one frame. The group pattern block (P9-6): under the header pattern's
 //  line, the box with its action and (?), the field indented under it with PR #26's pattern as its placeholder, its line,
@@ -32,6 +34,7 @@
 #import "../src/UI/SimPlaylistPrefsCards.h"
 #import "../src/UI/SimPlaylistPrefsPage.h"
 #include "../src/Core/ConfigDefaults.h"
+#include "../src/Core/DisplayStyle.h"
 #include "../src/Core/PatternWarnings.h"
 #include "../src/Core/PrefsControls.h"
 #include "../src/Core/PrefsText.h"
@@ -332,17 +335,16 @@ void checkMainPage() {
     }
 
     g_context = "the cards";
-    CHECK_EQ(c.cards.count, 8u, "eight cards: seven in the columns, Try JL Shell under them");
+    CHECK_EQ(c.cards.count, 7u, "seven cards: six in the columns, Try JL Shell under them");
     struct Placed {
         const char *title;
         CGFloat x;
     };
     const CGFloat right = kMargin + kColumnWidth + kColumnGap;
     const Placed placed[] = {
-        {prefs_text::kGroupingCard, kMargin},       {prefs_text::kHeadersAndGroupsCard, kMargin},
-        {prefs_text::kAlbumArtCard, kMargin},       {prefs_text::kDisplayStyleCard, right},
-        {prefs_text::kTrackLinesCard, right},       {prefs_text::kBehaviorCard, right},
-        {prefs_text::kLayoutLinesCard, right},
+        {prefs_text::kGroupingCard, kMargin},   {prefs_text::kDisplayStyleCard, kMargin},
+        {prefs_text::kTrackLinesCard, right},   {prefs_text::kBehaviorCard, right},
+        {prefs_text::kAlbumArtCard, right},     {prefs_text::kLayoutLinesCard, right},
     };
     NSBox *previous = nil;
     for (const Placed &p : placed) {
@@ -357,12 +359,43 @@ void checkMainPage() {
         } else {
             CHECK_DOUBLE_EQ(NSMinY(card.frame), 42.0, "a column's first card under the title row");
         }
+        printf("    %s: %.0f pt at x %.0f\n", p.title, NSHeight(card.frame), NSMinX(card.frame));
         previous = card;
     }
-    CHECK(cardOf(c.cards, c.welcomeSheetButton) == cardTitled(page, c.cards, prefs_text::kDisplayStyleCard),
-          "the Welcome Sheet button in Display Style");
-    CHECK(cardOf(c.cards, c.headerStylePopup) == cardTitled(page, c.cards, prefs_text::kHeadersAndGroupsCard),
-          "Header display in Headers and Groups");
+    CHECK(findLabel(page, @"HEADERS AND GROUPS") == nil, "no Headers and Groups card (P10-1)");
+    {
+        // Display Style, top to bottom: the style and Rows' and Grid's options, List's group headers, the column header,
+        // then the panel's glass background and the welcome sheet at the card's end.
+        NSBox *style = cardTitled(page, c.cards, prefs_text::kDisplayStyleCard);
+        NSTextField *groupHeaders = findLabel(page, ns(prefs_text::kGroupHeadersSubsection));
+        NSTextField *columnHeader = findLabel(page, ns(prefs_text::kColumnHeaderSubsection));
+        NSTextField *panel = findLabel(page, ns(prefs_text::kPanelSubsection));
+        NSView *order[] = {
+            c.displayStylePopup, c.rowsGroupHeadersPopup, c.gridTileSizePopup,           // the style
+            groupHeaders, c.headerDisplayHeading, c.headerStylePopup, c.groupHeaderSpacingPopup,
+            c.showGroupDurationCheckbox,                                                 // List's group headers
+            columnHeader, c.headerSizePopup, c.headerAccentPopup,                        // the column header
+            panel, c.glassBackgroundCheckbox, c.welcomeSheetButton,                      // the panel
+        };
+        bool all = style != nil, ordered = true;
+        for (size_t i = 0; i < std::size(order); i++) {
+            all = all && order[i] != nil && cardOf(c.cards, order[i]) == style;
+            if (i == 0 || !order[i] || !order[i - 1]) continue;
+            ordered = ordered && NSMinY(order[i].frame) >= NSMaxY(order[i - 1].frame) - 0.001;
+        }
+        CHECK(all, "each in Display Style");
+        CHECK(ordered, "in that order, top to bottom");
+        CHECK(cardOf(c.cards, c.inlineAlbumSpacingPopup) == style && cardOf(c.cards, c.albumSpacingHeading) == style,
+              "the spacing slot's other pair too");
+        CHECK([c.headerDisplayHeading.stringValue isEqualToString:ns(prefs_text::kHeaderDisplayHeading)],
+              "Header display's heading");
+        CHECK(findLabel(page, ns(prefs_text::kDisplayStyleHint)) != nil &&
+                  findLabel(page, ns(prefs_text::kHeaderDisplayHint)) != nil,
+              "both hints shown");
+        CHECK(NSMaxY(c.welcomeSheetButton.frame) + kCardPad <= NSMaxY(style.frame) + 0.001 &&
+                  NSMaxY(c.welcomeSheetButton.frame) + kCardPad + 1 >= NSMaxY(style.frame),
+              "the Welcome Sheet button at the card's end");
+    }
     CHECK(cardOf(c.cards, c.displaySizePopup) == cardTitled(page, c.cards, prefs_text::kTrackLinesCard),
           "Row size in Track Lines");
     CHECK(cardOf(c.cards, c.albumArtSizeSlider) == cardTitled(page, c.cards, prefs_text::kAlbumArtCard),
@@ -412,7 +445,7 @@ void checkMainPage() {
         CHECK_EQ(report.overlaps, 0u, "no overlap");
         CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
         CHECK_EQ(report.cut, 0u, "no text cut");
-        CHECK_EQ(report.cards, 8u, "eight cards");
+        CHECK_EQ(report.cards, 7u, "seven cards");
         CHECK_EQ(report.help, 5u, "five (?) buttons");
         CHECK_EQ(report.helpTexts, 5u, "each with a text");
         CHECK_DOUBLE_EQ(report.width, pageWidth(2), "660 wide");
@@ -433,6 +466,54 @@ void checkMainPage() {
     }
     CHECK(NSEqualRects(c.groupHeaderSpacingPopup.frame, c.inlineAlbumSpacingPopup.frame), "one frame for both pop-ups");
     CHECK(NSEqualRects(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame), "and both headings");
+
+    g_context = "the settings each style reads (P10-1)";
+    {
+        NSMutableArray<NSValue *> *frames = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *hidden = [NSMutableArray array];
+        for (NSView *view in page.subviews) {
+            [frames addObject:[NSValue valueWithRect:view.frame]];
+            [hidden addObject:@(view.hidden)];
+        }
+        struct Pair {
+            NSControl *control;
+            NSTextField *heading;
+            const char *what;
+        };
+        NSControl *always[] = {c.displayStylePopup,  c.showGroupDurationCheckbox, c.headerSizePopup,
+                               c.headerAccentPopup,  c.glassBackgroundCheckbox,   c.welcomeSheetButton};
+        for (long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows,
+                           (long)simplaylist::kDisplayStyleGrid, (long)simplaylist::kDisplayStyleList}) {
+            g_context = "the settings style " + std::to_string(style) + " reads (P10-1)";
+            [c enableSettingsForDisplayStyle:style];
+            const bool list = style == simplaylist::kDisplayStyleList;
+            const Pair pairs[] = {
+                {c.rowsGroupHeadersPopup, c.rowsGroupHeadersHeading, "Rows' option"},
+                {c.gridTileSizePopup, c.gridTileSizeHeading, "Grid's option"},
+                {c.headerStylePopup, c.headerDisplayHeading, "Header display"},
+                {c.groupHeaderSpacingPopup, c.groupHeaderSpacingHeading, "Group header spacing"},
+                {c.inlineAlbumSpacingPopup, c.albumSpacingHeading, "Album spacing"},
+            };
+            const bool want[] = {style == simplaylist::kDisplayStyleRows, style == simplaylist::kDisplayStyleGrid, list,
+                                 list, list};
+            for (size_t i = 0; i < std::size(pairs); i++) {
+                CHECK_EQ((bool)pairs[i].control.enabled, want[i], pairs[i].what);
+                CHECK([pairs[i].heading.textColor isEqual:want[i] ? [NSColor labelColor] : [NSColor disabledControlTextColor]],
+                      "its heading dimmed with it");
+            }
+            bool on = true;
+            for (NSControl *control : always) on = on && control.enabled;
+            CHECK(on, "Style, Show album duration, the column header's Size and Accent, Glass background, Welcome Sheet: always");
+            bool still = frames.count == page.subviews.count;
+            for (NSUInteger i = 0; still && i < frames.count; i++) {
+                still = NSEqualRects(page.subviews[i].frame, frames[i].rectValue) &&
+                        (bool)page.subviews[i].hidden == hidden[i].boolValue;
+            }
+            CHECK(still, "nothing moved, shown or hidden (P9-D6)");
+            const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+            CHECK_EQ(report.overlaps + report.outside + report.cut, 0u, "the report clean");
+        }
+    }
 
     g_context = "the (?) buttons";
     // Try JL Shell's (?) until the controller lays the card out: the files named inside the profile folder.
@@ -645,7 +726,7 @@ const char *shellTitle(simplaylist::ShellCardButton button) {
 struct ShellLayoutCheck {
     SimPlaylistPrefsControls *c;
     PrefsPageTestTarget *target;
-    NSArray<NSValue *> *otherCards;  // the seven column cards' frames
+    NSArray<NSValue *> *otherCards;  // the six column cards' frames
     CGFloat top;
 };
 
@@ -662,7 +743,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     CHECK_EQ(report.overlaps, 0u, "no overlap");
     CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
     CHECK_EQ(report.cut, 0u, "no text cut");
-    CHECK(report.cards == 8 && report.help == 5 && report.helpTexts == 5, "eight cards, five (?) with their texts");
+    CHECK(report.cards == 7 && report.help == 5 && report.helpTexts == 5, "seven cards, five (?) with their texts");
     CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the report's height is the page's");
 
     NSBox *card = c.shellCard;
