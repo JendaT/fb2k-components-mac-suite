@@ -42,7 +42,7 @@
 - (NSString *)preferencesTitle { return @"LAN Remote"; }
 
 - (void)loadView {
-    RemoteFlippedView *view = [[RemoteFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 506)];
+    RemoteFlippedView *view = [[RemoteFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 516)];
     self.view = view;
     [self buildUI];
 
@@ -61,7 +61,7 @@
 }
 
 - (void)buildUI {
-    CGFloat y = 10;
+    CGFloat y = 20;  // title as far from the top as foobar2000's own pages
     const CGFloat labelX = JLPrefsLeftMargin;
     const CGFloat controlX = 150;
 
