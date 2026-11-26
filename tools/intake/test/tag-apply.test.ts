@@ -547,7 +547,7 @@ describe("status summary, tags' choices, stale", () => {
   test("status --json summary field tags; tags lists the stored choices", async () => {
     const { id, sidecarPath } = logicRoot(w, keys(P3));
     const status = () => (cmdStatus([], { ...OPTS, filters: { id } }).data ?? [])[0]!;
-    expect(status().tags).toBeNull();
+    expect(status().tags).toBeUndefined();
     const file = choicesFile({ changes: [
       { path: "01 A.flac", field: "TITLE", source: "discogs", value: ["Don't Stop"], expect: ["Dont Stop"] },
       { path: null, field: "ALBUMARTIST", source: "mb", value: ["Example Artist"], expect: ALBUMARTIST_EXPECT },

@@ -140,8 +140,13 @@ export interface SidecarSummary {
   cluster: { albumartist: string | null; album: string | null };
   proposal: ProposalSummary | null;
   placed: { verified: boolean; target_path: string } | null;
-  /** Additive (tag plan): the stored tag choices {chosen, stale, applied_at}, null without. */
-  tags: TagsSummary | null;
+  /**
+   * Additive (tag plan): the stored tag choices {chosen, stale, applied_at}.
+   * Present only when the root has stored choices, which only the
+   * developer-switched `tag-apply` writes, so `status` output is unchanged
+   * until amendment 004 registers the tag commands.
+   */
+  tags?: TagsSummary;
 }
 
 /** Doc 03: `proposal.ranked` carries the engine's top 5 candidates. */
@@ -179,6 +184,6 @@ export function summarize(sidecar: Sidecar, dir: string): SidecarSummary {
       }
       : null,
     placed: sidecar.placed ? { verified: sidecar.placed.verified, target_path: sidecar.placed.target_path } : null,
-    tags: tagsSummary(sidecar.tag_choices),
+    ...(sidecar.tag_choices ? { tags: tagsSummary(sidecar.tag_choices)! } : {}),
   };
 }
