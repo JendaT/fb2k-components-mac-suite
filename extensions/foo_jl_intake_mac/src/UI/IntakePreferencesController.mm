@@ -103,10 +103,12 @@ namespace {
 
 constexpr CGFloat kLabelColumnWidth = 112;
 constexpr CGFloat kButtonColumnWidth = 92;
-constexpr CGFloat kMinimumPageWidth = 540;
+// Width spike (PLAN.md step 1): the page is this wide (two 302 pt columns of
+// the card design, 2 * 20 + 2 * 302 + 16) and has no width tie to the
+// scroll view, so its minimum no longer reaches the host's layout.
+constexpr CGFloat kPageWidth = 660;
 // The first wrap width of a wrapping label, below the narrowest column it
-// can get (about 264 pt at kMinimumPageWidth); it then follows the label's
-// width (IntakePrefsWrappingLabel).
+// can get; it then follows the label's width (IntakePrefsWrappingLabel).
 constexpr CGFloat kInitialWrapWidth = 200;
 constexpr size_t kMaxListedProblems = 6;
 // A colour well's change is written this long after the last one.
@@ -467,14 +469,14 @@ static BOOL g_savedShowsAlpha = NO;
     scrollView.drawsBackground = NO;
     scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;  // fill the host's area
     scrollView.documentView = document;
+    // Pinned top-left at a fixed width, with no relation to the clip view's
+    // width: the page's own minimum width must not reach the host, which
+    // otherwise keeps the pane at it. Its height follows its content.
     NSClipView *clip = scrollView.contentView;
-    NSLayoutConstraint *fillWidth = [document.widthAnchor constraintEqualToAnchor:clip.widthAnchor];
-    fillWidth.priority = NSLayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
         [document.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
-        [document.widthAnchor constraintGreaterThanOrEqualToConstant:kMinimumPageWidth],
-        fillWidth,
+        [document.widthAnchor constraintEqualToConstant:kPageWidth],
     ]];
     self.view = scrollView;
 
