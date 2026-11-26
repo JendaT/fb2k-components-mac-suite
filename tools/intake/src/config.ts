@@ -11,20 +11,45 @@ export const DEFAULT_CONFIG: ResolverConfig = {
   hires: { bit_depth_over: 16, sample_rate_over: 48000 },
 };
 
-/** Locate the rules dir: INTAKE_RULES_DIR env, else ~/.config/intake/config.toml. */
+export const DEFAULT_CONFIG_FILE = join(homedir(), ".config", "intake", "config.toml");
+
+/**
+ * The intake config file: INTAKE_CONFIG_FILE, else ~/.config/intake/config.toml.
+ * The test preload points INTAKE_CONFIG_FILE at a file that does not exist,
+ * so no test reads the real one.
+ */
+export function configFile(env: Record<string, string | undefined> = process.env): string {
+  return env.INTAKE_CONFIG_FILE || DEFAULT_CONFIG_FILE;
+}
+
+/** config.toml parsed; null when it is missing, unreadable or not valid TOML. */
+export function readConfigToml(path: string = configFile()): Record<string, unknown> | null {
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = Bun.TOML.parse(readFileSync(path, "utf8"));
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * config.toml `python = "..."`: the Python interpreter for the beets shim and
+ * tag_io (src/python.ts pythonInterpreter), a leading `~/` expanded. Null when
+ * unset, empty or not a string.
+ */
+export function configPython(path: string = configFile()): string | null {
+  const python = readConfigToml(path)?.["python"];
+  if (typeof python !== "string" || python.trim() === "") return null;
+  return python.trim().replace(/^~(?=\/)/, homedir());
+}
+
+/** Locate the rules dir: INTAKE_RULES_DIR env, else config.toml `rules_dir` (configFile()). */
 export function rulesDir(): string | null {
   const env = process.env.INTAKE_RULES_DIR;
   if (env) return resolve(env);
-  const tomlPath = join(homedir(), ".config", "intake", "config.toml");
-  if (existsSync(tomlPath)) {
-    try {
-      const parsed = Bun.TOML.parse(readFileSync(tomlPath, "utf8")) as Record<string, unknown>;
-      const dir = parsed["rules_dir"];
-      if (typeof dir === "string") return resolve(dir.replace(/^~(?=\/)/, homedir()));
-    } catch {
-      // fall through to null
-    }
-  }
+  const dir = readConfigToml()?.["rules_dir"];
+  if (typeof dir === "string") return resolve(dir.replace(/^~(?=\/)/, homedir()));
   return null;
 }
 

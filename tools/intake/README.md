@@ -177,13 +177,20 @@ and a virtual root's neighbours are not. The shim never lists the dir. It
 refuses a file that is absolute, has a `..` component, resolves outside the
 root dir or is not a regular file. Candidates' `track_mapping` is keyed by
 that relative path. The shim must run on the Python interpreter beets is
-installed in. By default it follows `beet`'s interpreter: the CLI finds `beet`
-on PATH and reads its shebang (`head -1 "$(which beet)"`). An absolute
-`#!/path/to/python3.10` runs the shim under that path; `#!/usr/bin/env
-[-S] python3.10` runs it under that name, looked up on PATH. With no `beet`
-on PATH, an unreadable or binary `beet`, or a non-Python shebang (such as a
-shell wrapper), the default is `python3 shim/beets_identify.py`, and if that
-`python3` has no beets the shim reports `beets_unavailable`.
+installed in. The CLI picks it (as for `shim/tag_io.py`), first match wins:
+
+1. `INTAKE_PYTHON`;
+2. `python = "/path/to/python3.10"` in `~/.config/intake/config.toml`
+   (`INTAKE_CONFIG_FILE` names another file);
+3. `beet`'s interpreter: the CLI finds `beet` on PATH, then in
+   `/opt/homebrew/bin` and `/usr/local/bin` (a foobar2000 started from the
+   Finder has neither on its PATH), and reads its shebang
+   (`head -1 "$(which beet)"`). An absolute `#!/path/to/python3.10` gives
+   that path; `#!/usr/bin/env [-S] python3.10` gives that name, looked up in
+   the same dirs. An unreadable or binary `beet`, or a non-Python shebang
+   (such as a shell wrapper), gives nothing;
+4. `python3`. If that `python3` has no beets the shim reports
+   `beets_unavailable`.
 
 `INTAKE_BEETS_SHIM` overrides the default with the full command:
 
@@ -316,9 +323,10 @@ bun run scripts/gen-fixtures.ts --only=todo/Foo   # add/refresh one fixture in p
 bun run scripts/bless-golden.ts        # re-bless golden expectations
 ```
 
-`bun test` preloads `test/preload.ts` (`bunfig.toml`): `INTAKE_CACHE_DIR`
-and `INTAKE_DISCOGS_TOKEN_FILE` point into a fresh temp dir, removed after
-the run, so no test touches `~/.cache/intake` or reads a real token. A test
+`bun test` preloads `test/preload.ts` (`bunfig.toml`): `INTAKE_CACHE_DIR`,
+`INTAKE_DISCOGS_TOKEN_FILE` and `INTAKE_CONFIG_FILE` point into a fresh temp
+dir, removed after the run, so no test touches `~/.cache/intake` or reads a
+real token or config.toml. A test
 that builds a CLI child's environment by hand adds `isolatedEnv()` from
 `test/helpers.ts`. Discogs tests use a stub fetch or a fake server on
 127.0.0.1; nothing in the suite reaches the network.
