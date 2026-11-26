@@ -54,8 +54,13 @@ function indexById(ids: Set<string>): Map<string, RootRef[]> {
   return index;
 }
 
-/** Resolve root refs: an existing directory (all sidecars directly in it) or a sidecar id. */
-export function rootsFromRefs(refs: string[], errors: JsonError[]): RootRef[] {
+/**
+ * Resolve root refs: an existing directory (all sidecars directly in it) or a
+ * sidecar id. An id no sidecar has is E_NOT_FOUND, or, when `missingIds` is
+ * given, pushed there for the caller to look up elsewhere (src/address.ts:
+ * the journal).
+ */
+export function rootsFromRefs(refs: string[], errors: JsonError[], missingIds?: string[]): RootRef[] {
   const out: RootRef[] = [];
   const wantedIds = new Set(refs.filter((r) => SIDECAR_ID_RE.test(r)));
   const byId = wantedIds.size > 0 ? indexById(wantedIds) : new Map<string, RootRef[]>();
@@ -74,7 +79,10 @@ export function rootsFromRefs(refs: string[], errors: JsonError[]): RootRef[] {
       }
     } else if (SIDECAR_ID_RE.test(ref)) {
       const hits = byId.get(ref) ?? [];
-      if (hits.length === 0) errors.push({ code: "E_NOT_FOUND", msg: `no sidecar with id ${ref}`, path: null });
+      if (hits.length === 0) {
+        if (missingIds) missingIds.push(ref);
+        else errors.push({ code: "E_NOT_FOUND", msg: `no sidecar with id ${ref}`, path: null });
+      }
       out.push(...hits);
     } else {
       errors.push({ code: "E_NOT_FOUND", msg: `not a directory or sidecar id: ${ref}`, path: null });
