@@ -296,3 +296,35 @@ withMutagen("--resume after a death between the commit and the undo record", () 
     }
   }, 60_000);
 });
+
+withMutagen("--resume after a death between the undo record and the journal record", () => {
+  test("the record is kept as written; the placed record carries its id", async () => {
+    // The journal path is a directory: the undo record (next to it) is written, the journal append fails.
+    const journal = join(w.tmp, `journal-resume2-${++w.seq}`, "intake-journal.ndjson");
+    const rules = join(w.tmp, `rules-resume2-${w.seq}`);
+    writeRules({ ...w, journalPath: journal }, rules);
+    process.env.INTAKE_RULES_DIR = rules;
+    try {
+      const tagIo = realTagIo(PYTHON!);
+      const r = await realRoot();
+      await storeChoices(r, tagIo);
+      mkdirSync(journal, { recursive: true });
+      const res = await cmdExecute([r.id], EXEC, { tagIo });
+      expect(res.errors).toEqual([{ code: "E_VERIFY", msg: expect.stringContaining("rerun with --resume"), path: r.dir }]);
+      const undoId = doc(r).tag_choices!.undo_id!;
+      const recordPath = join(undoDir(journal), `${undoId}.json`);
+      const written = readFileSync(recordPath, "utf8");
+      expect(JSON.parse(written)).toMatchObject({ undo_id: undoId, state: "done" });
+      rmSync(journal, { recursive: true });
+
+      const resumed = await cmdExecute([r.id], { ...EXEC, resume: true }, { tagIo: subprocessTagIo([join(w.tmp, "no-such-python"), TAG_IO_SCRIPT]) });
+      expect(resumed.errors).toEqual([]); // the record exists: no tag_io needed
+      expect(readFileSync(recordPath, "utf8")).toBe(written);
+      const records = readJournal(journal).filter((x) => x.sidecar_id === r.id && x.event === "placed");
+      expect(records.map((x) => x.undo_id)).toEqual([undoId]);
+      expect(doc(r)).toMatchObject({ status: "placed", tag_choices: { undo_id: undoId, applied_at: expect.any(String) } });
+    } finally {
+      process.env.INTAKE_RULES_DIR = w.rules;
+    }
+  }, 60_000);
+});

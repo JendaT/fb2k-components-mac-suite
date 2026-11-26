@@ -462,6 +462,43 @@ describe("--all-better", () => {
   });
 });
 
+describe("--all-better: album ids fill only", () => {
+  test("an album id goes only to the files where it is empty; the others get no row", async () => {
+    const P2 = ["01 A.flac", "02 B.flac"];
+    const { id, sidecarPath } = logicRoot(w, keys(P2));
+    const tagIo = fakeTagIo({
+      "01 A.flac": { fields: { MUSICBRAINZ_ALBUMID: ["old-release"], TITLE: ["Track 1"], TRACKNUMBER: ["1"], ALBUM: ["Example Album"] } },
+      "02 B.flac": { fields: { TITLE: ["Track 2"], TRACKNUMBER: ["2"], ALBUM: ["Example Album"] } },
+    });
+    const shim = fakeShim(() => ({
+      release: mbRelease(P2, { label: null, catno: null, date: null, artist: null }, [{ track_id: null }, { track_id: null }]),
+    }));
+    const r = await apply([id], { allBetter: true }, { tagIo, shim });
+    expect(r.errors).toEqual([]);
+    expect(r.reply.applied).toEqual([
+      { path: "02 B.flac", field: "MUSICBRAINZ_ALBUMID", scope: "album", before: [], after: [MBID], source: "mb" },
+    ]);
+    expect(r.reply.skipped).toEqual([]);
+    expect(doc(sidecarPath).tag_choices!.changes).toEqual([
+      { path: null, field: "MUSICBRAINZ_ALBUMID", value: [MBID], source: "mb", expect: [{ value: [], paths: ["02 B.flac"] }] },
+    ]);
+  });
+
+  test("--remember-artist without a rules dir: E_NO_RULES before anything is read", async () => {
+    const { id } = logicRoot(w, keys(["a.flac"]));
+    const tagIo = fakeTagIo({});
+    const file = choicesFile({ changes: [{ path: "a.flac", field: "ARTIST", source: "user", value: ["X"], expect: [] }] });
+    delete process.env.INTAKE_RULES_DIR;
+    try {
+      const r = await apply([id], { choices: file, rememberArtist: true }, { tagIo });
+      expect(r.errors).toEqual([{ code: "E_NO_RULES", msg: expect.stringContaining("spelling list"), path: null }]);
+      expect(tagIo.reads).toEqual([]);
+    } finally {
+      process.env.INTAKE_RULES_DIR = w.rules;
+    }
+  });
+});
+
 // ---------------------------------------------------------------- --remember-artist
 
 describe("--remember-artist", () => {
