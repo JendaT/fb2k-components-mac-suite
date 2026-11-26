@@ -17,6 +17,7 @@ import { shimCommand } from "../src/providers.ts";
 import {
   subprocessTagIo,
   TAG_FIELDS,
+  TAG_IO_PROTOCOL,
   TAG_IO_SCRIPT,
   tagIoCommand,
   TagIoError,
@@ -238,10 +239,10 @@ withMutagen("round trip", () => {
   test("tag_io and mutagen versions come with every reply", async () => {
     const dir = caseDir("track.flac");
     const r = await tagIo().read(dir, ["track.flac"]);
-    expect(r.tag_io).toBe(1);
+    expect(r.tag_io).toBe(TAG_IO_PROTOCOL);
     expect(r.mutagen).toMatch(/^\d+\.\d+/);
     const w = await tagIo().write({ base_dir: dir, files: [] });
-    expect([w.tag_io, w.mutagen]).toEqual([1, r.mutagen]);
+    expect([w.tag_io, w.mutagen]).toEqual([TAG_IO_PROTOCOL, r.mutagen]);
   });
 
   test("unchanged fields, other tags and artwork are kept", async () => {
@@ -475,7 +476,8 @@ withMutagen("compare-and-set", () => {
     const dir = caseDir();
     writeFileSync(join(dir, "track.ape"), new Uint8Array(64));
     expect(await readOne(dir, "track.ape")).toEqual({
-      path: "track.ape", format: null, fields: null, refused: null, error: "unsupported_format", detail: null,
+      path: "track.ape", format: null, fields: null, refused: null, id3_version: null, tidal: false,
+      error: "unsupported_format", detail: null,
     });
     const w = await writeOne(dir, "track.ape", { TITLE: ["X"] }, { TITLE: [] });
     expect(w.error).toBe("unsupported_format");
@@ -514,7 +516,7 @@ withMutagen("refused invocations: nothing read or written", () => {
       );
       expect(e.failure).toBe("tag_io_rejected");
       expect(e.detail).toMatch(/^unknown_field: (GENRE|COMMENT)$/);
-      expect(e.info).toEqual({ tag_io: 1, mutagen: expect.any(String) });
+      expect(e.info).toEqual({ tag_io: TAG_IO_PROTOCOL, mutagen: expect.any(String) });
     }
     expect(Buffer.from(bytes(join(dir, "v4.mp3"))).equals(Buffer.from(before))).toBe(true);
   });
@@ -570,7 +572,7 @@ describe("client", () => {
     writeFileSync(join(dir, "x.flac"), "");
     const e = await subprocessTagIo([PYTHON3!, "-I", "-S", TAG_IO_SCRIPT]).read(dir, ["x.flac"]).catch((x) => x);
     expect(e).toBeInstanceOf(TagIoError);
-    expect([e.failure, e.info]).toEqual(["mutagen_unavailable", { tag_io: 1, mutagen: null }]);
+    expect([e.failure, e.info]).toEqual(["mutagen_unavailable", { tag_io: TAG_IO_PROTOCOL, mutagen: null }]);
   });
 
   test("a hung helper: tag_io_timeout; no JSON: tag_io_unavailable or tag_io_bad_output", async () => {
@@ -590,11 +592,119 @@ describe("client", () => {
 
   test("the write job goes on stdin", async () => {
     const seen = join(tmp, "stdin.json");
-    writeFileSync(join(tmp, "cat.sh"), `cat > '${seen}'\necho '{"tag_io": 1, "mutagen": "x", "files": []}'\n`);
+    writeFileSync(join(tmp, "cat.sh"), `cat > '${seen}'\necho '{"tag_io": ${TAG_IO_PROTOCOL}, "mutagen": "x", "files": []}'\n`);
     const job = { base_dir: tmp, files: [{ path: "ü.flac", set: { TITLE: ["Ť"] }, expect: { TITLE: [] } }] };
     const reply = await subprocessTagIo(["/bin/sh", join(tmp, "cat.sh")]).write(job);
-    expect(reply).toEqual({ tag_io: 1, mutagen: "x", files: [] });
+    expect(reply).toEqual({ tag_io: TAG_IO_PROTOCOL, mutagen: "x", files: [] });
     expect(JSON.parse(readFileSync(seen, "utf8"))).toEqual(job);
+  });
+});
+
+describe("client: protocol", () => {
+  test("a reply in another protocol: tag_io_protocol (an old helper beside a new CLI)", async () => {
+    writeFileSync(join(tmp, "old.sh"), `echo '{"tag_io": 1, "mutagen": "x", "files": []}'\n`);
+    const e = await subprocessTagIo(["/bin/sh", join(tmp, "old.sh")]).read(tmp, ["x.flac"]).catch((x) => x);
+    expect(e).toBeInstanceOf(TagIoError);
+    expect([e.failure, e.info]).toEqual(["tag_io_protocol", { tag_io: 1, mutagen: "x" }]);
+    expect(TAG_IO_PROTOCOL).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------- read: ID3 version, Tidal markers
+
+/** Run a mutagen snippet on `file` (sys.argv[1]) under the mutagen Python. */
+function mutagenEdit(file: string, code: string): void {
+  const r = Bun.spawnSync([PYTHON!, "-I", "-c", `import sys\n${code}`, file], { stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`mutagen edit failed: ${r.stderr.toString()}`);
+}
+
+withMutagen("read: id3_version and tidal", () => {
+  test.each([
+    ["v3.mp3", 3],
+    ["v4.mp3", 4],
+    ["none.mp3", null], // no ID3v2 tag
+    ["v3.aiff", 3], // the AIFF's "ID3 " chunk
+    ["v4.aiff", 4],
+    ["track.wav", null], // a WAV without an ID3 chunk
+    ["track.flac", null], // not an ID3 format
+    ["track.m4a", null],
+  ] as const)("%s: id3_version %p", async (name, version) => {
+    const dir = caseDir(name);
+    const r = await readOne(dir, name);
+    expect(r.error).toBeNull();
+    expect(r.id3_version).toBe(version);
+    expect(r.tidal).toBe(false);
+  });
+
+  test("a WAV and a DSF given a tag: the version of their ID3 chunk / metadata block", async () => {
+    const dir = caseDir("track.wav", "track.dsf");
+    for (const name of ["track.wav", "track.dsf"]) {
+      expect((await readOne(dir, name)).id3_version).toBeNull();
+      expect((await writeOne(dir, name, { TITLE: ["Synthetic"] })).error).toBeNull(); // a new ID3v2.3 tag
+      expect((await readOne(dir, name)).id3_version).toBe(3);
+    }
+  });
+
+  test("a stacked or ID3v2.2 tag still reports its version, with the refusal", async () => {
+    const dir = caseDir();
+    const one = bytes(join(base, "v3.mp3"));
+    const size = (one[6]! << 21) | (one[7]! << 14) | (one[8]! << 7) | one[9]!;
+    writeFileSync(join(dir, "stacked.mp3"), new Uint8Array([...one.subarray(0, 10 + size), ...one]));
+    const v22 = bytes(join(base, "v3.mp3"));
+    v22[3] = 2;
+    writeFileSync(join(dir, "v22.mp3"), v22);
+    const stacked = await readOne(dir, "stacked.mp3");
+    expect([stacked.id3_version, stacked.refused?.reason]).toEqual([3, "id3_unsupported"]);
+    const old = await readOne(dir, "v22.mp3");
+    expect([old.id3_version, old.refused?.reason]).toEqual([2, "id3_unsupported"]);
+  });
+
+  test("tidal: TIDAL_TRACK_ID in a FLAC Vorbis comment", async () => {
+    const dir = caseDir("track.flac", "fb2k.flac");
+    await run(["metaflac", "--set-tag=TIDAL_TRACK_ID=100000001", join(dir, "track.flac")]);
+    expect((await readOne(dir, "track.flac")).tidal).toBe(true);
+    expect((await readOne(dir, "fb2k.flac")).tidal).toBe(false);
+  });
+
+  test("tidal: TIDAL_ALBUM_ID in an MP3's TXXX frame (any case of the description)", async () => {
+    const dir = caseDir("v3.mp3", "v4.mp3");
+    mutagenEdit(join(dir, "v4.mp3"), [
+      "from mutagen.id3 import ID3, TXXX",
+      "t = ID3(sys.argv[1])",
+      "t.add(TXXX(encoding=3, desc='TIDAL_ALBUM_ID', text=['200000002']))",
+      "t.save(sys.argv[1], v2_version=4)",
+    ].join("\n"));
+    mutagenEdit(join(dir, "v3.mp3"), [
+      "from mutagen.id3 import ID3, TXXX",
+      "t = ID3(sys.argv[1])",
+      "t.add(TXXX(encoding=1, desc='tidal_track_id', text=['100000001']))",
+      "t.update_to_v23()",
+      "t.save(sys.argv[1], v2_version=3)",
+    ].join("\n"));
+    const v4 = await readOne(dir, "v4.mp3");
+    expect([v4.tidal, v4.id3_version]).toEqual([true, 4]);
+    const v3 = await readOne(dir, "v3.mp3");
+    expect([v3.tidal, v3.id3_version]).toEqual([true, 3]);
+  });
+
+  test("tidal: TIDAL_TRACK_ID in an M4A freeform atom; an empty one does not count", async () => {
+    const dir = caseDir("track.m4a");
+    const other = join(dir, "other.m4a");
+    copyFileSync(join(dir, "track.m4a"), other);
+    mutagenEdit(join(dir, "track.m4a"), [
+      "from mutagen.mp4 import MP4, MP4FreeForm",
+      "f = MP4(sys.argv[1])",
+      "f.tags['----:com.apple.iTunes:TIDAL_TRACK_ID'] = [MP4FreeForm(b'100000001')]",
+      "f.save()",
+    ].join("\n"));
+    mutagenEdit(other, [
+      "from mutagen.mp4 import MP4, MP4FreeForm",
+      "f = MP4(sys.argv[1])",
+      "f.tags['----:com.apple.iTunes:TIDAL_ALBUM_ID'] = [MP4FreeForm(b'')]",
+      "f.save()",
+    ].join("\n"));
+    const r = await tagIo().read(dir, ["track.m4a", "other.m4a"]);
+    expect(r.files.map((f) => [f.path, f.tidal, f.id3_version])).toEqual([["track.m4a", true, null], ["other.m4a", false, null]]);
   });
 });
 

@@ -7,8 +7,8 @@
 // file is left behind.
 //
 // Failing to start the helper, mutagen missing, a timeout, unparseable
-// output or a refused invocation throw a TagIoError; later commands report
-// it as E_TAG_WRITER. Per-file outcomes (conflicts, id3_unsupported,
+// output, a reply in another protocol (TAG_IO_PROTOCOL) or a refused
+// invocation throw a TagIoError; later commands report it as E_TAG_WRITER. Per-file outcomes (conflicts, id3_unsupported,
 // unsupported_format, ...) are data in the reply, not errors.
 
 import { join } from "node:path";
@@ -16,6 +16,13 @@ import { runTool, type ToolRun } from "./proc.ts";
 import { pythonInterpreter, type InterpreterOptions } from "./python.ts";
 
 export const TAG_IO_SCRIPT = join(import.meta.dir, "..", "shim", "tag_io.py");
+
+/**
+ * The helper protocol this client speaks (shim/tag_io.py PROTOCOL): a reply
+ * with another `tag_io` number is refused (`tag_io_protocol`). 2: read gives
+ * `id3_version` and `tidal` per file.
+ */
+export const TAG_IO_PROTOCOL = 2;
 
 /** One helper run's time limit: a whole release's files, possibly rewritten over SMB. */
 export const TAG_IO_TIMEOUT_MS = 300_000;
@@ -62,6 +69,14 @@ export interface TagReadFile {
   fields: Record<TagField, TagFieldRead> | null;
   /** Set when a write would be refused: `id3_unsupported` with the provenance writer's reason. */
   refused: { reason: "id3_unsupported"; detail: string } | null;
+  /**
+   * The major version of the file's ID3v2 tag (an MP3's head tag, the ID3
+   * chunk of a WAV or AIFF, a DSF's metadata block); null when it has none,
+   * for every other format, and for any other version byte.
+   */
+  id3_version: 2 | 3 | 4 | null;
+  /** The file carries TIDAL_TRACK_ID or TIDAL_ALBUM_ID (Vorbis comment, ID3 TXXX, MP4 freeform); false when not read. */
+  tidal: boolean;
   /** `unsupported_format`, `unreadable`. */
   error: string | null;
   detail: string | null;
@@ -103,6 +118,7 @@ export type TagIoFailure =
   | "mutagen_unavailable"
   | "tag_io_timeout"
   | "tag_io_bad_output"
+  | "tag_io_protocol" // the helper speaks another protocol than TAG_IO_PROTOCOL
   | "tag_io_rejected"; // bad invocation: usage, unknown field, refused path
 
 export class TagIoError extends Error {
@@ -149,6 +165,8 @@ function parseReply<T extends TagIoInfo>(run: ToolRun): T {
   }
   const info = infoOf(doc);
   if (info === null) throw new TagIoError("tag_io_bad_output", "no tag_io version in the reply");
+  if (info.tag_io !== TAG_IO_PROTOCOL)
+    throw new TagIoError("tag_io_protocol", `helper protocol ${info.tag_io}, this CLI speaks ${TAG_IO_PROTOCOL}`, info);
   const error = (doc as { error?: unknown }).error;
   if (typeof error === "string") {
     throw new TagIoError(error === "mutagen_unavailable" ? "mutagen_unavailable" : "tag_io_rejected", error, info);

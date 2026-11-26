@@ -14,12 +14,19 @@ Every reply is one JSON document on stdout with {"tag_io": PROTOCOL,
 "mutagen": "<version>" | null}, plus:
 
   read:  {"files": [{"path", "format", "fields": {FIELD: {"alias",
-          "values", "other_aliases"}}, "refused", "error", "detail"}]}
+          "values", "other_aliases"}}, "refused", "id3_version", "tidal",
+          "error", "detail"}]}
          "alias" is the alias the values were read from (null when the
          field is absent, values []); "other_aliases" maps every other
          alias present to its values. "refused" is null, or
          {"reason": "id3_unsupported", "detail"} for a file a write would
-         refuse.
+         refuse. "id3_version" is the major version (2, 3 or 4) of the
+         file's ID3v2 tag: an MP3's head tag, the ID3 chunk of a WAV or
+         AIFF, a DSF's metadata block; null when it has none, for any
+         other format, and for any other version byte. "tidal" is true
+         when the file carries TIDAL_TRACK_ID or TIDAL_ALBUM_ID (the Tidal
+         component's markers: a Vorbis comment, an ID3 TXXX frame or an
+         MP4 freeform atom), false otherwise and for a file not read.
   write: {"files": [{"path", "written": [FIELD...], "conflict": {FIELD:
           [current values]}, "error", "detail"}]}
 
@@ -61,7 +68,7 @@ import struct
 import sys
 import unicodedata
 
-PROTOCOL = 1
+PROTOCOL = 2  # 2: read gives id3_version and tidal
 USAGE = "usage: tag_io.py read <base_dir> <rel>... | tag_io.py write (job on stdin)"
 
 FIELDS = (
@@ -156,6 +163,9 @@ NEW_FIELD_ALIAS = {
 
 # Aliases holding only the year of a DATE.
 YEAR_ONLY = {"vorbis": {"YEAR"}}
+
+# The Tidal component's markers: a file carrying either is labelled tidal.
+TIDAL_KEYS = ("TIDAL_TRACK_ID", "TIDAL_ALBUM_ID")
 
 # The ID3v2 version a file without an ID3v2 tag gets (as execute's
 # provenance writer does).
@@ -374,6 +384,10 @@ class Adapter(object):
             self._remove(alias)
             self.changed = True
 
+    def tidal(self):
+        """The tag carries a TIDAL_KEYS marker."""
+        return False
+
 
 def _present(values):
     return values if any(v != "" for v in values) else None
@@ -413,6 +427,9 @@ class Vorbis(Adapter):
 
     def _remove(self, alias):
         self._replace(alias, [])
+
+    def tidal(self):
+        return any(self.get(k) is not None for k in TIDAL_KEYS)
 
 
 class Id3(Adapter):
@@ -464,6 +481,9 @@ class Id3(Adapter):
         for f in self._frames(alias):
             del self.tags[f.HashKey]
 
+    def tidal(self):
+        return any(self.get("TXXX:" + k) is not None for k in TIDAL_KEYS)
+
 
 class Mp4(Adapter):
     def __init__(self, tags):
@@ -508,6 +528,15 @@ class Mp4(Adapter):
 
     def _remove(self, alias):
         del self.tags[self._key(alias)]
+
+    def tidal(self):
+        """A freeform atom of any mean (`----:<mean>:<name>`) named like a marker."""
+        names = set(k.lower() for k in TIDAL_KEYS)
+        for key in self.tags.keys():
+            if key.startswith("----:") and key.split(":", 2)[-1].lower() in names:
+                if any(bytes(v).strip() for v in self.tags[key]):
+                    return True
+        return False
 
 
 class Ape(Adapter):
@@ -721,19 +750,33 @@ def file_result(path, **kw):
     return out
 
 
+def _reported_version(version):
+    return version if version in (2, 3, 4) else None
+
+
 def read_one(base_dir, rel):
     path, fmt = os.path.join(base_dir, rel), format_of(rel)
     if fmt is None:
-        return file_result(rel, format=None, fields=None, refused=None, error="unsupported_format", detail=None)
+        return file_result(
+            rel, format=None, fields=None, refused=None, id3_version=None, tidal=False, error="unsupported_format", detail=None
+        )
     refused = None
+    version = None
     try:
         version, problem = id3_info(path, fmt)
         refused = {"reason": "id3_unsupported", "detail": problem} if problem else None
         handle = open_handle(path, fmt, version)
     except Refused as r:
-        return file_result(rel, format=fmt, fields=None, refused=refused, error=r.error, detail=r.detail)
+        return file_result(
+            rel, format=fmt, fields=None, refused=refused, id3_version=_reported_version(version), tidal=False,
+            error=r.error, detail=r.detail,
+        )
     fields = dict((field, read_field(handle, field)) for field in FIELDS)
-    return file_result(rel, format=fmt, fields=fields, refused=refused, error=None, detail=None)
+    tidal = any(ad.tidal() for ad in handle.adapters)
+    return file_result(
+        rel, format=fmt, fields=fields, refused=refused, id3_version=_reported_version(version), tidal=tidal,
+        error=None, detail=None,
+    )
 
 
 def write_one(base_dir, entry):
