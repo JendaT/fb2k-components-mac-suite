@@ -62,7 +62,8 @@ export const FOLDER_NAME_CHOICE_FIELDS: Readonly<Partial<Record<TagField, "artis
 export type TagChoiceScope = "album" | "track";
 
 /** `changed_since`: an undo's field whose value is no longer the one the undone write left (tag-apply --undo). */
-export type TagChoiceSkipReason = "conflict" | "changed_since" | "not_writable" | "bad_path" | "bad_expect" | "unknown_field" | "ambiguous";
+export type TagChoiceSkipReason =
+  | "conflict" | "changed_since" | "not_writable" | "bad_path" | "bad_expect" | "unknown_field" | "ambiguous" | "weak_match";
 
 export interface AppliedRow {
   path: string;

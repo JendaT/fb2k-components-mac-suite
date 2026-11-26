@@ -15,7 +15,11 @@
 //     mb and discogs when they gave a release (also with `release_id: null`
 //     when a search found hits but none passed its checks: for mb a weak
 //     match, issue `mb_weak_match`; so the alternatives can be shown),
-//     canonical when the list gave a candidate;
+//     canonical when the list gave a candidate. mb carries `search`
+//     (additive, flagged for amendment 004): true when its release is a
+//     search hit, false for `--mb` or the identification's; with
+//     `distance`, it says whether apply-all takes its rows
+//     (commands-tagapply);
 //   - `alignment`: {mb, discogs}, "none" for an absent source;
 //   - `album`: every ALBUM_FIELDS field, `current` the distinct values with
 //     the files holding each (in file order);
@@ -39,9 +43,7 @@
 //   judgements combined, so it is worse when it is worse for any file.
 // - ID fields (MUSICBRAINZ_ALBUMID, MUSICBRAINZ_TRACKID, DISCOGS_RELEASE_ID)
 //   get a candidate only for files where they are empty
-//   (ID_FIELDS_FILL_ONLY, question 5). The MusicBrainz ones from a search
-//   only at a distance at or below `assign.shim_accept_distance`
-//   (tagsources.ts header).
+//   (ID_FIELDS_FILL_ONLY, question 5).
 // - DISCNUMBER on a single-disc release: a source's candidate that would
 //   only fill an empty DISCNUMBER is not offered when, for that source,
 //   every aligned track has disc 1 (or none) and no file sits in a disc
@@ -155,7 +157,7 @@ export interface TrackRow {
 
 export type TagsSource =
   | { key: "current"; label: "tidal" | null }
-  | { key: "mb"; release_id: string | null; distance: number | null; alternatives: Alternative[] }
+  | { key: "mb"; release_id: string | null; distance: number | null; search: boolean; alternatives: Alternative[] }
   | { key: "discogs"; release_id: string | null; alternatives: Alternative[] }
   | { key: "canonical" };
 
@@ -276,9 +278,9 @@ export interface ComparisonOptions {
 
 /**
  * The comparison `tags` builds, as a function of one release (also
- * `tag-apply --all-better`'s input). Loads the spelling list and the assign
- * config now (a malformed one throws RulesError: E_BAD_RULES); the shim, the
- * Discogs client and the caches are shared by every call. A release whose files
+ * `tag-apply --all-better`'s input). Loads the spelling list now (a
+ * malformed one throws RulesError: E_BAD_RULES); the shim, the Discogs
+ * client and the caches are shared by every call. A release whose files
  * tag_io cannot read gives null, with E_TAG_WRITER pushed to `errors`.
  */
 export function comparator(
@@ -298,8 +300,6 @@ export function comparator(
     : null;
   const tokenIssue = token.token === null ? token.issue : null;
   const mbCache = { dir: join(root, "mb", "release"), now: deps.now ?? Date.now };
-  // Search mode's ID-fill bar (tagsources.ts header): identify's acceptance distance.
-  const idFillMaxDistance = loadAssignConfig().shim_accept_distance;
 
   return async (release, errors) => {
     let reads: TagReadFile[];
@@ -314,10 +314,7 @@ export function comparator(
     const files = fileStates(release, reads);
     const alignFiles = alignInput(release, files);
     const mb = await mbSource(
-      {
-        baseDir: release.base_dir, files: release.files, identification: release.sidecar?.identification ?? null, mb: opts.mb, mode,
-        idFillMaxDistance,
-      },
+      { baseDir: release.base_dir, files: release.files, identification: release.sidecar?.identification ?? null, mb: opts.mb, mode },
       opts.offline ? null : getShim(),
       mbCache,
       issues,
@@ -476,7 +473,7 @@ export function compareRelease(
   });
 
   const sources: TagsSource[] = [{ key: "current", label: files.some((f) => f.read.tidal) ? "tidal" : null }];
-  if (mb) sources.push({ key: "mb", release_id: mb.release_id, distance: mb.distance, alternatives: mb.alternatives });
+  if (mb) sources.push({ key: "mb", release_id: mb.release_id, distance: mb.distance, search: mb.search, alternatives: mb.alternatives });
   if (dg) sources.push({ key: "discogs", release_id: dg.release_id, alternatives: dg.alternatives });
   if (canonicalUsed) sources.push({ key: "canonical" });
 

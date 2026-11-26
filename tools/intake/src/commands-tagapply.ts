@@ -34,8 +34,15 @@
 //   used. selectAllBetter's `ambiguous` rows are reported as skipped; the
 //   rows it leaves out by design (an artist field not named, typography, an
 //   ID3v2.3 join, an id change) are not rows: they were never "better" to
-//   apply. The comparison and the selection run with no album lock held, in
-//   every form (see "Every form" below).
+//   apply. A MusicBrainz release that is a search hit (`search: true`)
+//   farther than `assign.shim_accept_distance` (the bar identify accepts a
+//   match at) is shown by `tags` but gives apply-all nothing: each row it
+//   would have taken is reported skipped `weak_match` (one per album field,
+//   or per file and field), unless another source's row changes that field,
+//   and `releases.mb` is stored null. `--mb` and the identification's
+//   release are taken at any distance. The
+//   comparison and the selection run with no album lock held, in every form
+//   (see "Every form" below).
 // - Folder name (question 3, tagchoices.ts FOLDER_NAME_CHOICE_FIELDS):
 //   album-level choices of ALBUMARTIST, ALBUM, DATE, LABEL and CATALOGNUMBER
 //   name the target folder, never the collection. When the root has a
@@ -120,7 +127,7 @@ import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, wr
 import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
-import { sameValues, selectAllBetter, type FieldRow } from "./hints.ts";
+import { sameValues, selectAllBetter, type CandidateSource, type FieldRow } from "./hints.ts";
 import { owedRecovery, recoverDir, tempAlbum, writeLibrary } from "./libwrite.ts";
 import { acquireLock, isLockName, LockBusyError, lockedError, lockNameForDir, type LockHandle } from "./lock.ts";
 import { loadArtistSpelling, rememberSpelling, saveArtistSpelling, type ArtistSpelling } from "./rules.ts";
@@ -222,23 +229,40 @@ function skippedText(rows: readonly SkippedRow[]): string {
   return rows.map((r) => `${r.path ?? "album"} ${r.field}: ${r.reason}`).join("; ");
 }
 
-/** The changes "apply all better" takes from a comparison, with the rows it skips as ambiguous. */
-function allBetterChanges(row: TagsRelease, fields: TagField[] | undefined): { changes: ProposedChange[]; skipped: SkippedRow[] } {
+/**
+ * Whether apply-all takes nothing from the comparison's MusicBrainz release:
+ * a search hit farther than `acceptDistance` (see the header).
+ */
+function weakMbRelease(row: Pick<TagsRelease, "sources">, acceptDistance: number): boolean {
+  const mb = row.sources.find((s) => s.key === "mb");
+  return mb?.key === "mb" && mb.search && mb.release_id !== null && !(mb.distance !== null && mb.distance <= acceptDistance);
+}
+
+/** The changes "apply all better" takes from a comparison, with the rows it skips as ambiguous or weak_match. */
+function allBetterChanges(
+  row: TagsRelease,
+  fields: TagField[] | undefined,
+  acceptDistance: number,
+): { changes: ProposedChange[]; skipped: SkippedRow[] } {
   type Row = FieldRow & { expect: ProposedChange["expect"] };
   const rows: Row[] = [];
   for (const a of row.album) for (const c of a.candidates) rows.push({ ...c, path: null, field: a.field, expect: a.current });
   for (const t of row.tracks) {
     for (const f of t.fields) for (const c of f.candidates) rows.push({ ...c, path: t.path, field: f.field, expect: f.current });
   }
-  const picked = selectAllBetter(rows, { fields });
+  const weakSources = weakMbRelease(row, acceptDistance) ? new Set<CandidateSource>(["mb"]) : undefined;
+  const picked = selectAllBetter(rows, { fields, weakSources });
   const skipped: SkippedRow[] = [];
-  const seen = new Set<string>();
-  for (const s of picked.skipped) {
-    if (s.reason !== "ambiguous") continue;
-    const key = JSON.stringify([s.path, s.field]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    skipped.push({ path: s.path, field: s.field, scope: s.path === null ? "album" : "track", reason: "ambiguous" });
+  // One row per album field, or per file and field; none for a field another source's row changes.
+  const seen = new Set<string>(picked.changes.map((c) => JSON.stringify([c.path, c.field])));
+  for (const reason of ["ambiguous", "weak_match"] as const) {
+    for (const s of picked.skipped) {
+      if (s.reason !== reason) continue;
+      const key = JSON.stringify([s.path, s.field]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      skipped.push({ path: s.path, field: s.field, scope: s.path === null ? "album" : "track", reason });
+    }
   }
   const changes = picked.changes.map((c): ProposedChange => ({ path: c.path, field: c.field, value: c.value, source: c.source, expect: c.expect }));
   return { changes, skipped };
@@ -415,12 +439,14 @@ async function proposedChanges(release: Release, p: Pending, errors: JsonError[]
   if (!p.compare) return { proposed: p.file?.changes ?? [], preSkipped: [], releasesUsed: p.file?.releases ?? { mb: null, discogs: null } };
   const row = await p.compare(release, errors);
   if (!row) return null;
-  const { changes, skipped } = allBetterChanges(row, p.fields);
+  const accept = loadAssignConfig().shim_accept_distance;
+  const { changes, skipped } = allBetterChanges(row, p.fields, accept);
   const id = (key: "mb" | "discogs") => {
     const s = row.sources.find((x) => x.key === key);
     return s && "release_id" in s ? s.release_id : null;
   };
-  return { proposed: changes, preSkipped: skipped, releasesUsed: { mb: id("mb"), discogs: id("discogs") } };
+  // A MusicBrainz release apply-all took nothing from is not one the choices came from.
+  return { proposed: changes, preSkipped: skipped, releasesUsed: { mb: weakMbRelease(row, accept) ? null : id("mb"), discogs: id("discogs") } };
 }
 
 // ---- before placement ------------------------------------------------------------------

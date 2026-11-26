@@ -283,7 +283,7 @@ describe("output", () => {
     });
     expect(row.sources).toEqual([
       { key: "current", label: null },
-      { key: "mb", release_id: MBID, distance: 0.02, alternatives: [] },
+      { key: "mb", release_id: MBID, distance: 0.02, search: false, alternatives: [] },
       { key: "discogs", release_id: "42", alternatives: [] },
     ]);
     expect(row.album.map((a) => a.field)).toEqual([...ALBUM_FIELDS]);
@@ -455,7 +455,7 @@ describe("DISCNUMBER fill on a single-disc release", () => {
     const release = (await resolveReleases([id], { releaseDir: null, offline: false }, []))[0]!;
     const reads = (await fakeTagIo({}).read(release.base_dir, ["01 A.flac", "02 B.flac"])).files;
     const mb: SourceRelease = {
-      release_id: MBID, distance: 0.01, alternatives: [], alignment: "full", album: {},
+      release_id: MBID, distance: 0.01, search: false, alternatives: [], alignment: "full", album: {},
       tracks: new Map([["01 A.flac", { DISCNUMBER: ["1"] }], ["02 B.flac", { DISCNUMBER: ["1"] }]]),
     };
     const off = compareRelease(release, reads, mb, null, { canonical: [] }, []);
@@ -469,7 +469,7 @@ describe("DISCNUMBER fill on a single-disc release", () => {
 /** A MusicBrainz source whose track ARTIST is a two-entry list for each path. */
 function listSource(paths: string[]): SourceRelease {
   return {
-    release_id: MBID, distance: 0.01, alternatives: [], alignment: "full", album: {},
+    release_id: MBID, distance: 0.01, search: false, alternatives: [], alignment: "full", album: {},
     tracks: new Map(paths.map((p) => [p, { ARTIST: ["A", "B"] }])),
   };
 }
@@ -682,7 +682,7 @@ describe("MusicBrainz search distance", () => {
     expect(row.issues).toEqual(["mb_weak_match", "discogs_token_missing"]);
     expect(row.alignment.mb).toBe("none");
     expect(row.sources.find((s) => s.key === "mb")).toEqual({
-      key: "mb", release_id: null, distance: null, alternatives: [
+      key: "mb", release_id: null, distance: null, search: true, alternatives: [
         { release_id: MBID_OTHER, distance: 0.55, title: "Example Album", date: "1999-01-01", country: "XE", format: "CD", catno: null, track_count: 5 },
         { release_id: MBID, distance: 0.71, title: "Example Album", date: "2011", country: "XW", format: "Digital Media", catno: null, track_count: 12 },
       ],
@@ -692,26 +692,16 @@ describe("MusicBrainz search distance", () => {
     expect(albumField(row, "ALBUMARTIST").candidates).toEqual([]);
   });
 
-  test("0.20: the text rows, no ID rows; 0.10: the ID rows too", async () => {
+  test("0.20 and 0.10: the release shown with every row and hint, the ids included, marked search: true", async () => {
     const { id } = ours();
-    const mid = (await tags([id], {}, { tagIo: ourTags(), shim: fakeShim(() => ({ release: theirs(0.2) })) })).rows[0]!;
-    expect(mid.issues).toEqual(["discogs_token_missing"]);
-    expect(mid.sources.find((s) => s.key === "mb")).toMatchObject({ release_id: MBID_OTHER, distance: 0.2 });
-    expect(fieldsOf(mbRows(mid))).toEqual(["ALBUMARTIST", "ARTIST", "DATE", "TITLE"]);
-    const close = (await tags([id], {}, { tagIo: ourTags(), shim: fakeShim(() => ({ release: theirs(0.1) })) })).rows[0]!;
-    expect(fieldsOf(mbRows(close))).toEqual(["ALBUMARTIST", "ARTIST", "DATE", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_TRACKID", "TITLE"]);
-    expect(albumField(close, "MUSICBRAINZ_ALBUMID").candidates).toEqual([
-      { source: "mb", value: [MBID_OTHER], hint: "better", reasons: ["fills"], agree: ["mb"] },
-    ]);
-    // The bar is assign.shim_accept_distance.
-    const raised = freshDir("rules-accept");
-    writeRules(raised, ["assign:", "  shim_accept_distance: 0.22"]);
-    process.env.INTAKE_RULES_DIR = raised;
-    try {
-      const row = (await tags([id], {}, { tagIo: ourTags(), shim: fakeShim(() => ({ release: theirs(0.2) })) })).rows[0]!;
-      expect(fieldsOf(mbRows(row))).toContain("MUSICBRAINZ_ALBUMID");
-    } finally {
-      process.env.INTAKE_RULES_DIR = rules;
+    for (const distance of [0.2, 0.1]) {
+      const row = (await tags([id], {}, { tagIo: ourTags(), shim: fakeShim(() => ({ release: theirs(distance) })) })).rows[0]!;
+      expect(row.issues).toEqual(["discogs_token_missing"]);
+      expect(row.sources.find((s) => s.key === "mb")).toMatchObject({ release_id: MBID_OTHER, distance, search: true });
+      expect(fieldsOf(mbRows(row))).toEqual(["ALBUMARTIST", "ARTIST", "DATE", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_TRACKID", "TITLE"]);
+      expect(albumField(row, "MUSICBRAINZ_ALBUMID").candidates).toEqual([
+        { source: "mb", value: [MBID_OTHER], hint: "better", reasons: ["fills"], agree: ["mb"] },
+      ]);
     }
   });
 
@@ -720,7 +710,7 @@ describe("MusicBrainz search distance", () => {
     const shim = fakeShim(() => ({ release: theirs(0.55) }));
     const switched = (await tags([id], { mb: MBID_OTHER }, { tagIo: ourTags(), shim })).rows[0]!;
     expect(switched.issues).toEqual(["discogs_token_missing"]);
-    expect(switched.sources.find((s) => s.key === "mb")).toMatchObject({ release_id: MBID_OTHER, distance: 0.55 });
+    expect(switched.sources.find((s) => s.key === "mb")).toMatchObject({ release_id: MBID_OTHER, distance: 0.55, search: false });
     expect(fieldsOf(mbRows(switched))).toEqual(["ALBUMARTIST", "ARTIST", "DATE", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_TRACKID", "TITLE"]);
     const { id: identified } = logicRoot(Object.fromEntries(P5.map((p, i) => [p, `flacmd5:weak-id-${i}`])), {
       identification: ident({ source: "mb", release_id: MBID_OTHER }),

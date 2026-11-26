@@ -15,12 +15,12 @@
 //   is a weak match, often another artist's album of the same title: no
 //   release (`release_id` null, no values, alignment "none"), the issue
 //   `mb_weak_match`, and the weak hit listed first among the alternatives
-//   with its distance, so the dialog can switch to it with `--mb`. The ID
-//   fields (MUSICBRAINZ_ALBUMID, MUSICBRAINZ_TRACKID) get values only at a
-//   distance at or below `assign.shim_accept_distance` (the bar identify
-//   accepts an MB match at; MbInput.idFillMaxDistance); between that and
-//   MB_SEARCH_MAX_DISTANCE only the text fields do. A release by id (`--mb`,
-//   the identification's) was chosen by someone: neither check applies.
+//   with its distance, so the dialog can switch to it with `--mb`. A hit at
+//   or below it is the release, with all its values; `search: true` and its
+//   distance tell apply-all whether to trust it (commands-tagapply: only at
+//   `assign.shim_accept_distance` or below). A release by id (`--mb`, the
+//   identification's) was chosen by someone: never cut off, `search:
+//   false`.
 // - Alternatives: search mode, the shim's (up to 3, labelled; a weak match
 //   puts its hit first). An id: the identification's own release when it is
 //   not the one shown (a `--mb` switch), then its stored MusicBrainz
@@ -41,9 +41,8 @@
 //   other shim error as the shim or the CLI names it.
 // - Values: album artist credit, album, date, label, catno and the release
 //   MBID; per matched file title, artist credit, track and disc number and
-//   the recording MBID (MUSICBRAINZ_TRACKID); the two MBIDs only as the
-//   search mode rule above allows. Alignment: beets' mapping (align.ts
-//   alignMb).
+//   the recording MBID (MUSICBRAINZ_TRACKID). Alignment: beets' mapping
+//   (align.ts alignMb).
 //
 // Discogs (discogsSource):
 // - Which release: `--discogs <id>`; else `identification.release_id` when
@@ -123,6 +122,8 @@ export interface SourceRelease {
   release_id: string | null;
   /** MusicBrainz only: beets' distance; null otherwise. */
   distance: number | null;
+  /** The release came from a search, not from an id someone gave (`--mb`/`--discogs`, the identification's). */
+  search: boolean;
   alternatives: Alternative[];
   alignment: AlignmentValue;
   album: FieldValues;
@@ -231,8 +232,6 @@ export interface MbInput {
   /** `--mb`. */
   mb: string | null;
   mode: CacheMode;
-  /** Search mode: the ID fields get values only at a distance at or below this (`assign.shim_accept_distance`). */
-  idFillMaxDistance: number;
 }
 
 /** A search-mode result as an alternative (a weak match's hit). */
@@ -277,9 +276,11 @@ export async function mbSource(
     issues.push("mb_weak_match");
     const hit = release.release_id !== null ? [releaseAlternative(release)] : [];
     const others = release.alternatives.filter((a) => a.release_id !== null && a.release_id !== release.release_id);
-    return { release_id: null, distance: null, alternatives: [...hit, ...others].slice(0, MAX_ALTERNATIVES), alignment: "none", album: {}, tracks: new Map() };
+    return {
+      release_id: null, distance: null, search: true, alternatives: [...hit, ...others].slice(0, MAX_ALTERNATIVES), alignment: "none", album: {},
+      tracks: new Map(),
+    };
   }
-  const ids = byId !== null || distance! <= input.idFillMaxDistance;
   const chosen = release.release_id ?? byId;
   const alignment = alignMb(release, input.files.map((f) => f.path));
   const tracks = new Map<string, FieldValues>();
@@ -287,19 +288,20 @@ export async function mbSource(
     if (!t) continue;
     tracks.set(path, {
       TITLE: value(t.title), ARTIST: value(t.artist), TRACKNUMBER: numberValue(t.track), DISCNUMBER: numberValue(t.disc),
-      MUSICBRAINZ_TRACKID: ids ? value(t.track_id) : undefined,
+      MUSICBRAINZ_TRACKID: value(t.track_id),
     });
   }
   return {
     release_id: chosen,
     distance,
+    search: byId === null,
     alternatives: byId === null
       ? release.alternatives.filter((a) => a.release_id !== chosen).slice(0, MAX_ALTERNATIVES)
       : storedAlternatives(ident, "mb", chosen ?? which),
     alignment: alignment.alignment,
     album: {
       ALBUM: value(release.album), ALBUMARTIST: value(release.artist), DATE: value(release.date), LABEL: value(release.label),
-      CATALOGNUMBER: value(release.catno), MUSICBRAINZ_ALBUMID: ids ? value(release.release_id) : undefined,
+      CATALOGNUMBER: value(release.catno), MUSICBRAINZ_ALBUMID: value(release.release_id),
     },
     tracks,
   };
@@ -337,7 +339,7 @@ function discogsDate(rel: DiscogsRelease): string | null {
   return rel.year !== null ? String(rel.year) : null;
 }
 
-function discogsValues(rel: DiscogsRelease, files: readonly AlignFile[]): Omit<SourceRelease, "release_id" | "distance" | "alternatives"> {
+function discogsValues(rel: DiscogsRelease, files: readonly AlignFile[]): Omit<SourceRelease, "release_id" | "distance" | "search" | "alternatives"> {
   const label = rel.labels.map((l) => cleanLabel(l.name)).find((l) => l !== null) ?? null;
   const catno = rel.labels.map((l) => cleanCatno(l.catno)).find((c) => c !== null) ?? null;
   const releaseArtist = creditName(rel.artists);
@@ -403,7 +405,7 @@ export async function discogsSource(
       return null;
     }
     return {
-      release_id: String(r.value.id), distance: null, alternatives: storedAlternatives(ident, "discogs", String(r.value.id)),
+      release_id: String(r.value.id), distance: null, search: false, alternatives: storedAlternatives(ident, "discogs", String(r.value.id)),
       ...discogsValues(r.value, input.files),
     };
   }
@@ -451,9 +453,9 @@ export async function discogsSource(
   if (!chosen) {
     issues.push("discogs_release_not_found");
     if (alternatives.length === 0) return null;
-    return { release_id: null, distance: null, alternatives, alignment: "none", album: {}, tracks: new Map() };
+    return { release_id: null, distance: null, search: true, alternatives, alignment: "none", album: {}, tracks: new Map() };
   }
-  return { release_id: String(chosen.release.id), distance: null, alternatives, ...discogsValues(chosen.release, input.files) };
+  return { release_id: String(chosen.release.id), distance: null, search: true, alternatives, ...discogsValues(chosen.release, input.files) };
 }
 
 // ---- canonical ---------------------------------------------------------------------------------

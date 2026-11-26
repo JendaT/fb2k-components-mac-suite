@@ -86,7 +86,7 @@ function fakeShim(answer: (which: string) => ShimReleaseResult) {
 }
 
 function mbInput(over: Partial<MbInput> = {}): MbInput {
-  return { baseDir: "/release", files: FILES, identification: null, mb: null, mode: "normal", idFillMaxDistance: 0.15, ...over };
+  return { baseDir: "/release", files: FILES, identification: null, mb: null, mode: "normal", ...over };
 }
 
 const cacheAt = (dir: string, now = () => 1_800_000_000_000): MbCache => ({ dir, now });
@@ -187,7 +187,7 @@ describe("MusicBrainz: a search hit's distance", () => {
     const src = (await mbSource(mbInput(), shim, cacheAt(freshDir("mb")), issues))!;
     expect(issues).toEqual(["mb_weak_match"]);
     expect(src).toEqual({
-      release_id: null, distance: null, alignment: "none", album: {}, tracks: new Map(),
+      release_id: null, distance: null, search: true, alignment: "none", album: {}, tracks: new Map(),
       alternatives: [
         { release_id: MBID, distance: 0.55, title: "Example Album", date: "2004-05-06", country: "XE", format: "CD", catno: "EX-001", track_count: 3 },
         ALT,
@@ -209,23 +209,16 @@ describe("MusicBrainz: a search hit's distance", () => {
     expect(src.alternatives.map((a) => a.release_id)).toEqual([MBID, "mb-1", "mb-2"]);
   });
 
-  test("between shim_accept_distance and 0.25: the text values, no ID values; at or below it: the IDs too", async () => {
-    for (const [distance, withIds] of [[0.25, false], [0.2, false], [0.150001, false], [0.15, true], [0.1, true]] as const) {
+  test("at or below 0.25: the release with all its values (the ids too), marked search: true", async () => {
+    for (const distance of [0.25, 0.2, 0.15, 0.1]) {
       const issues: string[] = [];
       const src = (await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance }) })), cacheAt(freshDir("mb")), issues))!;
       expect(issues).toEqual([]);
-      expect(src.release_id).toBe(MBID);
-      expect(src.distance).toBe(distance);
-      expect(src.alignment).toBe("partial");
+      expect(src).toMatchObject({ release_id: MBID, distance, search: true, alignment: "partial" });
       expect(src.album).toMatchObject({ ALBUM: ["Example Album"], ALBUMARTIST: ["Exämple Artist"], DATE: ["2004-05-06"] });
       expect(src.tracks.get(FILES[0]!.path)).toMatchObject({ TITLE: ["First"], TRACKNUMBER: ["1"] });
-      expect(ids(src)).toEqual(withIds ? [[MBID], ["r-1"], ["r-2"]] : [undefined, undefined, undefined]);
+      expect(ids(src)).toEqual([[MBID], ["r-1"], ["r-2"]]);
     }
-    // The bar is the caller's (assign.shim_accept_distance).
-    const src = (await mbSource(
-      mbInput({ idFillMaxDistance: 0.22 }), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.2 }) })), cacheAt(freshDir("mb")), [],
-    ))!;
-    expect(ids(src)).toEqual([[MBID], ["r-1"], ["r-2"]]);
   });
 
   test("a release by id (--mb, the identification's) is never cut off, whatever its distance", async () => {
@@ -233,13 +226,12 @@ describe("MusicBrainz: a search hit's distance", () => {
       const issues: string[] = [];
       const src = (await mbSource(mbInput(input), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.55 }) })), cacheAt(freshDir("mb")), issues))!;
       expect(issues).toEqual([]);
-      expect(src.release_id).toBe(MBID);
-      expect(src.distance).toBe(0.55);
+      expect(src).toMatchObject({ release_id: MBID, distance: 0.55, search: false });
       expect(ids(src)).toEqual([[MBID], ["r-1"], ["r-2"]]);
     }
   });
 
-  test("a cached search result is checked too: weak from the cache, no IDs from the cache between the bars", async () => {
+  test("a cached search result is checked too: weak from the cache; a close one is a search hit from the cache", async () => {
     const weakCache = cacheAt(freshDir("mbcache"));
     await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.55 }) })), weakCache, []);
     expect(readMbCache(weakCache, "search", FILES)?.distance).toBe(0.55); // the shim's answer is cached as it came
@@ -258,8 +250,7 @@ describe("MusicBrainz: a search hit's distance", () => {
     const midCache = cacheAt(freshDir("mbcache"));
     await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.2 }) })), midCache, []);
     const mid = (await mbSource(mbInput({ mode: "offline" }), null, midCache, []))!;
-    expect(mid.release_id).toBe(MBID);
-    expect(ids(mid)).toEqual([undefined, undefined, undefined]);
+    expect(mid).toMatchObject({ release_id: MBID, distance: 0.2, search: true });
   });
 });
 

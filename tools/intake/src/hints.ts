@@ -490,13 +490,15 @@ export interface FieldRow extends Candidate {
   field: TagField;
 }
 
-export type AllBetterSkipReason = "ambiguous" | "artist_field" | "typography" | "id3v23_join" | "not_fill";
+export type AllBetterSkipReason = "ambiguous" | "artist_field" | "typography" | "id3v23_join" | "not_fill" | "weak_match";
 
 export interface AllBetterOptions {
   /** `--fields`: only these fields are considered, and named artist fields are included. */
   fields?: readonly TagField[];
   /** Take canonical candidates that are better or neutral, also for artist fields. Default APPLY_ALL_CANONICAL_NEUTRAL. */
   canonicalOk?: boolean;
+  /** Sources apply-all takes nothing from (a MusicBrainz search hit not close enough: commands-tagapply). */
+  weakSources?: ReadonlySet<CandidateSource>;
 }
 
 /**
@@ -509,7 +511,10 @@ export interface AllBetterOptions {
  * - is an artist field (APPLY_ALL_ARTIST_FIELDS) not named in `fields` and
  *   not canonical (`artist_field`);
  * - carries a typography difference and is not canonical
- *   (APPLY_ALL_TYPOGRAPHY; `typography`).
+ *   (APPLY_ALL_TYPOGRAPHY; `typography`);
+ * - comes from one of `weakSources` (`weak_match`): such a row never takes
+ *   part in the grouping below, so it neither gives a change nor makes
+ *   another source's row ambiguous.
  * Then per file and field: rows with different values (two sources'
  * different better values) are all skipped `ambiguous`
  * (APPLY_ALL_SKIP_AMBIGUOUS); rows with one value give one change, the
@@ -532,6 +537,7 @@ export function selectAllBetter<T extends FieldRow>(
     else if (ID_FIELDS.has(row.field) && !row.reasons.includes("fills")) reason = "not_fill";
     else if (APPLY_ALL_ARTIST_FIELDS.includes(row.field) && !canonical && !named?.has(row.field)) reason = "artist_field";
     else if (!APPLY_ALL_TYPOGRAPHY && !canonical && row.reasons.includes("typography")) reason = "typography";
+    else if (opts.weakSources?.has(row.source)) reason = "weak_match";
     if (reason) {
       skipped.push({ ...row, reason });
       continue;

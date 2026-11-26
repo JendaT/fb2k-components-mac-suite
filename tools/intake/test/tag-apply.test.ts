@@ -496,19 +496,72 @@ describe("--all-better: a weak MusicBrainz search hit", () => {
     expect(doc(sidecarPath).tag_choices).toMatchObject({ by: "all-better", releases: { mb: null, discogs: "42" } });
   });
 
-  test("0.20: no MusicBrainz id is taken; 0.10: the id fills are", async () => {
+  /** As theirs, with a label and catno: text fills besides the id fills. */
+  const labelled = (distance: number) => fakeShim(() => ({
+    release: mbRelease(P, { release_id: MBID_OTHER, artist: "Other Artist", date: "1999", label: "Their Records", catno: "TR-1", distance }, [
+      { title: "Their Song", artist: "Other Artist" }, { title: "Their Other Song", artist: "Other Artist" },
+    ]),
+  }));
+  const MB_FILLS = ["LABEL", "CATALOGNUMBER", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ_TRACKID"];
+
+  test("0.20 (above shim_accept_distance): tags shows its rows; --all-better takes none and lists them weak_match", async () => {
     const { id, sidecarPath } = searchRoot();
-    const mid = await apply([id], { allBetter: true, discogs: "42" }, { tagIo: ours(), shim: theirs(0.2), ...dg() });
-    expect(mid.errors).toEqual([]);
-    expect(mid.reply.applied.filter((a) => a.field.startsWith("MUSICBRAINZ_"))).toEqual([]);
-    expect(doc(sidecarPath).tag_choices!.releases).toEqual({ mb: MBID_OTHER, discogs: "42" });
-    const close = await apply([id], { allBetter: true }, { tagIo: ours(), shim: theirs(0.1) });
-    expect(close.errors).toEqual([]);
-    expect(close.reply.applied.map((a) => [a.path, a.field, a.after, a.source])).toEqual([
-      ...P.map((p) => [p, "MUSICBRAINZ_ALBUMID", [MBID_OTHER], "mb"]),
-      ["01 A.flac", "MUSICBRAINZ_TRACKID", ["r-1"], "mb"],
-      ["02 B.flac", "MUSICBRAINZ_TRACKID", ["r-2"], "mb"],
+    const before = readFileSync(sidecarPath, "utf8");
+    const shown = (await cmdTags([id], { json: true, dryRun: false, force: false, filters: {}, offline: false, refresh: false, mb: null, discogs: null, releaseDir: null }, {
+      tagIo: ours(), shim: labelled(0.2), cacheDir: join(w.tmp, `cache-${++w.seq}`), ...NO_DISCOGS,
+    })).data as TagsRelease[];
+    const better = [...shown[0]!.album.flatMap((a) => a.candidates.filter((c) => c.hint === "better").map(() => a.field)),
+      ...shown[0]!.tracks.flatMap((t) => t.fields.flatMap((f) => f.candidates.filter((c) => c.hint === "better").map(() => f.field)))];
+    expect([...new Set<string>(better)].sort()).toEqual([...MB_FILLS].sort());
+    expect(shown[0]!.sources.find((s) => s.key === "mb")).toMatchObject({ release_id: MBID_OTHER, distance: 0.2, search: true });
+
+    // MusicBrainz alone: nothing to apply, every row it would have given listed weak_match.
+    const alone = await apply([id], { allBetter: true }, { tagIo: ours(), shim: labelled(0.2) });
+    expect(alone.exitCode).toBe(2);
+    expect(alone.errors).toEqual([{
+      code: "E_TAG_CONFLICT",
+      msg: "nothing to apply: 5 change(s) skipped (album LABEL: weak_match; album CATALOGNUMBER: weak_match; album MUSICBRAINZ_ALBUMID: weak_match; " +
+        "01 A.flac MUSICBRAINZ_TRACKID: weak_match; 02 B.flac MUSICBRAINZ_TRACKID: weak_match)",
+      path: expect.any(String),
+    }]);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+
+    // With Discogs: its rows are taken (no longer ambiguous against MusicBrainz' label); the MB-only fields are weak_match.
+    const withDiscogs = await apply([id], { allBetter: true, discogs: "42" }, { tagIo: ours(), shim: labelled(0.2), ...dg() });
+    expect(withDiscogs.errors).toEqual([]);
+    expect([...new Set(withDiscogs.reply.applied.map((a) => a.source))]).toEqual(["discogs"]);
+    expect(withDiscogs.reply.applied.filter((a) => a.field === "LABEL").map((a) => a.after)).toEqual([["Example Records"], ["Example Records"]]);
+    expect(withDiscogs.reply.skipped).toEqual([
+      { path: null, field: "MUSICBRAINZ_ALBUMID", scope: "album", reason: "weak_match" },
+      { path: "01 A.flac", field: "MUSICBRAINZ_TRACKID", scope: "track", reason: "weak_match" },
+      { path: "02 B.flac", field: "MUSICBRAINZ_TRACKID", scope: "track", reason: "weak_match" },
     ]);
+    expect(doc(sidecarPath).tag_choices).toMatchObject({ by: "all-better", releases: { mb: null, discogs: "42" } });
+  });
+
+  test("0.10 (at or below it): taken as before; so is a far release given by --mb; the bar is assign.shim_accept_distance", async () => {
+    const { id, sidecarPath } = searchRoot();
+    const taken = (r: { reply: TagApplyData }) => r.reply.applied.map((a) => [a.path, a.field, a.source]);
+    const all = [
+      ...P.map((p) => [p, "LABEL", "mb"]), ...P.map((p) => [p, "CATALOGNUMBER", "mb"]), ...P.map((p) => [p, "MUSICBRAINZ_ALBUMID", "mb"]),
+      ["01 A.flac", "MUSICBRAINZ_TRACKID", "mb"], ["02 B.flac", "MUSICBRAINZ_TRACKID", "mb"],
+    ];
+    const close = await apply([id], { allBetter: true }, { tagIo: ours(), shim: labelled(0.1) });
+    expect(close.errors).toEqual([]);
+    expect(close.reply.skipped).toEqual([]);
+    expect(taken(close)).toEqual(all);
+    expect(doc(sidecarPath).tag_choices!.releases).toEqual({ mb: MBID_OTHER, discogs: null });
+    const far = await apply([id], { allBetter: true, mb: MBID_OTHER }, { tagIo: ours(), shim: labelled(0.55) });
+    expect(far.errors).toEqual([]);
+    expect(taken(far)).toEqual(all);
+    const raised = join(w.tmp, `rules-accept-${++w.seq}`);
+    writeRules(w, raised, ["assign:", "  shim_accept_distance: 0.22"]);
+    process.env.INTAKE_RULES_DIR = raised;
+    try {
+      expect(taken(await apply([id], { allBetter: true }, { tagIo: ours(), shim: labelled(0.2) }))).toEqual(all);
+    } finally {
+      process.env.INTAKE_RULES_DIR = w.rules;
+    }
   });
 });
 
