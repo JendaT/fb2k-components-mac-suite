@@ -4,7 +4,8 @@ import { unpackArchive, type UnpackResult } from "./archive.ts";
 import { ENGINE_VERSION } from "./assign.ts";
 import { incomeFor, loadConfig, loadIncome, loadIncomeConfig, rulesDir } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
-import { readSidecar, summarize, writeRoot, type SidecarSummary } from "./sidecar.ts";
+import { lockedError } from "./lock.ts";
+import { readSidecar, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
 import { CLI_VERSION, type IncomeFolder, type JsonError, type Sidecar } from "./types.ts";
 import { ARCHIVE_EXTS, ext, isSidecarName, walkDirs } from "./util.ts";
 import { codePageName, type CodePage, type CodePageBy } from "./zipnames.ts";
@@ -121,9 +122,27 @@ async function resolveInto(
     code: "E_BAD_STATUS", msg: `cannot ${verb} --force from status ${b.status}`, path: b.dir,
   }));
   const written: WrittenRoot[] = [];
+  const ours = new Set<string>(); // sidecar paths this run wrote
   for (const root of roots) {
     let sidecarPath = join(root.dir, root.sidecarName);
-    if (!opts.dryRun) sidecarPath = writeRoot(root).path;
+    if (!opts.dryRun) {
+      // Under the root's lock (sidecar.ts writeRootLocked); a dry run takes none.
+      const out = writeRootLocked(root, verb, opts.force, ours);
+      if ("locked" in out) {
+        errors.push(lockedError(root.dir, out.locked));
+        continue;
+      }
+      if ("blocked" in out) {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot ${verb} --force from status ${out.blocked}`, path: root.dir });
+        continue;
+      }
+      if ("kept" in out) {
+        if (!kept.includes(root.dir)) kept.push(root.dir);
+        continue;
+      }
+      sidecarPath = out.written.path;
+      ours.add(sidecarPath);
+    }
     const s = root.sidecar;
     written.push({
       id: s.id,

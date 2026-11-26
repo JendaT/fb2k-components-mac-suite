@@ -11,7 +11,7 @@ import { noTargetReason } from "./assign.ts";
 import { audioHashAs } from "./audioHash.ts";
 import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
 import {
-  assignInput, assignRoots, diskLibraryProbe, identifyRoots, refreshTarget, rootsFromRefs, shimNotice,
+  assignInput, assignRoots, diskLibraryProbe, identifyRoots, lockRoot, refreshTarget, rootsFromRefs, shimNotice,
   writeSidecarWithEvent, type P2Deps, type RootRef,
 } from "./commands-p2.ts";
 import { loadAssignConfig, loadIncome, loadP3Config, rulesDir } from "./config.ts";
@@ -180,56 +180,67 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
     loadStyleMap(rdir);
   }
   for (const root of roots) {
-    if (root.sidecar.status !== "resolved") {
-      errors.push({ code: "E_BAD_STATUS", msg: `cannot propose from status ${root.sidecar.status}`, path: root.dir });
-      continue;
-    }
-    // propose = identify + assign + naming (doc 03); run whichever is missing.
-    // Driven on this RootRef, so the results are visible even under --dry-run,
-    // where nothing is written to read back. Sub-stage errors stay internal:
-    // the outcome is reported as E_NO_TARGET below, as before.
-    if (!root.sidecar.identification || !root.sidecar.proposal) {
-      if (!root.sidecar.identification) shimErrors.push(...(await identifyRoots([root], opts, p2deps)).shimErrors);
-      if (!root.sidecar.proposal && rdir) {
-        await assignRoots([root], { ...opts, collection: null, by: null }, rdir, p2deps);
+    // The root's lock, held from before identify until the proposed write;
+    // everything below reads the sidecar as it is under the lock.
+    const lock = lockRoot(root, "propose", opts.dryRun, errors);
+    if (!lock) continue;
+    try {
+      // Auto mode picked clean resolved roots from the early read; one that
+      // another process moved on or flagged since is skipped silently.
+      if (opts.allResolved && (root.sidecar.status !== "resolved" || root.sidecar.cluster.needs_review)) continue;
+      if (root.sidecar.status !== "resolved") {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot propose from status ${root.sidecar.status}`, path: root.dir });
+        continue;
       }
+      // propose = identify + assign + naming (doc 03); run whichever is missing.
+      // Driven on this RootRef, so the results are visible even under --dry-run,
+      // where nothing is written to read back. Sub-stage errors stay internal:
+      // the outcome is reported as E_NO_TARGET below, as before.
+      if (!root.sidecar.identification || !root.sidecar.proposal) {
+        if (!root.sidecar.identification) shimErrors.push(...(await identifyRoots([root], opts, p2deps)).shimErrors);
+        if (!root.sidecar.proposal && rdir) {
+          await assignRoots([root], { ...opts, collection: null, by: null }, rdir, p2deps);
+        }
+      }
+      // The layout is read at propose time (doc 02), also for a proposal that an
+      // earlier `assign` built: same collection, target from the library now.
+      refreshTarget(root, library, assignCfg);
+      const target = root.sidecar.proposal?.target_path;
+      if (!target) {
+        // The reason assign gives in its notice (no artist or album name, tier
+        // reject, tier not configured, singles slot pending); a singles root
+        // says so even without a proposal.
+        const why = root.sidecar.proposal || root.sidecar.singles
+          ? noTargetReason(assignInput(root), assignCfg) ?? "no target path"
+          : "no assignment evidence";
+        errors.push({ code: "E_NO_TARGET", msg: `cannot propose: ${why}`, path: root.dir });
+        continue;
+      }
+      // A missing or unmounted tier root reads as an empty library, so the
+      // layout above cannot be trusted: refuse this root, the others proceed.
+      const tierProblem = targetTierProblem(target, assignCfg.tiers, deps.mountFs);
+      if (tierProblem) {
+        errors.push({ code: "E_NO_TARGET", msg: `cannot propose: ${tierProblem}`, path: root.dir });
+        continue;
+      }
+      if (opts.allResolved && root.sidecar.cluster.needs_review) {
+        // identify/assign may have raised the flag; auto mode skips those.
+        data.push({ id: root.sidecar.id, root_path: root.dir, skipped: "needs_review" });
+        continue;
+      }
+      root.sidecar.status = "proposed";
+      writeSidecarWithEvent(root, "proposed", opts.dryRun);
+      const row: ProposeRow = {
+        id: root.sidecar.id, root_path: root.dir, status: "proposed",
+        target_path: target, structure_slot: root.sidecar.proposal!.structure_slot,
+        confidence: root.sidecar.proposal!.confidence,
+      };
+      const restructure = root.sidecar.proposal!.restructure_candidates;
+      if (restructure && restructure.length > 0) row.restructure_candidates = restructure;
+      data.push(row);
+    } finally {
+      lock.release();
     }
-    // The layout is read at propose time (doc 02), also for a proposal that an
-    // earlier `assign` built: same collection, target from the library now.
-    refreshTarget(root, library, assignCfg);
-    const target = root.sidecar.proposal?.target_path;
-    if (!target) {
-      // The reason assign gives in its notice (no artist or album name, tier
-      // reject, tier not configured, singles slot pending); a singles root
-      // says so even without a proposal.
-      const why = root.sidecar.proposal || root.sidecar.singles
-        ? noTargetReason(assignInput(root), assignCfg) ?? "no target path"
-        : "no assignment evidence";
-      errors.push({ code: "E_NO_TARGET", msg: `cannot propose: ${why}`, path: root.dir });
-      continue;
-    }
-    // A missing or unmounted tier root reads as an empty library, so the
-    // layout above cannot be trusted: refuse this root, the others proceed.
-    const tierProblem = targetTierProblem(target, assignCfg.tiers, deps.mountFs);
-    if (tierProblem) {
-      errors.push({ code: "E_NO_TARGET", msg: `cannot propose: ${tierProblem}`, path: root.dir });
-      continue;
-    }
-    if (opts.allResolved && root.sidecar.cluster.needs_review) {
-      // identify/assign may have raised the flag; auto mode skips those.
-      data.push({ id: root.sidecar.id, root_path: root.dir, skipped: "needs_review" });
-      continue;
-    }
-    root.sidecar.status = "proposed";
-    writeSidecarWithEvent(root, "proposed", opts.dryRun);
-    const row: ProposeRow = {
-      id: root.sidecar.id, root_path: root.dir, status: "proposed",
-      target_path: target, structure_slot: root.sidecar.proposal!.structure_slot,
-      confidence: root.sidecar.proposal!.confidence,
-    };
-    const restructure = root.sidecar.proposal!.restructure_candidates;
-    if (restructure && restructure.length > 0) row.restructure_candidates = restructure;
-    data.push(row);
   }
   const result: CommandResult<ProposeRow[] | null> = finish(data, errors);
   const skippedRows = data.filter((r) => r.skipped === "needs_review").length;
@@ -266,16 +277,22 @@ export function cmdApprove(args: string[], opts: ApproveOpts): CommandResult<App
   const roots = rootsFromRefs(refs, errors);
   const data: ApproveRow[] = [];
   for (const root of roots) {
-    if (root.sidecar.status !== "proposed") {
-      errors.push({ code: "E_BAD_STATUS", msg: `cannot approve from status ${root.sidecar.status}`, path: root.dir });
-      continue;
+    const lock = lockRoot(root, "approve", opts.dryRun, errors);
+    if (!lock) continue;
+    try {
+      if (root.sidecar.status !== "proposed") {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot approve from status ${root.sidecar.status}`, path: root.dir });
+        continue;
+      }
+      root.sidecar.status = "approved";
+      // Doc 03: needs_review is sticky and approve is the one command that
+      // clears it (a user approval is the review).
+      root.sidecar.cluster.needs_review = false;
+      writeSidecarWithEvent(root, "approved", opts.dryRun);
+      data.push({ id: root.sidecar.id, root_path: root.dir, status: "approved" });
+    } finally {
+      lock.release();
     }
-    root.sidecar.status = "approved";
-    // Doc 03: needs_review is sticky and approve is the one command that
-    // clears it (a user approval is the review).
-    root.sidecar.cluster.needs_review = false;
-    writeSidecarWithEvent(root, "approved", opts.dryRun);
-    data.push({ id: root.sidecar.id, root_path: root.dir, status: "approved" });
   }
   return finish(data, errors);
 }
@@ -312,15 +329,21 @@ export function cmdReject(args: string[], opts: RejectOpts): CommandResult<Rejec
   for (const root of rootsFromRefs(refs, errors)) {
     if (seen.has(root.sidecarPath)) continue;
     seen.add(root.sidecarPath);
-    if (!REJECTABLE.has(root.sidecar.status)) {
-      errors.push({ code: "E_BAD_STATUS", msg: `cannot reject from status ${root.sidecar.status}`, path: root.dir });
-      continue;
+    const lock = lockRoot(root, "reject", opts.dryRun, errors);
+    if (!lock) continue;
+    try {
+      if (!REJECTABLE.has(root.sidecar.status)) {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot reject from status ${root.sidecar.status}`, path: root.dir });
+        continue;
+      }
+      root.sidecar.status = "rejected";
+      writeSidecarWithEvent(root, "rejected", opts.dryRun, opts.reason ?? undefined);
+      const row: RejectRow = { id: root.sidecar.id, root_path: root.dir, status: "rejected" };
+      if (opts.dryRun) row.dry_run = true;
+      data.push(row);
+    } finally {
+      lock.release();
     }
-    root.sidecar.status = "rejected";
-    writeSidecarWithEvent(root, "rejected", opts.dryRun, opts.reason ?? undefined);
-    const row: RejectRow = { id: root.sidecar.id, root_path: root.dir, status: "rejected" };
-    if (opts.dryRun) row.dry_run = true;
-    data.push(row);
   }
   return finish(data, errors);
 }
@@ -407,7 +430,8 @@ export async function cmdExecute(
   const errors: JsonError[] = [];
   const wantStatus = opts.resume ? "placing" : "approved";
   let roots: RootRef[];
-  if (args.length > 0) {
+  const named = args.length > 0;
+  if (named) {
     // Named roots are the whole work set, with or without --resume/--approved:
     // `execute <ids> --resume` must not touch other placing roots (resume
     // reverts an interrupted root, which would clobber an execute still
@@ -430,154 +454,166 @@ export async function cmdExecute(
   const genre: GenreMap | null = rdir ? loadGenreMap(rdir) : null;
 
   for (const root of roots) {
-    const sc = root.sidecar;
-    const target = sc.proposal?.target_path;
-
-    if (opts.resume) {
-      // Crash recovery only (doc 03): a named root that is not `placing` is
-      // refused, never executed fresh under --resume.
-      if (sc.status !== "placing") {
-        errors.push({ code: "E_BAD_STATUS", msg: `cannot resume from status ${sc.status}`, path: root.dir });
-        continue;
-      }
-      // An unmounted share would read as "copy missing" and revert a root
-      // whose copy may be complete on the share: leave it `placing`.
-      const resumeProblem = target ? targetTierProblem(target, tiers, deps.mountFs) : null;
-      if (resumeProblem) {
-        errors.push({ code: "E_NO_TARGET", msg: `cannot resume: ${resumeProblem}`, path: root.dir });
-        continue;
-      }
-      data.push(await resumeRoot(root, cfg.journal_path, opts));
-      continue;
-    }
-    if (sc.status !== "approved") {
-      errors.push({ code: "E_BAD_STATUS", msg: `cannot execute from status ${sc.status}`, path: root.dir });
-      continue;
-    }
-    if (!target) {
-      errors.push({ code: "E_NO_TARGET", msg: "approved sidecar has no target_path", path: root.dir });
-      continue;
-    }
-    if (!targetUnderTierRoot(target, tiers)) {
-      errors.push({ code: "E_NO_TARGET", msg: "target_path is outside all configured tier roots", path: target });
-      continue;
-    }
-    // Never write the library copy onto a missing tier root or a stale mount
-    // point dir on the local disk (share not mounted).
-    const tierProblem = targetTierProblem(target, tiers, deps.mountFs);
-    if (tierProblem) {
-      errors.push({ code: "E_NO_TARGET", msg: `cannot execute: ${tierProblem}`, path: root.dir });
-      continue;
-    }
-    if (existsSync(target)) {
-      errors.push({ code: "E_TARGET_EXISTS", msg: "target path already exists", path: target });
-      continue;
-    }
-    const plan = planFiles(root);
-    if (opts.dryRun) {
-      data.push({
-        id: sc.id, root_path: root.dir, target_path: target, dry_run: true,
-        files: plan.audio.length, artifacts: plan.artifacts.length, skipped_shadows: plan.skippedShadows,
-      });
-      continue;
-    }
-
-    // 0. Mark transient state (crash-recovery anchor for --resume).
-    sc.status = "placing";
-    writeSidecarWithEvent(root, "placing", false);
-
-    const tmp = join(dirname(target), `.intake-tmp-${sc.id}`);
-    const issues: string[] = [];
-    // The rename in step 4 is the commit point: after it the release IS in the
-    // library, so a later failure must never be treated as "did not happen".
-    let committed = false;
+    // The root's lock, held from before `placing` until its last write (the
+    // `placed` or `execute_failed` flip, or resume's); the checks below read
+    // the sidecar as it is under the lock. A dry run takes none.
+    const lock = lockRoot(root, "execute", opts.dryRun, errors);
+    if (!lock) continue;
     try {
-      // 1+2. Copy into a temp dir on the target volume, tag the copies, fsync.
-      removeTemp(tmp);
-      mkdirSync(tmp, { recursive: true });
-      const tags: ProvenanceTags = {
-        INTAKE_DATE: isoLocal().slice(0, 10),
-        INTAKE_SOURCE: sc.source.source_type,
-        INTAKE_BATCH: batch,
-      };
-      const copies = [...plan.audio, ...plan.artifacts].map((item) => ({ from: item.from, dest: join(tmp, item.to) }));
-      for (const c of copies) {
-        mkdirSync(dirname(c.dest), { recursive: true });
-        copyFileSync(c.from, c.dest);
-      }
-      // copyFileSync clones a file over 128 KiB on APFS, flags included, so a
-      // uchg original (an SMB share's read-only attribute) gives a uchg copy,
-      // which cannot be chmodded or tagged. uchg off on the copies, one spawn
-      // for the temp dir; the income original is never changed.
-      clearImmutableTree(tmp);
-      for (const c of copies) {
-        // copyFileSync keeps the original's mode, and a 0444 copy cannot be
-        // tagged (metaflac: "ERROR: writing FLAC file"). u+w on the copy
-        // only; the income original is never changed.
-        chmodSync(c.dest, (statSync(c.dest).mode & 0o7777) | 0o200);
-      }
-      for (const a of plan.audio) {
-        const r = await writeProvenance(join(tmp, a.to), tags, a.hash);
-        if (r.issue) {
-          // A skipped write (no tags to an fsha1:-keyed FLAC, a format with
-          // no writer) is an issue on a placed root. A failed one
-          // (metaflac_missing, metaflac_failed, provenance_write_failed)
-          // fails the root before the commit point: step 2 writes the tags.
-          if (!r.issue.startsWith("provenance_tags_skipped:")) throw new Error(`tag write failed: ${a.to} (${r.issue})`);
-          issues.push(r.issue);
+      // The all-roots forms picked roots by the early read; one another
+      // process moved on since is skipped silently.
+      if (!named && root.sidecar.status !== wantStatus) continue;
+      const sc = root.sidecar;
+      const target = sc.proposal?.target_path;
+
+      if (opts.resume) {
+        // Crash recovery only (doc 03): a named root that is not `placing` is
+        // refused, never executed fresh under --resume.
+        if (sc.status !== "placing") {
+          errors.push({ code: "E_BAD_STATUS", msg: `cannot resume from status ${sc.status}`, path: root.dir });
+          continue;
         }
-        fsyncFile(join(tmp, a.to));
+        // An unmounted share would read as "copy missing" and revert a root
+        // whose copy may be complete on the share: leave it `placing`.
+        const resumeProblem = target ? targetTierProblem(target, tiers, deps.mountFs) : null;
+        if (resumeProblem) {
+          errors.push({ code: "E_NO_TARGET", msg: `cannot resume: ${resumeProblem}`, path: root.dir });
+          continue;
+        }
+        data.push(await resumeRoot(root, cfg.journal_path, opts));
+        continue;
       }
-      // 3. Verify hashes + count on the copies.
-      const bad = await verifyTree(tmp, plan.audio);
-      if (bad) throw new Error(`verify failed: ${bad}`);
-
-      // 4. Atomic rename into place — the commit point.
-      mkdirSync(dirname(target), { recursive: true });
-      renameSync(tmp, target);
-      committed = true;
-
-      // 5. Journal + genre-map counts + sidecar flip.
-      const seq = nextSeq(cfg.journal_path);
-      appendJournal(cfg.journal_path, {
-        seq, ts: isoLocal(), event: "placed", sidecar_id: sc.id,
-        audio_hashes: plan.audio.map((a) => a.hash), target_path: target, cli_version: CLI_VERSION,
-      });
-      const artist = sc.identification?.artist ?? sc.cluster.albumartist;
-      // No count for a Various Artists credit (doc 02, amendment 003): it would
-      // build the artist prior that assign ignores for VA, as assign's
-      // feedback does not record one either.
-      if (rdir && genre && artist && !isVariousArtists(artist) && sc.proposal) {
-        recordPlacement(genre, artist, sc.proposal.target_collection);
-        saveGenreMap(rdir, genre);
+      if (sc.status !== "approved") {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot execute from status ${sc.status}`, path: root.dir });
+        continue;
       }
-      sc.placed = { target_path: target, verified: true, journal_seq: seq };
-      sc.status = "placed";
-      writeSidecarWithEvent(root, "placed", false);
-      data.push({
-        id: sc.id, root_path: root.dir, target_path: target, journal_seq: seq,
-        files: plan.audio.length, artifacts: plan.artifacts.length,
-        skipped_shadows: plan.skippedShadows, issues,
-      });
-    } catch (e) {
-      const msg = String(e instanceof Error ? e.message : e);
-      if (committed) {
-        // Past the commit point (journal append, genre-map write or the sidecar
-        // flip failed). The release is in the library, so the target is left
-        // alone and the sidecar stays `placing` — exactly the state
-        // `execute --resume` is built to finish. Reverting to `approved` here
-        // would strand a placed release behind E_TARGET_EXISTS forever.
-        errors.push({
-          code: "E_VERIFY",
-          msg: `placed at ${target} but bookkeeping failed (${msg}); rerun with --resume`,
-          path: root.dir,
+      if (!target) {
+        errors.push({ code: "E_NO_TARGET", msg: "approved sidecar has no target_path", path: root.dir });
+        continue;
+      }
+      if (!targetUnderTierRoot(target, tiers)) {
+        errors.push({ code: "E_NO_TARGET", msg: "target_path is outside all configured tier roots", path: target });
+        continue;
+      }
+      // Never write the library copy onto a missing tier root or a stale mount
+      // point dir on the local disk (share not mounted).
+      const tierProblem = targetTierProblem(target, tiers, deps.mountFs);
+      if (tierProblem) {
+        errors.push({ code: "E_NO_TARGET", msg: `cannot execute: ${tierProblem}`, path: root.dir });
+        continue;
+      }
+      if (existsSync(target)) {
+        errors.push({ code: "E_TARGET_EXISTS", msg: "target path already exists", path: target });
+        continue;
+      }
+      const plan = planFiles(root);
+      if (opts.dryRun) {
+        data.push({
+          id: sc.id, root_path: root.dir, target_path: target, dry_run: true,
+          files: plan.audio.length, artifacts: plan.artifacts.length, skipped_shadows: plan.skippedShadows,
         });
-      } else {
-        removeTemp(tmp);
-        sc.status = "approved";
-        writeSidecarWithEvent(root, "execute_failed", false);
-        errors.push({ code: "E_VERIFY", msg, path: root.dir });
+        continue;
       }
+
+      // 0. Mark transient state (crash-recovery anchor for --resume).
+      sc.status = "placing";
+      writeSidecarWithEvent(root, "placing", false);
+
+      const tmp = join(dirname(target), `.intake-tmp-${sc.id}`);
+      const issues: string[] = [];
+      // The rename in step 4 is the commit point: after it the release IS in the
+      // library, so a later failure must never be treated as "did not happen".
+      let committed = false;
+      try {
+        // 1+2. Copy into a temp dir on the target volume, tag the copies, fsync.
+        removeTemp(tmp);
+        mkdirSync(tmp, { recursive: true });
+        const tags: ProvenanceTags = {
+          INTAKE_DATE: isoLocal().slice(0, 10),
+          INTAKE_SOURCE: sc.source.source_type,
+          INTAKE_BATCH: batch,
+        };
+        const copies = [...plan.audio, ...plan.artifacts].map((item) => ({ from: item.from, dest: join(tmp, item.to) }));
+        for (const c of copies) {
+          mkdirSync(dirname(c.dest), { recursive: true });
+          copyFileSync(c.from, c.dest);
+        }
+        // copyFileSync clones a file over 128 KiB on APFS, flags included, so a
+        // uchg original (an SMB share's read-only attribute) gives a uchg copy,
+        // which cannot be chmodded or tagged. uchg off on the copies, one spawn
+        // for the temp dir; the income original is never changed.
+        clearImmutableTree(tmp);
+        for (const c of copies) {
+          // copyFileSync keeps the original's mode, and a 0444 copy cannot be
+          // tagged (metaflac: "ERROR: writing FLAC file"). u+w on the copy
+          // only; the income original is never changed.
+          chmodSync(c.dest, (statSync(c.dest).mode & 0o7777) | 0o200);
+        }
+        for (const a of plan.audio) {
+          const r = await writeProvenance(join(tmp, a.to), tags, a.hash);
+          if (r.issue) {
+            // A skipped write (no tags to an fsha1:-keyed FLAC, a format with
+            // no writer) is an issue on a placed root. A failed one
+            // (metaflac_missing, metaflac_failed, provenance_write_failed)
+            // fails the root before the commit point: step 2 writes the tags.
+            if (!r.issue.startsWith("provenance_tags_skipped:")) throw new Error(`tag write failed: ${a.to} (${r.issue})`);
+            issues.push(r.issue);
+          }
+          fsyncFile(join(tmp, a.to));
+        }
+        // 3. Verify hashes + count on the copies.
+        const bad = await verifyTree(tmp, plan.audio);
+        if (bad) throw new Error(`verify failed: ${bad}`);
+
+        // 4. Atomic rename into place — the commit point.
+        mkdirSync(dirname(target), { recursive: true });
+        renameSync(tmp, target);
+        committed = true;
+
+        // 5. Journal + genre-map counts + sidecar flip.
+        const seq = nextSeq(cfg.journal_path);
+        appendJournal(cfg.journal_path, {
+          seq, ts: isoLocal(), event: "placed", sidecar_id: sc.id,
+          audio_hashes: plan.audio.map((a) => a.hash), target_path: target, cli_version: CLI_VERSION,
+        });
+        const artist = sc.identification?.artist ?? sc.cluster.albumartist;
+        // No count for a Various Artists credit (doc 02, amendment 003): it would
+        // build the artist prior that assign ignores for VA, as assign's
+        // feedback does not record one either.
+        if (rdir && genre && artist && !isVariousArtists(artist) && sc.proposal) {
+          recordPlacement(genre, artist, sc.proposal.target_collection);
+          saveGenreMap(rdir, genre);
+        }
+        sc.placed = { target_path: target, verified: true, journal_seq: seq };
+        sc.status = "placed";
+        writeSidecarWithEvent(root, "placed", false);
+        data.push({
+          id: sc.id, root_path: root.dir, target_path: target, journal_seq: seq,
+          files: plan.audio.length, artifacts: plan.artifacts.length,
+          skipped_shadows: plan.skippedShadows, issues,
+        });
+      } catch (e) {
+        const msg = String(e instanceof Error ? e.message : e);
+        if (committed) {
+          // Past the commit point (journal append, genre-map write or the sidecar
+          // flip failed). The release is in the library, so the target is left
+          // alone and the sidecar stays `placing` — exactly the state
+          // `execute --resume` is built to finish. Reverting to `approved` here
+          // would strand a placed release behind E_TARGET_EXISTS forever.
+          errors.push({
+            code: "E_VERIFY",
+            msg: `placed at ${target} but bookkeeping failed (${msg}); rerun with --resume`,
+            path: root.dir,
+          });
+        } else {
+          removeTemp(tmp);
+          sc.status = "approved";
+          writeSidecarWithEvent(root, "execute_failed", false);
+          errors.push({ code: "E_VERIFY", msg, path: root.dir });
+        }
+      }
+    } finally {
+      lock.release();
     }
   }
   return finish(data, errors);
@@ -934,7 +970,8 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
   const tiers = loadAssignConfig().tiers;
   const errors: JsonError[] = [];
   let roots: RootRef[];
-  if (args.length > 0) {
+  const named = args.length > 0;
+  if (named) {
     // Doc 03 legal source statuses: a named root that is not `placed`
     // (`rejected` included) is refused, not skipped.
     roots = [];
@@ -949,75 +986,89 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
   const data: GcRow[] = [];
 
   for (const root of roots) {
-    const sc = root.sidecar;
-    const placed = sc.placed;
-    if (!placed) {
-      errors.push({ code: "E_BAD_STATUS", msg: "placed sidecar without placed info", path: root.dir });
-      continue;
-    }
-    if (opts.age != null) {
-      const ev = [...sc.history].reverse().find((h) => h.event === "placed");
-      const ageDays = ev ? (Date.now() - new Date(ev.ts).getTime()) / 86_400_000 : 0;
-      if (ageDays < opts.age) {
-        data.push({ id: sc.id, root_path: root.dir, skipped: "too_young" });
-        continue;
-      }
-    }
-    if (!targetUnderTierRoot(placed.target_path, tiers)) {
-      errors.push({ code: "E_VERIFY", msg: "placed target_path is outside all configured tier roots", path: placed.target_path });
-      continue;
-    }
-    // Re-verify against the journal before touching anything (doc 03).
-    const record = findRecord(cfg.journal_path, placed.journal_seq);
-    if (!record || record.event !== "placed" || record.target_path !== placed.target_path) {
-      errors.push({ code: "E_NO_JOURNAL", msg: "journal record missing or mismatched", path: root.dir });
-      continue;
-    }
-    const plan = planFiles(root);
-    const bad = await verifyTree(placed.target_path, plan.audio);
-    if (bad) {
-      errors.push({ code: "E_VERIFY", msg: `target re-verification failed: ${bad}`, path: placed.target_path });
-      continue;
-    }
-
-    const relocate =
-      opts.relocateDj && cfg.gc.dj_zone !== null &&
-      sc.proposal !== null && cfg.gc.dj_collections.includes(sc.proposal.target_collection);
-    const localAudio = sc.files.map((f) => join(root.dir, f.path)); // shadows included: all local copies go
-    if (opts.dryRun) {
-      data.push({
-        id: sc.id, root_path: root.dir, dry_run: true,
-        action: relocate ? "relocate_dj" : "delete", files: localAudio.length,
-      });
-      continue;
-    }
-    const destDir = relocate ? join(cfg.gc.dj_zone!, basename(placed.target_path)) : null;
-    // The journal line and the tombstone must be writable before any file goes.
-    const bookkeeping = prepareGcBookkeeping(root, cfg.journal_path, relocate);
-    if ("error" in bookkeeping) {
-      errors.push(bookkeeping.error);
-      continue;
-    }
+    // The root's lock, held until the gc_done tombstone; the checks below
+    // read the sidecar as it is under the lock. A dry run takes none.
+    const lock = lockRoot(root, "gc", opts.dryRun, errors);
+    if (!lock) continue;
     try {
-      const disposal = disposeLocal(root, plan, destDir);
-      if ("error" in disposal) {
-        errors.push(disposal.error);
+      // Picked as `placed` by the early read; another process may have moved
+      // it on since: refused when named, skipped silently by --all.
+      if (root.sidecar.status !== "placed") {
+        if (named) errors.push({ code: "E_BAD_STATUS", msg: `cannot gc from status ${root.sidecar.status}`, path: root.dir });
         continue;
       }
-      const event = relocate ? "gc_relocated" : "gc_done";
-      appendJournal(cfg.journal_path, {
-        seq: nextSeq(cfg.journal_path), ts: isoLocal(), event, sidecar_id: sc.id,
-        audio_hashes: plan.audio.map((a) => a.hash), target_path: placed.target_path, cli_version: CLI_VERSION,
-      });
-      sc.status = "gc_done";
-      writeSidecarWithEvent(root, event, false);
-      data.push({
-        id: sc.id, root_path: root.dir, action: relocate ? "relocate_dj" : "delete", dj_dest: destDir,
-        issues: disposal.issues,
-      });
+      const sc = root.sidecar;
+      const placed = sc.placed;
+      if (!placed) {
+        errors.push({ code: "E_BAD_STATUS", msg: "placed sidecar without placed info", path: root.dir });
+        continue;
+      }
+      if (opts.age != null) {
+        const ev = [...sc.history].reverse().find((h) => h.event === "placed");
+        const ageDays = ev ? (Date.now() - new Date(ev.ts).getTime()) / 86_400_000 : 0;
+        if (ageDays < opts.age) {
+          data.push({ id: sc.id, root_path: root.dir, skipped: "too_young" });
+          continue;
+        }
+      }
+      if (!targetUnderTierRoot(placed.target_path, tiers)) {
+        errors.push({ code: "E_VERIFY", msg: "placed target_path is outside all configured tier roots", path: placed.target_path });
+        continue;
+      }
+      // Re-verify against the journal before touching anything (doc 03).
+      const record = findRecord(cfg.journal_path, placed.journal_seq);
+      if (!record || record.event !== "placed" || record.target_path !== placed.target_path) {
+        errors.push({ code: "E_NO_JOURNAL", msg: "journal record missing or mismatched", path: root.dir });
+        continue;
+      }
+      const plan = planFiles(root);
+      const bad = await verifyTree(placed.target_path, plan.audio);
+      if (bad) {
+        errors.push({ code: "E_VERIFY", msg: `target re-verification failed: ${bad}`, path: placed.target_path });
+        continue;
+      }
+
+      const relocate =
+        opts.relocateDj && cfg.gc.dj_zone !== null &&
+        sc.proposal !== null && cfg.gc.dj_collections.includes(sc.proposal.target_collection);
+      const localAudio = sc.files.map((f) => join(root.dir, f.path)); // shadows included: all local copies go
+      if (opts.dryRun) {
+        data.push({
+          id: sc.id, root_path: root.dir, dry_run: true,
+          action: relocate ? "relocate_dj" : "delete", files: localAudio.length,
+        });
+        continue;
+      }
+      const destDir = relocate ? join(cfg.gc.dj_zone!, basename(placed.target_path)) : null;
+      // The journal line and the tombstone must be writable before any file goes.
+      const bookkeeping = prepareGcBookkeeping(root, cfg.journal_path, relocate);
+      if ("error" in bookkeeping) {
+        errors.push(bookkeeping.error);
+        continue;
+      }
+      try {
+        const disposal = disposeLocal(root, plan, destDir);
+        if ("error" in disposal) {
+          errors.push(disposal.error);
+          continue;
+        }
+        const event = relocate ? "gc_relocated" : "gc_done";
+        appendJournal(cfg.journal_path, {
+          seq: nextSeq(cfg.journal_path), ts: isoLocal(), event, sidecar_id: sc.id,
+          audio_hashes: plan.audio.map((a) => a.hash), target_path: placed.target_path, cli_version: CLI_VERSION,
+        });
+        sc.status = "gc_done";
+        writeSidecarWithEvent(root, event, false);
+        data.push({
+          id: sc.id, root_path: root.dir, action: relocate ? "relocate_dj" : "delete", dj_dest: destDir,
+          issues: disposal.issues,
+        });
+      } finally {
+        // The sidecar's flag and mode back: after the tombstone, or at once on failure.
+        bookkeeping.restore();
+      }
     } finally {
-      // The sidecar's flag and mode back: after the tombstone, or at once on failure.
-      bookkeeping.restore();
+      lock.release();
     }
   }
   return finish(data, errors);

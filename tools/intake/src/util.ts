@@ -1,4 +1,5 @@
 import { lstatSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 export const AUDIO_EXTS = new Set([
@@ -268,6 +269,9 @@ export function sha1Hex(data: Uint8Array | string): string {
   return h.digest("hex");
 }
 
+/** A sidecar id as makeId() builds it. */
+export const SIDECAR_ID_RE = /^itk_[0-9a-f]{8}$/;
+
 /** Deterministic sidecar id from stable inputs. */
 export function makeId(seed: string): string {
   return "itk_" + sha1Hex(seed).slice(0, 8);
@@ -284,6 +288,15 @@ export function isoLocal(d: Date = new Date()): string {
     `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
     `${sign}${pad(Math.trunc(abs / 60))}:${pad(abs % 60)}`
   );
+}
+
+/**
+ * intake's local cache dir: INTAKE_CACHE_DIR, else ~/.cache/intake. Holds the
+ * Last.fm similar-artist cache and the lock files (src/lock.ts). Never an
+ * income folder or a library dir.
+ */
+export function cacheDir(): string {
+  return process.env.INTAKE_CACHE_DIR || join(homedir(), ".cache", "intake");
 }
 
 export function round2(n: number): number {

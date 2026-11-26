@@ -58,6 +58,25 @@ a malformed genre-map.yaml or label-map.yaml entry, a bad
 with `E_BAD_RULES`, exit 2, `path`
 the file, the message naming the file and, where known, the key.
 
+Concurrent runs (the per-album lock, `src/lock.ts`): every command that
+writes a sidecar (scan, resolve, identify, assign, propose, approve, reject,
+execute including `--resume`, gc) first takes that root's lock, one file per
+album in `<cache dir>/locks/` (`INTAKE_CACHE_DIR`, default `~/.cache/intake`;
+never in an income folder or a library dir). It is named by the sidecar id,
+or, for a root that has no sidecar yet, by a hash of its real path, so two
+scans cannot both create one. Under the lock the command re-reads the
+sidecar, so another intake process's write in between is kept, and it
+releases the lock after that root's last write; a batch holds one root's
+lock at a time. A second writer waits up to 5 s, then that root gets
+`E_LOCKED` (`path` the root dir, the message naming the holder's command, pid
+and host) and the batch goes on with the other roots, as with
+`E_BAD_STATUS`. `status`, `version`, `income`, `collections` and every
+`--dry-run` take no lock. A lock whose process is gone (killed or crashed)
+is taken over by the next writer; so is one whose pid now belongs to a
+process with another start time. A lock written on another host is never
+taken over: remove its file by hand if that host's run is gone. The lock
+covers intake processes on one machine.
+
 genre-map.yaml and label-map.yaml are rewritten whole by assign (user
 feedback, learned aliases), execute (placement counts) and bootstrap; hand
 comments do not survive. So their entries are checked on load, and anything

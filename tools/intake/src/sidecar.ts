@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Proposal, ResolvedRoot, Sidecar } from "./types.ts";
-import { isSafeRelPath } from "./util.ts";
+import { acquireLock, LockBusyError, lockNameForDir } from "./lock.ts";
+import { NO_REBUILD_STATUSES, type Proposal, type ResolvedRoot, type Sidecar, type Status } from "./types.ts";
+import { isSafeRelPath, isSidecarName } from "./util.ts";
 
 export function readSidecar(path: string): Sidecar | null {
   try {
@@ -47,6 +48,74 @@ export function writeRoot(root: ResolvedRoot): { path: string; updated: boolean 
   }
   writeFileSync(target, serializeSidecar(sidecar));
   return { path: target, updated: existing !== null };
+}
+
+export type LockedWriteOutcome =
+  | { written: { path: string; updated: boolean } }
+  /** Another run wrote a sidecar here after this one resolved the dir: left as it is. */
+  | { kept: true }
+  /** --force only: the sidecar is now in a status that forbids a rebuild (doc 03). */
+  | { blocked: Status }
+  | { locked: LockBusyError };
+
+/**
+ * writeRoot under the root's per-album lock (src/lock.ts), for scan and
+ * resolve; `command` is recorded in the lock. The resolver decided from an
+ * earlier look at the dir, so the decision is checked again under the lock:
+ *
+ * - The sidecar exists: its id's lock is taken and it is re-read. Without
+ *   --force it is kept (another run wrote it since). With --force a status
+ *   that forbids a rebuild is refused (`blocked`), else it is rebuilt.
+ * - No sidecar yet: the root has no id to lock by, so the lock is named
+ *   after the dir's NFC real path (lockNameForDir), and two concurrent scans
+ *   cannot both create one. Under it, without --force, a sidecar now in the
+ *   dir that this run did not write (`ours`: the paths it wrote, e.g. a
+ *   sibling virtual root's) means another run resolved it: kept. A sidecar
+ *   now at this root's own path is handled as above.
+ */
+export function writeRootLocked(
+  root: ResolvedRoot,
+  command: string,
+  force: boolean,
+  ours: ReadonlySet<string> = new Set(),
+): LockedWriteOutcome {
+  const target = join(root.dir, root.sidecarName);
+  const underIdLock = (id: string): LockedWriteOutcome => {
+    const lock = acquireLock(id, { command });
+    try {
+      const fresh = readSidecar(target);
+      if (fresh && !force) return { kept: true };
+      if (fresh && NO_REBUILD_STATUSES.has(fresh.status)) return { blocked: fresh.status };
+      return { written: writeRoot(root) };
+    } finally {
+      lock.release();
+    }
+  };
+  try {
+    const peek = readSidecar(target);
+    if (peek) return force ? underIdLock(peek.id) : { kept: true };
+    const lock = acquireLock(lockNameForDir(root.dir), { command });
+    try {
+      if (!force && foreignSidecar(root.dir, ours)) return { kept: true };
+      const now = readSidecar(target);
+      if (now) return underIdLock(now.id);
+      return { written: writeRoot(root) };
+    } finally {
+      lock.release();
+    }
+  } catch (e) {
+    if (e instanceof LockBusyError) return { locked: e };
+    throw e;
+  }
+}
+
+/** Whether `dir` holds a sidecar whose path is not in `ours`. */
+function foreignSidecar(dir: string, ours: ReadonlySet<string>): boolean {
+  try {
+    return readdirSync(dir).some((n) => isSidecarName(n) && !ours.has(join(dir, n)));
+  } catch {
+    return false;
+  }
 }
 
 export interface RankedSummary {

@@ -4,13 +4,12 @@
 // the network.
 
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { CLI_VERSION, type IdentCandidate } from "./types.ts";
 import type { SimilarArtist } from "./assign.ts";
 import { DEFAULT_ASSIGN_CONFIG } from "./config.ts";
 import { runTool, type ToolRun } from "./proc.ts";
-import { sha1Hex } from "./util.ts";
+import { cacheDir, sha1Hex } from "./util.ts";
 
 // The tool name and version only: no URL, no account handle, nothing that
 // identifies the person running it reaches Discogs or Last.fm.
@@ -118,9 +117,7 @@ export function httpDiscogs(token: string): DiscogsProvider {
 
 const SIMILAR_TTL_MS = 90 * 24 * 3600 * 1000; // 90 days per doc 02
 
-export function cacheDir(): string {
-  return process.env.INTAKE_CACHE_DIR ?? join(homedir(), ".cache", "intake");
-}
+export { cacheDir };
 
 /** Wrap any similar-source with the on-disk cache (deterministic in tests). */
 export function cachedSimilar(fetcher: SimilarProvider, dir: string = cacheDir()): SimilarProvider {

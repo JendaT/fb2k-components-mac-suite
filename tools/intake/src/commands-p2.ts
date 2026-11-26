@@ -8,6 +8,7 @@ import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
 import { loadAssignConfig, loadIncome, rulesDir } from "./config.ts";
 import { identifyRoot } from "./identify.ts";
 import type { LibraryProbe } from "./layout.ts";
+import { acquireLock, LockBusyError, lockedError, type LockHandle } from "./lock.ts";
 import type { MountFs } from "./tierroot.ts";
 import { buildProviders, type Providers } from "./providers.ts";
 import {
@@ -17,7 +18,7 @@ import {
 import { readSidecar, serializeSidecar } from "./sidecar.ts";
 import type { AssignConfig, HistoryEvent, JsonError, Proposal, Sidecar, StructureSlot } from "./types.ts";
 import { CLI_VERSION, PRE_LIBRARY_STATUSES } from "./types.ts";
-import { isSidecarName, isVariousArtists, isoLocal, round2, walkDirs } from "./util.ts";
+import { isSidecarName, isVariousArtists, isoLocal, round2, SIDECAR_ID_RE, walkDirs } from "./util.ts";
 
 function fail(code: string, msg: string, path: string | null = null): CommandResult<null> {
   return { data: null, errors: [{ code, msg, path }], exitCode: 2 };
@@ -28,8 +29,6 @@ export interface RootRef {
   sidecarPath: string;
   sidecar: Sidecar;
 }
-
-const SIDECAR_ID_RE = /^itk_[0-9a-f]{8}$/;
 
 /**
  * One pass over the income tree collecting the sidecars whose id was asked for.
@@ -89,6 +88,43 @@ export function writeSidecarWithEvent(root: RootRef, event: string, dryRun: bool
   if (reason) entry.reason = reason;
   root.sidecar.history.push(entry);
   if (!dryRun) writeFileSync(root.sidecarPath, serializeSidecar(root.sidecar));
+}
+
+/**
+ * Take `root`'s per-album lock (src/lock.ts, by sidecar id) for `command`
+ * and re-read its sidecar from disk into `root.sidecar`. Commands read the
+ * sidecar early (rootsFromRefs) and write it later, so working from that
+ * early copy would overwrite whatever another process wrote in between.
+ *
+ * Returns the lock to release after the root's last write, or null when the
+ * root must be skipped; the reason is pushed to `errors`: `E_LOCKED` (the
+ * lock stayed busy past the wait), `E_PARSE` (the sidecar is gone or
+ * unreadable now) or `E_NOT_FOUND` (it now belongs to another root). A dry
+ * run takes no lock and keeps the copy it has. A nested take (propose running
+ * identify and assign on its root) keeps the outer take's copy, which may
+ * hold changes not yet written.
+ */
+export function lockRoot(root: RootRef, command: string, dryRun: boolean, errors: JsonError[]): LockHandle | null {
+  if (dryRun) return { name: root.sidecar.id, reentrant: true, release() {} };
+  let lock: LockHandle;
+  try {
+    lock = acquireLock(root.sidecar.id, { command });
+  } catch (e) {
+    if (!(e instanceof LockBusyError)) throw e;
+    errors.push(lockedError(root.dir, e));
+    return null;
+  }
+  if (lock.reentrant) return lock;
+  const fresh = readSidecar(root.sidecarPath);
+  if (!fresh || fresh.id !== root.sidecar.id) {
+    lock.release();
+    errors.push(fresh
+      ? { code: "E_NOT_FOUND", msg: `sidecar now belongs to ${fresh.id}, not ${root.sidecar.id}`, path: root.sidecarPath }
+      : { code: "E_PARSE", msg: "sidecar gone or unreadable", path: root.sidecarPath });
+    return null;
+  }
+  root.sidecar = fresh;
+  return lock;
 }
 
 /** Row shapes for the P2 command payloads (doc 03 `--json` data). */
@@ -202,36 +238,44 @@ export async function identifyRoots(
   const providers = deps.providers ?? buildProviders({ shimTimeoutMs: cfg.shim_timeout_s * 1000 });
   const data: IdentifyRow[] = [];
   for (const root of roots) {
-    // Doc 03 legal source statuses: never on a rejected root or one that has
-    // reached the library.
-    if (!PRE_LIBRARY_STATUSES.has(root.sidecar.status)) {
-      errors.push({ code: "E_BAD_STATUS", msg: `cannot identify from status ${root.sidecar.status}`, path: root.dir });
-      continue;
+    // The root's lock, held until its last write; the checks below read the
+    // sidecar as it is under the lock.
+    const lock = lockRoot(root, "identify", opts.dryRun, errors);
+    if (!lock) continue;
+    try {
+      // Doc 03 legal source statuses: never on a rejected root or one that has
+      // reached the library.
+      if (!PRE_LIBRARY_STATUSES.has(root.sidecar.status)) {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot identify from status ${root.sidecar.status}`, path: root.dir });
+        continue;
+      }
+      if (root.sidecar.identification && !opts.force) {
+        data.push({ id: root.sidecar.id, root_path: root.dir, kept: true, status: root.sidecar.identification.status });
+        continue;
+      }
+      const outcome = await identifyRoot(root.dir, root.sidecar, {
+        discogs: providers.discogs,
+        shim: providers.shim,
+        acceptDistance: cfg.shim_accept_distance,
+        now: () => new Date(),
+      });
+      if (outcome.shim_error !== null) shimErrors.push(outcome.shim_error);
+      root.sidecar.identification = outcome.identification;
+      root.sidecar.cluster.needs_review = root.sidecar.cluster.needs_review || outcome.needs_review;
+      writeSidecarWithEvent(root, "identified", opts.dryRun);
+      data.push({
+        id: root.sidecar.id,
+        root_path: root.dir,
+        kept: false,
+        status: outcome.identification.status,
+        artist: outcome.identification.artist,
+        album: outcome.identification.album,
+        needs_review: root.sidecar.cluster.needs_review,
+        issues: outcome.issues,
+      });
+    } finally {
+      lock.release();
     }
-    if (root.sidecar.identification && !opts.force) {
-      data.push({ id: root.sidecar.id, root_path: root.dir, kept: true, status: root.sidecar.identification.status });
-      continue;
-    }
-    const outcome = await identifyRoot(root.dir, root.sidecar, {
-      discogs: providers.discogs,
-      shim: providers.shim,
-      acceptDistance: cfg.shim_accept_distance,
-      now: () => new Date(),
-    });
-    if (outcome.shim_error !== null) shimErrors.push(outcome.shim_error);
-    root.sidecar.identification = outcome.identification;
-    root.sidecar.cluster.needs_review = root.sidecar.cluster.needs_review || outcome.needs_review;
-    writeSidecarWithEvent(root, "identified", opts.dryRun);
-    data.push({
-      id: root.sidecar.id,
-      root_path: root.dir,
-      kept: false,
-      status: outcome.identification.status,
-      artist: outcome.identification.artist,
-      album: outcome.identification.album,
-      needs_review: root.sidecar.cluster.needs_review,
-      issues: outcome.issues,
-    });
   }
   return { data, errors, shimErrors };
 }
@@ -315,91 +359,97 @@ export async function assignRoots(
   const data: AssignRow[] = [];
   let genreDirty = false;
   for (const root of roots) {
-    // Doc 03 legal source statuses, as for identify.
-    if (!PRE_LIBRARY_STATUSES.has(root.sidecar.status)) {
-      errors.push({ code: "E_BAD_STATUS", msg: `cannot assign from status ${root.sidecar.status}`, path: root.dir });
-      continue;
-    }
-    const input = assignInput(root);
-    if (opts.collection) {
-      // User override: authoritative pick + feedback loop (doc 02).
-      const prior = root.sidecar.proposal;
-      const { target_path, structure_slot, restructure_candidates } =
-        buildTargetPath(input, opts.collection, rules.config, library);
-      const proposal: Proposal = {
-        engine_version: prior?.engine_version ?? "user",
-        ranked: prior?.ranked ?? [{
-          collection: opts.collection,
-          score: 1,
-          evidence: { artist_prior: 0, label_prior: 0, similar_vote: 0, style_hint: 0 },
-        }],
-        target_collection: opts.collection,
-        confidence: 1,
-        margin: 1,
-        target_path,
-        structure_slot,
-        assigned_by: "user",
-        alternates_shown: prior?.alternates_shown ?? false,
-      };
-      if (restructure_candidates.length > 0) proposal.restructure_candidates = restructure_candidates;
-      root.sidecar.proposal = proposal;
-      writeSidecarWithEvent(root, "assigned", opts.dryRun);
-      if (!opts.dryRun) {
-        appendOverride(rdir, {
-          ts: isoLocal(),
-          sidecar_id: root.sidecar.id,
-          artist: input.artist,
-          collection: opts.collection,
-          by: "user",
-        });
-        // No feedback for a VA credit: it would rebuild, under feedback:, the
-        // artist prior that assign() ignores for Various Artists.
-        if (input.artist && !isVariousArtists(input.artist)) {
-          recordFeedback(genre, input.artist, opts.collection);
-          genreDirty = true;
-        }
+    const lock = lockRoot(root, "assign", opts.dryRun, errors);
+    if (!lock) continue;
+    try {
+      // Doc 03 legal source statuses, as for identify.
+      if (!PRE_LIBRARY_STATUSES.has(root.sidecar.status)) {
+        errors.push({ code: "E_BAD_STATUS", msg: `cannot assign from status ${root.sidecar.status}`, path: root.dir });
+        continue;
       }
-      data.push({
-        id: root.sidecar.id, root_path: root.dir, target_collection: opts.collection,
-        confidence: 1, margin: 1, target_path, structure_slot, assigned_by: "user", kept: false,
-      });
-      if (target_path === null) noTarget(root, input);
-      continue;
-    }
+      const input = assignInput(root);
+      if (opts.collection) {
+        // User override: authoritative pick + feedback loop (doc 02).
+        const prior = root.sidecar.proposal;
+        const { target_path, structure_slot, restructure_candidates } =
+          buildTargetPath(input, opts.collection, rules.config, library);
+        const proposal: Proposal = {
+          engine_version: prior?.engine_version ?? "user",
+          ranked: prior?.ranked ?? [{
+            collection: opts.collection,
+            score: 1,
+            evidence: { artist_prior: 0, label_prior: 0, similar_vote: 0, style_hint: 0 },
+          }],
+          target_collection: opts.collection,
+          confidence: 1,
+          margin: 1,
+          target_path,
+          structure_slot,
+          assigned_by: "user",
+          alternates_shown: prior?.alternates_shown ?? false,
+        };
+        if (restructure_candidates.length > 0) proposal.restructure_candidates = restructure_candidates;
+        root.sidecar.proposal = proposal;
+        writeSidecarWithEvent(root, "assigned", opts.dryRun);
+        if (!opts.dryRun) {
+          appendOverride(rdir, {
+            ts: isoLocal(),
+            sidecar_id: root.sidecar.id,
+            artist: input.artist,
+            collection: opts.collection,
+            by: "user",
+          });
+          // No feedback for a VA credit: it would rebuild, under feedback:, the
+          // artist prior that assign() ignores for Various Artists.
+          if (input.artist && !isVariousArtists(input.artist)) {
+            recordFeedback(genre, input.artist, opts.collection);
+            genreDirty = true;
+          }
+        }
+        data.push({
+          id: root.sidecar.id, root_path: root.dir, target_collection: opts.collection,
+          confidence: 1, margin: 1, target_path, structure_slot, assigned_by: "user", kept: false,
+        });
+        if (target_path === null) noTarget(root, input);
+        continue;
+      }
 
-    if (root.sidecar.proposal && !opts.force) {
+      if (root.sidecar.proposal && !opts.force) {
+        data.push({
+          id: root.sidecar.id, root_path: root.dir, kept: true,
+          target_collection: root.sidecar.proposal.target_collection,
+        });
+        continue;
+      }
+      const outcome = await assign(input, rules, assignProviders);
+      for (const [alias, canonical] of Object.entries(outcome.learned_aliases)) {
+        genre.aliases[alias] = canonical;
+        genreDirty = true;
+      }
+      if (!outcome.proposal) {
+        errors.push({ code: "E_NO_EVIDENCE", msg: `no assignment evidence for ${input.artist ?? "?"}`, path: root.dir });
+        continue;
+      }
+      root.sidecar.proposal = outcome.proposal;
+      root.sidecar.cluster.needs_review = root.sidecar.cluster.needs_review || outcome.needs_review;
+      writeSidecarWithEvent(root, "assigned", opts.dryRun);
       data.push({
-        id: root.sidecar.id, root_path: root.dir, kept: true,
-        target_collection: root.sidecar.proposal.target_collection,
+        id: root.sidecar.id,
+        root_path: root.dir,
+        target_collection: outcome.proposal.target_collection,
+        confidence: outcome.proposal.confidence,
+        margin: outcome.proposal.margin,
+        target_path: outcome.proposal.target_path,
+        structure_slot: outcome.proposal.structure_slot,
+        assigned_by: "engine",
+        short_circuited: outcome.short_circuited,
+        needs_review: root.sidecar.cluster.needs_review,
+        kept: false,
       });
-      continue;
+      if (outcome.proposal.target_path === null) noTarget(root, input);
+    } finally {
+      lock.release();
     }
-    const outcome = await assign(input, rules, assignProviders);
-    for (const [alias, canonical] of Object.entries(outcome.learned_aliases)) {
-      genre.aliases[alias] = canonical;
-      genreDirty = true;
-    }
-    if (!outcome.proposal) {
-      errors.push({ code: "E_NO_EVIDENCE", msg: `no assignment evidence for ${input.artist ?? "?"}`, path: root.dir });
-      continue;
-    }
-    root.sidecar.proposal = outcome.proposal;
-    root.sidecar.cluster.needs_review = root.sidecar.cluster.needs_review || outcome.needs_review;
-    writeSidecarWithEvent(root, "assigned", opts.dryRun);
-    data.push({
-      id: root.sidecar.id,
-      root_path: root.dir,
-      target_collection: outcome.proposal.target_collection,
-      confidence: outcome.proposal.confidence,
-      margin: outcome.proposal.margin,
-      target_path: outcome.proposal.target_path,
-      structure_slot: outcome.proposal.structure_slot,
-      assigned_by: "engine",
-      short_circuited: outcome.short_circuited,
-      needs_review: root.sidecar.cluster.needs_review,
-      kept: false,
-    });
-    if (outcome.proposal.target_path === null) noTarget(root, input);
   }
   if (genreDirty && !opts.dryRun) saveGenreMap(rdir, genre);
   return { data, errors, notices };
