@@ -9,8 +9,8 @@
 // 1. Sidecar refs (positional): sidecar ids or root dirs, resolved as every
 //    command resolves them (commands-p2 rootsFromRefs).
 //    - An id whose sidecar can't be found falls back to the journal: the
-//      latest `placed`/`retagged` record (RECORD_EVENTS) with that
-//      sidecar_id. Every album intake placed stays reachable by id.
+//      latest `placed`/`retagged`/`retag_undone` record (RECORD_EVENTS) with
+//      that sidecar_id. Every album intake placed stays reachable by id.
 //    - A root dir with no sidecar is E_NOT_FOUND, as for every command.
 //    - Releases come back in ref order, the journal fallbacks after the
 //      sidecar ones; a release named twice comes back once.
@@ -18,7 +18,7 @@
 //    looks at sidecars, so a folder can never select an income root.
 //    - E_BAD_ARGS when the dir is relative, contains NUL, or is at or under
 //      an income folder (real paths, NFC).
-//    - The latest placed/retagged record whose target_path equals the dir
+//    - The latest RECORD_EVENTS record whose target_path equals the dir
 //      (both NFC). A library tag write journals the dir's current path, so
 //      a dir found by hashes is found by path after its next write.
 //    - Failing that, and only without --offline and only when the dir is
@@ -70,8 +70,12 @@ import { DISK_MOUNT_FS, targetTierProblem, tierOf, tierRootProblem, type MountFs
 import type { IncomeFolder, JournalRecord, JsonError, Sidecar, Status, TierDef } from "./types.ts";
 import { IO_CONCURRENCY, mapLimit, walkDirs } from "./util.ts";
 
-/** Journal events that place a release at a target_path (`retagged`: a library tag write, tag plan step 9). */
-export const RECORD_EVENTS: ReadonlySet<string> = new Set(["placed", "retagged"]);
+/**
+ * Journal events that place a release at a target_path: `retagged` and
+ * `retag_undone` are library tag writes (tag plan step 9), journaled with the
+ * release dir's path at the time.
+ */
+export const RECORD_EVENTS: ReadonlySet<string> = new Set(["placed", "retagged", "retag_undone"]);
 
 /** Sidecar statuses whose release is in the library. */
 const LIBRARY_STATUSES: ReadonlySet<Status> = new Set<Status>(["placed", "gc_done"]);
@@ -173,18 +177,18 @@ function latestRecord(records: readonly JournalRecord[], pred: (r: JournalRecord
   return found;
 }
 
-/** The latest placed/retagged record of sidecar `id`. */
+/** The latest RECORD_EVENTS record of sidecar `id`. */
 export function recordById(records: readonly JournalRecord[], id: string): JournalRecord | null {
   return latestRecord(records, (r) => r.sidecar_id === id);
 }
 
-/** The latest placed/retagged record whose target_path is `dir` (both resolved, NFC). */
+/** The latest RECORD_EVENTS record whose target_path is `dir` (both resolved, NFC). */
 export function recordByPath(records: readonly JournalRecord[], dir: string): JournalRecord | null {
   const want = nfc(resolve(dir));
   return latestRecord(records, (r) => typeof r.target_path === "string" && nfc(resolve(r.target_path)) === want);
 }
 
-/** The latest placed/retagged record whose audio_hashes equal `hashes` as a multiset. */
+/** The latest RECORD_EVENTS record whose audio_hashes equal `hashes` as a multiset. */
 export function recordByHashes(records: readonly JournalRecord[], hashes: readonly string[]): JournalRecord | null {
   const want = [...hashes].sort().join("\n");
   return latestRecord(records, (r) => Array.isArray(r.audio_hashes) && [...r.audio_hashes].sort().join("\n") === want);

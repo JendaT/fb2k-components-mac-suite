@@ -296,7 +296,7 @@ export interface PlacedInfo {
 export interface JournalRecord {
   seq: number;
   ts: string;
-  event: string; // placed | gc_done | gc_relocated | retagged
+  event: string; // placed | gc_done | gc_relocated | retagged | retag_undone
   sidecar_id: string;
   audio_hashes: string[];
   target_path: string;
@@ -304,10 +304,12 @@ export interface JournalRecord {
   /**
    * Additive (src/undo.ts): on `placed` (an execute that wrote tag choices)
    * and `retagged` (a library tag write), the id of the undo record that
-   * undoes the write.
+   * undoes the write; on `retag_undone`, the id of the record undone.
    */
   undo_id?: string;
-  /** Additive, on `retagged`: the number of field changes written (file, field pairs). */
+  /** Additive, on `retag_undone`: the undo record of the undo's own write (undoing it re-applies the change). */
+  redo_id?: string;
+  /** Additive, on `retagged` and `retag_undone`: the number of field changes written (file, field pairs). */
   tag_changes?: number;
 }
 

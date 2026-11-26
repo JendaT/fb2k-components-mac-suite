@@ -294,7 +294,8 @@ describe("arguments and statuses", () => {
     };
     expect(await bad({})).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("usage: intake tag-apply") });
     expect(await bad({ clear: true, allBetter: true })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("one of") });
-    expect(await bad({ undo: "u_0123456789ab" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("not built yet") });
+    expect(await bad({ undo: "u_0123" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--undo takes an undo id") });
+    expect(await bad({ undo: "u_0123456789ab" })).toMatchObject({ code: "E_BAD_STATUS", msg: expect.stringContaining("cannot undo") });
     expect(await bad({ clear: true, releaseDir: "/abs/dir" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("no sidecar refs") });
     expect(await bad({ recover: true, rememberArtist: true })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--remember-artist") });
     // Nothing is owed before placement.

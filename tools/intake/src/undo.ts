@@ -11,10 +11,14 @@
 // - A library write (src/libwrite.ts) writes it "pending" before its first
 //   rename (write-ahead), then sets "done" after its journal line, or
 //   "rolled_back" once everything is renamed back.
+// - Additive fields: `undoes` (an undo's own write: the record it undid, so
+//   recovery knows to journal `retag_undone`) and `undone_at` (set, to the
+//   latest undo's time, when the record's write is undone; the record is
+//   kept).
 // - Written through a temp file, fsynced, then renamed: a killed write
 //   leaves no record or the whole one.
 // - Retention (question 9, working default): kept forever; nothing deletes
-//   records (UNDO_RETENTION).
+//   records (UNDO_RETENTION). A successful undo keeps the undone record.
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -52,6 +56,10 @@ export interface UndoRecord {
   state: UndoState;
   ts: string;
   cli_version: string;
+  /** Additive: on an undo's own write, the undo_id of the record it undid. */
+  undoes?: string;
+  /** Additive: when this record's write was last undone. */
+  undone_at?: string;
   files: UndoFile[];
 }
 
@@ -144,6 +152,7 @@ export function readUndoRecord(journalPath: string, undoId: string): UndoRecord 
   if (doc.sidecar_id !== null && typeof doc.sidecar_id !== "string") return null;
   if (typeof doc.release_dir !== "string" || typeof doc.ts !== "string") return null;
   if (!UNDO_STATES.includes(doc.state as UndoState)) return null;
+  if (doc.undoes !== undefined && (typeof doc.undoes !== "string" || !UNDO_ID_RE.test(doc.undoes))) return null;
   if (!Array.isArray(doc.files)) return null;
   for (const f of doc.files) {
     if (!isObject(f) || typeof f.path !== "string" || !isSafeRelPath(f.path) || typeof f.audio_hash !== "string") return null;

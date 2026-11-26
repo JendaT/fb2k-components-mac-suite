@@ -1,15 +1,14 @@
 // `intake tag-apply` (tag plan steps 8 and 9): store the tag choices the
 // dialog made (or "apply all better") in the sidecar before placement, or
-// clear them; write them to a release in the library; recover an
-// interrupted write. Execute writes stored choices to the library copies
-// (commands-p3.ts); library writes and recovery are src/libwrite.ts.
+// clear them; write them to a release in the library; undo a write; recover
+// an interrupted one. Execute writes stored choices to the library copies
+// (commands-p3.ts); library writes, undo and recovery are src/libwrite.ts.
 // Not in doc 03 yet: dispatched only behind the developer switch that
 // enables `tags` (cli.ts), until amendment 004 adopts the shape.
 //
 // `intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> |
 //  --all-better [--fields F,...] [--mb <id>] [--discogs <id>] | --clear |
-//  --recover) [--remember-artist] [--dry-run] --json`
-// (`--undo` is parsed and answered "not built yet".)
+//  --undo <undo_id> | --recover) [--remember-artist] [--dry-run] --json`
 //
 // - One release, addressed as `tags` addresses it (src/address.ts). `new`,
 //   `placing` and `rejected` are E_BAD_STATUS; a library release whose tier
@@ -44,7 +43,8 @@
 //   {before, after}; else null. A rebuilt target on a missing or unmounted
 //   tier root: E_NO_TARGET, nothing stored.
 // - `--recover`: nothing is owed before placement: `mode: "recovered"`,
-//   `recovered: null`.
+//   `recovered: null`. `--undo`: E_BAD_STATUS (undo records are about
+//   library files).
 //
 // In the library (a `placed`/`gc_done` sidecar, an id found through the
 // journal, `--release-dir`):
@@ -60,6 +60,18 @@
 //   `mode: "written"`, `undo_id` the new undo record (null when no value
 //   changed). A field tag_io finds changed at write time is skipped
 //   `conflict`.
+// - `--undo <undo_id>`: the record (E_NOT_FOUND when unknown) must belong to
+//   the release (its sidecar_id or release_dir; else E_BAD_ARGS) and be
+//   "done" (else E_BAD_ARGS). For each of its fields whose current value
+//   still equals the record's `after`, the field is written back to
+//   `before` through the same two-phase write; the others are skipped
+//   `changed_since` (also every field of a file whose audio_hash key is not
+//   the record's), a file no longer in the release `bad_path`. Rows carry
+//   `source: "undo"`. Journal `retag_undone`; the undone record gains
+//   `undone_at` and is kept. The undo's own write gets an undo record of
+//   its own (`undo_id` in the reply, `redo_id` in the journal), so an undo
+//   can be undone. `mode: "undone"`. Nothing applicable: E_UNDO_CONFLICT.
+//   Works for execute-written records as for library writes.
 // - `--recover`: recovery only, `mode: "recovered"`.
 // - `--clear`: E_BAD_STATUS after the recovery (stored choices exist only
 //   before placement).
@@ -80,9 +92,9 @@
 //   replaced_spellings, undo_id, issues}. `issues` is additive (amendment
 //   004 item), [] but for a dry run's `recovery_pending`. Exit 0, also with
 //   skipped rows (a partial apply). When nothing can be applied:
-//   E_TAG_CONFLICT (exit 2), nothing stored or written. Doc 03 gives exit 2
-//   `data: null`, so the skipped rows are listed in the error's message
-//   (`<path|album> <FIELD>: <reason>; ...`).
+//   E_TAG_CONFLICT, or E_UNDO_CONFLICT for --undo (exit 2), nothing stored
+//   or written. Doc 03 gives exit 2 `data: null`, so the skipped rows are
+//   listed in the error's message (`<path|album> <FIELD>: <reason>; ...`).
 
 import { readFileSync } from "node:fs";
 import { resolveReleases, tagTempIds, type Release } from "./address.ts";
@@ -91,19 +103,21 @@ import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, wr
 import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
-import { selectAllBetter, type FieldRow } from "./hints.ts";
-import { owedRecovery, recoverDir, writeLibrary } from "./libwrite.ts";
+import { sameValues, selectAllBetter, type FieldRow } from "./hints.ts";
+import { owedRecovery, recordBelongs, recoverDir, writeLibrary } from "./libwrite.ts";
 import { acquireLock, isLockName, LockBusyError, lockedError, lockNameForDir, type LockHandle } from "./lock.ts";
 import { loadArtistSpelling, rememberSpelling, saveArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import type { LibraryProbe } from "./layout.ts";
 import {
   expandChanges, folderNameInput, parseChoicesFile, sameFolderName, validateChanges, type AppliedRow, type ChoicesFile, type FileChange,
-  type ProposedChange, type SkippedRow,
+  type ProposedChange, type SkippedRow, type TagChoiceScope,
 } from "./tagchoices.ts";
-import { subprocessTagIo, TAG_FIELDS, TagIoError, type TagField, type TagIoClient, type TagReadFile } from "./tagio.ts";
+import {
+  ALBUM_FIELDS, notWritableReason, subprocessTagIo, TAG_FIELDS, TagIoError, type TagField, type TagIoClient, type TagReadFile,
+} from "./tagio.ts";
 import { targetTierProblem } from "./tierroot.ts";
 import type { JsonError, Sidecar, Status, TagChoices } from "./types.ts";
-import { listUndoRecords, readUndoRecord } from "./undo.ts";
+import { listUndoRecords, readUndoRecord, UNDO_ID_RE, type UndoRecord } from "./undo.ts";
 import { isoLocal } from "./util.ts";
 
 /**
@@ -121,9 +135,11 @@ const REFUSED: ReadonlySet<Status> = new Set<Status>(["new", "rejected"]);
 /** The fields `remember` reads. */
 const ARTIST_FIELDS: ReadonlySet<TagField> = new Set<TagField>(["ARTIST", "ALBUMARTIST"]);
 
+const ALBUM_FIELD_SET: ReadonlySet<string> = new Set(ALBUM_FIELDS);
+
 const USAGE =
   "usage: intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> | --all-better [--fields F,...] [--mb <id>] [--discogs <id>] " +
-  "| --clear | --recover) [--remember-artist] [--dry-run] --json";
+  "| --clear | --undo <undo_id> | --recover) [--remember-artist] [--dry-run] --json";
 
 export interface TagApplyOpts extends CommonOpts {
   choices: string | null;
@@ -147,7 +163,7 @@ export interface TagApplyData {
   id: string | null;
   root_path: string | null;
   release_dir: string | null;
-  mode: "stored" | "cleared" | "written" | "recovered";
+  mode: "stored" | "cleared" | "written" | "undone" | "recovered";
   recovered: "finished" | "rolled_back" | null;
   applied: AppliedRow[];
   skipped: SkippedRow[];
@@ -166,8 +182,6 @@ function fail(code: string, msg: string, path: string | null = null): CommandRes
 
 const ok = (data: TagApplyData): CommandResult<TagApplyData> => ({ data, errors: [], exitCode: 0 });
 
-const notBuilt = (what: string) => fail("E_BAD_ARGS", `${what} is not built yet (it comes with the rest of tag plan step 9)`);
-
 /** `--fields F,...` as fields, or the E_BAD_ARGS message. */
 function parseFields(list: string): TagField[] | string {
   const names = list.split(",").map((s) => s.trim()).filter(Boolean);
@@ -183,7 +197,7 @@ async function readTags(tagIo: TagIoClient, dir: string, files: readonly string[
   return new Map(reply.files.map((f) => [f.path, f]));
 }
 
-/** The skipped rows as the E_TAG_CONFLICT message lists them. */
+/** The skipped rows as the E_TAG_CONFLICT/E_UNDO_CONFLICT message lists them. */
 function skippedText(rows: readonly SkippedRow[]): string {
   return rows.map((r) => `${r.path ?? "album"} ${r.field}: ${r.reason}`).join("; ");
 }
@@ -290,7 +304,7 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   const forms = [opts.choices !== null, opts.allBetter, opts.clear, opts.undo !== null, opts.recover].filter(Boolean).length;
   if (forms === 0) return fail("E_BAD_ARGS", USAGE);
   if (forms > 1) return fail("E_BAD_ARGS", "give one of --choices, --all-better, --clear, --undo, --recover");
-  if (opts.undo !== null) return notBuilt("tag-apply --undo");
+  if (opts.undo !== null && !UNDO_ID_RE.test(opts.undo)) return fail("E_BAD_ARGS", `--undo takes an undo id (u_ and 12 hex digits): ${opts.undo}`);
   if (!opts.allBetter && (opts.fields !== null || opts.mb !== null || opts.discogs !== null))
     return fail("E_BAD_ARGS", "--fields, --mb and --discogs go with --all-better");
   if (opts.rememberArtist && opts.choices === null && !opts.allBetter) return fail("E_BAD_ARGS", "--remember-artist goes with --choices or --all-better");
@@ -371,6 +385,9 @@ async function proposedChanges(
 
 async function beforePlacement(release: Release, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
   if (!BEFORE_PLACEMENT.has(release.status!)) return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
+  if (opts.undo !== null) {
+    return fail("E_BAD_STATUS", `cannot undo from status ${release.status}: undo records are about a release in the library`, release.root_path);
+  }
   const root: RootRef = { dir: release.root_path!, sidecarPath: release.sidecar_path!, sidecar: release.sidecar! };
   if (opts.recover) return ok(emptyReply(release, "recovered"));
 
@@ -473,6 +490,50 @@ function retarget(root: RootRef, old: TagChoices | undefined, reply: TagApplyDat
 
 // ---- in the library ----------------------------------------------------------------------
 
+const scopeOf = (field: string): TagChoiceScope => (ALBUM_FIELD_SET.has(field) ? "album" : "track");
+
+/**
+ * An undo's changes (see the header): for each field of each file of
+ * `record`, the record's `before` when the file still has its `after`.
+ */
+function undoChanges(
+  record: UndoRecord,
+  release: Release,
+  reads: ReadonlyMap<string, TagReadFile>,
+): { changes: FileChange[]; applied: AppliedRow[]; skipped: SkippedRow[] } {
+  const keyOf = new Map(release.files.map((f) => [f.path, f.audio_hash]));
+  const out = { changes: [] as FileChange[], applied: [] as AppliedRow[], skipped: [] as SkippedRow[] };
+  for (const f of record.files) {
+    const fields = Object.keys(f.after);
+    const skipAll = (reason: SkippedRow["reason"]) => {
+      for (const field of fields) out.skipped.push({ path: f.path, field, scope: scopeOf(field), reason });
+    };
+    const read = reads.get(f.path);
+    if (!keyOf.has(f.path)) skipAll("bad_path");
+    else if (keyOf.get(f.path) !== f.audio_hash) skipAll("changed_since");
+    else if (notWritableReason(f.audio_hash, read ?? { refused: null, error: "unreadable" }) !== null) skipAll("not_writable");
+    else {
+      for (const name of fields) {
+        const scope = scopeOf(name);
+        if (!(TAG_FIELDS as readonly string[]).includes(name)) {
+          out.skipped.push({ path: f.path, field: name, scope, reason: "unknown_field" });
+          continue;
+        }
+        const field = name as TagField;
+        const current = read!.fields![field].values;
+        if (!sameValues(field, current, f.after[field]!)) {
+          out.skipped.push({ path: f.path, field, scope, reason: "changed_since" });
+          continue;
+        }
+        const value = f.before[field] ?? [];
+        out.changes.push({ path: f.path, field, value, expect: current, scope });
+        out.applied.push({ path: f.path, field, scope, before: current, after: value, source: "undo" });
+      }
+    }
+  }
+  return out;
+}
+
 async function libraryApply(
   release: Release,
   opts: TagApplyOpts,
@@ -485,13 +546,28 @@ async function libraryApply(
     return fail("E_BAD_STATUS", "cannot clear tag choices of a release in the library: stored choices exist only before placement", dir);
   }
   const journalPath = loadP3Config().journal_path!;
-  const reply = emptyReply(release, opts.recover ? "recovered" : "written");
+  const reply = emptyReply(release, opts.recover ? "recovered" : opts.undo !== null ? "undone" : "written");
   reply.recovered = recovered;
   if (opts.dryRun && owedRecovery(dir, release.id, listUndoRecords(journalPath)).length > 0) reply.issues.push("recovery_pending");
   if (opts.recover) return ok(reply);
 
   const tagIo = deps.tagIo ?? subprocessTagIo();
   try {
+    if (opts.undo !== null) {
+      const record = readUndoRecord(journalPath, opts.undo);
+      if (!record) return fail("E_NOT_FOUND", `no undo record ${opts.undo}`, dir);
+      if (!recordBelongs(record, release.id, dir))
+        return fail("E_BAD_ARGS", `undo record ${opts.undo} is about another release (${record.sidecar_id ?? record.release_dir})`, dir);
+      if (record.state !== "done")
+        return fail("E_BAD_ARGS", `undo record ${opts.undo} is ${record.state}: only a finished write ("done") can be undone`, dir);
+      const reads = await readTags(tagIo, dir, release.files.map((f) => f.path));
+      const plan = undoChanges(record, release, reads);
+      reply.applied = plan.applied;
+      reply.skipped = plan.skipped;
+      if (plan.changes.length === 0) return fail("E_UNDO_CONFLICT", `nothing to undo: ${skippedText(plan.skipped) || "the record holds no change"}`, dir);
+      if (opts.dryRun) return ok(reply);
+      return await write(reads, plan.changes, record, null);
+    }
     const errors: JsonError[] = [];
     const proposed = await proposedChanges(release, p, errors);
     if (!proposed) return { data: null, errors, exitCode: 2 };
@@ -506,24 +582,33 @@ async function libraryApply(
     // Spellings: remembered on the list in memory now (a dry run reports them), saved after the write.
     const spelling = p.remember ? rememberSpellings(checked.stored, p.rdir!, reply) : null;
     if (opts.dryRun) return ok(reply);
-    return await write(reads, expandChanges(checked.stored), spelling);
+    return await write(reads, expandChanges(checked.stored), null, spelling);
   } catch (e) {
     if (!(e instanceof TagIoError)) throw e;
     return fail("E_TAG_WRITER", `the tag I/O helper failed: ${e.message}`, dir);
   }
 
-  /** The two-phase write of `changes`; the spelling list saved after it. */
-  async function write(reads: Map<string, TagReadFile>, changes: FileChange[], spelling: ArtistSpelling | null): Promise<CommandResult<TagApplyData | null>> {
-    const result = await writeLibrary({ release, journalPath, changes, before: reads, tagIo });
+  /** The two-phase write of `changes` (an undo's when `undone` is set); the spelling list saved after it. */
+  async function write(
+    reads: Map<string, TagReadFile>,
+    changes: FileChange[],
+    undone: UndoRecord | null,
+    spelling: ArtistSpelling | null,
+  ): Promise<CommandResult<TagApplyData | null>> {
+    const result = await writeLibrary({ release, journalPath, changes, before: reads, tagIo, undoes: undone });
     if (!result.ok) return { data: null, errors: [result.error], exitCode: 2 };
     // A field tag_io found changed at write time was not written.
+    const reason: SkippedRow["reason"] = undone ? "changed_since" : "conflict";
     for (const c of result.conflicts) {
       const i = reply.applied.findIndex((r) => r.path === c.path && r.field === c.field);
       if (i < 0) continue;
       const [row] = reply.applied.splice(i, 1);
-      reply.skipped.push({ path: c.path, field: c.field, scope: row!.scope, reason: "conflict" });
+      reply.skipped.push({ path: c.path, field: c.field, scope: row!.scope, reason });
     }
-    if (reply.applied.length === 0) return fail("E_TAG_CONFLICT", `nothing to apply: ${skippedText(reply.skipped)}`, dir);
+    if (reply.applied.length === 0) {
+      const code = undone ? "E_UNDO_CONFLICT" : "E_TAG_CONFLICT";
+      return fail(code, `nothing to ${undone ? "undo" : "apply"}: ${skippedText(reply.skipped)}`, dir);
+    }
     reply.undo_id = result.undo_id;
     if (spelling) saveArtistSpelling(p.rdir!, spelling);
     return ok(reply);

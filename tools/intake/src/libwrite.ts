@@ -3,7 +3,7 @@
 // the library (src/commands-tagapply.ts) writes its tags in two phases
 // through a temp dir inside the release dir, so a failure or a crash leaves
 // either the old files or the new ones in place, never a half-written file.
-// Every write is journaled and gets an undo record (src/undo.ts).
+// Every write is journaled and can be undone (src/undo.ts).
 //
 // The temp dir is `<release dir>/.intake-tmp-<undo_id>/` (address.ts
 // TAG_TEMP_RE; skipped when a library dir is listed): `new/` holds the
@@ -33,8 +33,9 @@
 //    file: E_TAG_CONFLICT); uchg is cleared on the original if it had it;
 //    the original is renamed into orig/, then the copy into place; the new
 //    file gets the original's mode, atime and mtime, then its uchg.
-// 4. Commit: the journal line `retagged` (journalLine) is the commit point;
-//    then the record is set "done", the temp dir is deleted and the dir
+// 4. Commit: the journal line (journalLine: `retagged`, or `retag_undone`
+//    for an undo) is the commit point; then the record is set "done" (and
+//    an undone record gets `undone_at`), the temp dir is deleted and the dir
 //    flags set back.
 // A failure in phases 2-4 before the journal line renames everything back
 // (each new file to new/, each original into place, their uchg back), sets
@@ -54,8 +55,8 @@
 //   written and the temp dir gone: the write is finished: each new file
 //   gets its original's mode and times (from orig/) and its uchg, unless it
 //   already has uchg (its last step); the journal line is appended unless
-//   it is there; the record is set "done"; the temp dir is deleted.
-//   `finished`.
+//   it is there; the record is set "done" (an undone record gets
+//   `undone_at`); the temp dir is deleted. `finished`.
 //   "Every new file in place" is decided from names alone, never by reading
 //   tags or comparing bytes: the swap only renames, so for each file of the
 //   record orig/<path> exists, new/<path> does not and <release>/<path>
@@ -192,17 +193,27 @@ function dirsOf(dir: string, paths: readonly string[]): string[] {
   return [...new Set([dir, ...paths.map((p) => dirname(join(dir, p)))])];
 }
 
-/** The journal line of a write's record; `prev` the release's latest record, for audio_hashes. */
+/** The journal line of a write's record (see the header); `prev` the release's latest record, for audio_hashes. */
 function journalLine(record: UndoRecord, prev: JournalRecord, dir: string, journalPath: string): JournalRecord {
+  const undo = record.undoes !== undefined;
   return {
-    seq: nextSeq(journalPath), ts: isoLocal(), event: "retagged", sidecar_id: record.sidecar_id ?? prev.sidecar_id,
-    audio_hashes: prev.audio_hashes, target_path: dir, cli_version: CLI_VERSION, undo_id: record.undo_id, tag_changes: tagChangeCount(record),
+    seq: nextSeq(journalPath), ts: isoLocal(), event: undo ? "retag_undone" : "retagged", sidecar_id: record.sidecar_id ?? prev.sidecar_id,
+    audio_hashes: prev.audio_hashes, target_path: dir, cli_version: CLI_VERSION,
+    undo_id: undo ? record.undoes : record.undo_id, ...(undo ? { redo_id: record.undo_id } : {}), tag_changes: tagChangeCount(record),
   };
 }
 
-/** Whether the journal has the `retagged` line of `undoId`'s write. */
+/** Whether the journal has the line of `undoId`'s write (`retagged` by undo_id, `retag_undone` by redo_id). */
 function journaled(journalPath: string, undoId: string): boolean {
-  return readJournal(journalPath).some((r) => r.event === "retagged" && r.undo_id === undoId);
+  return readJournal(journalPath).some(
+    (r) => (r.event === "retagged" && r.undo_id === undoId) || (r.event === "retag_undone" && r.redo_id === undoId),
+  );
+}
+
+/** Set `undone_at` on the record `undoId` (the undo's commit). */
+function markUndone(journalPath: string, undoId: string): void {
+  const rec = readUndoRecord(journalPath, undoId);
+  if (rec) writeUndoRecord(journalPath, { ...rec, undone_at: isoLocal() });
 }
 
 // ---- the write ---------------------------------------------------------------------
@@ -216,6 +227,8 @@ export interface LibraryWrite {
   /** tag_io's read of the release's files, the one the changes were checked against. */
   before: ReadonlyMap<string, TagReadFile>;
   tagIo: TagIoClient;
+  /** For an undo: the record it undoes (journal `retag_undone`, its `undone_at`). */
+  undoes: UndoRecord | null;
 }
 
 export type LibraryWriteResult =
@@ -305,7 +318,8 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
     phase = "write_ahead";
     hook("write_ahead", null);
     record = {
-      undo_id: undoId, sidecar_id: w.release.id, release_dir: dir, state: "pending", ts: isoLocal(), cli_version: CLI_VERSION, files,
+      undo_id: undoId, sidecar_id: w.release.id, release_dir: dir, state: "pending", ts: isoLocal(), cli_version: CLI_VERSION,
+      ...(w.undoes ? { undoes: w.undoes.undo_id } : {}), files,
     };
     writeUndoRecord(w.journalPath, record);
 
@@ -348,6 +362,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
     phase = "committed";
     hook("commit_record", null);
     writeUndoRecord(w.journalPath, { ...record, state: "done" });
+    if (w.undoes) markUndone(w.journalPath, w.undoes.undo_id);
     hook("commit_cleanup", null);
     removeTemp(tmp);
     restoreDirs();
@@ -465,6 +480,7 @@ function recoverOne(dir: string, id: string, journalPath: string): { outcome: "f
           appendJournal(journalPath, journalLine(rec, prev, dir, journalPath));
         }
         writeUndoRecord(journalPath, { ...rec, state: "done" });
+        if (rec.undoes) markUndone(journalPath, rec.undoes);
         if (hasTmp) removeTemp(tmp);
         return { outcome: "finished" };
       }
@@ -528,4 +544,41 @@ function rollBackFromOrig(dir: string, tmp: string, flagged: readonly string[]):
   }
   setImmutable(flagged.filter((rel) => !stuck.includes(rel) && present(join(dir, rel))).map((rel) => join(dir, rel)), true);
   return stuck;
+}
+
+// ---- what `tags` shows ----------------------------------------------------------------
+
+export interface UndoSummary {
+  undo_id: string;
+  ts: string;
+  tag_changes: number;
+  state: UndoState;
+}
+
+/** The journal seq of each undo record's write (`placed`/`retagged` by undo_id, `retag_undone` by redo_id). */
+export function journalSeqs(journal: readonly JournalRecord[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of journal) {
+    const id = r.event === "retag_undone" ? r.redo_id : r.event === "placed" || r.event === "retagged" ? r.undo_id : undefined;
+    if (id) out.set(id, r.seq);
+  }
+  return out;
+}
+
+/**
+ * A library release's undo records, newest first: by `ts` (seconds), then
+ * by the journal seq of the write (`seqs`; a record never journaled, pending
+ * or rolled back, counts as newest), then by id. Matched by the release's
+ * sidecar id when it has one, else by its release dir.
+ */
+export function undoSummaries(
+  release: Pick<Release, "id" | "release_dir">,
+  records: readonly UndoRecord[],
+  seqs: ReadonlyMap<string, number> = new Map(),
+): UndoSummary[] {
+  const mine = records.filter((r) => (release.id !== null ? r.sidecar_id === release.id : release.release_dir !== null && sameDir(r.release_dir, release.release_dir)));
+  const seq = (id: string) => seqs.get(id) ?? Number.MAX_SAFE_INTEGER;
+  return mine
+    .map((r) => ({ undo_id: r.undo_id, ts: r.ts, tag_changes: tagChangeCount(r), state: r.state }))
+    .sort((a, b) => (a.ts !== b.ts ? (a.ts < b.ts ? 1 : -1) : seq(b.undo_id) - seq(a.undo_id) || (a.undo_id < b.undo_id ? 1 : -1)));
 }

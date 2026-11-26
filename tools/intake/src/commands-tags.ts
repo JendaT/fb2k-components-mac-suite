@@ -23,8 +23,10 @@
 //     did not align get no candidates from it;
 //   - `not_writable` and each track's `writable` (tagio.ts
 //     notWritableReason); `choices`: the sidecar's stored tag choices
-//     (tag-apply before placement), null without; `undo: []` until undo
-//     exists; `issues` per release;
+//     (tag-apply before placement), null without; `issues` per release;
+//   - `undo`: a library release's undo records (by its sidecar id, else its
+//     release dir), newest first, {undo_id, ts, tag_changes, state}
+//     (libwrite.ts undoSummaries); [] before placement;
 //   - the issue `recovery_pending` when a library release has an
 //     interrupted tag write (a temp dir in the release dir, or a pending
 //     undo record about it: libwrite.ts owedRecovery). `tags` never
@@ -60,7 +62,8 @@ import { discogsClient, loadDiscogsToken, type CacheMode, type DiscogsClientOpti
 import {
   candidateValue, combineJudgements, ID_FIELDS, judge, withAgreement, type CandidateSource, type Hint, type Judgement, type Reason,
 } from "./hints.ts";
-import { owedRecovery } from "./libwrite.ts";
+import { readJournal } from "./journal.ts";
+import { journalSeqs, owedRecovery, undoSummaries, type UndoSummary } from "./libwrite.ts";
 import { shimCommand, subprocessShim, type ShimReleaseProvider } from "./providers.ts";
 import { loadArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import {
@@ -167,7 +170,7 @@ export interface TagsRelease {
   not_writable: { path: string; reason: NotWritableReason }[];
   /** The sidecar's stored tag choices (tag-apply before placement), with `stale` when set; null without. */
   choices: TagChoices | null;
-  undo: never[];
+  undo: UndoSummary[];
   issues: string[];
 }
 
@@ -238,14 +241,16 @@ export async function cmdTags(args: string[], opts: TagsOpts, deps: TagsDeps = {
   if (switching && releases.length > 1) return fail("E_BAD_ARGS", "--mb and --discogs take exactly one release (this ref names several)");
 
   const rows: TagsRelease[] = [];
-  let records: UndoRecord[] | null = null;
+  let store: { records: UndoRecord[]; seqs: Map<string, number> } | null = null;
   for (const release of releases) {
     const row = await compare(release, errors);
     if (!row) continue;
     if (release.files_from === "library") {
-      // The undo store, read once (journal.path is configured: the release was found through it).
-      records ??= listUndoRecords(loadP3Config().journal_path!);
-      if (owedRecovery(release.release_dir!, release.id, records).length > 0) row.issues.push("recovery_pending");
+      // The undo store and the journal, read once (journal.path is configured: the release was found through it).
+      const journalPath = loadP3Config().journal_path!;
+      store ??= { records: listUndoRecords(journalPath), seqs: journalSeqs(readJournal(journalPath)) };
+      row.undo = undoSummaries(release, store.records, store.seqs);
+      if (owedRecovery(release.release_dir!, release.id, store.records).length > 0) row.issues.push("recovery_pending");
     }
     rows.push(row);
   }
