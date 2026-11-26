@@ -40,12 +40,13 @@ export function setupCorpus(): Corpus {
 /**
  * The test-run isolation variables (test/preload.ts) for a CLI child whose
  * environment is built by hand rather than from `...process.env`: without
- * them the child would use ~/.cache/intake.
+ * them the child would use ~/.cache/intake and ~/.config/intake/discogs_token.
  */
 export function isolatedEnv(): Record<string, string> {
   const cache = process.env.INTAKE_CACHE_DIR;
-  if (!cache) throw new Error("INTAKE_CACHE_DIR is not set: run the tests from tools/intake (bunfig.toml preload)");
-  return { INTAKE_CACHE_DIR: cache };
+  const token = process.env.INTAKE_DISCOGS_TOKEN_FILE;
+  if (!cache || !token) throw new Error("test isolation env is not set: run the tests from tools/intake (bunfig.toml preload)");
+  return { INTAKE_CACHE_DIR: cache, INTAKE_DISCOGS_TOKEN_FILE: token };
 }
 
 /**

@@ -255,6 +255,7 @@ export async function identifyRoots(
       }
       const outcome = await identifyRoot(root.dir, root.sidecar, {
         discogs: providers.discogs,
+        discogsIssue: providers.discogsIssue ?? null,
         shim: providers.shim,
         acceptDistance: cfg.shim_accept_distance,
         now: () => new Date(),

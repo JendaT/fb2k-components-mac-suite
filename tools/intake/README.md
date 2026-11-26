@@ -88,10 +88,38 @@ nothing. A rewrite keeps top-level keys the CLI does not know, in place, and
 keeps zero counts and empty distributions, which carry no evidence.
 
 Identify/assign run fully offline by default; network evidence is opt-in via
-`DISCOGS_TOKEN` and `LASTFM_API_KEY` (similar-artist cache under
+a Discogs token (below) and `LASTFM_API_KEY` (similar-artist cache under
 `INTAKE_CACHE_DIR`, default `~/.cache/intake`). The exception is the beets
 hard path below: once the shim finds beets, it queries MusicBrainz. Without
 beets, identification degrades to `unconfirmed` and flags review.
+
+### Discogs
+
+The token is `DISCOGS_TOKEN` if set, else the first line of
+`~/.config/intake/discogs_token` (a personal access token from the Discogs
+settings), so a foobar2000 started from the Finder needs no wrapper.
+`INTAKE_DISCOGS_TOKEN_FILE` names another file. Create the file readable by
+you only (`chmod 600 ~/.config/intake/discogs_token`): a token file group or
+others can read is refused, Discogs is not used, and every root identify
+works on gets the issue `discogs_token_file_mode` (reported where
+`discogs_unreachable` is). No token, or an empty file, means no Discogs and
+no issue. The token is sent in the Authorization header only; it never
+reaches a URL, a cache file, a log or the JSON output.
+
+Requests (`src/discogs.ts`) go through a rate limiter whose state,
+`<cache dir>/discogs/limiter.json`, is shared by every intake process, since
+Discogs counts per IP (60 requests a minute with a token, over a moving 60 s
+window). It starts at 1 request/s and slows down when Discogs'
+`X-Discogs-Ratelimit-Remaining` drops below 5. After an HTTP 429 every intake
+process waits out `Retry-After` (else 60 s); a lookup waits at most 2 minutes
+in total, then counts as `discogs_unreachable`.
+
+Responses are cached in `<cache dir>/discogs/{release,search,artist}/`: a
+release for 30 days, an artist for 90, a search for 7, and a real empty
+result (a search with no hits, a 404) for 1 day. A failed request is never
+cached. Entries are written to a temp file and renamed, so a killed run
+leaves the old entry or none. identify's search and assign's artist aliases
+go through the cache; delete the dir to start over.
 
 ### Archive entry names
 
@@ -283,6 +311,13 @@ bun run scripts/gen-fixtures.ts        # regenerate fixture corpus (ffmpeg)
 bun run scripts/gen-fixtures.ts --only=todo/Foo   # add/refresh one fixture in place
 bun run scripts/bless-golden.ts        # re-bless golden expectations
 ```
+
+`bun test` preloads `test/preload.ts` (`bunfig.toml`): `INTAKE_CACHE_DIR`
+and `INTAKE_DISCOGS_TOKEN_FILE` point into a fresh temp dir, removed after
+the run, so no test touches `~/.cache/intake` or reads a real token. A test
+that builds a CLI child's environment by hand adds `isolatedEnv()` from
+`test/helpers.ts`. Discogs tests use a stub fetch or a fake server on
+127.0.0.1; nothing in the suite reaches the network.
 
 `--only=<relpath prefix>` skips the wipe and generates just the matching
 fixtures, so previously committed audio bytes — and the goldens keyed to their

@@ -10,6 +10,12 @@ import { isoLocal, normKey } from "./util.ts";
 
 export interface IdentifyDeps {
   discogs: DiscogsProvider | null;
+  /**
+   * Why Discogs is off, when the user should hear about it (Providers
+   * discogsIssue, e.g. `discogs_token_file_mode`): recorded where an
+   * unreachable Discogs records `discogs_unreachable`.
+   */
+  discogsIssue?: string | null;
   shim: ShimProvider | null;
   acceptDistance: number; // shim distance acceptance threshold (doc 02: 0.15)
   now: () => Date;
@@ -82,7 +88,9 @@ export async function identifyRoot(dir: string, sidecar: Sidecar, deps: Identify
   }
 
   // Fast path step 3 — Discogs confirmation.
-  if (deps.discogs && base.artist && base.album) {
+  if (deps.discogsIssue && base.artist && base.album) {
+    issues.push(deps.discogsIssue);
+  } else if (deps.discogs && base.artist && base.album) {
     const results = await deps.discogs.searchRelease({
       artist: base.artist,
       album: base.album,

@@ -8,29 +8,14 @@ import { basename, isAbsolute, join } from "node:path";
 import { CLI_VERSION, type IdentCandidate } from "./types.ts";
 import type { SimilarArtist } from "./assign.ts";
 import { DEFAULT_ASSIGN_CONFIG } from "./config.ts";
+import { httpDiscogs, loadDiscogsToken, type DiscogsSearchQuery, type DiscogsSearchResult } from "./discogs.ts";
 import { runTool, type ToolRun } from "./proc.ts";
 import { cacheDir, sha1Hex } from "./util.ts";
 
 // The tool name and version only: no URL, no account handle, nothing that
-// identifies the person running it reaches Discogs or Last.fm.
+// identifies the person running it reaches Last.fm (src/discogs.ts sends the
+// same to Discogs).
 const USER_AGENT = `jl-intake/${CLI_VERSION}`;
-
-export interface DiscogsSearchQuery {
-  artist?: string;
-  album?: string;
-  catno?: string;
-}
-
-export interface DiscogsSearchResult {
-  release_id: string;
-  artist: string | null;
-  album: string | null;
-  year: string | null;
-  label: string | null;
-  catno: string | null;
-  styles: string[];
-  genres: string[];
-}
 
 export interface DiscogsProvider {
   searchRelease(q: DiscogsSearchQuery): Promise<DiscogsSearchResult[] | null>;
@@ -51,67 +36,10 @@ export interface ShimProvider {
 }
 
 // ---- Discogs ---------------------------------------------------------------
+// The client (rate limiter, cache, token file) lives in src/discogs.ts.
 
-export function httpDiscogs(token: string): DiscogsProvider {
-  const get = async (url: string): Promise<Record<string, unknown> | null> => {
-    try {
-      const res = await fetch(url, {
-        headers: { "User-Agent": USER_AGENT, Authorization: `Discogs token=${token}` },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) return null;
-      return (await res.json()) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  };
-  return {
-    async searchRelease(q) {
-      const params = new URLSearchParams({ type: "release", per_page: "5" });
-      if (q.artist) params.set("artist", q.artist);
-      if (q.album) params.set("release_title", q.album);
-      if (q.catno) params.set("catno", q.catno);
-      const doc = await get(`https://api.discogs.com/database/search?${params}`);
-      const results = doc?.results;
-      if (!Array.isArray(results)) return null;
-      return results.map((r: Record<string, unknown>) => {
-        const title = typeof r.title === "string" ? r.title : "";
-        const dash = title.indexOf(" - ");
-        return {
-          release_id: String(r.id ?? ""),
-          artist: dash > 0 ? title.slice(0, dash) : null,
-          album: dash > 0 ? title.slice(dash + 3) : title || null,
-          year: r.year != null ? String(r.year) : null,
-          label: Array.isArray(r.label) && typeof r.label[0] === "string" ? r.label[0] : null,
-          catno: typeof r.catno === "string" ? r.catno : null,
-          styles: Array.isArray(r.style) ? r.style.filter((x): x is string => typeof x === "string") : [],
-          genres: Array.isArray(r.genre) ? r.genre.filter((x): x is string => typeof x === "string") : [],
-        };
-      });
-    },
-    async artistAliases(name) {
-      const search = await get(
-        `https://api.discogs.com/database/search?${new URLSearchParams({ type: "artist", q: name, per_page: "1" })}`,
-      );
-      const first = Array.isArray(search?.results) ? (search.results[0] as Record<string, unknown>) : null;
-      if (!first?.id) return null;
-      const artistId = Number(first.id); // Discogs ids are positive integers; reject anything else before it reaches the URL path
-      if (!Number.isInteger(artistId) || artistId <= 0) return null;
-      const artist = await get(`https://api.discogs.com/artists/${artistId}`);
-      if (!artist) return null;
-      const names: string[] = [];
-      for (const k of ["aliases", "groups"]) {
-        const list = artist[k];
-        if (Array.isArray(list)) {
-          for (const a of list) if (typeof a?.name === "string") names.push(a.name);
-        }
-      }
-      const variations = artist.namevariations;
-      if (Array.isArray(variations)) for (const v of variations) if (typeof v === "string") names.push(v);
-      return names;
-    },
-  };
-}
+export { httpDiscogs, loadDiscogsToken };
+export type { DiscogsSearchQuery, DiscogsSearchResult };
 
 // ---- Last.fm similar artists, cached ---------------------------------------
 
@@ -280,6 +208,12 @@ export function subprocessShim(
 
 export interface Providers {
   discogs: DiscogsProvider | null;
+  /**
+   * Why Discogs is off when the user should hear about it (a token file
+   * group or others can read: `discogs_token_file_mode`), else null or
+   * absent. identify reports it where it reports `discogs_unreachable`.
+   */
+  discogsIssue?: string | null;
   similar: SimilarProvider | null;
   shim: ShimProvider | null;
 }
@@ -290,10 +224,12 @@ export interface ProviderOptions {
 }
 
 export function buildProviders(opts: ProviderOptions = {}): Providers {
-  const discogsToken = process.env.DISCOGS_TOKEN;
+  // DISCOGS_TOKEN, else the token file (src/discogs.ts loadDiscogsToken).
+  const discogs = loadDiscogsToken();
   const lastfmKey = process.env.LASTFM_API_KEY;
   return {
-    discogs: discogsToken ? httpDiscogs(discogsToken) : null,
+    discogs: discogs.token !== null ? httpDiscogs(discogs.token) : null,
+    discogsIssue: discogs.token !== null ? null : discogs.issue,
     similar: lastfmKey ? cachedSimilar(httpLastfm(lastfmKey)) : null,
     shim: subprocessShim(shimCommand(), opts.shimTimeoutMs),
   };

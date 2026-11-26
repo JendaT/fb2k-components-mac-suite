@@ -292,8 +292,9 @@ export function isoLocal(d: Date = new Date()): string {
 
 /**
  * intake's local cache dir: INTAKE_CACHE_DIR, else ~/.cache/intake. Holds the
- * Last.fm similar-artist cache and the lock files (src/lock.ts). Never an
- * income folder or a library dir.
+ * Last.fm similar-artist cache, the Discogs cache and rate-limiter state
+ * (src/discogs.ts) and the lock files (src/lock.ts). Never an income folder
+ * or a library dir.
  */
 export function cacheDir(): string {
   return process.env.INTAKE_CACHE_DIR || join(homedir(), ".cache", "intake");
