@@ -1,17 +1,21 @@
-// `intake tag-apply` before placement (tag plan step 8): store the tag
-// choices the dialog made (or "apply all better") in the sidecar, or clear
-// them. Execute writes them to the library copies (commands-p3.ts). Not in
-// doc 03 yet: dispatched only behind the developer switch that enables
-// `tags` (cli.ts), until amendment 004 adopts the shape.
+// `intake tag-apply` (tag plan steps 8 and 9): store the tag choices the
+// dialog made (or "apply all better") in the sidecar before placement, or
+// clear them; write them to a release in the library. Execute writes stored
+// choices to the library copies (commands-p3.ts); the library write is
+// src/libwrite.ts.
+// Not in doc 03 yet: dispatched only behind the developer switch that
+// enables `tags` (cli.ts), until amendment 004 adopts the shape.
 //
-// `intake tag-apply <id|root> (--choices <file> | --all-better [--fields F,...]
-//  [--mb <id>] [--discogs <id>] | --clear) [--remember-artist] [--dry-run] --json`
+// `intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> |
+//  --all-better [--fields F,...] [--mb <id>] [--discogs <id>] | --clear)
+//  [--remember-artist] [--dry-run] --json`
+// (`--undo` and `--recover` are parsed and answered "not built yet".)
 //
-// - One release, addressed as `tags` addresses it (src/address.ts). Before
-//   placement only: `resolved`, `proposed` or `approved`. `new`, `placing`
-//   and `rejected` are E_BAD_STATUS. A placed release, a library release
-//   (`--release-dir`, an id found through the journal), `--undo` and
-//   `--recover` are run 6: E_BAD_ARGS "not built yet".
+// - One release, addressed as `tags` addresses it (src/address.ts). `new`,
+//   `placing` and `rejected` are E_BAD_STATUS; a library release whose tier
+//   root is not mounted is E_NO_TARGET.
+//
+// Before placement (`resolved`, `proposed`, `approved`):
 // - Under the album lock (commands-p2 lockRoot, command `tag-apply`) the
 //   sidecar is re-read, the status checked again, the files' current tags
 //   read through tag_io (which also checks the writer: tag_io must start and
@@ -32,12 +36,6 @@
 //   selectAllBetter's `ambiguous` rows are reported as skipped; the rows it
 //   leaves out by design (an artist field not named, typography, an ID3v2.3
 //   join, an id change) are not rows: they were never "better" to apply.
-// - `--remember-artist` (and every apply when REMEMBER_SPELLING_ONLY_WHEN_ASKED
-//   is false): each value entry of every stored ARTIST/ALBUMARTIST change is
-//   remembered in artist-spelling.yaml (rules.ts rememberSpelling) and the
-//   list saved. `replaced_spelling` is the first spelling it replaced (null
-//   when none); `replaced_spellings` (additive, flagged for amendment 004)
-//   lists every one, in order, when one call replaces several.
 // - Folder name (question 3, tagchoices.ts FOLDER_NAME_CHOICE_FIELDS):
 //   album-level choices of ALBUMARTIST, ALBUM, DATE, LABEL and CATALOGNUMBER
 //   name the target folder, never the collection. When the root has a
@@ -45,32 +43,55 @@
 //   target_path is rebuilt (retarget) and the reply's `target_path` is
 //   {before, after}; else null. A rebuilt target on a missing or unmounted
 //   tier root: E_NO_TARGET, nothing stored.
+//
+// In the library (a `placed`/`gc_done` sidecar, an id found through the
+// journal, `--release-dir`):
+// - Every form but `--dry-run` takes the album lock (by sidecar id; a
+//   release known only through the journal by the record's sidecar_id)
+//   before the release's files are checked (address.ts prepareLibrary).
+// - `--choices`/`--all-better`: the same checks as before placement against
+//   the library files' tags (bad_path, unknown_field, not_writable,
+//   bad_expect, the album expect list, conflict), then the two-phase write
+//   (libwrite.ts writeLibrary). Nothing is stored in the sidecar.
+//   `mode: "written"`, `undo_id` the new undo record (null when no value
+//   changed). A field tag_io finds changed at write time is skipped
+//   `conflict`.
+// - `--clear`: E_BAD_STATUS (stored choices exist only before placement).
+//
+// Every form:
+// - `--remember-artist` (and every apply when REMEMBER_SPELLING_ONLY_WHEN_ASKED
+//   is false): each value entry of every applied ARTIST/ALBUMARTIST change is
+//   remembered in artist-spelling.yaml (rules.ts rememberSpelling) and the
+//   list saved after the store or write. `replaced_spelling` is the first
+//   spelling it replaced (null when none); `replaced_spellings` (additive,
+//   flagged for amendment 004) lists every one, in order.
 // - `--dry-run`: the same reply, `mode` what would happen. Nothing is
-//   written (no sidecar, no spelling file), no lock is taken, nothing is
-//   recovered.
-// - Reply (`data`, one object): {id, root_path, release_dir: null, mode:
-//   "stored" | "cleared", recovered: null, applied, skipped, target_path,
-//   replaced_spelling, replaced_spellings, undo_id: null}. Exit 0, also
-//   with skipped rows (a partial apply). When nothing can be applied:
-//   E_TAG_CONFLICT (exit 2), nothing stored (a stored set stays as it
-//   was). Doc 03 gives exit 2 `data: null`, so the skipped rows are listed
-//   in the error's message (`<path|album> <FIELD>: <reason>; ...`).
+//   written (no sidecar, no library file, no undo record or journal line, no
+//   spelling file), no lock is taken.
+// - Reply (`data`, one object): {id, root_path, release_dir, mode,
+//   recovered: null, applied, skipped, target_path, replaced_spelling,
+//   replaced_spellings, undo_id}. Exit 0, also with skipped rows (a partial
+//   apply). When nothing can be applied: E_TAG_CONFLICT (exit 2), nothing
+//   stored or written. Doc 03 gives exit 2 `data: null`, so the skipped rows
+//   are listed in the error's message (`<path|album> <FIELD>: <reason>; ...`).
 
 import { readFileSync } from "node:fs";
-import { resolveReleases } from "./address.ts";
+import { resolveReleases, type Release } from "./address.ts";
 import { type CommandResult, type CommonOpts } from "./commands.ts";
 import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, writeSidecarWithEvent, type RootRef } from "./commands-p2.ts";
 import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
-import { loadAssignConfig, rulesDir } from "./config.ts";
+import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
 import { selectAllBetter, type FieldRow } from "./hints.ts";
-import { loadArtistSpelling, rememberSpelling, saveArtistSpelling } from "./rules.ts";
+import { writeLibrary } from "./libwrite.ts";
+import { acquireLock, isLockName, LockBusyError, lockedError, lockNameForDir, type LockHandle } from "./lock.ts";
+import { loadArtistSpelling, rememberSpelling, saveArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import type { LibraryProbe } from "./layout.ts";
 import {
-  folderNameInput, parseChoicesFile, sameFolderName, validateChanges, type AppliedRow, type ChoicesFile, type ProposedChange,
-  type SkippedRow,
+  expandChanges, folderNameInput, parseChoicesFile, sameFolderName, validateChanges, type AppliedRow, type ChoicesFile, type FileChange,
+  type ProposedChange, type SkippedRow,
 } from "./tagchoices.ts";
-import { subprocessTagIo, TAG_FIELDS, TagIoError, type TagField, type TagReadFile } from "./tagio.ts";
+import { subprocessTagIo, TAG_FIELDS, TagIoError, type TagField, type TagIoClient, type TagReadFile } from "./tagio.ts";
 import { targetTierProblem } from "./tierroot.ts";
 import type { JsonError, Sidecar, Status, TagChoices } from "./types.ts";
 import { isoLocal } from "./util.ts";
@@ -84,12 +105,15 @@ export const REMEMBER_SPELLING_ONLY_WHEN_ASKED = true;
 /** The statuses tag-apply's before-placement form works on. */
 const BEFORE_PLACEMENT: ReadonlySet<Status> = new Set<Status>(["resolved", "proposed", "approved"]);
 
+/** Statuses refused in every form (placing is refused by the addressing). */
+const REFUSED: ReadonlySet<Status> = new Set<Status>(["new", "rejected"]);
+
 /** The fields `remember` reads. */
 const ARTIST_FIELDS: ReadonlySet<TagField> = new Set<TagField>(["ARTIST", "ALBUMARTIST"]);
 
 const USAGE =
-  "usage: intake tag-apply <id|root> (--choices <file> | --all-better [--fields F,...] [--mb <id>] [--discogs <id>] | --clear) " +
-  "[--remember-artist] [--dry-run] --json";
+  "usage: intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> | --all-better [--fields F,...] [--mb <id>] [--discogs <id>] " +
+  "| --clear) [--remember-artist] [--dry-run] --json";
 
 export interface TagApplyOpts extends CommonOpts {
   choices: string | null;
@@ -110,10 +134,10 @@ export interface TagApplyDeps extends TagsDeps {
 }
 
 export interface TagApplyData {
-  id: string;
-  root_path: string;
-  release_dir: null;
-  mode: "stored" | "cleared";
+  id: string | null;
+  root_path: string | null;
+  release_dir: string | null;
+  mode: "stored" | "cleared" | "written";
   recovered: null;
   applied: AppliedRow[];
   skipped: SkippedRow[];
@@ -121,14 +145,16 @@ export interface TagApplyData {
   replaced_spelling: string | null;
   /** Additive (amendment 004 item): every spelling replaced, in order; replaced_spelling is the first. */
   replaced_spellings: string[];
-  undo_id: null;
+  undo_id: string | null;
 }
 
 function fail(code: string, msg: string, path: string | null = null): CommandResult<null> {
   return { data: null, errors: [{ code, msg, path }], exitCode: 2 };
 }
 
-const notBuilt = (what: string) => fail("E_BAD_ARGS", `${what} is not built yet (the library form comes with tag plan step 9)`);
+const ok = (data: TagApplyData): CommandResult<TagApplyData> => ({ data, errors: [], exitCode: 0 });
+
+const notBuilt = (what: string) => fail("E_BAD_ARGS", `${what} is not built yet (it comes with the rest of tag plan step 9)`);
 
 /** `--fields F,...` as fields, or the E_BAD_ARGS message. */
 function parseFields(list: string): TagField[] | string {
@@ -140,10 +166,14 @@ function parseFields(list: string): TagField[] | string {
 }
 
 /** The tag reads of `files` in `dir`, by path; a TagIoError throws. */
-async function readTags(deps: TagApplyDeps, dir: string, files: readonly string[]): Promise<Map<string, TagReadFile>> {
-  const tagIo = deps.tagIo ?? subprocessTagIo();
+async function readTags(tagIo: TagIoClient, dir: string, files: readonly string[]): Promise<Map<string, TagReadFile>> {
   const reply = await tagIo.read(dir, [...files]);
   return new Map(reply.files.map((f) => [f.path, f]));
+}
+
+/** The skipped rows as the E_TAG_CONFLICT message lists them. */
+function skippedText(rows: readonly SkippedRow[]): string {
+  return rows.map((r) => `${r.path ?? "album"} ${r.field}: ${r.reason}`).join("; ");
 }
 
 /** The changes "apply all better" takes from a comparison, with the rows it skips as ambiguous. */
@@ -168,6 +198,61 @@ function allBetterChanges(row: TagsRelease, fields: TagField[] | undefined): { c
   return { changes, skipped };
 }
 
+/**
+ * Remember each value entry of the ARTIST/ALBUMARTIST changes on the
+ * spelling list (loaded from `rdir`), noting replaced spellings in `reply`.
+ * Returns the list when it changed (the caller saves it), else null.
+ */
+function rememberSpellings(changes: readonly { field: TagField; value: string[] }[], rdir: string, reply: TagApplyData): ArtistSpelling | null {
+  const spelling = loadArtistSpelling(rdir);
+  let dirty = false;
+  for (const c of changes) {
+    if (!ARTIST_FIELDS.has(c.field)) continue;
+    for (const name of c.value) {
+      if (fold(name) === "") continue;
+      const before = spelling.canonical.length;
+      const old = rememberSpelling(spelling, name);
+      if (old !== null) reply.replaced_spellings.push(old);
+      if (old !== null || spelling.canonical.length !== before) dirty = true;
+    }
+  }
+  reply.replaced_spelling = reply.replaced_spellings[0] ?? null;
+  return dirty ? spelling : null;
+}
+
+/**
+ * The album locks of the library releases a non-dry call addresses
+ * (address.ts prepareLibrary): each lock is taken once (by the sidecar id;
+ * a dir without one by its path) and held until release().
+ */
+interface LibrarySession {
+  prepare: (dir: string, id: string | null, errors: JsonError[]) => Promise<boolean>;
+  release: () => void;
+}
+
+function librarySession(): LibrarySession {
+  const locks: LockHandle[] = [];
+  const held = new Set<string>();
+  return {
+    async prepare(dir, id, errors) {
+      const name = id !== null && isLockName(id) ? id : lockNameForDir(dir);
+      if (held.has(name)) return true;
+      try {
+        locks.push(acquireLock(name, { command: "tag-apply" }));
+      } catch (e) {
+        if (!(e instanceof LockBusyError)) throw e;
+        errors.push(lockedError(dir, e));
+        return false;
+      }
+      held.add(name);
+      return true;
+    },
+    release() {
+      for (const l of locks.reverse()) l.release();
+    },
+  };
+}
+
 export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagApplyDeps = {}): Promise<CommandResult<TagApplyData | null>> {
   // -- the form --
   const forms = [opts.choices !== null, opts.allBetter, opts.clear, opts.undo !== null, opts.recover].filter(Boolean).length;
@@ -175,11 +260,10 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   if (forms > 1) return fail("E_BAD_ARGS", "give one of --choices, --all-better, --clear, --undo, --recover");
   if (opts.undo !== null) return notBuilt("tag-apply --undo");
   if (opts.recover) return notBuilt("tag-apply --recover");
-  if (opts.releaseDir !== null) return notBuilt("tag-apply --release-dir");
   if (!opts.allBetter && (opts.fields !== null || opts.mb !== null || opts.discogs !== null))
     return fail("E_BAD_ARGS", "--fields, --mb and --discogs go with --all-better");
-  if (opts.clear && opts.rememberArtist) return fail("E_BAD_ARGS", "--remember-artist goes with --choices or --all-better");
-  if (args.length !== 1) return fail("E_BAD_ARGS", `tag-apply takes exactly one release. ${USAGE}`);
+  if (opts.rememberArtist && opts.choices === null && !opts.allBetter) return fail("E_BAD_ARGS", "--remember-artist goes with --choices or --all-better");
+  if (opts.releaseDir === null && args.length !== 1) return fail("E_BAD_ARGS", `tag-apply takes exactly one release. ${USAGE}`);
   const badId = releaseIdProblem(opts);
   if (badId) return fail("E_BAD_ARGS", badId);
   let fields: TagField[] | undefined;
@@ -200,44 +284,74 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
     if ("error" in parsed) return fail("E_BAD_ARGS", parsed.error, opts.choices);
     file = parsed;
   }
-  const remember = !opts.clear && (opts.rememberArtist || !REMEMBER_SPELLING_ONLY_WHEN_ASKED);
+  const applying = opts.choices !== null || opts.allBetter;
+  const remember = applying && (opts.rememberArtist || !REMEMBER_SPELLING_ONLY_WHEN_ASKED);
   const rdir = rulesDir();
   if (remember && !rdir) return fail("E_NO_RULES", "rules dir not found (INTAKE_RULES_DIR or ~/.config/intake/config.toml): no spelling list to remember in");
 
-  // -- the release --
+  // -- the release (a library one: locked while it is resolved) --
   const errors: JsonError[] = [];
   // The comparison loads the spelling list first: a malformed one is E_BAD_RULES before anything else.
   const compare = opts.allBetter ? comparator({ offline: false, refresh: false, mb: opts.mb, discogs: opts.discogs }, deps) : null;
-  const releases = await resolveReleases(args, { releaseDir: null, offline: false }, errors, deps);
-  if (errors.length > 0) return { data: null, errors, exitCode: 2 };
-  if (releases.length !== 1) return fail("E_BAD_ARGS", "tag-apply takes exactly one release (this ref names several)");
-  const release = releases[0]!;
-  if (release.files_from === "library") return notBuilt("tag-apply on a placed release");
-  if (!BEFORE_PLACEMENT.has(release.status!))
-    return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
+  const session = opts.dryRun ? null : librarySession();
+  try {
+    const releases = await resolveReleases(
+      args, { releaseDir: opts.releaseDir, offline: false }, errors, { ...deps, ...(session ? { prepareLibrary: session.prepare } : {}) },
+    );
+    if (errors.length > 0) return { data: null, errors, exitCode: 2 };
+    if (releases.length !== 1) return fail("E_BAD_ARGS", "tag-apply takes exactly one release (this ref names several)");
+    const release = releases[0]!;
+    if (release.status !== null && REFUSED.has(release.status))
+      return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
+    const pending: Pending = { file, compare, fields, remember, rdir };
+    if (release.files_from === "library") return await libraryApply(release, opts, deps, pending);
+    return await beforePlacement(release, opts, deps, pending);
+  } finally {
+    session?.release();
+  }
+}
+
+interface Pending {
+  file: ChoicesFile | null;
+  compare: ReturnType<typeof comparator> | null;
+  fields: TagField[] | undefined;
+  remember: boolean;
+  rdir: string | null;
+}
+
+/** The changes a --choices or --all-better call proposes (the comparison: may wait on the network); null after pushing errors. */
+async function proposedChanges(
+  release: Release,
+  p: Pending,
+  errors: JsonError[],
+): Promise<{ proposed: ProposedChange[]; preSkipped: SkippedRow[]; releasesUsed: TagChoices["releases"] } | null> {
+  if (!p.compare) return { proposed: p.file?.changes ?? [], preSkipped: [], releasesUsed: p.file?.releases ?? { mb: null, discogs: null } };
+  const row = await p.compare(release, errors);
+  if (!row) return null;
+  const { changes, skipped } = allBetterChanges(row, p.fields);
+  const id = (key: "mb" | "discogs") => {
+    const s = row.sources.find((x) => x.key === key);
+    return s && "release_id" in s ? s.release_id : null;
+  };
+  return { proposed: changes, preSkipped: skipped, releasesUsed: { mb: id("mb"), discogs: id("discogs") } };
+}
+
+// ---- before placement ------------------------------------------------------------------
+
+async function beforePlacement(release: Release, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
+  if (!BEFORE_PLACEMENT.has(release.status!)) return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
+  const root: RootRef = { dir: release.root_path!, sidecarPath: release.sidecar_path!, sidecar: release.sidecar! };
 
   // -- the changes (--all-better: before the lock, it may wait on the network) --
-  let proposed: ProposedChange[] = [];
-  let preSkipped: SkippedRow[] = [];
-  let releasesUsed: TagChoices["releases"] = file?.releases ?? { mb: null, discogs: null };
-  if (file) proposed = file.changes;
-  if (compare) {
-    const row = await compare(release, errors);
-    if (!row) return { data: null, errors, exitCode: 2 };
-    ({ changes: proposed, skipped: preSkipped } = allBetterChanges(row, fields));
-    const id = (key: "mb" | "discogs") => {
-      const s = row.sources.find((x) => x.key === key);
-      return s && "release_id" in s ? s.release_id : null;
-    };
-    releasesUsed = { mb: id("mb"), discogs: id("discogs") };
-  }
+  const errors: JsonError[] = [];
+  const proposed = opts.clear ? { proposed: [], preSkipped: [], releasesUsed: { mb: null, discogs: null } } : await proposedChanges(release, p, errors);
+  if (!proposed) return { data: null, errors, exitCode: 2 };
 
   // -- under the lock --
-  const root: RootRef = { dir: release.root_path!, sidecarPath: release.sidecar_path!, sidecar: release.sidecar! };
   const lock = lockRoot(root, "tag-apply", opts.dryRun, errors);
   if (!lock) return { data: null, errors, exitCode: 2 };
   try {
-    return await applyLocked(root, opts, deps, { proposed, preSkipped, releasesUsed, remember, rdir });
+    return await storeLocked(root, opts, deps, p, proposed);
   } catch (e) {
     if (!(e instanceof TagIoError)) throw e;
     return fail("E_TAG_WRITER", `the tag I/O helper failed: ${e.message}`, root.dir);
@@ -246,19 +360,19 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   }
 }
 
-interface Pending {
-  proposed: ProposedChange[];
-  preSkipped: SkippedRow[];
-  releasesUsed: TagChoices["releases"];
-  remember: boolean;
-  rdir: string | null;
+function emptyReply(release: Release, mode: TagApplyData["mode"]): TagApplyData {
+  return {
+    id: release.id, root_path: release.root_path, release_dir: release.release_dir, mode, recovered: null, applied: [], skipped: [],
+    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null,
+  };
 }
 
-async function applyLocked(
+async function storeLocked(
   root: RootRef,
   opts: TagApplyOpts,
   deps: TagApplyDeps,
   p: Pending,
+  proposed: { proposed: ProposedChange[]; preSkipped: SkippedRow[]; releasesUsed: TagChoices["releases"] },
 ): Promise<CommandResult<TagApplyData | null>> {
   const sc: Sidecar = root.sidecar;
   if (!BEFORE_PLACEMENT.has(sc.status)) return fail("E_BAD_STATUS", `cannot apply tags from status ${sc.status}`, root.dir);
@@ -275,49 +389,32 @@ async function applyLocked(
       if (problem) return { data: null, errors: [problem], exitCode: 2 };
       writeSidecarWithEvent(root, "tag_choices_cleared", opts.dryRun);
     }
-    return { data: reply, errors: [], exitCode: 0 };
+    return ok(reply);
   }
 
   // The files as the sidecar has them now (a resolve --force may have changed them since the early read).
   const files = sc.files.filter((f) => !f.quality_shadow).map((f) => ({ path: f.path, audio_hash: f.audio_hash }));
-  const reads = await readTags(deps, root.dir, files.map((f) => f.path));
-  const checked = validateChanges(p.proposed, { files, reads, albumIdFillOnly: opts.allBetter });
+  const reads = await readTags(deps.tagIo ?? subprocessTagIo(), root.dir, files.map((f) => f.path));
+  const checked = validateChanges(proposed.proposed, { files, reads, albumIdFillOnly: opts.allBetter });
   reply.applied = checked.applied;
-  reply.skipped = [...p.preSkipped, ...checked.skipped];
+  reply.skipped = [...proposed.preSkipped, ...checked.skipped];
   if (checked.stored.length === 0) {
     // Doc 03: exit 2 carries `data: null`, so the skipped rows go into the message.
-    const rows = reply.skipped.map((r) => `${r.path ?? "album"} ${r.field}: ${r.reason}`);
-    const why = rows.length > 0 ? `${rows.length} change(s) skipped (${rows.join("; ")})` : "the comparison has no better rows";
+    const why = reply.skipped.length > 0 ? `${reply.skipped.length} change(s) skipped (${skippedText(reply.skipped)})` : "the comparison has no better rows";
     return fail("E_TAG_CONFLICT", `nothing to apply: ${why}`, root.dir);
   }
   const old = sc.tag_choices;
   sc.tag_choices = {
-    made_at: isoLocal(), by: opts.allBetter ? "all-better" : "user", releases: p.releasesUsed, applied_at: null, changes: checked.stored,
+    made_at: isoLocal(), by: opts.allBetter ? "all-better" : "user", releases: proposed.releasesUsed, applied_at: null, changes: checked.stored,
   };
   const problem = retarget(root, old, reply, deps);
   if (problem) return { data: null, errors: [problem], exitCode: 2 };
 
   // Spellings: remembered on the list in memory now, saved after the sidecar.
-  let spelling: ReturnType<typeof loadArtistSpelling> | null = null;
-  let spellingDirty = false;
-  if (p.remember) {
-    spelling = loadArtistSpelling(p.rdir!);
-    for (const c of checked.stored) {
-      if (!ARTIST_FIELDS.has(c.field)) continue;
-      for (const name of c.value) {
-        if (fold(name) === "") continue;
-        const before = spelling.canonical.length;
-        const old = rememberSpelling(spelling, name);
-        if (old !== null) reply.replaced_spellings.push(old);
-        if (old !== null || spelling.canonical.length !== before) spellingDirty = true;
-      }
-    }
-    reply.replaced_spelling = reply.replaced_spellings[0] ?? null;
-  }
-
+  const spelling = p.remember ? rememberSpellings(checked.stored, p.rdir!, reply) : null;
   writeSidecarWithEvent(root, "tag_choices_stored", opts.dryRun);
-  if (spelling && spellingDirty && !opts.dryRun) saveArtistSpelling(p.rdir!, spelling);
-  return { data: reply, errors: [], exitCode: 0 };
+  if (spelling && !opts.dryRun) saveArtistSpelling(p.rdir!, spelling);
+  return ok(reply);
 }
 
 /**
@@ -340,4 +437,53 @@ function retarget(root: RootRef, old: TagChoices | undefined, reply: TagApplyDat
   if (problem) return { code: "E_NO_TARGET", msg: `cannot rename the target folder: ${problem}`, path: root.dir };
   if (p.target_path !== before) reply.target_path = { before, after: p.target_path };
   return null;
+}
+
+// ---- in the library ----------------------------------------------------------------------
+
+async function libraryApply(release: Release, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
+  const dir = release.release_dir!;
+  if (opts.clear) {
+    return fail("E_BAD_STATUS", "cannot clear tag choices of a release in the library: stored choices exist only before placement", dir);
+  }
+  const journalPath = loadP3Config().journal_path!;
+  const reply = emptyReply(release, "written");
+  const tagIo = deps.tagIo ?? subprocessTagIo();
+  try {
+    const errors: JsonError[] = [];
+    const proposed = await proposedChanges(release, p, errors);
+    if (!proposed) return { data: null, errors, exitCode: 2 };
+    const reads = await readTags(tagIo, dir, release.files.map((f) => f.path));
+    const checked = validateChanges(proposed.proposed, { files: release.files, reads, albumIdFillOnly: opts.allBetter });
+    reply.applied = checked.applied;
+    reply.skipped = [...proposed.preSkipped, ...checked.skipped];
+    if (checked.stored.length === 0) {
+      const why = reply.skipped.length > 0 ? `${reply.skipped.length} change(s) skipped (${skippedText(reply.skipped)})` : "the comparison has no better rows";
+      return fail("E_TAG_CONFLICT", `nothing to apply: ${why}`, dir);
+    }
+    // Spellings: remembered on the list in memory now (a dry run reports them), saved after the write.
+    const spelling = p.remember ? rememberSpellings(checked.stored, p.rdir!, reply) : null;
+    if (opts.dryRun) return ok(reply);
+    return await write(reads, expandChanges(checked.stored), spelling);
+  } catch (e) {
+    if (!(e instanceof TagIoError)) throw e;
+    return fail("E_TAG_WRITER", `the tag I/O helper failed: ${e.message}`, dir);
+  }
+
+  /** The two-phase write of `changes`; the spelling list saved after it. */
+  async function write(reads: Map<string, TagReadFile>, changes: FileChange[], spelling: ArtistSpelling | null): Promise<CommandResult<TagApplyData | null>> {
+    const result = await writeLibrary({ release, journalPath, changes, before: reads, tagIo });
+    if (!result.ok) return { data: null, errors: [result.error], exitCode: 2 };
+    // A field tag_io found changed at write time was not written.
+    for (const c of result.conflicts) {
+      const i = reply.applied.findIndex((r) => r.path === c.path && r.field === c.field);
+      if (i < 0) continue;
+      const [row] = reply.applied.splice(i, 1);
+      reply.skipped.push({ path: c.path, field: c.field, scope: row!.scope, reason: "conflict" });
+    }
+    if (reply.applied.length === 0) return fail("E_TAG_CONFLICT", `nothing to apply: ${skippedText(reply.skipped)}`, dir);
+    reply.undo_id = result.undo_id;
+    if (spelling) saveArtistSpelling(p.rdir!, spelling);
+    return ok(reply);
+  }
 }

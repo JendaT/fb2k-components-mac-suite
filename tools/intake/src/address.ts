@@ -1,7 +1,8 @@
 // Addressing for the tag commands (tag plan, "Addressing"): which release a
 // call is about, the dir its files are in, and each file's path and
-// audio_hash key. `intake tags` uses it; `tag-apply` will. Read-only:
-// sidecars and the journal are read, never written, and no lock is taken.
+// audio_hash key. `intake tags` and `intake tag-apply` use it. Read-only:
+// sidecars and the journal are read, never written, and no lock is taken
+// here (tag-apply's prepareLibrary hook takes one, see AddressDeps).
 //
 // A call takes one of two forms, never both:
 //
@@ -18,7 +19,8 @@
 //    - E_BAD_ARGS when the dir is relative, contains NUL, or is at or under
 //      an income folder (real paths, NFC).
 //    - The latest placed/retagged record whose target_path equals the dir
-//      (both NFC).
+//      (both NFC). A library tag write journals the dir's current path, so
+//      a dir found by hashes is found by path after its next write.
 //    - Failing that, and only without --offline and only when the dir is
 //      under a configured tier root: the dir's audio files are hashed
 //      (audioHash; non-audio files, AppleDouble `._` files and a tag write's
@@ -109,6 +111,14 @@ export interface AddressDeps {
   mountFs?: MountFs;
   /** Hashes one file; default audioHash. */
   hash?: (path: string) => Promise<HashResult>;
+  /**
+   * Called once a library release's dir is known to be readable (tier
+   * mounted, dir there) and its sidecar id known, before its files are
+   * checked or hashed (in the hash lookup: once the record is found).
+   * tag-apply takes the album lock there. false drops the release; the
+   * hook has pushed the error.
+   */
+  prepareLibrary?: (dir: string, id: string | null, errors: JsonError[]) => Promise<boolean>;
 }
 
 const nfc = (s: string): string => s.normalize("NFC");
@@ -210,6 +220,7 @@ export async function resolveReleases(
 ): Promise<Release[]> {
   const mountFs = deps.mountFs ?? DISK_MOUNT_FS;
   const hash = deps.hash ?? ((p: string) => audioHash(p));
+  const prepare = async (dir: string, id: string | null): Promise<boolean> => !deps.prepareLibrary || deps.prepareLibrary(dir, id, errors);
   let tiers: Record<string, TierDef> | null = null;
   const tierDefs = () => (tiers ??= loadAssignConfig().tiers);
   let journal: { path: string | null; records: JournalRecord[] } | null = null;
@@ -271,7 +282,7 @@ export async function resolveReleases(
   for (const root of rootsFromRefs([...refs], errors, missingIds)) {
     if (seen.has(root.sidecarPath)) continue;
     seen.add(root.sidecarPath);
-    const release = bySidecar(root);
+    const release = await bySidecar(root);
     if (release) out.push(release);
   }
   for (const id of [...new Set(missingIds)]) {
@@ -284,7 +295,7 @@ export async function resolveReleases(
   }
   return out;
 
-  function bySidecar(root: RootRef): Release | null {
+  async function bySidecar(root: RootRef): Promise<Release | null> {
     const sc = root.sidecar;
     if (sc.status === "placing") {
       errors.push({
@@ -312,7 +323,7 @@ export async function resolveReleases(
       return null;
     }
     const dir = resolve(record.target_path);
-    if (libraryProblem(dir) || !filesPresent(dir, files)) return null;
+    if (libraryProblem(dir) || !(await prepare(dir, sc.id)) || !filesPresent(dir, files)) return null;
     return { ...base, release_dir: dir, files_from: "library", base_dir: dir, record };
   }
 
@@ -325,7 +336,7 @@ export async function resolveReleases(
       return null;
     }
     const dir = resolve(record.target_path);
-    if (libraryProblem(dir)) return null;
+    if (libraryProblem(dir) || !(await prepare(dir, id))) return null;
     const files = await hashDir(dir);
     if (!files) return null;
     return {
@@ -349,7 +360,7 @@ export async function resolveReleases(
     });
     const byPath = recordByPath(recs, dir);
     if (byPath) {
-      if (libraryProblem(dir)) return null;
+      if (libraryProblem(dir) || !(await prepare(dir, byPath.sidecar_id ?? null))) return null;
       const files = await hashDir(dir);
       return files ? release(byPath, files, "path") : null;
     }
@@ -378,6 +389,7 @@ export async function resolveReleases(
       errors.push(noRecordError(dir, "none by path or by the audio hashes of its files"));
       return null;
     }
+    if (!(await prepare(dir, byHashes.sidecar_id ?? null))) return null;
     return release(byHashes, files, "hashes");
   }
 }

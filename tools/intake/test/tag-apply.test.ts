@@ -294,8 +294,9 @@ describe("arguments and statuses", () => {
     };
     expect(await bad({})).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("usage: intake tag-apply") });
     expect(await bad({ clear: true, allBetter: true })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("one of") });
-    for (const opts of [{ undo: "u_0123456789ab" }, { recover: true }, { clear: true, releaseDir: "/abs/dir" }])
+    for (const opts of [{ undo: "u_0123456789ab" }, { recover: true }])
       expect(await bad(opts)).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("not built yet") });
+    expect(await bad({ clear: true, releaseDir: "/abs/dir" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("no sidecar refs") });
     expect(await bad({ clear: true, fields: "TITLE" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--all-better") });
     expect(await bad({ clear: true, rememberArtist: true })).toMatchObject({ code: "E_BAD_ARGS" });
     expect(await bad({ allBetter: true, fields: "TITLE,GENRE" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("GENRE") });
@@ -320,7 +321,7 @@ describe("arguments and statuses", () => {
     expect(tagIo.reads).toEqual([]);
   });
 
-  test("statuses: new, placing and rejected refused; resolved, proposed and approved accepted; a placed release not built yet", async () => {
+  test("statuses: new, placing and rejected refused; resolved, proposed and approved accepted; a placed release goes to the library form", async () => {
     const file = choicesFile({ changes: [{ path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [] }] });
     for (const status of ["new", "placing", "rejected"] as const) {
       const { id, sidecarPath } = logicRoot(w, keys(["a.flac"]), { status });
@@ -334,7 +335,7 @@ describe("arguments and statuses", () => {
       const { id } = logicRoot(w, keys(["a.flac"]), { status });
       expect((await apply([id], { choices: file }, { tagIo: fakeTagIo({}) })).exitCode).toBe(0);
     }
-    // Placed: the library form is run 6.
+    // Placed: the library form (test/tag-library.test.ts); a dry run here.
     const placed = logicRoot(w, { "a.flac": "flacmd5:placed" }, { status: "placed" });
     const library = join(w.tierRoot, "[Example]", "[Releases]", `Placed ${w.seq}`);
     mkdirSync(library, { recursive: true });
@@ -343,8 +344,9 @@ describe("arguments and statuses", () => {
       seq: 9000 + w.seq, ts: "2026-11-26T00:00:00+01:00", event: "placed", sidecar_id: placed.id, audio_hashes: ["flacmd5:placed"],
       target_path: library, cli_version: "0.3.0",
     });
-    const r = await apply([placed.id], { choices: file }, { tagIo: fakeTagIo({}) });
-    expect(r.errors).toEqual([{ code: "E_BAD_ARGS", msg: expect.stringContaining("not built yet"), path: null }]);
+    const r = await apply([placed.id], { choices: file, dryRun: true }, { tagIo: fakeTagIo({}) });
+    expect(r.errors).toEqual([]);
+    expect(r.reply).toMatchObject({ id: placed.id, release_dir: library, mode: "written", undo_id: null, applied: [{ path: "a.flac", field: "TITLE" }] });
   });
 
   test("the album lock is taken (as tag-apply); a held lock is E_LOCKED; a dry run takes none and writes nothing", async () => {

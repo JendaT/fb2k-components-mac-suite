@@ -7,8 +7,10 @@
 //   whose stored values changed, exactly as tag_io read them before and
 //   after the write.
 // - Execute writes a record with state "done" after its commit point, for
-//   the tag choices it wrote to the library copies (commands-p3.ts); the
-//   library form (tag plan step 9) adds "pending" and "rolled_back".
+//   the tag choices it wrote to the library copies (commands-p3.ts).
+// - A library write (src/libwrite.ts) writes it "pending" before its first
+//   rename (write-ahead), then sets "done" after its journal line, or
+//   "rolled_back" once everything is renamed back.
 // - Written through a temp file, fsynced, then renamed: a killed write
 //   leaves no record or the whole one.
 // - Retention (question 9, working default): kept forever; nothing deletes
@@ -39,11 +41,13 @@ export interface UndoFile {
   after: FieldValuesMap;
 }
 
+export type UndoState = "pending" | "done" | "rolled_back";
+
 export interface UndoRecord {
   undo_id: string;
   sidecar_id: string | null;
   release_dir: string;
-  state: "pending" | "done" | "rolled_back";
+  state: UndoState;
   ts: string;
   cli_version: string;
   files: UndoFile[];
@@ -116,4 +120,9 @@ export function undoFiles(
     if (Object.keys(file.before).length > 0) out.push(file);
   }
   return out;
+}
+
+/** The number of field changes a record holds: every (file, field) pair. */
+export function tagChangeCount(record: Pick<UndoRecord, "files">): number {
+  return record.files.reduce((n, f) => n + Object.keys(f.after).length, 0);
 }

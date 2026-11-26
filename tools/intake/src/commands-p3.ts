@@ -395,7 +395,7 @@ function planFiles(root: RootRef): PlacePlan {
  * a failing tree is hashed in full rather than short-circuiting, which costs
  * I/O only in the exceptional case.
  */
-async function verifyTree(base: string, audio: { to: string; hash: string }[]): Promise<string | null> {
+export async function verifyTree(base: string, audio: { to: string; hash: string }[]): Promise<string | null> {
   const results = await mapLimit(audio, IO_CONCURRENCY, async (a) => {
     const p = join(base, a.to);
     if (!existsSync(p)) return `missing: ${a.to}`;
@@ -408,7 +408,7 @@ async function verifyTree(base: string, audio: { to: string; hash: string }[]): 
   return results.find((r) => r !== null) ?? null;
 }
 
-function fsyncFile(path: string): void {
+export function fsyncFile(path: string): void {
   const fd = openSync(path, "r+");
   try {
     fsyncSync(fd);
@@ -709,7 +709,7 @@ export async function cmdExecute(
  * makes the removal fail with EPERM: then uchg is cleared on the temp dir's
  * tree and the removal runs again.
  */
-function removeTemp(tmp: string): void {
+export function removeTemp(tmp: string): void {
   try {
     rmSync(tmp, { recursive: true, force: true });
     return;
