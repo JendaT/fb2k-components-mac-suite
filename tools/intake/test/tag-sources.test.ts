@@ -12,7 +12,8 @@ import type { AlignFile } from "../src/align.ts";
 import { discogsClient, type DiscogsFetch } from "../src/discogs.ts";
 import type { ShimReleaseResult } from "../src/providers.ts";
 import {
-  canonicalize, discogsSource, MAX_DISCOGS_FETCHES, MB_CACHE_TTL_MS, mbCacheKey, mbIssue, mbSource, readMbCache, storedAlternatives,
+  canonicalize, discogsSource, MAX_DISCOGS_FETCHES, MB_CACHE_TTL_MS, MB_SEARCH_MAX_DISTANCE, mbCacheKey, mbIssue, mbSource, readMbCache,
+  storedAlternatives,
   type DiscogsInput, type MbCache, type MbInput,
 } from "../src/tagsources.ts";
 import type { IdentCandidate, Identification, MbRelease } from "../src/types.ts";
@@ -85,7 +86,7 @@ function fakeShim(answer: (which: string) => ShimReleaseResult) {
 }
 
 function mbInput(over: Partial<MbInput> = {}): MbInput {
-  return { baseDir: "/release", files: FILES, identification: null, mb: null, mode: "normal", ...over };
+  return { baseDir: "/release", files: FILES, identification: null, mb: null, mode: "normal", idFillMaxDistance: 0.15, ...over };
 }
 
 const cacheAt = (dir: string, now = () => 1_800_000_000_000): MbCache => ({ dir, now });
@@ -168,6 +169,97 @@ describe("MusicBrainz: alternatives", () => {
     });
     expect(storedAlternatives(many, "discogs", "11").map((a) => a.release_id)).toEqual(["10", "12", "13"]);
     expect(storedAlternatives(null, "mb", MBID)).toEqual([]);
+  });
+});
+
+// ---- MusicBrainz: search-mode distance --------------------------------------------------------------
+
+describe("MusicBrainz: a search hit's distance", () => {
+  const ALT = { release_id: MBID_OTHER, distance: 0.6, title: "Example Album", date: "1999", country: "XW", format: "Vinyl", catno: "OT-1", track_count: 9 };
+  const ids = (src: { album: Record<string, unknown>; tracks: Map<string, Record<string, unknown>> }) => [
+    src.album.MUSICBRAINZ_ALBUMID, ...[...src.tracks.values()].map((t) => t.MUSICBRAINZ_TRACKID),
+  ];
+
+  test("above MB_SEARCH_MAX_DISTANCE: no release, mb_weak_match, the hit first among the alternatives with its distance", async () => {
+    expect(MB_SEARCH_MAX_DISTANCE).toBe(0.25);
+    const shim = fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.55, alternatives: [ALT] }) }));
+    const issues: string[] = [];
+    const src = (await mbSource(mbInput(), shim, cacheAt(freshDir("mb")), issues))!;
+    expect(issues).toEqual(["mb_weak_match"]);
+    expect(src).toEqual({
+      release_id: null, distance: null, alignment: "none", album: {}, tracks: new Map(),
+      alternatives: [
+        { release_id: MBID, distance: 0.55, title: "Example Album", date: "2004-05-06", country: "XE", format: "CD", catno: "EX-001", track_count: 3 },
+        ALT,
+      ],
+    });
+  });
+
+  test("no distance in search mode: weak (nothing says the hit is close)", async () => {
+    const issues: string[] = [];
+    const src = (await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance: null }) })), cacheAt(freshDir("mb")), issues))!;
+    expect(issues).toEqual(["mb_weak_match"]);
+    expect(src.release_id).toBeNull();
+    expect(src.alternatives.map((a) => [a.release_id, a.distance])).toEqual([[MBID, null]]);
+  });
+
+  test("at most 3 alternatives: the weak hit, then the shim's in order", async () => {
+    const alts = [1, 2, 3].map((i) => ({ ...ALT, release_id: `mb-${i}`, distance: 0.5 + i / 10 }));
+    const src = (await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.4, alternatives: alts }) })), cacheAt(freshDir("mb")), []))!;
+    expect(src.alternatives.map((a) => a.release_id)).toEqual([MBID, "mb-1", "mb-2"]);
+  });
+
+  test("between shim_accept_distance and 0.25: the text values, no ID values; at or below it: the IDs too", async () => {
+    for (const [distance, withIds] of [[0.25, false], [0.2, false], [0.150001, false], [0.15, true], [0.1, true]] as const) {
+      const issues: string[] = [];
+      const src = (await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance }) })), cacheAt(freshDir("mb")), issues))!;
+      expect(issues).toEqual([]);
+      expect(src.release_id).toBe(MBID);
+      expect(src.distance).toBe(distance);
+      expect(src.alignment).toBe("partial");
+      expect(src.album).toMatchObject({ ALBUM: ["Example Album"], ALBUMARTIST: ["Exämple Artist"], DATE: ["2004-05-06"] });
+      expect(src.tracks.get(FILES[0]!.path)).toMatchObject({ TITLE: ["First"], TRACKNUMBER: ["1"] });
+      expect(ids(src)).toEqual(withIds ? [[MBID], ["r-1"], ["r-2"]] : [undefined, undefined, undefined]);
+    }
+    // The bar is the caller's (assign.shim_accept_distance).
+    const src = (await mbSource(
+      mbInput({ idFillMaxDistance: 0.22 }), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.2 }) })), cacheAt(freshDir("mb")), [],
+    ))!;
+    expect(ids(src)).toEqual([[MBID], ["r-1"], ["r-2"]]);
+  });
+
+  test("a release by id (--mb, the identification's) is never cut off, whatever its distance", async () => {
+    for (const input of [{ mb: MBID }, { identification: ident({ source: "mb", release_id: MBID }) }] as Partial<MbInput>[]) {
+      const issues: string[] = [];
+      const src = (await mbSource(mbInput(input), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.55 }) })), cacheAt(freshDir("mb")), issues))!;
+      expect(issues).toEqual([]);
+      expect(src.release_id).toBe(MBID);
+      expect(src.distance).toBe(0.55);
+      expect(ids(src)).toEqual([[MBID], ["r-1"], ["r-2"]]);
+    }
+  });
+
+  test("a cached search result is checked too: weak from the cache, no IDs from the cache between the bars", async () => {
+    const weakCache = cacheAt(freshDir("mbcache"));
+    await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.55 }) })), weakCache, []);
+    expect(readMbCache(weakCache, "search", FILES)?.distance).toBe(0.55); // the shim's answer is cached as it came
+    const issues: string[] = [];
+    const offline = fakeShim(() => ({ error: "never called" }));
+    const hit = (await mbSource(mbInput({ mode: "offline" }), offline, weakCache, issues))!;
+    expect(offline.calls).toEqual([]);
+    expect(issues).toEqual(["mb_weak_match"]);
+    expect(hit).toMatchObject({ release_id: null, alignment: "none", album: {} });
+    expect(hit.alternatives.map((a) => [a.release_id, a.distance])).toEqual([[MBID, 0.55]]);
+    // Normal mode reads the same entry: weak again, no shim run.
+    const normal = fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.01 }) }));
+    expect((await mbSource(mbInput(), normal, weakCache, []))!.release_id).toBeNull();
+    expect(normal.calls).toEqual([]);
+
+    const midCache = cacheAt(freshDir("mbcache"));
+    await mbSource(mbInput(), fakeShim(() => ({ release: mbRelease(MBID, { distance: 0.2 }) })), midCache, []);
+    const mid = (await mbSource(mbInput({ mode: "offline" }), null, midCache, []))!;
+    expect(mid.release_id).toBe(MBID);
+    expect(ids(mid)).toEqual([undefined, undefined, undefined]);
   });
 });
 

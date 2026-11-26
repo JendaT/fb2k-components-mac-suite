@@ -469,6 +469,49 @@ describe("--all-better", () => {
   });
 });
 
+describe("--all-better: a weak MusicBrainz search hit", () => {
+  const P = ["01 A.flac", "02 B.flac"];
+  /** Another artist's album of the same title, the search's best candidate at `distance`. */
+  const theirs = (distance: number) => fakeShim(() => ({
+    release: mbRelease(P, { release_id: MBID_OTHER, artist: "Other Artist", date: "1999", label: null, catno: null, distance }, [
+      { title: "Their Song", artist: "Other Artist" }, { title: "Their Other Song", artist: "Other Artist" },
+    ]),
+  }));
+  const ours = () => fakeTagIo(Object.fromEntries(P.map((p, i) => [p, {
+    fields: { TITLE: [`Our Song ${i + 1}`], ARTIST: ["Example Artist"], ALBUMARTIST: ["Example Artist"], ALBUM: ["Example Album"], DATE: ["2004"], TRACKNUMBER: [String(i + 1)] },
+  }])));
+  const searchRoot = () => logicRoot(w, keys(P), { identification: ident({ source: null, release_id: null }) });
+  const dg = () => discogsDeps({ "/releases/42": () => json(discogsRelease(42, ["Our Song 1", "Our Song 2"])) }, join(w.tmp, `dg-${++w.seq}`));
+
+  test("above 0.25: nothing from MusicBrainz (no id fill); alone it is E_TAG_CONFLICT, nothing stored", async () => {
+    const { id, sidecarPath } = searchRoot();
+    const before = readFileSync(sidecarPath, "utf8");
+    const r = await apply([id], { allBetter: true }, { tagIo: ours(), shim: theirs(0.55) });
+    expect(r.errors).toEqual([{ code: "E_TAG_CONFLICT", msg: "nothing to apply: the comparison has no better rows", path: expect.any(String) }]);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+    // With Discogs: only its rows are taken, and no MusicBrainz release is recorded.
+    const withDiscogs = await apply([id], { allBetter: true, discogs: "42" }, { tagIo: ours(), shim: theirs(0.55), ...dg() });
+    expect(withDiscogs.errors).toEqual([]);
+    expect([...new Set(withDiscogs.reply.applied.map((a) => a.source))]).toEqual(["discogs"]);
+    expect(doc(sidecarPath).tag_choices).toMatchObject({ by: "all-better", releases: { mb: null, discogs: "42" } });
+  });
+
+  test("0.20: no MusicBrainz id is taken; 0.10: the id fills are", async () => {
+    const { id, sidecarPath } = searchRoot();
+    const mid = await apply([id], { allBetter: true, discogs: "42" }, { tagIo: ours(), shim: theirs(0.2), ...dg() });
+    expect(mid.errors).toEqual([]);
+    expect(mid.reply.applied.filter((a) => a.field.startsWith("MUSICBRAINZ_"))).toEqual([]);
+    expect(doc(sidecarPath).tag_choices!.releases).toEqual({ mb: MBID_OTHER, discogs: "42" });
+    const close = await apply([id], { allBetter: true }, { tagIo: ours(), shim: theirs(0.1) });
+    expect(close.errors).toEqual([]);
+    expect(close.reply.applied.map((a) => [a.path, a.field, a.after, a.source])).toEqual([
+      ...P.map((p) => [p, "MUSICBRAINZ_ALBUMID", [MBID_OTHER], "mb"]),
+      ["01 A.flac", "MUSICBRAINZ_TRACKID", ["r-1"], "mb"],
+      ["02 B.flac", "MUSICBRAINZ_TRACKID", ["r-2"], "mb"],
+    ]);
+  });
+});
+
 describe("--all-better: album ids fill only", () => {
   test("an album id goes only to the files where it is empty; the others get no row", async () => {
     const P2 = ["01 A.flac", "02 B.flac"];

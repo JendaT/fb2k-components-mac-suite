@@ -12,10 +12,10 @@
 // - Addressing: src/address.ts. Sources: src/tagsources.ts.
 // - `data` is one entry per release (the plan's "JSON contract"):
 //   - `sources`: current (label `tidal` when any file has a Tidal marker),
-//     mb and discogs when they gave a release (discogs also with
-//     `release_id: null` when a search found hits but none passed its
-//     checks, so its alternatives can be shown), canonical when the list
-//     gave a candidate;
+//     mb and discogs when they gave a release (also with `release_id: null`
+//     when a search found hits but none passed its checks: for mb a weak
+//     match, issue `mb_weak_match`; so the alternatives can be shown),
+//     canonical when the list gave a candidate;
 //   - `alignment`: {mb, discogs}, "none" for an absent source;
 //   - `album`: every ALBUM_FIELDS field, `current` the distinct values with
 //     the files holding each (in file order);
@@ -39,7 +39,9 @@
 //   judgements combined, so it is worse when it is worse for any file.
 // - ID fields (MUSICBRAINZ_ALBUMID, MUSICBRAINZ_TRACKID, DISCOGS_RELEASE_ID)
 //   get a candidate only for files where they are empty
-//   (ID_FIELDS_FILL_ONLY, question 5).
+//   (ID_FIELDS_FILL_ONLY, question 5). The MusicBrainz ones from a search
+//   only at a distance at or below `assign.shim_accept_distance`
+//   (tagsources.ts header).
 // - DISCNUMBER on a single-disc release: a source's candidate that would
 //   only fill an empty DISCNUMBER is not offered when, for that source,
 //   every aligned track has disc 1 (or none) and no file sits in a disc
@@ -273,9 +275,9 @@ export interface ComparisonOptions {
 
 /**
  * The comparison `tags` builds, as a function of one release (also
- * `tag-apply --all-better`'s input). Loads the spelling list now (a
- * malformed one throws RulesError: E_BAD_RULES); the shim, the Discogs
- * client and the caches are shared by every call. A release whose files
+ * `tag-apply --all-better`'s input). Loads the spelling list and the assign
+ * config now (a malformed one throws RulesError: E_BAD_RULES); the shim, the
+ * Discogs client and the caches are shared by every call. A release whose files
  * tag_io cannot read gives null, with E_TAG_WRITER pushed to `errors`.
  */
 export function comparator(
@@ -295,6 +297,8 @@ export function comparator(
     : null;
   const tokenIssue = token.token === null ? token.issue : null;
   const mbCache = { dir: join(root, "mb", "release"), now: deps.now ?? Date.now };
+  // Search mode's ID-fill bar (tagsources.ts header): identify's acceptance distance.
+  const idFillMaxDistance = loadAssignConfig().shim_accept_distance;
 
   return async (release, errors) => {
     let reads: TagReadFile[];
@@ -309,7 +313,10 @@ export function comparator(
     const files = fileStates(release, reads);
     const alignFiles = alignInput(release, files);
     const mb = await mbSource(
-      { baseDir: release.base_dir, files: release.files, identification: release.sidecar?.identification ?? null, mb: opts.mb, mode },
+      {
+        baseDir: release.base_dir, files: release.files, identification: release.sidecar?.identification ?? null, mb: opts.mb, mode,
+        idFillMaxDistance,
+      },
       opts.offline ? null : getShim(),
       mbCache,
       issues,

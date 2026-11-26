@@ -9,10 +9,23 @@
 // - Which release: `--mb <id>`; else `identification.release_id` when
 //   `identification.source` is `mb`; else `--release search` (the best
 //   MusicBrainz candidate of a normal search).
-// - Alternatives: search mode, the shim's (up to 3, labelled). An id: the
-//   identification's own release when it is not the one shown (a `--mb`
-//   switch), then its stored MusicBrainz candidates, labels null where they
-//   have none; up to 3, no extra lookups.
+// - Search mode: the best candidate is the MusicBrainz release only at a
+//   distance at or below MB_SEARCH_MAX_DISTANCE (also for a cached result:
+//   the check runs after the cache read). Above it (or with no distance) it
+//   is a weak match, often another artist's album of the same title: no
+//   release (`release_id` null, no values, alignment "none"), the issue
+//   `mb_weak_match`, and the weak hit listed first among the alternatives
+//   with its distance, so the dialog can switch to it with `--mb`. The ID
+//   fields (MUSICBRAINZ_ALBUMID, MUSICBRAINZ_TRACKID) get values only at a
+//   distance at or below `assign.shim_accept_distance` (the bar identify
+//   accepts an MB match at; MbInput.idFillMaxDistance); between that and
+//   MB_SEARCH_MAX_DISTANCE only the text fields do. A release by id (`--mb`,
+//   the identification's) was chosen by someone: neither check applies.
+// - Alternatives: search mode, the shim's (up to 3, labelled; a weak match
+//   puts its hit first). An id: the identification's own release when it is
+//   not the one shown (a `--mb` switch), then its stored MusicBrainz
+//   candidates, labels null where they have none; up to 3, no extra
+//   lookups.
 // - Cache (beets has none of its own, and --offline must work):
 //   <cache dir>/mb/release/<key>.json, key = sha1 of the release asked for
 //   ("search" or the lower-case MBID) and the sorted audio_hash keys of the
@@ -28,8 +41,9 @@
 //   other shim error as the shim or the CLI names it.
 // - Values: album artist credit, album, date, label, catno and the release
 //   MBID; per matched file title, artist credit, track and disc number and
-//   the recording MBID (MUSICBRAINZ_TRACKID). Alignment: beets' mapping
-//   (align.ts alignMb).
+//   the recording MBID (MUSICBRAINZ_TRACKID); the two MBIDs only as the
+//   search mode rule above allows. Alignment: beets' mapping (align.ts
+//   alignMb).
 //
 // Discogs (discogsSource):
 // - Which release: `--discogs <id>`; else `identification.release_id` when
@@ -82,6 +96,13 @@ export const MAX_DISCOGS_FETCHES = 3;
 
 /** Alternatives listed per source. */
 export const MAX_ALTERNATIVES = 3;
+
+/**
+ * Search mode: the best MusicBrainz candidate counts as the release only at
+ * a distance at or below this (beets' default `medium_rec_thresh`; its
+ * strong recommendation is 0.04). See the header.
+ */
+export const MB_SEARCH_MAX_DISTANCE = 0.25;
 
 /** An alternative release a source offers; null where the source has no such label. */
 export interface Alternative {
@@ -210,6 +231,16 @@ export interface MbInput {
   /** `--mb`. */
   mb: string | null;
   mode: CacheMode;
+  /** Search mode: the ID fields get values only at a distance at or below this (`assign.shim_accept_distance`). */
+  idFillMaxDistance: number;
+}
+
+/** A search-mode result as an alternative (a weak match's hit). */
+function releaseAlternative(r: MbRelease): Alternative {
+  return {
+    release_id: r.release_id, distance: r.distance ?? null, title: r.album, date: r.date, country: r.country, format: r.media, catno: r.catno,
+    track_count: r.track_count,
+  };
 }
 
 /** The MusicBrainz release mode's values (see the header), or null with the reason in `issues`. */
@@ -240,6 +271,15 @@ export async function mbSource(
     release = r.release;
     writeMbCache(cache, which, input.files, release);
   }
+  // Search mode: a weak match is no release; its hit goes first among the alternatives.
+  const distance = release.distance ?? null;
+  if (byId === null && (distance === null || distance > MB_SEARCH_MAX_DISTANCE)) {
+    issues.push("mb_weak_match");
+    const hit = release.release_id !== null ? [releaseAlternative(release)] : [];
+    const others = release.alternatives.filter((a) => a.release_id !== null && a.release_id !== release.release_id);
+    return { release_id: null, distance: null, alternatives: [...hit, ...others].slice(0, MAX_ALTERNATIVES), alignment: "none", album: {}, tracks: new Map() };
+  }
+  const ids = byId !== null || distance! <= input.idFillMaxDistance;
   const chosen = release.release_id ?? byId;
   const alignment = alignMb(release, input.files.map((f) => f.path));
   const tracks = new Map<string, FieldValues>();
@@ -247,19 +287,19 @@ export async function mbSource(
     if (!t) continue;
     tracks.set(path, {
       TITLE: value(t.title), ARTIST: value(t.artist), TRACKNUMBER: numberValue(t.track), DISCNUMBER: numberValue(t.disc),
-      MUSICBRAINZ_TRACKID: value(t.track_id),
+      MUSICBRAINZ_TRACKID: ids ? value(t.track_id) : undefined,
     });
   }
   return {
     release_id: chosen,
-    distance: release.distance ?? null,
+    distance,
     alternatives: byId === null
       ? release.alternatives.filter((a) => a.release_id !== chosen).slice(0, MAX_ALTERNATIVES)
       : storedAlternatives(ident, "mb", chosen ?? which),
     alignment: alignment.alignment,
     album: {
       ALBUM: value(release.album), ALBUMARTIST: value(release.artist), DATE: value(release.date), LABEL: value(release.label),
-      CATALOGNUMBER: value(release.catno), MUSICBRAINZ_ALBUMID: value(release.release_id),
+      CATALOGNUMBER: value(release.catno), MUSICBRAINZ_ALBUMID: ids ? value(release.release_id) : undefined,
     },
     tracks,
   };

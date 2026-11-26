@@ -347,6 +347,8 @@ or `pcmsha1:` are writable (a later `tag-apply`); the others are listed in
 `not_writable`. A source that gives nothing leaves an issue on the release:
 `beets_unavailable`, `mb_release_not_found` (not found or unreachable: beets
 does not tell them apart), `shim_timeout`, `mb_offline_miss`,
+`mb_weak_match` (the search's best candidate is above distance 0.25: listed
+as an alternative, not used),
 `discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
 `discogs_offline_miss`, `discogs_release_not_found`. A tag I/O helper that
 cannot run is `E_TAG_WRITER` for that release.
