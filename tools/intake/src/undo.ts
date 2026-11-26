@@ -16,7 +16,7 @@
 // - Retention (question 9, working default): kept forever; nothing deletes
 //   records (UNDO_RETENTION).
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "./discogs.ts";
@@ -42,6 +42,8 @@ export interface UndoFile {
 }
 
 export type UndoState = "pending" | "done" | "rolled_back";
+
+const UNDO_STATES: readonly UndoState[] = ["pending", "done", "rolled_back"];
 
 export interface UndoRecord {
   undo_id: string;
@@ -118,6 +120,51 @@ export function undoFiles(
       file.after[field] = a[field].values;
     }
     if (Object.keys(file.before).length > 0) out.push(file);
+  }
+  return out;
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isStrings = (x: unknown): x is string[] => Array.isArray(x) && x.every((v) => typeof v === "string");
+const isValuesMap = (x: unknown): x is FieldValuesMap => isObject(x) && Object.values(x).every(isStrings);
+
+/**
+ * The record of `undoId`, or null when there is none or it is not a
+ * well-formed record of that id (a torn or hand-edited file is never acted
+ * on).
+ */
+export function readUndoRecord(journalPath: string, undoId: string): UndoRecord | null {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(readFileSync(undoPath(journalPath, undoId), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isObject(doc) || doc.undo_id !== undoId) return null;
+  if (doc.sidecar_id !== null && typeof doc.sidecar_id !== "string") return null;
+  if (typeof doc.release_dir !== "string" || typeof doc.ts !== "string") return null;
+  if (!UNDO_STATES.includes(doc.state as UndoState)) return null;
+  if (!Array.isArray(doc.files)) return null;
+  for (const f of doc.files) {
+    if (!isObject(f) || typeof f.path !== "string" || !isSafeRelPath(f.path) || typeof f.audio_hash !== "string") return null;
+    if (!isValuesMap(f.before) || !isValuesMap(f.after)) return null;
+  }
+  return doc as unknown as UndoRecord;
+}
+
+/** Every well-formed record in the undo store (none when it does not exist). */
+export function listUndoRecords(journalPath: string): UndoRecord[] {
+  let names: string[];
+  try {
+    names = readdirSync(undoDir(journalPath));
+  } catch {
+    return [];
+  }
+  const out: UndoRecord[] = [];
+  for (const n of names.sort()) {
+    const m = n.match(/^(u_[0-9a-f]{12})\.json$/);
+    const rec = m ? readUndoRecord(journalPath, m[1]!) : null;
+    if (rec) out.push(rec);
   }
   return out;
 }

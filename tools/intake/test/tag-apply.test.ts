@@ -96,7 +96,7 @@ describe("storing", () => {
         { path: "03 C.flac", field: "ALBUMARTIST", scope: "album", before: [], after: ["Example Artist"], source: "mb" },
         { path: "03 C.flac", field: "TITLE", scope: "track", before: ["Third"], after: ["Third (Typed)"], source: "user" },
       ],
-      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null,
+      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
     });
     const after = doc(sidecarPath);
     expect(after.tag_choices).toEqual({
@@ -283,7 +283,7 @@ describe("album expect", () => {
 // ---------------------------------------------------------------- arguments, statuses, lock, dry run
 
 describe("arguments and statuses", () => {
-  test("forms, the run-6 forms, malformed choices files", async () => {
+  test("forms, the library forms on an income release, malformed choices files", async () => {
     const { id } = logicRoot(w, keys(["a.flac"]));
     const tagIo = fakeTagIo({});
     const bad = async (opts: Partial<TagApplyOpts>, args = [id]) => {
@@ -294,9 +294,13 @@ describe("arguments and statuses", () => {
     };
     expect(await bad({})).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("usage: intake tag-apply") });
     expect(await bad({ clear: true, allBetter: true })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("one of") });
-    for (const opts of [{ undo: "u_0123456789ab" }, { recover: true }])
-      expect(await bad(opts)).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("not built yet") });
+    expect(await bad({ undo: "u_0123456789ab" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("not built yet") });
     expect(await bad({ clear: true, releaseDir: "/abs/dir" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("no sidecar refs") });
+    expect(await bad({ recover: true, rememberArtist: true })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--remember-artist") });
+    // Nothing is owed before placement.
+    const recovered = await apply([id], { recover: true }, { tagIo });
+    expect(recovered.errors).toEqual([]);
+    expect(recovered.reply).toMatchObject({ mode: "recovered", recovered: null, applied: [], undo_id: null });
     expect(await bad({ clear: true, fields: "TITLE" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--all-better") });
     expect(await bad({ clear: true, rememberArtist: true })).toMatchObject({ code: "E_BAD_ARGS" });
     expect(await bad({ allBetter: true, fields: "TITLE,GENRE" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("GENRE") });

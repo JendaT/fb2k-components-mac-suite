@@ -54,8 +54,13 @@
 // Paths: `root_path` and `release_dir` are absolute; every file `path` is
 // relative to `base_dir` (the root dir before placement, the release dir
 // after), so a file has the same path before and after placement.
+//
+// An interrupted library tag write (src/libwrite.ts) can leave a file of the
+// release renamed aside into the release dir's `.intake-tmp-<undo_id>/`
+// until it is recovered. The E_NOT_FOUND for a missing file or an unknown
+// dir then says so (recoveryHint).
 
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { audioHash, type HashResult } from "./audioHash.ts";
 import { rootsFromRefs, type RootRef } from "./commands-p2.ts";
@@ -72,7 +77,10 @@ export const RECORD_EVENTS: ReadonlySet<string> = new Set(["placed", "retagged"]
 const LIBRARY_STATUSES: ReadonlySet<Status> = new Set<Status>(["placed", "gc_done"]);
 
 /** A tag write's temp dir inside a release dir (tag plan, "Where changes are applied"): never one of its files. */
-const TAG_TEMP_PREFIX = ".intake-tmp-";
+export const TAG_TEMP_PREFIX = ".intake-tmp-";
+
+/** A library tag write's temp dir name (src/libwrite.ts): the prefix and the write's undo_id. */
+export const TAG_TEMP_RE = /^\.intake-tmp-(u_[0-9a-f]{12})$/;
 
 export interface ReleaseFile {
   /** Relative to the release's base_dir. */
@@ -113,10 +121,12 @@ export interface AddressDeps {
   hash?: (path: string) => Promise<HashResult>;
   /**
    * Called once a library release's dir is known to be readable (tier
-   * mounted, dir there) and its sidecar id known, before its files are
-   * checked or hashed (in the hash lookup: once the record is found).
-   * tag-apply takes the album lock there. false drops the release; the
-   * hook has pushed the error.
+   * mounted, dir there) and before its files are checked or hashed, with
+   * the sidecar id when known. tag-apply takes the album lock there and
+   * recovers an interrupted write, which may rename files back into place.
+   * In the hash lookup it is called first with id null (before hashing) and
+   * again with the record's sidecar_id once the record is found. false
+   * drops the release; the hook has pushed the error.
    */
   prepareLibrary?: (dir: string, id: string | null, errors: JsonError[]) => Promise<boolean>;
 }
@@ -203,9 +213,30 @@ const isDir = (p: string): boolean => {
   }
 };
 
+/** The undo ids of the library tag write temp dirs in `dir`, sorted (none when it cannot be listed). */
+export function tagTempIds(dir: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const n of names.sort()) {
+    const m = n.match(TAG_TEMP_RE);
+    if (m && isDir(join(dir, n))) out.push(m[1]!);
+  }
+  return out;
+}
+
+/** "; ..." naming an interrupted tag write in `dir`, or "" when there is none. */
+function recoveryHint(dir: string): string {
+  return tagTempIds(dir).length > 0 ? "; an interrupted tag write is owed recovery: run tag-apply --recover" : "";
+}
+
 /** The E_NOT_FOUND for a library dir intake has no record of (question 2: out of v1). */
 function noRecordError(dir: string, why: string): JsonError {
-  return { code: "E_NOT_FOUND", msg: `no journal record for this release dir (${why})`, path: dir };
+  return { code: "E_NOT_FOUND", msg: `no journal record for this release dir (${why})${recoveryHint(dir)}`, path: dir };
 }
 
 /**
@@ -263,7 +294,9 @@ export async function resolveReleases(
   /** Every file is there; else push E_NOT_FOUND naming the first missing one. */
   const filesPresent = (base: string, files: readonly ReleaseFile[]): boolean => {
     const missing = files.find((f) => !existsSync(join(base, f.path)));
-    if (missing) errors.push({ code: "E_NOT_FOUND", msg: `release file missing: ${missing.path}`, path: join(base, missing.path) });
+    if (missing) {
+      errors.push({ code: "E_NOT_FOUND", msg: `release file missing: ${missing.path}${recoveryHint(base)}`, path: join(base, missing.path) });
+    }
     return !missing;
   };
 
@@ -382,6 +415,8 @@ export async function resolveReleases(
       errors.push({ code: "E_NOT_FOUND", msg: "release dir not found", path: dir });
       return null;
     }
+    // An interrupted write may have a file renamed aside: recover before hashing.
+    if (!(await prepare(dir, null))) return null;
     const files = await hashDir(dir);
     if (!files) return null;
     const byHashes = recordByHashes(recs, files.map((f) => f.audio_hash));

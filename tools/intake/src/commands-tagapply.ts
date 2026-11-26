@@ -1,15 +1,15 @@
 // `intake tag-apply` (tag plan steps 8 and 9): store the tag choices the
 // dialog made (or "apply all better") in the sidecar before placement, or
-// clear them; write them to a release in the library. Execute writes stored
-// choices to the library copies (commands-p3.ts); the library write is
-// src/libwrite.ts.
+// clear them; write them to a release in the library; recover an
+// interrupted write. Execute writes stored choices to the library copies
+// (commands-p3.ts); library writes and recovery are src/libwrite.ts.
 // Not in doc 03 yet: dispatched only behind the developer switch that
 // enables `tags` (cli.ts), until amendment 004 adopts the shape.
 //
 // `intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> |
-//  --all-better [--fields F,...] [--mb <id>] [--discogs <id>] | --clear)
-//  [--remember-artist] [--dry-run] --json`
-// (`--undo` and `--recover` are parsed and answered "not built yet".)
+//  --all-better [--fields F,...] [--mb <id>] [--discogs <id>] | --clear |
+//  --recover) [--remember-artist] [--dry-run] --json`
+// (`--undo` is parsed and answered "not built yet".)
 //
 // - One release, addressed as `tags` addresses it (src/address.ts). `new`,
 //   `placing` and `rejected` are E_BAD_STATUS; a library release whose tier
@@ -43,12 +43,16 @@
 //   target_path is rebuilt (retarget) and the reply's `target_path` is
 //   {before, after}; else null. A rebuilt target on a missing or unmounted
 //   tier root: E_NO_TARGET, nothing stored.
+// - `--recover`: nothing is owed before placement: `mode: "recovered"`,
+//   `recovered: null`.
 //
 // In the library (a `placed`/`gc_done` sidecar, an id found through the
 // journal, `--release-dir`):
 // - Every form but `--dry-run` takes the album lock (by sidecar id; a
-//   release known only through the journal by the record's sidecar_id)
-//   before the release's files are checked (address.ts prepareLibrary).
+//   release known only through the journal by the record's sidecar_id) and
+//   recovers the release's interrupted writes first, before its files are
+//   checked (address.ts prepareLibrary; libwrite.ts recoverDir). `recovered`
+//   says what that did: "finished", "rolled_back" or null.
 // - `--choices`/`--all-better`: the same checks as before placement against
 //   the library files' tags (bad_path, unknown_field, not_writable,
 //   bad_expect, the album expect list, conflict), then the two-phase write
@@ -56,7 +60,9 @@
 //   `mode: "written"`, `undo_id` the new undo record (null when no value
 //   changed). A field tag_io finds changed at write time is skipped
 //   `conflict`.
-// - `--clear`: E_BAD_STATUS (stored choices exist only before placement).
+// - `--recover`: recovery only, `mode: "recovered"`.
+// - `--clear`: E_BAD_STATUS after the recovery (stored choices exist only
+//   before placement).
 //
 // Every form:
 // - `--remember-artist` (and every apply when REMEMBER_SPELLING_ONLY_WHEN_ASKED
@@ -67,23 +73,26 @@
 //   flagged for amendment 004) lists every one, in order.
 // - `--dry-run`: the same reply, `mode` what would happen. Nothing is
 //   written (no sidecar, no library file, no undo record or journal line, no
-//   spelling file), no lock is taken.
+//   spelling file), no lock is taken, nothing is recovered; `issues` has
+//   `recovery_pending` when a library release is owed recovery.
 // - Reply (`data`, one object): {id, root_path, release_dir, mode,
-//   recovered: null, applied, skipped, target_path, replaced_spelling,
-//   replaced_spellings, undo_id}. Exit 0, also with skipped rows (a partial
-//   apply). When nothing can be applied: E_TAG_CONFLICT (exit 2), nothing
-//   stored or written. Doc 03 gives exit 2 `data: null`, so the skipped rows
-//   are listed in the error's message (`<path|album> <FIELD>: <reason>; ...`).
+//   recovered, applied, skipped, target_path, replaced_spelling,
+//   replaced_spellings, undo_id, issues}. `issues` is additive (amendment
+//   004 item), [] but for a dry run's `recovery_pending`. Exit 0, also with
+//   skipped rows (a partial apply). When nothing can be applied:
+//   E_TAG_CONFLICT (exit 2), nothing stored or written. Doc 03 gives exit 2
+//   `data: null`, so the skipped rows are listed in the error's message
+//   (`<path|album> <FIELD>: <reason>; ...`).
 
 import { readFileSync } from "node:fs";
-import { resolveReleases, type Release } from "./address.ts";
+import { resolveReleases, tagTempIds, type Release } from "./address.ts";
 import { type CommandResult, type CommonOpts } from "./commands.ts";
 import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, writeSidecarWithEvent, type RootRef } from "./commands-p2.ts";
 import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
 import { selectAllBetter, type FieldRow } from "./hints.ts";
-import { writeLibrary } from "./libwrite.ts";
+import { owedRecovery, recoverDir, writeLibrary } from "./libwrite.ts";
 import { acquireLock, isLockName, LockBusyError, lockedError, lockNameForDir, type LockHandle } from "./lock.ts";
 import { loadArtistSpelling, rememberSpelling, saveArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import type { LibraryProbe } from "./layout.ts";
@@ -94,6 +103,7 @@ import {
 import { subprocessTagIo, TAG_FIELDS, TagIoError, type TagField, type TagIoClient, type TagReadFile } from "./tagio.ts";
 import { targetTierProblem } from "./tierroot.ts";
 import type { JsonError, Sidecar, Status, TagChoices } from "./types.ts";
+import { listUndoRecords, readUndoRecord } from "./undo.ts";
 import { isoLocal } from "./util.ts";
 
 /**
@@ -113,7 +123,7 @@ const ARTIST_FIELDS: ReadonlySet<TagField> = new Set<TagField>(["ARTIST", "ALBUM
 
 const USAGE =
   "usage: intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> | --all-better [--fields F,...] [--mb <id>] [--discogs <id>] " +
-  "| --clear) [--remember-artist] [--dry-run] --json";
+  "| --clear | --recover) [--remember-artist] [--dry-run] --json";
 
 export interface TagApplyOpts extends CommonOpts {
   choices: string | null;
@@ -137,8 +147,8 @@ export interface TagApplyData {
   id: string | null;
   root_path: string | null;
   release_dir: string | null;
-  mode: "stored" | "cleared" | "written";
-  recovered: null;
+  mode: "stored" | "cleared" | "written" | "recovered";
+  recovered: "finished" | "rolled_back" | null;
   applied: AppliedRow[];
   skipped: SkippedRow[];
   target_path: { before: string | null; after: string | null } | null;
@@ -146,6 +156,8 @@ export interface TagApplyData {
   /** Additive (amendment 004 item): every spelling replaced, in order; replaced_spelling is the first. */
   replaced_spellings: string[];
   undo_id: string | null;
+  /** Additive (amendment 004 item): `recovery_pending` on a dry run of a library release owed recovery. */
+  issues: string[];
 }
 
 function fail(code: string, msg: string, path: string | null = null): CommandResult<null> {
@@ -221,32 +233,52 @@ function rememberSpellings(changes: readonly { field: TagField; value: string[] 
 }
 
 /**
- * The album locks of the library releases a non-dry call addresses
- * (address.ts prepareLibrary): each lock is taken once (by the sidecar id;
- * a dir without one by its path) and held until release().
+ * The album locks and recoveries of the library releases a non-dry call
+ * addresses (address.ts prepareLibrary): each lock is taken once and held
+ * until release(); each dir's recovery outcome is kept for the reply.
  */
 interface LibrarySession {
   prepare: (dir: string, id: string | null, errors: JsonError[]) => Promise<boolean>;
+  recovered: (dir: string) => "finished" | "rolled_back" | null;
   release: () => void;
 }
 
 function librarySession(): LibrarySession {
   const locks: LockHandle[] = [];
   const held = new Set<string>();
+  const outcomes = new Map<string, "finished" | "rolled_back">();
   return {
     async prepare(dir, id, errors) {
-      const name = id !== null && isLockName(id) ? id : lockNameForDir(dir);
-      if (held.has(name)) return true;
-      try {
-        locks.push(acquireLock(name, { command: "tag-apply" }));
-      } catch (e) {
-        if (!(e instanceof LockBusyError)) throw e;
-        errors.push(lockedError(dir, e));
+      const journalPath = loadP3Config().journal_path;
+      if (!journalPath) return true; // the addressing reports E_NO_JOURNAL
+      let sid = id;
+      if (sid === null) {
+        // The hash lookup, before hashing: only an interrupted write can be
+        // seen here, and its record names the album.
+        const temps = tagTempIds(dir);
+        if (temps.length === 0) return true;
+        sid = temps.map((t) => readUndoRecord(journalPath, t)?.sidecar_id ?? null).find((x) => x !== null) ?? null;
+      }
+      const name = sid !== null && isLockName(sid) ? sid : lockNameForDir(dir);
+      if (!held.has(name)) {
+        try {
+          locks.push(acquireLock(name, { command: "tag-apply" }));
+        } catch (e) {
+          if (!(e instanceof LockBusyError)) throw e;
+          errors.push(lockedError(dir, e));
+          return false;
+        }
+        held.add(name);
+      }
+      const r = recoverDir(dir, sid, journalPath, listUndoRecords(journalPath));
+      if (r.recovered && outcomes.get(dir) !== "rolled_back") outcomes.set(dir, r.recovered);
+      if (r.error) {
+        errors.push(r.error);
         return false;
       }
-      held.add(name);
       return true;
     },
+    recovered: (dir) => outcomes.get(dir) ?? null,
     release() {
       for (const l of locks.reverse()) l.release();
     },
@@ -259,7 +291,6 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   if (forms === 0) return fail("E_BAD_ARGS", USAGE);
   if (forms > 1) return fail("E_BAD_ARGS", "give one of --choices, --all-better, --clear, --undo, --recover");
   if (opts.undo !== null) return notBuilt("tag-apply --undo");
-  if (opts.recover) return notBuilt("tag-apply --recover");
   if (!opts.allBetter && (opts.fields !== null || opts.mb !== null || opts.discogs !== null))
     return fail("E_BAD_ARGS", "--fields, --mb and --discogs go with --all-better");
   if (opts.rememberArtist && opts.choices === null && !opts.allBetter) return fail("E_BAD_ARGS", "--remember-artist goes with --choices or --all-better");
@@ -289,7 +320,7 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   const rdir = rulesDir();
   if (remember && !rdir) return fail("E_NO_RULES", "rules dir not found (INTAKE_RULES_DIR or ~/.config/intake/config.toml): no spelling list to remember in");
 
-  // -- the release (a library one: locked while it is resolved) --
+  // -- the release (a library one: locked and recovered while it is resolved) --
   const errors: JsonError[] = [];
   // The comparison loads the spelling list first: a malformed one is E_BAD_RULES before anything else.
   const compare = opts.allBetter ? comparator({ offline: false, refresh: false, mb: opts.mb, discogs: opts.discogs }, deps) : null;
@@ -304,7 +335,7 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
     if (release.status !== null && REFUSED.has(release.status))
       return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
     const pending: Pending = { file, compare, fields, remember, rdir };
-    if (release.files_from === "library") return await libraryApply(release, opts, deps, pending);
+    if (release.files_from === "library") return await libraryApply(release, opts, deps, pending, session?.recovered(release.release_dir!) ?? null);
     return await beforePlacement(release, opts, deps, pending);
   } finally {
     session?.release();
@@ -341,6 +372,7 @@ async function proposedChanges(
 async function beforePlacement(release: Release, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
   if (!BEFORE_PLACEMENT.has(release.status!)) return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
   const root: RootRef = { dir: release.root_path!, sidecarPath: release.sidecar_path!, sidecar: release.sidecar! };
+  if (opts.recover) return ok(emptyReply(release, "recovered"));
 
   // -- the changes (--all-better: before the lock, it may wait on the network) --
   const errors: JsonError[] = [];
@@ -363,7 +395,7 @@ async function beforePlacement(release: Release, opts: TagApplyOpts, deps: TagAp
 function emptyReply(release: Release, mode: TagApplyData["mode"]): TagApplyData {
   return {
     id: release.id, root_path: release.root_path, release_dir: release.release_dir, mode, recovered: null, applied: [], skipped: [],
-    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null,
+    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
   };
 }
 
@@ -378,7 +410,7 @@ async function storeLocked(
   if (!BEFORE_PLACEMENT.has(sc.status)) return fail("E_BAD_STATUS", `cannot apply tags from status ${sc.status}`, root.dir);
   const reply: TagApplyData = {
     id: sc.id, root_path: root.dir, release_dir: null, mode: opts.clear ? "cleared" : "stored", recovered: null, applied: [], skipped: [],
-    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null,
+    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
   };
 
   if (opts.clear) {
@@ -441,13 +473,23 @@ function retarget(root: RootRef, old: TagChoices | undefined, reply: TagApplyDat
 
 // ---- in the library ----------------------------------------------------------------------
 
-async function libraryApply(release: Release, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
+async function libraryApply(
+  release: Release,
+  opts: TagApplyOpts,
+  deps: TagApplyDeps,
+  p: Pending,
+  recovered: TagApplyData["recovered"],
+): Promise<CommandResult<TagApplyData | null>> {
   const dir = release.release_dir!;
   if (opts.clear) {
     return fail("E_BAD_STATUS", "cannot clear tag choices of a release in the library: stored choices exist only before placement", dir);
   }
   const journalPath = loadP3Config().journal_path!;
-  const reply = emptyReply(release, "written");
+  const reply = emptyReply(release, opts.recover ? "recovered" : "written");
+  reply.recovered = recovered;
+  if (opts.dryRun && owedRecovery(dir, release.id, listUndoRecords(journalPath)).length > 0) reply.issues.push("recovery_pending");
+  if (opts.recover) return ok(reply);
+
   const tagIo = deps.tagIo ?? subprocessTagIo();
   try {
     const errors: JsonError[] = [];

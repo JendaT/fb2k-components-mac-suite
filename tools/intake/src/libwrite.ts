@@ -1,29 +1,31 @@
 // Library tag writes (tag plan step 9; "Where changes are applied": After
-// placement; "Journal and undo"). `tag-apply` on a release in the library
-// (src/commands-tagapply.ts) writes its tags in two phases through a temp dir
-// inside the release dir, so a failure leaves either the old files or the new
-// ones in place, never a half-written file. Every write is journaled and
-// gets an undo record (src/undo.ts).
+// placement and Recovery; "Journal and undo"). `tag-apply` on a release in
+// the library (src/commands-tagapply.ts) writes its tags in two phases
+// through a temp dir inside the release dir, so a failure or a crash leaves
+// either the old files or the new ones in place, never a half-written file.
+// Every write is journaled and gets an undo record (src/undo.ts).
 //
-// The temp dir is `<release dir>/.intake-tmp-<undo_id>/` (skipped when a
-// library dir is listed: address.ts TAG_TEMP_PREFIX): `new/` holds the
-// written copies, `orig/` the originals renamed aside by the swap.
+// The temp dir is `<release dir>/.intake-tmp-<undo_id>/` (address.ts
+// TAG_TEMP_RE; skipped when a library dir is listed): `new/` holds the
+// written copies, `orig/` the originals renamed aside by the swap, and
+// `readonly.json` lists the files and dirs that carried uchg (an SMB share's
+// DOS read-only attribute, src/fflags.ts) before the write cleared it, so a
+// recovery after a crash can set it back.
 //
 // Only the files that get at least one change (a value that differs from the
 // file's current one) are copied, not every file of the release: copying
 // every file would copy a whole album over SMB for one changed title.
 //
 // writeLibrary, under the album lock (the caller's):
-// 1. Prepare: uchg (an SMB share's DOS read-only attribute, src/fflags.ts)
-//    is cleared on the release dir and on the dirs of the files to change
-//    (one stat spawn, one chflags spawn); the temp dir is made; each file is
-//    stat'ed and copied to new/; uchg is cleared on the copies and u+w added
-//    (as execute does); tag_io writes them, compare-and-set against expect
-//    (a field whose copy no longer has the expected value is not written and
-//    comes back in `conflicts`); the copies are read back, fsynced, and their
-//    audio_hash checked against the file's key. Any failure: the temp dir is
-//    deleted and the dir flags set back; nothing changed. E_TAG_WRITER, or
-//    E_VERIFY for a hash mismatch.
+// 1. Prepare: uchg is cleared on the release dir and on the dirs of the files
+//    to change (one stat spawn, one chflags spawn); the temp dir and
+//    readonly.json are made; each file is stat'ed and copied to new/; uchg is
+//    cleared on the copies and u+w added (as execute does); tag_io writes
+//    them, compare-and-set against expect (a field whose copy no longer has
+//    the expected value is not written and comes back in `conflicts`); the
+//    copies are read back, fsynced, and their audio_hash checked against the
+//    file's key. Any failure: the temp dir is deleted and the dir flags set
+//    back; nothing changed. E_TAG_WRITER, or E_VERIFY for a hash mismatch.
 // 2. Write-ahead: the undo record, state "pending", with before/after from
 //    tag_io's reads of the original and of the copy (undo.ts undoFiles).
 // 3. Swap, per file: its size and mtime are checked against phase 1's stat
@@ -38,27 +40,54 @@
 // (each new file to new/, each original into place, their uchg back), sets
 // the record "rolled_back" (if it was written), deletes the temp dir and sets
 // the dir flags back: nothing changed. A rename back that fails leaves the
-// temp dir and the record "pending", and the error says so. A failure after
-// the journal line leaves the write in place (it is journaled), and the
-// error says so. Recovering an interrupted write is the next step of the
-// plan (`tag-apply --recover`). There is no in-place fallback: a rename the
-// share refuses fails the write.
+// temp dir and the record "pending" for recovery, and the error says so. A
+// failure after the journal line leaves the write in place (it is
+// journaled); the error asks for `tag-apply --recover`, which finishes it.
+// There is no in-place fallback: a rename the share refuses fails the write.
+//
+// recoverDir, under the album lock, for every interrupted write in a release
+// dir: its temp dirs, and the "pending" records that belong to the release
+// (owedRecovery). Per write:
+// - record "done" (the commit was deleting the temp dir): the temp dir is
+//   deleted. `finished`.
+// - record "pending" and every new file in place, or the journal line
+//   written and the temp dir gone: the write is finished: each new file
+//   gets its original's mode and times (from orig/) and its uchg, unless it
+//   already has uchg (its last step); the journal line is appended unless
+//   it is there; the record is set "done"; the temp dir is deleted.
+//   `finished`.
+//   "Every new file in place" is decided from names alone, never by reading
+//   tags or comparing bytes: the swap only renames, so for each file of the
+//   record orig/<path> exists, new/<path> does not and <release>/<path>
+//   does. A pending record's temp dir is never deleted before the record
+//   leaves "pending", and orig/ only after the journal line.
+// - anything else (no record, "rolled_back", or "pending" with a file not
+//   swapped yet): rolled back from orig/: every file there is renamed back
+//   into place (a new file in its way first goes to new/), the files
+//   readonly.json lists get uchg back, a pending record is set
+//   "rolled_back", and the temp dir is deleted. `rolled_back`.
+// The dirs involved get their uchg cleared for the work and set back
+// afterwards, with the dirs readonly.json lists. A rename back that fails
+// leaves everything as it is, with an E_VERIFY naming the files.
 //
 // libWriteHooks are test seams: `at` runs before each step (and may throw to
 // inject a failure there), `crash` makes a thrown failure skip every cleanup,
 // as a process killed at that point would.
 
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, renameSync, statSync, utimesSync, type Stats } from "node:fs";
-import { dirname, join } from "node:path";
-import type { Release } from "./address.ts";
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { recordById, recordByPath, tagTempIds, type Release } from "./address.ts";
 import { fsyncFile, removeTemp, verifyTree } from "./commands-p3.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
-import { appendJournal, nextSeq } from "./journal.ts";
+import { appendJournal, nextSeq, readJournal } from "./journal.ts";
 import type { FileChange } from "./tagchoices.ts";
 import { TagIoError, type TagField, type TagIoClient, type TagReadFile, type TagValues } from "./tagio.ts";
 import { CLI_VERSION, type JournalRecord, type JsonError } from "./types.ts";
-import { newUndoId, tagChangeCount, undoFiles, writeUndoRecord, type UndoRecord } from "./undo.ts";
+import { newUndoId, readUndoRecord, tagChangeCount, undoFiles, writeUndoRecord, type UndoRecord, type UndoState } from "./undo.ts";
 import { isoLocal } from "./util.ts";
+
+/** The uchg list inside a temp dir. */
+const READONLY_FILE = "readonly.json";
 
 export type LibWriteStep =
   | "copy"
@@ -89,6 +118,15 @@ class WriteFailure extends Error {
   }
 }
 
+const present = (p: string): boolean => {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const isDir = (p: string): boolean => {
   try {
     return lstatSync(p).isDirectory();
@@ -97,13 +135,59 @@ const isDir = (p: string): boolean => {
   }
 };
 
+const sameDir = (a: string, b: string): boolean => resolve(a).normalize("NFC") === resolve(b).normalize("NFC");
+
 const errText = (e: unknown): string => {
   const code = (e as NodeJS.ErrnoException)?.code;
   const msg = e instanceof Error ? e.message : String(e);
   return code && !msg.startsWith(code) ? `${code}: ${msg}` : msg;
 };
 
-/** The dirs a write of `paths` changes: the release dir and each file's own dir. */
+/** The regular files under `dir`, relative to it, sorted (symlinks skipped; none when it does not exist). */
+function filesUnder(dir: string): string[] {
+  const out: string[] = [];
+  const visit = (d: string, rel: string) => {
+    let names: string[];
+    try {
+      names = readdirSync(d);
+    } catch {
+      return;
+    }
+    for (const n of names.sort()) {
+      const p = join(d, n);
+      const r = rel ? `${rel}/${n}` : n;
+      let st: Stats;
+      try {
+        st = lstatSync(p);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) visit(p, r);
+      else if (st.isFile()) out.push(r);
+    }
+  };
+  visit(dir, "");
+  return out;
+}
+
+interface ReadonlyInfo {
+  /** Release-relative paths of the files that had uchg. */
+  files: string[];
+  /** Release-relative dirs that had uchg; "" is the release dir. */
+  dirs: string[];
+}
+
+function readReadonly(tmp: string): ReadonlyInfo {
+  try {
+    const doc = JSON.parse(readFileSync(join(tmp, READONLY_FILE), "utf8"));
+    const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+    return { files: strings(doc?.files), dirs: strings(doc?.dirs) };
+  } catch {
+    return { files: [], dirs: [] };
+  }
+}
+
+/** The dirs a write or a rollback of `paths` changes: the release dir and each file's own dir. */
 function dirsOf(dir: string, paths: readonly string[]): string[] {
   return [...new Set([dir, ...paths.map((p) => dirname(join(dir, p)))])];
 }
@@ -114,6 +198,11 @@ function journalLine(record: UndoRecord, prev: JournalRecord, dir: string, journ
     seq: nextSeq(journalPath), ts: isoLocal(), event: "retagged", sidecar_id: record.sidecar_id ?? prev.sidecar_id,
     audio_hashes: prev.audio_hashes, target_path: dir, cli_version: CLI_VERSION, undo_id: record.undo_id, tag_changes: tagChangeCount(record),
   };
+}
+
+/** Whether the journal has the `retagged` line of `undoId`'s write. */
+function journaled(journalPath: string, undoId: string): boolean {
+  return readJournal(journalPath).some((r) => r.event === "retagged" && r.undo_id === undoId);
 }
 
 // ---- the write ---------------------------------------------------------------------
@@ -172,6 +261,8 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
   try {
     // -- 1. prepare --
     mkdirSync(newDir, { recursive: true });
+    const info: ReadonlyInfo = { files: [...flaggedFiles], dirs: flaggedDirs.map((d) => relative(dir, d)) };
+    writeFileSync(join(tmp, READONLY_FILE), JSON.stringify(info) + "\n");
     for (const p of paths) {
       hook("copy", p);
       stats.set(p, statSync(join(dir, p)));
@@ -270,7 +361,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
         ok: false,
         error: {
           code: "E_VERIFY",
-          msg: `the tags were written and journaled (undo ${undoId}), but finishing failed (${why}); the temp dir ${tmp} is owed recovery`,
+          msg: `the tags were written and journaled (undo ${undoId}), but finishing failed (${why}); run tag-apply --recover to finish`,
           path: dir,
         },
       };
@@ -297,7 +388,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
         ok: false,
         error: {
           code,
-          msg: `${why}; renaming back failed for ${stuck.map((p) => `"${p}"`).join(", ")}: the release is owed recovery (the originals are in ${origDir})`,
+          msg: `${why}; renaming back failed for ${stuck.map((p) => `"${p}"`).join(", ")}: the release is owed recovery, run tag-apply --recover`,
           path: dir,
         },
       };
@@ -307,10 +398,134 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
       if (record) writeUndoRecord(w.journalPath, { ...record, state: "rolled_back" });
       removeTemp(tmp);
     } catch (e2) {
-      // The record stays pending or the temp dir stays; no file is swapped.
-      left = ` (cleaning up failed: ${errText(e2)}; the temp dir ${tmp} is left)`;
+      // The record stays pending or the temp dir stays: the next tag-apply recovers it (rolled back: no file is swapped).
+      left = ` (cleaning up failed: ${errText(e2)}; the next tag-apply finishes the rollback)`;
     }
     restoreDirs();
     return { ok: false, error: { code, msg: `${why}; nothing was changed${left}`, path: dir } };
   }
+}
+
+// ---- recovery ----------------------------------------------------------------------
+
+/** Whether `record` is about `dir` (by its sidecar id, or by its release_dir). */
+export function recordBelongs(record: Pick<UndoRecord, "sidecar_id" | "release_dir">, sidecarId: string | null, dir: string): boolean {
+  return (sidecarId !== null && record.sidecar_id === sidecarId) || sameDir(record.release_dir, dir);
+}
+
+/** The undo ids of every interrupted write in `dir`: its temp dirs and the pending records about it. */
+export function owedRecovery(dir: string, sidecarId: string | null, records: readonly UndoRecord[]): string[] {
+  const ids = new Set(tagTempIds(dir));
+  for (const r of records) if (r.state === "pending" && recordBelongs(r, sidecarId, dir)) ids.add(r.undo_id);
+  return [...ids].sort();
+}
+
+export interface RecoveryResult {
+  /** `rolled_back` when any write was rolled back, `finished` when every one was finished, null when none was owed. */
+  recovered: "finished" | "rolled_back" | null;
+  error: JsonError | null;
+}
+
+/** Recover every interrupted write in `dir` (see the header); `records` the undo store, for the pending ones. */
+export function recoverDir(dir: string, sidecarId: string | null, journalPath: string, records: readonly UndoRecord[]): RecoveryResult {
+  let recovered: RecoveryResult["recovered"] = null;
+  for (const id of owedRecovery(dir, sidecarId, records)) {
+    const r = recoverOne(dir, id, journalPath);
+    if ("error" in r) return { recovered, error: r.error };
+    if (recovered !== "rolled_back") recovered = r.outcome;
+  }
+  return { recovered, error: null };
+}
+
+function recoverOne(dir: string, id: string, journalPath: string): { outcome: "finished" | "rolled_back" } | { error: JsonError } {
+  const tmp = tempDirOf(dir, id);
+  const origDir = join(tmp, "orig");
+  const newDir = join(tmp, "new");
+  const hasTmp = isDir(tmp);
+  const rec = readUndoRecord(journalPath, id);
+  const info = readReadonly(tmp);
+  const named = [...new Set([...(rec?.files.map((f) => f.path) ?? []), ...filesUnder(origDir)])];
+  const flaggedDirs = immutablePaths(dirsOf(dir, named).filter(isDir));
+  setImmutable(flaggedDirs, false);
+  try {
+    const state: UndoState | null = rec?.state ?? null;
+    if (state === "done") {
+      if (hasTmp) removeTemp(tmp);
+      return { outcome: "finished" };
+    }
+    if (rec && state === "pending") {
+      const inPlace = hasTmp && rec.files.every((f) => present(join(origDir, f.path)) && !present(join(newDir, f.path)) && present(join(dir, f.path)));
+      const isJournaled = journaled(journalPath, id);
+      if (inPlace || (isJournaled && !hasTmp)) {
+        if (inPlace) for (const f of rec.files) settleNewFile(dir, origDir, f.path, info.files.includes(f.path));
+        if (!isJournaled) {
+          const records = readJournal(journalPath);
+          const prev = (rec.sidecar_id ? recordById(records, rec.sidecar_id) : null) ?? recordByPath(records, rec.release_dir) ?? recordByPath(records, dir);
+          if (!prev) return { error: { code: "E_NOT_FOUND", msg: `cannot finish tag write ${id}: no journal record of the release`, path: dir } };
+          appendJournal(journalPath, journalLine(rec, prev, dir, journalPath));
+        }
+        writeUndoRecord(journalPath, { ...rec, state: "done" });
+        if (hasTmp) removeTemp(tmp);
+        return { outcome: "finished" };
+      }
+    }
+    const stuck = rollBackFromOrig(dir, tmp, info.files);
+    if (stuck.length > 0) {
+      return {
+        error: {
+          code: "E_VERIFY",
+          msg: `cannot roll back tag write ${id}: renaming back failed for ${stuck.map((p) => `"${p}"`).join(", ")} (the originals are in ${origDir})`,
+          path: dir,
+        },
+      };
+    }
+    if (rec && state === "pending") writeUndoRecord(journalPath, { ...rec, state: "rolled_back" });
+    if (hasTmp) removeTemp(tmp);
+    return { outcome: "rolled_back" };
+  } catch (e) {
+    return { error: { code: "E_VERIFY", msg: `cannot recover tag write ${id}: ${errText(e)}`, path: dir } };
+  } finally {
+    const listed = info.dirs.map((r) => (r === "" ? dir : join(dir, r)));
+    setImmutable([...new Set([...flaggedDirs, ...listed])].filter(isDir), true);
+  }
+}
+
+/**
+ * A finished write's new file at `path`: its original's mode and times
+ * (from orig/), then uchg when the original had it. A file that already
+ * has uchg got all of that before the crash (uchg is the last step).
+ */
+function settleNewFile(dir: string, origDir: string, path: string, flagged: boolean): void {
+  const live = join(dir, path);
+  if (immutablePaths([live]).length > 0) return;
+  const o = statSync(join(origDir, path));
+  chmodSync(live, o.mode & 0o7777);
+  utimesSync(live, o.atimeMs / 1000, o.mtimeMs / 1000);
+  if (flagged) setImmutable([live], true);
+}
+
+/**
+ * Rename every file in the temp dir's orig/ back into place (a file in its
+ * way, a new copy, goes to new/ first), then give the files `flagged` lists
+ * their uchg back. Returns the files that could not be renamed back.
+ */
+function rollBackFromOrig(dir: string, tmp: string, flagged: readonly string[]): string[] {
+  const origDir = join(tmp, "orig");
+  const newDir = join(tmp, "new");
+  const stuck: string[] = [];
+  for (const rel of filesUnder(origDir)) {
+    const live = join(dir, rel);
+    try {
+      if (present(live)) {
+        if (immutablePaths([live]).length > 0) setImmutable([live], false);
+        mkdirSync(dirname(join(newDir, rel)), { recursive: true });
+        renameSync(live, join(newDir, rel));
+      }
+      renameSync(join(origDir, rel), live);
+    } catch {
+      stuck.push(rel);
+    }
+  }
+  setImmutable(flagged.filter((rel) => !stuck.includes(rel) && present(join(dir, rel))).map((rel) => join(dir, rel)), true);
+  return stuck;
 }

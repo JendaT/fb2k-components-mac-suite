@@ -112,7 +112,7 @@ describe("library write", () => {
         { path: F3, field: "ALBUMARTIST", scope: "album", before: ["Example Artist"], after: ["Example Artist"], source: "mb" },
         { path: F2, field: "ALBUMARTIST", scope: "album", before: [], after: ["Example Artist"], source: "mb" },
       ],
-      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: undoId,
+      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: undoId, issues: [],
     });
 
     // The tags; the untouched file is the same file; mtime and audio_hash kept.

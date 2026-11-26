@@ -23,8 +23,12 @@
 //     did not align get no candidates from it;
 //   - `not_writable` and each track's `writable` (tagio.ts
 //     notWritableReason); `choices`: the sidecar's stored tag choices
-//     (tag-apply before placement), null without; `undo: []` until the
-//     library form exists; `issues` per release.
+//     (tag-apply before placement), null without; `undo: []` until undo
+//     exists; `issues` per release;
+//   - the issue `recovery_pending` when a library release has an
+//     interrupted tag write (a temp dir in the release dir, or a pending
+//     undo record about it: libwrite.ts owedRecovery). `tags` never
+//     recovers it: only tag-apply does, under the lock.
 // - Candidates (hints.ts judge, then withAgreement), in the order mb,
 //   discogs, canonical. A candidate equal to the current value gives no
 //   row. A track's candidate is judged with the file's ID3v2.3 flag (tag_io
@@ -51,11 +55,12 @@ import { join } from "node:path";
 import type { AlignFile } from "./align.ts";
 import { resolveReleases, type AddressDeps, type Release } from "./address.ts";
 import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
-import { loadAssignConfig, rulesDir } from "./config.ts";
+import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { discogsClient, loadDiscogsToken, type CacheMode, type DiscogsClientOptions, type TokenLookup } from "./discogs.ts";
 import {
   candidateValue, combineJudgements, ID_FIELDS, judge, withAgreement, type CandidateSource, type Hint, type Judgement, type Reason,
 } from "./hints.ts";
+import { owedRecovery } from "./libwrite.ts";
 import { shimCommand, subprocessShim, type ShimReleaseProvider } from "./providers.ts";
 import { loadArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import {
@@ -66,6 +71,7 @@ import {
   CANONICAL_FIELDS, canonicalize, discogsSource, mbSource, type Alternative, type DiscogsQuery, type FieldValues, type SourceRelease,
 } from "./tagsources.ts";
 import type { JsonError, Status, TagChoices } from "./types.ts";
+import { listUndoRecords, type UndoRecord } from "./undo.ts";
 import { cacheDir, discNumberFromDirName } from "./util.ts";
 
 /**
@@ -232,9 +238,16 @@ export async function cmdTags(args: string[], opts: TagsOpts, deps: TagsDeps = {
   if (switching && releases.length > 1) return fail("E_BAD_ARGS", "--mb and --discogs take exactly one release (this ref names several)");
 
   const rows: TagsRelease[] = [];
+  let records: UndoRecord[] | null = null;
   for (const release of releases) {
     const row = await compare(release, errors);
-    if (row) rows.push(row);
+    if (!row) continue;
+    if (release.files_from === "library") {
+      // The undo store, read once (journal.path is configured: the release was found through it).
+      records ??= listUndoRecords(loadP3Config().journal_path!);
+      if (owedRecovery(release.release_dir!, release.id, records).length > 0) row.issues.push("recovery_pending");
+    }
+    rows.push(row);
   }
   return finish(rows, errors);
 }
