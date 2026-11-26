@@ -991,3 +991,41 @@ First release, contributed by @Scannou (#56).
 - **Stereo**: Phase correlation and balance bars.
 - **Analog VU**: Needle faces with VU or PPM ballistics and a peak LED.
 - **Colours and layout**: Shared visualiser themes in Display P3, glass background, vertical/horizontal/automatic layout, text size.
+
+## Intake
+
+### [Unreleased]
+
+#### Added
+- **Row tints**: SimPlaylist rows of intake releases get a tint and icon by status: new, resolved, proposed, approved, placing, placed, rejected.
+- **Review marker**: Resolved and proposed releases that need review show amber with a "needs review" tooltip (warning icon on resolved); new ones get the tooltip only.
+- **Row tooltip**: Hovering an intake row shows its status, the target folder from the tier on, who assigned it with the confidence, or what is still missing.
+- **Cannot be placed**: A release whose target can never be built (for example graded tier reject) now says "cannot be placed" in its tooltip and group badge; "slot pending" is kept for singles.
+- **Group badge**: A group of one proposed or approved release shows the target collection and confidence; amber when it needs review or is below 0.6.
+- **Title-formatting fields**: `%intake_status%`, `%intake_target%` and `%intake_collection%` for columns and group patterns; playlist rows update at most once per second.
+- **Context actions**: Propose, Assign (to a candidate or any collection), Approve, Reject, Execute placement, Resume placement, Swap to library paths, Delete local copy, Refresh.
+- **Assign then propose**: Assigning a resolved release to a collection also proposes it, so it is ready to approve.
+- **Assign picker**: "Assign to other collection…" shows the list at once (Suggested, Recent, All collections) and filters it as you type, by any part of the name, ignoring case, accents and brackets.
+- **Reject reasons**: The Reject sheet offers preset reasons (Already in library, Lower quality than library copy, Not wanted) or Other… for your own text; it starts on Already in library, then keeps the last choice until quit.
+- **Background execute**: Execute and Resume keep running when foobar2000 quits and are picked up at the next start.
+- **Execute follow-ups**: The Execute sheet offers to swap playlist rows to the library copies when the placement ends, then delete the local copies; swap is remembered, delete starts unticked each time; the choice also applies after a restart.
+- **Quit before follow-ups**: Quitting foobar2000 after a placement ended but before its swap or delete ran logs one console line per run, so they can be done by hand.
+- **Status bar**: SimPlaylist shows the running command with its progress at the bottom right, and its result for 10 seconds; a click lists them.
+- **Live updates**: Income folders are watched with FSEvents; a sidecar change or a finished command reloads the status.
+- **Automatic scan**: New files in an income folder are scanned 60 s after they stop arriving, and local income folders once at startup.
+- **Propose after scan**: Releases an automatic scan writes as resolved are proposed in the same run, also those that need review.
+- **Propose in chunks**: A propose of more than 4 releases (menu, after Assign, after a scan) runs 4 at a time, so a batch killed at the 15-minute cap loses only those 4; the status bar counts n/m.
+- **Timeout tooltips**: Refresh clears tooltips left by a timeout or the 15-minute cap; real per-root errors stay until the status changes.
+- **Income folder guard**: A release root that is an income folder itself (loose files at its top level) is ignored, so stray rows under the folder are not tinted or acted on.
+- **Network shares**: `mac-volume://` rows match, also when a share is mounted twice; a stalled volume is skipped instead of blocking; accented names away from every release cost no Unicode normalisation.
+- **Share links**: Rows kept under a local symlink to the music share (`file://<link>/...`, the plorg shadow link) match the share's releases; the link is read without touching the share.
+- **Swap with share links**: A playlist that uses a share link gets library rows in the link form; a row whose link does not lead to the library copy is skipped.
+- **Delete with share links**: Rows under a link that does not point at the mounted share count as unchecked, so "Swap, then delete" deletes nothing.
+- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, library mapping, row colours, confirmations, automatic scan and log level, with a status line, Test CLI and Reload now.
+
+#### Notes
+- **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
+- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1.
+- **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
+- **Fields outside playlists**: Library viewers do not update when a field value changes.
+- **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.

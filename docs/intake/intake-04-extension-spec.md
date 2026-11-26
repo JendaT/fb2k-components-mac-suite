@@ -1,8 +1,20 @@
 # Intake 04 — SimPlaylist Decorator API & foo_jl_intake_mac
 
 **Repo destination:** `docs/intake/intake-04-extension-spec.md`
-**Owner:** extension worker · **Depends on:** doc 3 (contract, normative)
-**Status:** v1.1 — 2026-07-16 (Part A implemented and review-hardened; Part B draft)
+**Owner:** extension worker · **Depends on:** doc 3 v1.2 (contract, normative), schema 1
+**Status:** v1.5 — 2026-11-25 (Part A implemented and review-hardened; Part B
+built and accepted in-app on the mock, user acceptance pending; share links
+built, in-app run pending; automatic income scan built, untested in the app).
+v1.5 adds the automatic income scan (B12): `scan <income>` on new files in an
+income folder and at startup, the propose after it, the `auto_scan`
+preference, a propose of more than 4 roots in chunks of 4 (Chunked
+propose), and Refresh clearing tooltips left by `E_CLI_TIMEOUT`. v1.4 (2026-11-20) adds share links (B11, the plorg shadow
+link, `docs/shadow-link.md`): path matching, preferences page, Swap, Delete
+local copy. v1.3 (2026-11-16) applies CR-EXT-002 (`docs/intake/CR-EXT-002-doc04.md`):
+Swap, Delete local copy, row colours, confirmations, cache gate, reload
+triggers, watch filter, sheet window. v1.2 (2026-11-15) aligns Part B with doc
+03 v1.2 (amendment 003), the Part B plan and the S0 path probe
+(`docs/intake-mac-paths.md`); Part A is unchanged.
 
 ## Part A — SimPlaylist row/group decorator provider (generic)
 
@@ -124,89 +136,953 @@ mirrored in the header):
 ## Part B — foo_jl_intake_mac (first provider)
 
 ### Responsibilities
-Read-only view over intake state + command trigger. All mutations via
-`intake` CLI per doc 3. Never touches files/tags/sidecars directly.
+Read-only view over intake state + command trigger, built to doc 03 v1.2
+(schema 1) and checked against SimPlaylist v2 (`dev/simplaylist`, same API).
+Reads sidecars and CLI `--json` output, mutates only through `intake`
+commands, never writes files, tags, sidecars or the journal. Commands run
+from the context menu, and one runs by itself: `scan <income>` when new
+files land in an income folder, then `propose` for the roots it resolved
+(B12, see Automatic income scan).
 
 ### State acquisition
-- On init: `intake version` gate, then `intake status --json` full load into
-  an in-memory index keyed by root path and by member file path.
-- FSEvents watch on income roots (from status results) for `.intake.json`
-  mtime changes → partial reload → invalidate affected rows.
-- After every triggered command: targeted `intake status --json --filter`.
+- **Version gate:** `intake version --json` passes only when `data.schema` is
+  the integer 1 (`"1"`, `1.0`, `true`, `2` or a missing value fail).
+- **Feature detection** through `data.commands`, else the `cli` semver: Reject
+  when `reject` is listed (fallback ≥ 0.2.0); Resume by id needs ≥ 0.2.1
+  (0.2.0 ignores ids with `--resume`); income watch only when `income` is
+  listed; the automatic scan only when `scan` is listed (no semver
+  fallback) and income folders are known. `proposal.ranked`,
+  `assigned_by`, `target_path` by presence. When a
+  CLI before 0.3.0 omits the last two they are unknown: no "· yours" mark
+  and no slot-pending gating (execute's own refusal is shown instead). The
+  component does not read sidecars to fill them in.
+- **Load:** one full `intake status --json` into an immutable snapshot, swapped
+  in under a short lock. Rows lacking `id`, `root_path` or `status` are dropped
+  and logged; unknown statuses render nothing. State follows `status`.
+- **Income-folder guard:** a root whose `root_path` is an income folder
+  itself (a loose audio file at the folder's top level made `scan` write
+  `<income>/.intake.json`) is ignored: no members, decoration, tooltip,
+  badge or menu action, so stray rows under the folder do not act on it.
+  Compared with the root-matching key (normalisation, NFC, mount aliases)
+  against `intake income --json`; no guard when income is not offered or
+  its last call failed. One Info line per root per session.
+- **Members:** virtual roots and singles (named sidecar
+  `<root_path>/.intake.<id>.json`, doc 01) match only their `files[]`; other
+  roots match every file under `root_path`. A named sidecar that fails to
+  parse (non-atomic writes) is retried once, then the old list is kept.
+- **Row paths:** `file://` is stripped by hand; `mac-volume://<UUID>/…`
+  (foobar2000's form for network-share tracks) converts with
+  `filesystem::g_get_native_path` inline in `decorate()`: about 1 µs, no I/O,
+  thread-safe (`docs/intake-mac-paths.md`). Other schemes never match. A path
+  under a network mount becomes a share-relative key (`smbfs:<share>/<rest>`)
+  from `getmntinfo(MNT_NOWAIT)` (no network I/O; user and host ignored), so
+  two mounts of one SMB share (`/Volumes/<share>`, `/Volumes/<share>-1`)
+  match each other. CLI root paths get the same mapping, rebuilt on mount and
+  unmount and, with share links configured, whenever the links are read
+  (see Share links: also at the start of every load, so a mount whose
+  notification has not come yet is mapped then). Then lexical
+  normalisation and NFC; case-sensitive.
+- **Share links** (path matching, B11; `docs/shadow-link.md`): after the
+  plorg migration foobar2000 keeps share items as `file://<link>/<rel>`
+  under a local symlink that a mount agent points at the share's current
+  mount point (`/Volumes/music`, `/Volumes/music-1`), at `/Volumes/music`
+  while unmounted, or at a local mirror. The CLI keeps reporting
+  `/Volumes/...` roots. The `share_links` preference names the links.
+  - **When read:** on the loader queue at the start of every load (before
+    any CLI call), on a mount or unmount notification and again 2 s and
+    10 s after it, on Refresh and Reload now, and when the preference
+    changes. There is no watch on the link: a re-point with none of these
+    is seen at the next one. With no link configured none of these reads
+    runs, apart from the one that drops the old links when the preference
+    is emptied (the alias table is read at the first load and on mount
+    events only, as before share links).
+  - **Read rules:** the path is cleaned lexically; its parent is resolved
+    one component at a time (`lstat`/`readlink`), each component checked
+    against the mount table first, and the walk must finish locally; the
+    link itself must lie on a local filesystem by the mount table; only
+    then is that one path read. A symlink's target is resolved the same
+    way (a chain is followed, `..` is taken physically) and the walk stops
+    where it enters a network mount, keeping the rest as written. Nothing
+    inside a network mount is examined, the share's mount point included.
+    Outcomes: a symlink (also when its target does not exist, as the
+    unmounted placeholder), not a symlink, missing (the link or a folder
+    above it), on a network volume, a loop (more than 32 links).
+  - **Mapping:** only a link read as a symlink gets an entry. A link whose
+    path is `/`, equals a mount point (ASCII case ignored) or lies on a
+    network volume gets none, and neither does any other outcome: such a
+    path matches as it did before. Each of these links, and each link off
+    the share, gets one Info line when that state appears, not again
+    while it stays. The entry rewrites the link path to its target's key,
+    the target first mapped through the smbfs entries: a link to
+    `/Volumes/music` or to `/Volumes/music-1` turns
+    `/Users/x/Music/NAS/music/income/a.wav` into
+    `/smbfs:music/income/a.wav`, the key `/Volumes/music/income/a.wav`
+    gets. Link paths
+    match after lexical normalisation and NFC (an NFD link text meets an
+    NFC row), case-sensitively; one longest-prefix pass covers mount points
+    and links. Rows outside every link are unaffected. A row that spells a
+    link path in another letter case (`share_links` has
+    `/Users/x/Music/NAS/music`, the items `/Users/x/music/NAS/music/…`)
+    matches nothing, although on a case-insensitive volume it is the same
+    link: Delete local copy counts it as unchecked and Swap skips rather
+    than write a second spelling (see there). The page cannot see the
+    items' spelling, so its hint asks for it.
+  - **Off the share:** a link whose target does not lie under a mounted
+    smbfs share maps to the target's own key, so its rows match only roots
+    that lie there. A link to the unmounted placeholder `/Volumes/music`
+    keeps matching the roots under `/Volumes/music`, which are unaliased
+    while the share is unmounted, so its rows keep the last load's tint; a
+    link to a mirror matches no `/Volumes` root (no tint).
+  - **Limits:** CLI roots are normalised lexically only, while a link's
+    target is resolved physically, so a root spelled through a local
+    symlink (`/tmp/...` for `/private/tmp/...`) does not meet a link that
+    leads to the physical path (roots under a share's `/Volumes` mount
+    point are not affected: the walk stops at the mount point). A target
+    through a symlink on the share, or with `..` past the share's mount
+    point, keeps its lexical spelling, which need not be the CLI's.
+    Archive items (`unpack://…|file://<link>/…`) match nothing, as before.
+- **Decorate path:** in-memory lookups only; no CLI call, `stat`, `realpath`
+  or other share access (share links included: the decorate path only
+  reads the table). An unmounted share means no tint (except rows under a
+  share link to the placeholder, see Share links), never a hang.
+
+### Refresh and invalidation
+- **Watch:** FSEvents on the income folders from `intake income --json` (when
+  listed), the watched-folders preference and the parent of every known
+  root. An event counts when it is a sidecar name (`.intake.json`,
+  `.intake.<id>.json`, the CLI's `isSidecarName`), a folder renamed, moved
+  or removed (its roots change without a sidecar event), or an FSEvents
+  rescan, dropped-events, mount or unmount flag (everything counts as
+  changed); other names are ignored.
+- **Arrivals (B12):** the same stream also hands every event of each
+  callback, before the filter above, to the automatic scan. It has its own
+  rule: a file or folder created, renamed or modified under an income
+  folder that is not a sidecar or other ignored name, or a rescan or
+  dropped-events flag there, schedules a scan of that income; mount and
+  unmount flags do not (see Automatic income scan). It never changes what
+  reloads.
+- **Reload:** an event batch (1 s debounce), the exit of a command the
+  component started (an automatic scan: once, after the propose that
+  follows it; with more than 4 roots to propose, the chunked propose's
+  first reload, before its first chunk, then one after each chunk), a
+  change of the CLI path, bun path or rules folder
+  (with `version` first), a mount event, Refresh or the page's Reload now
+  triggers one coalesced full `status --json` load, never a filtered one
+  (doc 03 gives `--filter` no cost guarantee). Other preference changes
+  load nothing: watched folders rebuild the watch set, share links are
+  read again (see Share links and Invalidation), the library mapping
+  rebuilds the library index, colours rebuild from the last load (see
+  Invalidation), the log level and the confirmations apply at once.
+  FSEvents sees only changes made through this Mac (Terminal runs
+  included); changes made on the NAS need Refresh. No polling.
+- **Invalidation:** per-root fingerprints (match key, members, row visual,
+  group badge) are diffed; any change or the first successful load fires one
+  invalidate-all, never from inside `decorate()`. A colour change rebuilds
+  the visuals from the last successful load on the loader queue, with no CLI
+  call, and fires one invalidate-all only when a row or badge now renders
+  differently and the provider is not inert (none when no root uses the
+  changed colour). The page writes a colour 0.25 s after the well's last
+  change, so a drag rebuilds once.
+  A share link read that changes the alias table (a re-point, a link
+  added or removed) rebuilds the last load's keys on the loader queue,
+  with no CLI call, and fires one invalidate-all only when a row can now
+  decorate differently (the same diff as a mount change); an unchanged
+  table publishes nothing.
+  A CLI, bun or rules change clears the view first (one invalidate-all when
+  rows were shown); a library mapping change never invalidates (library
+  rows decorate nothing).
 
 ### Row decorations (status → visual)
-Covers the full doc 3 lifecycle (new → resolved → proposed → approved →
-placing → placed → gc_done, plus rejected; needs_review may accompany
-resolved/proposed):
+Covers the doc 03 lifecycle (new → resolved → proposed → approved → placing
+→ placed → gc_done, plus rejected). `needs_review` may accompany new,
+resolved or proposed and is sticky until `approve`.
 
-| status | tint | icon |
+| status | tint | icon | note |
+|---|---|---|---|
+| new/resolved | intake blue | ○ | |
+| new + needs_review | intake blue | ○ | tooltip "needs review" |
+| resolved + needs_review | amber | ⚠ | tooltip "needs review" |
+| proposed | teal | ◐ | |
+| proposed + needs_review | amber | ◐ | tooltip "needs review"; also when user-assigned |
+| approved | teal | ◑ | |
+| placing (transient, during execute) | teal | → | tooltip "placing — see intake status" |
+| placed, `verified: true` | green | ● | |
+| placed `verified: false`, gc_done, unknown | none | none | |
+| rejected | grey | ✕ | strikethrough |
+
+- **Amber** = `needs_review` on a resolved or proposed root, with or without a
+  proposal; a user-assigned proposal keeps it while the flag is set.
+- **Colours** come from the `tint_*` settings; defaults blue `0x4A90D938`,
+  amber `0xE5A50A38`, teal `0x2AA19838` (proposed and approved), green
+  `0x3FB95038`, grey `0x80808028`. The icons that take a colour (⚠ and ◐ on
+  amber, ● on placed) draw it at full opacity, except on a tint whose alpha
+  is `0x99` (60%) or more, where they use the host's label colour, as every
+  other icon does. A tint of 0 draws no background and leaves its icon in
+  the label colour; a colour with alpha 0 draws no background but still
+  colours those icons.
+- **Row tooltip (B13):** every row that gets a visual has a tooltip, one
+  line each (joined with `\n`; SimPlaylist shows a plain string), a line
+  left out when it has nothing to say:
+  1. `Intake: <Status>` (New, Resolved, Proposed, Approved, Placing,
+     Placed, Rejected), plus ` · needs review` when `needs_review` is set
+     on a new, resolved or proposed root. `status --json` carries only the
+     flag, so no reasons are shown; reasons need a contract change (doc 03).
+  2. `placing — see intake status` on placing.
+  3. The target: `Target: <tier>/<collection>/<rest>` from
+     `proposal.target_path`, relative to the tier root's parent (e.g.
+     `music.hq/[Psytrance & Goa]/Logic Bomb/Logic Bomb [2000] Headware`). The
+     collection folder is found by `target_collection` (the folder name,
+     bracketed or not; also the CLI's sanitized spelling), NFC on both
+     sides; when it is not in the path, the last four components. A null
+     `target_path` on new, resolved, proposed or approved: on a singles
+     root `Target: <collection> · slot pending`; on any other root
+     `Target: none, cannot be placed (see intake status)`, whoever assigned
+     it (tier `reject`, no album name: a target that can never be built).
+     No `target_path` member (CLI 0.2.1): `Target: <collection>`. A resolved root with no proposal:
+     `No target yet: Propose (or Assign to a collection first)`.
+  4. With a proposal: `Assigned by you` (`assigned_by` user), `Assigned by
+     the engine (confidence 0.91)`, or `Confidence 0.91` when `assigned_by`
+     is absent.
+  5. The root's last per-command error, kept until its status changes (an
+     `E_CLI_TIMEOUT` one also until Refresh, see Failure behavior).
+
+  A root whose status renders nothing (placed unverified, gc_done,
+  unknown) gets only its last error as a tooltip-only visual, if it has
+  one; the inert state keeps its single line (see Failure behavior).
+- `gc_done` renders nothing: the local copy is gone, and rows swapped to
+  library paths match no income root (library rows are not intake rows).
+
+Group header badge, when every mapped member (the host passes at most 64)
+belongs to one `proposed` or `approved` root:
+- `→ [Collection A] · 0.91` (target + confidence); user-assigned: `· yours`
+  instead of the CLI's 1.00.
+- Amber on the review rule or confidence below 0.6, with the first other
+  `ranked` entry as a hint in the text (API v1 has no group tooltip), e.g.
+  `→ [Collection A] · 0.61 (alt: [Collection B])`; no hint without `ranked`.
+  The amber badge uses the review colour at full opacity at any tint alpha
+  (the group header is not tinted); `tint_review` 0 gives the host's colour.
+- Null `target_path`: on a singles root `→ [Collection A] · slot pending`,
+  on any other root `→ [Collection A] · cannot be placed`; amber, no hint,
+  whoever assigned it. From CLI 0.3.0 compilations get a target (amendment
+  003), leaving the singles slot; tier `reject`, a missing album name and
+  an unconfigured tier are null for good.
+- **Root kind is the only signal:** `status --json` carries no tier,
+  `structure_slot` or reason for a null target. A singles root is one whose
+  named sidecar (`.intake.<id>.json`, read for its `files[]` anyway) has
+  `"singles": true` (doc 01); a lone root whose sidecar is not read counts
+  as singles when its `cluster.album` is null (singles always have none).
+  The coordinator is requesting summary fields for amendment 004
+  (`target_null_reason`, `quality.*`) through the overseer; with them the
+  wording can name the reason.
+
+### Title-formatting fields (B13)
+Three global fields, usable in any title-formatting script (SimPlaylist
+columns and group patterns included), from a
+`metadb_display_field_provider_v2` (`process_field` and `process_field_v2`
+answer alike):
+
+| field | value | no value (false, nothing written) |
 |---|---|---|
-| new/resolved | intake blue | ○ |
-| resolved + needs_review | amber | ⚠ |
-| proposed | teal | ◐ |
-| proposed + needs_review | amber | ◐ |
-| approved | teal | ◑ |
-| placing (transient, during execute) | teal | → |
-| placed (verified) | green | ● |
-| gc_done | none | none |
-| rejected | grey strike | ✕ |
+| `%intake_status%` | the doc 03 status id: `new`, `resolved`, `proposed`, `approved`, `placing`, `placed`, `rejected`, `gc_done`; an unknown status: the CLI's text | never, for a row under a known root |
+| `%intake_target%` | `proposal.target_path` in the tooltip's form (from the tier folder on, see Row tooltip) | no proposal, a null target, or no `target_path` member (CLI 0.2.1) |
+| `%intake_collection%` | `proposal.target_collection` | no proposal or no collection |
 
-`placing` rows carry a tooltip with the execute progress source ("placing —
-see intake status"). `gc_done` renders no decoration: the local copy is gone,
-and rows swapped to library paths no longer match any income sidecar root
-(which is the desired end state — library rows are not intake rows).
-
-Group header badge: `→ [Psychill & Chillout & Psydub] · 0.91` (target +
-confidence). Low-confidence renders amber with the alternates hint carried
-in the badge text itself (e.g. `→ [Psychill] · 0.61 (alt: Psydub)`) —
-`jl_group_decoration` has no tooltip field in API v1.
+- **Which rows:** the same root mapping as the decorations (normalisation,
+  NFC, mount aliases, members, deepest root). A row outside every known
+  root, any row while the provider is inert or before the first load, and
+  rows of other schemes have no value, so `[%intake_target%]` collapses.
+  Roots that render nothing (placed unverified, gc_done, unknown) still
+  give values where their rows map, i.e. whole-directory roots; a virtual
+  one matches nothing, as its member list is not read (see Members).
+- **Cost:** values are computed once per root when the snapshot is built;
+  `process_field` does no I/O, takes no lock, makes no foobar2000 call but
+  the handle's `get_path()`, and allocates nothing for an already-normal
+  ASCII path. A path with a non-ASCII byte (names stored decomposed on an
+  SMB share) goes through NFC only when its ASCII folder, the part before
+  the segment with the first non-ASCII byte, is under a root or an ancestor
+  of one; other rows are ruled out by that folder alone (also on the
+  decorate path). The three fields of one row map it once: each thread
+  remembers its last row.
+- **mac-volume rows:** `process_field` may not call
+  `filesystem::g_get_native_path`, so a volume table stands in for it:
+  seeded per mount under `/Volumes` off the main thread
+  (`g_get_canonical_path("<mount>/")` gives `mac-volume://<UUID>/`,
+  `g_get_native_path` of that gives the root foobar2000 resolves it to),
+  re-seeded on mount, unmount and Refresh, and learned from rows the
+  decorate path converted, also before a field is first used (a stale
+  volume id of a share that is still mounted is known only this way, once
+  one of its rows was shown; SimPlaylist does not decorate rows again when
+  a field comes into use). The
+  remainder after `<UUID>/` is taken raw (S0, plorg). A row of a volume id
+  the table does not know has no value.
+- **Refresh:** foobar2000 caches field values until
+  `metadb_io::dispatch_refresh`. Nothing is refreshed until a field was
+  evaluated once. After that, each published view or volume table change
+  marks the roots whose key, member list or values changed (all roots on an
+  alias table change, a volume change or an inert switch), and at most once
+  per second the main thread reads every playlist's items once, tests them
+  off the main thread and refreshes the matching handles, each once
+  (SimPlaylist re-lays out, and v2 regroups, on every refresh). Every row
+  whose value a host may still hold differs is refreshed, also through
+  states that came and went within the second; a few more may be. No call
+  when nothing matched. Debug line: `fields: refreshed N of M playlist rows
+  in X ms`.
+- **Limits:** items in no playlist (a library viewer, the Properties
+  dialog) are not refreshed: they show new values only when their host
+  formats them again. Refresh lags a change by 0.25 to 1 s plus the time
+  to read and test the playlist rows (tens of milliseconds for 80k rows);
+  a change that arrives while a refresh runs waits for it to finish, then
+  about 1 s, then a test of its own. Field names are fixed for the
+  session.
+- **Considered:** a `metadb_index` client, whose
+  `dispatch_refresh(index, hashes)` also reaches library items, needs a
+  registered index hashed from every track's record in the database and
+  stored by foobar2000; not worth it for three display fields.
 
 ### Context actions (selection mapped to sidecar roots)
-`jl_context_action` is a flat list in API v1 — no submenus. Menu structure
-below is expressed within that constraint:
-- **Propose** → `intake propose <roots>`
-- **Assign to <top alternates>** — the top ranked alternates from the
-  sidecar as individual flat actions (max 4), plus **Assign to other
-  collection…** which opens a provider-owned picker window fed by
-  `intake collections --json`. Either path → `intake assign --collection X
-  --by user`. (True submenus, if ever wanted, arrive via provider_v2.)
-- **Approve** / **Approve batch** → `intake approve`
-- **Execute (copy to library)** → `intake execute` (confirmation sheet
-  summarizing targets — describe-then-confirm in UI; the API passes no
-  window context, so the provider presents against the application's key
-  window; execute_context_action runs on the main thread)
-- **Delete local copy** → `intake gc <root>`; enabled **only** when
-  journal-verified `placed` (per doc 3 §execute step 6)
-- **Swap to library paths** → replace selected playlist entries' paths with
-  `placed.target_path` equivalents (playlist survives local deletion). Pure
-  playlist operation via fb2k API; files untouched.
+A flat `jl_context_action` list (API v1: no submenus, no tooltip);
+`action_id` indexes a table captured at menu time.
+- **Enable rule:** doc 03 v1.2's legal source statuses, narrowed as below. An
+  action is enabled when at least one selected root qualifies, runs on those
+  roots only, and shows "(n of m)" on a mixed selection. Roots go by `id`; no
+  mutating command is spawned with zero ids or in an all-roots form
+  (`--all-resolved`, `--approved`, `--all`).
+- No items without a CLI path, else **Refresh intake status** is always there.
+  `resolve` and `identify` are not offered. `scan` has no item: it runs by
+  itself (see Automatic income scan).
+
+| Action | Enabled on roots in | Runs |
+|---|---|---|
+| Propose | `resolved` | `propose <ids>`; more than 4 roots in chunks (see below) |
+| Assign to X (≤ 4 alternates) | one root: `new`, `resolved`, `proposed`, `approved`; non-empty `ranked` | `assign <id> --collection X --by user`, then `propose` (see below) |
+| Assign to other collection… | `new`, `resolved`, `proposed`, `approved` | picker, then `assign`, then `propose` (see below) |
+| Approve | `proposed`, non-null `target_path` | `approve <ids>` |
+| Reject… | `new`, `resolved`, `proposed`, `approved`; if detected | `reject <ids> [--reason]` |
+| Execute placement… | `approved`, non-null `target_path` | dry run, sheet, `execute <ids>` |
+| Resume placement | `placing`, CLI ≥ 0.2.1, no live run on the root | `execute <ids> --resume` |
+| Swap to library paths | `placed` with `placed.verified` | playlist operation |
+| Delete local copy… | `placed` with `placed.verified` | `gc <ids>` |
+
+- **Assign, then propose:** after a successful assign (either item),
+  `propose <ids>` runs in the same lane run for the roots that were
+  `resolved` at menu time and that the assign did not fail; new, proposed
+  and approved roots are skipped (one Debug line), and an assign that fails
+  entirely (exit 2) proposes nothing. The lane is held across both calls and
+  released on every path; one reload after the last call. More than 4
+  roots to propose go to the chunked propose instead: the assign's run ends
+  as when nothing is proposed, and the chain's first reload shows it.
+- **Chunked propose (B12):** a propose of more than 4 roots (Propose, the
+  propose after an assign, the one after an automatic scan) runs as a chain
+  of `propose <ids>` calls of up to 4 roots, each its own lane run. The CLI
+  takes 18-114 s per root (identify, MusicBrainz): one call for 49 roots
+  ran into the 15-minute cap (2026-11-25), every root got the timeout
+  tooltip, and the lane was held the whole time. 4 or fewer roots keep
+  their single call. The size is one constant (`kProposeChunkSize`). With
+  a CLI that time-limits the beets shim per root (`assign.shim_timeout_s`,
+  default 180 s; on `dev/intake-shim`, not in main yet), 4 times 180 s is
+  720 s, under the cap, where 5 would reach it exactly; the bound holds
+  only while that per-user setting is at most 225 s, and the component
+  never reads it. With the CLI in main (no shim time limit) a stalled shim
+  can still run a chunk into the cap; the chunking then limits the loss to
+  that chunk. The constant follows that limit if it changes. One chain at
+  a time; a propose of more than 4 roots asked for while it runs joins it,
+  by id, against the roots still pending and those it already proposed or
+  failed (the total grows; one Info line, also when none is new). A root
+  the chain already failed does not join again: the line names it, to be
+  proposed again after the chain ends. A root it skipped does join again
+  (back to pending; its status is checked again). A propose of 4 or fewer
+  roots does not join: it runs as its own call in a gap between chunks
+  (the chain waits for it), a root the chain failed among them is proposed
+  again at once, and one still pending in the chain is later skipped as
+  `proposed`. Before each chunk a reload runs (also after a wait for the
+  lane, and once more when a call held or took the lane while the reload
+  ran) and every pending root's status is checked again: a root no longer
+  `resolved`, or not in the view, is skipped (one Debug line). A reload
+  that does not succeed stops the chain (the view kept is the old one).
+  Each chunk holds the lane until it exits, so the menu's mutating items
+  stay disabled while it runs; the lane is free only between chunks,
+  during the reload, when a click or an automatic scan may take it. The
+  chain then waits for it (retried every 2 s, one Info line per wait,
+  never a queued call), and also while an execute run's swap and delete
+  are still to run. A chunk's root errors
+  become tooltips like any propose's (baseline `resolved`); its result line
+  is Info, Error only when the whole chunk failed. The chain stops when a
+  chunk was killed at the 15-minute cap or ended with `E_NO_CLI`, when a
+  chunk could not start, when the reload before a chunk failed, or when the
+  provider is inert or the CLI path gone; per-root and other envelope
+  errors do not stop it. After its last chunk the chain ends at once,
+  without waiting for the lane. Lines: `propose: starting for 49 roots, in
+  chunks of 4: <ids>` (or `starting after assign` / `after auto-scan of
+  <name>`), `propose: chunk 2 of 13 starting for 4 roots: <ids>`, the
+  chunk's result line with `(chunk 2 of 13)`, at the end `propose: done for
+  46 of 49 roots in 13 chunks; failed: <ids>` (plus `; skipped: <id>
+  (proposed), <id> (not in the view)`); a stop `propose: stopped after
+  chunk k of n (<reason>); done for 34 of 40 roots; failed: <ids>; M roots
+  not proposed: <ids>` (`stopped before the first chunk (<reason>)` when
+  none ran). A quit drops the chain: a chunk running goes on, and the
+  roots not started yet stay `resolved`, with one Info line `propose: M
+  roots not proposed (quit): <ids>`.
+- **Alternates** only from `ranked` minus the target (no sidecar fallback).
+  **Assign to other collection…** (first when amber) opens a picker fed by
+  `intake collections --json`: a search field over a list visible from
+  the start, in sections "Suggested" (the selected roots' `ranked[0]`: one
+  when they agree, else up to 3 distinct; omitted when none), "Recent"
+  (last 5 chosen, hidden `recent_collections` key) and "All collections".
+  Typing filters live into one ranked list (substring, ignoring case,
+  diacritics and `[ ]`: "folk" finds `[Folktronica & Ezo techno]`; prefix
+  and word-start matches first) and highlights the first match. Arrows or a
+  click highlight a row and show its name in the field; the highlighted row
+  is the choice, assigned by Return or a double-click; nothing is
+  highlighted when the sheet opens. Assign is enabled while a name is
+  highlighted or the field holds an exact listed name; Escape cancels.
+  Approve over a multi-selection is the batch.
+- **Execute**, describe then confirm: `execute <ids> --dry-run --json` (rows
+  `{id, root_path, target_path, dry_run, files, artifacts, skipped_shadows}`,
+  fields optional; refused roots only in `errors[]`); a sheet on the window
+  the menu was opened in (the one under the pointer at the click; else the
+  main, key or foobar2000 main window; else app-modal) lists up to 10
+  "artist – album → target (n files, k shadows skipped)" and the excluded
+  roots; on confirm `execute <ids> --json` runs detached, with its output
+  and a run file (pid, start time, ids) in the cache folder. Progress comes
+  from FSEvents; at init a live leftover run is adopted and a dead one
+  finished. Confirm first leaves out roots that changed while the sheet was
+  open (no longer `approved`, another target, or a null `target_path` now:
+  "slot pending" on a singles root, "cannot be placed" on any other, the
+  tooltip's rule), one Error line each.
+- **Execute follow-ups** (user request 2026-11-21): the sheet has two
+  checkboxes, "Swap playlist rows to the library copies when done" (default
+  on) and "Then delete the local copies" (enabled only while the first is
+  ticked, shown unticked while disabled). Swap opens as last confirmed (the
+  hidden configInt `execute_swap_after`); delete opens unticked every time
+  and is never saved (user answer 2026-11-24). The choice goes into the run
+  file when the run starts (`swap_after`, `delete_after`), so it applies
+  when the run ends, whoever finishes it: this session, a later one that
+  adopts the live run, or one that finds it ended at init (both log one
+  Info line "run <stem>:
+  swap/delete as chosen at its start"). A run file without the fields (an
+  older build, a resume) gets no follow-ups. When the run ends: its result
+  as above, then the reload that follows (one that fails stops the
+  follow-ups, one Info line). **Swap:** the run's roots now `placed` with
+  `placed.verified`, their rows in every playlist, through the Swap path
+  below (no lane). **Delete**, when ticked, after the swap: the lane is
+  taken, the Delete census counts the playlist entries still on the income
+  paths of those roots (swapped rows now count as library rows), and gc runs
+  for the roots that pass the gc guard (re-checked against the reloaded
+  records) and whose census is clear. The ticked checkbox is the
+  `confirm_gc` confirmation for exactly those roots: no second sheet, and
+  nothing modal appears. A root is kept, with one Info line and a tooltip
+  (as a per-root error, baseline its status then), when it fails the guard,
+  still has entries on its income paths (no library copy, a locked playlist,
+  a swap that did not start), or when any entry anywhere could not be
+  checked (slow volume: such entries cannot be attributed to a root, so
+  every root is kept). A census that cannot run (inert, no data, the lane
+  busy) keeps every root. The other roots go ahead. The lane is held only
+  from the census to gc's exit and released on every path; one chain runs at
+  a time. A quit between the run's end and its follow-ups drops them:
+  nothing is deleted, and Swap and Delete local copy… stay in the menu. The
+  run file is already gone then, so the next start cannot do them either:
+  the quit logs one Info line per such run, waiting for its reload, queued
+  or swapping ("execute: swap after run <stem> not finished: foobar2000 quit
+  first (use Swap to library paths by hand)", or "swap, then delete … (nothing
+  was deleted; use Swap to library paths, then Delete local copy… by
+  hand)"). A gc already started gets no line: a quit never stops it.
+- **Resume** on `placing` roots runs detached like execute (never killed,
+  holds the lane). A root that ends `approved` (resume reverted it) counts as
+  a per-root failure.
+- **Swap to library paths** (files untouched; no CLI call and not on the
+  mutation lane, so it stays enabled while an execute runs): the selected
+  rows of the active playlist that map by income path to a qualifying root.
+  Each root's sidecar is read afresh. A row is swapped only when its file is
+  a `files[]` entry that is not a `quality_shadow` and has a library copy;
+  shadow rows and rows the sidecar does not list (a whole-folder root's
+  covers, cues, logs) are left alone. Library path = `placed.target_path` +
+  `/` + `files[].path` (doc 03 layout), then the library prefix pair
+  (`swap_prefix_from` → `swap_prefix_to`) rewrites it when it lies under
+  `swap_prefix_from`, whole components only. A `target_path` outside a
+  usable pair is used unchanged, logged at Debug (user decision 2026-11-16:
+  the CLI may already report Mac paths). The copy must exist as a regular
+  file: the sidecar's spelling, then the other Unicode form, under each
+  mount of the share. It is converted with `filesystem::g_get_canonical_path`
+  on a mount whose volume form an item of the playlist already uses, else on
+  the mount whose form foobar2000 resolves back to that mount, so no
+  duplicate metadb entries; neither: the row is skipped ("no matching
+  mount"). Main-thread conversions stop at 200 ms; later rows are skipped.
+  **Share links** (B11): when items of the playlist lie under a share link
+  of the alias table the menu matched with (noted at the click; the links
+  are not read again), the volume form would be a second spelling of the
+  file, so the link form is used instead. It takes the first path of the
+  copy (the one found, then the same path under each other mount of the
+  share where it exists) that lies under a noted link's target, the
+  target prefix compared ignoring ASCII case (a path already spelled
+  through the link also counts), and writes `file://` + the link
+  (lexically clean) + that path's bytes past the target, as stat'ed, with
+  no conversion and outside the 200 ms budget. An item of the playlist
+  that already spells that path, in either Unicode form, lends its exact
+  spelling. When no noted link leads to any path of the copy (e.g. the
+  link points at a mirror, or the playlist's items spell the link only in
+  another letter case, which one Info line names), the row is skipped
+  ("the share link does not lead to the library copy"), never given a
+  volume form. In a mixed
+  playlist the link form wins; a playlist with no link-form item keeps the
+  volume-form rule. A library on the unmounted share has no copy to find,
+  so rows under a link to the placeholder are then skipped as missing or
+  unreachable. A playlist locked against replacing items
+  (`playlist_lock::filter_replace`) is refused whole. One undo backup,
+  every occurrence of each handle replaced, one console line with the
+  count and the skip reasons.
+- **Delete local copy…** → `gc <ids> --json` on the mutation lane, only for
+  roots captured as `placed` with `placed.verified` true and a non-empty
+  `id`, each once: a permanent component-side guard that stays after
+  CR-004.14. No mutating call is spawned with zero ids and there is no
+  all-roots form (never `gc --all`, never a bare `gc`); never while inert. A
+  library index (library path → root) adds rows already swapped, for Delete
+  only. With `confirm_gc` on (default) the roots' sidecars are read afresh
+  (no answer in 10 s: one Error line, nothing deleted) and the confirmation
+  lists the local files from each sidecar's `files[]` as
+  `root_path/<files[].path>`, shadows included, up to 10 then "and N more",
+  notes that a whole-folder root's other files go too, and names roots whose
+  sidecar could not be read (user decision 2026-11-16: the list comes from
+  `files[]`, not `gc --dry-run`, for which doc 03 v1.2 pins no reply; a
+  `gc --dry-run` reply is proposed separately in amendment 004, and the
+  sheet may switch to it only after 004 lands). It counts the entries in
+  every playlist that still play these files; a mac-volume entry whose path
+  could not be converted counts as unchecked, never as clear. **Swap, then
+  delete** is offered only when such entries exist and every one has a
+  library copy, i.e. is a `files[]` entry that is not a shadow (rows of a
+  root whose sidecar could not be read count as movable). With shadow or
+  unlisted rows it is not offered: the sheet says Delete leaves them as dead
+  entries, and plain Delete stays available (user decision 2026-11-16).
+  An entry under a share link off the share, or under a link path spelled
+  in another letter case (B11), counts as unchecked too, in any playlist
+  and whatever it matches now: it could play an income copy once the link
+  points at the share again (or through that same link). It is never
+  counted as an income entry (the sheet adds it to the unconverted ones:
+  "N playlist rows on a slow volume or under a share link could not be
+  checked"), so when every income entry lies under such a
+  link, Swap, then delete is not offered; Swap itself still treats a
+  matching one as an income row and applies its share link rules.
+  Swap, then delete swaps in the playlist the menu came from, then in every
+  other playlist holding such rows, and runs gc only when afterwards no
+  entry anywhere points at an income path and none is unchecked (slow
+  volume, or under a share link as above); otherwise one Error line
+  and nothing is deleted. On confirm the roots are rechecked against the
+  current snapshot (still `placed` and verified). `confirm_gc` 0 skips the
+  sheet: gc at once. The Execute follow-up's delete (above) has no sheet
+  either: its checkbox confirms.
+
+- **Reject…** (with `confirm_reject` on) confirms in a sheet listing the
+  albums, with a reason pop-up above the free-text field: "Already in
+  library", "Lower quality than library copy", "Not wanted", "Other…". A
+  preset's text is the reason (`reject --reason`, unchanged contract) and
+  shows in the disabled field; "Other…" enables the field (empty: no
+  reason). The first sheet of a session starts on "Already in library";
+  each later one on the session's last confirmed choice (no setting; user
+  answer 2026-11-24). `confirm_reject` 0 skips the sheet: no reason.
+
+The picker, Reject… and Delete local copy… sheets pick their window the same
+way.
+
+### Automatic income scan (B12)
+`intake scan <income>` runs by itself when new music lands in an income
+folder (user go, relayed 2026-11-21: "go with the automatic option"). The
+component still changes nothing itself: the scan, and the propose after it,
+are CLI commands on the mutation lane.
+
+- **Which folders:** the income folders from `intake income --json`, in the
+  spelling FSEvents reports (the loader's watch set entry: a local symlink
+  resolved, e.g. `/private/var/...` for `/var/...`; a share path as
+  written), only while `version` lists `scan`. Without it nothing is
+  counted or scanned, with one Info line per session while `auto_scan` is
+  on. Nothing is counted or scanned either while a load leaves the
+  provider inert (doc 03 "Inert state": nothing mutating goes to that CLI,
+  as for the menu); the next load that is not inert brings the folders
+  back. Folders that only the watched-folders preference names are never
+  scanned.
+- **What counts:** the watcher hands every event of each FSEvents callback
+  (before the reload filter, rescans and markers included) to a pure
+  matcher on its own queue, string work only, against an immutable snapshot
+  of the income folders and gc mutes. An event belongs to the income with
+  the longest folder holding it at a `/` boundary, ASCII case ignored (the
+  folder itself included). It counts with Created, Renamed or Modified, on
+  a file or a folder; removal only, or metadata only, does not.
+  MustScanSubDirs, UserDropped and KernelDropped count for the income
+  holding the path and every income under it, and for every income when
+  the event has no path. Mount, Unmount, HistoryDone and EventIdsWrapped
+  never count: a share mounting is no arrival.
+- **Ignored,** with everything under them (any path component below the
+  income folder, ASCII case ignored): `.intake*.json` (sidecars, doc 05's
+  hint file), `.DS_Store`, `._*`, `.dat.nosync*`, `Thumbs.db`,
+  `desktop.ini`, `@eaDir`, `.AppleDouble`, `__MACOSX`; names ending in
+  `.part`, `.tmp`, `.download`, `.crdownload` or `.incomplete`; scan's own
+  archive output `*.unpacked` and `*.unpacked.partial`; gc's staging
+  folders `.intake-gc-*`. Without the last two, every scan that unpacks an
+  archive and every gc would schedule the next scan.
+- **gc mute:** gc renames a root's files into `.intake-gc-<id>/`, and the
+  events at the old paths would look like arrivals. Right before any gc is
+  dispatched (Delete local copy…, with or without its sheet, and the
+  Execute follow-up's delete) its roots' folders, in the FSEvents spelling,
+  are muted from the current FSEvents event id; when gc exits or is refused
+  the mute gets its end id. Events under those folders with ids in between
+  never count, however late the watcher's queue delivers them. The mute
+  goes with the first callback that carries an id past its end id, or
+  10 min after gc ended. Execute has no mute: it copies into the library
+  and leaves the income files alone.
+- **When:** 60 s after the latest counted event in that income; later
+  events postpone it. A file created and not yet closed (FSEvents reports
+  a content change when the writer closes the file) holds its income too,
+  for at most 30 min from when it appeared. A clone (`cp -c`, `ditto`, a
+  Finder copy within one APFS volume) arrives as Created and Cloned with no
+  content change after it; it is complete when it appears and holds
+  nothing. One scan at a time, the income pending longest first, and at
+  most one pending scan per income; events during an income's scan give it
+  exactly one more, 60 s after the latest. Only that income: `scan <name> --json`, never `--all` (a name
+  starting with `-` is sent as the income's absolute path from `income
+  --json`, which the CLI also matches, since it would parse the name as a
+  flag).
+- **Startup** (once per session): after the session's first successful
+  load, with `auto_scan` on then, once the leftover execute-run check is
+  done, each income folder on a local disk is due for one scan at once
+  (later events postpone it like any other). One on a network volume is
+  scanned on events only; a missing one gets no startup scan.
+- **Presence check,** before every scan and at startup, on a utility queue
+  (never the main thread or the watcher's queue): the mount table
+  (`getmntinfo(MNT_NOWAIT)`) first, then the path walked with
+  `lstat`/`readlink` only where the table puts it on a local filesystem,
+  then one `lstat` for a directory on a local folder. Nothing at or under a
+  network mount point is examined, the mount point included: a folder on a
+  mounted share counts as present without a look. A missing folder or an
+  unmounted share skips the scan (one Debug line) until the next event.
+- **Lane:** a due scan waits until the mutation lane is free (nothing
+  running, the leftover-run check done, no Execute follow-up waiting for
+  its reload or running), checked every 5 s while it is busy; a user
+  command that takes the lane first goes first. The lane is free between
+  an execute run's end and its follow-up's delete step, which refuses
+  while a scan holds the lane, so a scan never starts in that gap. The
+  scan holds the lane from its start until its exit, and on through the
+  propose after it (a chunked one takes the lane per chunk). Meanwhile the menu's mutating items read
+  "(scan running)", and a click that finds the lane taken logs "a
+  background scan is running".
+- **Timeouts:** class mutating. At 10 s one Info line (`E_CLI_TIMEOUT`,
+  the scan goes on), with no tooltip and no reload. At the 15-minute cap
+  the runner kills it, and that income is not scanned automatically again
+  this session (one Info line). A slow network scan can hold the lane
+  that long.
+- **Propose after it** (PLAN-B12 scope addition 1): after a scan that
+  exited 0 or 1, the same lane run proposes, by id, the roots its reply
+  lists as newly written (`data[].written`) with `status` `resolved`, in
+  the scan's order, each once. Never a `new` root, a row with another
+  status or none, a root the scan kept (`kept`: without `--force` the CLI
+  never rewrites a folder that has a sidecar, so `written` holds only new
+  roots), or a root that is the income folder itself (see Income-folder
+  guard); those skipped get one Debug line. A resolved root that needs
+  review (resolver confidence 0.50-0.79) is proposed too, by id, unlike
+  the CLI's own `propose --all-resolved`: the user's choice (2026-11-25),
+  so its target shows early; propose approves nothing and the flag stays.
+  Doc 03 pins no `data` for `scan`, so the reply is read leniently; a
+  missing or mistyped member adds nothing. The propose's root errors
+  become tooltips like any propose's; an `E_NO_TARGET` root stays
+  resolved. Its 10 s report is one
+  Info line like the scan's, and a cap kill of the propose disables
+  nothing. Nothing to propose, no CLI configuration or an inert provider
+  (one Info line) ends the run. More than 4 roots go to the chunked propose
+  (see Context actions): the scan's run ends with the scan's own result, as
+  when nothing is proposed, and the chain's first reload, before its first
+  chunk, is the run's one reload.
+- **End:** every path releases the lane once; a run in which a process
+  ran is followed by one reload. Errors never open a sheet or alert.
+- **Log,** all Info, never an Error line: `auto-scan: scanning income
+  <name> (startup|new files)`; `auto-scan: <name> done in 12.3 s: 2 new
+  roots, 1 kept` (no counts when the reply has none), `… done in 12.3 s
+  with errors: …; <errors>`, `auto-scan: <name> failed: <errors>`,
+  `auto-scan: <name> cancelled`, `auto-scan: <name> not started (…)`;
+  `propose: starting after auto-scan of <name> for 2 roots: <ids>`, then
+  the propose's own result line (more than 4 roots: the chunked propose's
+  lines, Error only when a whole chunk failed). `<errors>` is up to three `CODE: msg
+  (path)`, then `(+N more)`. Debug: an income that became pending, each
+  income's startup classification, a missing folder, gc mutes, the roots
+  not proposed. Errors from a scan stay per command: `E_NO_CLI`,
+  `E_NO_RULES` or `E_CLI_TIMEOUT` from it never make the provider inert.
+- **Setting:** `auto_scan` (see Preferences page), applied before the
+  first load and at once on a change, with one Info line. Off: pending
+  scans are dropped and events ignored; a running scan finishes, with the
+  propose after it, and starts no further run. On: nothing starts until
+  the next counted event.
+- **Quit:** nothing is scheduled or started after `on_quit`. A running
+  scan goes on (mutating calls are not killed before the cap); its result
+  only releases the lane, and no propose follows.
+- **Limits:**
+  - FSEvents reports only changes made through this Mac. Files written into
+    a network income folder by another machine (the NAS itself, another
+    computer) start no scan: run `intake scan` by hand. FSEvents on SMB is
+    untested.
+  - Files that arrived in a network income folder while foobar2000 was not
+    running wait for the next event there: only local folders get the
+    startup scan.
+  - The CLI keeps a folder's existing sidecar (doc 03). A scan in a gap
+    between two slow downloads (a downloader that fetches the next track
+    into memory, so no file is open meanwhile) writes the sidecar for half
+    an album, and the later tracks are never scanned. Only a CLI change can
+    fix it (amendment 004 candidate).
+  - A file created and never written or closed (an empty `touch`) holds
+    its income for the full 30 min.
+  - The CLI has no locking: a scan run by hand in Terminal while the
+    component scans can race.
+  - Scans waiting for their turn are not shown in the status bar; only the
+    running one is.
+
+### Status bar (B14)
+A `jl_status_provider` (`shared/jl_status_api.h`; user request: "a status
+bar to see the list of ongoing operations ... bottom right in
+simplaylist"). It reports what the component is doing; the host draws it.
+SimPlaylist (status line host, c6ab4891) shows the line as a pill at the
+bottom right of the panel with the active playlist, and the list in a
+popover on click. Nothing shows while idle. Without a host the provider only
+keeps its line up to date.
+
+- **The line:** the operation begun last, plus " (+N more)" while N others
+  run; when nothing runs, the newest result for 10 s (from its end); else no
+  line (`status_line` false). Texts are UTF-8 with "…" (U+2026); one album
+  shows its label "Artist – Album" in place of the count:
+
+  | Operation | While it runs | Result |
+  |---|---|---|
+  | Propose | "Proposing 3 albums…", "Proposing Artist – Album…" | "Proposed 3 albums" |
+  | Chunked propose (more than 4 roots: Propose, after an assign or a scan) | "Proposing 49 albums…" until the first chunk ends or roots are skipped, then "Proposing 10/49: Artist – Album" (10 handled, skipped ones included; the chunk running starts with that album) or "Proposing 10/49" between chunks | "Proposed 49 albums", "Propose failed: 3 of 49 albums" (counting the roots proposed or failed; skipped ones are left out), "Propose failed: all 49 albums skipped (not resolved now)", "Propose failed: <stop reason>" |
+  | Assign to X, Assign to other collection… | "Assigning 3 albums…", then "Proposing 2 albums…" for the propose after it | "Assigned 3 albums", "Assigned and proposed 2 albums" |
+  | Approve, Reject… | "Approving 3 albums…", "Rejecting 3 albums…" | "Approved 3 albums", "Rejected 3 albums" |
+  | Execute placement… dry run | "Checking placement of 3 albums…" | "Checked placement of 3 albums" |
+  | Execute (own or adopted at start) | "Placing 40 albums…", then "Placing 12/40: Artist – Album" (12 placed, that album placing now) or "Placing 12/40" | "Placed 40 albums" |
+  | Resume placement | "Resuming placement of 5 albums…", then "Resuming placement 2/5" | "Resumed placement of 5 albums" |
+  | Delete local copy… (`gc`, the Execute follow-up's too) | "Deleting local copies of 3 albums…" | "Deleted local copies of 3 albums" |
+  | Delete local copy…'s sidecar reads (`confirm_gc` on) | "Counting playlist rows for 3 albums…" | "Counted playlist rows for 3 albums" |
+  | Swap to library paths (the Execute follow-up's too) | "Swapping 12 playlist rows…" | "Swapped 12 playlist rows" |
+  | Automatic scan (B12) | "Scanning income local…" (the income's name, never a count), then "Proposing 2 albums…" for the propose after it (always the count) | "Scanned local", "Scanned local: 3 new albums" (the roots the scan wrote, `new` ones included), "Scanned local, proposed 2 albums" |
+
+  A failure shows "Propose failed: <reason>" (Assign, Approve, Reject
+  alike), "Placement check failed: …", "Execute failed: …", "Resume failed:
+  …", "Delete failed: …", "Row count failed: …", "Swap failed: …" or "Scan
+  failed: …". The reason is the first root's error without its
+  "<command>: " prefix when no root succeeded, "<k> of <n> albums" when
+  some did. An assign that failed
+  for some roots ends its entry as "Assign failed: <k> of <n> albums" even
+  when the propose after it succeeded; the Delete flow's sidecar reads end
+  as "Row count failed: …" when a file list could not be read. A scan names
+  no roots: its reason is its first error as "CODE: msg", "stopped at the
+  15-minute cap", "cancelled" or "not started". A scan that exited 1 ends
+  its entry as "Scan failed: …" even when the propose after it succeeded
+  (that propose's failure, if any, goes into the detail); a propose after a
+  clean scan that fails shows "Propose failed: …". A result
+  carries state succeeded with the check icon, or failed with the cross
+  icon, and no progress. Labels are cut at 60 bytes and reasons at 120,
+  never inside a character or a composed character sequence (a letter
+  keeps every combining mark after it, kana its voicing mark, decomposed
+  Hangul its jamo, as in NFD names from an SMB share), with "…".
+  Loads, Refresh, Reload now, Test CLI and the picker's `collections` are
+  not shown.
+- **The list** (`status_items`, read only while the popover is open):
+  running entries first, begun last first, then the results still inside
+  their 10 s, newest first. Title: the line's text (an n/m entry: "Placing
+  12/40"). Detail: the album placing now, else "<first album> and N more",
+  empty for one album and for the automatic scan and the propose after it
+  (their label is an income); a failure's detail is its console line. Ids are
+  stable while the entry exists; started and ended are Unix epoch
+  milliseconds (ended 0 while running).
+- **Lifetimes:** an entry begins when its operation has what it needs (the
+  mutation lane, the run, the swap) and ends on every path that lets it go:
+  result, refusal, timeout. A dry run that outlives its 10 s report keeps
+  showing "Checking placement…" until its late answer, though the lane is
+  free again (user decision Q2); a refusal or quit ends it. The runner
+  never kills a dry run, so an answer may never come (a hung share): the
+  entry ends at the latest at the mutating calls' 15-minute cap, as
+  "Placement check failed: no answer within 15 min", and an answer after
+  that is ignored. The sidecar reads end with their replies or after 10 s
+  ("Row count failed: no answer within 10 s"). The automatic scan's entry
+  begins when the scan holds the lane and ends when the lane is released
+  after it and the propose after it; the 10 s reports do not end it. The
+  chunked propose has one entry for the whole chain: it begins with the
+  chain, its total grows when roots join, each chunk's end moves its n/m,
+  and it ends with the chain's end (all chunks together: a partial failure
+  shows the cross) or stop (failed, with the stop's reason). The automatic
+  scan's entry ends before it, with the scan's own result.
+- **Execute progress:** not from the CLI's output (written only at exit)
+  but from the statuses each published load shows: done = the run's roots
+  now `placed`, the album = the root that turned `placing` since the last
+  load; a root reverted to `approved` or still `placing` does not count as
+  done. Resume writes no `placing`, so it shows no album. A load runs when
+  FSEvents reports the CLI's sidecar rewrites (1 s debounce, at most 3 s
+  after the first event; see Refresh and invalidation), so the count moves
+  in steps. **SMB caveat:** FSEvents on SMB shares is untested; without its
+  events the count stays 0/n until a reload (Refresh), or until the run's
+  result replaces it.
+- **Threading and cost:** `status_line` answers from a `jl_status_line`
+  kept on the main thread, taken from the model after every change: no I/O,
+  no lock, no CLI. `status_items` maps the model's few entries. The
+  callbacks fire on the main thread once per model change (begin, progress,
+  rename, end, expiry, quit), from a copy of the list outside its lock,
+  skipping one unregistered since that round began; several callbacks at
+  once, each once; unregistering an unknown one does nothing. Coalescing is
+  the host's (SimPlaylist reads about 4 times a second at most). The host
+  has no timer, so the provider fires when a result's 10 s run out or a
+  dry run reaches its 15 minutes: one `dispatch_after` on the main queue at
+  the earliest of them, re-armed on every change, none while no result is
+  shown and no dry run is pending. It runs on the wall clock
+  (`dispatch_walltime`), the clock of the times it compares, so a Mac that
+  slept past an expiry clears the line on waking; a wall clock set back
+  delays it by as much. With no host registered a change costs the line's
+  update and one uncontended lock.
+- **Quit:** `on_quit` empties the model and fires once, so the pill goes;
+  afterwards no hook adds an entry, no timer acts, nothing fires, and the
+  provider answers false and an empty list. Its state is never destroyed: a
+  host may still unregister after `on_quit`.
+- **Testing on the mock** (`Tests/mock-cli/README.md`): `execute.mode`
+  `per-root [SECONDS] [ID...]` walks a real execute root by root (`placing`,
+  a pause of 4 s, then `placed`; a listed id fails with `E_VERIFY` and goes
+  back to `approved`), so the n/m and a failed result can be watched;
+  `slow-dry-run [SECONDS]` answers the dry run after 15 s, past the 10 s
+  report. The `perf-200` scenario has 25 `approved` roots for both. FSEvents
+  sees the mock's sidecar writes when its state folder is on a local disk.
+
+### CLI invocation
+- **Executable:** the CLI path preference (a `.ts` path runs as
+  `<bun> <path>`); argv array, no shell; inherited environment plus bun and
+  system bin directories on `PATH` and `INTAKE_RULES_DIR` from preferences.
+  No API tokens are passed in v1. Own process group, only fds 0–2 inherited.
+  Read-only calls use pipes and are killed on quit; mutating calls and
+  execute write output to files in `~/Library/Caches/foo_jl_intake/`.
+- **Mutation lane:** single-flight for every mutating call, dry runs
+  included. A real mutating call holds the lane until it exits (or the
+  15-minute cap). A dry run holds it until it exits or until its 10 s
+  report, whichever comes first: a dry run writes nothing, so after the
+  report the lane is released, the late result is discarded (the
+  confirmation says the check did not finish in 10 s; an execute dry run
+  raises no `E_CLI_TIMEOUT`, per doc 03) and the process runs on, unkilled.
+  The automatic scan (B12) holds it as its own holder from the scan's
+  start until its exit and the propose after it. The chunked propose takes
+  it per chunk and releases it after each one; a busy lane, or an execute
+  run's swap and delete still to run, is retried every 2 s. Mutating actions are
+  disabled while busy ("(execute running)" while an execute holds it,
+  "(scan running)" while the automatic scan does; a click that finds it
+  taken by the scan logs "a background scan is running"). A due scan
+  waits until the lane is free. The CLI has no locking, so Terminal runs
+  are not protected by the lane.
+- **Envelope:** one object with a boolean `ok`, an `errors` array and `data`,
+  matching the exit code (0 ok; 1 partial: apply `data`, report `errors`; 2
+  error: `data` null). A root succeeded when its `id` is in `data`. Anything
+  else is `E_NO_CLI`.
 
 ### Preferences page
-intake CLI path (default `tools` install location), income-root display,
-tint colors, confirmation toggles, log verbosity.
+CLI path (empty by default: inert; a `.ts` path runs through bun), bun path
+(auto-detected), rules folder, watched income folders (added to those from
+`intake income`), share links (`share_links`, B11: one absolute symlink
+path per line, see State acquisition; under the field a hint, then one flag
+per line, up to 6 then "… and N more": `→ <target> (share <name>)` or
+`→ <target> (not on a share)`, or
+why the line is not used, such as "not a symlink", "missing" or "on a
+network volume: ignored"; read off the main thread with the loader's rules
+when the page loads or appears and after each edit), library prefix mapping
+(one pair, for Swap), log level,
+row colours: six configInts `tint_new` (new, resolved), `tint_review`
+(amber), `tint_proposed`, `tint_approved` (approved, placing), `tint_placed`
+(placed and verified) and `tint_rejected`, each a packed sRGB `0xRRGGBBAA`
+(a colour well with opacity, a "No tint" checkbox, Reset colours); 0 = no
+tint, absent = the default palette, a value outside 0..0xFFFFFFFF = the
+default and one Debug line, confirmations: "Ask before Delete local copy"
+(`confirm_gc`) and "Ask before Reject" (`confirm_reject`), configInts, on
+unless 0, default on. Off runs the command at once with no sheet (Reject
+then without a reason) and drops the item's ellipsis from the next menu.
+Execute placement always asks (dry run, then its sheet). A status line
+(state, CLI version, root count, last error) with Test CLI and Reload now,
+and the income folders in use, headed by the checkbox "Scan income folders
+automatically" (`auto_scan`, B12, a configInt, on unless 0, default on;
+the hint under it: "Runs intake scan on an income folder 60 s after new
+files stop arriving there. Folders on this Mac are also scanned once at
+startup."), applied at once (see Automatic income scan: Setting).
+configStore (`foo_jl_intake.`), cached; never read on the decorate path.
 
 ### Failure behavior
-Per doc 3 error codes: render inert (no tint, tooltip explains), log to
-console, never modal-interrupt playback. CLI timeout budget 10s per command
-(execute excepted: runs detached, progress via status polling of `placing`).
-Note: an inert provider still triggers SimPlaylist's 16 pt gutter (provider
-presence is what enables it — see Part A); acceptable, since the gutter is
-the natural place for the "intake unavailable" tooltip.
+- **Codes:** CLI codes in `errors[]` are an open set, shown from `msg`/`path`
+  as per-command errors (`E_BAD_ARGS`, `E_INTERNAL` included); handled
+  specifically: `E_NO_RULES` (see inert), `E_NO_JOURNAL`, `E_BAD_STATUS`.
+  Host-synthesised: `E_NO_CLI` (binary missing or not executable, spawn
+  failure, no valid envelope) and `E_CLI_TIMEOUT`.
+- **Inert** only on a failed version gate, or while no `status` load has
+  succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES` or
+  `E_CLI_TIMEOUT` (doc 03 "Inert state"). Rows under last-known roots or
+  watched folders get a tooltip naming the error, else a console line and the
+  preferences status line explain. Retried on Refresh, Reload now, a change
+  of the CLI path, bun path or rules folder, an FSEvents batch or a mount
+  (other preference changes load nothing, see Reload).
+- **Everything else is per command:** console line + per-root tooltip; never
+  modal, never inert. A per-root tooltip stays until the root's status
+  changes. One from `E_CLI_TIMEOUT` (a mutating call's 10 s report, or a
+  call terminated at the 15-minute cap) says nothing about the root, so
+  Refresh also clears it (the menu item; the page's Reload now does not),
+  with one Info line `refresh: cleared N timeout tooltips`. A failed
+  refresh keeps the last data. The automatic
+  scan names no roots, so its errors are an Info line and its status bar
+  result only (the propose after it sets tooltips as usual).
+- **Timeouts** (doc 03 v1.2), classified by command whatever its flags:
+
+  | Class | At 10 s | Kill |
+  |---|---|---|
+  | read-only: `version`, `status`, `collections`, `income` | report `E_CLI_TIMEOUT` | allowed (SIGTERM to the group, SIGKILL 2 s later) |
+  | mutating: `propose`, `assign`, `approve`, `reject`, `gc`, `scan` (B12), dry runs included | report, keep running, reload on exit | not before the 15-minute cap; terminated at it |
+  | `execute`, dry run and `--resume` included | none (doc 03 exception) | never; detached, survives quitting foobar2000 |
+
+  A dry run that outlives its 10 s report releases the mutation lane (see
+  CLI invocation). The automatic scan's report, and that of the propose
+  after it, is one Info line with no tooltip and no reload (the run
+  reloads once, at its end); a scan terminated at the cap is not run
+  automatically again for its income this session (see Automatic income
+  scan). A chunk's report (chunked propose) is one Info line, `propose:
+  chunk k of n still running (E_CLI_TIMEOUT: no reply after 10 s; the
+  chunk continues)`, with no tooltip and no reload;
+  the lane stays held until the chunk exits. A chunk terminated at the cap
+  sets the timeout tooltip on its own roots only (Refresh clears it) and
+  stops the chain.
+- An inert provider still triggers SimPlaylist's 16 pt gutter (provider
+  presence enables it, see Part A); accepted.
 
 ### Build/layout
 New `extensions/foo_jl_intake_mac/` following suite conventions
-(generate_xcode_project.rb, Scripts/build.sh, knowledge_base patterns).
-No layout element of its own in v1 — it exists through SimPlaylist
-decorations + context menu. (v2 idea, out of scope: dedicated intake queue
-panel reusing SimPlaylist rendering.)
+(generate_xcode_project.rb, Scripts/build.sh, knowledge_base patterns). No
+layout element of its own in v1: it exists through SimPlaylist decorations
+and the context menu. (v2 idea, out of scope: a dedicated intake queue panel.)
 
 ## Acceptance (P4 gate)
 - SimPlaylist with no provider: rendering benchmarks unchanged.
-- With intake provider on a 5k-row playlist incl. 200 intake rows: smooth
-  scroll (no frame drops from decoration path; cache hit ≥99% steady-state).
+- With the intake provider on a 5,000-row playlist holding intake rows (the
+  synthetic corpus of
+  `extensions/foo_jl_intake_mac/Tests/e2e/make_perf_corpus.sh`: 200 roots,
+  175 rows, the rest filler): smooth scroll (no frame drops from the
+  decoration path) and a host cache hit ≥99% in steady state. Measured
+  provider-side with the hidden `decor_stats` option against SimPlaylist v2
+  as it is (no SimPlaylist change, no Debug build): two full passes over the
+  playlist with no invalidation between them (the `invalidations` figure
+  unchanged); on pass 2 `since invalidation` grows by at most 1% of the
+  rows, 50 items for 5,000. This counts host misses because v2 requests a
+  row only when its store has no entry for it.
+  Result 2026-11-16 (SimPlaylist v2 428f20c, foo_jl_intake eaaca27b): pass 1
+  requested each of the 5,000 rows once, pass 2 requested 0; batch time max
+  363 µs, average 5 µs. That run's passes were driven by a temporary sweep
+  aid, no longer in the build; a re-run scrolls them by hand.
   The playlist must use the sparse group model (the default) — decorations
   intentionally do not render in the flat fallback mode for very large
   playlists (Part A scope note).
-- Full flow demo: slsk dump lands → rows tint → propose → adjust one target
-  via picker → approve → execute → green ● → swap to library paths →
-  delete local.
+- Full flow demo on synthetic fixtures only (mock CLI, or the real CLI on a
+  synthetic corpus): a release lands in an income folder → the automatic
+  scan about 60 s later (B12; at launch for a local income folder) → rows
+  tint, a resolved release already proposed by the same run (Propose by
+  hand for one left resolved) → adjust one target via picker → approve → execute → green ● → swap to library paths
+  → delete local.
+- Automatic scan (B12), in the app on the mock CLI, pending: the startup
+  scan, then one reload; a copy into the income folder scans once, about
+  60 s after the last of several copies; no scan for a `.part` file,
+  `.DS_Store`, a sidecar edit or a removal; "(scan running)" in the menu
+  while it runs; the checkbox off and on again; a failing scan (exit 2)
+  logs and opens nothing, and frees the lane; a gc in the income folder
+  starts no scan; resolved roots the scan wrote are proposed in the same
+  run with one reload, also one that needs review; the status bar shows
+  the scan and its result.
+  Network income folders, mount events, the open-file hold and the cap
+  kill are covered by unit tests only.

@@ -1,0 +1,1624 @@
+#!/bin/bash
+#
+# intake-mock - a fake `intake` CLI for foo_jl_intake_mac tests.
+#
+# Emits the doc 03 (contract v1.2) JSON envelope with the data shapes of the
+# real CLI 0.3.0 (branch feature/intake-cli) for version, status, collections,
+# income, scan, propose, assign, approve, reject, execute (incl. --dry-run and
+# --resume) and gc, from synthetic fixtures. A scenario can switch to the
+# rules of CLI 0.2.1 (responses/cli-rules). Everything it reads or writes at
+# run time lives in the state directory named by INTAKE_MOCK_STATE, so tests
+# are hermetic. It never touches real music, income folders or the real CLI.
+#
+# Usage:
+#   INTAKE_MOCK_STATE=/abs/dir intake-mock --mock-setup <scenario>
+#   INTAKE_MOCK_STATE=/abs/dir intake-mock <command> [args...] --json
+#
+# Scenarios, modes, .next files and the fixture layout: see README.md here.
+# Bash 3.2 compatible (/bin/bash on macOS): no associative arrays, no ${x,,}.
+#
+# Exit codes: the CLI's own 0 / 1 / 2, or 64 when the mock itself refuses to
+# run (bad or foreign state dir, setup missing, unknown mode, a reply missing
+# from the scenario). 64 never comes with a JSON envelope, so a consumer
+# treats it like any other unusable CLI.
+
+LC_ALL=C
+export LC_ALL
+
+MOCK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCENARIOS="$MOCK_DIR/scenarios"
+
+die() {
+    printf 'intake-mock: %s\n' "$*" >&2
+    exit 64
+}
+
+# ---------------------------------------------------------------------------
+# State directory: required, absolute, an existing directory, and free of the
+# characters that would need escaping inside JSON strings. Every write below
+# is under it.
+# ---------------------------------------------------------------------------
+
+STATE="${INTAKE_MOCK_STATE:-}"
+[ -n "$STATE" ] || die "INTAKE_MOCK_STATE is not set"
+case "$STATE" in
+    /*) ;;
+    *) die "INTAKE_MOCK_STATE must be an absolute path: $STATE" ;;
+esac
+case "$STATE" in
+    *'"'* | *'\'* | *$'\n'* | *$'\t'* | *$'\r'*)
+        die "INTAKE_MOCK_STATE must not contain quotes, backslashes or control characters" ;;
+esac
+while [ "${STATE%/}" != "$STATE" ]; do STATE="${STATE%/}"; done
+[ -n "$STATE" ] || die "INTAKE_MOCK_STATE must not be /"
+[ -d "$STATE" ] || die "INTAKE_MOCK_STATE is not a directory: $STATE"
+
+ROOT="$STATE/root"
+RESP="$STATE/responses"
+
+# Ownership: setup deletes root/ and responses/, and .next states rewrite
+# them, so the mock only works in a directory it set up itself. The first
+# --mock-setup needs an empty directory and leaves a marker; every other run
+# needs the marker. Checked before anything is written, calls.log included.
+MARKER="$STATE/.intake-mock-state"
+
+dir_is_empty() {
+    local f
+    for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        if [ -e "$f" ] || [ -L "$f" ]; then return 1; fi
+    done
+    return 0
+}
+
+if [ ! -f "$MARKER" ]; then
+    if [ "${1-}" = "--mock-setup" ]; then
+        dir_is_empty "$STATE" ||
+            die "INTAKE_MOCK_STATE is not empty and has no .intake-mock-state marker; use a new empty directory: $STATE"
+        : > "$MARKER" || die "cannot write $MARKER"
+    else
+        die "INTAKE_MOCK_STATE was not set up by intake-mock (no .intake-mock-state); run --mock-setup in an empty directory: $STATE"
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# Small helpers. They return through REPLY so nothing forks a subshell.
+# ---------------------------------------------------------------------------
+
+CONTROL_CHARS=$'\x01'-$'\x1f'   # a bracket range; bash strings cannot hold NUL
+
+# JSON string escape of $1 (without the surrounding quotes). Every control
+# character is escaped, as JSON requires.
+json_escape() {
+    local s="$1" n hex c
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\t'/\\t}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\r'/\\r}"
+    case "$s" in
+        *[$CONTROL_CHARS]*)
+            n=1
+            while [ $n -lt 32 ]; do
+                printf -v hex '%02x' "$n"
+                printf -v c "\\x$hex"
+                s="${s//$c/\\u00$hex}"
+                n=$((n + 1))
+            done ;;
+    esac
+    REPLY="$s"
+}
+
+# The CLI's sanitizeComponent (assign.ts) for a path component: / \ and :
+# become '-', control characters go, and leading and trailing spaces and
+# dots are trimmed (the CLI also trims Unicode spaces; fixtures have none).
+sanitize_component() {
+    local s="$1"
+    s="${s//\//-}"
+    s="${s//\\/-}"
+    s="${s//:/-}"
+    s="${s//[$CONTROL_CHARS]/}"
+    while :; do case "$s" in [' '.]*) s="${s#?}" ;; *) break ;; esac; done
+    while :; do case "$s" in *[' '.]) s="${s%?}" ;; *) break ;; esac; done
+    REPLY="$s"
+}
+
+# Lexical path.resolve of absolute path $1: "//" collapses, "." drops, ".."
+# pops a segment (staying at "/"), a trailing "/" goes. No filesystem access.
+resolve_lexically() {
+    local rest="$1/" seg out=""
+    while [ -n "$rest" ]; do
+        seg="${rest%%/*}"
+        rest="${rest#*/}"
+        case "$seg" in
+            '' | .) ;;
+            ..) out="${out%/*}" ;;
+            *) out="$out/$seg" ;;
+        esac
+    done
+    REPLY="${out:-/}"
+}
+
+# Literal replacement of every $2 in $1 by $3. Pattern removal only, so no
+# character in $3 is special, whatever the bash version.
+replace_all() {
+    local s="$1" out=""
+    while :; do
+        case "$s" in
+            *"$2"*) out="$out${s%%"$2"*}$3"; s="${s#*"$2"}" ;;
+            *) break ;;
+        esac
+    done
+    REPLY="$out$s"
+}
+
+# First line of file $1 (files under responses/ hold one JSON value per line).
+read_line() {
+    REPLY=""
+    IFS= read -r REPLY < "$1" || [ -n "$REPLY" ]
+}
+
+# All lines of file $1 joined (newlines between JSON tokens are whitespace).
+read_joined() {
+    local line out=""
+    while IFS= read -r line || [ -n "$line" ]; do out="$out$line"; done < "$1"
+    REPLY="$out"
+}
+
+# Value of "key":"..." or "key":true|false in JSON text $2, or "" (also for
+# null). Fixture strings never contain escaped quotes, so [^"]* is enough.
+json_field() {
+    local re1="\"$1\":\"([^\"]*)\"" re2="\"$1\":(true|false)"
+    if [[ $2 =~ $re1 ]]; then REPLY="${BASH_REMATCH[1]}"
+    elif [[ $2 =~ $re2 ]]; then REPLY="${BASH_REMATCH[1]}"
+    else REPLY=""
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# calls.log: one line per invocation, argv joined by tabs. Backslash, tab and
+# newline inside an argument are written as \\, \t and \n.
+# ---------------------------------------------------------------------------
+
+log_call() {
+    local line="" a first=1
+    for a in "$@"; do
+        a="${a//\\/\\\\}"
+        a="${a//$'\t'/\\t}"
+        a="${a//$'\n'/\\n}"
+        if [ $first -eq 1 ]; then line="$a"; first=0; else line="$line"$'\t'"$a"; fi
+    done
+    printf '%s\n' "$line" >> "$STATE/calls.log"
+}
+
+log_call "$@"
+
+# ---------------------------------------------------------------------------
+# Fixture copying (setup and .next states).
+#
+# A scenario or state directory may hold:
+#   responses/  copied over $STATE/responses
+#   tree/       copied over $STATE/root
+#   delete      paths relative to $STATE (responses/... or root/...) to remove
+#   gc          root ids whose local files gc disposes of (gc_stage)
+#   generate    "roots <n>": synthesize n roots (perf scenarios)
+# Text fixtures get @ROOT@ (and, for states, @COLLECTION@ and the sanitized
+# path component @COLLECTION_DIR@) replaced. Every *.wav is written as a
+# 0.1 s silent WAV so foobar2000 can list the rows, tagged with its folder's
+# name as the album (write_wav).
+# ---------------------------------------------------------------------------
+
+ROOT_JSON=""         # $ROOT as it appears inside JSON strings
+COLLECTION_JSON=""   # --collection of the current call, JSON-escaped
+COLLECTION_DIR_JSON=""   # the same as a target_path component (sanitized)
+SUBST_COLLECTION=0   # 1 while applying a .next state
+SILENCE=""
+
+# $1 as a little-endian u32, written as printf escapes ("\x2a\x00\x00\x00").
+le32() {
+    printf -v REPLY '\\x%02x\\x%02x\\x%02x\\x%02x' \
+        $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255))
+}
+
+write_wav() {
+    local path="$1" album title n1 n2 p1 p2 list riff z1="" z2="" e_riff e_list e_n1 e_n2
+    if [ -z "$SILENCE" ]; then
+        SILENCE=$'\x80'
+        while [ ${#SILENCE} -lt 800 ]; do SILENCE="$SILENCE$SILENCE"; done
+        SILENCE="${SILENCE:0:800}"
+    fi
+    # LIST/INFO tags so foobar2000 can group the rows by album: IPRD (album)
+    # is the parent folder's name, INAM (title) the file name without its
+    # extension. ${#x} counts bytes under the script's LC_ALL=C.
+    title="${path##*/}"
+    title="${title%.*}"
+    album="${path%/*}"
+    album="${album##*/}"
+    n1=$((${#album} + 1))     # subchunk sizes include the terminating NUL
+    n2=$((${#title} + 1))
+    p1=$((n1 & 1))            # one pad byte after an odd size, not counted in it
+    p2=$((n2 & 1))
+    [ $p1 -eq 1 ] && z1='\x00'
+    [ $p2 -eq 1 ] && z2='\x00'
+    list=$((4 + 8 + n1 + p1 + 8 + n2 + p2))
+    riff=$((4 + 8 + 16 + 8 + 800 + 8 + list))   # WAVE, fmt, data, LIST
+    le32 $riff; e_riff="$REPLY"
+    le32 $list; e_list="$REPLY"
+    le32 $n1; e_n1="$REPLY"
+    le32 $n2; e_n2="$REPLY"
+    # RIFF/WAVE, PCM, mono, 8 kHz, 8 bit, 800 data bytes, then LIST/INFO.
+    # The names go through %s, so % and \ in them are not format characters.
+    {
+        printf 'RIFF'"$e_riff"'WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x20\x03\x00\x00'
+        printf '%s' "$SILENCE"
+        printf 'LIST'"$e_list"'INFOIPRD'"$e_n1"'%s\x00'"$z1"'INAM'"$e_n2"'%s\x00'"$z2" "$album" "$title"
+    } > "$path"
+}
+
+substitute_file() { # src dst collection(0|1)
+    local src="$1" dst="$2" coll="$3" line
+    while IFS= read -r line || [ -n "$line" ]; do
+        replace_all "$line" "@ROOT@" "$ROOT_JSON"
+        if [ "$coll" = "1" ]; then
+            replace_all "$REPLY" "@COLLECTION_DIR@" "$COLLECTION_DIR_JSON"
+            replace_all "$REPLY" "@COLLECTION@" "$COLLECTION_JSON"
+        fi
+        printf '%s\n' "$REPLY"
+    done < "$src" > "$dst"
+}
+
+copy_tree() {
+    local src="$1" dst="$2" f rel coll
+    [ -d "$src" ] || return 0
+    mkdir -p "$dst"
+    while IFS= read -r -d '' f; do
+        rel="${f#"$src"/}"
+        if [ -d "$f" ]; then
+            mkdir -p "$dst/$rel"
+            continue
+        fi
+        case "$rel" in
+            *.wav) write_wav "$dst/$rel" ;;
+            *.json | *.error | *.envelope | *.exit | */commands | commands)
+                # assign.user.d rows keep @COLLECTION@ / @COLLECTION_DIR@
+                # for reply time.
+                coll=$SUBST_COLLECTION
+                case "$rel" in assign.user.d/*) coll=0 ;; esac
+                substitute_file "$f" "$dst/$rel" "$coll" ;;
+            *) cp "$f" "$dst/$rel" ;;
+        esac
+    done < <(find "$src" -mindepth 1 -print0)
+}
+
+apply_deletes() {
+    local list="$1" p
+    [ -f "$list" ] || return 0
+    while IFS= read -r p || [ -n "$p" ]; do
+        [ -n "$p" ] || continue
+        case "$p" in
+            '#'*) continue ;;
+            /* | .. | ../* | */.. | */../*) die "unsafe delete entry in $list: $p" ;;
+            responses/* | root/*) rm -rf "${STATE:?}/$p" ;;
+            *) die "delete entry must start with responses/ or root/: $p" ;;
+        esac
+    done < "$list"
+}
+
+# A state's `gc` file names root ids, one per line, whose local files gc
+# disposes of the way the real gc does (commands-p3.ts disposeLocal): every
+# file the root's sidecar lists is first renamed into the stage dir
+# .intake-gc-<id>/ inside the root's folder, keeping its relative path, and
+# only then is the stage dir deleted. A file watcher sees renames at the old
+# paths (what the component's gc mute has to cover, B12), then removals
+# inside the stage dir. Each rename is one line in $STATE/gc.trace
+# ("mv<TAB>old<TAB>new"), so a test can tell the staging from a plain
+# delete. It runs before the state's files are copied, so the gc_done
+# tombstone is written after the files are gone, as by the CLI.
+gc_stage() {
+    local list="$1/gc" id rp side s rel stage files
+    local idre='^itk_[0-9a-f]{8}$' re='"path": *"([^"]*)"'
+    while IFS= read -r id || [ -n "$id" ]; do
+        case "$id" in '' | '#'*) continue ;; esac
+        [[ $id =~ $idre ]] || die "gc entries are root ids: $id ($list)"
+        status_row "$id" || die "gc: no root $id ($list)"
+        json_field root_path "$REPLY"; rp="$REPLY"
+        case "$rp" in "$ROOT"/*) ;; *) die "gc: root $id is not under root/" ;; esac
+        case "$rp" in */.. | */../*) die "gc: unsafe root path for $id" ;; esac
+        side="$rp/.intake.$id.json"
+        [ -f "$side" ] || side="$rp/.intake.json"
+        [ -f "$side" ] || die "gc: no sidecar for $id under $rp"
+        read_joined "$side"; s="$REPLY"
+        # files[].path; no other sidecar key is spelled "path".
+        files=()
+        while [[ $s =~ $re ]]; do
+            files+=("${BASH_REMATCH[1]}")
+            s="${s#*"${BASH_REMATCH[0]}"}"
+        done
+        stage="$rp/.intake-gc-$id"
+        for rel in ${files[@]+"${files[@]}"}; do
+            case "$rel" in '' | /* | .. | ../* | */.. | */../*) die "gc: unsafe file path in $side: $rel" ;; esac
+            [ -f "$rp/$rel" ] || continue
+            case "$rel" in */*) mkdir -p "$stage/${rel%/*}" ;; *) mkdir -p "$stage" ;; esac
+            mv -f "$rp/$rel" "$stage/$rel"
+            printf 'mv\t%s\t%s\n' "$rp/$rel" "$stage/$rel" >> "$STATE/gc.trace"
+        done
+        rm -rf "$stage"
+    done < "$list"
+}
+
+overlay() {
+    local dir="$1"
+    # Writing through a symlink could leave the state dir; refuse instead.
+    if [ -n "$(find "$ROOT" "$RESP" -type l 2>/dev/null | head -n 1)" ]; then
+        die "symlink found under $STATE; refusing to write through it"
+    fi
+    [ -f "$dir/gc" ] && gc_stage "$dir"
+    copy_tree "$dir/responses" "$RESP"
+    copy_tree "$dir/tree" "$ROOT"
+    apply_deletes "$dir/delete"
+    if [ -f "$dir/generate" ]; then
+        local what count
+        read -r what count < "$dir/generate"
+        [ "$what" = "roots" ] || die "unknown generate directive in $dir: $what"
+        case "$count" in '' | *[!0-9]*) die "bad root count in $dir/generate" ;; esac
+        generate_roots "$count"
+    fi
+}
+
+# Synthetic roots for perf scenarios: statuses cycle through the lifecycle.
+generate_roots() {
+    local n="$1" i=1 id dir st nr prop placed tgt conf sc_prop sc_placed ev
+    local statuses=(new resolved proposed approved placing placed gc_done rejected)
+    ev='"evidence":{"artist_prior":0.5,"label_prior":0,"similar_vote":0,"style_hint":0}'
+    mkdir -p "$RESP/status.d"
+    while [ $i -le "$n" ]; do
+        printf -v id 'itk_c%07x' "$i"
+        dir="$ROOT/income/perf/Fixture Artist $i - Test Album $i"
+        st="${statuses[$(( (i - 1) % ${#statuses[@]} ))]}"
+        nr=false
+        [ $((i % 10)) -eq 3 ] && { [ "$st" = "resolved" ] || [ "$st" = "proposed" ]; } && nr=true
+        prop=null
+        placed=null
+        sc_prop=null
+        sc_placed=""
+        conf="0.$(( 50 + i % 50 ))"
+        tgt="$ROOT/library/music.hq/Test Collection A/Fixture Artist $i/Fixture Artist $i - 2026 - Test Album $i"
+        case "$st" in
+            new | resolved) ;;
+            *)
+                prop="{\"target_collection\":\"Test Collection A\",\"confidence\":$conf,\"ranked\":[{\"collection\":\"Test Collection A\",\"confidence\":$conf},{\"collection\":\"Test Collection B\",\"confidence\":0.2}],\"assigned_by\":\"engine\",\"target_path\":\"$tgt\"}"
+                sc_prop="{\"engine_version\":\"0.2.0\",\"ranked\":[{\"collection\":\"Test Collection A\",\"score\":$conf,$ev},{\"collection\":\"Test Collection B\",\"score\":0.2,$ev}],\"target_collection\":\"Test Collection A\",\"confidence\":$conf,\"margin\":0.3,\"target_path\":\"$tgt\",\"structure_slot\":\"artist\",\"assigned_by\":\"engine\",\"alternates_shown\":false}" ;;
+        esac
+        case "$st" in
+            placed | gc_done)
+                placed="{\"verified\":true,\"target_path\":\"$tgt\"}"
+                sc_placed=",\"placed\":{\"target_path\":\"$tgt\",\"verified\":true,\"journal_seq\":$i}" ;;
+        esac
+        printf '{"id":"%s","root_path":"%s","status":"%s","needs_review":%s,"cluster":{"albumartist":"Fixture Artist %d","album":"Test Album %d"},"proposal":%s,"placed":%s}\n' \
+            "$id" "$dir" "$st" "$nr" "$i" "$i" "$prop" "$placed" > "$RESP/status.d/$id.json"
+        mkdir -p "$dir"
+        printf '{"schema":1,"id":"%s","resolver_version":"0.2.0","resolved_at":"2026-11-01T12:00:00+01:00","source":{"income_folder":"perf","source_type":"fixture","archive":null},"virtual":false,"files":[{"path":"01 - Test Track.wav","audio_hash":"pcmsha1:%040x","codec":"pcm","lossless":true,"sample_rate":8000,"bit_depth":8,"bitrate":null,"duration":0.1,"tags":{"albumartist":"Fixture Artist %d","artist":"Fixture Artist %d","album":"Test Album %d","title":"Test Track","tracknumber":1,"disc":null,"date":"2026"}}],"discs":null,"cluster":{"albumartist":"Fixture Artist %d","album":"Test Album %d","confidence":0.9,"needs_review":%s,"signals":{"purity":1,"seq":1,"artifacts":1,"name_parse":1,"quality_homog":1}},"quality":{"tier_eligible":"hq","issues":[]},"identification":null,"proposal":%s%s,"status":"%s","history":[{"ts":"2026-11-01T12:00:00+01:00","event":"resolved","by":"intake@0.2.1"}]}\n' \
+            "$id" "$i" "$i" "$i" "$i" "$i" "$i" "$nr" "$sc_prop" "$sc_placed" "$st" > "$dir/.intake.json"
+        [ "$st" = "gc_done" ] || write_wav "$dir/01 - Test Track.wav"
+        i=$((i + 1))
+    done
+}
+
+# Scenario chain, base first, from the "base" files (at most 4 levels).
+scenario_chain() {
+    local s="$1" depth=0
+    CHAIN=()
+    while :; do
+        case "$s" in '' | *[!A-Za-z0-9._-]* | .*) die "bad scenario name: $s" ;; esac
+        [ -d "$SCENARIOS/$s" ] || die "unknown scenario: $s"
+        CHAIN=("$s" ${CHAIN[@]+"${CHAIN[@]}"})
+        [ -f "$SCENARIOS/$s/base" ] || break
+        read -r s < "$SCENARIOS/$s/base"
+        depth=$((depth + 1))
+        [ $depth -lt 4 ] || die "scenario base chain too deep"
+    done
+}
+
+mock_setup() {
+    local name="$1" s
+    scenario_chain "$name"
+    rm -rf "${STATE:?}/root" "${STATE:?}/responses"
+    rm -f "$STATE"/*.mode "$STATE"/*.next "$STATE"/*.start "$STATE/hang.pid"
+    mkdir -p "$ROOT" "$RESP"
+    ROOT_JSON="$ROOT"
+    COLLECTION_JSON=""
+    COLLECTION_DIR_JSON=""
+    for s in "${CHAIN[@]}"; do overlay "$SCENARIOS/$s"; done
+    printf '%s\n' "${CHAIN[@]}" > "$STATE/scenario"
+    local count=0 f
+    for f in "$RESP"/status.d/*.json; do [ -e "$f" ] && count=$((count + 1)); done
+    printf 'intake-mock: scenario %s ready in %s (%d roots)\n' "$name" "$STATE" "$count"
+}
+
+if [ "${1-}" = "--mock-setup" ]; then
+    [ $# -eq 2 ] || die "usage: intake-mock --mock-setup <scenario>"
+    mock_setup "$2"
+    exit 0
+fi
+
+# Which CLI's rules apply (responses/cli-rules, one line): 0.3.0, contract
+# v1.2 and the default; or 0.2.1, where assign takes any status, gc without
+# roots collects every placed root and --filter is parsed leniently. Read
+# before argv, because --filter parsing depends on it.
+CLI_RULES=0.3.0
+if [ -f "$RESP/cli-rules" ]; then
+    read_line "$RESP/cli-rules"
+    CLI_RULES="$REPLY"
+fi
+case "$CLI_RULES" in
+    0.2.1 | 0.3.0) ;;
+    *) die "responses/cli-rules must be 0.2.1 or 0.3.0: $CLI_RULES" ;;
+esac
+
+# ---------------------------------------------------------------------------
+# Argument parsing: the same rules as tools/intake/src/cli.ts parseArgs.
+# ---------------------------------------------------------------------------
+
+CMD=""
+REFS=()
+JSON=0
+DRY=0
+ALL=0
+ALL_RESOLVED=0
+APPROVED=0
+RESUME=0
+HAS_COLLECTION=0
+COLLECTION=""
+BY=""
+BATCH=""
+HAS_BATCH=0
+FILTERS=()
+ARG_ERRS=()   # 0.3.0: malformed options, E_BAD_ARGS before dispatch
+
+# Whether FILTERS already holds key $1 (0.3.0: a repeat is E_BAD_ARGS).
+filter_key_seen() {
+    local f
+    for f in ${FILTERS[@]+"${FILTERS[@]}"}; do
+        [ "${f%%=*}" = "$1" ] && return 0
+    done
+    return 1
+}
+
+ARGV=("$@")
+i=0
+while [ $i -lt ${#ARGV[@]} ]; do
+    a="${ARGV[$i]}"
+    case "$a" in
+        --json) JSON=1 ;;
+        --dry-run) DRY=1 ;;
+        --all) ALL=1 ;;
+        --force | --relocate-dj) ;;
+        --filter)
+            if [ "$CLI_RULES" = "0.2.1" ]; then
+                # 0.2.1: the next argument, whatever it is; cmd_status
+                # ignores one without "=", and a repeated key overwrites.
+                i=$((i + 1))
+                if [ $i -lt ${#ARGV[@]} ]; then
+                    kv="${ARGV[$i]}"
+                    kept=()
+                    for f in ${FILTERS[@]+"${FILTERS[@]}"}; do
+                        case "$kv" in *=*) [ "${f%%=*}" = "${kv%%=*}" ] && continue ;; esac
+                        kept+=("$f")
+                    done
+                    FILTERS=(${kept[@]+"${kept[@]}"} "$kv")
+                fi
+            else
+                # 0.3.0: an option is never the argument; a malformed or
+                # repeated filter is E_BAD_ARGS, never dropped or overwritten.
+                kv=""
+                [ $((i + 1)) -lt ${#ARGV[@]} ] && kv="${ARGV[$((i + 1))]}"
+                if [ $((i + 1)) -ge ${#ARGV[@]} ] || [ "${kv#--}" != "$kv" ]; then
+                    ARG_ERRS+=("--filter needs an argument: k=v")
+                else
+                    i=$((i + 1))
+                    fkey="${kv%%=*}"
+                    if [ "$fkey" = "$kv" ] || [ -z "$fkey" ]; then
+                        ARG_ERRS+=("malformed --filter \"$kv\": expected k=v")
+                    elif filter_key_seen "$fkey"; then
+                        ARG_ERRS+=("--filter key given twice: $fkey")
+                    else
+                        FILTERS+=("$kv")
+                    fi
+                fi
+            fi ;;
+        --collection)
+            i=$((i + 1))
+            if [ $i -lt ${#ARGV[@]} ]; then COLLECTION="${ARGV[$i]}"; HAS_COLLECTION=1; fi ;;
+        --by)
+            i=$((i + 1))
+            [ $i -lt ${#ARGV[@]} ] && BY="${ARGV[$i]}" ;;
+        --batch)
+            i=$((i + 1))
+            if [ $i -lt ${#ARGV[@]} ]; then BATCH="${ARGV[$i]}"; HAS_BATCH=1; fi ;;
+        --reason | --tree | --prior-weight | --out | --age) i=$((i + 1)) ;;
+        --all-resolved) ALL_RESOLVED=1 ;;
+        --approved) APPROVED=1 ;;
+        --resume) RESUME=1 ;;
+        *)
+            if [ -z "$CMD" ]; then CMD="$a"; else REFS+=("$a"); fi ;;
+    esac
+    i=$((i + 1))
+done
+
+[ $JSON -eq 1 ] || die "only --json output is supported"
+[ -d "$RESP" ] || die "no scenario set up in $STATE; run: intake-mock --mock-setup <scenario>"
+
+ROOT_JSON="$ROOT"
+json_escape "$COLLECTION"
+COLLECTION_JSON="$REPLY"
+sanitize_component "$COLLECTION"
+json_escape "$REPLY"
+COLLECTION_DIR_JSON="$REPLY"
+
+# ---------------------------------------------------------------------------
+# Output. Commands fill DATA (JSON text of the data member), ERRS (comma-
+# joined error objects) and EXIT; emit() prints the one-line envelope, like
+# the real CLI's console.log(JSON.stringify(envelope)).
+# ---------------------------------------------------------------------------
+
+DATA="null"
+ERRS=""
+EXIT=0
+SIDE_EFFECTS=1
+
+error_json() { # code msg(raw) path(raw, empty for null) -> REPLY
+    local code="$1" msg path
+    json_escape "$2"; msg="$REPLY"
+    if [ -n "${3-}" ]; then json_escape "$3"; path="\"$REPLY\""; else path="null"; fi
+    REPLY="{\"code\":\"$code\",\"msg\":\"$msg\",\"path\":$path}"
+}
+
+add_error() { # code msg path
+    error_json "$@"
+    ERRS="$ERRS${ERRS:+,}$REPLY"
+}
+
+fail() { # code msg path
+    DATA="null"
+    ERRS=""
+    add_error "$1" "$2" "${3-}"
+    EXIT=2
+}
+
+emit() {
+    local ok=false
+    [ -z "$ERRS" ] && ok=true
+    printf '{"ok":%s,"data":%s,"errors":[%s]}\n' "$ok" "$DATA" "$ERRS"
+}
+
+# A canned full stdout replaces the computed one: <key>.envelope, printed as
+# is, exit code from <key>.exit (default 0).
+emit_verbatim() {
+    local key="$1" code=0
+    read_joined "$RESP/$key.envelope"
+    printf '%s\n' "$REPLY"
+    if [ -f "$RESP/$key.exit" ]; then read_line "$RESP/$key.exit"; code="$REPLY"; fi
+    case "$code" in '' | *[!0-9]*) die "bad exit code in $RESP/$key.exit: $code" ;; esac
+    exit "$code"
+}
+
+# ---------------------------------------------------------------------------
+# Roots known to the current state: responses/status.d/<id>.json.
+# ---------------------------------------------------------------------------
+
+ID_RE='^itk_[0-9a-f]{8}$'
+
+status_row() { # id -> REPLY (row) or return 1
+    [ -f "$RESP/status.d/$1.json" ] || return 1
+    read_line "$RESP/status.d/$1.json"
+}
+
+# Ids whose status row has root_path == $1 (virtual roots share a directory).
+ids_for_dir() {
+    local dir="$1" f row
+    IDS=()
+    for f in "$RESP"/status.d/*.json; do
+        [ -e "$f" ] || continue
+        read_line "$f"; row="$REPLY"
+        json_field root_path "$row"
+        if [ "$REPLY" = "$dir" ]; then
+            f="${f##*/}"
+            IDS+=("${f%.json}")
+        fi
+    done
+}
+
+# Ids whose status matches $1 (and, with $2 = clean, needs_review false).
+ids_with_status() {
+    local want="$1" clean="${2-}" f row
+    IDS=()
+    for f in "$RESP"/status.d/*.json; do
+        [ -e "$f" ] || continue
+        read_line "$f"; row="$REPLY"
+        json_field status "$row"
+        [ "$REPLY" = "$want" ] || continue
+        if [ "$clean" = "clean" ]; then
+            json_field needs_review "$row"
+            [ "$REPLY" = "true" ] && continue
+        fi
+        f="${f##*/}"
+        IDS+=("${f%.json}")
+    done
+}
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+cmd_known() {
+    local c
+    [ -f "$RESP/commands" ] || return 1
+    while IFS= read -r c || [ -n "$c" ]; do
+        [ "$c" = "$1" ] && return 0
+    done < "$RESP/commands"
+    return 1
+}
+
+cmd_data_file() { # version, collections: responses/<cmd>.json is the data member
+    if [ -f "$RESP/$CMD.envelope" ]; then emit_verbatim "$CMD"; fi
+    [ -f "$RESP/$CMD.json" ] || die "scenario has no responses/$CMD.json"
+    read_joined "$RESP/$CMD.json"
+    DATA="$REPLY"
+    EXIT=0
+}
+
+# The summary keys the mock can filter on; the CLI's other keys need sidecar
+# fields the summaries lack. `id` is a key from CLI 0.3.0 (CR-004.5); 0.2.1
+# compared it as "", which the mock does not model.
+mock_filter_key() {
+    case "$1" in status | needs_review | root_path | albumartist | album) return 0 ;; esac
+    [ "$1" = "id" ] && [ "$CLI_RULES" = "0.3.0" ] && return 0
+    return 1
+}
+
+cmd_status() {
+    if [ -f "$RESP/status.envelope" ]; then emit_verbatim status; fi
+    local f row rows="" key val fl canon seen=" " gap=""
+    if [ "$CLI_RULES" = "0.3.0" ]; then
+        # commands.ts compileFilters: an unknown key, or one key given twice
+        # through its alias (tier, tier_eligible), is E_BAD_ARGS, exit 2.
+        for fl in ${FILTERS[@]+"${FILTERS[@]}"}; do
+            key="${fl%%=*}"
+            canon="$key"
+            [ "$key" = "tier_eligible" ] && canon=tier
+            case "$canon" in
+                id | status | needs_review | income_folder | source_type | tier | virtual | singles | \
+                    albumartist | album | root_path) ;;
+                *) add_error E_BAD_ARGS "unknown --filter key: $key" ""; continue ;;
+            esac
+            case "$seen" in
+                *" $canon="*)
+                    local prior="${seen#*" $canon="}"
+                    add_error E_BAD_ARGS "--filter key given twice: ${prior%% *} and $key" ""
+                    continue ;;
+            esac
+            seen="$seen$canon=$key "
+            mock_filter_key "$canon" || gap="$key"
+        done
+        if [ -n "$ERRS" ]; then
+            DATA="null"
+            EXIT=2
+            return
+        fi
+        [ -z "$gap" ] || die "status --filter $gap is not supported by the mock"
+    fi
+    for f in "$RESP"/status.d/*.json; do
+        [ -e "$f" ] || continue
+        read_line "$f"; row="$REPLY"
+        for fl in ${FILTERS[@]+"${FILTERS[@]}"}; do
+            case "$fl" in *=*) ;; *) continue ;; esac   # 0.2.1 ignores k without =
+            key="${fl%%=*}"
+            val="${fl#*=}"
+            [ -n "$key" ] || continue
+            mock_filter_key "$key" || die "status --filter $key is not supported by the mock"
+            json_field "$key" "$row"
+            [ "$REPLY" = "$val" ] || continue 2
+        done
+        rows="$rows${rows:+,}$row"
+    done
+    DATA="[$rows]"
+    EXIT=0
+}
+
+# income (contract v1.2): one {name, path, exists} per line of
+# responses/income ("<name><TAB><path under root/>"), in file order; exists
+# is checked now, so deleting a folder under root/ shows as false. No entry
+# at all is E_NO_RULES, as with the CLI.
+cmd_income() {
+    if [ -f "$RESP/income.envelope" ]; then emit_verbatim income; fi
+    [ -f "$RESP/income" ] || die "scenario has no responses/income"
+    local line name rel path exists rows=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in '' | '#'*) continue ;; esac
+        case "$line" in
+            *$'\t'*) ;;
+            *) die "responses/income lines are <name><TAB><path under root/>: $line" ;;
+        esac
+        name="${line%%$'\t'*}"
+        rel="${line#*$'\t'}"
+        case "$rel" in
+            '' | /* | .. | ../* | */.. | */../*) die "responses/income path must stay under root/: $rel" ;;
+        esac
+        path="$ROOT/$rel"
+        exists=false
+        [ -d "$path" ] && exists=true
+        json_escape "$name"; name="$REPLY"
+        json_escape "$path"; path="$REPLY"
+        rows="$rows${rows:+,}{\"name\":\"$name\",\"path\":\"$path\",\"exists\":$exists}"
+    done < "$RESP/income"
+    if [ -z "$rows" ]; then
+        fail E_NO_RULES "no income folders configured (rules dir: not found)"
+        return
+    fi
+    DATA="[$rows]"
+    EXIT=0
+}
+
+# scan (B12): `scan <income>|--all`, as cmdScan (commands.ts). The income is
+# matched by name or by its path (path.resolve, done lexically), the first
+# income in file order that matches either. The real scan writes a sidecar
+# for every root it finds without one; the mock's stand-in is the next line
+# of scan.next, applied by apply_next as for any mutating call, so only a
+# queued state writes anything. Once it is applied, scan_reply prints one
+# ScanBlock per income: `written` = the roots the state added under that
+# income, `kept` = each folder under it that already had a sidecar. A dry
+# run applies nothing and so lists nothing as written. No archives.
+SCAN_NAMES=()     # the incomes this call scans, present on disk
+SCAN_PATHS=()
+SCAN_BEFORE=" "   # the root ids before the call, " id1 id2 "
+cmd_scan() {
+    if [ -f "$RESP/scan.envelope" ]; then emit_verbatim scan; fi
+    [ -f "$RESP/income" ] || die "scenario has no responses/income"
+    local line rel sel want f i=0 found=-1 names=() paths=() picked=()
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in '' | '#'*) continue ;; esac
+        case "$line" in
+            *$'\t'*) ;;
+            *) die "responses/income lines are <name><TAB><path under root/>: $line" ;;
+        esac
+        rel="${line#*$'\t'}"
+        case "$rel" in
+            '' | /* | .. | ../* | */.. | */../*) die "responses/income path must stay under root/: $rel" ;;
+        esac
+        names+=("${line%%$'\t'*}")
+        paths+=("$ROOT/$rel")
+    done < "$RESP/income"
+    if [ ${#names[@]} -eq 0 ]; then
+        fail E_NO_RULES "no income folders configured (rules dir: not found)"
+        return
+    fi
+    if [ $ALL -eq 1 ]; then
+        while [ $i -lt ${#names[@]} ]; do picked+=("$i"); i=$((i + 1)); done
+    else
+        sel="${REFS[0]-}"
+        if [ -z "$sel" ]; then
+            fail E_BAD_ARGS "usage: intake scan <income>|--all"
+            return
+        fi
+        case "$sel" in /*) want="$sel" ;; *) want="$PWD/$sel" ;; esac
+        resolve_lexically "$want"; want="$REPLY"
+        while [ $i -lt ${#names[@]} ]; do
+            resolve_lexically "${paths[$i]}"
+            if [ "${names[$i]}" = "$sel" ] || [ "$REPLY" = "$want" ]; then found=$i; break; fi
+            i=$((i + 1))
+        done
+        if [ $found -lt 0 ]; then
+            fail E_NOT_FOUND "unknown income folder: $sel"
+            return
+        fi
+        picked=("$found")
+    fi
+    SCAN_NAMES=()
+    SCAN_PATHS=()
+    for i in "${picked[@]}"; do
+        if [ -e "${paths[$i]}" ]; then
+            SCAN_NAMES+=("${names[$i]}")
+            SCAN_PATHS+=("${paths[$i]}")
+        else
+            add_error E_NOT_FOUND "income path missing: ${names[$i]}" "${paths[$i]}"
+        fi
+    done
+    # finish(): no block at all is exit 2 with data null.
+    if [ ${#SCAN_NAMES[@]} -eq 0 ]; then
+        DATA="null"
+        EXIT=2
+        return
+    fi
+    EXIT=0
+    [ -n "$ERRS" ] && EXIT=1
+    SCAN_BEFORE=" "
+    for f in "$RESP"/status.d/*.json; do
+        [ -e "$f" ] || continue
+        f="${f##*/}"
+        SCAN_BEFORE="$SCAN_BEFORE${f%.json} "
+    done
+    DATA="[]"   # scan_reply fills it once the scan's state is applied
+}
+
+# The WrittenRoot row (commands.ts) of root $1 with summary row $2 -> REPLY:
+# the summary's fields plus confidence, tier_eligible, virtual and singles
+# from its sidecar, which the scan state must have written.
+scan_written_row() {
+    local id="$1" row="$2" rp st nr aa al side s conf=0 tier="" virt=false singles=false re
+    json_field root_path "$row"; rp="$REPLY"
+    json_field status "$row"; st="$REPLY"
+    json_field needs_review "$row"; nr="${REPLY:-false}"
+    json_field albumartist "$row"; aa="$REPLY"
+    json_field album "$row"; al="$REPLY"
+    side="$rp/.intake.$id.json"
+    [ -f "$side" ] || side="$rp/.intake.json"
+    [ -f "$side" ] || die "scan: the state added $id without its sidecar under $rp"
+    read_joined "$side"; s="$REPLY"
+    # The first confidence is the cluster's (a fresh sidecar has no proposal).
+    re='"confidence": *([0-9.]+)'; [[ $s =~ $re ]] && conf="${BASH_REMATCH[1]}"
+    re='"tier_eligible": *"([^"]*)"'; [[ $s =~ $re ]] && tier="${BASH_REMATCH[1]}"
+    re='"virtual": *true'; [[ $s =~ $re ]] && virt=true
+    re='"singles": *true'; [[ $s =~ $re ]] && singles=true
+    if [ -n "$aa" ]; then aa="\"$aa\""; else aa=null; fi
+    if [ -n "$al" ]; then al="\"$al\""; else al=null; fi
+    REPLY="{\"id\":\"$id\",\"root_path\":\"$rp\",\"sidecar_path\":\"$side\",\"status\":\"$st\",\"needs_review\":$nr,\"confidence\":$conf,\"tier_eligible\":\"$tier\",\"virtual\":$virt,\"singles\":$singles,\"albumartist\":$aa,\"album\":$al}"
+}
+
+scan_reply() {
+    [ ${#SCAN_NAMES[@]} -gt 0 ] || return 0
+    local i=0 blocks="" name path dry=false written kept seen f row rp id
+    [ $DRY -eq 1 ] && dry=true
+    while [ $i -lt ${#SCAN_NAMES[@]} ]; do
+        json_escape "${SCAN_NAMES[$i]}"; name="$REPLY"
+        json_escape "${SCAN_PATHS[$i]}"; path="$REPLY"
+        written=""
+        kept=""
+        seen=$'\n'
+        for f in "$RESP"/status.d/*.json; do
+            [ -e "$f" ] || continue
+            read_line "$f"; row="$REPLY"
+            json_field root_path "$row"; rp="$REPLY"
+            case "$rp" in "$path" | "$path"/*) ;; *) continue ;; esac
+            id="${f##*/}"
+            id="${id%.json}"
+            case "$SCAN_BEFORE" in
+                *" $id "*)
+                    # Kept once per folder (virtual roots share one).
+                    case "$seen" in *$'\n'"$rp"$'\n'*) continue ;; esac
+                    seen="$seen$rp"$'\n'
+                    kept="$kept${kept:+,}\"$rp\"" ;;
+                *)
+                    scan_written_row "$id" "$row"
+                    written="$written${written:+,}$REPLY" ;;
+            esac
+        done
+        blocks="$blocks${blocks:+,}{\"income\":\"$name\",\"path\":\"$path\",\"dry_run\":$dry,\"archives\":[],\"written\":[$written],\"kept\":[$kept]}"
+        i=$((i + 1))
+    done
+    DATA="[$blocks]"
+}
+
+# A scan state may only write sidecars into folders that are already there
+# (and status.d rows, and reply files): an audio file or a new folder under
+# an income folder would itself be an arrival and schedule the component's
+# next automatic scan (B12). Refused (exit 64) before any of it is applied.
+check_scan_state() {
+    local dir="$1" f rel
+    [ -d "$dir/tree" ] || return 0
+    [ ! -f "$dir/gc" ] || die "scan state ${dir##*/} must not hold a gc file"
+    while IFS= read -r -d '' f; do
+        rel="${f#"$dir/tree"/}"
+        if [ -d "$f" ]; then
+            [ -d "$ROOT/$rel" ] ||
+                die "scan state ${dir##*/} would create root/$rel; a scan writes sidecars into existing folders only"
+            continue
+        fi
+        case "${f##*/}" in
+            .intake*.json) ;;
+            *) die "scan state ${dir##*/} may only write sidecars (.intake*.json): tree/$rel" ;;
+        esac
+    done < <(find "$dir/tree" -mindepth 1 -print0)
+}
+
+# Refs from argv plus --batch (one per line, blank lines and # comments
+# skipped), as cli.ts refsWithBatch. Only approve and reject read --batch
+# (commands-p3.ts); the other commands ignore it. Returns 1 after fail()
+# when the batch file is missing.
+collect_refs() {
+    ALLREFS=(${REFS[@]+"${REFS[@]}"})
+    [ $HAS_BATCH -eq 1 ] || return 0
+    case "$CMD" in approve | reject) ;; *) return 0 ;; esac
+    if [ ! -f "$BATCH" ]; then
+        fail E_NOT_FOUND "batch file not found" "$BATCH"
+        return 1
+    fi
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [ -n "$line" ] || continue
+        case "$line" in '#'*) continue ;; esac
+        ALLREFS+=("$line")
+    done < "$BATCH"
+}
+
+# Reply directory for this call: the first of the candidate keys that exists.
+pick_key() {
+    local k
+    KEY=""
+    for k in "$@"; do
+        if [ -f "$RESP/$k.envelope" ] || [ -d "$RESP/$k.d" ]; then KEY="$k"; return 0; fi
+    done
+    KEY="$1"   # no replies at all: see handle_id for what a missing reply means
+}
+
+# Whether the real CLI accepts a root in status $2 for verb $1: doc 03 v1.2
+# "Legal source statuses" (commands-p2.ts, commands-p3.ts). Under the 0.2.1
+# rules assign never checks status.
+status_legal() {
+    case "$1:$2" in
+        assign:new | assign:resolved | assign:proposed | assign:approved) return 0 ;;
+        assign:*) [ "$CLI_RULES" = "0.2.1" ] && return 0 ;;
+        propose:resolved | approve:proposed | execute:approved | resume:placing | gc:placed) return 0 ;;
+        reject:new | reject:resolved | reject:proposed | reject:approved) return 0 ;;
+    esac
+    return 1
+}
+
+# One root id through the reply directory: forced error, row, or the CLI's
+# status refusal ("cannot <verb> from status <s>"; under the 0.2.1 rules gc
+# skips a root that is not placed without a word). A root in a status the
+# CLI accepts but with no reply file is a gap in the scenario, never a
+# refusal: the mock exits 64 so the gap shows.
+ROWS=""
+ROOT_ERRS=""
+handle_id() {
+    local id="$1" verb="$2" row st path
+    # per-root: the reply decided before the walk changed the root's status.
+    if walked_reply "$id"; then
+        if [ "$SYNTH_KIND" = "error" ]; then ROOT_ERRS="$ROOT_ERRS${ROOT_ERRS:+,}$REPLY"
+        else ROWS="$ROWS${ROWS:+,}$REPLY"
+        fi
+        return
+    fi
+    if [ -f "$RESP/$KEY.d/$id.error" ]; then
+        read_line "$RESP/$KEY.d/$id.error"
+        ROOT_ERRS="$ROOT_ERRS${ROOT_ERRS:+,}$REPLY"
+        return
+    fi
+    if [ -f "$RESP/$KEY.d/$id.json" ]; then
+        read_line "$RESP/$KEY.d/$id.json"; row="$REPLY"
+        # The CLI marks reject rows under --dry-run (commands-p3.ts cmdReject).
+        if [ "$KEY" = "reject" ] && [ $DRY -eq 1 ]; then row="${row%\}},\"dry_run\":true}"; fi
+        ROWS="$ROWS${ROWS:+,}$row"
+        return
+    fi
+    status_row "$id" || return
+    row="$REPLY"
+    json_field status "$row"; st="$REPLY"
+    json_field root_path "$row"; path="$REPLY"
+    if status_legal "$verb" "$st"; then
+        if [ $SYNTH -eq 1 ] && [ "$CMD" = "execute" ]; then
+            # per-root and slow-dry-run: a reply made from the summary.
+            synth_reply "$id" "$verb" "$row"
+            if [ "$SYNTH_KIND" = "error" ]; then ROOT_ERRS="$ROOT_ERRS${ROOT_ERRS:+,}$REPLY"
+            else ROWS="$ROWS${ROWS:+,}$REPLY"
+            fi
+            return
+        fi
+        die "scenario gap: no responses/$KEY.d/$id.json or .error for $verb on $id (status $st)"
+    fi
+    # CLI 0.2.1 gc filtered named roots to placed ones silently; 0.3.0 refuses
+    # them (CR-004.14).
+    [ "$CMD" = "gc" ] && [ "$CLI_RULES" = "0.2.1" ] && return
+    error_json E_BAD_STATUS "cannot $verb from status $st" "$path"
+    ROOT_ERRS="$ROOT_ERRS${ROOT_ERRS:+,}$REPLY"
+}
+
+# The CLI's finish(): ok with rows; partial (exit 1) with rows and errors;
+# error (exit 2, data null) with errors only.
+finish_rows() {
+    local errs="$REF_ERRS${REF_ERRS:+${ROOT_ERRS:+,}}$ROOT_ERRS"
+    ERRS="$errs"
+    if [ -z "$errs" ]; then DATA="[$ROWS]"; EXIT=0
+    elif [ -n "$ROWS" ]; then DATA="[$ROWS]"; EXIT=1
+    else DATA="null"; EXIT=2
+    fi
+}
+
+# Named refs (ids or directories) -> ids, collecting rootsFromRefs errors.
+REF_ERRS=""
+add_ref_error() { # code msg path
+    error_json "$@"
+    REF_ERRS="$REF_ERRS${REF_ERRS:+,}$REPLY"
+}
+
+resolve_refs() {
+    local ref dir
+    RESOLVED=()
+    REF_ERRS=""
+    for ref in ${ALLREFS[@]+"${ALLREFS[@]}"}; do
+        if [ -d "$ref" ]; then
+            # path.resolve(ref), as rootsFromRefs (commands-p2.ts).
+            case "$ref" in /*) dir="$ref" ;; *) dir="$PWD/$ref" ;; esac
+            resolve_lexically "$dir"; dir="$REPLY"
+            ids_for_dir "$dir"
+            if [ ${#IDS[@]} -eq 0 ]; then
+                add_ref_error E_NOT_FOUND "no sidecar in directory (run resolve first)" "$dir"
+            else
+                RESOLVED+=("${IDS[@]}")
+            fi
+        elif [[ $ref =~ $ID_RE ]]; then
+            if status_row "$ref"; then RESOLVED+=("$ref")
+            else add_ref_error E_NOT_FOUND "no sidecar with id $ref" ""
+            fi
+        else
+            add_ref_error E_NOT_FOUND "not a directory or sidecar id: $ref" ""
+        fi
+    done
+}
+
+run_ids() { # verb, ids...
+    local verb="$1" id seen=" "
+    shift
+    for id in "$@"; do
+        if [ "$CMD" = "reject" ]; then
+            # reject handles a root named twice once (commands-p3.ts cmdReject).
+            case "$seen" in *" $id "*) continue ;; esac
+            seen="$seen$id "
+        fi
+        handle_id "$id" "$verb"
+    done
+}
+
+cmd_rows() {
+    local verb="$CMD"
+    ROWS=""
+    ROOT_ERRS=""
+    REF_ERRS=""
+    collect_refs || return
+
+    case "$CMD" in
+        propose)
+            if [ $DRY -eq 1 ]; then pick_key propose.dry-run propose; else pick_key propose; fi
+            if [ $ALL_RESOLVED -eq 1 ]; then
+                # Auto mode: clean resolved roots only (commands-p3.ts cmdPropose).
+                [ -f "$RESP/$KEY.envelope" ] && emit_verbatim "$KEY"
+                ids_with_status resolved clean
+                run_ids "$verb" ${IDS[@]+"${IDS[@]}"}
+                finish_rows
+                return
+            fi
+            if [ ${#ALLREFS[@]} -eq 0 ]; then
+                fail E_BAD_ARGS "usage: intake propose <root...>|--all-resolved"
+                return
+            fi ;;
+        approve | reject)
+            if [ ${#ALLREFS[@]} -eq 0 ]; then
+                if [ "$CMD" = "approve" ]; then
+                    fail E_BAD_ARGS "usage: intake approve <root...>|--batch <file>"
+                else
+                    fail E_BAD_ARGS 'usage: intake reject <root...>|--batch <file> [--reason "<text>"]'
+                fi
+                return
+            fi
+            if [ $DRY -eq 1 ]; then pick_key "$CMD.dry-run" "$CMD"; else pick_key "$CMD"; fi ;;
+        assign)
+            if [ ${#ALLREFS[@]} -eq 0 ]; then
+                fail E_BAD_ARGS "usage: intake assign <root...> [--collection <name>] [--by user|engine]"
+                return
+            fi
+            if [ $HAS_COLLECTION -eq 1 ] && [ -n "$COLLECTION" ] && [ "$BY" = "engine" ]; then
+                fail E_BAD_ARGS "--collection implies --by user"
+                return
+            fi
+            if [ $HAS_COLLECTION -eq 1 ] && [ -n "$COLLECTION" ]; then pick_key assign.user
+            else pick_key assign
+            fi ;;
+        execute)
+            if [ $RESUME -eq 1 ]; then
+                verb="resume"
+                if [ $DRY -eq 1 ]; then pick_key execute.resume.dry-run execute.resume; else pick_key execute.resume; fi
+            else
+                if [ $DRY -eq 1 ]; then pick_key execute.dry-run execute; else pick_key execute; fi
+            fi
+            if [ ${#ALLREFS[@]} -eq 0 ]; then
+                if [ $RESUME -eq 0 ] && [ $APPROVED -eq 0 ]; then
+                    fail E_BAD_ARGS "usage: intake execute <root...>|--approved [--resume]"
+                    return
+                fi
+                [ -f "$RESP/$KEY.envelope" ] && emit_verbatim "$KEY"
+                if [ $WALK_PICKED -eq 1 ]; then
+                    # per-root: the roots the walk picked before it rewrote
+                    # their statuses, as the CLI replies for the roots it
+                    # took at the start.
+                    IDS=(${WALK[@]+"${WALK[@]}"})
+                elif [ $RESUME -eq 1 ]; then ids_with_status placing
+                else ids_with_status approved
+                fi
+                run_ids "$verb" ${IDS[@]+"${IDS[@]}"}
+                finish_rows
+                return
+            fi ;;
+        gc)
+            if [ $DRY -eq 1 ]; then pick_key gc.dry-run gc; else pick_key gc; fi
+            if [ ${#ALLREFS[@]} -eq 0 ]; then
+                # CLI 0.3.0: roots or --all, an empty ref list is never every
+                # root (CR-004.14). CLI 0.2.1: no roots means every root.
+                if [ "$CLI_RULES" = "0.3.0" ] && [ $ALL -eq 0 ]; then
+                    fail E_BAD_ARGS "usage: intake gc <root...>|--all [--age <days>] [--relocate-dj]"
+                    return
+                fi
+                # Every placed root in every income folder; the rest skipped.
+                [ -f "$RESP/$KEY.envelope" ] && emit_verbatim "$KEY"
+                ids_with_status placed
+                run_ids "$verb" ${IDS[@]+"${IDS[@]}"}
+                finish_rows
+                return
+            fi ;;
+    esac
+
+    [ -f "$RESP/$KEY.envelope" ] && emit_verbatim "$KEY"
+    resolve_refs
+    run_ids "$verb" ${RESOLVED[@]+"${RESOLVED[@]}"}
+    if [ "$CMD" = "assign" ] && [ -n "$ROWS" ]; then
+        replace_all "$ROWS" "@COLLECTION_DIR@" "$COLLECTION_DIR_JSON"
+        replace_all "$REPLY" "@COLLECTION@" "$COLLECTION_JSON"
+        ROWS="$REPLY"
+    fi
+    finish_rows
+}
+
+# Consumes the first line of state list file $1 and applies that state of the
+# scenario (see README.md "State changes").
+consume_state() {
+    local f="$1" first="" rest="" line n=0 s dir=""
+    [ -f "$f" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [ $n -eq 0 ]; then first="$line"; else rest="$rest$line"$'\n'; fi
+        n=$((n + 1))
+    done < "$f"
+    if [ -n "$rest" ]; then printf '%s' "$rest" > "$f"; else rm -f "$f"; fi
+    [ -n "$first" ] || return 0
+    case "$first" in *[!A-Za-z0-9._-]* | .*)
+        printf 'intake-mock: bad state name in %s: %s\n' "$f" "$first" >&2
+        return 0 ;;
+    esac
+    [ -f "$STATE/scenario" ] || return 0
+    while IFS= read -r s || [ -n "$s" ]; do
+        [ -d "$SCENARIOS/$s/states/$first" ] && dir="$SCENARIOS/$s/states/$first"
+    done < "$STATE/scenario"
+    if [ -z "$dir" ]; then
+        printf 'intake-mock: unknown state %s (from %s)\n' "$first" "$f" >&2
+        return 0
+    fi
+    [ "$CMD" = "scan" ] && check_scan_state "$dir"
+    SUBST_COLLECTION=1
+    overlay "$dir"
+    SUBST_COLLECTION=0
+}
+
+# After a successful mutating call (exit 0 or 1, not --dry-run): consume the
+# first line of $STATE/<cmd>.next and apply that state of the scenario.
+apply_next() {
+    [ $SIDE_EFFECTS -eq 1 ] && [ $DRY -eq 0 ] || return 0
+    [ "$EXIT" -eq 0 ] || [ "$EXIT" -eq 1 ] || return 0
+    case "$CMD" in scan | propose | assign | approve | reject | execute | gc) ;; *) return 0 ;; esac
+    consume_state "$STATE/$CMD.next"
+}
+
+# At the START of a mutating call without --dry-run (before a slow mode's
+# sleep and before the reply is computed): consume the first line of
+# $STATE/<cmd>.start and apply that state, whatever the call's outcome. The
+# real execute writes `placing` to the sidecar first (commands-p3.ts), so
+# with execute.start a watcher sees the root go placing while the call runs.
+apply_start() {
+    [ $DRY -eq 0 ] || return 0
+    case "$CMD" in propose | assign | approve | reject | execute | gc) ;; *) return 0 ;; esac
+    cmd_known "$CMD" || return 0
+    [ ${#ARG_ERRS[@]} -eq 0 ] || return 0
+    consume_state "$STATE/$CMD.start"
+}
+
+run_command() {
+    if [ -z "$CMD" ] || ! cmd_known "$CMD"; then
+        fail E_BAD_ARGS "unknown command: ${CMD:-(none)}"
+        return
+    fi
+    if [ ${#ARG_ERRS[@]} -gt 0 ]; then
+        # cli.ts main: malformed options answer a known command before
+        # dispatch, every error listed, exit 2 (0.3.0 only).
+        local m
+        DATA="null"
+        ERRS=""
+        for m in ${ARG_ERRS[@]+"${ARG_ERRS[@]}"}; do add_error E_BAD_ARGS "$m" ""; done
+        EXIT=2
+        return
+    fi
+    case "$CMD" in
+        version | collections) cmd_data_file ;;
+        status) cmd_status ;;
+        income) cmd_income ;;
+        scan) cmd_scan ;;
+        propose | assign | approve | reject | execute | gc) cmd_rows ;;
+        *)
+            # A command the scenario lists (resolve, identify, bootstrap)
+            # that the mock does not model: canned replies only.
+            if [ -f "$RESP/$CMD.envelope" ]; then emit_verbatim "$CMD"; fi
+            if [ -f "$RESP/$CMD.json" ]; then cmd_data_file
+            else die "the mock does not model $CMD; give the scenario responses/$CMD.json or $CMD.envelope"
+            fi ;;
+    esac
+    apply_next
+    # The scan's reply lists what its state wrote, so it is built after it.
+    if [ "$CMD" = "scan" ]; then scan_reply; fi
+}
+
+# ---------------------------------------------------------------------------
+# per-root and slow-dry-run (B14, the status bar's n/m): an execute that a
+# file watcher sees walk its roots one by one, as the real CLI does
+# (commands-p3.ts cmdExecute: each root's sidecar goes placing before its
+# copy, then placed; a failure before the commit point reverts it to
+# approved; resume writes no placing), and an execute dry run slower than
+# the component's 10 s budget. In both modes a root in a status the CLI
+# accepts that has no execute reply file gets one made from its summary
+# (synth_reply), so generated scenarios (perf-200) can run them.
+# ---------------------------------------------------------------------------
+
+SYNTH=0          # 1 in per-root and slow-dry-run
+FAIL_IDS=" "     # per-root: the roots that fail, " id1 id2 "
+WALKED_IDS=()    # per-root: replies decided before the walk changed statuses
+WALKED_KIND=()   # row | error
+WALKED_JSON=()
+SYNTH_KIND=""
+JOURNAL_SEQ=100
+WALK=()          # per-root: the roots of the walk
+WALK_PICKED=0    # 1 when the walk picked them itself (--approved, --resume, no ids)
+
+# The reply the walk decided for root $1 -> REPLY and SYNTH_KIND; or 1.
+walked_reply() {
+    local i=0
+    while [ $i -lt ${#WALKED_IDS[@]} ]; do
+        if [ "${WALKED_IDS[$i]}" = "$1" ]; then
+            SYNTH_KIND="${WALKED_KIND[$i]}"
+            REPLY="${WALKED_JSON[$i]}"
+            return 0
+        fi
+        i=$((i + 1))
+    done
+    return 1
+}
+
+# A reply for root $1 (verb $2: execute or resume) made from its summary row
+# $3, in the CLI's shapes -> REPLY and SYNTH_KIND (row | error). Execute
+# without a target is E_NO_TARGET, as in the CLI. A root in FAIL_IDS fails a
+# real call: execute with E_VERIFY (the copy failed, the CLI reverts it to
+# approved), resume with reverted_to_approved.
+synth_reply() {
+    local id="$1" verb="$2" row="$3" rp tp fail=0
+    json_field root_path "$row"; rp="$REPLY"
+    json_field target_path "$row"; tp="$REPLY"
+    case "$FAIL_IDS" in *" $id "*) [ $DRY -eq 0 ] && fail=1 ;; esac
+    SYNTH_KIND=row
+    if [ "$verb" = "resume" ]; then
+        if [ $fail -eq 1 ] || [ -z "$tp" ]; then
+            REPLY="{\"id\":\"$id\",\"root_path\":\"$rp\",\"resumed\":\"reverted_to_approved\"}"
+        else
+            REPLY="{\"id\":\"$id\",\"root_path\":\"$rp\",\"resumed\":\"completed\",\"target_path\":\"$tp\"}"
+        fi
+        return
+    fi
+    if [ -z "$tp" ]; then
+        SYNTH_KIND=error
+        error_json E_NO_TARGET "approved sidecar has no target_path" "$rp"
+    elif [ $DRY -eq 1 ]; then
+        REPLY="{\"id\":\"$id\",\"root_path\":\"$rp\",\"target_path\":\"$tp\",\"dry_run\":true,\"files\":1,\"artifacts\":0,\"skipped_shadows\":0}"
+    elif [ $fail -eq 1 ]; then
+        SYNTH_KIND=error
+        error_json E_VERIFY "verify failed: mock per-root failure" "$rp"
+    else
+        # The seq the sidecar gets when the walk writes placed.
+        REPLY="{\"id\":\"$id\",\"root_path\":\"$rp\",\"target_path\":\"$tp\",\"journal_seq\":$((JOURNAL_SEQ + 1)),\"files\":1,\"artifacts\":0,\"skipped_shadows\":0,\"issues\":[]}"
+    fi
+}
+
+# Root $1 goes to status $2, in its summary row and in its sidecar
+# (.intake.<id>.json for a virtual root, else .intake.json), each written
+# whole through a temp file and mv, so a reader never sees half a file.
+# placed also gets placed {target_path, verified, journal_seq} from the
+# proposal's target_path. Only files under $RESP and $ROOT are written.
+set_root_status() {
+    local id="$1" new="$2" row old tp rp side s
+    status_row "$id" || return 0
+    row="$REPLY"
+    json_field status "$row"; old="$REPLY"
+    json_field target_path "$row"; tp="$REPLY"
+    json_field root_path "$row"; rp="$REPLY"
+    [ -n "$old" ] && [ "$old" != "$new" ] || return 0
+    replace_all "$row" "\"status\":\"$old\"" "\"status\":\"$new\""; row="$REPLY"
+    if [ "$new" = "placed" ] && [ -n "$tp" ]; then
+        replace_all "$row" '"placed":null' "\"placed\":{\"verified\":true,\"target_path\":\"$tp\"}"; row="$REPLY"
+    fi
+    printf '%s\n' "$row" > "$RESP/status.d/.$id.tmp" && mv -f "$RESP/status.d/.$id.tmp" "$RESP/status.d/$id.json"
+    case "$rp" in "$ROOT"/*) ;; *) return 0 ;; esac
+    case "$rp" in */.. | */../*) return 0 ;; esac
+    side="$rp/.intake.$id.json"
+    [ -f "$side" ] || side="$rp/.intake.json"
+    [ -f "$side" ] || return 0
+    read_joined "$side"; s="$REPLY"
+    replace_all "$s" "\"status\": \"$old\"" "\"status\":\"$old\""; s="$REPLY"
+    if [ "$new" = "placed" ] && [ -n "$tp" ]; then
+        replace_all "$s" '"placed": null,' ""; s="$REPLY"
+        replace_all "$s" '"placed":null,' ""; s="$REPLY"
+        JOURNAL_SEQ=$((JOURNAL_SEQ + 1))
+        replace_all "$s" "\"status\":\"$old\"" \
+            "\"placed\":{\"target_path\":\"$tp\",\"verified\":true,\"journal_seq\":$JOURNAL_SEQ},\"status\":\"placed\""
+        s="$REPLY"
+    else
+        replace_all "$s" "\"status\":\"$old\"" "\"status\":\"$new\""; s="$REPLY"
+    fi
+    # A .tmp name, which the component's auto-scan ignores (B12): the real
+    # CLI writes sidecars in place, so another temp name under an income
+    # folder would make every mock execute schedule a scan.
+    printf '%s\n' "$s" > "$side.tmp" && mv -f "$side.tmp" "$side"
+}
+
+# The library copy of placed whole-folder root $1: its *.wav (fixtures hold
+# no other audio) copied under its target path, when that lies under $ROOT.
+copy_library() {
+    local id="$1" row rp tp f
+    status_row "$id" || return 0
+    row="$REPLY"
+    json_field root_path "$row"; rp="$REPLY"
+    json_field target_path "$row"; tp="$REPLY"
+    [ -n "$tp" ] && [ -f "$rp/.intake.json" ] || return 0
+    case "$rp" in "$ROOT"/*) ;; *) return 0 ;; esac
+    case "$tp" in "$ROOT"/*) ;; *) return 0 ;; esac
+    case "$tp" in */.. | */../*) return 0 ;; esac
+    mkdir -p "$tp" || return 0
+    for f in "$rp"/*.wav; do
+        [ -f "$f" ] && cp "$f" "$tp/"
+    done
+}
+
+check_seconds() { # mode seconds
+    case "$2" in '' | . | *[!0-9.]* | *.*.*) die "$1 takes seconds like 4 or 0.5: $2" ;; esac
+}
+
+# per-root [SECONDS] [ID...]: SECONDS per root (INTAKE_MOCK_ROOT_SECONDS, else
+# 4), and the roots that fail.
+PER_ROOT_SECS=""
+parse_per_root_args() {
+    local word
+    PER_ROOT_SECS="${INTAKE_MOCK_ROOT_SECONDS:-4}"
+    set -f
+    set -- $MODE_ARG
+    set +f
+    if [ $# -gt 0 ]; then
+        case "$1" in *[!0-9.]*) ;; *) PER_ROOT_SECS="$1"; shift ;; esac
+    fi
+    for word in "$@"; do
+        [[ $word =~ $ID_RE ]] || die "per-root takes seconds and root ids: $word"
+        FAIL_IDS="$FAIL_IDS$word "
+    done
+    check_seconds per-root "$PER_ROOT_SECS"
+}
+
+# The walk of a real execute (or resume), one root after the other in the
+# order named: execute writes placing, waits $1 seconds (the copy), copies
+# the library files and writes placed, or approved for a root that fails
+# after placing (E_VERIFY); resume waits, then writes placed, or approved
+# for a root it reverts. A root refused before anything is written (another
+# error, a status the CLI does not accept) is not walked. Then the reply,
+# as a normal call: .next applies, .start does not (the walk writes the
+# states itself).
+mode_per_root() {
+    local secs="$1" verb=execute key=execute id row st reply outcome seen=" " child
+    if [ $RESUME -eq 1 ]; then verb=resume; key=execute.resume; fi
+    if [ -n "$(find "$ROOT" "$RESP" -type l 2>/dev/null | head -n 1)" ]; then
+        die "symlink found under $STATE; refusing to write through it"
+    fi
+    collect_refs
+    WALK=()
+    if [ ${#ALLREFS[@]} -eq 0 ]; then
+        IDS=()
+        if [ $RESUME -eq 1 ]; then ids_with_status placing
+        elif [ $APPROVED -eq 1 ]; then ids_with_status approved
+        fi
+        WALK=(${IDS[@]+"${IDS[@]}"})
+        # The reply covers these roots (cmd_rows), not the ones still in
+        # that status once the walk has rewritten them.
+        WALK_PICKED=1
+    else
+        resolve_refs
+        WALK=(${RESOLVED[@]+"${RESOLVED[@]}"})
+    fi
+    for id in ${WALK[@]+"${WALK[@]}"}; do
+        case "$seen" in *" $id "*) continue ;; esac
+        seen="$seen$id "
+        status_row "$id" || continue
+        row="$REPLY"
+        json_field status "$row"; st="$REPLY"
+        status_legal "$verb" "$st" || continue
+        case "$FAIL_IDS" in
+            *" $id "*) synth_reply "$id" "$verb" "$row"; reply="$REPLY"
+                WALKED_IDS+=("$id"); WALKED_KIND+=("$SYNTH_KIND"); WALKED_JSON+=("$REPLY") ;;
+            *)
+                if [ -f "$RESP/$key.d/$id.error" ]; then read_line "$RESP/$key.d/$id.error"; reply="$REPLY"
+                elif [ -f "$RESP/$key.d/$id.json" ]; then read_line "$RESP/$key.d/$id.json"; reply="$REPLY"
+                else
+                    synth_reply "$id" "$verb" "$row"; reply="$REPLY"
+                    WALKED_IDS+=("$id"); WALKED_KIND+=("$SYNTH_KIND"); WALKED_JSON+=("$REPLY")
+                fi ;;
+        esac
+        case "$reply" in
+            *'"E_VERIFY"'*) outcome=approved ;;
+            *'"code"'*) continue ;;
+            *'"reverted_to_approved"'*) outcome=approved ;;
+            *) outcome=placed ;;
+        esac
+        [ "$verb" = "execute" ] && set_root_status "$id" placing
+        sleep "$secs" &
+        child=$!
+        wait "$child"
+        if [ "$outcome" = "placed" ]; then
+            copy_library "$id"
+            set_root_status "$id" placed
+        else
+            set_root_status "$id" approved
+        fi
+    done
+    run_command
+    emit
+    exit "$EXIT"
+}
+
+# ---------------------------------------------------------------------------
+# Modes: $STATE/<cmd>.mode holds one word (plus an optional argument) and
+# stays in force until removed. Modes never apply .start or .next states,
+# except slow and slow-real, which end as a normal call, and per-root and
+# slow-dry-run, whose real execute applies .next.
+# ---------------------------------------------------------------------------
+
+mode_hang() {
+    # A sleeping CHILD (not exec): killing only this shell leaves the child
+    # holding stdout open, which is what process-group kill must handle.
+    # If the child ever returns, the call ends with empty stdout and exit 0,
+    # without running the command (use slow for a late, valid reply).
+    sleep "${INTAKE_MOCK_HANG_SECONDS:-300}" &
+    local child=$!
+    printf '%s %s\n' "$$" "$child" > "$STATE/hang.pid"
+    wait "$child"
+    exit 0
+}
+
+mode_slow() {
+    # Outlives the caller's budget, then completes like a normal call: runs
+    # the command, applies .next and prints the envelope (PLAN.md B1: a
+    # mutating call's timeout is reported, and the call still completes).
+    local secs="${MODE_ARG:-${INTAKE_MOCK_SLOW_SECONDS:-2}}" child
+    case "$secs" in '' | . | *[!0-9.]* | *.*.*) die "slow takes seconds like 2 or 0.5: $secs" ;; esac
+    apply_start
+    sleep "$secs" &
+    child=$!
+    wait "$child"
+    run_command
+    emit
+    exit "$EXIT"
+}
+
+mode_fds() {
+    # exec, so the listing runs in this very process: bash keeps its own
+    # script descriptor (255) close-on-exec, so what remains is exactly what
+    # the spawner let the child inherit.
+    exec /bin/bash -c '
+        max="$1"; n=0; list=""
+        while [ $n -lt "$max" ]; do
+            if [ -e /dev/fd/$n ]; then list="$list${list:+,}$n"; fi
+            n=$((n + 1))
+        done
+        printf "{\"ok\":true,\"data\":{\"fds\":[%s]},\"errors\":[]}\n" "$list"
+    ' intake-mock-fds "${INTAKE_MOCK_FD_MAX:-1024}"
+}
+
+mode_big() {
+    # About 1 MB of valid status-shaped rows, written row by row so the
+    # reader sees many small chunks against a full pipe.
+    local target="${INTAKE_MOCK_BIG_BYTES:-1048576}" total=0 i=0 row sep=""
+    printf '{"ok":true,"data":['
+    while [ $total -lt "$target" ]; do
+        i=$((i + 1))
+        printf -v row '%s{"id":"itk_b%07x","root_path":"%s/income/big/Fixture Artist %d - Test Album %d","status":"new","needs_review":false,"cluster":{"albumartist":"Fixture Artist %d","album":"Test Album %d"},"proposal":null,"placed":null}' "$sep" "$i" "$ROOT_JSON" "$i" "$i" "$i" "$i"
+        printf '%s' "$row"
+        total=$((total + ${#row}))
+        sep=","
+    done
+    printf '],"errors":[]}\n'
+    exit 0
+}
+
+MODE=""
+MODE_ARG=""
+case "$CMD" in
+    '' | *[!a-z-]*) ;;
+    *)
+        if [ -f "$STATE/$CMD.mode" ]; then
+            read -r MODE MODE_ARG < "$STATE/$CMD.mode"
+        fi ;;
+esac
+
+case "$MODE" in
+    "") apply_start; run_command; emit; exit "$EXIT" ;;
+    hang) mode_hang ;;
+    slow) mode_slow ;;
+    slow-real)
+        # slow for a call without --dry-run (a real execute, a resume); a
+        # dry run answers at once, as with no mode file.
+        if [ $DRY -eq 1 ]; then run_command; emit; exit "$EXIT"; fi
+        mode_slow ;;
+    per-root)
+        # A real execute or resume walks its roots (mode_per_root); a dry
+        # run answers at once, as with no mode file (replies made up where
+        # the scenario has none).
+        SYNTH=1
+        parse_per_root_args
+        [ "$CMD" = "execute" ] && [ $DRY -eq 0 ] && mode_per_root "$PER_ROOT_SECS"
+        run_command; emit; exit "$EXIT" ;;
+    slow-dry-run)
+        # An execute --dry-run sleeps (15 s unless SECONDS or
+        # INTAKE_MOCK_DRY_SECONDS is given), then answers; a real execute or
+        # resume walks its roots as per-root does with its default pause.
+        SYNTH=1
+        secs="${MODE_ARG:-${INTAKE_MOCK_DRY_SECONDS:-15}}"
+        check_seconds slow-dry-run "$secs"
+        if [ "$CMD" = "execute" ] && [ $DRY -eq 1 ]; then
+            sleep "$secs" &
+            wait $!
+            run_command; emit; exit "$EXIT"
+        fi
+        PER_ROOT_SECS="${INTAKE_MOCK_ROOT_SECONDS:-4}"
+        check_seconds per-root "$PER_ROOT_SECS"
+        [ "$CMD" = "execute" ] && mode_per_root "$PER_ROOT_SECS"
+        run_command; emit; exit "$EXIT" ;;
+    fds) mode_fds ;;
+    big) mode_big ;;
+    garbage)
+        printf 'intake-mock: this is not JSON {"ok":\n'
+        exit 0 ;;
+    empty)
+        exit 0 ;;
+    exit2)
+        case "${MODE_ARG:-E_INTERNAL}" in *[!A-Z0-9_]*) die "exit2 takes an error code like E_NO_RULES: $MODE_ARG" ;; esac
+        fail "${MODE_ARG:-E_INTERNAL}" "mock: forced exit 2"
+        emit
+        exit 2 ;;
+    unknown-code)
+        fail E_MOCK_UNKNOWN_CODE "mock: an error code no consumer knows" "$ROOT"
+        emit
+        exit 2 ;;
+    partial)
+        SIDE_EFFECTS=0
+        run_command
+        [ "$DATA" = "null" ] && DATA="[]"
+        add_error E_PARSE "unreadable sidecar" "$ROOT/income/dump/.intake.json"
+        emit
+        exit 1 ;;
+    bare-array)
+        SIDE_EFFECTS=0
+        run_command
+        case "$DATA" in '['*) printf '%s\n' "$DATA" ;; *) printf '[]\n' ;; esac
+        exit 0 ;;
+    noise)
+        SIDE_EFFECTS=0
+        run_command
+        n=0
+        while [ $n -lt 2000 ]; do
+            printf 'intake-mock: warning %04d: noise on stderr that the reader must drain\n' "$n" >&2
+            n=$((n + 1))
+        done
+        printf '\n\n  '
+        emit
+        printf '  \n\n'
+        exit "$EXIT" ;;
+    *)
+        die "unknown mode in $STATE/$CMD.mode: $MODE" ;;
+esac
