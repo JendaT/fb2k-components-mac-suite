@@ -214,6 +214,59 @@ the transition (the resolver's own version is `resolver_version`, the
 engine's is `proposal.engine_version`). A `rejected` entry (`intake reject`, doc 3) also
 carries `"reason"` (free-form text) when `--reason` was given:
 `{ "ts": "…", "event": "rejected", "by": "intake@0.2.0", "reason": "…" }`.
+`tag_choices_stored` and `tag_choices_cleared` (pending amendment 004) are
+appended by `tag-apply` when it stores tag choices or `--clear` removes
+them; `--clear` on a root without choices writes nothing.
+
+### `tag_choices` (additive; pending amendment 004)
+
+Written only by the developer-switched `tag-apply` (doc 2, "Tag comparison
+and merge"); absent when the root has no stored choices. The tag choices
+the dialog made (or `--all-better` selected) before placement, which
+execute writes to the library copies, never to the income files:
+
+```json
+"tag_choices": {
+  "made_at": "2026-11-26T10:00:00+01:00",
+  "by": "user",
+  "releases": { "mb": null, "discogs": "1234567" },
+  "applied_at": null,
+  "changes": [
+    { "path": "01 Example Track.flac", "field": "TITLE",
+      "value": ["Don't Stop"], "source": "discogs", "expect": ["Dont Stop"] },
+    { "path": null, "field": "ALBUMARTIST", "value": ["Åpìs"],
+      "source": "canonical",
+      "expect": [ { "value": ["Apis"], "paths": ["01 Example Track.flac"] },
+                  { "value": [], "paths": ["02 Other Track.flac"] } ] }
+  ]
+}
+```
+
+- `by`: `user` (a choices file) or `all-better`.
+- `releases`: the releases the dialog showed (the choices file's), or the
+  ones `--all-better` used; `mb` is null when apply-all took nothing from a
+  weak MusicBrainz search hit.
+- `applied_at`: null until execute has written the choices to the library
+  copies, then its timestamp.
+- `stale`: present, `true`, only after an identify changed the
+  identification's source or release_id; the values are kept.
+- `undo_id`: absent until execute, which sets it at the `placing` write to
+  the id of the undo record the placement writes (`u_` + 12 hex), so
+  `execute --resume` can finish that record. Null after a failed or
+  reverted execute, or once placed when no file changed.
+- `changes[]`: `source` is `mb`, `discogs`, `canonical` or `user` (a typed
+  value); `value` is a list of strings (`[]` removes the field).
+  - A track change: `path` relative to the root dir (the same path after
+    placement), a track field (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER,
+    MUSICBRAINZ_TRACKID), `expect` the value the dialog showed.
+  - An album change: `path: null`, an album field (ALBUM, ALBUMARTIST,
+    DATE, LABEL, CATALOGNUMBER, MUSICBRAINZ_ALBUMID, DISCOGS_RELEASE_ID),
+    `expect` one entry per distinct current value with the files holding
+    it. Only the files that passed the checks when stored are listed, so
+    the entries name exactly the files the change is written to.
+- A second `tag-apply` replaces the object; `--clear` removes it. Status
+  and `needs_review` are untouched. `resolve --force` rebuilds the sidecar
+  without it.
 
 ## CLI surface (this doc's commands)
 
