@@ -16,7 +16,7 @@ import {
   saveGenreMap, saveLabelMap,
 } from "./rules.ts";
 import { readSidecar, serializeSidecar } from "./sidecar.ts";
-import type { AssignConfig, HistoryEvent, JsonError, Proposal, Sidecar, StructureSlot } from "./types.ts";
+import type { AssignConfig, HistoryEvent, Identification, JsonError, Proposal, Sidecar, StructureSlot } from "./types.ts";
 import { CLI_VERSION, PRE_LIBRARY_STATUSES } from "./types.ts";
 import { isSidecarName, isVariousArtists, isoLocal, round2, SIDECAR_ID_RE, walkDirs } from "./util.ts";
 
@@ -269,6 +269,7 @@ export async function identifyRoots(
         now: () => new Date(),
       });
       if (outcome.shim_error !== null) shimErrors.push(outcome.shim_error);
+      markChoicesStale(root.sidecar, outcome.identification);
       root.sidecar.identification = outcome.identification;
       root.sidecar.cluster.needs_review = root.sidecar.cluster.needs_review || outcome.needs_review;
       writeSidecarWithEvent(root, "identified", opts.dryRun);
@@ -287,6 +288,18 @@ export async function identifyRoots(
     }
   }
   return { data, errors, shimErrors };
+}
+
+/**
+ * Stored tag choices were made against the identification's release: an
+ * identify that changes it (source or release_id; `identify --force`) keeps
+ * the values, the user's choices, and marks them `stale` for the dialog. A
+ * first identification (none before) changes nothing.
+ */
+function markChoicesStale(sc: Sidecar, next: Identification): void {
+  const prev = sc.identification;
+  if (!sc.tag_choices || !prev) return;
+  if (prev.source !== next.source || prev.release_id !== next.release_id) sc.tag_choices.stale = true;
 }
 
 export async function cmdIdentify(args: string[], opts: CommonOpts, deps: P2Deps = {}): Promise<CommandResult<IdentifyRow[] | null>> {

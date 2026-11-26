@@ -72,7 +72,9 @@ test("scan + status --json round trip with doc 03 summary shape", () => {
   expect(Array.isArray(env.data)).toBe(true);
   expect(env.data.length).toBe(22);
   for (const s of env.data) {
-    expect(Object.keys(s).sort()).toEqual(["cluster", "id", "needs_review", "placed", "proposal", "root_path", "status"]);
+    // `tags`: additive (tag plan, stored tag choices; null without).
+    expect(Object.keys(s).sort()).toEqual(["cluster", "id", "needs_review", "placed", "proposal", "root_path", "status", "tags"]);
+    expect(s.tags).toBeNull();
     expect(s.id).toMatch(/^itk_[0-9a-f]{8}$/);
     expect(s.proposal).toBeNull(); // P1: no propose stage yet
     expect(s.placed).toBeNull();

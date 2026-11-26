@@ -10,6 +10,7 @@ import { RulesError } from "./config.ts";
 import type { SidecarSummary } from "./sidecar.ts";
 import { cmdAssign, cmdBootstrap, cmdCollections, cmdIdentify } from "./commands-p2.ts";
 import { cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject } from "./commands-p3.ts";
+import { cmdTagApply } from "./commands-tagapply.ts";
 import { cmdTags } from "./commands-tags.ts";
 import type { TreeSpec } from "./bootstrap.ts";
 import type { Envelope, JsonError } from "./types.ts";
@@ -64,7 +65,24 @@ interface AllOpts extends CommonOpts {
   mb: string | null;
   discogs: string | null;
   releaseDir: string | null;
+  choices: string | null;
+  allBetter: boolean;
+  fields: string | null;
+  clear: boolean;
+  rememberArtist: boolean;
+  undo: string | null;
+  recover: boolean;
 }
+
+/** The options of `tags` and `tag-apply` that take one value, given once. */
+const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" | "fields" | "undo"> = {
+  "--mb": "mb",
+  "--discogs": "discogs",
+  "--release-dir": "releaseDir",
+  "--choices": "choices",
+  "--fields": "fields",
+  "--undo": "undo",
+};
 
 /** Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before dispatch). */
 function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts; errors: JsonError[] } {
@@ -90,6 +108,13 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
     mb: null,
     discogs: null,
     releaseDir: null,
+    choices: null,
+    allBetter: false,
+    fields: null,
+    clear: false,
+    rememberArtist: false,
+    undo: null,
+    recover: false,
   };
   const args: string[] = [];
   const errors: JsonError[] = [];
@@ -137,10 +162,14 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
     } else if (a === "--relocate-dj") opts.relocateDj = true;
     else if (a === "--offline") opts.offline = true;
     else if (a === "--refresh") opts.refresh = true;
-    else if (a === "--mb" || a === "--discogs" || a === "--release-dir") {
-      // `tags`: one value each, given once. An option after it is not its
-      // value, so `--mb --json` still answers with an envelope.
-      const key = a === "--mb" ? "mb" : a === "--discogs" ? "discogs" : "releaseDir";
+    else if (a === "--all-better") opts.allBetter = true;
+    else if (a === "--clear") opts.clear = true;
+    else if (a === "--remember-artist") opts.rememberArtist = true;
+    else if (a === "--recover") opts.recover = true;
+    else if (Object.hasOwn(VALUE_OPTIONS, a)) {
+      // `tags`, `tag-apply`: one value each, given once. An option after it
+      // is not its value, so `--mb --json` still answers with an envelope.
+      const key = VALUE_OPTIONS[a]!;
       const v = argv[i + 1];
       if (v === undefined || v.startsWith("--")) badArgs(`${a} needs an argument`);
       else {
@@ -212,14 +241,19 @@ type Handler = (args: string[], opts: AllOpts) => CommandResult | Promise<Comman
 /**
  * Commands built but not yet in doc 03 (tag plan, "Contract timing"):
  * dispatched, and listed in `version`'s `commands`, only while the
- * developer switch INTAKE_DEV_COMMANDS (a comma list) names them. Without
- * it they are unknown commands. `tags` waits for amendment 004.
+ * developer switch INTAKE_DEV_COMMANDS (a comma list) names their switch
+ * value. Without it they are unknown commands. `tags` and `tag-apply` wait
+ * for amendment 004; one value, `tags`, enables both (the component's
+ * developer build sets one value).
  */
-const DEV_COMMANDS: Record<string, Handler> = {
-  tags: (args, opts) => cmdTags(args, opts),
+const DEV_COMMANDS: Record<string, Record<string, Handler>> = {
+  tags: {
+    tags: (args, opts) => cmdTags(args, opts),
+    "tag-apply": (args, opts) => cmdTagApply(args, opts),
+  },
 };
 
-/** The developer commands INTAKE_DEV_COMMANDS names. */
+/** The developer switch values INTAKE_DEV_COMMANDS names. */
 function enabledDevCommands(env: Record<string, string | undefined> = process.env): Set<string> {
   return new Set((env.INTAKE_DEV_COMMANDS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 }
@@ -232,7 +266,7 @@ function enabledDevCommands(env: Record<string, string | undefined> = process.en
 function dispatchTable(): Record<string, Handler> {
   const table: Record<string, Handler> = { ...COMMANDS };
   const enabled = enabledDevCommands();
-  for (const [name, handler] of Object.entries(DEV_COMMANDS)) if (enabled.has(name)) table[name] = handler;
+  for (const [value, handlers] of Object.entries(DEV_COMMANDS)) if (enabled.has(value)) Object.assign(table, handlers);
   return table;
 }
 

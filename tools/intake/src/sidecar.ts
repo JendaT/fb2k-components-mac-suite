@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acquireLock, LockBusyError, lockNameForDir } from "./lock.ts";
+import { tagsSummary, type TagsSummary } from "./tagchoices.ts";
 import { NO_REBUILD_STATUSES, type Proposal, type ResolvedRoot, type Sidecar, type Status } from "./types.ts";
 import { isSafeRelPath, isSidecarName } from "./util.ts";
 
@@ -139,6 +140,8 @@ export interface SidecarSummary {
   cluster: { albumartist: string | null; album: string | null };
   proposal: ProposalSummary | null;
   placed: { verified: boolean; target_path: string } | null;
+  /** Additive (tag plan): the stored tag choices {chosen, stale, applied_at}, null without. */
+  tags: TagsSummary | null;
 }
 
 /** Doc 03: `proposal.ranked` carries the engine's top 5 candidates. */
@@ -176,5 +179,6 @@ export function summarize(sidecar: Sidecar, dir: string): SidecarSummary {
       }
       : null,
     placed: sidecar.placed ? { verified: sidecar.placed.verified, target_path: sidecar.placed.target_path } : null,
+    tags: tagsSummary(sidecar.tag_choices),
   };
 }

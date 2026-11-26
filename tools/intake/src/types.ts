@@ -1,6 +1,8 @@
 // Sidecar schema v1 and resolver types, per docs/intake/intake-01-resolver-spec.md
 // (status lifecycle and audio_hash per docs/intake/intake-03-contract-spec.md).
 
+import type { TagField } from "./tagio.ts";
+
 export const SCHEMA_VERSION = 1;
 export const RESOLVER_VERSION = "0.2.0";
 /** CLI semver (doc 03 Versioning): `intake version` and journal records. */
@@ -205,6 +207,59 @@ export interface Proposal {
   restructure_candidates?: string[];
 }
 
+// ---- tag choices (tag plan step 8, "Where changes are applied": Before placement) ----
+
+/** Where a chosen value came from: a source's candidate, or a value the user typed. */
+export type TagChoiceSource = "mb" | "discogs" | "canonical" | "user";
+
+/** One file's change: `expect` is the value the dialog showed for that file. */
+export interface TrackTagChange {
+  /** Relative to the root dir (the same path after placement). */
+  path: string;
+  field: TagField;
+  value: string[];
+  source: TagChoiceSource;
+  expect: string[];
+}
+
+/**
+ * An album-level change, kept album-level so the folder-name rule sees it.
+ * `expect` is the album's current list as the dialog showed it, one entry
+ * per distinct value with the files holding it. At store time the paths
+ * covered every non-shadow file exactly once; the files skipped then
+ * (conflict, not writable) are left out, so the stored entries name exactly
+ * the files the change is written to.
+ */
+export interface AlbumTagChange {
+  path: null;
+  field: TagField;
+  value: string[];
+  source: TagChoiceSource;
+  expect: { value: string[]; paths: string[] }[];
+}
+
+export type TagChange = TrackTagChange | AlbumTagChange;
+
+/** A sidecar's stored tag choices (`intake tag-apply` before placement; written at execute). */
+export interface TagChoices {
+  made_at: string;
+  /** "user": a choices file (the dialog); "all-better": `--all-better`. */
+  by: "user" | "all-better";
+  /** The releases the dialog showed (or the comparison used, for --all-better). */
+  releases: { mb: string | null; discogs: string | null };
+  /** When execute wrote the choices to the library copies; null until then. */
+  applied_at: string | null;
+  /** Set by an identify that changed the identification's release; the values are kept. */
+  stale?: true;
+  /**
+   * Set at execute's `placing` write: the undo record the placement writes
+   * for these choices (src/undo.ts), so `execute --resume` can finish it.
+   * Null once placed when nothing was changed, or after a failed execute.
+   */
+  undo_id?: string | null;
+  changes: TagChange[];
+}
+
 export interface Sidecar {
   schema: typeof SCHEMA_VERSION;
   id: string;
@@ -226,6 +281,8 @@ export interface Sidecar {
   placed?: PlacedInfo;
   status: Status;
   history: HistoryEvent[];
+  /** Additive (tag plan, doc 01 item): absent when there are none. */
+  tag_choices?: TagChoices;
 }
 
 // ---- execute / gc (doc 03 protocol) -----------------------------------------
@@ -244,6 +301,8 @@ export interface JournalRecord {
   audio_hashes: string[];
   target_path: string;
   cli_version: string;
+  /** Additive: a `placed` record whose execute wrote tag choices, the undo record's id (src/undo.ts). */
+  undo_id?: string;
 }
 
 export interface P3Config {

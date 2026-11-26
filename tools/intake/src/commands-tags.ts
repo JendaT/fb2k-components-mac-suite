@@ -22,8 +22,9 @@
 //   - `tracks`: every file with every TRACK_FIELDS field; files a source
 //     did not align get no candidates from it;
 //   - `not_writable` and each track's `writable` (tagio.ts
-//     notWritableReason); `choices: null`, `undo: []` until tag-apply
-//     exists; `issues` per release.
+//     notWritableReason); `choices`: the sidecar's stored tag choices
+//     (tag-apply before placement), null without; `undo: []` until the
+//     library form exists; `issues` per release.
 // - Candidates (hints.ts judge, then withAgreement), in the order mb,
 //   discogs, canonical. A candidate equal to the current value gives no
 //   row. A track's candidate is judged with the file's ID3v2.3 flag (tag_io
@@ -64,7 +65,7 @@ import {
 import {
   CANONICAL_FIELDS, canonicalize, discogsSource, mbSource, type Alternative, type DiscogsQuery, type FieldValues, type SourceRelease,
 } from "./tagsources.ts";
-import type { JsonError, Status } from "./types.ts";
+import type { JsonError, Status, TagChoices } from "./types.ts";
 import { cacheDir, discNumberFromDirName } from "./util.ts";
 
 /**
@@ -158,7 +159,8 @@ export interface TagsRelease {
   album: AlbumField[];
   tracks: TrackRow[];
   not_writable: { path: string; reason: NotWritableReason }[];
-  choices: null;
+  /** The sidecar's stored tag choices (tag-apply before placement), with `stale` when set; null without. */
+  choices: TagChoices | null;
   undo: never[];
   issues: string[];
 }
@@ -218,20 +220,52 @@ interface FileState {
 export async function cmdTags(args: string[], opts: TagsOpts, deps: TagsDeps = {}): Promise<CommandResult<TagsRelease[] | null>> {
   if (args.length === 0 && opts.releaseDir === null) return fail("E_BAD_ARGS", USAGE);
   if (opts.offline && opts.refresh) return fail("E_BAD_ARGS", "--offline and --refresh exclude each other");
-  if (opts.mb !== null && !MBID_RE.test(opts.mb)) return fail("E_BAD_ARGS", `--mb takes a MusicBrainz release id (a UUID): ${opts.mb}`);
-  if (opts.discogs !== null && !DISCOGS_ID_RE.test(opts.discogs))
-    return fail("E_BAD_ARGS", `--discogs takes a Discogs release id (a positive integer): ${opts.discogs}`);
+  const bad = releaseIdProblem(opts);
+  if (bad) return fail("E_BAD_ARGS", bad);
   const switching = opts.mb !== null || opts.discogs !== null;
   if (switching && args.length > 1) return fail("E_BAD_ARGS", "--mb and --discogs take exactly one release");
 
   // A malformed spelling list fails the command (RulesError: E_BAD_RULES).
-  const rdir = rulesDir();
-  const spelling: ArtistSpelling = rdir ? loadArtistSpelling(rdir) : { canonical: [] };
-
+  const compare = comparator(opts, deps);
   const errors: JsonError[] = [];
   const releases = await resolveReleases(args, { releaseDir: opts.releaseDir, offline: opts.offline }, errors, deps);
   if (switching && releases.length > 1) return fail("E_BAD_ARGS", "--mb and --discogs take exactly one release (this ref names several)");
 
+  const rows: TagsRelease[] = [];
+  for (const release of releases) {
+    const row = await compare(release, errors);
+    if (row) rows.push(row);
+  }
+  return finish(rows, errors);
+}
+
+/** Why `--mb`/`--discogs` are refused (E_BAD_ARGS), or null. */
+export function releaseIdProblem(opts: { mb: string | null; discogs: string | null }): string | null {
+  if (opts.mb !== null && !MBID_RE.test(opts.mb)) return `--mb takes a MusicBrainz release id (a UUID): ${opts.mb}`;
+  if (opts.discogs !== null && !DISCOGS_ID_RE.test(opts.discogs)) return `--discogs takes a Discogs release id (a positive integer): ${opts.discogs}`;
+  return null;
+}
+
+export interface ComparisonOptions {
+  offline: boolean;
+  refresh: boolean;
+  mb: string | null;
+  discogs: string | null;
+}
+
+/**
+ * The comparison `tags` builds, as a function of one release (also
+ * `tag-apply --all-better`'s input). Loads the spelling list now (a
+ * malformed one throws RulesError: E_BAD_RULES); the shim, the Discogs
+ * client and the caches are shared by every call. A release whose files
+ * tag_io cannot read gives null, with E_TAG_WRITER pushed to `errors`.
+ */
+export function comparator(
+  opts: ComparisonOptions,
+  deps: TagsDeps,
+): (release: Release, errors: JsonError[]) => Promise<TagsRelease | null> {
+  const rdir = rulesDir();
+  const spelling: ArtistSpelling = rdir ? loadArtistSpelling(rdir) : { canonical: [] };
   const mode: CacheMode = opts.offline ? "offline" : opts.refresh ? "refresh" : "normal";
   const root = deps.cacheDir ?? cacheDir();
   const tagIo = deps.tagIo ?? subprocessTagIo();
@@ -244,15 +278,14 @@ export async function cmdTags(args: string[], opts: TagsOpts, deps: TagsDeps = {
   const tokenIssue = token.token === null ? token.issue : null;
   const mbCache = { dir: join(root, "mb", "release"), now: deps.now ?? Date.now };
 
-  const rows: TagsRelease[] = [];
-  for (const release of releases) {
+  return async (release, errors) => {
     let reads: TagReadFile[];
     try {
       reads = (await tagIo.read(release.base_dir, release.files.map((f) => f.path))).files;
     } catch (e) {
       if (!(e instanceof TagIoError)) throw e;
       errors.push({ code: "E_TAG_WRITER", msg: `the tag I/O helper failed: ${e.message}`, path: release.base_dir });
-      continue;
+      return null;
     }
     const issues: string[] = [];
     const files = fileStates(release, reads);
@@ -269,9 +302,8 @@ export async function cmdTags(args: string[], opts: TagsOpts, deps: TagsDeps = {
       tokenIssue,
       issues,
     );
-    rows.push(compareRelease(release, reads, mb, dg, spelling, issues));
-  }
-  return finish(rows, errors);
+    return compareRelease(release, reads, mb, dg, spelling, issues);
+  };
 }
 
 /** Each release file with what tag_io read (a file missing from the reply reads as unreadable). */
@@ -433,7 +465,7 @@ export function compareRelease(
     album,
     tracks,
     not_writable: notWritable,
-    choices: null,
+    choices: release.sidecar?.tag_choices ?? null,
     undo: [],
     issues,
   };
