@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { unpackArchive } from "../src/archive.ts";
 import { sha1Hex } from "../src/util.ts";
-import { setupCorpus, type Corpus } from "./helpers.ts";
+import { isolatedEnv, setupCorpus, type Corpus } from "./helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const ZIP = "Carbon Based Lifeforms - Derelicts (2017).zip";
@@ -62,6 +62,7 @@ test("scan with no unpack tool on PATH: E_ARCHIVE_TOOL, exit 1, archive untouche
     PATH: "/nonexistent",
     INTAKE_RULES_DIR: corpus.rules,
     HOME: process.env.HOME ?? "/tmp",
+    ...isolatedEnv(),
   });
 
   expect(envelope.ok).toBe(false);

@@ -20,7 +20,7 @@ import { isSidecarName } from "../src/util.ts";
 import {
   chooseCodePage, codePagePenalties, decodeCodePage, needsCodePage, readCentralDirectory, tieOrder,
 } from "../src/zipnames.ts";
-import { FIXTURES, setupCorpus, type Corpus } from "./helpers.ts";
+import { FIXTURES, isolatedEnv, setupCorpus, type Corpus } from "./helpers.ts";
 import { buildZip, rawName, type ZipEntry } from "./zipbuild.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
@@ -367,7 +367,7 @@ test("decodeCodePage: exact table entries at the edges", () => {
 
 /** scan as a subprocess; PATH defaults to /usr/bin:/bin (unzip, no 7-Zip). */
 function scanWithPath(path = "/usr/bin:/bin"): { code: number | null; envelope: { errors: { code: string; msg: string; path: string | null }[]; data: any } } {
-  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp" };
+  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", ...isolatedEnv() };
   const proc = Bun.spawnSync([process.execPath, "run", CLI, "scan", "arc", "--json"], { env, timeout: 60_000 });
   const out = proc.stdout.toString();
   if (!out.trim()) throw new Error(`no stdout; stderr: ${proc.stderr.toString()}`);

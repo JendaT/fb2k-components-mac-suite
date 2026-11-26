@@ -23,7 +23,7 @@ import { readJournal } from "../src/journal.ts";
 import { readSidecar } from "../src/sidecar.ts";
 import type { Sidecar } from "../src/types.ts";
 import { sha1Hex } from "../src/util.ts";
-import { makeTierRoots, setupCorpus, type Corpus } from "./helpers.ts";
+import { isolatedEnv, makeTierRoots, setupCorpus, type Corpus } from "./helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const SYS_PATH = "/usr/bin:/bin";
@@ -60,7 +60,7 @@ async function toApproved(dir: string): Promise<void> {
 }
 
 function cliExecute(path: string, ref: string): { code: number | null; envelope: Record<string, any> } {
-  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp" };
+  const env = { PATH: path, INTAKE_RULES_DIR: corpus.rules, HOME: process.env.HOME ?? "/tmp", ...isolatedEnv() };
   const proc = Bun.spawnSync([process.execPath, "run", CLI, "execute", ref, "--json"], {
     env, stdout: "pipe", stderr: "pipe", timeout: 30_000,
   });
