@@ -33,6 +33,11 @@
 // - ID fields (MUSICBRAINZ_ALBUMID, MUSICBRAINZ_TRACKID, DISCOGS_RELEASE_ID)
 //   get a candidate only for files where they are empty
 //   (ID_FIELDS_FILL_ONLY, question 5).
+// - DISCNUMBER on a single-disc release: a source's candidate that would
+//   only fill an empty DISCNUMBER is not offered when, for that source,
+//   every aligned track has disc 1 (or none) and no file sits in a disc
+//   subdir (FILL_DISCNUMBER_SINGLE_DISC). A file that has a DISCNUMBER
+//   still gets the source's value, judged as any other change.
 // - Canonical: for ARTIST and ALBUMARTIST, the spelling list's form of the
 //   current value; when the current value is empty, of the first source's
 //   candidate. An album candidate needs every non-empty value to map to
@@ -60,13 +65,21 @@ import {
   CANONICAL_FIELDS, canonicalize, discogsSource, mbSource, type Alternative, type DiscogsQuery, type FieldValues, type SourceRelease,
 } from "./tagsources.ts";
 import type { JsonError, Status } from "./types.ts";
-import { cacheDir } from "./util.ts";
+import { cacheDir, discNumberFromDirName } from "./util.ts";
 
 /**
  * Question 5, working default: the ID fields are offered only to fill a
  * file's empty value, never to change an existing id.
  */
 export const ID_FIELDS_FILL_ONLY = true;
+
+/**
+ * Working default (the user may still flip it): false, so a single-disc
+ * release gets no DISCNUMBER=1 fill. Both sources give disc 1 for every
+ * single-disc release, and apply-all would stamp it on nearly every album.
+ * compareRelease's `fillDiscnumberSingleDisc` option defaults to it.
+ */
+export const FILL_DISCNUMBER_SINGLE_DISC = false;
 
 const MBID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DISCOGS_ID_RE = /^[1-9]\d{0,15}$/;
@@ -298,6 +311,27 @@ function discogsQuery(release: Release, files: readonly FileState[]): DiscogsQue
   };
 }
 
+export interface CompareOptions {
+  /** Offer a DISCNUMBER fill on a single-disc release; default FILL_DISCNUMBER_SINGLE_DISC. */
+  fillDiscnumberSingleDisc?: boolean;
+}
+
+/** A file in a disc subdir (`cd2/`, `Disc 1/`: util discNumberFromDirName) anywhere in its relative path. */
+const inDiscDir = (path: string): boolean => path.split("/").slice(0, -1).some((d) => discNumberFromDirName(d) !== null);
+
+/**
+ * The release has one disc as `src` sees it: every aligned track's
+ * DISCNUMBER is 1 or absent, and no file sits in a disc subdir.
+ */
+function singleDisc(src: SourceRelease, paths: readonly string[]): boolean {
+  if (paths.some(inDiscDir)) return false;
+  for (const values of src.tracks.values()) {
+    const disc = values.DISCNUMBER;
+    if (disc !== undefined && numberOf(disc) !== 1) return false;
+  }
+  return true;
+}
+
 /**
  * One release's comparison (see the header) from what tag_io read and the
  * sources' releases (null when absent); `issues` becomes the entry's.
@@ -309,6 +343,7 @@ export function compareRelease(
   dg: SourceRelease | null,
   spelling: ArtistSpelling,
   issues: string[],
+  opts: CompareOptions = {},
 ): TagsRelease {
   const files = fileStates(release, reads);
   let canonicalUsed = false;
@@ -317,6 +352,14 @@ export function compareRelease(
     ["discogs", dg ? pick(dg)?.[field] : undefined],
   ];
   const fillOnly = (field: TagField) => ID_FIELDS_FILL_ONLY && ID_FIELDS.has(field);
+  const paths = files.map((f) => f.path);
+  const fillDisc = opts.fillDiscnumberSingleDisc ?? FILL_DISCNUMBER_SINGLE_DISC;
+  /** Sources whose DISCNUMBER fills are held back (see the header). */
+  const noDiscFill = new Set<CandidateSource>();
+  if (!fillDisc) {
+    if (mb && singleDisc(mb, paths)) noDiscFill.add("mb");
+    if (dg && singleDisc(dg, paths)) noDiscFill.add("discogs");
+  }
 
   // -- album --
   const album: AlbumField[] = ALBUM_FIELDS.map((field) => {
@@ -356,7 +399,9 @@ export function compareRelease(
     if (reason) notWritable.push({ path: f.path, reason });
     const fields: TrackField[] = TRACK_FIELDS.map((field) => {
       const current = f.values(field);
-      const values = sourceValues(field, (s) => s.tracks.get(f.path));
+      let values = sourceValues(field, (s) => s.tracks.get(f.path));
+      if (field === "DISCNUMBER" && current.every((v) => v.trim() === ""))
+        values = values.map(([source, v]) => [source, noDiscFill.has(source) ? undefined : v]);
       if (CANONICAL_FIELDS.has(field)) {
         const base = current.length > 0 ? current : values.find(([, v]) => v && v.length > 0)?.[1];
         const canon = base ? canonicalize(spelling, base) : null;

@@ -15,7 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveReleases } from "../src/address.ts";
 import { audioHash } from "../src/audioHash.ts";
-import { compareRelease, cmdTags, ID_FIELDS_FILL_ONLY, type TagsDeps, type TagsOpts, type TagsRelease } from "../src/commands-tags.ts";
+import {
+  compareRelease, cmdTags, FILL_DISCNUMBER_SINGLE_DISC, ID_FIELDS_FILL_ONLY, type TagsDeps, type TagsOpts, type TagsRelease,
+} from "../src/commands-tags.ts";
 import { RulesError } from "../src/config.ts";
 import type { DiscogsFetch } from "../src/discogs.ts";
 import { appendJournal } from "../src/journal.ts";
@@ -304,10 +306,8 @@ describe("output", () => {
       field: "ALBUM", alias: "ALBUM", current: [{ value: ["Example Album"], paths: PATHS }], candidates: [],
     });
     expect(trackField(row, "02 B.flac", "TITLE")).toEqual({ field: "TITLE", alias: "TITLE", current: ["Track 2"], candidates: [] });
-    // Fills from both sources (MB has a disc, Discogs too); the ID tag from MB only.
-    expect(trackField(row, "01 A.flac", "DISCNUMBER").candidates.map((c) => [c.source, c.value, c.hint])).toEqual([
-      ["mb", ["1"], "better"], ["discogs", ["1"], "better"],
-    ]);
+    // A single-disc release: no DISCNUMBER=1 fill from either source (FILL_DISCNUMBER_SINGLE_DISC). The ID tag from MB only.
+    expect(trackField(row, "01 A.flac", "DISCNUMBER").candidates).toEqual([]);
     expect(trackField(row, "01 A.flac", "MUSICBRAINZ_TRACKID").candidates).toEqual([
       { source: "mb", value: ["r-1"], hint: "better", reasons: ["fills"], agree: ["mb"] },
     ]);
@@ -390,6 +390,79 @@ describe("output", () => {
     const { id } = logicRoot({ "a.flac": "flacmd5:1", "b.flac": "flacmd5:2" });
     const row = (await tags([id], {}, { tagIo: fakeTagIo({ "b.flac": { tidal: true } }), shim: null })).rows[0]!;
     expect(row.sources[0]).toEqual({ key: "current", label: "tidal" });
+  });
+});
+
+// ---------------------------------------------------------------- DISCNUMBER on a single-disc release
+
+describe("DISCNUMBER fill on a single-disc release", () => {
+  const discs = (row: TagsRelease, path: string) => trackField(row, path, "DISCNUMBER").candidates.map((c) => [c.source, c.value, c.hint, c.reasons]);
+  /** A Discogs release over `titles`, its positions as given (`1-1`, `2-1` for two discs). */
+  const discogsWith = (positions: string[]) =>
+    discogsDeps({ "/releases/9": () => json(discogsRelease(9, positions.map((_, i) => `Track ${i + 1}`), {
+      tracklist: positions.map((position, i) => ({ position, type_: "track", title: `Track ${i + 1}`, duration: "" })),
+    })) });
+
+  test("single disc (every aligned track disc 1, no disc subdirs): no fill from either source", async () => {
+    expect(FILL_DISCNUMBER_SINGLE_DISC).toBe(false);
+    const { id } = logicRoot({ "01 A.flac": "flacmd5:d1", "02 B.flac": "flacmd5:d2" });
+    const tagIo = fakeTagIo({ "01 A.flac": { fields: { TRACKNUMBER: ["1"] } }, "02 B.flac": { fields: { TRACKNUMBER: ["2"] } } });
+    const shim = fakeShim(() => ({ release: mbRelease(["01 A.flac", "02 B.flac"]) }));
+    const row = (await tags([id], { discogs: "9" }, { tagIo, shim, ...discogsWith(["1", "2"]) })).rows[0]!;
+    expect(row.alignment).toEqual({ mb: "full", discogs: "full" });
+    expect(discs(row, "01 A.flac")).toEqual([]);
+    expect(discs(row, "02 B.flac")).toEqual([]);
+    // A track without a disc in the source counts as disc 1.
+    const noDisc = fakeShim(() => ({ release: mbRelease(["01 A.flac", "02 B.flac"], {}, [{ disc: null }, { disc: 1 }]) }));
+    expect(discs((await tags([id], {}, { tagIo, shim: noDisc })).rows[0]!, "02 B.flac")).toEqual([]);
+  });
+
+  test("multi-disc still fills: a source with disc 2, or files in disc subdirs", async () => {
+    const flat = logicRoot({ "01 A.flac": "flacmd5:d3", "02 B.flac": "flacmd5:d4" });
+    // Titles as the sources have them, so a two-disc Discogs list aligns by title.
+    const tagIo = fakeTagIo({
+      "01 A.flac": { fields: { TRACKNUMBER: ["1"], TITLE: ["Track 1"] } }, "02 B.flac": { fields: { TRACKNUMBER: ["2"], TITLE: ["Track 2"] } },
+    });
+    // MB says disc 2 for the second file; Discogs (positions 1, 2) says one disc: only MB fills.
+    const twoDiscs = fakeShim(() => ({ release: mbRelease(["01 A.flac", "02 B.flac"], {}, [{ disc: 1, track: 1 }, { disc: 2, track: 1 }]) }));
+    let row = (await tags([flat.id], { discogs: "9" }, { tagIo, shim: twoDiscs, ...discogsWith(["1", "2"]) })).rows[0]!;
+    expect(discs(row, "01 A.flac")).toEqual([["mb", ["1"], "better", ["fills"]]]);
+    expect(discs(row, "02 B.flac")).toEqual([["mb", ["2"], "better", ["fills"]]]);
+    // Discogs with two discs (1-1, 2-1) fills too.
+    row = (await tags([flat.id], { discogs: "9" }, { tagIo, shim: null, ...discogsWith(["1-1", "2-1"]) })).rows[0]!;
+    expect(row.alignment.discogs).toBe("full");
+    expect(discs(row, "01 A.flac")).toEqual([["discogs", ["1"], "better", ["fills"]]]);
+    expect(discs(row, "02 B.flac")).toEqual([["discogs", ["2"], "better", ["fills"]]]);
+    // Files in disc subdirs: a fill even where every source track says disc 1.
+    const subdirs = logicRoot({ "CD1/01 A.flac": "flacmd5:d5", "CD1/02 B.flac": "flacmd5:d6" });
+    const sub = fakeTagIo({ "CD1/01 A.flac": { fields: { TRACKNUMBER: ["1"] } }, "CD1/02 B.flac": { fields: { TRACKNUMBER: ["2"] } } });
+    const oneDisc = fakeShim(() => ({ release: mbRelease(["CD1/01 A.flac", "CD1/02 B.flac"]) }));
+    row = (await tags([subdirs.id], {}, { tagIo: sub, shim: oneDisc })).rows[0]!;
+    expect(discs(row, "CD1/01 A.flac")).toEqual([["mb", ["1"], "better", ["fills"]]]);
+  });
+
+  test("single disc, a file with DISCNUMBER 2: the 1 is still offered, judged as a change", async () => {
+    const { id } = logicRoot({ "01 A.flac": "flacmd5:d7", "02 B.flac": "flacmd5:d8" });
+    const tagIo = fakeTagIo({ "01 A.flac": { fields: { DISCNUMBER: ["2"] } }, "02 B.flac": {} });
+    const shim = fakeShim(() => ({ release: mbRelease(["01 A.flac", "02 B.flac"]) }));
+    const row = (await tags([id], {}, { tagIo, shim })).rows[0]!;
+    expect(discs(row, "01 A.flac")).toEqual([["mb", ["1"], "different", ["number_change"]]]);
+    expect(discs(row, "02 B.flac")).toEqual([]); // the empty one still gets no fill
+  });
+
+  test("the working default flipped (fillDiscnumberSingleDisc: true): the fill is back", async () => {
+    const { id } = logicRoot({ "01 A.flac": "flacmd5:d9", "02 B.flac": "flacmd5:d10" });
+    const release = (await resolveReleases([id], { releaseDir: null, offline: false }, []))[0]!;
+    const reads = (await fakeTagIo({}).read(release.base_dir, ["01 A.flac", "02 B.flac"])).files;
+    const mb: SourceRelease = {
+      release_id: MBID, distance: 0.01, alternatives: [], alignment: "full", album: {},
+      tracks: new Map([["01 A.flac", { DISCNUMBER: ["1"] }], ["02 B.flac", { DISCNUMBER: ["1"] }]]),
+    };
+    const off = compareRelease(release, reads, mb, null, { canonical: [] }, []);
+    expect(discs(off, "01 A.flac")).toEqual([]);
+    const on = compareRelease(release, reads, mb, null, { canonical: [] }, [], { fillDiscnumberSingleDisc: true });
+    expect(discs(on, "01 A.flac")).toEqual([["mb", ["1"], "better", ["fills"]]]);
+    expect(discs(on, "02 B.flac")).toEqual([["mb", ["1"], "better", ["fills"]]]);
   });
 });
 
