@@ -1,7 +1,15 @@
 // Undo store (tag plan, "Journal and undo"): one JSON file per tag write,
-// `<journal dir>/intake-undo/<undo_id>.json`, next to the journal:
-//   {undo_id, sidecar_id | null, release_dir, state, ts, cli_version,
+// in one dir per album, next to the journal:
+// `<journal dir>/intake-undo/<sidecar_id>/<undo_id>.json`:
+//   {undo_id, sidecar_id, release_dir, state, ts, cli_version,
 //    files: [{path, audio_hash, before: {FIELD: [values]}, after: {...}}]}
+// - Per album, so every lookup lists only the addressed album's dir (tag-apply
+//   --undo, recovery's pending scan, `tags`' undo list, execute --resume's
+//   "record exists"): the store grows with every write, and a scan of the
+//   whole store over SMB would grow with it. Every release a tag write can
+//   address has a sidecar id (a placed record always carries `sidecar_id`);
+//   it is checked against SIDECAR_ID_RE before it becomes a path component,
+//   and a record's own `sidecar_id` must be its dir's.
 // - `undo_id` matches UNDO_ID_RE (`u_` + 12 hex); `path` is relative to
 //   `release_dir` (isSafeRelPath); `before`/`after` hold only the fields
 //   whose stored values changed, exactly as tag_io read them before and
@@ -26,7 +34,7 @@ import { dirname, join } from "node:path";
 import { atomicWrite } from "./discogs.ts";
 import type { FileChange } from "./tagchoices.ts";
 import type { TagField, TagReadFile } from "./tagio.ts";
-import { isSafeRelPath } from "./util.ts";
+import { isSafeRelPath, SIDECAR_ID_RE } from "./util.ts";
 
 export const UNDO_ID_RE = /^u_[0-9a-f]{12}$/;
 
@@ -51,7 +59,8 @@ const UNDO_STATES: readonly UndoState[] = ["pending", "done", "rolled_back"];
 
 export interface UndoRecord {
   undo_id: string;
-  sidecar_id: string | null;
+  /** The album's sidecar id: also the name of the record's dir. */
+  sidecar_id: string;
   release_dir: string;
   state: UndoState;
   ts: string;
@@ -67,24 +76,34 @@ export function newUndoId(): string {
   return "u_" + randomBytes(6).toString("hex");
 }
 
+/** The undo store's root dir. */
 export function undoDir(journalPath: string): string {
   return join(dirname(journalPath), UNDO_DIR_NAME);
 }
 
-/** The record file of `undoId` (validated: never a path). */
-export function undoPath(journalPath: string, undoId: string): string {
+/** Whether `id` is a sidecar id, so may name an album's dir in the store. */
+export const isUndoAlbum = (id: string | null | undefined): id is string => typeof id === "string" && SIDECAR_ID_RE.test(id);
+
+/** The dir of `sidecarId`'s records (validated: never a path). */
+export function undoAlbumDir(journalPath: string, sidecarId: string): string {
+  if (!isUndoAlbum(sidecarId)) throw new Error(`invalid sidecar id for the undo store: ${JSON.stringify(sidecarId)}`);
+  return join(undoDir(journalPath), sidecarId);
+}
+
+/** The record file of `undoId` in `sidecarId`'s dir (both validated: never a path). */
+export function undoPath(journalPath: string, sidecarId: string, undoId: string): string {
   if (!UNDO_ID_RE.test(undoId)) throw new Error(`invalid undo id: ${JSON.stringify(undoId)}`);
-  return join(undoDir(journalPath), `${undoId}.json`);
+  return join(undoAlbumDir(journalPath, sidecarId), `${undoId}.json`);
 }
 
-export function undoRecordExists(journalPath: string, undoId: string): boolean {
-  return existsSync(undoPath(journalPath, undoId));
+export function undoRecordExists(journalPath: string, sidecarId: string, undoId: string): boolean {
+  return existsSync(undoPath(journalPath, sidecarId, undoId));
 }
 
-/** Write `record` atomically (see the header); returns its path. */
+/** Write `record` atomically into its album's dir (see the header); returns its path. */
 export function writeUndoRecord(journalPath: string, record: UndoRecord): string {
   for (const f of record.files) if (!isSafeRelPath(f.path)) throw new Error(`undo record path is not relative: ${f.path}`);
-  const file = undoPath(journalPath, record.undo_id);
+  const file = undoPath(journalPath, record.sidecar_id, record.undo_id);
   mkdirSync(dirname(file), { recursive: true });
   atomicWrite(file, JSON.stringify(record, null, 2) + "\n", (tmp, text) => {
     const fd = openSync(tmp, "wx");
@@ -137,19 +156,20 @@ const isStrings = (x: unknown): x is string[] => Array.isArray(x) && x.every((v)
 const isValuesMap = (x: unknown): x is FieldValuesMap => isObject(x) && Object.values(x).every(isStrings);
 
 /**
- * The record of `undoId`, or null when there is none or it is not a
- * well-formed record of that id (a torn or hand-edited file is never acted
- * on).
+ * The record of `undoId` in `sidecarId`'s dir, or null when there is none,
+ * the sidecar id is not one (null for a release without one), or the file is
+ * not a well-formed record of that id and album (a torn or hand-edited file
+ * is never acted on).
  */
-export function readUndoRecord(journalPath: string, undoId: string): UndoRecord | null {
+export function readUndoRecord(journalPath: string, sidecarId: string | null, undoId: string): UndoRecord | null {
+  if (!isUndoAlbum(sidecarId)) return null;
   let doc: unknown;
   try {
-    doc = JSON.parse(readFileSync(undoPath(journalPath, undoId), "utf8"));
+    doc = JSON.parse(readFileSync(undoPath(journalPath, sidecarId, undoId), "utf8"));
   } catch {
     return null;
   }
-  if (!isObject(doc) || doc.undo_id !== undoId) return null;
-  if (doc.sidecar_id !== null && typeof doc.sidecar_id !== "string") return null;
+  if (!isObject(doc) || doc.undo_id !== undoId || doc.sidecar_id !== sidecarId) return null;
   if (typeof doc.release_dir !== "string" || typeof doc.ts !== "string") return null;
   if (!UNDO_STATES.includes(doc.state as UndoState)) return null;
   if (doc.undoes !== undefined && (typeof doc.undoes !== "string" || !UNDO_ID_RE.test(doc.undoes))) return null;
@@ -161,18 +181,22 @@ export function readUndoRecord(journalPath: string, undoId: string): UndoRecord 
   return doc as unknown as UndoRecord;
 }
 
-/** Every well-formed record in the undo store (none when it does not exist). */
-export function listUndoRecords(journalPath: string): UndoRecord[] {
+/**
+ * Every well-formed record of `sidecarId`'s album: its dir only (none when
+ * it does not exist, or for a release without a sidecar id).
+ */
+export function listUndoRecords(journalPath: string, sidecarId: string | null): UndoRecord[] {
+  if (!isUndoAlbum(sidecarId)) return [];
   let names: string[];
   try {
-    names = readdirSync(undoDir(journalPath));
+    names = readdirSync(undoAlbumDir(journalPath, sidecarId));
   } catch {
     return [];
   }
   const out: UndoRecord[] = [];
   for (const n of names.sort()) {
     const m = n.match(/^(u_[0-9a-f]{12})\.json$/);
-    const rec = m ? readUndoRecord(journalPath, m[1]!) : null;
+    const rec = m ? readUndoRecord(journalPath, sidecarId, m[1]!) : null;
     if (rec) out.push(rec);
   }
   return out;

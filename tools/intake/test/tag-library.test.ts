@@ -14,7 +14,7 @@
 // (skipped when there is none). Synthetic names, temp dirs, no network.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveReleases } from "../src/address.ts";
 import { audioHash } from "../src/audioHash.ts";
@@ -28,7 +28,7 @@ import type { TagIoClient } from "../src/tagio.ts";
 import type { JsonError } from "../src/types.ts";
 import { isolatedEnv } from "./helpers.ts";
 import {
-  clearUchgTree, editFakeTags, fakeTags, fileTagIo, hasUchg, OLD_MTIME_S, placeRelease, setUchg, snapshot, tempDirsIn,
+  clearUchgTree, editFakeTags, fakeTags, fileTagIo, hasUchg, OLD_MTIME_S, placeRelease, setUchg, snapshot, tempDirsIn, undoFiles, undoRoot,
 } from "./libwrite-helpers.ts";
 import { closeWorld, findMutagenPython, NO_DISCOGS, nextId, openWorld, sidecar, writeRules, type World } from "./tagapply-helpers.ts";
 
@@ -55,9 +55,10 @@ afterAll(() => {
   closeWorld(w);
 });
 
-const undoDir = () => join(dirname(w.journalPath), "intake-undo");
-const undoIds = (): string[] => (existsSync(undoDir()) ? readdirSync(undoDir()).filter((n) => n.endsWith(".json")).sort() : []);
-const undoRecord = (id: string) => JSON.parse(readFileSync(join(undoDir(), `${id}.json`), "utf8"));
+/** Every record in the undo store, as `<sidecar id>/<undo id>` (one dir per album). */
+const undoIds = (): string[] => [...undoFiles(w.journalPath).values()].map((p) => p.slice(undoRoot(w.journalPath).length + 1, -5)).sort();
+/** The record `id` in album `album`'s dir. */
+const undoRecord = (album: string, id: string) => JSON.parse(readFileSync(join(undoRoot(w.journalPath), album, `${id}.json`), "utf8"));
 const journal = () => readJournal(w.journalPath);
 
 async function apply(args: string[], opts: Partial<TagApplyOpts>, tagIo: TagIoClient = fileTagIo(), extra: Partial<TagApplyDeps> = {}) {
@@ -135,7 +136,7 @@ describe("library write", () => {
       seq: expect.any(Number), ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), event: "retagged", sidecar_id: rel.id,
       audio_hashes: Object.values(rel.keys), target_path: rel.dir, cli_version: "0.3.0", undo_id: undoId, tag_changes: 2,
     }]);
-    expect(undoRecord(undoId)).toEqual({
+    expect(undoRecord(rel.id, undoId)).toEqual({
       undo_id: undoId, sidecar_id: rel.id, release_dir: rel.dir, state: "done", ts: expect.any(String), cli_version: "0.3.0",
       files: [
         { path: F1, audio_hash: rel.keys[F1], before: { TITLE: ["Frist"] }, after: { TITLE: ["First"] } },
@@ -222,7 +223,7 @@ describe("library write", () => {
     expect(r.reply.skipped).toEqual([{ path: F1, field: "TITLE", scope: "track", reason: "conflict" }]);
     expect(fakeTags(join(rel.dir, F1)).TITLE).toEqual(["Edited"]); // the newer edit is kept
     expect(fakeTags(join(rel.dir, F2)).ALBUMARTIST).toEqual(["Example Artist"]);
-    expect(undoRecord(r.reply.undo_id!).files.map((f: { path: string }) => f.path)).toEqual([F2]);
+    expect(undoRecord(rel.id, r.reply.undo_id!).files.map((f: { path: string }) => f.path)).toEqual([F2]);
   });
 });
 
@@ -289,7 +290,11 @@ describe("an injected failure in each phase renames everything back", () => {
       expect(journal()).toHaveLength(lines);
       const added = undoIds().filter((n) => !ids.includes(n));
       expect(added.length).toBe(recorded ? 1 : 0);
-      if (recorded) expect(undoRecord(added[0]!.replace(/\.json$/, ""))).toMatchObject({ state: "rolled_back", sidecar_id: rel.id });
+      if (recorded) {
+        const [album, id] = added[0]!.split("/");
+        expect(album).toBe(rel.id);
+        expect(undoRecord(album!, id!)).toMatchObject({ state: "rolled_back", sidecar_id: rel.id });
+      }
     });
   }
 

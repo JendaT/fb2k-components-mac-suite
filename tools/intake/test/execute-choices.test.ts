@@ -112,6 +112,7 @@ function oneId3Tag(path: string): boolean {
   return b.subarray(end, end + 3).toString("latin1") !== "ID3";
 }
 
+/** The undo store's root: one dir per album (src/undo.ts). */
 const undoDir = (journalPath: string) => join(dirname(journalPath), "intake-undo");
 
 withMutagen("execute with choices (real tag_io)", () => {
@@ -153,7 +154,7 @@ withMutagen("execute with choices (real tag_io)", () => {
     expect(undoId).toMatch(/^u_[0-9a-f]{12}$/);
     const placedRecord = readJournal(w.journalPath).find((x) => x.sidecar_id === r.id && x.event === "placed")!;
     expect(placedRecord.undo_id).toBe(undoId);
-    const record = JSON.parse(readFileSync(join(undoDir(w.journalPath), `${undoId}.json`), "utf8"));
+    const record = JSON.parse(readFileSync(join(undoDir(w.journalPath), r.id, `${undoId}.json`), "utf8"));
     const hash = (p: string) => sc.files.find((f) => f.path === p)!.audio_hash;
     expect(record).toEqual({
       undo_id: undoId, sidecar_id: r.id, release_dir: r.target, state: "done", ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), cli_version: "0.3.0",
@@ -163,7 +164,7 @@ withMutagen("execute with choices (real tag_io)", () => {
         { path: MP3V4, audio_hash: hash(MP3V4), before: { ALBUMARTIST: [] }, after: { ALBUMARTIST: ["Example Artist"] } },
       ],
     });
-    expect(readdirSync(undoDir(w.journalPath)).filter((n) => n.includes(".tmp-"))).toEqual([]);
+    expect(readdirSync(join(undoDir(w.journalPath), r.id))).toEqual([`${undoId}.json`]); // the album's dir: this record, no temp file
   }, 60_000);
 
   test("a field changed since it was chosen is skipped with the issue; the newer edit wins; the rest is written", async () => {
@@ -180,7 +181,7 @@ withMutagen("execute with choices (real tag_io)", () => {
     expect(placed.get(FLAC)!.fields!.ALBUMARTIST.values).toEqual(["Example Artist"]);
     expect(placed.get(MP3)!.fields!.TITLE.values).toEqual(["Second (Chosen)"]);
     const sc = doc(r);
-    const record = JSON.parse(readFileSync(join(undoDir(w.journalPath), `${sc.tag_choices!.undo_id}.json`), "utf8"));
+    const record = JSON.parse(readFileSync(join(undoDir(w.journalPath), r.id, `${sc.tag_choices!.undo_id}.json`), "utf8"));
     expect(record.files[0]).toEqual({ path: FLAC, audio_hash: expect.any(String), before: { ALBUMARTIST: [] }, after: { ALBUMARTIST: ["Example Artist"] } });
   }, 60_000);
 
@@ -284,7 +285,7 @@ withMutagen("--resume after a death between the commit and the undo record", () 
       const records = readJournal(journal).filter((x) => x.sidecar_id === r.id && x.event === "placed");
       expect(records).toHaveLength(1);
       expect(records[0]!.undo_id).toBe(undoId);
-      const record = JSON.parse(readFileSync(join(blocker, `${undoId}.json`), "utf8"));
+      const record = JSON.parse(readFileSync(join(blocker, r.id, `${undoId}.json`), "utf8"));
       expect(record).toMatchObject({ undo_id: undoId, sidecar_id: r.id, release_dir: r.target, state: "done" });
       expect(record.files.map((f: { path: string; before: unknown; after: unknown }) => [f.path, f.before, f.after])).toEqual([
         [FLAC, { TITLE: ["First"], ALBUMARTIST: [] }, { TITLE: ["First (Chosen)"], ALBUMARTIST: ["Example Artist"] }],
@@ -312,7 +313,7 @@ withMutagen("--resume after a death between the undo record and the journal reco
       const res = await cmdExecute([r.id], EXEC, { tagIo });
       expect(res.errors).toEqual([{ code: "E_VERIFY", msg: expect.stringContaining("rerun with --resume"), path: r.dir }]);
       const undoId = doc(r).tag_choices!.undo_id!;
-      const recordPath = join(undoDir(journal), `${undoId}.json`);
+      const recordPath = join(undoDir(journal), r.id, `${undoId}.json`);
       const written = readFileSync(recordPath, "utf8");
       expect(JSON.parse(written)).toMatchObject({ undo_id: undoId, state: "done" });
       rmSync(journal, { recursive: true });

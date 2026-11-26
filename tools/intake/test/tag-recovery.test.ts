@@ -7,13 +7,15 @@
 // recovers to the right outcome under `tag-apply --recover`; every non-dry
 // form recovers first; `tags` and dry runs report `recovery_pending`, take no
 // lock and change nothing; uchg is set back from the temp dir's list; a dir
-// moved by hand while owed recovery is recovered before it is hashed.
+// moved by hand while owed recovery is recovered before it is hashed (its
+// record found through the album the temp dir names: the undo store is per
+// album).
 //
 // Fake FLAC files and a fake tag_io (libwrite-helpers.ts). Synthetic names,
 // temp dirs, no network.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cmdTagApply, type TagApplyData, type TagApplyOpts } from "../src/commands-tagapply.ts";
 import { cmdTags, type TagsRelease } from "../src/commands-tags.ts";
@@ -22,7 +24,7 @@ import { libWriteHooks, type LibWriteStep } from "../src/libwrite.ts";
 import { readLockHolder } from "../src/lock.ts";
 import type { TagIoClient } from "../src/tagio.ts";
 import {
-  clearUchgTree, fakeTags, fileTagIo, hasUchg, OLD_MTIME_S, placeRelease, setUchg, snapshot, tempDirsIn, type Placed,
+  clearUchgTree, fakeTags, fileTagIo, hasUchg, OLD_MTIME_S, placeRelease, setUchg, snapshot, tempDirsIn, undoFiles, undoRoot, type Placed,
 } from "./libwrite-helpers.ts";
 import { closeWorld, NO_DISCOGS, openWorld, type World } from "./tagapply-helpers.ts";
 
@@ -44,9 +46,8 @@ afterAll(() => {
   closeWorld(w);
 });
 
-const undoDir = () => join(dirname(w.journalPath), "intake-undo");
-const undoIds = (): string[] => (existsSync(undoDir()) ? readdirSync(undoDir()).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)).sort() : []);
-const undoRecord = (id: string) => JSON.parse(readFileSync(join(undoDir(), `${id}.json`), "utf8"));
+const undoIds = (): string[] => [...undoFiles(w.journalPath).keys()].sort();
+const undoRecord = (id: string) => JSON.parse(readFileSync(undoFiles(w.journalPath).get(id)!, "utf8"));
 const journal = () => readJournal(w.journalPath);
 const cache = () => join(w.tmp, "cache");
 
@@ -106,6 +107,7 @@ async function crashAt(step: LibWriteStep, path: string | null, setup?: (rel: Pl
   libWriteHooks.at = undefined;
   const added = undoIds().filter((id) => !ids.includes(id));
   expect(added.length).toBeLessThanOrEqual(1);
+  if (added[0]) expect(undoFiles(w.journalPath).get(added[0])).toBe(join(undoRoot(w.journalPath), rel.id, `${added[0]}.json`));
   expect(tempDirsIn(rel.dir)).toHaveLength(1);
   return { rel, before, undoId: added[0] ?? null, lines };
 }
@@ -115,7 +117,7 @@ function world(rel: Placed) {
   return {
     dir: snapshot(rel.dir),
     journal: readFileSync(w.journalPath, "utf8"),
-    undo: Object.fromEntries(undoIds().map((id) => [id, readFileSync(join(undoDir(), `${id}.json`), "utf8")])),
+    undo: Object.fromEntries([...undoFiles(w.journalPath)].map(([id, p]) => [id, readFileSync(p, "utf8")])),
   };
 }
 
@@ -279,6 +281,21 @@ describe("every non-dry form recovers first", () => {
     expect(r.reply).toMatchObject({ id: c.rel.id, release_dir: moved, mode: "recovered", recovered: "rolled_back" });
     expect(snapshot(moved)).toEqual(c.before);
     expect(undoRecord(c.undoId!).state).toBe("rolled_back");
+  });
+
+  test("a dir moved by hand with every new file in place: the temp dir names the album, so its record is found and the write finished", async () => {
+    const c = await crashAt("commit_journal", null);
+    const tmp = join(c.rel.dir, tempDirsIn(c.rel.dir)[0]!);
+    expect(JSON.parse(readFileSync(join(tmp, "readonly.json"), "utf8")).sidecar_id).toBe(c.rel.id);
+    const moved = join(dirname(c.rel.dir), `Example Artist [2004] Example Album (moved) ${++w.seq}`);
+    renameSync(c.rel.dir, moved);
+    const r = await apply([], { releaseDir: moved, recover: true });
+    expect(r.errors).toEqual([]);
+    expect(r.reply).toMatchObject({ id: c.rel.id, release_dir: moved, mode: "recovered", recovered: "finished" });
+    for (const p of [F1, F2]) expect(fakeTags(join(moved, p))).toEqual(NEW[p]!);
+    expect(undoRecord(c.undoId!).state).toBe("done");
+    expect(journal().slice(c.lines)).toEqual([expect.objectContaining({ event: "retagged", sidecar_id: c.rel.id, undo_id: c.undoId, target_path: moved })]);
+    expect(tempDirsIn(moved)).toEqual([]);
   });
 });
 

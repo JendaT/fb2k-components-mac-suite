@@ -10,13 +10,18 @@
 // written copies, `orig/` the originals renamed aside by the swap, and
 // `readonly.json` lists the files and dirs that carried uchg (an SMB share's
 // DOS read-only attribute, src/fflags.ts) before the write cleared it, so a
-// recovery after a crash can set it back.
+// recovery after a crash can set it back. It also names the album
+// (`sidecar_id`): the undo store is per album (src/undo.ts), and a recovery
+// that starts from the temp dir alone (tag-apply --release-dir on a dir
+// found by its hashes) finds the write's record through it. It is written
+// before the record, so a write that has a record always has it.
 //
 // Only the files that get at least one change (a value that differs from the
 // file's current one) are copied, not every file of the release: copying
 // every file would copy a whole album over SMB for one changed title.
 //
-// writeLibrary, under the album lock (the caller's):
+// writeLibrary, under the album lock (the caller's), for a release with a
+// sidecar id (its undo record's dir; else E_NOT_FOUND, nothing done):
 // 1. Prepare: uchg is cleared on the release dir and on the dirs of the files
 //    to change (one stat spawn, one chflags spawn); the temp dir and
 //    readonly.json are made; each file is stat'ed and copied to new/; uchg is
@@ -47,8 +52,8 @@
 // There is no in-place fallback: a rename the share refuses fails the write.
 //
 // recoverDir, under the album lock, for every interrupted write in a release
-// dir: its temp dirs, and the "pending" records that belong to the release
-// (owedRecovery). Per write:
+// dir: its temp dirs, and the album's "pending" records (owedRecovery; only
+// the album's dir of the undo store is listed). Per write:
 // - record "done" (the commit was deleting the temp dir): the temp dir is
 //   deleted. `finished`.
 // - record "pending" and every new file in place, or the journal line
@@ -76,7 +81,7 @@
 // as a process killed at that point would.
 
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { recordById, recordByPath, tagTempIds, type Release } from "./address.ts";
 import { fsyncFile, removeTemp, verifyTree } from "./commands-p3.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
@@ -84,7 +89,9 @@ import { appendJournal, nextSeq, readJournal } from "./journal.ts";
 import type { FileChange } from "./tagchoices.ts";
 import { TagIoError, type TagField, type TagIoClient, type TagReadFile, type TagValues } from "./tagio.ts";
 import { CLI_VERSION, type JournalRecord, type JsonError } from "./types.ts";
-import { newUndoId, readUndoRecord, tagChangeCount, undoFiles, writeUndoRecord, type UndoRecord, type UndoState } from "./undo.ts";
+import {
+  isUndoAlbum, listUndoRecords, newUndoId, readUndoRecord, tagChangeCount, undoFiles, writeUndoRecord, type UndoRecord, type UndoState,
+} from "./undo.ts";
 import { isoLocal } from "./util.ts";
 
 /** The uchg list inside a temp dir. */
@@ -136,8 +143,6 @@ const isDir = (p: string): boolean => {
   }
 };
 
-const sameDir = (a: string, b: string): boolean => resolve(a).normalize("NFC") === resolve(b).normalize("NFC");
-
 const errText = (e: unknown): string => {
   const code = (e as NodeJS.ErrnoException)?.code;
   const msg = e instanceof Error ? e.message : String(e);
@@ -176,16 +181,23 @@ interface ReadonlyInfo {
   files: string[];
   /** Release-relative dirs that had uchg; "" is the release dir. */
   dirs: string[];
+  /** The album the write's undo record belongs to (see the header); null when unknown. */
+  sidecar_id: string | null;
 }
 
 function readReadonly(tmp: string): ReadonlyInfo {
   try {
     const doc = JSON.parse(readFileSync(join(tmp, READONLY_FILE), "utf8"));
     const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
-    return { files: strings(doc?.files), dirs: strings(doc?.dirs) };
+    return { files: strings(doc?.files), dirs: strings(doc?.dirs), sidecar_id: isUndoAlbum(doc?.sidecar_id) ? doc.sidecar_id : null };
   } catch {
-    return { files: [], dirs: [] };
+    return { files: [], dirs: [], sidecar_id: null };
   }
+}
+
+/** The album a write's temp dir in `dir` names (readonly.json), or null. */
+export function tempAlbum(dir: string, undoId: string): string | null {
+  return readReadonly(tempDirOf(dir, undoId)).sidecar_id;
 }
 
 /** The dirs a write or a rollback of `paths` changes: the release dir and each file's own dir. */
@@ -197,7 +209,7 @@ function dirsOf(dir: string, paths: readonly string[]): string[] {
 function journalLine(record: UndoRecord, prev: JournalRecord, dir: string, journalPath: string): JournalRecord {
   const undo = record.undoes !== undefined;
   return {
-    seq: nextSeq(journalPath), ts: isoLocal(), event: undo ? "retag_undone" : "retagged", sidecar_id: record.sidecar_id ?? prev.sidecar_id,
+    seq: nextSeq(journalPath), ts: isoLocal(), event: undo ? "retag_undone" : "retagged", sidecar_id: record.sidecar_id,
     audio_hashes: prev.audio_hashes, target_path: dir, cli_version: CLI_VERSION,
     undo_id: undo ? record.undoes : record.undo_id, ...(undo ? { redo_id: record.undo_id } : {}), tag_changes: tagChangeCount(record),
   };
@@ -210,9 +222,9 @@ function journaled(journalPath: string, undoId: string): boolean {
   );
 }
 
-/** Set `undone_at` on the record `undoId` (the undo's commit). */
-function markUndone(journalPath: string, undoId: string): void {
-  const rec = readUndoRecord(journalPath, undoId);
+/** Set `undone_at` on the record `undoId` of album `sidecarId` (the undo's commit). */
+function markUndone(journalPath: string, sidecarId: string, undoId: string): void {
+  const rec = readUndoRecord(journalPath, sidecarId, undoId);
   if (rec) writeUndoRecord(journalPath, { ...rec, undone_at: isoLocal() });
 }
 
@@ -242,6 +254,11 @@ export type LibraryWriteResult =
  */
 export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult> {
   const dir = w.release.release_dir!;
+  const album = w.release.id;
+  if (!isUndoAlbum(album)) {
+    const msg = "the release has no sidecar id (its journal record names none): a tag write needs one for its undo record";
+    return { ok: false, error: { code: "E_NOT_FOUND", msg, path: dir } };
+  }
   const keyOf = new Map(w.release.files.map((f) => [f.path, f.audio_hash]));
   const currentOf = (c: FileChange) => w.before.get(c.path)?.fields?.[c.field]?.values ?? [];
   const changes = w.changes.filter((c) => JSON.stringify(currentOf(c)) !== JSON.stringify(c.value));
@@ -274,7 +291,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
   try {
     // -- 1. prepare --
     mkdirSync(newDir, { recursive: true });
-    const info: ReadonlyInfo = { files: [...flaggedFiles], dirs: flaggedDirs.map((d) => relative(dir, d)) };
+    const info: ReadonlyInfo = { files: [...flaggedFiles], dirs: flaggedDirs.map((d) => relative(dir, d)), sidecar_id: album };
     writeFileSync(join(tmp, READONLY_FILE), JSON.stringify(info) + "\n");
     for (const p of paths) {
       hook("copy", p);
@@ -318,7 +335,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
     phase = "write_ahead";
     hook("write_ahead", null);
     record = {
-      undo_id: undoId, sidecar_id: w.release.id, release_dir: dir, state: "pending", ts: isoLocal(), cli_version: CLI_VERSION,
+      undo_id: undoId, sidecar_id: album, release_dir: dir, state: "pending", ts: isoLocal(), cli_version: CLI_VERSION,
       ...(w.undoes ? { undoes: w.undoes.undo_id } : {}), files,
     };
     writeUndoRecord(w.journalPath, record);
@@ -362,7 +379,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
     phase = "committed";
     hook("commit_record", null);
     writeUndoRecord(w.journalPath, { ...record, state: "done" });
-    if (w.undoes) markUndone(w.journalPath, w.undoes.undo_id);
+    if (w.undoes) markUndone(w.journalPath, album, w.undoes.undo_id);
     hook("commit_cleanup", null);
     removeTemp(tmp);
     restoreDirs();
@@ -423,15 +440,10 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
 
 // ---- recovery ----------------------------------------------------------------------
 
-/** Whether `record` is about `dir` (by its sidecar id, or by its release_dir). */
-export function recordBelongs(record: Pick<UndoRecord, "sidecar_id" | "release_dir">, sidecarId: string | null, dir: string): boolean {
-  return (sidecarId !== null && record.sidecar_id === sidecarId) || sameDir(record.release_dir, dir);
-}
-
-/** The undo ids of every interrupted write in `dir`: its temp dirs and the pending records about it. */
-export function owedRecovery(dir: string, sidecarId: string | null, records: readonly UndoRecord[]): string[] {
+/** The undo ids of every interrupted write in `dir`: its temp dirs and the album's pending records (`records`: undo.ts listUndoRecords). */
+export function owedRecovery(dir: string, records: readonly UndoRecord[]): string[] {
   const ids = new Set(tagTempIds(dir));
-  for (const r of records) if (r.state === "pending" && recordBelongs(r, sidecarId, dir)) ids.add(r.undo_id);
+  for (const r of records) if (r.state === "pending") ids.add(r.undo_id);
   return [...ids].sort();
 }
 
@@ -441,23 +453,28 @@ export interface RecoveryResult {
   error: JsonError | null;
 }
 
-/** Recover every interrupted write in `dir` (see the header); `records` the undo store, for the pending ones. */
-export function recoverDir(dir: string, sidecarId: string | null, journalPath: string, records: readonly UndoRecord[]): RecoveryResult {
+/**
+ * Recover every interrupted write in `dir` (see the header): the album
+ * `sidecarId`'s pending records (its dir of the undo store only; none for
+ * null), and each temp dir, whose record is looked up in the album its
+ * readonly.json names, else in `sidecarId`'s.
+ */
+export function recoverDir(dir: string, sidecarId: string | null, journalPath: string): RecoveryResult {
   let recovered: RecoveryResult["recovered"] = null;
-  for (const id of owedRecovery(dir, sidecarId, records)) {
-    const r = recoverOne(dir, id, journalPath);
+  for (const id of owedRecovery(dir, listUndoRecords(journalPath, sidecarId))) {
+    const r = recoverOne(dir, id, journalPath, tempAlbum(dir, id) ?? sidecarId);
     if ("error" in r) return { recovered, error: r.error };
     if (recovered !== "rolled_back") recovered = r.outcome;
   }
   return { recovered, error: null };
 }
 
-function recoverOne(dir: string, id: string, journalPath: string): { outcome: "finished" | "rolled_back" } | { error: JsonError } {
+function recoverOne(dir: string, id: string, journalPath: string, album: string | null): { outcome: "finished" | "rolled_back" } | { error: JsonError } {
   const tmp = tempDirOf(dir, id);
   const origDir = join(tmp, "orig");
   const newDir = join(tmp, "new");
   const hasTmp = isDir(tmp);
-  const rec = readUndoRecord(journalPath, id);
+  const rec = readUndoRecord(journalPath, album, id);
   const info = readReadonly(tmp);
   const named = [...new Set([...(rec?.files.map((f) => f.path) ?? []), ...filesUnder(origDir)])];
   const flaggedDirs = immutablePaths(dirsOf(dir, named).filter(isDir));
@@ -475,12 +492,12 @@ function recoverOne(dir: string, id: string, journalPath: string): { outcome: "f
         if (inPlace) for (const f of rec.files) settleNewFile(dir, origDir, f.path, info.files.includes(f.path));
         if (!isJournaled) {
           const records = readJournal(journalPath);
-          const prev = (rec.sidecar_id ? recordById(records, rec.sidecar_id) : null) ?? recordByPath(records, rec.release_dir) ?? recordByPath(records, dir);
+          const prev = recordById(records, rec.sidecar_id) ?? recordByPath(records, rec.release_dir) ?? recordByPath(records, dir);
           if (!prev) return { error: { code: "E_NOT_FOUND", msg: `cannot finish tag write ${id}: no journal record of the release`, path: dir } };
           appendJournal(journalPath, journalLine(rec, prev, dir, journalPath));
         }
         writeUndoRecord(journalPath, { ...rec, state: "done" });
-        if (rec.undoes) markUndone(journalPath, rec.undoes);
+        if (rec.undoes) markUndone(journalPath, rec.sidecar_id, rec.undoes);
         if (hasTmp) removeTemp(tmp);
         return { outcome: "finished" };
       }
@@ -566,19 +583,14 @@ export function journalSeqs(journal: readonly JournalRecord[]): Map<string, numb
 }
 
 /**
- * A library release's undo records, newest first: by `ts` (seconds), then
- * by the journal seq of the write (`seqs`; a record never journaled, pending
- * or rolled back, counts as newest), then by id. Matched by the release's
- * sidecar id when it has one, else by its release dir.
+ * A library release's undo records (`records`: its album's, undo.ts
+ * listUndoRecords), newest first: by `ts` (seconds), then by the journal seq
+ * of the write (`seqs`; a record never journaled, pending or rolled back,
+ * counts as newest), then by id.
  */
-export function undoSummaries(
-  release: Pick<Release, "id" | "release_dir">,
-  records: readonly UndoRecord[],
-  seqs: ReadonlyMap<string, number> = new Map(),
-): UndoSummary[] {
-  const mine = records.filter((r) => (release.id !== null ? r.sidecar_id === release.id : release.release_dir !== null && sameDir(r.release_dir, release.release_dir)));
+export function undoSummaries(records: readonly UndoRecord[], seqs: ReadonlyMap<string, number> = new Map()): UndoSummary[] {
   const seq = (id: string) => seqs.get(id) ?? Number.MAX_SAFE_INTEGER;
-  return mine
+  return records
     .map((r) => ({ undo_id: r.undo_id, ts: r.ts, tag_changes: tagChangeCount(r), state: r.state }))
     .sort((a, b) => (a.ts !== b.ts ? (a.ts < b.ts ? 1 : -1) : seq(b.undo_id) - seq(a.undo_id) || (a.undo_id < b.undo_id ? 1 : -1)));
 }

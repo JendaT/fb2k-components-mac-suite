@@ -6,7 +6,7 @@
 // placed record); file flags; snapshots for "nothing changed". Synthetic
 // names and temp dirs only.
 
-import { lstatSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { appendJournal, nextSeq } from "../src/journal.ts";
 import { serializeSidecar } from "../src/sidecar.ts";
@@ -208,6 +208,20 @@ export function snapshot(dir: string): Record<string, string> {
     }
   };
   walk(dir);
+  return out;
+}
+
+/** The undo store's root dir: one dir per album (src/undo.ts). */
+export const undoRoot = (journalPath: string): string => join(dirname(journalPath), "intake-undo");
+
+/** Every record file in the undo store, by undo id: its path, `<root>/<sidecar id>/<undo id>.json`. */
+export function undoFiles(journalPath: string): Map<string, string> {
+  const root = undoRoot(journalPath);
+  const out = new Map<string, string>();
+  if (!existsSync(root)) return out;
+  for (const album of readdirSync(root).sort()) {
+    for (const n of readdirSync(join(root, album)).sort()) if (/^u_[0-9a-f]{12}\.json$/.test(n)) out.set(n.slice(0, -5), join(root, album, n));
+  }
   return out;
 }
 

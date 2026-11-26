@@ -60,9 +60,10 @@
 //   `mode: "written"`, `undo_id` the new undo record (null when no value
 //   changed). A field tag_io finds changed at write time is skipped
 //   `conflict`.
-// - `--undo <undo_id>`: the record (E_NOT_FOUND when unknown) must belong to
-//   the release (its sidecar_id or release_dir; else E_BAD_ARGS) and be
-//   "done" (else E_BAD_ARGS). For each of its fields whose current value
+// - `--undo <undo_id>`: the record is looked up in the release's own dir of
+//   the undo store (src/undo.ts: per album, by sidecar id), so an unknown id
+//   and another album's id are both E_NOT_FOUND; it must be "done" (else
+//   E_BAD_ARGS). For each of its fields whose current value
 //   still equals the record's `after`, the field is written back to
 //   `before` through the same two-phase write; the others are skipped
 //   `changed_since` (also every field of a file whose audio_hash key is not
@@ -104,7 +105,7 @@ import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from ".
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
 import { sameValues, selectAllBetter, type FieldRow } from "./hints.ts";
-import { owedRecovery, recordBelongs, recoverDir, writeLibrary } from "./libwrite.ts";
+import { owedRecovery, recoverDir, tempAlbum, writeLibrary } from "./libwrite.ts";
 import { acquireLock, isLockName, LockBusyError, lockedError, lockNameForDir, type LockHandle } from "./lock.ts";
 import { loadArtistSpelling, rememberSpelling, saveArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import type { LibraryProbe } from "./layout.ts";
@@ -268,10 +269,10 @@ function librarySession(): LibrarySession {
       let sid = id;
       if (sid === null) {
         // The hash lookup, before hashing: only an interrupted write can be
-        // seen here, and its record names the album.
+        // seen here, and its temp dir names the album (libwrite.ts tempAlbum).
         const temps = tagTempIds(dir);
         if (temps.length === 0) return true;
-        sid = temps.map((t) => readUndoRecord(journalPath, t)?.sidecar_id ?? null).find((x) => x !== null) ?? null;
+        sid = temps.map((t) => tempAlbum(dir, t)).find((x) => x !== null) ?? null;
       }
       const name = sid !== null && isLockName(sid) ? sid : lockNameForDir(dir);
       if (!held.has(name)) {
@@ -284,7 +285,7 @@ function librarySession(): LibrarySession {
         }
         held.add(name);
       }
-      const r = recoverDir(dir, sid, journalPath, listUndoRecords(journalPath));
+      const r = recoverDir(dir, sid, journalPath);
       if (r.recovered && outcomes.get(dir) !== "rolled_back") outcomes.set(dir, r.recovered);
       if (r.error) {
         errors.push(r.error);
@@ -548,16 +549,15 @@ async function libraryApply(
   const journalPath = loadP3Config().journal_path!;
   const reply = emptyReply(release, opts.recover ? "recovered" : opts.undo !== null ? "undone" : "written");
   reply.recovered = recovered;
-  if (opts.dryRun && owedRecovery(dir, release.id, listUndoRecords(journalPath)).length > 0) reply.issues.push("recovery_pending");
+  if (opts.dryRun && owedRecovery(dir, listUndoRecords(journalPath, release.id)).length > 0) reply.issues.push("recovery_pending");
   if (opts.recover) return ok(reply);
 
   const tagIo = deps.tagIo ?? subprocessTagIo();
   try {
     if (opts.undo !== null) {
-      const record = readUndoRecord(journalPath, opts.undo);
-      if (!record) return fail("E_NOT_FOUND", `no undo record ${opts.undo}`, dir);
-      if (!recordBelongs(record, release.id, dir))
-        return fail("E_BAD_ARGS", `undo record ${opts.undo} is about another release (${record.sidecar_id ?? record.release_dir})`, dir);
+      // Only the release's own dir of the undo store is looked in: another album's id is not found there.
+      const record = readUndoRecord(journalPath, release.id, opts.undo);
+      if (!record) return fail("E_NOT_FOUND", `no undo record ${opts.undo} for this release`, dir);
       if (record.state !== "done")
         return fail("E_BAD_ARGS", `undo record ${opts.undo} is ${record.state}: only a finished write ("done") can be undone`, dir);
       const reads = await readTags(tagIo, dir, release.files.map((f) => f.path));

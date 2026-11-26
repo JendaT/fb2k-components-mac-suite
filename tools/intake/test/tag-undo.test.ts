@@ -5,25 +5,32 @@
 // malformed id and a record that is not done; undo of an execute-written
 // record (hand-made, and through a real execute under mutagen); the undo's
 // own record, so an undo can be undone; `retag_undone` journaled and
-// `undone_at` set; a crash in an undo write; `tags`' undo list.
+// `undone_at` set; a crash in an undo write; `tags`' undo list; the store's
+// layout (one dir per album: records land there, another album's are never
+// listed, recovered or undone, the sidecar id is checked before it becomes a
+// path).
 //
 // Fake FLAC files and a fake tag_io (libwrite-helpers.ts), and a real tag_io
 // case under a mutagen Python (skipped when there is none). Synthetic names,
 // temp dirs, no network.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { audioHash } from "../src/audioHash.ts";
 import { cmdExecute } from "../src/commands-p3.ts";
 import { cmdTagApply, type TagApplyData, type TagApplyOpts } from "../src/commands-tagapply.ts";
 import { cmdTags, type TagsRelease } from "../src/commands-tags.ts";
-import { readJournal } from "../src/journal.ts";
+import { appendJournal, nextSeq, readJournal } from "../src/journal.ts";
 import { libWriteHooks } from "../src/libwrite.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
 import type { TagIoClient } from "../src/tagio.ts";
-import { writeUndoRecord } from "../src/undo.ts";
-import { editFakeTags, fakeTags, fileTagIo, OLD_MTIME_S, placeRelease, snapshot, tempDirsIn, type Placed } from "./libwrite-helpers.ts";
+import type { JournalRecord } from "../src/types.ts";
+import { listUndoRecords, readUndoRecord, undoAlbumDir, writeUndoRecord } from "../src/undo.ts";
+import { SIDECAR_ID_RE } from "../src/util.ts";
+import {
+  editFakeTags, fakeTags, fileTagIo, OLD_MTIME_S, placeRelease, snapshot, tempDirsIn, undoFiles, undoRoot, type Placed,
+} from "./libwrite-helpers.ts";
 import { closeWorld, findMutagenPython, NO_DISCOGS, nextId, openWorld, proposal, realTagIo, sidecar, type World } from "./tagapply-helpers.ts";
 
 const PYTHON = findMutagenPython();
@@ -44,8 +51,7 @@ afterEach(() => {
 });
 afterAll(() => closeWorld(w));
 
-const undoDir = () => join(dirname(w.journalPath), "intake-undo");
-const undoRecord = (id: string) => JSON.parse(readFileSync(join(undoDir(), `${id}.json`), "utf8"));
+const undoRecord = (id: string) => JSON.parse(readFileSync(undoFiles(w.journalPath).get(id)!, "utf8"));
 const journal = () => readJournal(w.journalPath);
 const cache = () => join(w.tmp, "cache");
 
@@ -162,15 +168,18 @@ describe("tag-apply --undo", () => {
     expect(undoRecord(undoId).undone_at).toBeUndefined();
   });
 
-  test("the wrong release: E_BAD_ARGS; an unknown id: E_NOT_FOUND; a malformed id: E_BAD_ARGS; a record not done: E_BAD_ARGS", async () => {
+  test("another album's record and an unknown id: E_NOT_FOUND (only the album's dir is looked in); a malformed id: E_BAD_ARGS; a record not done: E_BAD_ARGS", async () => {
     const a = await written();
     const b = await written();
+    const before = snapshot(a.rel.dir);
     const wrong = await apply([b.rel.id], { undo: a.undoId });
-    expect(wrong.errors).toEqual([{ code: "E_BAD_ARGS", msg: expect.stringContaining("another release"), path: b.rel.dir }]);
+    expect(wrong.errors).toEqual([{ code: "E_NOT_FOUND", msg: `no undo record ${a.undoId} for this release`, path: b.rel.dir }]);
     const wrongDir = await apply([], { releaseDir: b.rel.dir, undo: a.undoId });
-    expect(wrongDir.errors[0]!.code).toBe("E_BAD_ARGS");
+    expect(wrongDir.errors).toEqual([{ code: "E_NOT_FOUND", msg: `no undo record ${a.undoId} for this release`, path: b.rel.dir }]);
+    expect(snapshot(a.rel.dir)).toEqual(before);
+    expect(undoRecord(a.undoId).undone_at).toBeUndefined();
     const unknown = await apply([a.rel.id], { undo: "u_000000000000" });
-    expect(unknown.errors).toEqual([{ code: "E_NOT_FOUND", msg: "no undo record u_000000000000", path: a.rel.dir }]);
+    expect(unknown.errors).toEqual([{ code: "E_NOT_FOUND", msg: "no undo record u_000000000000 for this release", path: a.rel.dir }]);
     expect((await apply([a.rel.id], { undo: "../../etc" })).errors[0]).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--undo takes") });
     writeUndoRecord(w.journalPath, { ...undoRecord(a.undoId), state: "rolled_back" });
     const notDone = await apply([a.rel.id], { undo: a.undoId });
@@ -255,6 +264,91 @@ describe("tag-apply --undo", () => {
     expect(r.errors).toEqual([]);
     expect(r.reply).toMatchObject({ mode: "undone", recovered: "rolled_back" });
     for (const p of [F1, F2]) expect(fakeTags(join(rel.dir, p))).toEqual(TAGS[p]!);
+  });
+});
+
+// ---------------------------------------------------------------- the store: one dir per album
+
+describe("the undo store, per album", () => {
+  const root = () => undoRoot(w.journalPath);
+
+  test("records land in <journal dir>/intake-undo/<sidecar id>/: the write's and the undo's own", async () => {
+    const { rel, undoId } = await written();
+    const r = await apply([rel.id], { undo: undoId });
+    expect(r.errors).toEqual([]);
+    const redo = r.reply.undo_id!;
+    expect(readdirSync(join(root(), rel.id)).sort()).toEqual([`${undoId}.json`, `${redo}.json`].sort());
+    expect(readdirSync(root()).every((n) => SIDECAR_ID_RE.test(n))).toBe(true); // nothing flat in the root
+    expect(listUndoRecords(w.journalPath, rel.id).map((x) => x.undo_id).sort()).toEqual([undoId, redo].sort());
+  });
+
+  test("another album's records are never listed or recovered, even one that names this release dir", async () => {
+    const a = await written();
+    const b = await written();
+    // B's records: a finished write, and a pending one that names A's dir (a dir B once had, say).
+    writeUndoRecord(w.journalPath, {
+      undo_id: "u_0000000b0b0b", sidecar_id: b.rel.id, release_dir: a.rel.dir, state: "pending", ts: "2026-11-26T00:00:00+01:00", cli_version: "0.3.0",
+      files: [{ path: F1, audio_hash: a.rel.keys[F1]!, before: { TITLE: ["Frist"] }, after: { TITLE: ["First"] } }],
+    });
+    const bFiles = new Map([...undoFiles(w.journalPath)].filter(([, p]) => p.includes(`/${b.rel.id}/`)));
+    const bBytes = Object.fromEntries([...bFiles].map(([id, p]) => [id, readFileSync(p, "utf8")]));
+    expect(Object.keys(bBytes).sort()).toEqual(["u_0000000b0b0b", b.undoId].sort());
+
+    const shown = await cmdTags([a.rel.id], { ...OPTS, offline: true, refresh: false }, { tagIo: fileTagIo(), shim: null, ...NO_DISCOGS, cacheDir: cache() });
+    const row = (shown.data as TagsRelease[])[0]!;
+    expect(row.undo.map((u) => u.undo_id)).toEqual([a.undoId]);
+    expect(row.issues).not.toContain("recovery_pending");
+    const before = snapshot(a.rel.dir);
+    const recovered = await apply([a.rel.id], { recover: true });
+    expect(recovered.errors).toEqual([]);
+    expect(recovered.reply.recovered).toBeNull();
+    expect(snapshot(a.rel.dir)).toEqual(before);
+    for (const [id, p] of bFiles) expect(readFileSync(p, "utf8")).toBe(bBytes[id]!); // B's pending record untouched
+
+    // B lists its own.
+    const bRow = ((await cmdTags([b.rel.id], { ...OPTS, offline: true, refresh: false }, {
+      tagIo: fileTagIo(), shim: null, ...NO_DISCOGS, cacheDir: cache(),
+    })).data as TagsRelease[])[0]!;
+    expect(bRow.undo.map((u) => u.undo_id).sort()).toEqual(["u_0000000b0b0b", b.undoId].sort());
+    expect(bRow.issues).toContain("recovery_pending");
+  });
+
+  test("the sidecar id is checked before it becomes a path; a record outside its album's dir is not read", () => {
+    const rec = {
+      undo_id: "u_00000000abcd", release_dir: "/x", state: "done" as const, ts: "2026-11-26T00:00:00+01:00", cli_version: "0.3.0", files: [],
+    };
+    for (const bad of ["../escape", "itk_123", "", "itk_0000000g", "itk_00000000/.."]) {
+      expect(() => undoAlbumDir(w.journalPath, bad)).toThrow("invalid sidecar id");
+      expect(() => writeUndoRecord(w.journalPath, { ...rec, sidecar_id: bad })).toThrow("invalid sidecar id");
+      expect(readUndoRecord(w.journalPath, bad, rec.undo_id)).toBeNull();
+      expect(listUndoRecords(w.journalPath, bad)).toEqual([]);
+    }
+    expect(listUndoRecords(w.journalPath, null)).toEqual([]);
+    expect(readUndoRecord(w.journalPath, null, rec.undo_id)).toBeNull();
+    expect(existsSync(join(dirname(root()), "escape"))).toBe(false);
+    // A record copied into another album's dir is not that album's.
+    const mine = nextId(w);
+    const other = nextId(w);
+    writeUndoRecord(w.journalPath, { ...rec, sidecar_id: mine });
+    mkdirSync(join(root(), other), { recursive: true });
+    writeFileSync(join(root(), other, `${rec.undo_id}.json`), readFileSync(join(root(), mine, `${rec.undo_id}.json`)));
+    expect(readUndoRecord(w.journalPath, mine, rec.undo_id)).toMatchObject({ sidecar_id: mine });
+    expect(readUndoRecord(w.journalPath, other, rec.undo_id)).toBeNull();
+    expect(listUndoRecords(w.journalPath, other)).toEqual([]);
+  });
+
+  test("a library release with no sidecar id (a journal record without one) is not written: E_NOT_FOUND, nothing changed", async () => {
+    const rel = placeRelease(w, TAGS, { sidecar: false });
+    appendJournal(w.journalPath, {
+      seq: nextSeq(w.journalPath), ts: "2026-11-26T00:00:00+01:00", event: "placed", audio_hashes: Object.values(rel.keys), target_path: rel.dir,
+      cli_version: "0.3.0",
+    } as unknown as JournalRecord);
+    const before = snapshot(rel.dir);
+    const store = [...undoFiles(w.journalPath).keys()];
+    const r = await apply([], { releaseDir: rel.dir, choices: choicesFile(CHOICES) });
+    expect(r.errors).toEqual([{ code: "E_NOT_FOUND", msg: expect.stringContaining("no sidecar id"), path: rel.dir }]);
+    expect(snapshot(rel.dir)).toEqual(before);
+    expect([...undoFiles(w.journalPath).keys()]).toEqual(store);
   });
 });
 

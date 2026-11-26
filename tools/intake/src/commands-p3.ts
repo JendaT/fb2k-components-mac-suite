@@ -758,7 +758,7 @@ async function resumeRoot(root: RootRef, journalPath: string, opts: CommonOpts, 
   const choices = sc.tag_choices?.undo_id ? sc.tag_choices : null;
   if (target && existsSync(target) && (await verifyTree(target, plan.audio)) === null) {
     let record = findPlacedRecord(journalPath, sc.id);
-    if (choices && !opts.dryRun && !undoRecordExists(journalPath, choices.undo_id!)) {
+    if (choices && !opts.dryRun && !undoRecordExists(journalPath, sc.id, choices.undo_id!)) {
       let files: UndoFile[];
       try {
         const tagIo = deps.tagIo ?? subprocessTagIo();
