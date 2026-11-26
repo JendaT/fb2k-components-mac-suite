@@ -735,6 +735,55 @@ describe("MusicBrainz search distance", () => {
   });
 });
 
+// ---------------------------------------------------------------- a Discogs search hit by another artist
+
+describe("Discogs search: the hit must match the album's artist and title", () => {
+  const P2 = ["01 A.flac", "02 B.flac"];
+  const ourTags = () => fakeTagIo(Object.fromEntries(P2.map((p, i) => [p, {
+    fields: { TITLE: [["One", "Two"][i]!], TRACKNUMBER: [String(i + 1)], ARTIST: ["Example Artist"], ALBUMARTIST: ["Example Artist"], ALBUM: ["Example Album"] },
+  } satisfies FakeFile])));
+  /** A Discogs whose search gives one hit, `title` ("Artist - Album"), release 51 by `artist`. */
+  const oneHit = (title: string, artist: string) => discogsDeps({
+    search: () => json({ results: [{ id: 51, title, year: "2004", catno: "EX-001", label: ["Example Records"], country: "Germany", format: ["CD"] }] }),
+    "/releases/51": () => json(discogsRelease(51, ["One", "Two"], { artists: [{ name: artist, anv: "", join: "" }] })),
+  });
+  const discogsRows = (row: TagsRelease) => [
+    ...row.album.flatMap((a) => a.candidates.filter((c) => c.source === "discogs").map(() => a.field)),
+    ...row.tracks.flatMap((t) => t.fields.flatMap((f) => f.candidates.filter((c) => c.source === "discogs").map(() => f.field))),
+  ];
+
+  test("a same-titled hit by another artist: weak, no rows (no DISCOGS_RELEASE_ID fill), listed as an alternative", async () => {
+    const { id } = logicRoot({ [P2[0]!]: `flacmd5:dw-${seq}-1`, [P2[1]!]: `flacmd5:dw-${seq}-2` });
+    const dg = oneHit("Other Artist - Example Album", "Other Artist");
+    const row = (await tags([id], {}, { tagIo: ourTags(), shim: null, ...dg })).rows[0]!;
+    expect(row.issues).toEqual(["beets_unavailable", "discogs_weak_match"]);
+    expect(row.alignment.discogs).toBe("none");
+    expect(row.sources.find((s) => s.key === "discogs")).toEqual({
+      key: "discogs", release_id: null,
+      alternatives: [{ release_id: "51", distance: null, title: "Example Album", date: "2004", country: "Germany", format: "CD", catno: "EX-001", track_count: null }],
+    });
+    expect(discogsRows(row)).toEqual([]);
+    expect(albumField(row, "DISCOGS_RELEASE_ID").candidates).toEqual([]);
+    expect(dg.paths).toEqual(["search"]);
+  });
+
+  test("matching artist and title: the release as before; --discogs with another artist: used", async () => {
+    const { id } = logicRoot({ [P2[0]!]: `flacmd5:dm-${seq}-1`, [P2[1]!]: `flacmd5:dm-${seq}-2` });
+    const match = (await tags([id], {}, { tagIo: ourTags(), shim: null, ...oneHit("Example Artist (2) - Example Album", "Example Artist (2)") })).rows[0]!;
+    expect(match.issues).toEqual(["beets_unavailable"]);
+    expect(match.sources.find((s) => s.key === "discogs")).toMatchObject({ release_id: "51" });
+    expect(albumField(match, "DISCOGS_RELEASE_ID").candidates.map((c) => [c.source, c.value, c.hint])).toEqual([["discogs", ["51"], "better"]]);
+
+    const dg = oneHit("Other Artist - Example Album", "Other Artist");
+    const chosen = (await tags([id], { discogs: "51" }, { tagIo: ourTags(), shim: null, ...dg })).rows[0]!;
+    expect(chosen.issues).toEqual(["beets_unavailable"]);
+    expect(chosen.sources.find((s) => s.key === "discogs")).toMatchObject({ release_id: "51" });
+    expect(albumField(chosen, "DISCOGS_RELEASE_ID").candidates.map((c) => [c.source, c.value])).toEqual([["discogs", ["51"]]]);
+    expect(albumField(chosen, "ALBUMARTIST").candidates.map((c) => [c.source, c.value, c.hint])).toEqual([["discogs", ["Other Artist"], "different"]]);
+    expect(dg.paths).toEqual(["/releases/51"]);
+  });
+});
+
 // ---------------------------------------------------------------- end to end (real tag_io)
 
 async function ff(out: string, codec: string[], meta: Record<string, string>, extra: string[] = []): Promise<void> {

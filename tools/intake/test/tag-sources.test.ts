@@ -13,7 +13,7 @@ import { discogsClient, type DiscogsFetch } from "../src/discogs.ts";
 import type { ShimReleaseResult } from "../src/providers.ts";
 import {
   canonicalize, discogsSource, MAX_DISCOGS_FETCHES, MB_CACHE_TTL_MS, MB_SEARCH_MAX_DISTANCE, mbCacheKey, mbIssue, mbSource, readMbCache,
-  storedAlternatives,
+  sameArtistTitle, storedAlternatives,
   type DiscogsInput, type MbCache, type MbInput,
 } from "../src/tagsources.ts";
 import type { IdentCandidate, Identification, MbRelease } from "../src/types.ts";
@@ -448,6 +448,73 @@ describe("Discogs: which release", () => {
     const src = (await discogsSource(discogsInput({ discogs: "9" }), d.client, null, []))!;
     expect(src.alignment).toBe("full");
     expect(src.tracks.get(FILES[2]!.path)).toMatchObject({ TITLE: ["Third"], TRACKNUMBER: ["3"] });
+  });
+});
+
+describe("Discogs: a search hit must match the album's artist and title", () => {
+  test("a same-titled hit by another artist, or the artist's other album: weak, never fetched, discogs_weak_match, listed as alternatives", async () => {
+    const d = discogs({
+      search: () => json({ results: [hit(7, { title: "Other Artist - Example Album" }), hit(8, { title: "Example Artist - Another Album" })] }),
+      "/releases/7": () => json(release(7, 3)),
+      "/releases/8": () => json(release(8, 3)),
+    });
+    const issues: string[] = [];
+    const src = (await discogsSource(discogsInput(), d.client, null, issues))!;
+    expect(issues).toEqual(["discogs_weak_match"]);
+    expect(src).toEqual({
+      release_id: null, distance: null, search: true, alignment: "none", album: {}, tracks: new Map(),
+      alternatives: [
+        { release_id: "7", distance: null, title: "Example Album", date: "2004", country: "Germany", format: "CD", catno: "EX 001", track_count: null },
+        { release_id: "8", distance: null, title: "Another Album", date: "2004", country: "Germany", format: "CD", catno: "EX 001", track_count: null },
+      ],
+    });
+    expect(d.paths).toEqual(["search"]);
+  });
+
+  test("a weak hit is passed over for a matching one after it; that one is the release, the weak one an alternative", async () => {
+    const d = discogs({
+      search: () => json({ results: [hit(7, { title: "Other Artist - Example Album" }), hit(9, { title: "Example Artist (2) - Example Album" })] }),
+      "/releases/9": () => json(release(9, 3)),
+    });
+    const issues: string[] = [];
+    const src = (await discogsSource(discogsInput(), d.client, null, issues))!;
+    expect(issues).toEqual([]);
+    expect(src.release_id).toBe("9");
+    expect(src.album.DISCOGS_RELEASE_ID).toEqual(["9"]);
+    expect(src.alternatives.map((a) => a.release_id)).toEqual(["7"]);
+    expect(d.paths).toEqual(["search", "/releases/9"]);
+  });
+
+  test("sameArtistTitle: normKey equal; the hit's artist as given or cleaned; Various Artists spellings; nothing to compare is no match", () => {
+    const yes: [string, string, string, string][] = [
+      ["Example Artist", "Example Album", "Example Artist", "Example Album"],
+      ["Example Artist (2)", "Example Album", "Example Artist", "Example Album"],
+      ["Other Artist*", "Example Album", "Other Artist", "Example Album"],
+      ["Example Artist (2) & Other Artist*", "Example Album", "Example Artist & Other Artist", "Example Album"],
+      ["EXÄMPLE  artist", "example album", "Example Artist", "Exämple Album"],
+      ["*Starred Name", "Example Album", "*Starred Name", "Example Album"],
+      ["Various", "Example Compilation", "Various Artists", "Example Compilation"],
+    ];
+    for (const [ha, ht, a, t] of yes) expect(sameArtistTitle({ artist: ha, album: ht }, a, t)).toBe(true);
+    const no: [string | null, string | null, string | null, string | null][] = [
+      ["Other Artist", "Example Album", "Example Artist", "Example Album"],
+      ["Example Artist", "Example Album (Deluxe)", "Example Artist", "Example Album"],
+      ["Example Artist", "Example Album", "Various Artists", "Example Album"],
+      [null, "Example Album", "Example Artist", "Example Album"],
+      ["Example Artist", "Example Album", null, "Example Album"],
+    ];
+    for (const [ha, ht, a, t] of no) expect(sameArtistTitle({ artist: ha, album: ht }, a, t)).toBe(false);
+  });
+
+  test("a release by id (--discogs, the identification's) is used whatever its artist and title", async () => {
+    const other = release(5, 3, { title: "Their Album", artists: [{ name: "Other Artist", anv: "", join: "" }] });
+    const d = discogs({ "/releases/5": () => json(other) });
+    for (const input of [discogsInput({ discogs: "5" }), discogsInput({ identification: ident({ source: "discogs", release_id: "5" }) })]) {
+      const issues: string[] = [];
+      const src = (await discogsSource(input, d.client, null, issues))!;
+      expect(issues).toEqual([]);
+      expect(src).toMatchObject({ release_id: "5", search: false, album: { ALBUMARTIST: ["Other Artist"], ALBUM: ["Their Album"], DISCOGS_RELEASE_ID: ["5"] } });
+    }
   });
 });
 

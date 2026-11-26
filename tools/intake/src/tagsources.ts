@@ -50,15 +50,23 @@
 //   album artist + album (the caller's DiscogsQuery: the identification,
 //   else the sidecar's cluster, else the current tags). The hits are taken
 //   in search order; those whose catno or year disagrees with the query's
-//   (where both are known) are skipped, the others fetched (one release
-//   fetch per hit, through the cache, at most MAX_DISCOGS_FETCHES) until
-//   one has as many tracks as the release has files.
+//   (where both are known) are skipped; so is a hit whose artist and title
+//   do not both match the query's artist and album (sameArtistTitle:
+//   identify's normKey comparison, on the hit's artist as the search gives
+//   it and as cleaned of Discogs' ` (n)` and `*`; two Various Artists
+//   spellings match): another artist's album of the same title is not this
+//   release. The others are fetched (one release fetch per hit, through the
+//   cache, at most MAX_DISCOGS_FETCHES) until one has as many tracks as the
+//   release has files. A release by id (`--discogs`, the identification's)
+//   is never checked this way.
 // - Alternatives: search mode, up to 3 other hits, labelled from the search
 //   result plus the fetched release's track count (no extra requests). An
 //   id: as for MusicBrainz, from the identification.
 // - No hit passing the checks (or an id Discogs does not have, or nothing
-//   to search by): no release, issue `discogs_release_not_found`; a search
-//   still lists its hits as alternatives, so the dialog can switch.
+//   to search by): no release, issue `discogs_release_not_found`, or
+//   `discogs_weak_match` when a hit was set aside for its artist or title;
+//   a search still lists its hits as alternatives, so the dialog can switch
+//   with `--discogs`.
 // - Issues: no token `discogs_token_missing`, a refused token file
 //   `discogs_token_file_mode`, a failed request `discogs_unreachable`, an
 //   offline cache miss `discogs_offline_miss`.
@@ -76,14 +84,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { alignDiscogs, alignMb, discogsTracks, type AlignedDiscogsTrack, type AlignFile, type AlignmentValue } from "./align.ts";
 import {
-  atomicWrite, cleanCatno, cleanLabel, creditName, type DiscogsClient, type DiscogsRelease, type DiscogsSearchResult,
+  atomicWrite, cleanArtistName, cleanCatno, cleanLabel, creditName, type DiscogsClient, type DiscogsRelease, type DiscogsSearchResult,
   type CacheMode,
 } from "./discogs.ts";
 import type { ShimReleaseProvider } from "./providers.ts";
 import { canonicalSpelling, type ArtistSpelling } from "./rules.ts";
 import type { TagField } from "./tagio.ts";
 import type { Identification, MbRelease } from "./types.ts";
-import { sha1Hex } from "./util.ts";
+import { isVariousArtists, normKey, sha1Hex } from "./util.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -332,6 +340,22 @@ const catnoKey = (s: string | null): string | null => {
 };
 const yearOf = (s: string | null | undefined): string | null => s?.match(/^\s*(\d{4})/)?.[1] ?? null;
 
+/**
+ * The hit's artist and title match the query's artist and album: normKey
+ * equal (identify's Discogs fast path comparison). The hit's artist counts
+ * as the search gives it, without a trailing ` (n)`/`*` (cleanArtistName),
+ * or without every ` (n)` and word-final `*` (a multi-artist credit); two
+ * Various Artists spellings match ("Various" is Discogs' own). Nothing to
+ * compare is no match.
+ */
+export function sameArtistTitle(hit: Pick<DiscogsSearchResult, "artist" | "album">, artist: string | null, album: string | null): boolean {
+  if (!hit.artist || !hit.album || !artist || !album) return false;
+  if (normKey(hit.album) !== normKey(album)) return false;
+  if (isVariousArtists(hit.artist) && isVariousArtists(artist)) return true;
+  const forms = [hit.artist, cleanArtistName(hit.artist), hit.artist.replace(/\s+\(\d+\)/g, "").replace(/\*+(?=\s|$)/g, "")];
+  return forms.some((f) => normKey(f) === normKey(artist));
+}
+
 /** Discogs `released` without its 00 month/day, else the year; null when neither. */
 function discogsDate(rel: DiscogsRelease): string | null {
   const r = rel.released?.trim().replace(/(-00)+$/, "") ?? "";
@@ -426,12 +450,17 @@ export async function discogsSource(
   const trackCounts = new Map<string, number>();
   let chosen: { hit: DiscogsSearchResult; release: DiscogsRelease } | null = null;
   let fetches = 0;
+  let weak = false;
   for (const hit of hits) {
     if (fetches >= MAX_DISCOGS_FETCHES) break;
     const hitCatno = catnoKey(hit.catno);
     const hitYear = yearOf(hit.year);
     if (wantCatno && hitCatno && hitCatno !== wantCatno) continue;
     if (wantYear && hitYear && hitYear !== wantYear) continue;
+    if (!sameArtistTitle(hit, q.artist, q.album)) {
+      weak = true; // not fetched: never this release
+      continue;
+    }
     fetches++;
     const r = await client.release(hit.release_id);
     if (r.status !== "ok") {
@@ -451,7 +480,7 @@ export async function discogsSource(
     .slice(0, MAX_ALTERNATIVES)
     .map((h) => hitAlternative(h, trackCounts.get(h.release_id) ?? null));
   if (!chosen) {
-    issues.push("discogs_release_not_found");
+    issues.push(weak ? "discogs_weak_match" : "discogs_release_not_found");
     if (alternatives.length === 0) return null;
     return { release_id: null, distance: null, search: true, alternatives, alignment: "none", album: {}, tracks: new Map() };
   }

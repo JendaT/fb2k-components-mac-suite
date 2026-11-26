@@ -14,7 +14,9 @@
 //   - `sources`: current (label `tidal` when any file has a Tidal marker),
 //     mb and discogs when they gave a release (also with `release_id: null`
 //     when a search found hits but none passed its checks: for mb a weak
-//     match, issue `mb_weak_match`; so the alternatives can be shown),
+//     match, issue `mb_weak_match`; for discogs `discogs_release_not_found`,
+//     or `discogs_weak_match` when a hit's artist or title did not match;
+//     so the alternatives can be shown),
 //     canonical when the list gave a candidate. mb carries `search`
 //     (additive, flagged for amendment 004): true when its release is a
 //     search hit, false for `--mb` or the identification's; with

@@ -350,7 +350,9 @@ does not tell them apart), `shim_timeout`, `mb_offline_miss`,
 `mb_weak_match` (the search's best candidate is above distance 0.25: listed
 as an alternative, not used),
 `discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
-`discogs_offline_miss`, `discogs_release_not_found`. A tag I/O helper that
+`discogs_offline_miss`, `discogs_release_not_found`, `discogs_weak_match`
+(no search hit's artist and title match the album's: the hits are listed as
+alternatives, not used). A tag I/O helper that
 cannot run is `E_TAG_WRITER` for that release. A MusicBrainz search hit
 between `assign.shim_accept_distance` (0.15) and 0.25 is shown with its rows,
 but `tag-apply --all-better` takes none of them: they are listed as skipped
