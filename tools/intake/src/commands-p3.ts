@@ -11,7 +11,7 @@ import { noTargetReason } from "./assign.ts";
 import { audioHashAs } from "./audioHash.ts";
 import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
 import {
-  assignInput, assignRoots, diskLibraryProbe, identifyRoots, lockRoot, refreshTarget, rootsFromRefs, shimNotice,
+  assignRoots, diskLibraryProbe, identifyRoots, lockRoot, refreshTarget, rootsFromRefs, shimNotice, targetInput,
   writeSidecarWithEvent, type P2Deps, type RootRef,
 } from "./commands-p2.ts";
 import { loadAssignConfig, loadIncome, loadP3Config, rulesDir } from "./config.ts";
@@ -211,7 +211,7 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
         // reject, tier not configured, singles slot pending); a singles root
         // says so even without a proposal.
         const why = root.sidecar.proposal || root.sidecar.singles
-          ? noTargetReason(assignInput(root), assignCfg) ?? "no target path"
+          ? noTargetReason(targetInput(root), assignCfg) ?? "no target path"
           : "no assignment evidence";
         errors.push({ code: "E_NO_TARGET", msg: `cannot propose: ${why}`, path: root.dir });
         continue;

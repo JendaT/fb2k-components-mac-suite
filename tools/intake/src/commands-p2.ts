@@ -16,6 +16,7 @@ import {
   saveGenreMap, saveLabelMap,
 } from "./rules.ts";
 import { readSidecar, serializeSidecar } from "./sidecar.ts";
+import { folderNameInput, sameFolderName } from "./tagchoices.ts";
 import type { AssignConfig, HistoryEvent, Identification, JsonError, Proposal, Sidecar, StructureSlot } from "./types.ts";
 import { CLI_VERSION, PRE_LIBRARY_STATUSES } from "./types.ts";
 import { isSidecarName, isVariousArtists, isoLocal, round2, SIDECAR_ID_RE, walkDirs } from "./util.ts";
@@ -338,16 +339,27 @@ export function assignInput(root: RootRef): AssignInput {
 }
 
 /**
+ * The input a root's target path is built from: assignInput with the
+ * album-level tag choices of the folder-name fields in place of its naming
+ * fields (tagchoices.ts folderNameInput, question 3). Assignment (the
+ * collection choice) reads assignInput and never sees the choices.
+ */
+export function targetInput(root: RootRef): AssignInput {
+  return folderNameInput(assignInput(root), root.sidecar.tag_choices);
+}
+
+/**
  * Recompute a proposal's target from the library as it is now, keeping its
  * collection (doc 02: "already has" is read from disk at propose time). A
  * target built by an earlier `assign` may predate releases added to the
  * collection since, or the layout itself (a compilation assigned before
- * amendment 003 has no target).
+ * amendment 003 has no target). The folder name follows the stored tag
+ * choices (targetInput).
  */
 export function refreshTarget(root: RootRef, library: LibraryProbe, cfg: AssignConfig = loadAssignConfig()): void {
   const p = root.sidecar.proposal;
   if (!p) return;
-  const plan = buildTargetPath(assignInput(root), p.target_collection, cfg, library);
+  const plan = buildTargetPath(targetInput(root), p.target_collection, cfg, library);
   p.target_path = plan.target_path;
   p.structure_slot = plan.structure_slot;
   if (plan.restructure_candidates.length > 0) p.restructure_candidates = plan.restructure_candidates;
@@ -393,8 +405,9 @@ export async function assignRoots(
       if (opts.collection) {
         // User override: authoritative pick + feedback loop (doc 02).
         const prior = root.sidecar.proposal;
+        // The collection is the user's; the folder name follows the tag choices.
         const { target_path, structure_slot, restructure_candidates } =
-          buildTargetPath(input, opts.collection, rules.config, library);
+          buildTargetPath(targetInput(root), opts.collection, rules.config, library);
         const proposal: Proposal = {
           engine_version: prior?.engine_version ?? "user",
           ranked: prior?.ranked ?? [{
@@ -432,7 +445,7 @@ export async function assignRoots(
           id: root.sidecar.id, root_path: root.dir, target_collection: opts.collection,
           confidence: 1, margin: 1, target_path, structure_slot, assigned_by: "user", kept: false,
         });
-        if (target_path === null) noTarget(root, input);
+        if (target_path === null) noTarget(root, targetInput(root));
         continue;
       }
 
@@ -453,6 +466,9 @@ export async function assignRoots(
         continue;
       }
       root.sidecar.proposal = outcome.proposal;
+      // The engine ranked and named from assignInput; stored tag choices
+      // rename the folder (same collection, same library listing).
+      if (!sameFolderName(input, targetInput(root))) refreshTarget(root, library, rules.config);
       root.sidecar.cluster.needs_review = root.sidecar.cluster.needs_review || outcome.needs_review;
       writeSidecarWithEvent(root, "assigned", opts.dryRun);
       data.push({
@@ -468,7 +484,7 @@ export async function assignRoots(
         needs_review: root.sidecar.cluster.needs_review,
         kept: false,
       });
-      if (outcome.proposal.target_path === null) noTarget(root, input);
+      if (outcome.proposal.target_path === null) noTarget(root, targetInput(root));
     } finally {
       lock.release();
     }

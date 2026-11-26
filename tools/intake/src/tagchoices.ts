@@ -40,9 +40,24 @@
 
 import { ID_FIELDS, sameValues } from "./hints.ts";
 import { ALBUM_FIELDS, notWritableReason, TRACK_FIELDS, type TagField, type TagReadFile } from "./tagio.ts";
+import type { AssignInput } from "./assign.ts";
 import type { AlbumTagChange, TagChange, TagChoices, TagChoiceSource, TrackTagChange } from "./types.ts";
 
 export const TAG_CHOICE_SOURCES: readonly TagChoiceSource[] = ["mb", "discogs", "canonical", "user"];
+
+/**
+ * Question 3, working default: album-level choices of these fields feed the
+ * target folder name (assign.ts buildTargetPath's input), never assignment
+ * (the collection choice). Each maps to the AssignInput key it overrides;
+ * {} turns the rule off.
+ */
+export const FOLDER_NAME_CHOICE_FIELDS: Readonly<Partial<Record<TagField, "artist" | "album" | "year" | "label" | "catno">>> = {
+  ALBUMARTIST: "artist",
+  ALBUM: "album",
+  DATE: "year",
+  LABEL: "label",
+  CATALOGNUMBER: "catno",
+};
 
 export type TagChoiceScope = "album" | "track";
 
@@ -218,6 +233,34 @@ export function validateChanges(changes: readonly ProposedChange[], input: Valid
     if (kept.length > 0) out.stored.push({ path: null, field, value: c.value, source: c.source, expect: kept });
   }
   return out;
+}
+
+// ---- the folder name (question 3) ---------------------------------------------------------
+
+/**
+ * `input` with the album-level choices of FOLDER_NAME_CHOICE_FIELDS in place
+ * of its naming fields. A value's entries are joined with ", "; DATE gives
+ * its leading year (`2004-05-06` -> `2004`). An empty value overrides
+ * nothing: an absent album artist is not "no artist". Collection-choice
+ * inputs (styles, genres, tier) are never touched.
+ */
+export function folderNameInput(input: AssignInput, choices: TagChoices | null | undefined): AssignInput {
+  if (!choices) return input;
+  const out = { ...input };
+  for (const c of choices.changes) {
+    if (c.path !== null) continue;
+    const key = FOLDER_NAME_CHOICE_FIELDS[c.field];
+    const entries = c.value.map((v) => v.trim()).filter((v) => v !== "");
+    if (!key || entries.length === 0) continue;
+    const joined = entries.join(", ");
+    out[key] = key === "year" ? (joined.match(/^\d{4}/)?.[0] ?? joined) : joined;
+  }
+  return out;
+}
+
+/** Whether two inputs name a folder the same way (the FOLDER_NAME_CHOICE_FIELDS keys). */
+export function sameFolderName(a: AssignInput, b: AssignInput): boolean {
+  return Object.values(FOLDER_NAME_CHOICE_FIELDS).every((k) => a[k!] === b[k!]);
 }
 
 // ---- the status summary -------------------------------------------------------------------

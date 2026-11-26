@@ -38,6 +38,13 @@
 //   list saved. `replaced_spelling` is the first spelling it replaced (null
 //   when none); `replaced_spellings` (additive, flagged for amendment 004)
 //   lists every one, in order, when one call replaces several.
+// - Folder name (question 3, tagchoices.ts FOLDER_NAME_CHOICE_FIELDS):
+//   album-level choices of ALBUMARTIST, ALBUM, DATE, LABEL and CATALOGNUMBER
+//   name the target folder, never the collection. When the root has a
+//   proposal and a store or clear changes that naming, the proposal's
+//   target_path is rebuilt (retarget) and the reply's `target_path` is
+//   {before, after}; else null. A rebuilt target on a missing or unmounted
+//   tier root: E_NO_TARGET, nothing stored.
 // - `--dry-run`: the same reply, `mode` what would happen. Nothing is
 //   written (no sidecar, no spelling file), no lock is taken, nothing is
 //   recovered.
@@ -52,16 +59,19 @@
 import { readFileSync } from "node:fs";
 import { resolveReleases } from "./address.ts";
 import { type CommandResult, type CommonOpts } from "./commands.ts";
-import { lockRoot, writeSidecarWithEvent, type RootRef } from "./commands-p2.ts";
+import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, writeSidecarWithEvent, type RootRef } from "./commands-p2.ts";
 import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
-import { rulesDir } from "./config.ts";
+import { loadAssignConfig, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
 import { selectAllBetter, type FieldRow } from "./hints.ts";
 import { loadArtistSpelling, rememberSpelling, saveArtistSpelling } from "./rules.ts";
+import type { LibraryProbe } from "./layout.ts";
 import {
-  parseChoicesFile, validateChanges, type AppliedRow, type ChoicesFile, type ProposedChange, type SkippedRow,
+  folderNameInput, parseChoicesFile, sameFolderName, validateChanges, type AppliedRow, type ChoicesFile, type ProposedChange,
+  type SkippedRow,
 } from "./tagchoices.ts";
 import { subprocessTagIo, TAG_FIELDS, TagIoError, type TagField, type TagReadFile } from "./tagio.ts";
+import { targetTierProblem } from "./tierroot.ts";
 import type { JsonError, Sidecar, Status, TagChoices } from "./types.ts";
 import { isoLocal } from "./util.ts";
 
@@ -94,7 +104,10 @@ export interface TagApplyOpts extends CommonOpts {
   releaseDir: string | null;
 }
 
-export type TagApplyDeps = TagsDeps;
+export interface TagApplyDeps extends TagsDeps {
+  /** Collection dir listings for the folder-name rule's target rebuild; default diskLibraryProbe(). */
+  library?: LibraryProbe;
+}
 
 export interface TagApplyData {
   id: string;
@@ -255,8 +268,11 @@ async function applyLocked(
   };
 
   if (opts.clear) {
-    if (sc.tag_choices) {
+    const old = sc.tag_choices;
+    if (old) {
       delete sc.tag_choices;
+      const problem = retarget(root, old, reply, deps);
+      if (problem) return { data: null, errors: [problem], exitCode: 2 };
       writeSidecarWithEvent(root, "tag_choices_cleared", opts.dryRun);
     }
     return { data: reply, errors: [], exitCode: 0 };
@@ -274,9 +290,12 @@ async function applyLocked(
     const why = rows.length > 0 ? `${rows.length} change(s) skipped (${rows.join("; ")})` : "the comparison has no better rows";
     return fail("E_TAG_CONFLICT", `nothing to apply: ${why}`, root.dir);
   }
+  const old = sc.tag_choices;
   sc.tag_choices = {
     made_at: isoLocal(), by: opts.allBetter ? "all-better" : "user", releases: p.releasesUsed, applied_at: null, changes: checked.stored,
   };
+  const problem = retarget(root, old, reply, deps);
+  if (problem) return { data: null, errors: [problem], exitCode: 2 };
 
   // Spellings: remembered on the list in memory now, saved after the sidecar.
   let spelling: ReturnType<typeof loadArtistSpelling> | null = null;
@@ -299,4 +318,26 @@ async function applyLocked(
   writeSidecarWithEvent(root, "tag_choices_stored", opts.dryRun);
   if (spelling && spellingDirty && !opts.dryRun) saveArtistSpelling(p.rdir!, spelling);
   return { data: reply, errors: [], exitCode: 0 };
+}
+
+/**
+ * The folder-name rule at store time (question 3): when the root has a
+ * proposal and its stored choices (already set on the sidecar, `old` the
+ * ones they replace) name the folder differently, the proposal's target is
+ * rebuilt (commands-p2 refreshTarget: same collection, the library read
+ * now) and reply.target_path set to {before, after} when it changed. A
+ * rebuilt target on a missing or unmounted tier root is refused with
+ * E_NO_TARGET, as propose refuses it: an unmounted share reads as an empty
+ * library, so its layout cannot be trusted. Returns that error, or null.
+ */
+function retarget(root: RootRef, old: TagChoices | undefined, reply: TagApplyData, deps: TagApplyDeps): JsonError | null {
+  const p = root.sidecar.proposal;
+  if (!p || sameFolderName(folderNameInput(assignInput(root), old), targetInput(root))) return null;
+  const cfg = loadAssignConfig();
+  const before = p.target_path;
+  refreshTarget(root, deps.library ?? diskLibraryProbe(), cfg);
+  const problem = p.target_path ? targetTierProblem(p.target_path, cfg.tiers, deps.mountFs) : null;
+  if (problem) return { code: "E_NO_TARGET", msg: `cannot rename the target folder: ${problem}`, path: root.dir };
+  if (p.target_path !== before) reply.target_path = { before, after: p.target_path };
+  return null;
 }
