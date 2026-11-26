@@ -314,6 +314,43 @@ journal or deletion; rejected roots stay in `status`, are never picked up by
 propose/approve/execute/gc, and their local files are disposed of by hand.
 `rejected` is terminal; `resolve --force` rebuilds the sidecar from scratch.
 
+### Developer commands: `INTAKE_DEV_COMMANDS`
+
+A developer-only setting, for test-share rounds and the component's
+developer build. Commands that are built but not yet in doc 03 are
+dispatched only while `INTAKE_DEV_COMMANDS` (a comma list) names them, and
+only then does `version --json` list them in `commands`; without it they
+are unknown commands (`E_BAD_ARGS`), as before. The one such command today
+is `tags`, which waits for amendment 004:
+
+```bash
+export INTAKE_DEV_COMMANDS=tags
+bun run src/cli.ts tags <id|root>... --json         # income or placed releases, by sidecar ref
+bun run src/cli.ts tags --release-dir <abs> --json  # a library folder intake placed
+#   [--offline] [--refresh] [--mb <mbid>] [--discogs <release id>]
+```
+
+`tags` lists a release's current tags next to MusicBrainz (the beets shim's
+release mode), Discogs (with a token) and `artist-spelling.yaml` (ARTIST and
+ALBUMARTIST only), every v1 field for the album and each file, each
+difference with a hint (`better`, `worse`, `neutral`, `different`). It is
+read-only: no lock, no sidecar or journal write, nothing written in the
+release or root dir; only the caches are written. `--offline` uses the
+caches only and skips the hash lookup below; `--refresh` skips reading them.
+MusicBrainz results are cached in `<cache dir>/mb/release/` for 30 days.
+Positional refs are sidecar ids or root dirs; an id whose sidecar is gone is
+looked up in the journal. `--release-dir` never reads sidecars: it is
+refused at or under an income folder, and looked up in the journal by path,
+else (not with `--offline`, and only under a tier root) by its audio files'
+hashes, for a folder moved by hand. Only files keyed `flacmd5:`, `mp3sha1:`
+or `pcmsha1:` are writable (a later `tag-apply`); the others are listed in
+`not_writable`. A source that gives nothing leaves an issue on the release:
+`beets_unavailable`, `mb_release_not_found` (not found or unreachable: beets
+does not tell them apart), `shim_timeout`, `mb_offline_miss`,
+`discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
+`discogs_offline_miss`, `discogs_release_not_found`. A tag I/O helper that
+cannot run is `E_TAG_WRITER` for that release.
+
 ## Development
 
 ```bash

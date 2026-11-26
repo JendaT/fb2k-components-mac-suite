@@ -34,10 +34,12 @@
 // Discogs (discogsSource):
 // - Which release: `--discogs <id>`; else `identification.release_id` when
 //   `identification.source` is `discogs`; else the best search hit for
-//   album artist + album: the hits in search order whose catno and year
-//   agree where both are known, each fetched (one release fetch per hit,
-//   through the cache, at most MAX_DISCOGS_FETCHES) until one has as many
-//   tracks as the release has files.
+//   album artist + album (the caller's DiscogsQuery: the identification,
+//   else the sidecar's cluster, else the current tags). The hits are taken
+//   in search order; those whose catno or year disagrees with the query's
+//   (where both are known) are skipped, the others fetched (one release
+//   fetch per hit, through the cache, at most MAX_DISCOGS_FETCHES) until
+//   one has as many tracks as the release has files.
 // - Alternatives: search mode, up to 3 other hits, labelled from the search
 //   result plus the fetched release's track count (no extra requests). An
 //   id: as for MusicBrainz, from the identification.

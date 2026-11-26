@@ -58,6 +58,32 @@ export const TRACK_FIELDS = ["TITLE", "ARTIST", "TRACKNUMBER", "DISCNUMBER", "MU
 /** Values are always lists; [] means the field is absent. */
 export type TagValues = Partial<Record<TagField, string[]>>;
 
+// ---- the writable rule (tag plan, "Tag writer and hash safety") ----
+
+/**
+ * Question 1, working default: tags are written only to files whose
+ * audio_hash key survives a tag write. Every other key (`fsha1:`, a
+ * whole-file SHA1: m4a, ogg, ape, wv, dff and the FLAC decoder fallback)
+ * changes with any tag change, so such a file is not writable.
+ */
+export const WRITABLE_KEY_PREFIXES: readonly string[] = ["flacmd5:", "mp3sha1:", "pcmsha1:"];
+
+export type NotWritableReason = "fsha1_key" | "id3_unsupported" | "unsupported_format" | "unreadable";
+
+/**
+ * Why tags cannot be written to a file with audio_hash `key` that tag_io
+ * read as `file`, or null when they can: the key (WRITABLE_KEY_PREFIXES),
+ * then tag_io's refusal (stacked or unusual ID3, as execute), then a read
+ * error (a format tag_io cannot write, a file mutagen could not parse).
+ */
+export function notWritableReason(key: string, file: Pick<TagReadFile, "refused" | "error">): NotWritableReason | null {
+  if (!WRITABLE_KEY_PREFIXES.some((p) => key.startsWith(p))) return "fsha1_key";
+  if (file.refused) return "id3_unsupported";
+  if (file.error === "unsupported_format") return "unsupported_format";
+  if (file.error) return "unreadable";
+  return null;
+}
+
 /** The helper's protocol version and the mutagen version it runs (null when mutagen is missing). */
 export interface TagIoInfo {
   tag_io: number;

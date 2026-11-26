@@ -10,6 +10,7 @@ import { RulesError } from "./config.ts";
 import type { SidecarSummary } from "./sidecar.ts";
 import { cmdAssign, cmdBootstrap, cmdCollections, cmdIdentify } from "./commands-p2.ts";
 import { cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject } from "./commands-p3.ts";
+import { cmdTags } from "./commands-tags.ts";
 import type { TreeSpec } from "./bootstrap.ts";
 import type { Envelope, JsonError } from "./types.ts";
 
@@ -58,6 +59,11 @@ interface AllOpts extends CommonOpts {
   resume: boolean;
   age: number | null;
   relocateDj: boolean;
+  offline: boolean;
+  refresh: boolean;
+  mb: string | null;
+  discogs: string | null;
+  releaseDir: string | null;
 }
 
 /** Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before dispatch). */
@@ -79,6 +85,11 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
     resume: false,
     age: null,
     relocateDj: false,
+    offline: false,
+    refresh: false,
+    mb: null,
+    discogs: null,
+    releaseDir: null,
   };
   const args: string[] = [];
   const errors: JsonError[] = [];
@@ -124,7 +135,20 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
       const days = parseFloat(argv[++i] ?? "");
       if (!Number.isNaN(days)) opts.age = days;
     } else if (a === "--relocate-dj") opts.relocateDj = true;
-    else if (!cmd) cmd = a;
+    else if (a === "--offline") opts.offline = true;
+    else if (a === "--refresh") opts.refresh = true;
+    else if (a === "--mb" || a === "--discogs" || a === "--release-dir") {
+      // `tags`: one value each, given once. An option after it is not its
+      // value, so `--mb --json` still answers with an envelope.
+      const key = a === "--mb" ? "mb" : a === "--discogs" ? "discogs" : "releaseDir";
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) badArgs(`${a} needs an argument`);
+      else {
+        i++;
+        if (opts[key] !== null) badArgs(`${a} given twice`);
+        else opts[key] = v;
+      }
+    } else if (!cmd) cmd = a;
     else args.push(a);
   }
   return { cmd, args, opts, errors };
@@ -186,10 +210,33 @@ function printHuman(cmd: string, result: CommandResult): void {
 type Handler = (args: string[], opts: AllOpts) => CommandResult | Promise<CommandResult>;
 
 /**
- * The dispatch table: every command this CLI accepts. `version` reports its
- * keys as `commands` (doc 03 Versioning), so the list cannot drift from what
- * is dispatched.
+ * Commands built but not yet in doc 03 (tag plan, "Contract timing"):
+ * dispatched, and listed in `version`'s `commands`, only while the
+ * developer switch INTAKE_DEV_COMMANDS (a comma list) names them. Without
+ * it they are unknown commands. `tags` waits for amendment 004.
  */
+const DEV_COMMANDS: Record<string, Handler> = {
+  tags: (args, opts) => cmdTags(args, opts),
+};
+
+/** The developer commands INTAKE_DEV_COMMANDS names. */
+function enabledDevCommands(env: Record<string, string | undefined> = process.env): Set<string> {
+  return new Set((env.INTAKE_DEV_COMMANDS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
+}
+
+/**
+ * The dispatch table: every command this CLI accepts (COMMANDS, then the
+ * enabled DEV_COMMANDS). `version` reports its keys as `commands` (doc 03
+ * Versioning), so the list cannot drift from what is dispatched.
+ */
+function dispatchTable(): Record<string, Handler> {
+  const table: Record<string, Handler> = { ...COMMANDS };
+  const enabled = enabledDevCommands();
+  for (const [name, handler] of Object.entries(DEV_COMMANDS)) if (enabled.has(name)) table[name] = handler;
+  return table;
+}
+
+/** The commands in doc 03. */
 const COMMANDS: Record<string, Handler> = {
   scan: (args, opts) => cmdScan(args, opts),
   resolve: (args, opts) => cmdResolve(args, opts),
@@ -203,14 +250,15 @@ const COMMANDS: Record<string, Handler> = {
   status: (args, opts) => cmdStatus(args, opts),
   collections: () => cmdCollections(),
   income: () => cmdIncome(),
-  version: () => cmdVersion(Object.keys(COMMANDS)),
+  version: () => cmdVersion(Object.keys(dispatchTable())),
   bootstrap: (_args, opts) => cmdBootstrap(opts),
 };
 
 async function main(): Promise<number> {
   const { cmd, args, opts, errors: argErrors } = parseArgs(process.argv.slice(2));
   let result: CommandResult;
-  const handler = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
+  const table = dispatchTable();
+  const handler = Object.hasOwn(table, cmd) ? table[cmd] : undefined;
   if (handler && argErrors.length > 0) {
     result = { data: null, errors: argErrors, exitCode: 2 };
   } else if (handler) {
