@@ -847,7 +847,7 @@ keeps its line up to date.
   | Operation | While it runs | Result |
   |---|---|---|
   | Propose | "Proposing 3 albums…", "Proposing Artist – Album…" | "Proposed 3 albums" |
-  | Chunked propose (more than 4 roots: Propose, after an assign or a scan) | "Proposing 49 albums…" until the first chunk ends or roots are skipped, then "Proposing 10/49: Artist – Album" (10 handled, skipped ones included; the chunk running starts with that album) or "Proposing 10/49" between chunks | "Proposed 49 albums", "Propose failed: 3 of 49 albums" (counting the roots proposed or failed; skipped ones are left out), "Propose failed: all 49 albums skipped (not resolved now)", "Propose failed: <stop reason>" |
+  | Chunked propose (more than 4 roots: Propose, after an assign or a scan) | "Proposing 49 albums…" until the first chunk ends or roots are skipped, then "Proposing 10/49: Artist – Album" (10 handled, skipped ones included; the chunk running starts with that album) or "Proposing 10/49" between chunks | "Proposed 49 albums", "Propose failed: 3 of 49 albums" (counting the roots proposed or failed; skipped ones are left out), "Propose failed: all 49 albums skipped (not resolved now)", "Propose failed: <stop reason>", "Propose failed: chunk 3 hit the 15-min limit" (chunk 3 killed at the cap; the detail, the stop line, keeps "the chunk was terminated at the 15-minute cap") |
   | Assign to X, Assign to other collection… | "Assigning 3 albums…", then "Proposing 2 albums…" for the propose after it | "Assigned 3 albums", "Assigned and proposed 2 albums" |
   | Approve, Reject… | "Approving 3 albums…", "Rejecting 3 albums…" | "Approved 3 albums", "Rejected 3 albums" |
   | Execute placement… dry run | "Checking placement of 3 albums…" | "Checked placement of 3 albums" |
@@ -867,8 +867,10 @@ keeps its line up to date.
   for some roots ends its entry as "Assign failed: <k> of <n> albums" even
   when the propose after it succeeded; the Delete flow's sidecar reads end
   as "Row count failed: …" when a file list could not be read. A scan names
-  no roots: its reason is its first error as "CODE: msg", "stopped at the
-  15-minute cap", "cancelled" or "not started". A scan that exited 1 ends
+  no roots: its reason is its first error as "CODE: msg", "hit the 15-min
+  limit" (killed at the cap: "Scan failed: hit the 15-min limit", short for
+  the narrow pill; its console line and detail keep the full error),
+  "cancelled" or "not started". A scan that exited 1 ends
   its entry as "Scan failed: …" even when the propose after it succeeded
   (that propose's failure, if any, goes into the detail); a propose after a
   clean scan that fails shows "Propose failed: …". A result

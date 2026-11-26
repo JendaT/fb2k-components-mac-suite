@@ -53,6 +53,7 @@ ProposeChainStop proposeChainStopFor(const EnvelopeResult &envelope) {
         case CliOutcome::Timeout:
             // A mutating call is killed only at the hard cap (ReportAtBudget).
             out.stop = true;
+            out.hardCap = true;
             out.reason = "the chunk was terminated at the 15-minute cap";
             break;
         case CliOutcome::NoCli:
@@ -235,6 +236,14 @@ std::string ProposeChain::stopLine(const std::string &reason) const {
     const std::vector<std::string> left = notProposed();
     if (!left.empty()) out += "; " + plural(left.size(), "root", "roots") + " not proposed: " + joined(left, " ");
     return out;
+}
+
+std::string ProposeChain::stopShortReason(const ProposeChainStop &stop) const {
+    if (!stop.hardCap) return stop.reason;
+    // The chunk killed is the one recorded last (one chunk in flight at a
+    // time, numbered as handed out).
+    if (chunksRecorded_ == 0) return "hit the 15-min limit";
+    return "chunk " + std::to_string(chunksRecorded_) + " hit the 15-min limit";
 }
 
 ActivityResult ProposeChain::result() const {

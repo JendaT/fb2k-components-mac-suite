@@ -243,7 +243,9 @@ void testFailures() {
     CHECK(o.exit == AutoScanExit::CapKilled, "E_CLI_TIMEOUT (killed at the cap): CapKilled");
     CHECK(o.line == "auto-scan: share failed: E_CLI_TIMEOUT: still running at the hard cap; terminated",
           "the failed line");
-    CHECK(!o.activity.succeeded && o.activity.reason == "stopped at the 15-minute cap", "status bar: the cap");
+    CHECK(!o.activity.succeeded && o.activity.reason == "hit the 15-min limit", "status bar: the cap, short");
+    CHECK(resultLine(o) == "Scan failed: hit the 15-min limit", "status bar text: short for the narrow pill");
+    CHECK(o.activity.detail == o.line, "the detail keeps the full line");
 
     EnvelopeResult cancelled;
     cancelled.outcome = CliOutcome::Cancelled;

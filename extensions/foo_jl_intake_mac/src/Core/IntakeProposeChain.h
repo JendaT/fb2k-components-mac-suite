@@ -72,7 +72,12 @@
 //  A stop (stopLine): "propose: stopped after chunk 9 of 13 (<reason>)", or
 //  "stopped before the first chunk (<reason>)" when none was recorded, then
 //  the tally so far ("; done for 34 of 36 roots; failed: <ids>", the
-//  skipped) and "; 13 roots not proposed: <ids>" (notProposed()).
+//  skipped) and "; 13 roots not proposed: <ids>" (notProposed()). The
+//  status bar's reason (stopShortReason) is the stop's reason, except at
+//  the hard cap, where the narrow pill gets "chunk 9 hit the 15-min limit"
+//  (the chunk recorded last: the one killed); the stop line (also the
+//  status-bar entry's detail) keeps the full "the chunk was terminated at
+//  the 15-minute cap".
 //
 //  Progress (progress): done of total for the status bar's n/m, and the
 //  root the chunk in flight starts with (its album is the one worked on
@@ -141,7 +146,12 @@ struct ProposeChunk {
 
 struct ProposeChainStop {
     bool stop = false;
-    std::string reason;  // for the stop line and the status bar ("the chunk was terminated at the 15-minute cap")
+    // Killed at the 15-minute hard cap: the status bar shows the short
+    // reason (ProposeChain::stopShortReason), which names the chunk.
+    bool hardCap = false;
+    // For the stop line ("the chunk was terminated at the 15-minute cap"),
+    // and the status bar's reason for every stop but the hard cap.
+    std::string reason;
 };
 
 // Stop or go on after a chunk with this envelope (see the top of this file).
@@ -207,6 +217,10 @@ public:
     ActivityResult result() const;
     // The stop's Info line and status bar detail (see the top of this file).
     std::string stopLine(const std::string &reason) const;
+    // The status bar's reason for `stop`, called after record() of the chunk
+    // that stopped the chain: "chunk 3 hit the 15-min limit" at the hard
+    // cap, else stop.reason (see the top of this file).
+    std::string stopShortReason(const ProposeChainStop &stop) const;
 
 private:
     bool known(const std::string &id) const { return known_.count(id) != 0; }
