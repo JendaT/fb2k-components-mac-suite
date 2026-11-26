@@ -44,6 +44,17 @@ export const TAG_FIELDS = [
 
 export type TagField = (typeof TAG_FIELDS)[number];
 
+/**
+ * The fields the tag comparison lists once per release (tag plan, "Fields
+ * (v1)"): the album fields and the album-level ID tags.
+ */
+export const ALBUM_FIELDS = [
+  "ALBUM", "ALBUMARTIST", "DATE", "LABEL", "CATALOGNUMBER", "MUSICBRAINZ_ALBUMID", "DISCOGS_RELEASE_ID",
+] as const satisfies readonly TagField[];
+
+/** The fields the tag comparison lists per file: the track fields and the track-level ID tag. */
+export const TRACK_FIELDS = ["TITLE", "ARTIST", "TRACKNUMBER", "DISCNUMBER", "MUSICBRAINZ_TRACKID"] as const satisfies readonly TagField[];
+
 /** Values are always lists; [] means the field is absent. */
 export type TagValues = Partial<Record<TagField, string[]>>;
 
