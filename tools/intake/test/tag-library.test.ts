@@ -5,8 +5,10 @@
 // copied; an injected failure in each phase renames everything back; an edit
 // between prepare and swap is caught; uchg on files, the release dir and a
 // disc dir is handled and restored; the library form's checks; the album
-// lock; addressing by --release-dir (by path, by hashes after a manual move)
-// and by an id whose sidecar is gone.
+// lock; --all-better comparing with no lock held (another writer takes the
+// lock meanwhile, an edit made meanwhile is a conflict, a root placed
+// meanwhile gets the library write); addressing by --release-dir (by path,
+// by hashes after a manual move) and by an id whose sidecar is gone.
 //
 // Logic cases use fake FLAC files (libwrite-helpers.ts: the audio_hash key is
 // the STREAMINFO MD5, the tags a JSON block) and a fake tag_io that rewrites
@@ -14,7 +16,7 @@
 // (skipped when there is none). Synthetic names, temp dirs, no network.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveReleases } from "../src/address.ts";
 import { audioHash } from "../src/audioHash.ts";
@@ -23,14 +25,17 @@ import { cmdTags, type TagsRelease } from "../src/commands-tags.ts";
 import { appendJournal, nextSeq, readJournal } from "../src/journal.ts";
 import { libWriteHooks, type LibWriteStep } from "../src/libwrite.ts";
 import { lockDefaults, readLockHolder } from "../src/lock.ts";
-import { serializeSidecar } from "../src/sidecar.ts";
+import type { ShimReleaseResult } from "../src/providers.ts";
+import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
 import type { TagIoClient } from "../src/tagio.ts";
-import type { JsonError } from "../src/types.ts";
+import type { JsonError, Status } from "../src/types.ts";
 import { isolatedEnv } from "./helpers.ts";
 import {
   clearUchgTree, editFakeTags, fakeTags, fileTagIo, hasUchg, OLD_MTIME_S, placeRelease, setUchg, snapshot, tempDirsIn, undoFiles, undoRoot,
 } from "./libwrite-helpers.ts";
-import { closeWorld, findMutagenPython, NO_DISCOGS, nextId, openWorld, sidecar, writeRules, type World } from "./tagapply-helpers.ts";
+import {
+  closeWorld, findMutagenPython, MBID, mbRelease, NO_DISCOGS, nextId, openWorld, sidecar, writeRules, type World,
+} from "./tagapply-helpers.ts";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const HOLDER = join(import.meta.dir, "fakes", "lock-holder.ts");
@@ -488,6 +493,113 @@ describe("the album lock", () => {
       // A killed holder leaves its (now stale) lock file: remove it, so no later test file sees a lock.
       if (readLockHolder(rel.id)?.pid === child.pid) rmSync(join(locks, `${rel.id}.lock`));
     }
+  }, 30_000);
+});
+
+// ---------------------------------------------------------------- --all-better compares outside the lock
+
+describe("--all-better: the comparison runs with no album lock held", () => {
+  const PATHS = [F1, F2, F3];
+  /** Tags without the MusicBrainz ids and LABEL: the identification's release (by id) fills them. */
+  const BARE = Object.fromEntries(PATHS.map((p, i) => [p, { TITLE: [`Track ${i + 1}`], ARTIST: ["Example Artist"], ALBUM: ["Example Album"], TRACKNUMBER: [String(i + 1)] }]));
+  const locks = () => join(process.env.INTAKE_CACHE_DIR!, "locks");
+  /** A shim release mode that runs `meanwhile` before it answers: the slow source. */
+  const slowShim = (meanwhile: () => Promise<void>) => ({
+    calls: 0,
+    async release(): Promise<ShimReleaseResult> {
+      this.calls++;
+      await meanwhile();
+      return { release: mbRelease(PATHS, { date: null }) };
+    },
+  });
+  /** Run lock-holder.ts in `mode` with `args`; its exit code, stdout and how long it took. */
+  async function holder(mode: string, args: string[]): Promise<{ code: number; out: string; ms: number }> {
+    const t0 = Date.now();
+    const child = Bun.spawn([process.execPath, "run", HOLDER, mode, locks(), ...args], { env: { ...process.env }, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
+    const code = await child.exited;
+    return { code, out: (await new Response(child.stdout).text()).trim(), ms: Date.now() - t0 };
+  }
+
+  test("another writer takes and releases the album lock while the comparison waits; the checks and the write hold it", async () => {
+    const rel = placeRelease(w, BARE);
+    const other: { code: number; out: string; ms: number }[] = [];
+    const shim = slowShim(async () => {
+      other.push(await holder("hold", [rel.id, "propose", join(w.tmp, `ready-${++w.seq}`), "50"]));
+    });
+    const holders: (string | null)[] = [];
+    const tagIo = fileTagIo({ onRead: () => holders.push(readLockHolder(rel.id)?.command ?? null) });
+    const r = await apply([rel.id], { allBetter: true }, tagIo, { shim });
+    expect(other).toEqual([{ code: 0, out: "", ms: expect.any(Number) }]); // not busy
+    expect(other[0]!.ms).toBeLessThan(lockDefaults.waitMs);
+    expect(r.errors).toEqual([]);
+    expect(r.reply).toMatchObject({ mode: "written", recovered: null, undo_id: expect.stringMatching(UNDO_ID), skipped: [] });
+    expect(r.reply.applied.map((a) => [a.path, a.field])).toEqual([
+      ...PATHS.map((p) => [p, "LABEL"]), ...PATHS.map((p) => [p, "CATALOGNUMBER"]), ...PATHS.map((p) => [p, "MUSICBRAINZ_ALBUMID"]),
+      ...PATHS.map((p) => [p, "MUSICBRAINZ_TRACKID"]),
+    ]);
+    // The comparison's read had no lock; the check read and the copies' read-back had it.
+    expect(holders[0]).toBeNull();
+    expect(holders.length).toBeGreaterThan(1);
+    expect([...new Set(holders.slice(1))]).toEqual(["tag-apply"]);
+    expect(readLockHolder(rel.id)).toBeNull();
+    expect(fakeTags(join(rel.dir, F2))).toMatchObject({ LABEL: ["Example Records"], MUSICBRAINZ_TRACKID: ["r-2"] });
+  }, 30_000);
+
+  test("a file another writer edits under the lock between the comparison and the write: conflict rows, the edit kept", async () => {
+    const rel = placeRelease(w, BARE);
+    const edits: { code: number; out: string; ms: number }[] = [];
+    const shim = slowShim(async () => {
+      edits.push(await holder("edit", [rel.id, join(rel.dir, F1), JSON.stringify({ ...BARE[F1], LABEL: ["Edited Label"] })]));
+      edits.push(await holder("edit", [rel.id, join(rel.dir, F2), JSON.stringify({ ...BARE[F2], MUSICBRAINZ_TRACKID: ["edited-id"] })]));
+    });
+    const r = await apply([rel.id], { allBetter: true }, fileTagIo(), { shim });
+    expect(edits.map((e) => [e.code, e.out])).toEqual([[0, ""], [0, ""]]);
+    expect(r.errors).toEqual([]);
+    expect(r.reply.skipped).toHaveLength(2);
+    expect(r.reply.skipped).toEqual(expect.arrayContaining([
+      { path: F1, field: "LABEL", scope: "album", reason: "conflict" },
+      { path: F2, field: "MUSICBRAINZ_TRACKID", scope: "track", reason: "conflict" },
+    ]));
+    expect(fakeTags(join(rel.dir, F1)).LABEL).toEqual(["Edited Label"]);
+    expect(fakeTags(join(rel.dir, F2)).MUSICBRAINZ_TRACKID).toEqual(["edited-id"]);
+    expect(fakeTags(join(rel.dir, F2)).LABEL).toEqual(["Example Records"]);
+    expect(fakeTags(join(rel.dir, F3))).toMatchObject({ LABEL: ["Example Records"], MUSICBRAINZ_TRACKID: ["r-3"] });
+  }, 30_000);
+
+  test("a root placed while it was compared gets the library write; one gone to placing is E_BAD_STATUS", async () => {
+    /** A placed release turned back into an approved income root: its files copied into the root dir, the sidecar approved. */
+    const approved = () => {
+      const rel = placeRelease(w, BARE);
+      for (const p of PATHS) copyFileSync(join(rel.dir, p), join(rel.root!, p));
+      const setStatus = (status: Status) => {
+        const sc = readSidecar(rel.sidecarPath!)!;
+        sc.status = status;
+        writeFileSync(rel.sidecarPath!, serializeSidecar(sc));
+      };
+      setStatus("approved");
+      return { rel, setStatus };
+    };
+    /** The income root's audio files (the sidecar is the shim's to change). */
+    const audio = (dir: string) => Object.fromEntries(Object.entries(snapshot(dir)).filter(([k]) => k !== ".intake.json"));
+    const { rel, setStatus } = approved();
+    const income = audio(rel.root!);
+    const lines = journal().length;
+    const r = await apply([rel.id], { allBetter: true }, fileTagIo(), { shim: slowShim(async () => setStatus("placed")) });
+    expect(r.errors).toEqual([]);
+    expect(r.reply).toMatchObject({ id: rel.id, root_path: rel.root, release_dir: rel.dir, mode: "written", undo_id: expect.stringMatching(UNDO_ID) });
+    expect(fakeTags(join(rel.dir, F1))).toMatchObject({ LABEL: ["Example Records"], MUSICBRAINZ_ALBUMID: [MBID] });
+    expect(audio(rel.root!)).toEqual(income); // the income copies untouched, no tag_choices stored
+    expect(readSidecar(rel.sidecarPath!)!.tag_choices).toBeUndefined();
+    expect(journal().slice(lines)).toEqual([expect.objectContaining({ event: "retagged", sidecar_id: rel.id, undo_id: r.reply.undo_id })]);
+    expect(readLockHolder(rel.id)).toBeNull();
+
+    const gone = approved();
+    const before = audio(gone.rel.root!);
+    const placing = await apply([gone.rel.id], { allBetter: true }, fileTagIo(), { shim: slowShim(async () => gone.setStatus("placing")) });
+    expect(placing.errors).toEqual([{ code: "E_BAD_STATUS", msg: "cannot apply tags from status placing", path: gone.rel.root }]);
+    expect(audio(gone.rel.root!)).toEqual(before);
+    expect(readSidecar(gone.rel.sidecarPath!)).toMatchObject({ status: "placing" });
+    expect(readSidecar(gone.rel.sidecarPath!)!.tag_choices).toBeUndefined();
   }, 30_000);
 });
 

@@ -28,13 +28,14 @@
 //   "user"`, `releases` from the file. A `source: "user"` value is stored as
 //   typed.
 // - `--all-better`: the comparison `tags` builds (commands-tags comparator,
-//   with `--mb`/`--discogs`), built before the lock (it may wait on the
-//   network); then hints.ts selectAllBetter with `--fields`. Each selected
-//   row becomes a change whose expect is the current value the comparison
-//   showed; `by: "all-better"`; `releases` the ones the comparison used.
-//   selectAllBetter's `ambiguous` rows are reported as skipped; the rows it
-//   leaves out by design (an artist field not named, typography, an ID3v2.3
-//   join, an id change) are not rows: they were never "better" to apply.
+//   with `--mb`/`--discogs`); then hints.ts selectAllBetter with `--fields`.
+//   Each selected row becomes a change whose expect is the current value the
+//   comparison showed; `by: "all-better"`; `releases` the ones the comparison
+//   used. selectAllBetter's `ambiguous` rows are reported as skipped; the
+//   rows it leaves out by design (an artist field not named, typography, an
+//   ID3v2.3 join, an id change) are not rows: they were never "better" to
+//   apply. The comparison and the selection run with no album lock held, in
+//   every form (see "Every form" below).
 // - Folder name (question 3, tagchoices.ts FOLDER_NAME_CHOICE_FIELDS):
 //   album-level choices of ALBUMARTIST, ALBUM, DATE, LABEL and CATALOGNUMBER
 //   name the target folder, never the collection. When the root has a
@@ -56,7 +57,10 @@
 // - `--choices`/`--all-better`: the same checks as before placement against
 //   the library files' tags (bad_path, unknown_field, not_writable,
 //   bad_expect, the album expect list, conflict), then the two-phase write
-//   (libwrite.ts writeLibrary). Nothing is stored in the sidecar.
+//   (libwrite.ts writeLibrary). Nothing is stored in the sidecar. For
+//   `--all-better` the lock taken while addressing is let go for the
+//   comparison and taken again (with another recovery) for the checks and
+//   the write.
 //   `mode: "written"`, `undo_id` the new undo record (null when no value
 //   changed). A field tag_io finds changed at write time is skipped
 //   `conflict`.
@@ -78,6 +82,18 @@
 //   before placement).
 //
 // Every form:
+// - `--all-better` never holds the album lock while it compares: the
+//   MusicBrainz and Discogs lookups can wait minutes (the Discogs rate
+//   limit), and any other writer of the album (an auto-propose, a user
+//   action) would get E_LOCKED after 5 s. The changes are selected first;
+//   then the lock is taken, the sidecar re-read (before placement) and the
+//   changes checked against the files as they are now: the store-time
+//   expect check and tag_io's compare-and-set turn whatever changed in
+//   between into `conflict` rows. A status that changed in between is
+//   handled as it would be if it had been addressed now: a root placed
+//   meanwhile gets the library write (addressed again by its sidecar id,
+//   locked and recovered), `placing`, `new` or `rejected` is E_BAD_STATUS.
+//   `--choices` does no lookups and is checked under the lock as before.
 // - `--remember-artist` (and every apply when REMEMBER_SPELLING_ONLY_WHEN_ASKED
 //   is false): each value entry of every applied ARTIST/ALBUMARTIST change is
 //   remembered in artist-spelling.yaml (rules.ts rememberSpelling) and the
@@ -132,6 +148,9 @@ const BEFORE_PLACEMENT: ReadonlySet<Status> = new Set<Status>(["resolved", "prop
 
 /** Statuses refused in every form (placing is refused by the addressing). */
 const REFUSED: ReadonlySet<Status> = new Set<Status>(["new", "rejected"]);
+
+/** Sidecar statuses whose release is in the library (address.ts). */
+const LIBRARY: ReadonlySet<Status> = new Set<Status>(["placed", "gc_done"]);
 
 /** The fields `remember` reads. */
 const ARTIST_FIELDS: ReadonlySet<TagField> = new Set<TagField>(["ARTIST", "ALBUMARTIST"]);
@@ -255,6 +274,8 @@ function rememberSpellings(changes: readonly { field: TagField; value: string[] 
 interface LibrarySession {
   prepare: (dir: string, id: string | null, errors: JsonError[]) => Promise<boolean>;
   recovered: (dir: string) => "finished" | "rolled_back" | null;
+  /** Let go of every lock held so far (the outcomes are kept); a later prepare takes its lock again. */
+  unlock: () => void;
   release: () => void;
 }
 
@@ -262,6 +283,10 @@ function librarySession(): LibrarySession {
   const locks: LockHandle[] = [];
   const held = new Set<string>();
   const outcomes = new Map<string, "finished" | "rolled_back">();
+  const unlock = () => {
+    for (const l of locks.splice(0).reverse()) l.release();
+    held.clear();
+  };
   return {
     async prepare(dir, id, errors) {
       const journalPath = loadP3Config().journal_path;
@@ -294,9 +319,8 @@ function librarySession(): LibrarySession {
       return true;
     },
     recovered: (dir) => outcomes.get(dir) ?? null,
-    release() {
-      for (const l of locks.reverse()) l.release();
-    },
+    unlock,
+    release: unlock,
   };
 }
 
@@ -349,12 +373,29 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
     const release = releases[0]!;
     if (release.status !== null && REFUSED.has(release.status))
       return fail("E_BAD_STATUS", `cannot apply tags from status ${release.status}`, release.root_path);
-    const pending: Pending = { file, compare, fields, remember, rdir };
+    const pending: Pending = { file, compare, fields, remember, rdir, session, proposed: null };
+    if (applying) {
+      // The changes, before the checks and the write. --all-better's comparison
+      // runs with no album lock held (see "Every form"): the lock taken while
+      // addressing is let go, and taken again (with another recovery) after.
+      if (opts.allBetter) session?.unlock();
+      pending.proposed = await proposedChanges(release, pending, errors);
+      if (!pending.proposed) return { data: null, errors, exitCode: 2 };
+      if (opts.allBetter && session && release.files_from === "library" && !(await session.prepare(release.release_dir!, release.id, errors)))
+        return { data: null, errors, exitCode: 2 };
+    }
     if (release.files_from === "library") return await libraryApply(release, opts, deps, pending, session?.recovered(release.release_dir!) ?? null);
     return await beforePlacement(release, opts, deps, pending);
   } finally {
     session?.release();
   }
+}
+
+/** What a --choices or --all-better call proposes (proposedChanges). */
+interface Proposed {
+  proposed: ProposedChange[];
+  preSkipped: SkippedRow[];
+  releasesUsed: TagChoices["releases"];
 }
 
 interface Pending {
@@ -363,14 +404,14 @@ interface Pending {
   fields: TagField[] | undefined;
   remember: boolean;
   rdir: string | null;
+  /** The library locks and recoveries (null on a dry run). */
+  session: LibrarySession | null;
+  /** The changes of a --choices or --all-better call, selected before the lock; null for the other forms. */
+  proposed: Proposed | null;
 }
 
 /** The changes a --choices or --all-better call proposes (the comparison: may wait on the network); null after pushing errors. */
-async function proposedChanges(
-  release: Release,
-  p: Pending,
-  errors: JsonError[],
-): Promise<{ proposed: ProposedChange[]; preSkipped: SkippedRow[]; releasesUsed: TagChoices["releases"] } | null> {
+async function proposedChanges(release: Release, p: Pending, errors: JsonError[]): Promise<Proposed | null> {
   if (!p.compare) return { proposed: p.file?.changes ?? [], preSkipped: [], releasesUsed: p.file?.releases ?? { mb: null, discogs: null } };
   const row = await p.compare(release, errors);
   if (!row) return null;
@@ -392,16 +433,12 @@ async function beforePlacement(release: Release, opts: TagApplyOpts, deps: TagAp
   const root: RootRef = { dir: release.root_path!, sidecarPath: release.sidecar_path!, sidecar: release.sidecar! };
   if (opts.recover) return ok(emptyReply(release, "recovered"));
 
-  // -- the changes (--all-better: before the lock, it may wait on the network) --
+  // -- under the lock (the changes were selected before it: cmdTagApply) --
   const errors: JsonError[] = [];
-  const proposed = opts.clear ? { proposed: [], preSkipped: [], releasesUsed: { mb: null, discogs: null } } : await proposedChanges(release, p, errors);
-  if (!proposed) return { data: null, errors, exitCode: 2 };
-
-  // -- under the lock --
   const lock = lockRoot(root, "tag-apply", opts.dryRun, errors);
   if (!lock) return { data: null, errors, exitCode: 2 };
   try {
-    return await storeLocked(root, opts, deps, p, proposed);
+    return await storeLocked(root, opts, deps, p);
   } catch (e) {
     if (!(e instanceof TagIoError)) throw e;
     return fail("E_TAG_WRITER", `the tag I/O helper failed: ${e.message}`, root.dir);
@@ -417,15 +454,13 @@ function emptyReply(release: Release, mode: TagApplyData["mode"]): TagApplyData 
   };
 }
 
-async function storeLocked(
-  root: RootRef,
-  opts: TagApplyOpts,
-  deps: TagApplyDeps,
-  p: Pending,
-  proposed: { proposed: ProposedChange[]; preSkipped: SkippedRow[]; releasesUsed: TagChoices["releases"] },
-): Promise<CommandResult<TagApplyData | null>> {
+async function storeLocked(root: RootRef, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
   const sc: Sidecar = root.sidecar;
-  if (!BEFORE_PLACEMENT.has(sc.status)) return fail("E_BAD_STATUS", `cannot apply tags from status ${sc.status}`, root.dir);
+  if (!BEFORE_PLACEMENT.has(sc.status)) {
+    // Placed since the changes were selected: the library write, as if addressed now (the lock is held: the session's take nests).
+    if (p.proposed && p.session && LIBRARY.has(sc.status)) return await placedMeanwhile(sc.id, opts, deps, p);
+    return fail("E_BAD_STATUS", `cannot apply tags from status ${sc.status}`, root.dir);
+  }
   const reply: TagApplyData = {
     id: sc.id, root_path: root.dir, release_dir: null, mode: opts.clear ? "cleared" : "stored", recovered: null, applied: [], skipped: [],
     target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
@@ -443,6 +478,7 @@ async function storeLocked(
   }
 
   // The files as the sidecar has them now (a resolve --force may have changed them since the early read).
+  const proposed = p.proposed!;
   const files = sc.files.filter((f) => !f.quality_shadow).map((f) => ({ path: f.path, audio_hash: f.audio_hash }));
   const reads = await readTags(deps.tagIo ?? subprocessTagIo(), root.dir, files.map((f) => f.path));
   const checked = validateChanges(proposed.proposed, { files, reads, albumIdFillOnly: opts.allBetter });
@@ -465,6 +501,21 @@ async function storeLocked(
   writeSidecarWithEvent(root, "tag_choices_stored", opts.dryRun);
   if (spelling && !opts.dryRun) saveArtistSpelling(p.rdir!, spelling);
   return ok(reply);
+}
+
+/**
+ * A root placed between the selection of its changes and the lock: addressed
+ * again by its sidecar id (address.ts; the session takes the album lock,
+ * nested in the one held, and recovers), then the library form with the
+ * changes already selected.
+ */
+async function placedMeanwhile(id: string, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
+  const errors: JsonError[] = [];
+  const now = await resolveReleases([id], { releaseDir: null, offline: false }, errors, { ...deps, prepareLibrary: p.session!.prepare });
+  if (errors.length > 0) return { data: null, errors, exitCode: 2 };
+  const release = now.find((r) => r.id === id && r.files_from === "library");
+  if (!release) return fail("E_BAD_STATUS", `cannot apply tags: ${id} is no longer before placement`, null);
+  return await libraryApply(release, opts, deps, p, p.session!.recovered(release.release_dir!));
 }
 
 /**
@@ -568,9 +619,8 @@ async function libraryApply(
       if (opts.dryRun) return ok(reply);
       return await write(reads, plan.changes, record, null);
     }
-    const errors: JsonError[] = [];
-    const proposed = await proposedChanges(release, p, errors);
-    if (!proposed) return { data: null, errors, exitCode: 2 };
+    // The changes were selected before the lock (cmdTagApply); checked against the files as they are now.
+    const proposed = p.proposed!;
     const reads = await readTags(tagIo, dir, release.files.map((f) => f.path));
     const checked = validateChanges(proposed.proposed, { files: release.files, reads, albumIdFillOnly: opts.allBetter });
     reply.applied = checked.applied;

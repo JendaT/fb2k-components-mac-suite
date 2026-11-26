@@ -18,10 +18,15 @@
 //       take the path lock of a root that has no sidecar yet (as "scan"),
 //       write readyFile, wait delayMs, copy sidecarFile to
 //       <rootDir>/.intake.json, release.
+//   edit <dir> <name> <fakeFlac> <tagsJson>
+//       take the lock as "propose" (the default wait), rewrite the fake
+//       FLAC's tags (test/libwrite-helpers.ts) to tagsJson, release. A
+//       LockBusyError prints "busy" and exits 3.
 
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acquireLock, LockBusyError, lockHooks, lockNameForDir, lockPath } from "../../src/lock.ts";
+import { editFakeTags } from "../libwrite-helpers.ts";
 
 const [mode, dir, ...rest] = process.argv.slice(2);
 if (!mode || !dir) throw new Error("usage: lock-holder.ts <mode> <dir> ...");
@@ -80,6 +85,17 @@ if (mode === "hold") {
   await Bun.sleep(Number(delayMs));
   copyFileSync(sidecarFile, join(rootDir, ".intake.json"));
   lock.release();
+} else if (mode === "edit") {
+  const [name, file, tags] = rest as [string, string, string];
+  try {
+    const lock = acquireLock(name, { command: "propose", dir });
+    editFakeTags(file, JSON.parse(tags));
+    lock.release();
+  } catch (e) {
+    if (!(e instanceof LockBusyError)) throw e;
+    console.log("busy");
+    process.exit(3);
+  }
 } else {
   throw new Error(`unknown mode ${mode}`);
 }
