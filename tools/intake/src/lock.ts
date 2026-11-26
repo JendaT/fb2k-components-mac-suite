@@ -5,24 +5,29 @@
 // `root_<sha1 of its NFC real path>` (lockNameForDir), or a fixed internal
 // name (the Discogs rate limiter's). Never a path.
 //
-// The file holds one JSON line: host, pid, the process start time (`ps -o
-// lstart=`), the command, a timestamp and a random nonce, so no two lock
-// instances have the same content. It is written in full to a temp file
+// The file holds one JSON line: host, the machine's hardware UUID
+// (IOPlatformUUID from ioreg), pid, the process start time (`ps -o lstart=`),
+// the command, a timestamp and a random nonce, so no two lock instances have
+// the same content. It is written in full to a temp file
 // opened with O_EXCL, then hard-linked to `<name>.lock`: link() creates the
 // name atomically or fails with EEXIST, as O_EXCL does, and the name never
 // appears empty or half-written. A file that is empty or half-written anyway
 // (not one line of valid JSON) counts as held, never stale.
 //
-// Stale: on this host, the holder's pid is gone, or the pid now belongs to a
-// process with another start time (pid reuse). Another host's lock is never
-// taken over. A stale lock is removed only by the process that wins the
+// Stale: on this machine, the holder's pid is gone, or the pid now belongs
+// to a process with another start time (pid reuse). Another machine's lock is
+// never taken over. "This machine" means the same hardware UUID, whatever the
+// hostname: a Mac's hostname changes (DHCP, a Bonjour conflict rename to
+// "-2"), and a lock written under the old name must still go stale. When the
+// lock or this process has no machine id (ioreg missing or failed, or a lock
+// written before the field existed), the hostname decides, as before. A stale lock is removed only by the process that wins the
 // break token for that exact content (`<name>.lock.break-<sha1 of content>`,
 // itself O_EXCL + link), after re-reading the lock and finding the same
 // content. A lock instance is removed only by its holder or by that token's
 // winner, so a lock taken by someone else in between (other content) is never
 // deleted, and two takers of one stale lock cannot both win: the loser finds
 // the token taken, or the lock changed. A break token whose own holder died
-// is broken the same way, one level further.
+// is broken the same way (same rules), one level further.
 //
 // A second writer polls for up to lockDefaults.waitMs (5 s), then gets a
 // LockBusyError naming the holder. The holder releases with release() on
@@ -42,10 +47,12 @@ import { cacheDir, SIDECAR_ID_RE, sha1Hex } from "./util.ts";
 export const lockDefaults = { waitMs: 5000, pollMs: 50 };
 
 /**
- * Test seam: `beforeBreak` runs after a lock was judged stale and before the
- * takeover starts, so a race test can widen that window (test/lock.test.ts).
+ * Test seams: `beforeBreak` runs after a lock was judged stale and before the
+ * takeover starts, so a race test can widen that window (test/lock.test.ts);
+ * `machineId` replaces this process's machine id (ioreg), null for none
+ * (test/lock-machine.test.ts).
  */
-export const lockHooks: { beforeBreak?: () => void } = {};
+export const lockHooks: { beforeBreak?: () => void; machineId?: () => string | null } = {};
 
 /** The Discogs rate limiter's state file lock (src/discogs.ts). */
 export const DISCOGS_LIMITER_LOCK = "discogs-limiter";
@@ -75,6 +82,8 @@ export function lockNameForDir(dir: string): string {
 
 export interface LockHolder {
   host: string;
+  /** The machine's IOPlatformUUID, or null (ioreg missing or failed; absent in older lock files). */
+  machine?: string | null;
   pid: number;
   /** `ps -o lstart=` of the holder (TZ=UTC, LC_ALL=C), or null when ps gave none. */
   start: string | null;
@@ -127,8 +136,10 @@ export interface LockHandle {
 // ---- process facts --------------------------------------------------------
 
 const PS = existsSync("/bin/ps") ? "/bin/ps" : "ps";
+const IOREG = "/usr/sbin/ioreg";
 let ownHost: string | null = null;
 let ownStart: string | null | undefined;
+let ownMachine: string | null | undefined;
 
 function host(): string {
   ownHost ??= hostname();
@@ -153,6 +164,44 @@ export function processStartTime(pid: number): string | null {
   } catch {
     return null;
   }
+}
+
+/** The IOPlatformUUID in `ioreg -rd1 -c IOPlatformExpertDevice` output, or null. */
+export function parseIoregUuid(text: string): string | null {
+  const m = /"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})"/.exec(text);
+  return m ? m[1]!.toUpperCase() : null;
+}
+
+/** This machine's hardware UUID from ioreg (macOS), or null when ioreg is missing or fails. */
+export function hardwareUuid(): string | null {
+  try {
+    if (!existsSync(IOREG)) return null;
+    const r = Bun.spawnSync([IOREG, "-rd1", "-c", "IOPlatformExpertDevice"], {
+      env: { LC_ALL: "C", PATH: "/usr/sbin:/usr/bin:/bin" },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    return r.exitCode === 0 ? parseIoregUuid(r.stdout.toString()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This process's machine id, computed once (lockHooks.machineId overrides it). */
+function selfMachine(): string | null {
+  if (lockHooks.machineId) return lockHooks.machineId();
+  if (ownMachine === undefined) ownMachine = hardwareUuid();
+  return ownMachine;
+}
+
+/**
+ * Whether a lock was written on this machine: by machine id when both sides
+ * have one, else by hostname.
+ */
+function sameMachine(h: LockHolder): boolean {
+  const mine = selfMachine();
+  if (mine !== null && typeof h.machine === "string") return h.machine === mine;
+  return h.host === host();
 }
 
 /** This process's start time, computed once. */
@@ -210,6 +259,7 @@ export function parseHolder(raw: string): LockHolder | null {
     const d = JSON.parse(raw) as Record<string, unknown>;
     if (
       typeof d.host !== "string" || d.host === "" ||
+      (d.machine !== undefined && d.machine !== null && typeof d.machine !== "string") ||
       typeof d.pid !== "number" || !Number.isInteger(d.pid) || d.pid <= 0 ||
       (d.start !== null && typeof d.start !== "string") ||
       typeof d.command !== "string" || typeof d.ts !== "string" || typeof d.nonce !== "string"
@@ -226,7 +276,7 @@ export function parseHolder(raw: string): LockHolder | null {
  * with the same pid, or a release that could not remove the file.
  */
 function isStale(h: LockHolder): boolean {
-  if (h.host !== host()) return false;
+  if (!sameMachine(h)) return false;
   if (h.pid === process.pid) return true;
   if (!pidAlive(h.pid)) return true;
   if (h.start === null) return false;
@@ -342,16 +392,16 @@ export function acquireLock(name: string, opts: LockOptions): LockHandle {
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const me: LockHolder = {
-    host: host(), pid: process.pid, start: selfStart(), command: opts.command,
+    host: host(), machine: selfMachine(), pid: process.pid, start: selfStart(), command: opts.command,
     ts: new Date().toISOString(), nonce: randomHex(),
   };
   const content = JSON.stringify(me) + "\n";
   const waitMs = opts.waitMs ?? lockDefaults.waitMs;
   const pollMs = Math.max(1, opts.pollMs ?? lockDefaults.pollMs);
   const deadline = Date.now() + waitMs;
-  // Holders on this host already found live with their recorded start time:
-  // while waiting, only their pid is checked again (no ps spawn per poll).
-  // Another host's lock is never stale, whatever its pid (isStale).
+  // Holders on this machine already found live with their recorded start
+  // time: while waiting, only their pid is checked again (no ps spawn per
+  // poll). Another machine's lock is never stale, whatever its pid (isStale).
   const live = new Set<string>();
   for (;;) {
     if (tryCreate(path, content)) {
@@ -363,7 +413,7 @@ export function acquireLock(name: string, opts: LockOptions): LockHandle {
     if (raw === null) continue; // released between the two calls
     const holder = parseHolder(raw);
     const stale = holder !== null && (live.has(holder.nonce) ? !pidAlive(holder.pid) : isStale(holder));
-    if (holder && !stale && holder.host === host()) live.add(holder.nonce);
+    if (holder && !stale && sameMachine(holder)) live.add(holder.nonce);
     if (stale) lockHooks.beforeBreak?.();
     if (stale && breakStale(path, raw, content, 0)) continue;
     const left = deadline - Date.now();

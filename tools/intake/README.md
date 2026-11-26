@@ -73,9 +73,13 @@ and host) and the batch goes on with the other roots, as with
 `E_BAD_STATUS`. `status`, `version`, `income`, `collections` and every
 `--dry-run` take no lock. A lock whose process is gone (killed or crashed)
 is taken over by the next writer; so is one whose pid now belongs to a
-process with another start time. A lock written on another host is never
-taken over: remove its file by hand if that host's run is gone. The lock
-covers intake processes on one machine.
+process with another start time. A lock written on another machine is never
+taken over: remove its file by hand if that machine's run is gone. The
+machine is judged by its hardware UUID (`IOPlatformUUID`, from `ioreg`),
+which the lock records next to the hostname, so a hostname change (DHCP, a
+Bonjour rename to `-2`) does not strand a lock; when either side has no
+UUID (ioreg missing or failed), the hostname decides. The lock covers
+intake processes on one machine.
 
 genre-map.yaml and label-map.yaml are rewritten whole by assign (user
 feedback, learned aliases), execute (placement counts) and bootstrap; hand
