@@ -16,12 +16,15 @@ import {
 } from "./commands-p2.ts";
 import { loadAssignConfig, loadIncome, loadP3Config, rulesDir } from "./config.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
-import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TierDef } from "./types.ts";
+import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TagChoices, type TierDef } from "./types.ts";
 import { appendJournal, findPlacedRecord, findRecord, nextSeq } from "./journal.ts";
 import { writeProvenance, type ProvenanceTags } from "./provenance.ts";
 import { loadGenreMap, loadLabelMap, loadStyleMap, recordPlacement, saveGenreMap, type GenreMap } from "./rules.ts";
 import { readSidecar } from "./sidecar.ts";
+import { expandChanges } from "./tagchoices.ts";
+import { subprocessTagIo, TagIoError, type TagIoClient, type TagReadFile, type TagValues } from "./tagio.ts";
 import { targetTierProblem, type MountFs } from "./tierroot.ts";
+import { newUndoId, undoFiles, undoRecordExists, writeUndoRecord, type UndoFile } from "./undo.ts";
 import {
   GC_STAGE_PREFIX, IO_CONCURRENCY, isJunkFile, isoLocal, isSidecarName, isVariousArtists, mapLimit, sha1Hex, walkDirs,
 } from "./util.ts";
@@ -417,6 +420,65 @@ function fsyncFile(path: string): void {
 export interface ExecuteDeps {
   /** Filesystem facts for the tier root check; defaults to the real disk. */
   mountFs?: MountFs;
+  /** The tag I/O helper that writes stored tag choices; default subprocessTagIo(). */
+  tagIo?: TagIoClient;
+}
+
+/**
+ * The stored tag choices' file paths, each file's tags as tag_io reads them
+ * in `base` (by path). A TagIoError throws.
+ */
+async function readChoiceFiles(tagIo: TagIoClient, base: string, paths: string[]): Promise<Map<string, TagReadFile>> {
+  return new Map((await tagIo.read(base, paths)).files.map((f) => [f.path, f]));
+}
+
+/**
+ * Execute step 2, after provenance: write the root's stored tag choices
+ * (tag plan step 8) to the copies in `base` through tag_io, one write job,
+ * each file's fields checked against its own expect (album changes
+ * expanded per file: tagchoices.ts expandChanges). A field whose value in
+ * the copy (= the income file) no longer equals expect is skipped by
+ * tag_io, and reported as the issue `tag_conflict:<path>:<field>`: the
+ * user's newer edit wins. Any other failure throws: the helper not running
+ * (TagIoError), a per-file error, a path that is not one of the placed
+ * files. Returns the issues and the undo record's files (undo.ts
+ * undoFiles: the copies read before and after the write).
+ */
+async function writeChoices(
+  tagIo: TagIoClient,
+  base: string,
+  choices: TagChoices,
+  audio: readonly { to: string; hash: string }[],
+): Promise<{ issues: string[]; undo: UndoFile[] }> {
+  const changes = expandChanges(choices.changes);
+  const keyOf = new Map(audio.map((a) => [a.to, a.hash]));
+  const paths = [...new Set(changes.map((c) => c.path))];
+  const stray = paths.find((p) => !keyOf.has(p));
+  if (stray) throw new Error(`tag write failed: the tag choices name ${stray}, which is not placed`);
+  const jobFiles = new Map<string, { path: string; set: TagValues; expect: TagValues }>();
+  for (const c of changes) {
+    const f = jobFiles.get(c.path) ?? { path: c.path, set: {}, expect: {} };
+    f.set[c.field] = c.value;
+    f.expect[c.field] = c.expect;
+    jobFiles.set(c.path, f);
+  }
+  try {
+    const before = await readChoiceFiles(tagIo, base, paths);
+    const reply = await tagIo.write({ base_dir: base, files: [...jobFiles.values()] });
+    const byPath = new Map(reply.files.map((f) => [f.path, f]));
+    const issues: string[] = [];
+    for (const path of paths) {
+      const f = byPath.get(path);
+      if (!f) throw new Error(`tag write failed: ${path} (not in the helper's reply)`);
+      if (f.error) throw new Error(`tag write failed: ${path} (${f.error}${f.detail ? `: ${f.detail}` : ""})`);
+      for (const field of Object.keys(f.conflict)) issues.push(`tag_conflict:${path}:${field}`);
+    }
+    const after = await readChoiceFiles(tagIo, base, paths);
+    return { issues, undo: undoFiles(changes, before, after, keyOf) };
+  } catch (e) {
+    if (e instanceof TagIoError) throw new Error(`tag write failed: ${e.message}`);
+    throw e;
+  }
 }
 
 export async function cmdExecute(
@@ -480,7 +542,9 @@ export async function cmdExecute(
           errors.push({ code: "E_NO_TARGET", msg: `cannot resume: ${resumeProblem}`, path: root.dir });
           continue;
         }
-        data.push(await resumeRoot(root, cfg.journal_path, opts));
+        const resumed = await resumeRoot(root, cfg.journal_path, opts, deps);
+        if ("code" in resumed) errors.push(resumed);
+        else data.push(resumed);
         continue;
       }
       if (sc.status !== "approved") {
@@ -514,6 +578,11 @@ export async function cmdExecute(
         });
         continue;
       }
+
+      // Stored tag choices get their undo record's id now, with the
+      // `placing` write, so --resume can finish a record the commit left owed.
+      const choices = sc.tag_choices && sc.tag_choices.changes.length > 0 ? sc.tag_choices : null;
+      if (choices) choices.undo_id = newUndoId();
 
       // 0. Mark transient state (crash-recovery anchor for --resume).
       sc.status = "placing";
@@ -559,8 +628,18 @@ export async function cmdExecute(
             if (!r.issue.startsWith("provenance_tags_skipped:")) throw new Error(`tag write failed: ${a.to} (${r.issue})`);
             issues.push(r.issue);
           }
-          fsyncFile(join(tmp, a.to));
         }
+        // Then the stored tag choices, on the same copies (provenance merges
+        // into the file's one ID3v2 tag, so a second write is safe). A
+        // conflict is an issue; a writer failure fails the root here, before
+        // the commit point. The income originals are never written.
+        let undo: UndoFile[] = [];
+        if (choices) {
+          const written = await writeChoices(deps.tagIo ?? subprocessTagIo(), tmp, choices, plan.audio);
+          issues.push(...written.issues);
+          undo = written.undo;
+        }
+        for (const a of plan.audio) fsyncFile(join(tmp, a.to));
         // 3. Verify hashes + count on the copies.
         const bad = await verifyTree(tmp, plan.audio);
         if (bad) throw new Error(`verify failed: ${bad}`);
@@ -570,11 +649,14 @@ export async function cmdExecute(
         renameSync(tmp, target);
         committed = true;
 
-        // 5. Journal + genre-map counts + sidecar flip.
+        // 5. The undo record of the tag choices (none when nothing changed),
+        // journal + genre-map counts + sidecar flip.
+        const undoId = choices ? finishUndo(cfg.journal_path, sc.id, target, choices, undo) : null;
         const seq = nextSeq(cfg.journal_path);
         appendJournal(cfg.journal_path, {
           seq, ts: isoLocal(), event: "placed", sidecar_id: sc.id,
           audio_hashes: plan.audio.map((a) => a.hash), target_path: target, cli_version: CLI_VERSION,
+          ...(undoId ? { undo_id: undoId } : {}),
         });
         const artist = sc.identification?.artist ?? sc.cluster.albumartist;
         // No count for a Various Artists credit (doc 02, amendment 003): it would
@@ -584,6 +666,7 @@ export async function cmdExecute(
           recordPlacement(genre, artist, sc.proposal.target_collection);
           saveGenreMap(rdir, genre);
         }
+        if (choices) choices.applied_at = isoLocal();
         sc.placed = { target_path: target, verified: true, journal_seq: seq };
         sc.status = "placed";
         writeSidecarWithEvent(root, "placed", false);
@@ -607,6 +690,7 @@ export async function cmdExecute(
           });
         } else {
           removeTemp(tmp);
+          if (choices) choices.undo_id = null;
           sc.status = "approved";
           writeSidecarWithEvent(root, "execute_failed", false);
           errors.push({ code: "E_VERIFY", msg, path: root.dir });
@@ -636,27 +720,78 @@ function removeTemp(tmp: string): void {
   rmSync(tmp, { recursive: true, force: true });
 }
 
-/** Crash recovery: placing -> placed (target verifies) or back to approved. */
-async function resumeRoot(root: RootRef, journalPath: string, opts: CommonOpts): Promise<ExecuteRow> {
+/**
+ * Write the undo record of the tag choices execute wrote (undo.ts), state
+ * "done", and return its id; with no file changed (every field a conflict,
+ * or values already equal) no record is written, `undo_id` is cleared and
+ * null returned.
+ */
+function finishUndo(journalPath: string, sidecarId: string, target: string, choices: TagChoices, files: UndoFile[]): string | null {
+  if (files.length === 0 || !choices.undo_id) {
+    choices.undo_id = null;
+    return null;
+  }
+  writeUndoRecord(journalPath, {
+    undo_id: choices.undo_id, sidecar_id: sidecarId, release_dir: target, state: "done", ts: isoLocal(), cli_version: CLI_VERSION, files,
+  });
+  return choices.undo_id;
+}
+
+/**
+ * Crash recovery: placing -> placed (target verifies) or back to approved.
+ *
+ * Tag choices (their `undo_id` set at the `placing` write): a root that
+ * died after the commit but before its undo record was written gets the
+ * record rebuilt here, before the journal record that names it. Its
+ * `before` comes from the income originals (never written, and not yet
+ * deleted: gc needs `placed`), its `after` from the library files, both
+ * read through tag_io, for the fields the choices name; the files that
+ * differ are the ones execute changed. When the helper cannot run, the root
+ * stays `placing` with E_TAG_WRITER, so a later --resume can finish the
+ * record. A dry run rebuilds nothing. A reverted root's `undo_id` is
+ * cleared.
+ */
+async function resumeRoot(root: RootRef, journalPath: string, opts: CommonOpts, deps: ExecuteDeps): Promise<ExecuteRow | JsonError> {
   const sc = root.sidecar;
   const target = sc.proposal?.target_path ?? null;
   const plan = planFiles(root);
+  const choices = sc.tag_choices?.undo_id ? sc.tag_choices : null;
   if (target && existsSync(target) && (await verifyTree(target, plan.audio)) === null) {
     let record = findPlacedRecord(journalPath, sc.id);
+    if (choices && !opts.dryRun && !undoRecordExists(journalPath, choices.undo_id!)) {
+      let files: UndoFile[];
+      try {
+        const tagIo = deps.tagIo ?? subprocessTagIo();
+        const changes = expandChanges(choices.changes);
+        const paths = [...new Set(changes.map((c) => c.path))];
+        const keyOf = new Map(plan.audio.map((a) => [a.to, a.hash]));
+        files = undoFiles(changes, await readChoiceFiles(tagIo, root.dir, paths), await readChoiceFiles(tagIo, target, paths), keyOf);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        return {
+          code: "E_TAG_WRITER", msg: `placed at ${target}, but the undo record of its tag choices cannot be rebuilt (${msg}); rerun with --resume`,
+          path: root.dir,
+        };
+      }
+      finishUndo(journalPath, sc.id, target, choices, files);
+    }
     if (!record && !opts.dryRun) {
       const seq = nextSeq(journalPath);
       record = {
         seq, ts: isoLocal(), event: "placed", sidecar_id: sc.id,
         audio_hashes: plan.audio.map((a) => a.hash), target_path: target, cli_version: CLI_VERSION,
+        ...(choices?.undo_id ? { undo_id: choices.undo_id } : {}),
       };
       appendJournal(journalPath, record);
     }
+    if (choices) choices.applied_at = isoLocal();
     sc.placed = { target_path: target, verified: true, journal_seq: record?.seq ?? -1 };
     sc.status = "placed";
     writeSidecarWithEvent(root, "placed", opts.dryRun);
     return { id: sc.id, root_path: root.dir, resumed: "completed", target_path: target };
   }
   if (target) removeTemp(join(dirname(target), `.intake-tmp-${sc.id}`));
+  if (choices) choices.undo_id = null;
   sc.status = "approved";
   writeSidecarWithEvent(root, "execute_reverted", opts.dryRun);
   return { id: sc.id, root_path: root.dir, resumed: "reverted_to_approved" };

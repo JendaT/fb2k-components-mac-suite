@@ -1,0 +1,119 @@
+// Undo store (tag plan, "Journal and undo"): one JSON file per tag write,
+// `<journal dir>/intake-undo/<undo_id>.json`, next to the journal:
+//   {undo_id, sidecar_id | null, release_dir, state, ts, cli_version,
+//    files: [{path, audio_hash, before: {FIELD: [values]}, after: {...}}]}
+// - `undo_id` matches UNDO_ID_RE (`u_` + 12 hex); `path` is relative to
+//   `release_dir` (isSafeRelPath); `before`/`after` hold only the fields
+//   whose stored values changed, exactly as tag_io read them before and
+//   after the write.
+// - Execute writes a record with state "done" after its commit point, for
+//   the tag choices it wrote to the library copies (commands-p3.ts); the
+//   library form (tag plan step 9) adds "pending" and "rolled_back".
+// - Written through a temp file, fsynced, then renamed: a killed write
+//   leaves no record or the whole one.
+// - Retention (question 9, working default): kept forever; nothing deletes
+//   records (UNDO_RETENTION).
+
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, join } from "node:path";
+import { atomicWrite } from "./discogs.ts";
+import type { FileChange } from "./tagchoices.ts";
+import type { TagField, TagReadFile } from "./tagio.ts";
+import { isSafeRelPath } from "./util.ts";
+
+export const UNDO_ID_RE = /^u_[0-9a-f]{12}$/;
+
+/** The undo store's dir name, inside the journal's dir. */
+export const UNDO_DIR_NAME = "intake-undo";
+
+/** Question 9, working default: undo records are kept forever (no pruning exists). */
+export const UNDO_RETENTION = "forever" as const;
+
+export type FieldValuesMap = Partial<Record<TagField, string[]>>;
+
+export interface UndoFile {
+  path: string;
+  audio_hash: string;
+  before: FieldValuesMap;
+  after: FieldValuesMap;
+}
+
+export interface UndoRecord {
+  undo_id: string;
+  sidecar_id: string | null;
+  release_dir: string;
+  state: "pending" | "done" | "rolled_back";
+  ts: string;
+  cli_version: string;
+  files: UndoFile[];
+}
+
+export function newUndoId(): string {
+  return "u_" + randomBytes(6).toString("hex");
+}
+
+export function undoDir(journalPath: string): string {
+  return join(dirname(journalPath), UNDO_DIR_NAME);
+}
+
+/** The record file of `undoId` (validated: never a path). */
+export function undoPath(journalPath: string, undoId: string): string {
+  if (!UNDO_ID_RE.test(undoId)) throw new Error(`invalid undo id: ${JSON.stringify(undoId)}`);
+  return join(undoDir(journalPath), `${undoId}.json`);
+}
+
+export function undoRecordExists(journalPath: string, undoId: string): boolean {
+  return existsSync(undoPath(journalPath, undoId));
+}
+
+/** Write `record` atomically (see the header); returns its path. */
+export function writeUndoRecord(journalPath: string, record: UndoRecord): string {
+  for (const f of record.files) if (!isSafeRelPath(f.path)) throw new Error(`undo record path is not relative: ${f.path}`);
+  const file = undoPath(journalPath, record.undo_id);
+  mkdirSync(dirname(file), { recursive: true });
+  atomicWrite(file, JSON.stringify(record, null, 2) + "\n", (tmp, text) => {
+    const fd = openSync(tmp, "wx");
+    try {
+      writeSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  });
+  return file;
+}
+
+/**
+ * The undo record's files for `changes` (tagchoices.ts expandChanges), from
+ * tag_io's reads of the files before and after the write: per file, the
+ * named fields whose values differ (exactly). A file with none is left out.
+ * A file either read could not give throws.
+ */
+export function undoFiles(
+  changes: readonly FileChange[],
+  before: ReadonlyMap<string, TagReadFile>,
+  after: ReadonlyMap<string, TagReadFile>,
+  keyOf: ReadonlyMap<string, string>,
+): UndoFile[] {
+  const fieldsOf = new Map<string, TagField[]>();
+  for (const c of changes) {
+    const list = fieldsOf.get(c.path) ?? [];
+    if (!list.includes(c.field)) list.push(c.field);
+    fieldsOf.set(c.path, list);
+  }
+  const out: UndoFile[] = [];
+  for (const [path, fields] of fieldsOf) {
+    const b = before.get(path)?.fields;
+    const a = after.get(path)?.fields;
+    if (!b || !a) throw new Error(`cannot read the tags of ${path} for the undo record`);
+    const file: UndoFile = { path, audio_hash: keyOf.get(path)!, before: {}, after: {} };
+    for (const field of fields) {
+      if (JSON.stringify(b[field].values) === JSON.stringify(a[field].values)) continue;
+      file.before[field] = b[field].values;
+      file.after[field] = a[field].values;
+    }
+    if (Object.keys(file.before).length > 0) out.push(file);
+  }
+  return out;
+}

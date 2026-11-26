@@ -235,6 +235,26 @@ export function validateChanges(changes: readonly ProposedChange[], input: Valid
   return out;
 }
 
+// ---- execute's expansion ----------------------------------------------------------------
+
+export interface FileChange {
+  path: string;
+  field: TagField;
+  value: string[];
+  expect: string[];
+  scope: TagChoiceScope;
+}
+
+/** Every stored change per file: an album change once per path of its expect entries, with that entry's value as expect. */
+export function expandChanges(changes: readonly TagChange[]): FileChange[] {
+  const out: FileChange[] = [];
+  for (const c of changes) {
+    if (c.path !== null) out.push({ path: c.path, field: c.field, value: c.value, expect: c.expect, scope: "track" });
+    else for (const e of c.expect) for (const path of e.paths) out.push({ path, field: c.field, value: c.value, expect: e.value, scope: "album" });
+  }
+  return out;
+}
+
 // ---- the folder name (question 3) ---------------------------------------------------------
 
 /**
