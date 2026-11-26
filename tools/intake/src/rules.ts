@@ -1,14 +1,17 @@
 // Rules-repo file access (doc 02, appendix A): genre-map.yaml,
-// label-map.yaml, styles.yaml, overrides.log.yaml. The real files live in the
+// label-map.yaml, styles.yaml, overrides.log.yaml, and artist-spelling.yaml
+// (tag plan, "Canonical artist spelling"). The real files live in the
 // private music-rules repo; this repo only knows the schema. Writes (feedback
 // increments, alias cache, bootstrap output) re-serialize the whole file —
 // hand comments are not preserved (noted in doc 02). Because of that rewrite,
 // the two maps are checked on load: a malformed entry is refused, never
 // dropped, and a save keeps the top-level keys the CLI does not know.
 
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseRulesYaml, RulesError, shown } from "./config.ts";
+import { atomicWrite } from "./discogs.ts";
+import { fold } from "./fold.ts";
 import { normKey } from "./util.ts";
 
 export type FolderCounts = Record<string, number>; // collection -> count
@@ -180,6 +183,111 @@ export function loadLabelMap(rulesDir: string): LabelMap {
 export function saveLabelMap(rulesDir: string, map: LabelMap): void {
   const doc = docToWrite(map, { labels: withInert(loadedDocs.get(map)?.labels, map.labels) });
   writeFileSync(join(rulesDir, "label-map.yaml"), Bun.YAML.stringify(doc, null, 2) + "\n");
+}
+
+// ---- artist-spelling.yaml ---------------------------------------------------------
+//
+// The user's preferred spelling of artist names: `canonical: ["<Name>", ...]`,
+// matched by fold key (src/fold.ts), so "Apis" and "APIS" find "Åpìs". It
+// only fixes how one name is written: linking different names of one artist
+// is genre-map.yaml `aliases:`, and nothing reads this list for assignment.
+// The tag comparison offers it as the `canonical` candidate for ARTIST and
+// ALBUMARTIST.
+//
+// Checked on load like the maps (a RulesError naming the file and the entry:
+// E_BAD_RULES): the file must be a mapping, `canonical` a list, each entry a
+// non-empty string, and no two entries may share a fold key. A missing file
+// or section is an empty list. A save rewrites the whole file from the list,
+// keeping the top-level keys the CLI does not know (comments are lost, as for
+// the maps), through a temp file and a rename, so a killed save leaves the
+// old file or the new one, never part of it.
+
+export const ARTIST_SPELLING_FILE = "artist-spelling.yaml";
+
+export interface ArtistSpelling {
+  /** The spellings, as written in the file, in file order. */
+  canonical: string[];
+}
+
+export function loadArtistSpelling(rulesDir: string): ArtistSpelling {
+  const file = join(rulesDir, ARTIST_SPELLING_FILE);
+  const doc = readMapFile(file);
+  const canonical: string[] = [];
+  if (doc.canonical !== undefined) {
+    if (!Array.isArray(doc.canonical))
+      throw new RulesError(file, "canonical", `must be a list of artist names, got ${shown(doc.canonical)}`);
+    const seen = new Map<string, number>();
+    for (const [i, x] of doc.canonical.entries()) {
+      if (typeof x !== "string") throw new RulesError(file, `canonical[${i}]`, `must be an artist name, got ${shown(x)}`);
+      const key = fold(x);
+      if (key === "") throw new RulesError(file, `canonical[${i}]`, "must not be empty");
+      const first = seen.get(key);
+      if (first !== undefined)
+        throw new RulesError(
+          file, `canonical[${i}]`,
+          `${JSON.stringify(x)} has the same fold key as canonical[${first}] ${JSON.stringify(canonical[first])}`,
+        );
+      seen.set(key, i);
+      canonical.push(x);
+    }
+  }
+  const list: ArtistSpelling = { canonical };
+  loadedDocs.set(list, doc);
+  return list;
+}
+
+/** The canonical spelling (NFC) of the entry with `value`'s fold key, or null when none has it. */
+export function canonicalSpelling(list: ArtistSpelling, value: string): string | null {
+  const key = fold(value);
+  if (key === "") return null;
+  const hit = list.canonical.find((x) => fold(x) === key);
+  return hit === undefined ? null : hit.normalize("NFC");
+}
+
+/**
+ * Remember `name` (NFC, trimmed) as the canonical spelling: it replaces the
+ * entry with the same fold key, or is added at the end. Returns the spelling
+ * it replaced, or null when it added one or the entry already had exactly
+ * this spelling. Throws on a name with an empty fold key. Changes `list`
+ * only; saveArtistSpelling writes it.
+ */
+export function rememberSpelling(list: ArtistSpelling, name: string): string | null {
+  const spelling = name.normalize("NFC").trim();
+  const key = fold(spelling);
+  if (key === "") throw new Error("rememberSpelling: the artist name is empty");
+  const i = list.canonical.findIndex((x) => fold(x) === key);
+  if (i < 0) {
+    list.canonical.push(spelling);
+    return null;
+  }
+  const old = list.canonical[i]!;
+  if (old.normalize("NFC") === spelling) return null;
+  list.canonical[i] = spelling;
+  return old;
+}
+
+/**
+ * Write the list (see the section comment). An existing file keeps its mode.
+ * `writeTemp` is for tests (a write that dies midway).
+ */
+export function saveArtistSpelling(
+  rulesDir: string,
+  list: ArtistSpelling,
+  writeTemp?: (path: string, text: string) => void,
+): void {
+  const file = join(rulesDir, ARTIST_SPELLING_FILE);
+  const keepMode = (tmp: string, text: string): void => {
+    let mode: number | null = null;
+    try {
+      mode = statSync(file).mode & 0o777;
+    } catch {
+      // a new file: the default mode
+    }
+    writeFileSync(tmp, text);
+    if (mode !== null) chmodSync(tmp, mode);
+  };
+  const doc = docToWrite(list, { canonical: list.canonical });
+  atomicWrite(file, Bun.YAML.stringify(doc, null, 2) + "\n", writeTemp ?? keepMode);
 }
 
 export function loadStyleMap(rulesDir: string): StyleMap {
