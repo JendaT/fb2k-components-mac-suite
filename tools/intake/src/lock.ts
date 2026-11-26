@@ -41,6 +41,12 @@ import { cacheDir, SIDECAR_ID_RE, sha1Hex } from "./util.ts";
 /** How long a second writer waits for a lock, and how often it looks. Tests lower `waitMs`. */
 export const lockDefaults = { waitMs: 5000, pollMs: 50 };
 
+/**
+ * Test seam: `beforeBreak` runs after a lock was judged stale and before the
+ * takeover starts, so a race test can widen that window (test/lock.test.ts).
+ */
+export const lockHooks: { beforeBreak?: () => void } = {};
+
 /** The Discogs rate limiter's state file lock (src/discogs.ts). */
 export const DISCOGS_LIMITER_LOCK = "discogs-limiter";
 
@@ -358,6 +364,7 @@ export function acquireLock(name: string, opts: LockOptions): LockHandle {
     const holder = parseHolder(raw);
     const stale = holder !== null && (live.has(holder.nonce) ? !pidAlive(holder.pid) : isStale(holder));
     if (holder && !stale && holder.host === host()) live.add(holder.nonce);
+    if (stale) lockHooks.beforeBreak?.();
     if (stale && breakStale(path, raw, content, 0)) continue;
     const left = deadline - Date.now();
     if (left <= 0) throw new LockBusyError(name, holder);

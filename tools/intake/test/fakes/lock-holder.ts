@@ -7,7 +7,9 @@
 //       wait for goFile, try the lock once (no wait); on success append
 //       "won <pid>", hold it holdMs while checking the lock file still holds
 //       this process's nonce, then append "intact <pid>" or "lost <pid>";
-//       when busy append "busy <pid>".
+//       when busy append "busy <pid>". Between judging a lock stale and
+//       taking it over, each racer pauses 30 ms (lockHooks), so the racers'
+//       takeovers overlap.
 //   update <dir> <id> <sidecarPath> <readyFile> <delayMs>
 //       take the root's lock as "propose", read its sidecar, write
 //       readyFile, wait delayMs, write the sidecar back with a
@@ -19,7 +21,7 @@
 
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { acquireLock, LockBusyError, lockNameForDir, lockPath } from "../../src/lock.ts";
+import { acquireLock, LockBusyError, lockHooks, lockNameForDir, lockPath } from "../../src/lock.ts";
 
 const [mode, dir, ...rest] = process.argv.slice(2);
 if (!mode || !dir) throw new Error("usage: lock-holder.ts <mode> <dir> ...");
@@ -38,6 +40,7 @@ if (mode === "hold") {
   }
 } else if (mode === "race") {
   const [name, go, holdMs, result] = rest as [string, string, string, string];
+  lockHooks.beforeBreak = () => Bun.sleepSync(30);
   while (!existsSync(go)) Bun.sleepSync(1);
   try {
     const lock = acquireLock(name, { command: "race", dir, waitMs: 0 });
