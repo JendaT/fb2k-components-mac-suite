@@ -56,13 +56,15 @@ public:
                         sortedItems = itemsCopy;
                     } else {
                         // Ordering lives in the pure simplaylist::planImportOrder so the
-                        // compilation rule (see ImportSorter.h) is unit-tested; here we
-                        // only format the titleformat fields it needs.
+                        // folder and compilation rules (see ImportSorter.h) are unit-tested;
+                        // here we only format the titleformat fields it needs.
                         auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
                         auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
                         auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
                         auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
                         auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
+                        // The folder keeps each dropped folder's tracks together (ImportSorter.h).
+                        auto folderScript      = simplaylist::TitleFormatHelper::compileWithCache("$directory_path(%path%)");
 
                         std::vector<simplaylist::ImportSortKey> keys;
                         keys.reserve(count);
@@ -71,6 +73,7 @@ public:
                             simplaylist::ImportSortKey k;
                             k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
                             k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
+                            k.folder      = simplaylist::TitleFormatHelper::format(h, folderScript);
                             k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
                             std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
                             std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
