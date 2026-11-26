@@ -5,7 +5,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLI_VERSION, type IdentCandidate } from "./types.ts";
+import { CLI_VERSION, type IdentCandidate, type MbRelease } from "./types.ts";
 import type { SimilarArtist } from "./assign.ts";
 import { DEFAULT_ASSIGN_CONFIG } from "./config.ts";
 import { httpDiscogs, loadDiscogsToken, type DiscogsSearchQuery, type DiscogsSearchResult } from "./discogs.ts";
@@ -34,6 +34,24 @@ export interface ShimProvider {
    * way; the shim never lists `dir` itself.
    */
   identify(dir: string, files: string[]): Promise<ShimResult>;
+}
+
+/**
+ * `{ release }`, or `{ error }`: the shim's own (`mb_release_not_found`,
+ * `beets_unavailable`, `bad_mbid: <id>`, `beets_error: ...`) or the CLI's
+ * (`shim_unavailable`, `shim_timeout`, `shim_bad_output`, `shim_exit_<n>`),
+ * as for identify.
+ */
+export type ShimReleaseResult = { release: MbRelease } | { error: string };
+
+export interface ShimReleaseProvider {
+  /**
+   * The shim's release mode: one MusicBrainz release with beets' item ->
+   * track assignment for `files` (as for identify). `release` is a release
+   * MBID, or "search" for the best MusicBrainz candidate of a normal search
+   * plus up to 3 alternatives.
+   */
+  release(dir: string, files: string[], release: string): Promise<ShimReleaseResult>;
 }
 
 // ---- Discogs ---------------------------------------------------------------
@@ -120,7 +138,8 @@ export function shimCommand(
 }
 
 /**
- * The beets shim as a provider, one run per root under a time limit
+ * The beets shim as a provider (identify, and release for the MusicBrainz
+ * release mode), one run per root under a time limit
  * (`timeoutMs`, structure.yaml `assign.shim_timeout_s`): the shim's network
  * lookups have no overall bound of their own (musicbrainzngs retries a
  * failing request 8 times). A run past the limit is killed with its process
@@ -130,39 +149,61 @@ export function shimCommand(
 export function subprocessShim(
   cmd: string[] = shimCommand(),
   timeoutMs: number = DEFAULT_ASSIGN_CONFIG.shim_timeout_s * 1000,
-): ShimProvider {
+): ShimProvider & ShimReleaseProvider {
   return {
     async identify(dir, files) {
-      let run: ToolRun;
-      try {
-        // Files as arguments, not stdin: the shim gives beets no stdin.
-        run = await runTool([...cmd, dir, ...files, "--json"], timeoutMs, {
-          captureStdout: true,
-          env: { ...process.env },
-        });
-      } catch {
-        return { error: "shim_unavailable" };
-      }
-      if (run.timedOut) return { error: "shim_timeout" };
-      const { code, stdout: out } = run;
-      if (code !== 0) {
-        try {
-          const doc = JSON.parse(out);
-          if (typeof doc?.error === "string") return { error: doc.error };
-        } catch {
-          // non-JSON failure output
-        }
-        return { error: `shim_exit_${code}` };
-      }
-      try {
-        const doc = JSON.parse(out);
-        if (Array.isArray(doc?.candidates)) return { candidates: doc.candidates as IdentCandidate[] };
-        return { error: "shim_bad_output" };
-      } catch {
-        return { error: "shim_bad_output" };
-      }
+      const r = await runShim(cmd, [dir, ...files], timeoutMs);
+      if ("error" in r) return r;
+      const doc = r.doc as { candidates?: unknown } | null;
+      if (Array.isArray(doc?.candidates)) return { candidates: doc.candidates as IdentCandidate[] };
+      return { error: "shim_bad_output" };
+    },
+    async release(dir, files, release) {
+      const r = await runShim(cmd, ["--release", release, dir, ...files], timeoutMs);
+      if ("error" in r) return r;
+      const doc = r.doc as { release?: Partial<MbRelease> } | null;
+      const rel = doc?.release;
+      if (
+        typeof rel === "object" && rel !== null &&
+        Array.isArray(rel.tracks) && Array.isArray(rel.unmatched_files) && Array.isArray(rel.alternatives)
+      )
+        return { release: rel as MbRelease };
+      return { error: "shim_bad_output" };
     },
   };
+}
+
+/**
+ * One shim run (`args` then `--json`) under the time limit: its parsed JSON
+ * document, or the error identify and release report. Files go as
+ * arguments, not stdin: the shim gives beets no stdin.
+ */
+async function runShim(cmd: string[], args: string[], timeoutMs: number): Promise<{ doc: unknown } | { error: string }> {
+  let run: ToolRun;
+  try {
+    run = await runTool([...cmd, ...args, "--json"], timeoutMs, {
+      captureStdout: true,
+      env: { ...process.env },
+    });
+  } catch {
+    return { error: "shim_unavailable" };
+  }
+  if (run.timedOut) return { error: "shim_timeout" };
+  const { code, stdout: out } = run;
+  if (code !== 0) {
+    try {
+      const doc = JSON.parse(out);
+      if (typeof doc?.error === "string") return { error: doc.error };
+    } catch {
+      // non-JSON failure output
+    }
+    return { error: `shim_exit_${code}` };
+  }
+  try {
+    return { doc: JSON.parse(out) };
+  } catch {
+    return { error: "shim_bad_output" };
+  }
 }
 
 // ---- env-driven factory -----------------------------------------------------

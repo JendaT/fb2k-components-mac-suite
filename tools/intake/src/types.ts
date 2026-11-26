@@ -91,6 +91,60 @@ export interface IdentCandidate {
   track_mapping: Record<string, string> | null;
 }
 
+/**
+ * One file's MusicBrainz track in the beets shim's release mode (beets'
+ * item -> track assignment). `file` is the file as passed (relative to the
+ * root), `artist` the credit as printed, `track_id` the recording MBID
+ * (MUSICBRAINZ_TRACKID), `length` in seconds.
+ */
+export interface MbReleaseTrack {
+  file: string;
+  title: string | null;
+  artist: string | null;
+  disc: number | null;
+  track: number | null;
+  length: number | null;
+  track_id: string | null;
+  release_track_id: string | null;
+}
+
+/** Another MusicBrainz candidate of a `--release search` run; null where beets lacks a value. */
+export interface MbReleaseAlternative {
+  release_id: string | null;
+  distance: number | null;
+  title: string | null;
+  date: string | null;
+  country: string | null;
+  format: string | null;
+  catno: string | null;
+  track_count: number | null;
+}
+
+/**
+ * A MusicBrainz release from the shim's release mode: album fields, the
+ * tracks of the matched files, the files beets matched to no track, the
+ * distance, and (search mode only, else empty) up to 3 alternatives.
+ * Dates are YYYY[-MM[-DD]]; `artist` is the artist credit as printed.
+ */
+export interface MbRelease {
+  release_id: string | null;
+  artist: string | null;
+  album: string | null;
+  date: string | null;
+  original_date: string | null;
+  label: string | null;
+  catno: string | null;
+  country: string | null;
+  media: string | null;
+  albumdisambig: string | null;
+  track_count: number | null;
+  artist_id: string | null;
+  tracks: MbReleaseTrack[];
+  unmatched_files: string[];
+  distance: number | null;
+  alternatives: MbReleaseAlternative[];
+}
+
 export type IdentStatus = "fast_path" | "shim" | "unconfirmed" | "unidentified";
 
 export interface Identification {
