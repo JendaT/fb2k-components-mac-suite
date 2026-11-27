@@ -25,13 +25,18 @@ extern NSString *const GroupPresetDefaultGroupingPattern;
 // The built-in preset that shows the album artist and keeps an album whose tracks credit different artists in one group
 // (D356, P11-2), defined in ConfigHelper.h's default presets: header [%album artist% - ][%album%], which falls back to
 // each track's artist, and the group pattern GroupPresetAlbumFolderGroupingPattern, so where groups start goes by the
-// album and its folder rather than by the header's text. Group column and disc subgroup as "Artist - album / cover".
-// New installs have it in the default presets; a stored list gets it once (GroupPresetStore.h).
+// album and its album artist tag or folder rather than by the header's text. Group column and disc subgroup as "Artist -
+// album / cover". New installs have it in the default presets; a stored list gets it once (GroupPresetStore.h).
 extern NSString *const GroupPresetAlbumArtistName;  // "Album artist - album / cover"
-// "[%album%]|$directory_path(%path%)": the album and the folder a track sits in. The tracks of one album in one folder
-// give one text whatever their artist credits, so they form one group; two albums of one title in two folders give two.
-// A track with no album tag gives "|" and its folder, so a folder of such tracks is one group. An album whose discs sit
-// in folders of their own (CD1, CD2) shows a group per folder.
+// "[%album%]|$if2(%albumartist%,$directory_path(%path%))" (D359): the album and its ALBUMARTIST tag, or the folder a
+// track sits in when it has none. %albumartist% reads only a field of that name, with no fallback to the artist (Core/
+// PatternWarnings.h). With the tag, an album stays one group across folders of its own (CD1, CD2). Without it, the
+// tracks of one album in one folder give one text whatever their artist credits, so they form one group; two albums of
+// one title in two folders give two. A track with no album tag gives "|" and its tag or folder. Trade-offs: an album
+// without the tag whose discs sit in folders of their own shows a group per folder; two albums of one title with one
+// ALBUMARTIST, side by side, merge. An album artist that foobar2000 reads under the name ALBUM ARTIST rather than
+// ALBUMARTIST (a cue sheet's disc PERFORMER, measured by the probe's p9t-gp run through $meta(album artist)) isn't
+// %albumartist%, so such an album groups by folder.
 extern NSString *const GroupPresetAlbumFolderGroupingPattern;
 
 // Display type for group components

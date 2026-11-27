@@ -3,20 +3,24 @@
 //  foo_simplaylist_mac
 //
 //  The built-in preset "Album artist - album / cover" (D356, P11-2; Core/GroupPreset.h, ConfigHelper.h's default
-//  presets). As defined: header [%album artist% - ][%album%], the group pattern [%album%]|$directory_path(%path%) on and
-//  in effect, sorting, group column and disc subgroup as "Artist - album / cover".
+//  presets). As defined: header [%album artist% - ][%album%], the group pattern
+//  [%album%]|$if2(%albumartist%,$directory_path(%path%)) (D359) on and in effect, sorting, group column and disc
+//  subgroup as "Artist - album / cover".
 //
 //  What it groups, through detection (Core/DetectionCore.h) on the texts a small model of title formatting gives for
 //  each track: the user's case, an album with no album artist tags whose tracks credit "X", "X, Y" and "X feat. Z" in
 //  one folder, is one group headed by its first track's artist, where [%album artist% - ][%album%] alone splits it at
-//  every change of credit and [%albumartist% - ][%album%] keeps it whole with no artist; a compilation with no album
-//  artist tags is one group; two albums of one title in two folders stay two, side by side, even by one artist; two
+//  every change of credit and [%albumartist% - ][%album%] keeps it whole with no artist; an album with an ALBUMARTIST
+//  tag whose discs sit in folders of their own (CD1, CD2) is one group with a subgroup each; without the tag, such an
+//  album is a group per folder (the trade-off D359 accepts); two albums of one title without the tag in two folders stay
+//  two, side by side, even by one artist; two albums of one title with one ALBUMARTIST, side by side, merge (the other
+//  trade-off); an album artist read under the name ALBUM ARTIST (as foobar2000 reads a cue sheet's disc PERFORMER) isn't
+//  %albumartist%, so its disc folders stay a group each; a compilation with no album artist tags is one group; two
 //  albums in one folder stay two; tracks with an album artist tag head the group with it; discs in one folder are one
-//  group with a subgroup each; tracks with no album tag group by folder; discs in folders of their own are a group per
-//  folder (the trade-off the preset's comment states). The model covers only what these patterns use: literal text,
-//  'quoted' text, %field%, [ ] shown when a field inside has a value, $if2 and $directory_path, and %album artist%
-//  falling back to the artist, as the title formatting reference describes; the app runs foobar2000's own, so the real
-//  grouping is a check in the app.
+//  group with a subgroup each; tracks with no album tag group by folder. The model covers only what these patterns use:
+//  literal text, 'quoted' text, %field% (a field of that name, so %albumartist% reads an ALBUMARTIST field only), [ ]
+//  shown when a field inside has a value, $if2 and $directory_path, and %album artist% falling back to the artist, as
+//  the title formatting reference describes; the app runs foobar2000's own, so the real grouping is a check in the app.
 //
 //  Adding it once (addGroupPresetOnce, with the store's reads and writes faked): the flag set reads and writes nothing
 //  else, also after the user removed the preset; no stored list sets the flag only (the defaults hold it); a failed
@@ -161,12 +165,19 @@ std::string format(NSString *pattern, const Tags &tags) {
     return TitleFormatModel(text, tags).run();
 }
 
+// albumArtist is a field named ALBUM ARTIST, the name %album artist% reads first and $meta(album artist) reads.
 Tags track(const char *folder, const char *album, const char *artist, const char *albumArtist = nullptr,
            const char *disc = nullptr) {
     Tags tags{{"path", std::string(folder) + "/track.flac"}, {"artist", artist}};
     if (album) tags["album"] = album;
     if (albumArtist) tags["album artist"] = albumArtist;
     if (disc) tags["discnumber"] = disc;
+    return tags;
+}
+
+// The track with a field named ALBUMARTIST, the one %albumartist% reads.
+Tags withAlbumArtistTag(Tags tags, const char *albumArtist) {
+    tags["albumartist"] = albumArtist;
     return tags;
 }
 
@@ -299,8 +310,9 @@ int main() {
         if (!preset || !artistAlbum) TEST_MAIN_END();
         CHECK(presets.count == 3 && presets[2] == preset, "the last of three: the active index 0 stays the first");
         CHECK([preset.headerPattern isEqualToString:@"[%album artist% - ][%album%]"], "its header");
-        CHECK([GroupPresetAlbumFolderGroupingPattern isEqualToString:@"[%album%]|$directory_path(%path%)"],
-              "the group pattern: album and folder");
+        CHECK([GroupPresetAlbumFolderGroupingPattern
+                  isEqualToString:@"[%album%]|$if2(%albumartist%,$directory_path(%path%))"],
+              "the group pattern (D359): album, then ALBUMARTIST or the folder");
         CHECK([preset.groupingPattern isEqualToString:GroupPresetAlbumFolderGroupingPattern] &&
                   preset.groupingPatternEnabled,
               "set and on");
@@ -331,7 +343,13 @@ int main() {
             const Tags plain = track("/Music/X/Album", "Album", "X, Y");
             CHECK(format(@"[%album artist% - ][%album%]", plain) == "X, Y - Album", "%album artist% falls back");
             CHECK(format(@"[%albumartist% - ][%album%]", plain) == "Album", "%albumartist% has no fallback");
-            CHECK(format(GroupPresetAlbumFolderGroupingPattern, plain) == "Album|/Music/X/Album", "album and folder");
+            CHECK(format(GroupPresetAlbumFolderGroupingPattern, plain) == "Album|/Music/X/Album",
+                  "no ALBUMARTIST: album and folder");
+            CHECK(format(GroupPresetAlbumFolderGroupingPattern, withAlbumArtistTag(plain, "X")) == "Album|X",
+                  "an ALBUMARTIST tag: album and the tag, no folder");
+            CHECK(format(GroupPresetAlbumFolderGroupingPattern, track("/Music/X/Album", "Album", "X, Y", "X")) ==
+                      "Album|/Music/X/Album",
+                  "a field named ALBUM ARTIST isn't %albumartist%: album and folder");
             CHECK(format(@"[Disc %discnumber%]", plain).empty(), "a block with no value shows nothing");
             CHECK(format(@"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]",
                          track("/M/A", "Album", "A", "Various Artists")) == "Various Artists - Album",
@@ -365,20 +383,6 @@ int main() {
             CHECK(groupsOf(preset, compilation) == Groups({"A - Hits"}),
                   "a compilation with no album artist tags is one group");
 
-            const std::vector<Tags> sameTitle = {
-                track("/Music/A/Greatest Hits", "Greatest Hits", "A"),
-                track("/Music/A/Greatest Hits", "Greatest Hits", "A"),
-                track("/Music/B/Greatest Hits", "Greatest Hits", "B"),
-                track("/Music/B/Greatest Hits", "Greatest Hits", "B"),
-            };
-            CHECK(groupsOf(preset, sameTitle) == Groups({"A - Greatest Hits", "B - Greatest Hits"}),
-                  "two albums of one title in two folders, side by side, stay two");
-            const std::vector<Tags> sameArtistSameTitle = {
-                track("/Music/A/Live (1999)", "Live", "A"),
-                track("/Music/A/Live (2004)", "Live", "A"),
-            };
-            CHECK(groupsOf(preset, sameArtistSameTitle) == Groups({"A - Live", "A - Live"}),
-                  "even by one artist: the folder tells them apart");
             const std::vector<Tags> oneFolder = {
                 track("/Music/A/Singles", "First", "A"),
                 track("/Music/A/Singles", "Second", "A"),
@@ -406,12 +410,55 @@ int main() {
             };
             CHECK(groupsOf(preset, noAlbum) == Groups({"A - ", "C - "}), "no album tag: a group per folder");
 
+        }
+
+        g_context = "discs in folders of their own, and albums of one title (D359)";
+        {
+            const std::vector<Tags> taggedDiscFolders = {
+                withAlbumArtistTag(track("/Music/A/Set/CD1", "Set", "A", nullptr, "1"), "A"),
+                withAlbumArtistTag(track("/Music/A/Set/CD1", "Set", "A feat. B", nullptr, "1"), "A"),
+                withAlbumArtistTag(track("/Music/A/Set/CD2", "Set", "A", nullptr, "2"), "A"),
+            };
+            CHECK(groupsOf(preset, taggedDiscFolders) == Groups({"A - Set / Disc 1, Disc 2"}),
+                  "an ALBUMARTIST tag, discs in CD1 and CD2: one group, a subgroup each");
+
             const std::vector<Tags> discFolders = {
                 track("/Music/A/Set/CD1", "Set", "A", nullptr, "1"),
+                track("/Music/A/Set/CD1", "Set", "A, B", nullptr, "1"),
                 track("/Music/A/Set/CD2", "Set", "A", nullptr, "2"),
             };
             CHECK(groupsOf(preset, discFolders) == Groups({"A - Set / Disc 1", "A - Set / Disc 2"}),
-                  "discs in folders of their own: a group per folder, the trade-off");
+                  "no ALBUMARTIST, discs in CD1 and CD2: a group per folder, the accepted trade-off");
+
+            const std::vector<Tags> sameTitle = {
+                track("/Music/A/Greatest Hits", "Greatest Hits", "A"),
+                track("/Music/A/Greatest Hits", "Greatest Hits", "A"),
+                track("/Music/B/Greatest Hits", "Greatest Hits", "B"),
+                track("/Music/B/Greatest Hits", "Greatest Hits", "B"),
+            };
+            CHECK(groupsOf(preset, sameTitle) == Groups({"A - Greatest Hits", "B - Greatest Hits"}),
+                  "no ALBUMARTIST, two albums of one title in two folders, side by side: two groups");
+            const std::vector<Tags> sameArtistSameTitle = {
+                track("/Music/A/Live (1999)", "Live", "A"),
+                track("/Music/A/Live (2004)", "Live", "A"),
+            };
+            CHECK(groupsOf(preset, sameArtistSameTitle) == Groups({"A - Live", "A - Live"}),
+                  "even by one artist: the folder tells them apart");
+
+            const std::vector<Tags> taggedSameTitle = {
+                withAlbumArtistTag(track("/Music/A/Live (1999)", "Live", "A"), "A"),
+                withAlbumArtistTag(track("/Music/A/Live (2004)", "Live", "A"), "A"),
+            };
+            CHECK(groupsOf(preset, taggedSameTitle) == Groups({"A - Live"}),
+                  "one ALBUMARTIST, two albums of one title side by side: they merge, the other trade-off");
+
+            const std::vector<Tags> albumArtistNamed = {
+                track("/Music/A/Set/CD1", "Set", "A", "A", "1"),
+                track("/Music/A/Set/CD2", "Set", "A", "A", "2"),
+            };
+            CHECK(groupsOf(preset, albumArtistNamed) == Groups({"A - Set / Disc 1", "A - Set / Disc 2"}),
+                  "an album artist read as ALBUM ARTIST (a cue sheet's disc PERFORMER) isn't %albumartist%: a group "
+                  "per folder");
         }
 
         g_context = "adding it once: the flag set";
