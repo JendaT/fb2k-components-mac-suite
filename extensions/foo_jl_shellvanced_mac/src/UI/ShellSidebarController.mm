@@ -702,6 +702,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                                                  name:SVArtistLibraryDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(artistImagesDidChange:)
                                                  name:SVArtistImagesDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playlistMosaicDidChange:)
+                                                 name:SVPlaylistMosaicDidChangeNotification object:nil];
 
     [self rebuildItemsReloading:YES];
 }
@@ -1389,6 +1391,18 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 - (void)menuDelete:(NSMenuItem *)sender { [self deleteRow:[self rowForPlaylistNamed:sender.representedObject]]; }
 
 #pragma mark Playlist covers
+
+// A playlist's items changed (even at the same count, e.g. a reorder): refresh just that row's
+// cover on its visible cell. Never reloads rows (search focus, rename and selection stay put).
+- (void)playlistMosaicDidChange:(NSNotification *)note {
+    NSString *name = note.userInfo[@"name"];
+    const NSInteger row = [self rowForPlaylistNamed:name];
+    SVSidebarItem *item = [self playlistItemAtRow:row];
+    if (!item) return;
+    SVPlaylistCellView *cell = [_table viewAtColumn:0 row:row makeIfNecessary:NO];
+    if ([cell isKindOfClass:[SVPlaylistCellView class]] && [cell.playlistName isEqualToString:name])
+        [self loadCoverForCell:cell playlist:item.title count:item.itemCount];
+}
 
 // Asks for the playlist's mosaic and sets it straight on the cell (never reloads rows).
 - (void)loadCoverForCell:(SVPlaylistCellView *)cell playlist:(NSString *)name count:(t_size)count {

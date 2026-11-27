@@ -44,8 +44,9 @@ static NSString *const kColRating = @"rating";
 static NSString *const kEmptyText = @"This playlist is empty — drag tracks here or use Add to playlist";
 static NSString *const kNoMatchesText = @"No matches";
 
-// One compiled script per row: title, artist, album, rating (fields separated by \x01).
-static const char *const kRowScript = "%title%$char(1)[%artist%]$char(1)[%album%]$char(1)[%rating%]";
+// One compiled script per row: title, artist, album, rating, album artist (fields separated by \x01).
+static const char *const kRowScript = "%title%$char(1)[%artist%]$char(1)[%album%]$char(1)[%rating%]$char(1)[%album artist%]";
+static const size_t kRowFields = 5;
 
 static bool SVPreserveQueueSetting() {
     try {
@@ -65,18 +66,19 @@ struct SVRowText {
     NSString *album = nil;
     NSString *length = nil;
     NSInteger rating = 0;    // 0-5 from %rating%
+    NSString *albumKey = nil;   // "album artist|album" (thumbnail cache key), nil when the album is empty
 };
 
-// Formats one row's fields with kRowScript: title (filename when empty), artist, album, rating.
+// Formats one row's fields with kRowScript: title (filename when empty), artist, album, rating, album artist.
 // Safe off the main thread.
-static void SVFormatRowParts(const metadb_handle_ptr &h, const titleformat_object::ptr &script, std::string parts[4]) {
+static void SVFormatRowParts(const metadb_handle_ptr &h, const titleformat_object::ptr &script, std::string parts[kRowFields]) {
     try {
         if (script.is_valid()) {
             pfc::string8 out;
             h->format_title(nullptr, out, script, nullptr);
             size_t field = 0;
             for (const char *p = out.c_str(); *p; p++) {
-                if (*p == '\x01') { if (++field > 3) break; }
+                if (*p == '\x01') { if (++field >= kRowFields) break; }
                 else parts[field].push_back(*p);
             }
         }
@@ -160,6 +162,7 @@ public:
     void on_quit() override {
         g_pageShutDown = true;
         for (SVPlaylistPageViewController *page in g_livePages.allObjects) [page sv_dropObservers];
+        [[SVCoverMosaic shared] shutdown];   // queued art loads and the mosaic playlist callback
     }
 };
 FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
@@ -344,7 +347,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         for (t_size i = 0; i < items.get_count(); i++) {
             if (cancel->load() || SVPlaylistPageIsShutDown()) return;
             @autoreleasepool {
-                std::string parts[4];
+                std::string parts[kRowFields];
                 SVFormatRowParts(items[i], script, parts);
                 hs->push_back(SVFold(SVToNS(parts[0] + " " + parts[1] + " " + parts[2])));
             }
@@ -602,6 +605,8 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     _scroll.contentView.postsBoundsChangedNotifications = YES;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scrolled:)
                                                  name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(mosaicDidChange:)
+                                                 name:SVPlaylistMosaicDidChangeNotification object:nil];
 
     // Editing: drag reorder / drop in / drag out, row context menu.
     [_table registerForDraggedTypes:@[SVPlaylistRowsPasteboardType, NSPasteboardTypeFileURL]];
@@ -697,6 +702,13 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 }
 
 - (void)scrolled:(NSNotification *)note { [_table updateHoverFromMouse]; }
+
+// Any edit of the shown playlist (here or elsewhere) refreshes the header mosaic (debounced).
+- (void)mosaicDidChange:(NSNotification *)note {
+    NSString *name = note.userInfo[@"name"];
+    if (_playlistName && [name isKindOfClass:[NSString class]] && [name isEqualToString:_playlistName])
+        [self scheduleMosaicLoad];
+}
 
 #pragma mark Loading
 
@@ -892,7 +904,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 - (const SVRowText &)rowTextAt:(NSUInteger)i {
     SVRowText &r = _rows[i];
     if (r.title) return r;
-    std::string parts[4];
+    std::string parts[kRowFields];
     if (g_pageShutDown) {   // never touch foobar after on_quit
         r.title = r.artist = r.album = r.length = @"";
         return r;
@@ -904,6 +916,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     r.artist = SVToNS(parts[1]) ?: @"";
     r.album = SVToNS(parts[2]) ?: @"";
     r.rating = SVParseRating(parts[3]);
+    if (!parts[2].empty()) r.albumKey = SVToNS(parts[4] + "|" + parts[2]);
     if (!r.length) r.length = @"";
     return r;
 }
@@ -1230,6 +1243,16 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         ((SVPlaylistRowView *)rowView).hovered = row == _table.hoveredRow;
 }
 
+// A row scrolled away: its pending thumbnail is no longer wanted.
+- (void)tableView:(NSTableView *)tableView didRemoveRowView:(NSTableRowView *)rowView forRow:(NSInteger)row {
+    const NSInteger col = [tableView columnWithIdentifier:kColTitle];
+    if (col < 0 || col >= rowView.numberOfColumns) return;
+    id cell = [rowView viewAtColumn:col];
+    if (![cell isKindOfClass:[SVPlaylistTrackCell class]]) return;
+    [[SVCoverMosaic shared] cancelThumbnailRequest:((SVPlaylistTrackCell *)cell).thumbToken];
+    ((SVPlaylistTrackCell *)cell).thumbToken = 0;
+}
+
 - (void)hoverMovedFrom:(NSInteger)oldRow to:(NSInteger)newRow {
     for (NSInteger r : {oldRow, newRow}) {
         if (r < 0 || r >= _table.numberOfRows) continue;
@@ -1272,9 +1295,12 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         const uintptr_t key = (uintptr_t)handle.get_ptr();
         cell.handleKey = key;
         cell.thumb.image = nil;
+        [[SVCoverMosaic shared] cancelThumbnailRequest:cell.thumbToken];   // reused: the old row's art is not wanted
+        cell.thumbToken = 0;
         if (g_pageShutDown) return cell;
         __weak SVPlaylistTrackCell *weakCell = cell;
-        [[SVCoverMosaic shared] thumbnailForHandle:handle size:kSVPlaylistThumbSize completion:^(NSImage *image) {
+        cell.thumbToken = [[SVCoverMosaic shared] thumbnailForHandle:handle albumKey:text.albumKey size:kSVPlaylistThumbSize
+                                                          completion:^(NSImage *image) {
             SVPlaylistTrackCell *c = weakCell;
             if (c && c.handleKey == key) c.thumb.image = image;   // the cell may have been reused
         }];

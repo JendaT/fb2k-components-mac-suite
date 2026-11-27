@@ -44,6 +44,7 @@ NSImage * _Nullable SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeigh
 @property (nonatomic, readonly) SVPlaylistCoverView *thumb;
 @property (nonatomic, readonly) NSTextField *artistField;
 @property (nonatomic) uintptr_t handleKey;   // guards async thumbnails against cell reuse
+@property (nonatomic) NSUInteger thumbToken; // pending SVCoverMosaic thumbnail request (0: none)
 @property (nonatomic) BOOL playing;
 @end
 

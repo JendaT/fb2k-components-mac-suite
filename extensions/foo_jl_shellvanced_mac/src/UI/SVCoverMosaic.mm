@@ -5,6 +5,7 @@
 
 #import "SVCoverMosaic.h"
 #import <ImageIO/ImageIO.h>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +13,12 @@
 #include "../Integration/ShellPlaylists.h"
 
 static const size_t kMaxScanItems = 2000;
+static const NSUInteger kMaxThumbLoads = 3;   // thumbnail loads in flight
+
+NSNotificationName const SVPlaylistMosaicDidChangeNotification = @"SVPlaylistMosaicDidChangeNotification";
+
+// Set by -shutdown (foobar2000's on_quit): background loads stop touching foobar.
+static std::atomic<bool> g_coverShutDown{false};
 
 static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr);
@@ -31,7 +38,7 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
 
 // Background-safe: front cover of one handle, decoded to at most maxPixels.
 static NSImage *SVLoadCover(const metadb_handle_ptr& handle, CGFloat maxPixels) {
-    if (handle.is_empty()) return nil;
+    if (handle.is_empty() || g_coverShutDown.load()) return nil;
     NSImage *image = nil;
     try {
         abort_callback_dummy abort;
@@ -87,6 +94,39 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
     return out;
 }
 
+// One thumbnail key's request: waiters by request token (main thread).
+@interface SVThumbnailRequest : NSObject {
+@public
+    metadb_handle_ptr handle;
+    CGFloat points;
+    BOOL started;
+    NSMutableDictionary<NSNumber *, void (^)(NSImage *)> *waiters;
+}
+@end
+@implementation SVThumbnailRequest
+@end
+
+@interface SVCoverMosaic ()
+- (void)playlistItemsChanged:(t_size)playlist;
+@end
+
+namespace {
+// Structural changes of any playlist invalidate its mosaics (runs on the main thread).
+class SVMosaicPlaylistObserver : public playlist_callback_impl_base {
+public:
+    explicit SVMosaicPlaylistObserver(SVCoverMosaic *owner)
+        : playlist_callback_impl_base(flag_on_items_added | flag_on_items_removed |
+                                      flag_on_items_reordered | flag_on_items_replaced),
+          m_owner(owner) {}
+    void on_items_added(t_size p, t_size, metadb_handle_list_cref, const bit_array&) override { [m_owner playlistItemsChanged:p]; }
+    void on_items_removed(t_size p, const bit_array&, t_size, t_size) override { [m_owner playlistItemsChanged:p]; }
+    void on_items_reordered(t_size p, const t_size*, t_size) override { [m_owner playlistItemsChanged:p]; }
+    void on_items_replaced(t_size p, const bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>&) override { [m_owner playlistItemsChanged:p]; }
+private:
+    __weak SVCoverMosaic *m_owner;
+};
+} // namespace
+
 @implementation SVCoverMosaic {
     NSCache<NSString *, NSImage *> *_mosaicCache;
     NSCache<NSString *, NSImage *> *_thumbCache;
@@ -96,8 +136,18 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
     titleformat_object::ptr _albumScript;
     NSCache<NSString *, id> *_thumbMisses;   // negative cache (NSNull)
     NSMutableDictionary<NSString *, NSNumber *> *_generations;   // per-playlist invalidation counter
-    NSOperationQueue *_thumbQueue;
     NSOperationQueue *_mosaicQueue;
+
+    // Thumbnails: newest request first, at most kMaxThumbLoads in flight, unwanted keys never load.
+    NSMutableDictionary<NSString *, SVThumbnailRequest *> *_thumbRequests;   // key -> pending or in-flight request
+    NSMutableArray<NSString *> *_thumbStack;                               // keys not started yet (last = newest)
+    NSMutableDictionary<NSNumber *, NSString *> *_thumbTokenKeys;          // request token -> key
+    NSUInteger _thumbToken;
+    NSUInteger _thumbsInFlight;
+
+    SVMosaicPlaylistObserver *_observer;              // registered on first use, dropped by -shutdown
+    NSMutableOrderedSet<NSString *> *_changedNames;   // coalesced SVPlaylistMosaicDidChangeNotification
+    BOOL _shutDown;
 }
 
 + (instancetype)shared {
@@ -119,10 +169,10 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
         _generations = [NSMutableDictionary dictionary];
         _thumbMisses = [[NSCache alloc] init];
         _thumbMisses.countLimit = 2000;
-        _thumbQueue = [[NSOperationQueue alloc] init];
-        _thumbQueue.maxConcurrentOperationCount = 3;
-        _thumbQueue.qualityOfService = NSQualityOfServiceUserInitiated;
-        _thumbQueue.name = @"shellvanced.thumbs";
+        _thumbRequests = [NSMutableDictionary dictionary];
+        _thumbStack = [NSMutableArray array];
+        _thumbTokenKeys = [NSMutableDictionary dictionary];
+        _changedNames = [NSMutableOrderedSet orderedSet];
         _mosaicQueue = [[NSOperationQueue alloc] init];
         _mosaicQueue.maxConcurrentOperationCount = 2;
         _mosaicQueue.qualityOfService = NSQualityOfServiceUserInitiated;
@@ -130,6 +180,54 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
     }
     return self;
 }
+
+#pragma mark Lifecycle
+
+- (void)ensureObserver {
+    if (_observer || _shutDown) return;
+    try {
+        _observer = new SVMosaicPlaylistObserver(self);
+    } catch (...) {
+        console::info("[ShellVanced] failed to register the cover playlist callback");
+    }
+}
+
+- (void)shutdown {
+    _shutDown = YES;
+    g_coverShutDown.store(true);
+    delete _observer;   // while foobar's services still exist
+    _observer = nullptr;
+    [_mosaicQueue cancelAllOperations];
+    [_thumbStack removeAllObjects];
+    [_thumbRequests removeAllObjects];
+    [_thumbTokenKeys removeAllObjects];
+    [_pending removeAllObjects];
+    [_changedNames removeAllObjects];
+}
+
+- (void)playlistItemsChanged:(t_size)playlist {
+    if (_shutDown) return;
+    NSString *name = nil;
+    try {
+        pfc::string8 n;
+        if (playlist_manager::get()->playlist_get_name(playlist, n)) name = SVToNS(n.c_str());
+    } catch (...) {}
+    if (name.length == 0) return;
+    [self invalidatePlaylistNamed:name];
+    const BOOL schedule = _changedNames.count == 0;
+    [_changedNames addObject:name];
+    if (!schedule) return;
+    dispatch_async(dispatch_get_main_queue(), ^{   // once per runloop turn
+        NSArray<NSString *> *names = self->_changedNames.array;
+        [self->_changedNames removeAllObjects];
+        if (self->_shutDown) return;
+        for (NSString *n in names)
+            [[NSNotificationCenter defaultCenter] postNotificationName:SVPlaylistMosaicDidChangeNotification
+                                                                object:self userInfo:@{@"name": n}];
+    });
+}
+
+#pragma mark Mosaics
 
 - (void)invalidatePlaylistNamed:(NSString *)name {
     NSMutableSet *keys = _keysByPlaylist[name];
@@ -149,6 +247,8 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
 - (void)mosaicForPlaylistNamed:(NSString *)name size:(CGFloat)points
                     completion:(void (^)(NSImage * _Nullable))completion {
     // Main thread: only cheap work (resolve, shortcut check, item snapshot).
+    if (_shutDown) { completion(nil); return; }
+    [self ensureObserver];
     metadb_handle_list items;
     NSString *shortcutKey = nil;
     try {
@@ -186,6 +286,7 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
 
     NSCache<NSString *, NSImage *> *mosaicCache = _mosaicCache;
     [_mosaicQueue addOperationWithBlock:^{
+        if (g_coverShutDown.load()) return;   // after on_quit: never touch foobar (-shutdown cleared _pending)
         NSImage *mosaic = nil;
         NSString *fullKey = nil;
         try {
@@ -235,30 +336,82 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
     }];
 }
 
-- (void)thumbnailForHandle:(metadb_handle_ptr)handle size:(CGFloat)points
-                completion:(void (^)(NSImage * _Nullable))completion {
-    if (handle.is_empty()) { completion(nil); return; }
-    NSString *key = [NSString stringWithFormat:@"t:%s#%u|%g", handle->get_path(),
-                     (unsigned)handle->get_subsong_index(), points];
+#pragma mark Thumbnails
+
+- (NSUInteger)thumbnailForHandle:(metadb_handle_ptr)handle albumKey:(nullable NSString *)albumKey size:(CGFloat)points
+                      completion:(void (^)(NSImage * _Nullable))completion {
+    if (handle.is_empty() || _shutDown) { completion(nil); return 0; }
+    NSString *key = albumKey.length
+        ? [NSString stringWithFormat:@"t:%@|%g", albumKey, points]
+        : [NSString stringWithFormat:@"t:%s#%u|%g", handle->get_path(), (unsigned)handle->get_subsong_index(), points];
     NSImage *cached = [_thumbCache objectForKey:key];
-    if (cached) { completion(cached); return; }
-    if ([_thumbMisses objectForKey:key]) { completion(nil); return; }
+    if (cached) { completion(cached); return 0; }
+    if ([_thumbMisses objectForKey:key]) { completion(nil); return 0; }
 
-    NSMutableArray *waiters = _pending[key];
-    if (waiters) { [waiters addObject:[completion copy]]; return; }
-    _pending[key] = [NSMutableArray arrayWithObject:[completion copy]];
+    const NSUInteger token = ++_thumbToken;
+    SVThumbnailRequest *req = _thumbRequests[key];
+    if (!req) {
+        req = [[SVThumbnailRequest alloc] init];
+        req->handle = handle;
+        req->points = points;
+        req->waiters = [NSMutableDictionary dictionary];
+        _thumbRequests[key] = req;
+    }
+    req->waiters[@(token)] = [completion copy];
+    _thumbTokenKeys[@(token)] = key;
+    if (!req->started) {   // newest wanted first
+        [_thumbStack removeObject:key];
+        [_thumbStack addObject:key];
+        [self pumpThumbnails];
+    }
+    return token;
+}
 
-    [_thumbQueue addOperationWithBlock:^{
-        NSImage *img = SVLoadCover(handle, points * 2);
-        NSImage *out = img ? SVComposeMosaic(@[img], points) : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (out) [self->_thumbCache setObject:out forKey:key];
-            else [self->_thumbMisses setObject:[NSNull null] forKey:key];
-            NSArray *cbs = self->_pending[key];
-            [self->_pending removeObjectForKey:key];
-            for (void (^cb)(NSImage *) in cbs) cb(out);
+- (void)cancelThumbnailRequest:(NSUInteger)token {
+    if (token == 0) return;
+    NSString *key = _thumbTokenKeys[@(token)];
+    if (!key) return;
+    [_thumbTokenKeys removeObjectForKey:@(token)];
+    SVThumbnailRequest *req = _thumbRequests[key];
+    if (!req) return;
+    [req->waiters removeObjectForKey:@(token)];
+    // Nobody wants a key that has not started: never load it. A started load still fills the cache.
+    if (req->waiters.count == 0 && !req->started) {
+        [_thumbRequests removeObjectForKey:key];
+        [_thumbStack removeObject:key];
+    }
+}
+
+- (void)pumpThumbnails {
+    while (_thumbsInFlight < kMaxThumbLoads && _thumbStack.count > 0 && !_shutDown) {
+        NSString *key = _thumbStack.lastObject;
+        [_thumbStack removeLastObject];
+        SVThumbnailRequest *req = _thumbRequests[key];
+        if (!req || req->started) continue;
+        if (req->waiters.count == 0) { [_thumbRequests removeObjectForKey:key]; continue; }
+        req->started = YES;
+        _thumbsInFlight++;
+        const metadb_handle_ptr handle = req->handle;
+        const CGFloat points = req->points;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSImage *img = SVLoadCover(handle, points * 2);
+            NSImage *out = img ? SVComposeMosaic(@[img], points) : nil;
+            dispatch_async(dispatch_get_main_queue(), ^{ [self finishThumbnail:key image:out]; });
         });
-    }];
+    }
+}
+
+- (void)finishThumbnail:(NSString *)key image:(nullable NSImage *)image {
+    if (_thumbsInFlight > 0) _thumbsInFlight--;
+    if (_shutDown) return;
+    if (image) [_thumbCache setObject:image forKey:key];
+    else [_thumbMisses setObject:[NSNull null] forKey:key];
+    SVThumbnailRequest *req = _thumbRequests[key];
+    [_thumbRequests removeObjectForKey:key];
+    NSDictionary<NSNumber *, void (^)(NSImage *)> *waiters = req ? [req->waiters copy] : nil;
+    for (NSNumber *token in waiters) [_thumbTokenKeys removeObjectForKey:token];
+    for (NSNumber *token in waiters) waiters[token](image);
+    [self pumpThumbnails];
 }
 
 @end
