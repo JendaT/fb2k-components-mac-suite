@@ -14,8 +14,8 @@
 #define PLORG_VERSION_INT 152
 
 // Waveform Seekbar
-#define WAVEFORM_VERSION "2.1.0"
-#define WAVEFORM_VERSION_INT 210
+#define WAVEFORM_VERSION "2.1.1"
+#define WAVEFORM_VERSION_INT 211
 
 // Last.fm Scrobbler
 #define SCROBBLE_VERSION "1.4.1"

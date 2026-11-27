@@ -372,7 +372,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
-### [Unreleased]
+### [2.1.1] - 2026-11-27
 
 #### Added
 - **Light or dark colours**: "Use" under Colours keeps the light or the dark colours, or follows foobar2000 (System).
