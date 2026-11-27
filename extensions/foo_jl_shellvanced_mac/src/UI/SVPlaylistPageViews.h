@@ -52,12 +52,26 @@ NSImage * _Nullable SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeigh
 @property (nonatomic) BOOL hovered;
 @end
 
-// Table that forwards plain key presses (Return, Q) to the page and tracks the hovered row.
+// Table that forwards key presses (Return, Q, Delete; ⌘A / ⌘Z / ⇧⌘Z while it is first
+// responder) to the page and tracks the hovered row.
 @interface SVPlaylistTrackTable : NSTableView
 @property (nonatomic, copy, nullable) BOOL (^keyHandler)(NSEvent *event);
 @property (nonatomic, copy, nullable) void (^hoverHandler)(NSInteger oldRow, NSInteger newRow);
 @property (nonatomic, readonly) NSInteger hoveredRow;
 - (void)updateHoverFromMouse;
+@end
+
+/// SimPlaylist-compatible rows payload type (NSKeyedArchiver dictionary {sourcePlaylist, indices, paths}).
+extern NSPasteboardType const SVPlaylistRowsPasteboardType;
+
+// One dragged row: the track's file URL (Finder / file drops) plus, on the first row, the rows payload.
+@interface SVPlaylistDragWriter : NSObject <NSPasteboardWriting>
+@property (nonatomic, copy, nullable) NSURL *fileURL;
+@property (nonatomic, copy, nullable) NSData *rowsData;
+@end
+
+// Label that ignores the mouse, so drags over the empty-state text reach the table below it.
+@interface SVPlaylistPassthroughLabel : NSTextField
 @end
 
 NS_ASSUME_NONNULL_END

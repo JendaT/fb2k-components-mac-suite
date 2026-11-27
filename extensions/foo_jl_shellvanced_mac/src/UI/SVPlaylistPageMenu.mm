@@ -1,0 +1,300 @@
+//
+//  SVPlaylistPageMenu.mm
+//  foo_jl_shellvanced_mac
+//
+
+#import "SVPlaylistPageMenu.h"
+#include <set>
+#include "../../../../shared/UpNext.h"   // after the SDK include
+#include "../Core/ShellCore.h"
+#include "../Integration/ShellPlaylists.h"
+
+@implementation SVPlaylistFoobarMenu {
+    service_ptr_t<contextmenu_manager> _manager;   // v2 when available (a contextmenu_manager subclass)
+}
+
+- (BOOL)fillMenu:(NSMenu *)menu forHandles:(metadb_handle_list_cref)handles {
+    _manager.release();
+    if (handles.get_count() == 0) return NO;
+    try {
+        auto v2 = contextmenu_manager_v2::tryGet();
+        if (v2.is_valid()) {
+            v2->init_context_ex(handles, contextmenu_manager::flag_view_full, contextmenu_item::caller_undefined);
+            _manager = v2;
+            menu_tree_item::ptr root = v2->build_menu();
+            if (root.is_valid()) [self addTreeChildren:root to:menu];
+        } else {
+            auto v1 = contextmenu_manager::g_create();
+            v1->init_context(handles, contextmenu_manager::flag_view_full);
+            _manager = v1;
+            if (contextmenu_node *root = v1->get_root()) [self addNodeChildren:root to:menu];
+        }
+    } catch (...) {
+        console::info("[ShellVanced] building the foobar2000 context menu failed");
+    }
+    [self trimSeparators:menu];
+    return menu.numberOfItems > 0;
+}
+
+- (NSMenuItem *)commandItem:(const char *)name id:(unsigned)commandID enabled:(BOOL)enabled checked:(BOOL)checked {
+    NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:SVToNS(name ? name : "") action:@selector(runCommand:) keyEquivalent:@""];
+    mi.target = self;
+    mi.tag = (NSInteger)commandID;
+    mi.enabled = enabled;
+    if (checked) mi.state = NSControlStateValueOn;
+    return mi;
+}
+
+- (void)addTreeChildren:(menu_tree_item::ptr)item to:(NSMenu *)menu {
+    const size_t n = item->childCount();
+    for (size_t i = 0; i < n; i++) {
+        menu_tree_item::ptr child = item->childAt(i);
+        if (!child.is_valid()) continue;
+        if (child->isSeparator()) {
+            [menu addItem:[NSMenuItem separatorItem]];
+        } else if (child->isCommand()) {
+            const auto flags = child->flags();
+            [menu addItem:[self commandItem:child->name() id:child->commandID()
+                                    enabled:!(flags & menu_flags::disabled)
+                                    checked:(flags & (menu_flags::checked | menu_flags::radiochecked)) != 0]];
+        } else if (child->isSubmenu()) {
+            NSString *title = SVToNS(child->name() ? child->name() : "");
+            NSMenu *sub = [[NSMenu alloc] initWithTitle:title];
+            sub.autoenablesItems = NO;
+            [self addTreeChildren:child to:sub];
+            [self trimSeparators:sub];
+            if (sub.numberOfItems == 0) continue;
+            NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+            mi.submenu = sub;
+            [menu addItem:mi];
+        }
+    }
+}
+
+- (void)addNodeChildren:(contextmenu_node *)node to:(NSMenu *)menu {
+    const t_size n = node->get_num_children();
+    for (t_size i = 0; i < n; i++) {
+        contextmenu_node *child = node->get_child(i);
+        if (!child) continue;
+        switch (child->get_type()) {
+            case contextmenu_item_node::TYPE_SEPARATOR:
+                [menu addItem:[NSMenuItem separatorItem]];
+                break;
+            case contextmenu_item_node::TYPE_COMMAND: {
+                const unsigned flags = child->get_display_flags();
+                [menu addItem:[self commandItem:child->get_name() id:child->get_id()
+                                        enabled:!(flags & contextmenu_item_node::FLAG_DISABLED_GRAYED)
+                                        checked:(flags & contextmenu_item_node::FLAG_CHECKED) != 0]];
+                break;
+            }
+            case contextmenu_item_node::TYPE_POPUP: {
+                NSString *title = SVToNS(child->get_name() ? child->get_name() : "");
+                NSMenu *sub = [[NSMenu alloc] initWithTitle:title];
+                sub.autoenablesItems = NO;
+                [self addNodeChildren:child to:sub];
+                [self trimSeparators:sub];
+                if (sub.numberOfItems == 0) break;
+                NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+                mi.submenu = sub;
+                [menu addItem:mi];
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+// No leading, trailing or doubled separators.
+- (void)trimSeparators:(NSMenu *)menu {
+    BOOL lastWasSeparator = YES;
+    for (NSInteger i = 0; i < menu.numberOfItems;) {
+        NSMenuItem *mi = [menu itemAtIndex:i];
+        if (mi.isSeparatorItem && lastWasSeparator) { [menu removeItemAtIndex:i]; continue; }
+        lastWasSeparator = mi.isSeparatorItem;
+        i++;
+    }
+    while (menu.numberOfItems > 0 && [menu itemAtIndex:menu.numberOfItems - 1].isSeparatorItem)
+        [menu removeItemAtIndex:menu.numberOfItems - 1];
+}
+
+- (void)runCommand:(NSMenuItem *)sender {
+    if (_manager.is_empty()) return;
+    try {
+        _manager->execute_by_id((unsigned)sender.tag);
+    } catch (...) {
+        console::info("[ShellVanced] context menu command failed");
+    }
+}
+
+@end
+
+std::vector<std::pair<t_size, std::string>> SVPlaylistAddTargets(const std::string& exclude) {
+    std::vector<std::pair<t_size, std::string>> out;
+    const auto names = SVPlaylistNames();
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (names[i] == shellcore::kNowPlayingPlaylistName || names[i] == exclude) continue;
+        out.emplace_back(i, names[i]);
+    }
+    return out;
+}
+
+std::string SVPlaylistUniqueNewName() {
+    const auto names = SVPlaylistNames();
+    const std::set<std::string> used(names.begin(), names.end());
+    std::string name = "New Playlist";
+    for (int n = 2; used.count(name); n++) name = "New Playlist (" + std::to_string(n) + ")";
+    return name;
+}
+
+#pragma mark - Row context menu
+
+namespace {
+// "%album artist%", "%album%" and the first 4 chars of "%date%".
+void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::string &album, std::string *year) {
+    static titleformat_object::ptr script;
+    if (script.is_empty()) titleformat_compiler::get()->compile_safe_ex(script, "[%album artist%]$char(1)[%album%]$char(1)[%date%]");
+    pfc::string8 out;
+    h->format_title(nullptr, out, script, nullptr);
+    std::string parts[3];
+    size_t field = 0;
+    for (const char *p = out.c_str(); *p; p++) {
+        if (*p == '\x01') { if (++field > 2) break; }
+        else parts[field].push_back(*p);
+    }
+    artist = parts[0];
+    album = parts[1];
+    if (year) *year = parts[2].substr(0, 4);
+}
+} // namespace
+
+@implementation SVPlaylistRowMenu {
+    NSIndexSet *_rows;
+    metadb_handle_list _handles;
+    SVPlaylistFoobarMenu *_foobarMenu;
+}
+
+- (NSMenuItem *)addItem:(NSString *)title action:(SEL)action enabled:(BOOL)enabled to:(NSMenu *)menu {
+    NSMenuItem *mi = [menu addItemWithTitle:title action:action keyEquivalent:@""];
+    mi.target = self;
+    mi.enabled = enabled;
+    return mi;
+}
+
+- (void)fillMenu:(NSMenu *)menu rows:(NSIndexSet *)rows handles:(metadb_handle_list_cref)handles
+    playlistName:(NSString *)playlistName canOpenAlbum:(BOOL)canOpenAlbum canOpenArtist:(BOOL)canOpenArtist {
+    [menu removeAllItems];
+    menu.autoenablesItems = NO;
+    _rows = [rows copy];
+    _handles = handles;
+    _foobarMenu = nil;
+    if (_handles.get_count() == 0) return;
+
+    [self addItem:@"Play" action:@selector(play:) enabled:YES to:menu];
+    [self addItem:@"Play Next" action:@selector(playNext:) enabled:YES to:menu];
+    [self addItem:@"Add to Queue" action:@selector(addToQueue:) enabled:YES to:menu];
+    [menu addItem:[NSMenuItem separatorItem]];
+    [self addItem:@"Remove from Playlist" action:@selector(remove:) enabled:YES to:menu];
+
+    NSMenu *targets = [[NSMenu alloc] initWithTitle:@"Add to Playlist"];
+    targets.autoenablesItems = NO;
+    [self addItem:@"New Playlist…" action:@selector(addToNewPlaylist:) enabled:YES to:targets];
+    const auto others = SVPlaylistAddTargets(SVToStd(playlistName));
+    if (!others.empty()) [targets addItem:[NSMenuItem separatorItem]];
+    for (const auto &t : others) {
+        NSMenuItem *mi = [self addItem:SVToNS(t.second) action:@selector(addToPlaylist:) enabled:YES to:targets];
+        mi.representedObject = SVToNS(t.second);
+        mi.tag = (NSInteger)t.first;
+    }
+    [menu addItemWithTitle:@"Add to Playlist" action:nil keyEquivalent:@""].submenu = targets;
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    std::string artist, album;
+    try { SVPlaylistAlbumInfo(_handles[0], artist, album, nullptr); } catch (...) {}
+    [self addItem:@"Go to Album" action:@selector(goToAlbum:)
+          enabled:canOpenAlbum && _handles.get_count() == 1 && !album.empty() to:menu];
+    [self addItem:@"Go to Artist" action:@selector(goToArtist:) enabled:canOpenArtist && !artist.empty() to:menu];
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenu *more = [[NSMenu alloc] initWithTitle:@"More"];
+    more.autoenablesItems = NO;
+    _foobarMenu = [[SVPlaylistFoobarMenu alloc] init];
+    const BOOL hasMore = [_foobarMenu fillMenu:more forHandles:_handles];
+    NSMenuItem *moreItem = [menu addItemWithTitle:@"More" action:nil keyEquivalent:@""];
+    moreItem.submenu = more;
+    moreItem.enabled = hasMore;
+}
+
+- (void)play:(id)sender { if (_rows.count && self.onPlay) self.onPlay(_rows); }
+- (void)remove:(id)sender { if (_rows.count && self.onRemove) self.onRemove(_rows); }
+
+- (void)queueNext:(BOOL)next {
+    if (_handles.get_count() == 0) return;
+    try {
+        if (next) upnext::fb::playNext(_handles);
+        else upnext::fb::addToQueue(_handles);
+    } catch (...) {
+        console::info("[ShellVanced] queue playlist tracks failed");
+    }
+}
+- (void)playNext:(id)sender { [self queueNext:YES]; }
+- (void)addToQueue:(id)sender { [self queueNext:NO]; }
+
+- (void)appendToPlaylist:(t_size)idx {
+    if (idx == pfc_infinite || _handles.get_count() == 0) return;
+    auto pm = playlist_manager::get();
+    pm->playlist_undo_backup(idx);
+    pm->playlist_insert_items(idx, pm->playlist_get_item_count(idx), _handles, pfc::bit_array_false());
+}
+
+- (void)addToPlaylist:(NSMenuItem *)sender {
+    try {   // by name: playlists may have moved while the menu was open
+        [self appendToPlaylist:SVFindPlaylistExact(SVToStd(sender.representedObject), (t_size)sender.tag)];
+    } catch (...) {
+        console::info("[ShellVanced] add to playlist failed");
+    }
+}
+
+- (void)addToNewPlaylist:(id)sender {
+    try {
+        const std::string name = SVPlaylistUniqueNewName();
+        // create_playlist does not change the active playlist.
+        [self appendToPlaylist:playlist_manager::get()->create_playlist(name.c_str(), name.size(), pfc_infinite)];
+    } catch (...) {
+        console::info("[ShellVanced] new playlist failed");
+    }
+}
+
+// Ruling R2: key = album artist + U+001F + album; paths = this playlist's tracks of that album.
+- (void)goToAlbum:(id)sender {
+    if (_handles.get_count() != 1 || !self.onOpenAlbum) return;
+    std::string artist, album, year;
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    try {
+        SVPlaylistAlbumInfo(_handles[0], artist, album, &year);
+        if (album.empty()) return;
+        const metadb_handle_list all = self.playlistItems ? self.playlistItems() : metadb_handle_list();
+        std::string a, b;
+        for (t_size i = 0; i < all.get_count(); i++) {
+            SVPlaylistAlbumInfo(all[i], a, b, nullptr);
+            if (a == artist && b == album) [paths addObject:SVToNS(all[i]->get_path())];
+        }
+        if (paths.count == 0) [paths addObject:SVToNS(_handles[0]->get_path())];
+    } catch (...) { return; }
+    self.onOpenAlbum(@{
+        @"key": SVToNS(artist + shellcore::kAlbumKeySeparator + album),
+        @"title": SVToNS(album),
+        @"artist": SVToNS(artist),
+        @"year": SVToNS(year),
+        @"paths": paths,
+    });
+}
+
+- (void)goToArtist:(id)sender {
+    if (_handles.get_count() == 0 || !self.onOpenArtist) return;
+    std::string artist, album;
+    try { SVPlaylistAlbumInfo(_handles[0], artist, album, nullptr); } catch (...) { return; }
+    if (!artist.empty()) self.onOpenArtist(SVToNS(artist));
+}
+
+@end

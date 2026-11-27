@@ -319,6 +319,13 @@ NSImage *SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeight weight, N
     if (self.keyHandler && self.keyHandler(event)) return;
     [super keyDown:event];   // Space included: passed up to the shell / PlayVanced
 }
+// ⌘ shortcuts reach views before the main menu: take ⌘A / ⌘Z / ⇧⌘Z only while focused.
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if ((event.modifierFlags & NSEventModifierFlagCommand) && self.window.firstResponder == self &&
+        self.keyHandler && self.keyHandler(event))
+        return YES;
+    return [super performKeyEquivalent:event];
+}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_hoverTracking) [self removeTrackingArea:_hoverTracking];
@@ -345,4 +352,23 @@ NSImage *SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeight weight, N
     if (!self.window) { [self setHovered:-1]; return; }
     [self hoverAtWindowPoint:self.window.mouseLocationOutsideOfEventStream];
 }
+@end
+
+NSPasteboardType const SVPlaylistRowsPasteboardType = @"com.foobar2000.simplaylist.rows";
+
+@implementation SVPlaylistDragWriter
+- (NSArray<NSPasteboardType> *)writableTypesForPasteboard:(NSPasteboard *)pasteboard {
+    NSMutableArray<NSPasteboardType> *types = [NSMutableArray array];
+    if (_fileURL) [types addObjectsFromArray:[_fileURL writableTypesForPasteboard:pasteboard]];
+    if (_rowsData) [types addObject:SVPlaylistRowsPasteboardType];
+    return types;
+}
+- (id)pasteboardPropertyListForType:(NSPasteboardType)type {
+    if ([type isEqualToString:SVPlaylistRowsPasteboardType]) return _rowsData;
+    return [_fileURL pasteboardPropertyListForType:type];
+}
+@end
+
+@implementation SVPlaylistPassthroughLabel
+- (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
