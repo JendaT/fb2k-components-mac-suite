@@ -34,6 +34,9 @@
 // every exit path (callers use try/finally); a normal process exit releases
 // whatever is still held. A SIGKILLed holder leaves its lock behind: its pid
 // is gone, so the next writer takes it over.
+//
+// Read-only commands never take a lock; liveLockHolder reads one and judges
+// its holder by the same stale rules, without creating or removing anything.
 
 import {
   closeSync, constants, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync,
@@ -436,4 +439,26 @@ export function withLock<T>(name: string, opts: LockOptions, fn: () => T): T {
 export function readLockHolder(name: string, dir?: string): LockHolder | null {
   const raw = readRaw(lockPath(name, dir));
   return raw === null ? null : parseHolder(raw);
+}
+
+/**
+ * The holder of `name` when it is live, read without taking the lock: null
+ * when the lock is free, its file is not complete or cannot be read, or its
+ * holder is stale (header rules: another machine's lock is live; a lock
+ * this process holds is live). Never creates or removes anything (no lock
+ * dir, no break token). For read-only commands that must tell a live
+ * holder from a dead one (libwrite.ts recoveryIssue).
+ */
+export function liveLockHolder(name: string, dir?: string): LockHolder | null {
+  const path = lockPath(name, dir);
+  let raw: string | null;
+  try {
+    raw = readRaw(path);
+  } catch {
+    return null;
+  }
+  const holder = raw === null ? null : parseHolder(raw);
+  if (!holder) return null;
+  if (held.get(path)?.content === raw) return holder;
+  return isStale(holder) ? null : holder;
 }

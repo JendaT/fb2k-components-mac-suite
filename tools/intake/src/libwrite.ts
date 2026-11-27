@@ -87,6 +87,11 @@
 // afterwards, with the dirs readonly.json lists. A rename back that fails
 // leaves everything as it is, with an E_VERIFY naming the files.
 //
+// `tags` and `tag-apply --dry-run` take no lock and never recover, so a temp
+// dir alone cannot tell them a running write from an interrupted one.
+// recoveryIssue reads the album lock without taking it: `write_in_progress`
+// while a live `tag-apply` holds it, else `recovery_pending`.
+//
 // libWriteHooks are test seams: `at` runs before each step (and may throw to
 // inject a failure there), `crash` makes a thrown failure skip every cleanup,
 // as a process killed at that point would, `touch` replaces /usr/bin/touch
@@ -98,6 +103,7 @@ import { recordById, recordByPath, tagTempIds, type Release } from "./address.ts
 import { fsyncFile, removeTemp, verifyTree } from "./commands-p3.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
 import { appendJournal, nextSeq, readJournal } from "./journal.ts";
+import { liveLockHolder } from "./lock.ts";
 import type { FileChange } from "./tagchoices.ts";
 import { TagIoError, type TagField, type TagIoClient, type TagReadFile, type TagValues } from "./tagio.ts";
 import { CLI_VERSION, type JournalRecord, type JsonError } from "./types.ts";
@@ -597,6 +603,30 @@ function rollBackFromOrig(dir: string, tmp: string, flagged: readonly string[]):
 }
 
 // ---- what `tags` shows ----------------------------------------------------------------
+
+/**
+ * The issue `tags` and a `tag-apply --dry-run` report for library release
+ * dir `dir`, which they read without the album lock: null when no write is
+ * owed recovery (owedRecovery, `records` the album's); `write_in_progress`
+ * when one is and the album's lock has a live holder whose command is
+ * `tag-apply` (lock.ts liveLockHolder: read, never taken; another machine's
+ * lock counts as live), so the temp dir is a write still running;
+ * `recovery_pending` otherwise (no lock, a stale one, or one held by
+ * another command: the write was interrupted). The album's lock name is
+ * `sidecarId` (the release's sidecar id, or its journal record's), and the
+ * album each temp dir's readonly.json names (the lock its write took).
+ */
+export function recoveryIssue(
+  dir: string,
+  sidecarId: string | null,
+  records: readonly UndoRecord[],
+): "write_in_progress" | "recovery_pending" | null {
+  const owed = owedRecovery(dir, records);
+  if (owed.length === 0) return null;
+  const names = new Set([sidecarId, ...owed.map((id) => tempAlbum(dir, id))].filter(isUndoAlbum));
+  for (const name of names) if (liveLockHolder(name)?.command === "tag-apply") return "write_in_progress";
+  return "recovery_pending";
+}
 
 export interface UndoSummary {
   undo_id: string;

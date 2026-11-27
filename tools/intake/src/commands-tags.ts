@@ -36,7 +36,10 @@
 //   - the issue `recovery_pending` when a library release has an
 //     interrupted tag write (a temp dir in the release dir, or a pending
 //     undo record of the album: libwrite.ts owedRecovery). `tags` never
-//     recovers it: only tag-apply does, under the lock.
+//     recovers it: only tag-apply does, under the lock. `write_in_progress`
+//     instead when the album's lock, read without taking it, has a live
+//     `tag-apply` holder: the write is running, not interrupted
+//     (libwrite.ts recoveryIssue).
 // - Candidates (hints.ts judge, then withAgreement), in the order mb,
 //   discogs, canonical. A candidate equal to the current value gives no
 //   row. A track's candidate is judged with the file's ID3v2.3 flag (tag_io
@@ -69,7 +72,7 @@ import {
   candidateValue, combineJudgements, ID_FIELDS, judge, withAgreement, type CandidateSource, type Hint, type Judgement, type Reason,
 } from "./hints.ts";
 import { readJournal } from "./journal.ts";
-import { journalSeqs, owedRecovery, undoSummaries, type UndoSummary } from "./libwrite.ts";
+import { journalSeqs, recoveryIssue, undoSummaries, type UndoSummary } from "./libwrite.ts";
 import { shimCommand, subprocessShim, type ShimReleaseProvider } from "./providers.ts";
 import { loadArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import {
@@ -257,7 +260,8 @@ export async function cmdTags(args: string[], opts: TagsOpts, deps: TagsDeps = {
       seqs ??= journalSeqs(readJournal(journalPath));
       const records = listUndoRecords(journalPath, release.id);
       row.undo = undoSummaries(records, seqs);
-      if (owedRecovery(release.release_dir!, records).length > 0) row.issues.push("recovery_pending");
+      const issue = recoveryIssue(release.release_dir!, release.id ?? release.record?.sidecar_id ?? null, records);
+      if (issue) row.issues.push(issue);
     }
     rows.push(row);
   }

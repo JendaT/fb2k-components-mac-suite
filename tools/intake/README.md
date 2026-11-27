@@ -368,7 +368,10 @@ named (`shim_bad_output`, `shim_exit_<n>`, `beets_error: <text>`),
 `discogs_offline_miss`, `discogs_release_not_found`, `discogs_weak_match`
 (no search hit's artist and title match the album's: the hits are listed as
 alternatives, not used). A library release with an interrupted tag write
-gets `recovery_pending`; `tags` never repairs it. A tag I/O helper that
+gets `recovery_pending`; `tags` never repairs it. While a `tag-apply` is
+still writing the release (the album lock, read without taking it, has a
+live `tag-apply` holder) it gets `write_in_progress` instead: nothing to
+recover, try again when the write ends. A tag I/O helper that
 cannot run is `E_TAG_WRITER` for that release; the others are still listed
 (exit 1). A MusicBrainz search hit between `assign.shim_accept_distance`
 (0.15) and 0.25 is shown with its rows, but `tag-apply --all-better` takes
@@ -456,8 +459,9 @@ applied ARTIST/ALBUMARTIST value in `artist-spelling.yaml` (`E_NO_RULES`
 without a rules dir). `--dry-run` gives the same reply with `mode` set to
 what would happen. It writes nothing (no sidecar, library file, undo record,
 journal line or spelling file), takes no lock, never recovers, and adds
-`recovery_pending` to `issues` for a library release owed recovery; it
-still runs `--all-better`'s lookups.
+`recovery_pending` to `issues` for a library release owed recovery
+(`write_in_progress` when that write is one a live `tag-apply` is still
+running, as for `tags`); it still runs `--all-better`'s lookups.
 
 Reply (`data`, one object):
 

@@ -110,15 +110,19 @@
 // - `--dry-run`: the same reply, `mode` what would happen. Nothing is
 //   written (no sidecar, no library file, no undo record or journal line, no
 //   spelling file), no lock is taken, nothing is recovered; `issues` has
-//   `recovery_pending` when a library release is owed recovery.
+//   `recovery_pending` when a library release is owed recovery, or
+//   `write_in_progress` when the write owed is one a live `tag-apply` is
+//   running (the album's lock, read without taking it: libwrite.ts
+//   recoveryIssue).
 // - Reply (`data`, one object): {id, root_path, release_dir, mode,
 //   recovered, applied, skipped, target_path, replaced_spelling,
 //   replaced_spellings, undo_id, issues}. `issues` is additive (amendment
-//   004 item), [] but for a dry run's `recovery_pending`. Exit 0, also with
-//   skipped rows (a partial apply). When nothing can be applied:
-//   E_TAG_CONFLICT, or E_UNDO_CONFLICT for --undo (exit 2), nothing stored
-//   or written. Doc 03 gives exit 2 `data: null`, so the skipped rows are
-//   listed in the error's message (`<path|album> <FIELD>: <reason>; ...`).
+//   004 item), [] but for a dry run's `recovery_pending` or
+//   `write_in_progress`. Exit 0, also with skipped rows (a partial apply).
+//   When nothing can be applied: E_TAG_CONFLICT, or E_UNDO_CONFLICT for
+//   --undo (exit 2), nothing stored or written. Doc 03 gives exit 2 `data:
+//   null`, so the skipped rows are listed in the error's message
+//   (`<path|album> <FIELD>: <reason>; ...`).
 
 import { readFileSync } from "node:fs";
 import { resolveReleases, tagTempIds, type Release } from "./address.ts";
@@ -128,7 +132,7 @@ import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from ".
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
 import { sameValues, selectAllBetter, type CandidateSource, type FieldRow } from "./hints.ts";
-import { owedRecovery, recoverDir, tempAlbum, writeLibrary } from "./libwrite.ts";
+import { recoverDir, recoveryIssue, tempAlbum, writeLibrary } from "./libwrite.ts";
 import { acquireLock, isLockName, LockBusyError, lockedError, lockNameForDir, type LockHandle } from "./lock.ts";
 import { loadArtistSpelling, rememberSpelling, saveArtistSpelling, type ArtistSpelling } from "./rules.ts";
 import type { LibraryProbe } from "./layout.ts";
@@ -205,7 +209,7 @@ export interface TagApplyData {
   /** Additive (amendment 004 item): every spelling replaced, in order; replaced_spelling is the first. */
   replaced_spellings: string[];
   undo_id: string | null;
-  /** Additive (amendment 004 item): `recovery_pending` on a dry run of a library release owed recovery. */
+  /** Additive (amendment 004 item): `recovery_pending` or `write_in_progress` on a dry run of a library release owed recovery (libwrite.ts recoveryIssue). */
   issues: string[];
 }
 
@@ -633,7 +637,10 @@ async function libraryApply(
   const journalPath = loadP3Config().journal_path!;
   const reply = emptyReply(release, opts.recover ? "recovered" : opts.undo !== null ? "undone" : "written");
   reply.recovered = recovered;
-  if (opts.dryRun && owedRecovery(dir, listUndoRecords(journalPath, release.id)).length > 0) reply.issues.push("recovery_pending");
+  if (opts.dryRun) {
+    const issue = recoveryIssue(dir, release.id ?? release.record?.sidecar_id ?? null, listUndoRecords(journalPath, release.id));
+    if (issue) reply.issues.push(issue);
+  }
   if (opts.recover) return ok(reply);
 
   const tagIo = deps.tagIo ?? subprocessTagIo();

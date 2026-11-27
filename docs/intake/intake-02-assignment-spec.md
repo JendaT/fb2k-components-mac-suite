@@ -722,7 +722,14 @@ album lock:
   - anything else: every file in `orig/` is renamed back, uchg restored, a
     pending record set `rolled_back` (`rolled_back`).
   - `tags` and dry runs never recover; they report the issue
-    `recovery_pending`. gc never touches library dirs.
+    `recovery_pending`. They take no lock either, so a temp dir alone
+    cannot tell them a running write from an interrupted one: they read
+    the album lock without taking it, and when its holder is live (not
+    stale by the lock rules; another machine's lock counts as live) and
+    its command is `tag-apply`, they report `write_in_progress` instead
+    (the write is running; nothing to recover). A lock held by another
+    command, a stale lock or none: `recovery_pending`. gc never touches
+    library dirs.
 - **Undo:** `tag-apply --undo <undo_id>` writes each field still equal to
   the record's `after` back to `before`, through the same two-phase
   write. The other fields are skipped `changed_since` (every field of a
