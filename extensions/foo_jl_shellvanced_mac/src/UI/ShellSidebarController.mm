@@ -7,6 +7,8 @@
 #include "../Integration/ShellPlaylists.h"
 #import "../Artists/SVArtistLibrary.h"
 #import "../Artists/SVArtistImageProvider.h"
+#import "SVCoverMosaic.h"
+#include "../Core/PlaylistPageCore.h"
 
 using shellcore::DestKind;
 using shellcore::Destination;
@@ -22,6 +24,9 @@ static const CGFloat kHeaderRowHeight    = 72.0;
 static const CGFloat kSearchExtraHeight  = 30.0;   // header grows by this while the search field is open
 static const NSInteger kHeaderRowIndex   = 0;      // the list starts with the Your Library header (Albums is pinned above it)
 static const CGFloat kArtistPhotoSize    = 32.0;
+static const CGFloat kPlaylistThumbSize  = 40.0;
+static const CGFloat kPlaylistThumbRadius = 5.0;
+static const CGFloat kPlaylistRowHeight  = kPlaylistThumbSize + (kArtistRowHeight - kArtistPhotoSize);   // artist-row padding
 static const CGFloat kHomeTopMargin     = 8.0;    // space above the pinned Albums row
 static const CGFloat kHomeGap           = 12.0;   // space between it and "Your Library"
 static const CGFloat kHomeScrollHeight   = kHomeTopMargin + 28.0 + 2.0;   // the Albums row and its row gap
@@ -39,7 +44,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 @interface SVSidebarItem : NSObject
 @property (nonatomic) SVRowKind kind;
 @property (nonatomic, copy) NSString *title;
-@property (nonatomic, copy, nullable) NSString *detail;     // playlist item count
+@property (nonatomic, copy, nullable) NSString *detail;     // playlist song count ("28 songs")
 @property (nonatomic) t_size playlistIndex;                // hint only; resolve by name
 @property (nonatomic) t_size itemCount;
 + (instancetype)itemWithKind:(SVRowKind)kind title:(NSString *)title;
@@ -267,11 +272,12 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 }
 @end
 
-@interface SVPlaylistCellView : NSTableCellView
+// Icon + name (+ optional trailing count): the pinned Albums row.
+@interface SVIconRowCellView : NSTableCellView
 @property (nonatomic, strong) NSTextField *countField;
 @end
 
-@implementation SVPlaylistCellView
+@implementation SVIconRowCellView
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
@@ -320,6 +326,131 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     _countField.textColor = backgroundStyle == NSBackgroundStyleEmphasized
         ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.75]
         : [NSColor tertiaryLabelColor];
+}
+@end
+
+// Rounded-square playlist cover. Draws the mosaic when there is one, otherwise a
+// music.note.list symbol on a quaternary fill. Drawn in drawRect: so the system
+// colours follow light/dark and the selection highlight.
+@interface SVPlaylistThumbView : NSView
+@property (nonatomic, strong, nullable) NSImage *image;
+@property (nonatomic) BOOL emphasized;   // row is selected with the accent fill
+@end
+
+@implementation SVPlaylistThumbView
+- (void)setImage:(NSImage *)image {
+    if (_image == image) return;
+    _image = image;
+    [self setNeedsDisplay:YES];
+}
+- (void)setEmphasized:(BOOL)emphasized {
+    if (_emphasized == emphasized) return;
+    _emphasized = emphasized;
+    if (!_image) [self setNeedsDisplay:YES];
+}
+- (BOOL)isOpaque { return NO; }
+
++ (NSImage *)placeholderSymbol {
+    static NSImage *image;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightRegular];
+        image = [[NSImage imageWithSystemSymbolName:@"music.note.list" accessibilityDescription:nil]
+                 imageWithSymbolConfiguration:cfg];
+    });
+    return image;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    const NSRect b = self.bounds;
+    NSBezierPath *clip = [NSBezierPath bezierPathWithRoundedRect:b xRadius:kPlaylistThumbRadius yRadius:kPlaylistThumbRadius];
+    if (_image) {
+        [NSGraphicsContext saveGraphicsState];
+        [clip addClip];
+        [NSGraphicsContext currentContext].imageInterpolation = NSImageInterpolationHigh;
+        [_image drawInRect:b fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
+            respectFlipped:YES hints:nil];
+        [NSGraphicsContext restoreGraphicsState];
+        return;
+    }
+    [(_emphasized ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.2]
+                  : [NSColor quaternaryLabelColor]) setFill];
+    [clip fill];
+
+    NSImage *symbol = [SVPlaylistThumbView placeholderSymbol];
+    if (!symbol) return;
+    const NSSize s = symbol.size;
+    const NSRect r = NSMakeRect(round(NSMidX(b) - s.width / 2), round(NSMidY(b) - s.height / 2), s.width, s.height);
+    // Tint the template symbol: draw it, then fill over it with SourceAtop.
+    CGContextRef ctx = [NSGraphicsContext currentContext].CGContext;
+    CGContextBeginTransparencyLayerWithRect(ctx, NSRectToCGRect(r), NULL);
+    [symbol drawInRect:r fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
+        respectFlipped:YES hints:nil];
+    [(_emphasized ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.85]
+                  : [NSColor secondaryLabelColor]) setFill];
+    NSRectFillUsingOperation(r, NSCompositingOperationSourceAtop);
+    CGContextEndTransparencyLayer(ctx);
+}
+@end
+
+// Library playlist row: 40 pt cover, name over "N songs". The name field is the
+// one inline rename edits.
+@interface SVPlaylistCellView : NSTableCellView
+@property (nonatomic, strong) SVPlaylistThumbView *thumb;
+@property (nonatomic, strong) NSTextField *songsField;
+@property (nonatomic, copy, nullable) NSString *playlistName;   // which playlist the cover belongs to
+@end
+
+@implementation SVPlaylistCellView
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _thumb = [[SVPlaylistThumbView alloc] initWithFrame:NSZeroRect];
+        _thumb.translatesAutoresizingMaskIntoConstraints = NO;
+
+        NSTextField *name = [NSTextField labelWithString:@""];
+        name.font = [NSFont systemFontOfSize:fb2k_ui::rowFontSize(fb2k_ui::SizeVariant::Normal)];
+        name.lineBreakMode = NSLineBreakByTruncatingTail;
+        name.translatesAutoresizingMaskIntoConstraints = NO;
+        [name setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [name setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        self.textField = name;
+
+        _songsField = [NSTextField labelWithString:@""];
+        _songsField.font = [NSFont systemFontOfSize:11];
+        _songsField.textColor = [NSColor secondaryLabelColor];
+        _songsField.lineBreakMode = NSLineBreakByTruncatingTail;
+        _songsField.translatesAutoresizingMaskIntoConstraints = NO;
+        [_songsField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        [self addSubview:_thumb];
+        [self addSubview:name];
+        [self addSubview:_songsField];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [_thumb.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
+            [_thumb.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_thumb.widthAnchor constraintEqualToConstant:kPlaylistThumbSize],
+            [_thumb.heightAnchor constraintEqualToConstant:kPlaylistThumbSize],
+            [name.leadingAnchor constraintEqualToAnchor:_thumb.trailingAnchor constant:10],
+            [name.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            [name.bottomAnchor constraintEqualToAnchor:self.centerYAnchor constant:0],
+            [_songsField.leadingAnchor constraintEqualToAnchor:name.leadingAnchor],
+            [_songsField.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            [_songsField.topAnchor constraintEqualToAnchor:self.centerYAnchor constant:1],
+        ]];
+    }
+    return self;
+}
+
+// Keep the song count and placeholder readable on the accent-filled selection.
+- (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
+    [super setBackgroundStyle:backgroundStyle];
+    const BOOL emphasized = backgroundStyle == NSBackgroundStyleEmphasized;
+    _songsField.textColor = emphasized
+        ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.75]
+        : [NSColor secondaryLabelColor];
+    _thumb.emphasized = emphasized;
 }
 @end
 
@@ -668,17 +799,11 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
         }
         if (both && (!searching || !visible.empty()))
             [items addObject:[SVSidebarItem itemWithKind:SVRowKindSection title:@"Playlists"]];
-        static NSNumberFormatter *fmt;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            fmt = [[NSNumberFormatter alloc] init];
-            fmt.numberStyle = NSNumberFormatterDecimalStyle;
-        });
         for (size_t idx : visible) {
             SVSidebarItem *item = [SVSidebarItem itemWithKind:SVRowKindPlaylist title:SVToNS(names[idx])];
             item.playlistIndex = idx;
             item.itemCount = SVPlaylistItemCount(idx);
-            item.detail = [fmt stringFromNumber:@(item.itemCount)];
+            item.detail = SVToNS(playlistpage::songsLabel(item.itemCount));
             [items addObject:item];
         }
         if (visible.empty() && !searching) {
@@ -857,13 +982,30 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     }
     NSArray<SVSidebarItem *> *old = _items;
     _items = fresh;
+    // A playlist whose song count changed gets a fresh cover (the mosaic cache is keyed by count).
+    NSMutableSet<NSString *> *recount = [NSMutableSet set];
+    {
+        NSMutableDictionary<NSString *, NSNumber *> *oldCounts = [NSMutableDictionary dictionary];
+        for (SVSidebarItem *item in old)
+            if (item.kind == SVRowKindPlaylist) oldCounts[item.title] = @(item.itemCount);
+        for (SVSidebarItem *item in fresh) {
+            if (item.kind != SVRowKindPlaylist) continue;
+            NSNumber *was = oldCounts[item.title];
+            if (was && was.unsignedLongLongValue != (unsigned long long)item.itemCount) {
+                [[SVCoverMosaic shared] invalidatePlaylistNamed:item.title];
+                [recount addObject:item.title];
+            }
+        }
+    }
     if (sameRows) {
-        // Only counts changed: patch visible cells, keep selection and scroll.
+        // Only counts changed: patch the visible cells in place (no reload, so focus,
+        // selection and scrolling are untouched).
         for (NSUInteger i = 0; i < fresh.count; i++) {
-            if (fresh[i].kind != SVRowKindPlaylist) continue;
-            if ([fresh[i].detail isEqualToString:old[i].detail]) continue;
+            if (fresh[i].kind != SVRowKindPlaylist || ![recount containsObject:fresh[i].title]) continue;
             SVPlaylistCellView *cell = [_table viewAtColumn:0 row:(NSInteger)i makeIfNecessary:NO];
-            if ([cell isKindOfClass:[SVPlaylistCellView class]]) cell.countField.stringValue = fresh[i].detail ?: @"";
+            if (![cell isKindOfClass:[SVPlaylistCellView class]]) continue;
+            cell.songsField.stringValue = fresh[i].detail ?: @"";
+            [self loadCoverForCell:cell playlist:fresh[i].title];
         }
         return;
     }
@@ -1244,6 +1386,20 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 - (void)menuRename:(NSMenuItem *)sender { [self beginRenameAtRow:[self rowForPlaylistNamed:sender.representedObject]]; }
 - (void)menuDelete:(NSMenuItem *)sender { [self deleteRow:[self rowForPlaylistNamed:sender.representedObject]]; }
 
+#pragma mark Playlist covers
+
+// Asks for the playlist's mosaic and sets it straight on the cell (never reloads rows).
+- (void)loadCoverForCell:(SVPlaylistCellView *)cell playlist:(NSString *)name {
+    NSString *wanted = [name copy];
+    __weak SVPlaylistCellView *weakCell = cell;
+    [[SVCoverMosaic shared] mosaicForPlaylistNamed:wanted size:kPlaylistThumbSize completion:^(NSImage *image) {
+        SVPlaylistCellView *c = weakCell;
+        // The cell may have been reused for another playlist meanwhile.
+        if (!c || ![c.playlistName isEqualToString:wanted]) return;
+        c.thumb.image = image;   // nil: no art, keep the placeholder
+    }];
+}
+
 #pragma mark NSTableViewDataSource / Delegate
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
@@ -1262,6 +1418,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
         case SVRowKindLibraryHeader: return kHeaderRowHeight + (_searchOpen ? kSearchExtraHeight : 0);
         case SVRowKindSection:       return kSectionRowHeight;
         case SVRowKindArtist:        return kArtistRowHeight;
+        case SVRowKindPlaylist:      return kPlaylistRowHeight;
         default:                     return kRowHeight;
     }
 }
@@ -1273,9 +1430,9 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     if (tableView == _homeTable) {
-        SVPlaylistCellView *v = [tableView makeViewWithIdentifier:@"home" owner:self];
+        SVIconRowCellView *v = [tableView makeViewWithIdentifier:@"home" owner:self];
         if (!v) {
-            v = [[SVPlaylistCellView alloc] initWithFrame:NSZeroRect];
+            v = [[SVIconRowCellView alloc] initWithFrame:NSZeroRect];
             v.identifier = @"home";
         }
         v.imageView.image = [NSImage imageWithSystemSymbolName:@"square.grid.2x2" accessibilityDescription:nil];
@@ -1378,11 +1535,15 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                 v = [[SVPlaylistCellView alloc] initWithFrame:NSZeroRect];
                 v.identifier = @"row";
             }
-            v.imageView.image = [NSImage imageWithSystemSymbolName:@"music.note.list" accessibilityDescription:nil];
+            // A reused cell that showed another playlist drops its cover; the same playlist keeps it
+            // until the new one arrives (no placeholder flash on row reloads).
+            if (![v.playlistName isEqualToString:item.title]) v.thumb.image = nil;
+            v.playlistName = item.title;
             v.textField.stringValue = item.title;
             v.textField.editable = NO;
             v.textField.selectable = NO;
-            v.countField.stringValue = item.detail ?: @"";
+            v.songsField.stringValue = item.detail ?: @"";
+            [self loadCoverForCell:v playlist:item.title];
             return v;
         }
     }
