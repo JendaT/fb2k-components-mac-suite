@@ -61,7 +61,7 @@ const CGFloat kHalfInset = 2.0;         // pt left free at each lane's outer edg
 // almost to the lane edge
 const CGFloat kLaneGap = 2.0;
 const CGFloat kLaneInset = 1.0;
-const float kSimpleCentreLineMix = 0.85f;   // accent towards black
+const float kSimpleCentreLineMix = 0.85f;   // accent towards the background
 const float kTwoTonePeakMix = 0.5f;
 const float kGlowPeakMix[3] = { 0.82f, 0.55f, 0.20f };   // edge, mid, centre
 
@@ -701,19 +701,11 @@ struct BarSegment {
     return [name isEqualToString:NSAppearanceNameDarkAqua];
 }
 
-// The Simple styles draw on black, except over glass
-- (BOOL)drawsOnBlack {
-    return familyOf(_style) == FamilySimple && !_glassBackground;
-}
-
 - (void)updateColorsForAppearance {
     using namespace waveform_config;
 
     const BOOL dark = [self isDarkAppearance];
-    // On black, the Simple styles take the dark-mode wave colour in light
-    // mode too
-    const BOOL onBlack = [self drawsOnBlack];
-    const uint32_t waveARGB = static_cast<uint32_t>((dark || onBlack)
+    const uint32_t waveARGB = static_cast<uint32_t>(dark
         ? getConfigInt(kKeyWaveColorDark, kDefaultWaveColorDark)
         : getConfigInt(kKeyWaveColorLight, kDefaultWaveColorLight));
     const uint32_t bgARGB = static_cast<uint32_t>(dark
@@ -726,9 +718,7 @@ struct BarSegment {
     // Over glass (or a see-through colour) the guides are derived against
     // the appearance instead.
     theme::RGB background = theme::RGB::fromARGB(bgARGB);
-    if (onBlack) {
-        background = kBlack;
-    } else if (_glassBackground || ((bgARGB >> 24) & 0xFF) < 128) {
+    if (_glassBackground || ((bgARGB >> 24) & 0xFF) < 128) {
         background = dark ? kBlack : theme::RGB{ 1, 1, 1 };
     }
     _tokens = theme::deriveTokens(theme::RGB::fromARGB(waveARGB), background);
@@ -974,17 +964,24 @@ struct BarSegment {
     auto lanes = [](int mask, const theme::RGB& edge, const theme::RGB& mid, const theme::RGB& centre) {
         return Paint{ mask, edge, mid, centre, 1.0, true };
     };
+    // The Simple styles fade towards the background they draw on. Their
+    // bright end (hot) is near white, so on a light background the dark end
+    // (deep) stands out instead.
+    const theme::RGB& base = t.background;
+    const bool onDark = theme::isDark(base);
+    const theme::RGB& strong = onDark ? t.hot : t.deep;
+    const theme::RGB& faint = onDark ? t.deep : t.hot;
     switch (_style) {
         case StyleTwoTone:
-            return { flat(MaskSimplePeak, theme::mix(t.accent, kBlack, kTwoTonePeakMix), 1.0),
+            return { flat(MaskSimplePeak, theme::mix(t.accent, base, kTwoTonePeakMix), 1.0),
                      flat(MaskSimpleCore, t.accent, 1.0) };
         case StyleGlow:
-            return { lanes(MaskSimplePeak, theme::mix(t.accent, kBlack, kGlowPeakMix[0]),
-                                           theme::mix(t.accent, kBlack, kGlowPeakMix[1]),
-                                           theme::mix(t.accent, kBlack, kGlowPeakMix[2])),
-                     lanes(MaskSimpleCore, t.accent, t.accent, t.hot) };
+            return { lanes(MaskSimplePeak, theme::mix(t.accent, base, kGlowPeakMix[0]),
+                                           theme::mix(t.accent, base, kGlowPeakMix[1]),
+                                           theme::mix(t.accent, base, kGlowPeakMix[2])),
+                     lanes(MaskSimpleCore, t.accent, t.accent, strong) };
         case StyleHeat:
-            return { lanes(MaskSimplePeak, t.hot, t.accent, t.deep) };
+            return { lanes(MaskSimplePeak, strong, t.accent, faint) };
         case StyleHeatMap:
         case StyleRainbow:
         case StyleSolid:
@@ -1149,12 +1146,10 @@ struct BarSegment {
         const CGRect bounds = self.bounds;
 
         // In glass mode skip an opaque colour so the blur shows through, but
-        // let a translucent colour act as a tint over the blur. The Simple
-        // styles draw on black.
+        // let a translucent colour act as a tint over the blur
         const CGFloat bgAlpha = self.backgroundColor.alphaComponent;
         if (!self.glassBackground) {
-            if (familyOf(_style) == FamilySimple) setFill(context, kBlack, 1.0);
-            else CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
+            CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
             CGContextFillRect(context, bounds);
         } else if (bgAlpha > 0.0 && bgAlpha < 1.0) {
             CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
@@ -1243,7 +1238,7 @@ struct BarSegment {
         const Lanes lanes = lanesFor(rect.size.height, 1.0, [self laneCount]);
         CGContextSaveGState(context);
         CGContextSetLineWidth(context, 1.0);
-        setStroke(context, theme::mix(_tokens.accent, kBlack, kSimpleCentreLineMix), 1.0);
+        setStroke(context, theme::mix(_tokens.accent, _tokens.background, kSimpleCentreLineMix), 1.0);
         for (int l = 0; l < lanes.count; ++l) {
             const CGFloat y = snap(rect.origin.y + lanes.center[l]);
             CGContextMoveToPoint(context, rect.origin.x, y);
@@ -1407,8 +1402,6 @@ struct BarSegment {
     NSColor *dimBase = self.backgroundColor;
     if (self.glassBackground) {
         dimBase = [self isDarkAppearance] ? [NSColor blackColor] : [NSColor whiteColor];
-    } else if (familyOf(_style) == FamilySimple) {
-        dimBase = [NSColor blackColor];
     }
     NSColor *bgDeviceColor = [dimBase colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
     if (!bgDeviceColor) return;
@@ -1864,12 +1857,6 @@ struct BarSegment {
 - (void)drawPlaceholderInContext:(CGContextRef)context rect:(CGRect)rect {
     NSString *text = self.analyzing ? @"Analyzing..." : @"No waveform";
     NSDictionary *attrs = _placeholderAttributes;
-    if ([self drawsOnBlack] && ![self isDarkAppearance]) {
-        // The light-mode secondary label colour is dark grey
-        NSMutableDictionary *onBlack = [attrs mutableCopy];
-        onBlack[NSForegroundColorAttributeName] = [NSColor colorWithWhite:1.0 alpha:0.55];
-        attrs = onBlack;
-    }
     const NSSize size = [text sizeWithAttributes:attrs];
     [text drawAtPoint:NSMakePoint(CGRectGetMidX(rect) - size.width / 2, CGRectGetMidY(rect) - size.height / 2)
        withAttributes:attrs];

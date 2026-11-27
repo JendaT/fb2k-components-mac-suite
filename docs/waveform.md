@@ -33,7 +33,7 @@ Zoom can be switched off in Preferences > Zoom. **Fine detail for deep zoom** (o
 | Style | Description |
 |-------|-------------|
 | **Layered** | Each channel mirrored in its own lane on a dBFS axis (one lane in Mono; L up and R down around one centre line in Split): the peak envelope around a momentary (400 ms) loudness body. The gap between them is the crest factor, so compression is visible. The body is tinted by each passage's spectral balance: darker where bass dominates, brighter where highs do. |
-| **Two-tone** (default) | Split L/R lanes on black, linear: peaks at 50 % with an RMS core |
+| **Two-tone** (default) | Split L/R lanes, linear: peaks at 50 % with an RMS core |
 | **Glow** | Peaks fade to the tips, RMS core runs to a hot centre |
 | **Heat** | One layer coloured by amplitude, deep to hot |
 | **Heat map** (classic) | Each column coloured by its peak, blue → green → yellow → red |
@@ -130,9 +130,9 @@ SQLite-based cache stores analyzed waveforms for instant loading:
 
 Theme presets shared with Spectrum Analyzer (P31 / P3 / P4 / P7 phosphors, Nord, Dracula, ...) or custom light / dark colours. Darker and brighter shades for gradients are derived from the theme in OKLCH.
 
-### Dark Mode Support
+### Light and Dark
 
-Automatic color adaptation for macOS light and dark appearances.
+Each theme has a light and a dark pair of wave and background colours, used by every style. **Use** picks the pair: System (the default) follows foobar2000's light or dark appearance; Light mode or Dark mode keeps one pair whatever the appearance.
 
 ### Retina Display
 
@@ -149,7 +149,7 @@ Access settings via **Preferences > Display > Waveform Seekbar**
 
 | Card | Setting | Default |
 |------|---------|---------|
-| Appearance | Style, Body tint, Gradient bands, Channels, Colours, Glass background | Two-tone, off, 8, Stereo, P4 white, off |
+| Appearance | Style, Body tint, Gradient bands, Channels, Colours, Use, Glass background | Two-tone, off, 8, Stereo, P4 white, System, off |
 | Scales | Time ruler, Level scale | off, on |
 | Overlays | Text size, Readout on hover, Elapsed time on the cursor, Loudness summary, Clip markers | 14 pt, on, off, on hover, on (67 %) |
 | Overlays | Phrase markers (every 32 or 16 beats, Colour grid breaks, Follow tempo changes) | off (32, on, on) |

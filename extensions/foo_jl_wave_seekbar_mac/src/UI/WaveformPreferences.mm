@@ -54,6 +54,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     NSPopUpButton *_gradientBandsPopup;
     NSPopUpButton *_channelsPopup;
     NSPopUpButton *_themePopup;
+    NSPopUpButton *_colorModePopup;
     NSColorWell *_waveColorLightWell;
     NSColorWell *_bgColorLightWell;
     NSColorWell *_waveColorDarkWell;
@@ -347,8 +348,12 @@ static NSString *formatCacheBytes(size_t bytes) {
         }
         y += 28;
     }
-    [self addHint:@"Editing a colour switches Colours to Custom. The Simple styles draw on black, "
-                   "in the dark mode wave colour." x:x y:&y width:w lines:1];
+    // Which pair is drawn: in ColorMode order
+    [self addSmallLabel:@"Use" frame:NSMakeRect(x, y + 5, 70, 15)];
+    _colorModePopup = [self addPopup:@[ @"System", @"Light mode", @"Dark mode" ]
+                              action:@selector(colorModeChanged:) x:x + 72 y:&y width:w - 72];
+    [self addHint:@"Editing a colour switches Colours to Custom. System follows foobar2000's light or "
+                   "dark appearance." x:x y:&y width:w lines:1];
     y += kRowGap;
 
     _glassBackgroundCheckbox = [self addCheckbox:@"Glass background"
@@ -548,8 +553,7 @@ static NSString *formatCacheBytes(size_t bytes) {
     CGFloat y = [self addCardTitle:@"Played part" x:x y:top + kCardPad];
 
     _shadePlayedCheckbox = [self addCheckbox:@"Shade played portion"
-                                        hint:@"Dim the part already played with the background colour "
-                                              "(black in the Simple styles)."
+                                        hint:@"Dim the part already played with the background colour."
                                            x:x y:&y width:w];
 
     [self addHeading:@"Dimming" x:x y:y width:w];
@@ -655,6 +659,8 @@ static NSString *formatCacheBytes(size_t bytes) {
     _lockRelativeCheckbox.state = getConfigBool(kKeyLockRelative, kDefaultLockRelative) ? NSControlStateValueOn : NSControlStateValueOff;
 
     [self loadColors];
+    [_colorModePopup selectItemAtIndex:std::clamp<int64_t>(getConfigInt(kKeyColorMode, kDefaultColorMode),
+                                                           ColorModeSystem, ColorModeDark)];
 
     // Style
     const int64_t style = getConfigInt(kKeyWaveformStyle, kDefaultStyle);
@@ -775,18 +781,18 @@ static NSString *formatCacheBytes(size_t bytes) {
     _styleHint.stringValue = hint;
     _bodyTintPopup.enabled = _stylePopup.selectedTag == StyleLayered;
     _gradientBandsPopup.enabled = _stylePopup.selectedTag == StyleSolid;
-
-    // On black (no glass) the Simple styles use only the dark mode wave colour
-    const NSInteger style = _stylePopup.selectedTag;
-    const bool onBlack = (style == StyleTwoTone || style == StyleGlow || style == StyleHeat)
-                      && _glassBackgroundCheckbox.state != NSControlStateValueOn;
-    _waveColorLightWell.enabled = _bgColorLightWell.enabled = _bgColorDarkWell.enabled = !onBlack;
 }
 
 - (void)styleChanged:(id)sender {
     using namespace waveform_config;
     setConfigInt(kKeyWaveformStyle, _stylePopup.selectedTag);
     [self updateStyleHint];
+    [self notifySettingsChanged];
+}
+
+- (void)colorModeChanged:(id)sender {
+    using namespace waveform_config;
+    setConfigInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
     [self notifySettingsChanged];
 }
 
@@ -855,7 +861,6 @@ static NSString *formatCacheBytes(size_t bytes) {
         setConfigBool(kKeyLockRelative, _lockRelativeCheckbox.state == NSControlStateValueOn);
     } else if (sender == _glassBackgroundCheckbox) {
         setConfigBool(kKeyGlassBackground, _glassBackgroundCheckbox.state == NSControlStateValueOn);
-        [self updateStyleHint];
     } else if (sender == _cursorTimeCheckbox) {
         setConfigBool(kKeyCursorTime, _cursorTimeCheckbox.state == NSControlStateValueOn);
     } else if (sender == _shadePlayedCheckbox) {

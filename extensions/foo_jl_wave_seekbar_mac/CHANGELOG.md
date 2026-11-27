@@ -4,6 +4,12 @@ All notable changes to Waveform Seekbar will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Light or dark colours**: "Use" under Colours draws the seekbar with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).
+
+### Changed
+- **Simple styles in light mode**: Two-tone, Glow and Heat use the light mode colours and the theme's background like the other styles, instead of the dark mode wave colour on black; in dark mode they draw on the theme's dark background.
+
 ### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 

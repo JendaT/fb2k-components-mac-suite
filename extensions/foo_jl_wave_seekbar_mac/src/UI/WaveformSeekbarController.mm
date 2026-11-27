@@ -81,7 +81,22 @@ public:
     [container addSubview:view];
     self.view = container;
 
+    [self updateColorMode];
     [self updateGlassBackground];
+}
+
+// Light or Dark pins the panel's appearance, so the colours, the overlays'
+// text and the glass all follow it; System leaves foobar2000's
+- (void)updateColorMode {
+    using namespace waveform_config;
+    NSAppearanceName name = nil;
+    switch (getConfigInt(kKeyColorMode, kDefaultColorMode)) {
+        case ColorModeLight: name = NSAppearanceNameAqua; break;
+        case ColorModeDark: name = NSAppearanceNameDarkAqua; break;
+        default: break;
+    }
+    if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
+    self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
 - (void)updateGlassBackground {
@@ -103,6 +118,7 @@ public:
 }
 
 - (void)handleSettingsChanged:(NSNotification *)notification {
+    [self updateColorMode];
     [self updateGlassBackground];
     [self applyLockedSize];   // following the screen switched on or off
     // The mixer's gapless loop needs its DSP in the playback chain, and a

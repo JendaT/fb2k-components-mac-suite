@@ -374,6 +374,12 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ### [Unreleased]
 
+#### Added
+- **Light or dark colours**: "Use" under Colours keeps the light or the dark colours, or follows foobar2000 (System).
+
+#### Changed
+- **Simple styles in light mode**: Two-tone, Glow and Heat use the light mode colours and the theme's background instead of black.
+
 #### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
