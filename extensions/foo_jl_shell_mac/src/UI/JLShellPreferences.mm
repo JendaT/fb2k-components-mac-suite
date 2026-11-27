@@ -162,7 +162,7 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     _styleHelper = [self addHelperBelow:_glassRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
     _fullBleedCheckbox = [self addCheckbox:@"Full-bleed titlebar" action:@selector(fullBleedChanged:)];
     [self addHelperBelow:_fullBleedCheckbox x:kControlX width:kControlHelperWidth
-                   texts:@[@"The panels reach the window buttons and the window title is hidden."] maxLines:2];
+                   texts:@[@"The background runs under the titlebar; the window title is hidden."] maxLines:2];
 }
 
 - (void)addSectionHeader:(NSString*)text {

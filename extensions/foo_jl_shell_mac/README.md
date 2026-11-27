@@ -1,6 +1,6 @@
 # foo_jl_shell (preview)
 
-> Part of [foobar2000 macOS Components Suite](../../README.md) · Design: [docs/design/2026-10-30-jl-shell.md](../../docs/design/2026-10-30-jl-shell.md) · Contract: [knowledge_base/15_SHELL_READINESS.md](../../knowledge_base/15_SHELL_READINESS.md)
+> Part of [foobar2000 macOS Components Suite](../../README.md) · Design: [docs/design/2026-10-30-jl-shell.md](../../docs/design/2026-10-30-jl-shell.md)
 
 **[Changelog](CHANGELOG.md)**
 
@@ -43,7 +43,7 @@ Back out: Try JL Shell › Back to My Layout, or restore your saved layout text.
 | **Waveform on top** | A 136 pt band across the top holds a large waveform with its time ruler. Playback Controls spans the bar at the bottom, so the track name gets the window's width. The middle column is 144 pt shorter than in the default preset. |
 | **From the layout line** | The `jl_shell` line sets the regions (see [Parameters](#parameters)). The bar is at the bottom. |
 
-Switching presets rebuilds only the bars; the pages, sidebar and inspector stay as they are.
+Switching between the first two presets rebuilds only the bars; the pages, sidebar, inspector and pane stay as they are. Switching to or from "From the layout line" also rebuilds each region the line sets differently, and the sidebar and inspector follow the line instead of their checkboxes, or the other way round.
 
 The regions under the first two presets:
 
@@ -67,7 +67,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
 - **Visualisation pane**: Spectrum and Vectorscope, each on or off. With neither, the pane and its button go.
 - **Appearance**:
   - **Style**: Glass (default) or Solid.
-  - **Full-bleed titlebar** (default on): the panels reach up beside the window buttons and the window title is hidden.
+  - **Full-bleed titlebar** (default on): the shell's background runs up under the titlebar, so the window buttons sit on it, and the window title is hidden. The panels start just below the titlebar.
 
 The sidebar and inspector widths are remembered after you drag a divider (sidebar 200 to 320 pt, inspector 220 to 380 pt). Resizing the window changes the middle column only.
 
@@ -138,7 +138,7 @@ Example: `jl_shell mode=tabs pages=albumlist,playlist-picker,plorg titles=Librar
 
 ## Slots, for component authors
 
-Every hosted component gets two layout parameters, `jl_host=shell` and `jl_slot`:
+The shell creates each hosted component with an `NSDictionary` of exactly two layout parameters, both strings: `jl_host` = `shell`, and `jl_slot`:
 
 | `jl_slot` | Sent for |
 |---|---|
@@ -149,7 +149,21 @@ Every hosted component gets two layout parameters, `jl_host=shell` and `jl_slot`
 | `sidebar` | the sidebar |
 | `inspector` | the inspector |
 
-In any shell slot a component draws no background, blur, rounded corners or forced appearance of its own, adds no required minimum size, and pauses while hidden. A slot a component doesn't know counts as a generic shell slot. The prototype's `transport` slot is gone. Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compact in `bar` and large in `top`. The full contract: [knowledge_base/15_SHELL_READINESS.md](../../knowledge_base/15_SHELL_READINESS.md), section 4.1.
+Reading them:
+
+- Anything other than an `NSDictionary`, or one without `jl_host=shell`, means a classic layout; every other key is then ignored.
+- Keys match exactly; values compare ASCII case-insensitively. A key or value that isn't an `NSString` is skipped.
+- `jl_host=shell` with `jl_slot` missing or unknown is a generic shell slot. The prototype's `transport` slot is gone and has no alias.
+
+In any shell slot a component:
+
+- draws no background, blur or rounded corners of its own and sets no appearance, so it follows the window's light or dark;
+- puts no required minimum or fixed size on its root view, ignores stored size locks, and hides menu items that would change them;
+- never saves these overrides, and knows its slot from creation, before its view loads;
+- pauses while hidden, but keeps what it needs to move again at once (Spectrum keeps its visualisation stream while it is in a window);
+- stays as it was in a classic layout.
+
+Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compact in `bar` and large in `top`.
 
 ## Diagnostics (`meter=1`)
 
