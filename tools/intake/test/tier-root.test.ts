@@ -2,13 +2,15 @@
 // point: when a share is not mounted, /Volumes/<share> can still exist as an
 // empty dir on the local disk. propose (which would read every collection as
 // empty) and execute (which would write the library copy there) refuse such a
-// root with E_NO_TARGET, per root; execute --resume leaves it `placing`.
+// root with E_NO_TARGET, per root; execute --resume leaves it `placing`. A
+// root configured under /Volumes/<share> must also resolve onto that mounted
+// share (same share, same st_dev), not through a symlink to somewhere else.
 //
 // Nothing here touches the real /Volumes: the fake MountFs answers for
 // /Volumes/fakeshare, and the tier roots are temp dirs.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { cmdScan } from "../src/commands.ts";
 import type { P2Deps } from "../src/commands-p2.ts";
@@ -64,6 +66,60 @@ describe("tierRootProblem / tierOf", () => {
 
   test("an existing root outside /Volumes: no problem", () => {
     expect(tierRootProblem("music.hq", "/srv/music.hq", fakeFs({ "/srv/music.hq": "/srv/music.hq" }, {}))).toBeNull();
+  });
+
+  // A root configured under /Volumes/share: /Volumes is st_dev 7, the mounted
+  // share 8. Every path the check asks about is listed; anything else is null.
+  const CONF = "/Volumes/share/music.hq";
+  const onShare = (real: string, realDev: number, extra: Record<string, string> = {}, devs: Record<string, number> = {}) =>
+    fakeFs(
+      { [CONF]: real, "/Volumes/share": "/Volumes/share", ...extra },
+      { "/Volumes": 7, "/Volumes/share": 8, [real]: realDev, ...devs },
+    );
+  const offShare = (real: string) =>
+    `tier music.hq root ${CONF} resolves to ${real}, which is not on the volume mounted at /Volumes/share`;
+
+  test("a root configured under /Volumes/<share>, on that mounted share: no problem", () => {
+    expect(tierRootProblem("music.hq", CONF, onShare(CONF, 8))).toBeNull();
+  });
+
+  test("a root configured under /Volumes/<share> on a stale mount point dir: not a mount point", () => {
+    const fs = fakeFs({ [CONF]: CONF, "/Volumes/share": "/Volumes/share" }, { "/Volumes": 7, "/Volumes/share": 7, [CONF]: 7 });
+    expect(tierRootProblem("music.hq", CONF, fs)).toBe(
+      `tier music.hq root ${CONF} is not on a mounted volume (/Volumes/share is not a mount point)`,
+    );
+  });
+
+  test("a root configured under /Volumes/<share> that resolves off the share (local disk): refused", () => {
+    expect(tierRootProblem("music.hq", CONF, onShare("/local/music.hq", 7))).toBe(offShare("/local/music.hq"));
+  });
+
+  test("a root configured under /Volumes/<share> that resolves onto another mounted share: refused", () => {
+    const fs = onShare("/Volumes/other/music.hq", 9, {}, { "/Volumes/other": 9 });
+    expect(tierRootProblem("music.hq", CONF, fs)).toBe(offShare("/Volumes/other/music.hq"));
+  });
+
+  test("a root configured under /Volumes/<share> that resolves inside the share onto another st_dev: refused", () => {
+    // A local dir (st_dev 7) or another filesystem (10) mounted or linked inside the share.
+    expect(tierRootProblem("music.hq", CONF, onShare("/Volumes/share/local/music.hq", 7))).toBe(
+      offShare("/Volumes/share/local/music.hq"),
+    );
+    expect(tierRootProblem("music.hq", CONF, onShare("/Volumes/share/inner/music.hq", 10))).toBe(
+      offShare("/Volumes/share/inner/music.hq"),
+    );
+  });
+
+  test("a root configured under /Volumes/<share> through a symlink within the share, same st_dev: no problem", () => {
+    expect(tierRootProblem("music.hq", CONF, onShare("/Volumes/share/data/music.hq", 8))).toBeNull();
+  });
+
+  test("the share is compared by its canonical path, which must itself be a dir in /Volumes", () => {
+    // /Volumes/share answers as /Volumes/Share (the mount point's own case): still that share.
+    const cased = onShare("/Volumes/Share/music.hq", 8, { "/Volumes/share": "/Volumes/Share" });
+    expect(tierRootProblem("music.hq", CONF, cased)).toBeNull();
+    // /Volumes/share is a link to / (another st_dev than /Volumes): not a share at all.
+    const linked = onShare("/music.hq", 8, { "/Volumes/share": "/" });
+    expect(tierRootProblem("music.hq", CONF, linked)).toBe(offShare("/music.hq"));
   });
 
   test("tierOf picks the longest matching root, on path boundaries", () => {
@@ -199,5 +255,44 @@ describe("propose and execute refuse an unusable tier root", () => {
     const resumed = await cmdExecute([MOVEMENTS()], { ...OPTS, resume: true }, { mountFs: fakeShare(hq, true) });
     expect(resumed.errors).toEqual([]);
     expect(sc(MOVEMENTS()).status).toBe("approved");
+  });
+
+  test("execute: a tier root configured under /Volumes/<share> that resolves off the share is refused", async () => {
+    // The config names SHARE/music.hq; the fake resolves it to the temp dir hq
+    // on the local disk (st_dev of /Volumes). A dry run, and the fake answers
+    // only for the two paths it is asked about, so nothing reads /Volumes.
+    const shareRoot = `${SHARE}/music.hq`;
+    const structure = join(corpus.rules, "structure.yaml");
+    const sidecar = join(MOVEMENTS(), ".intake.json");
+    const savedStructure = readFileSync(structure);
+    const savedSidecar = readFileSync(sidecar);
+    const doc = sc(MOVEMENTS());
+    expect(doc.status).toBe("approved");
+    expect(doc.proposal!.target_path!.startsWith(hq + "/")).toBe(true);
+    doc.proposal!.target_path = shareRoot + doc.proposal!.target_path!.slice(hq.length);
+    const moved = savedStructure.toString("utf8").replace(`root: ${hq},`, `root: ${shareRoot},`);
+    expect(moved).toContain(`music.hq: { root: ${shareRoot},`);
+    const before = readdirSync(hq);
+    const mountFs: MountFs = {
+      realDir: (p) => (p === shareRoot ? hq : p === SHARE ? SHARE : null),
+      dev: (p) => (p === "/Volumes" ? 1 : p === SHARE ? 2 : p === hq ? 1 : null),
+    };
+    try {
+      writeFileSync(sidecar, serializeSidecar(doc));
+      writeFileSync(structure, moved);
+      const result = await cmdExecute([MOVEMENTS()], { ...OPTS, dryRun: true }, { mountFs });
+      expect(result.exitCode).toBe(2);
+      expect(result.errors).toEqual([{
+        code: "E_NO_TARGET",
+        msg: `cannot execute: tier music.hq root ${shareRoot} resolves to ${hq}, which is not on the volume mounted at ${SHARE}`,
+        path: MOVEMENTS(),
+      }]);
+      expect(result.data).toBeNull();
+      expect(readdirSync(hq)).toEqual(before);
+      expect(sc(MOVEMENTS()).status).toBe("approved");
+    } finally {
+      writeFileSync(structure, savedStructure);
+      writeFileSync(sidecar, savedSidecar);
+    }
   });
 });
