@@ -70,11 +70,24 @@ const TIMES: Record<string, { atime: bigint; mtime: bigint }> = {
   [F2]: { atime: 1577934300_271828183n, mtime: 1577934300_271828100n },
 };
 
-/** Set `p`'s times in nanoseconds (os.utime ns=; Node's utimes takes float seconds). */
+/** `ns` since the epoch as touch -d's UTC form with nine fraction digits: YYYY-MM-DDThh:mm:ss.nnnnnnnnnZ. */
+function touchStamp(ns: bigint): string {
+  const s = ns / 1_000_000_000n;
+  const frac = (ns % 1_000_000_000n).toString().padStart(9, "0");
+  return new Date(Number(s) * 1000).toISOString().replace(/\.\d{3}Z$/, `.${frac}Z`);
+}
+
+/**
+ * Set `p`'s times in nanoseconds with touch -d (Node's utimes takes float
+ * seconds, which drop the sub-microsecond part this test is about). No
+ * Python: /usr/bin/python3 is a stub that prompts for an install on a Mac
+ * without the command line tools.
+ */
 function setTimesNs(p: string, atime: bigint, mtime: bigint): void {
-  const script = "import os, sys; os.utime(sys.argv[1], ns=(int(sys.argv[2]), int(sys.argv[3])))";
-  const r = Bun.spawnSync(["/usr/bin/python3", "-I", "-c", script, p, String(atime), String(mtime)], { stdout: "ignore", stderr: "pipe" });
-  if (r.exitCode !== 0) throw new Error(`setting times failed: ${r.stderr.toString()}`);
+  for (const [flag, ns] of [["-a", atime], ["-m", mtime]] as const) {
+    const r = Bun.spawnSync(["/usr/bin/touch", "-c", flag, "-d", touchStamp(ns), p], { stdout: "ignore", stderr: "pipe" });
+    if (r.exitCode !== 0) throw new Error(`setting times failed: ${r.stderr.toString()}`);
+  }
 }
 
 const mtimeNs = (p: string): bigint => statSync(p, { bigint: true }).mtimeNs;
