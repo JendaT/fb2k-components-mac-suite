@@ -162,7 +162,9 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
             NSImage *hit = [_mosaicCache objectForKey:full];
             if (hit) { completion(hit); return; }
         }
-        NSString *pendingKey = [NSString stringWithFormat:@"ms:%@|%@", name, shortcutKey];
+        // Generation in the key: a request made after an invalidation never joins an older scan.
+        NSString *pendingKey = [NSString stringWithFormat:@"ms:%@|%@|g%lu", name, shortcutKey,
+                                (unsigned long)[_generations[name] unsignedIntegerValue]];
         NSMutableArray *waiters = _pending[pendingKey];
         if (waiters) { [waiters addObject:[completion copy]]; return; }
         playlist_manager::get()->playlist_get_all_items(idx, items);
@@ -173,8 +175,8 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
         _pending[pendingKey] = [NSMutableArray arrayWithObject:[completion copy]];
     } catch (...) { completion(nil); return; }
 
-    NSString *pendingKey = [NSString stringWithFormat:@"ms:%@|%@", name, shortcutKey];
     const NSUInteger gen = [_generations[name] unsignedIntegerValue];
+    NSString *pendingKey = [NSString stringWithFormat:@"ms:%@|%@|g%lu", name, shortcutKey, (unsigned long)gen];
     titleformat_object::ptr script = _albumScript;
     const size_t total = items.get_count();
     const size_t n = std::min<size_t>(total, kMaxScanItems);
