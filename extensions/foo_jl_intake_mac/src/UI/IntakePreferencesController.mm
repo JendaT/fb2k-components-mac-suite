@@ -3,58 +3,63 @@
 //  foo_jl_intake
 //
 //  The Tools > Intake preferences page (PLAN.md B5, 3.9; doc 04 v1.2
-//  "Preferences page"). Programmatic AppKit in the suite's style
-//  (shared/PreferencesCommon.h, knowledge_base 04/08/13): a flipped,
-//  scrollable form, 11 pt controls, semantic colours only (dark mode), no
-//  glass in form content.
+//  "Preferences page"). Programmatic AppKit in the suite's card design (the
+//  one SimPlaylist's and Waveform Seekbar's pages use): rounded cards 302 pt
+//  wide in 1 to 3 columns, as many as the pane's width allows, each setting's
+//  name above its field; semantic colours only (dark mode), no glass in form
+//  content. The cards come from UI/IntakePrefsCards.h; UI/IntakePrefsPage.h
+//  places them, switches the columns and re-measures them when a text
+//  changes; Core/IntakePrefsLayout.h says where each card goes.
 //
-//  Sections:
-//   - Command-line tool: CLI path (a .ts path runs through bun), bun path
-//     (empty: auto-detected, the result as the placeholder), rules folder
-//     (empty: the CLI's own configuration). Each has Browse and a hint
-//     line; the path checks stat files, so they run on a private
-//     background queue and never on the main thread.
-//   - Watched folders: one absolute path per line; problem lines are
-//     highlighted in place and listed under the field (lexical checks
-//     only, no filesystem access: these folders are usually on a share).
-//   - Share links (B11): local symlinks to the music share (the plorg
-//     shadow link), one absolute path per line. Every line gets a flag
-//     under the field, after the hint: where the link points ("→ <target>
-//     (share <name>)" / "(not on a share)") or why it is not used ("not a
-//     symlink", "missing", "on a network volume: ignored", ...), with the
-//     unused lines highlighted. The links are read on the check queue with
-//     the same rules as the loader (readShareLink: the mount table first,
-//     lstat/readlink only on local paths, never inside a network mount;
-//     summarizeShareLink), when the page loads or appears and after every
-//     edit.
-//   - Library mapping: one prefix pair, NAS path prefix -> Mac path prefix,
-//     stored lexically clean (normalizedPrefix) and validated; Swap to
-//     library paths and the library index use it (B9).
-//   - Row colours (B10): one NSColorWell per tint_* key (New, Needs
-//     review, Proposed, Approved / placing, Placed, Rejected), a "No tint"
-//     checkbox beside each (stores 0) and Reset colours (removes the six
-//     keys, so the defaults apply). A well's colour is converted to sRGB
-//     (a colour that cannot be converted keeps the stored value) and packed
-//     to 0xRRGGBBAA (IntakeTint packRgba); while a well is active the shared
-//     colour panel shows its opacity slider (IntakePrefsColorWell). Changes
-//     while the panel is dragged are written 0.25 s after the last one, so
-//     the rows are rebuilt once, not per mouse move.
-//   - Confirmations (B6, B10): "Ask before Delete local copy" (confirm_gc)
-//     and "Ask before Reject" (confirm_reject), both default on, with the
-//     note that Execute always asks. The menu titles' ellipsis follows them
-//     at the next menu (serviceActionInfo), no restart.
-//   - Logging: the log level.
-//   - Status: state, CLI version, roots ("Releases") and last error from
-//     the loader (statusDisplay), refreshed on
-//     IntakeStatusDidChangeNotification while the page is visible (no
-//     timer); Test CLI (`version --json`, built and run on a background
-//     queue) and Reload now (serviceReload; "Reload finished." when the load
-//     serving the click has ended, not on the first status change).
-//   - Income folders: "Scan income folders automatically" (auto_scan, B12,
-//     default on; applied at once, IntakeAutoScanDriver), then the folders,
-//     read-only (incomeDisplay): `intake income` when the CLI offers it (a
-//     failed call is named, never shown as an empty list), otherwise the
-//     folders holding the loaded roots.
+//  Cards (1-8, the order of Core/IntakePrefsLayout.h's Card):
+//   1. Command-line tool: CLI path (a .ts path runs through bun) and bun
+//      path (empty: auto-detected, the result as the placeholder), each a
+//      heading with Browse… at its right, the field, the path check line.
+//   2. Rules: the rules folder (empty: the CLI's own configuration), same
+//      shape. The path checks stat files, so they run on a private
+//      background queue and never on the main thread.
+//   3. Status: state, CLI version, roots ("Releases") and last error from
+//      the loader (statusDisplay), refreshed on
+//      IntakeStatusDidChangeNotification while the page is visible (no
+//      timer); Test CLI (`version --json`, built and run on a background
+//      queue) and Reload now (serviceReload; "Reload finished." when the load
+//      serving the click has ended, not on the first status change).
+//   4. Watched folders: one absolute path per line; problem lines are
+//      highlighted in place and listed under the field (lexical checks
+//      only, no filesystem access: these folders are usually on a share).
+//   5. Share and library. Share links (B11): local symlinks to the music
+//      share (the plorg shadow link), one absolute path per line. Every line
+//      gets a flag under the field, after the hint: where the link points
+//      ("→ <target> (share <name>)" / "(not on a share)") or why it is not
+//      used ("not a symlink", "missing", "on a network volume: ignored",
+//      ...), with the unused lines highlighted. The links are read on the
+//      check queue with the same rules as the loader (readShareLink: the
+//      mount table first, lstat/readlink only on local paths, never inside a
+//      network mount; summarizeShareLink), when the page loads or appears
+//      and after every edit. Library mapping: one prefix pair, NAS path
+//      prefix -> Mac path prefix, stored lexically clean (normalizedPrefix)
+//      and validated; Swap to library paths and the library index use it
+//      (B9).
+//   6. Row colours (B10): one NSColorWell per tint_* key (New, Needs
+//      review, Proposed, Approved / placing, Placed, Rejected), a "No tint"
+//      checkbox beside each (stores 0) and Reset colours (removes the six
+//      keys, so the defaults apply). A well's colour is converted to sRGB
+//      (a colour that cannot be converted keeps the stored value) and packed
+//      to 0xRRGGBBAA (IntakeTint packRgba); while a well is active the shared
+//      colour panel shows its opacity slider (IntakePrefsColorWell). Changes
+//      while the panel is dragged are written 0.25 s after the last one, so
+//      the rows are rebuilt once, not per mouse move.
+//   7. Behaviour. Confirmations (B6, B10): "Ask before Delete local copy"
+//      (confirm_gc) and "Ask before Reject" (confirm_reject), both default
+//      on, with the note that Execute always asks. The menu titles' ellipsis
+//      follows them at the next menu (serviceActionInfo), no restart.
+//      Logging: the log level.
+//   8. Income folders, the wide card under the columns: "Scan income folders
+//      automatically" (auto_scan, B12, default on; applied at once,
+//      IntakeAutoScanDriver), then the folders, read-only (incomeDisplay):
+//      `intake income` when the CLI offers it (a failed call is named, never
+//      shown as an empty list), otherwise the folders holding the loaded
+//      roots; the note under them wraps, so a long CLI error stays inside.
 //
 //  Applying changes: a text field is written to configStore when editing
 //  ends (Return, Tab, focus loss, and when the page goes away), the popup
@@ -62,23 +67,25 @@
 //  (or when the page goes away); then IntakeSettingsDidChangeNotification
 //  is posted and IntakeService applies it without a restart.
 //
-//  Keyboard: the key view order runs top to bottom through every control
+//  Keyboard: the key view order runs through every control by card, 1 to 8
 //  (Tab in the watched folders and share links fields moves on instead of
-//  inserting a tab);
+//  inserting a tab). It is built once and does not change with the columns;
 //  it joins the host's key view loop when there is one after the page's
 //  root view, else it closes inside the page (joinHostKeyViewLoop). Every
 //  control has an accessibility label.
 //
-//  Wrapping labels (status values, the Test CLI result, the folder
-//  problems, the share link flags, the hints under the path and mapping
-//  fields) wrap at their own
-//  width (IntakePrefsWrappingLabel), so they fit the column at any page
-//  width. A hint is a sentence, often with paths in it: cut in the middle it
-//  loses its point, so only the fields and table cells that hold a bare path
-//  truncate in the middle.
+//  Wrapping labels (hints, status values, the Test CLI result, the folder
+//  problems, the share link flags, the income note) are card labels
+//  (IntakePrefsCardLabel) whose wrap width is set when they are built: the
+//  width they are measured at is the width they are drawn at, so no line is
+//  cut off. A hint is a sentence, often with paths in it: cut in the middle
+//  it loses its point, so only the fields and table cells that hold a bare
+//  path truncate in the middle.
 //
 
 #import "IntakePreferencesController.h"
+#import "IntakePrefsCards.h"
+#import "IntakePrefsPage.h"
 
 #include "../Integration/IntakeConfig.h"
 #include "../Integration/IntakeMounts.h"
@@ -94,6 +101,8 @@
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -101,16 +110,11 @@ using namespace intake;
 
 namespace {
 
-constexpr CGFloat kLabelColumnWidth = 112;
-constexpr CGFloat kButtonColumnWidth = 92;
-// Width spike (PLAN.md step 1): the page is this wide (two 302 pt columns of
-// the card design, 2 * 20 + 2 * 302 + 16) and has no width tie to the
-// scroll view, so its minimum no longer reaches the host's layout.
-constexpr CGFloat kPageWidth = 660;
-// The first wrap width of a wrapping label, below the narrowest column it
-// can get; it then follows the label's width (IntakePrefsWrappingLabel).
-constexpr CGFloat kInitialWrapWidth = 200;
 constexpr size_t kMaxListedProblems = 6;
+constexpr CGFloat kPathListHeight = 78;    // the watched folders and share links boxes
+constexpr CGFloat kIncomeTableHeight = 112;
+constexpr CGFloat kFieldGap = 4;           // under a field, a box or a pop-up, above its hint
+constexpr CGFloat kButtonsGap = 4;         // more above a row of buttons
 // A colour well's change is written this long after the last one.
 constexpr NSTimeInterval kTintWriteDelay = 0.25;
 
@@ -132,6 +136,11 @@ std::string StdStr(NSString *s) {
 
 NSString *Trimmed(NSString *s) {
     return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// A hint's colour when it says nothing is wrong (the card design's hint).
+NSColor *HintColor() {
+    return [NSColor secondaryLabelColor];
 }
 
 NSColor *ToneColor(StatusTone tone) {
@@ -244,32 +253,6 @@ std::vector<ShareLinkFlag> ComputeShareLinkFlags(const std::string &text) {
 
 } // anonymous namespace
 
-// Flipped so the form starts at the top of the scroll view (unique class
-// name per component, shared/PreferencesCommon.h).
-@interface IntakePrefsFlippedView : NSView
-@end
-@implementation IntakePrefsFlippedView
-- (BOOL)isFlipped {
-    return YES;
-}
-@end
-
-// A wrapping label whose wrap width follows its own width, so its height
-// fits the column the grid gives it at any page width: a fixed
-// preferredMaxLayoutWidth wider than the column would compute too few lines
-// and clip the last one.
-@interface IntakePrefsWrappingLabel : NSTextField
-@end
-@implementation IntakePrefsWrappingLabel
-- (void)setFrameSize:(NSSize)size {
-    [super setFrameSize:size];
-    if (size.width > 1 && fabs(self.preferredMaxLayoutWidth - size.width) > 0.5) {
-        self.preferredMaxLayoutWidth = size.width;
-        [self invalidateIntrinsicContentSize];
-    }
-}
-@end
-
 // A colour well that shows the shared colour panel's opacity slider while
 // one of the page's wells is active, and puts the panel's own setting back
 // when the last one deactivates (the panel is shared with foobar2000 and
@@ -302,6 +285,7 @@ static BOOL g_savedShowsAlpha = NO;
 
 @interface IntakePreferencesController () <NSTextFieldDelegate, NSTextViewDelegate, NSTableViewDataSource,
                                            NSTableViewDelegate>
+@property (nonatomic, strong) IntakePrefsPageView *page;
 @property (nonatomic, strong) NSButton *infoButton;
 
 @property (nonatomic, strong) NSTextField *cliField;
@@ -388,313 +372,112 @@ static BOOL g_savedShowsAlpha = NO;
 
 - (NSTextField *)fieldWithPlaceholder:(NSString *)placeholder accessibilityLabel:(NSString *)label {
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    field.font = [NSFont systemFontOfSize:11];
     field.placeholderString = placeholder;
     field.delegate = self;
     field.lineBreakMode = NSLineBreakByTruncatingMiddle;
     field.usesSingleLineMode = YES;
     field.accessibilityLabel = label;
-    field.translatesAutoresizingMaskIntoConstraints = NO;
-    [field.widthAnchor constraintGreaterThanOrEqualToConstant:200].active = YES;
     return field;
 }
 
 - (NSButton *)buttonWithTitle:(NSString *)title action:(SEL)action accessibilityLabel:(NSString *)label {
     NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
-    button.font = [NSFont systemFontOfSize:11];
     button.accessibilityLabel = label;
     return button;
 }
 
-- (NSTextField *)wrappingLabel {
-    NSTextField *label = [IntakePrefsWrappingLabel wrappingLabelWithString:@""];
-    label.font = [NSFont systemFontOfSize:11];
-    label.textColor = [NSColor secondaryLabelColor];
-    label.preferredMaxLayoutWidth = kInitialWrapWidth;
-    // The column decides the width; the text never widens the page.
-    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
-    label.selectable = YES;
-    return label;
+// A hint under a field or a box: the card's hint style, not selectable.
+- (IntakePrefsCardLabel *)addHint:(NSString *)text to:(IntakePrefsCard *)card {
+    IntakePrefsCardLabel *hint = [card addHint:text];
+    hint.selectable = NO;
+    return hint;
 }
 
-// Helper text (10 pt, tertiary) that wraps at the column's width.
-- (NSTextField *)wrappingHelper:(NSString *)text {
-    NSTextField *label = [self wrappingLabel];
-    label.stringValue = text;
-    label.font = [NSFont systemFontOfSize:10];
-    label.textColor = [NSColor tertiaryLabelColor];
-    label.selectable = NO;
-    return label;
-}
-
-- (NSTextField *)valueLabelWithAccessibilityLabel:(NSString *)label {
-    NSTextField *value = [self wrappingLabel];
-    value.textColor = [NSColor labelColor];
-    value.accessibilityLabel = label;
-    return value;
-}
-
-// A form grid: labels (trailing, indented), controls (fill), buttons.
-- (NSGridView *)gridWithRows:(NSArray<NSArray<NSView *> *> *)rows {
-    NSGridView *grid = [NSGridView gridViewWithViews:rows];
-    grid.translatesAutoresizingMaskIntoConstraints = NO;
-    grid.rowSpacing = 5;
-    grid.columnSpacing = 8;
-    grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
-    NSGridColumn *labels = [grid columnAtIndex:0];
-    labels.xPlacement = NSGridCellPlacementTrailing;
-    labels.width = kLabelColumnWidth;
-    labels.leadingPadding = JLPrefsIndent;
-    [grid columnAtIndex:1].xPlacement = NSGridCellPlacementFill;
-    NSGridColumn *buttons = [grid columnAtIndex:2];
-    buttons.xPlacement = NSGridCellPlacementLeading;
-    buttons.width = kButtonColumnWidth;
-    return grid;
-}
-
-- (NSView *)empty {
-    return NSGridCell.emptyContentView;
+// A path field as wide as the card's content, under its heading.
+- (void)addField:(NSTextField *)field to:(IntakePrefsCard *)card {
+    [card addView:field indent:0 fullWidth:YES gap:kFieldGap];
 }
 
 - (void)loadView {
-    IntakePrefsFlippedView *document = [[IntakePrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 600, 900)];
-    document.translatesAutoresizingMaskIntoConstraints = NO;
-
-    NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 600, 600)];
-    scrollView.hasVerticalScroller = YES;
-    scrollView.hasHorizontalScroller = YES;
-    scrollView.autohidesScrollers = YES;
-    scrollView.borderType = NSNoBorder;
-    scrollView.drawsBackground = NO;
-    scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;  // fill the host's area
-    scrollView.documentView = document;
-    // Pinned top-left at a fixed width, with no relation to the clip view's
-    // width: the page's own minimum width must not reach the host, which
-    // otherwise keeps the pane at it. Its height follows its content.
-    NSClipView *clip = scrollView.contentView;
-    [NSLayoutConstraint activateConstraints:@[
-        [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
-        [document.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
-        [document.widthAnchor constraintEqualToConstant:kPageWidth],
-    ]];
-    self.view = scrollView;
-
-    NSStackView *stack = [[NSStackView alloc] init];
-    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    stack.alignment = NSLayoutAttributeLeading;
-    stack.spacing = 6;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [document addSubview:stack];
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:document.topAnchor constant:20],
-        [stack.leadingAnchor constraintEqualToAnchor:document.leadingAnchor constant:JLPrefsLeftMargin],
-        [stack.trailingAnchor constraintEqualToAnchor:document.trailingAnchor constant:-JLPrefsLeftMargin],
-        [stack.bottomAnchor constraintEqualToAnchor:document.bottomAnchor constant:-20],
-    ]];
-    void (^addFullWidth)(NSView *) = ^(NSView *view) {
-        [stack addArrangedSubview:view];
-        [view.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
-    };
-
-    // ===== Title =====
-    NSTextField *title = JLCreatePreferencesTitle(@"Intake");
-    [stack addArrangedSubview:title];
-    self.infoButton = JLAddPreferencesInfoButton(document, title, self, @selector(showComponentInfo:));
+    NSArray<IntakePrefsCard *> *cards = @[
+        [self buildToolCard],    [self buildRulesCard],         [self buildStatusCard],
+        [self buildWatchedCard], [self buildShareLibraryCard],  [self buildColoursCard],
+        [self buildBehaviourCard], [self buildIncomeCard],
+    ];
+    self.page = [[IntakePrefsPageView alloc] initWithTitle:@"Intake"
+                                                     intro:@"Tints SimPlaylist rows by music intake status. "
+                                                           @"Changes apply at once."
+                                                     cards:cards
+                                                infoTarget:self
+                                                infoAction:@selector(showComponentInfo:)];
+    self.infoButton = self.page.infoButton;
     self.infoButton.accessibilityLabel = @"Component details";
-    NSTextField *intro =
-        JLCreateHelperText(@"Tints SimPlaylist rows by music intake status. Changes apply at once.");
-    [stack addArrangedSubview:intro];
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:intro];
+    // Fills the host's area; fits the page's columns whenever the host or
+    // the window sets its frame.
+    self.view = [[IntakePrefsScrollView alloc] initWithPage:self.page];
+    [self buildKeyViewLoop];
+}
 
-    // ===== Command-line tool =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Command-line tool")];
+// 1. Command-line tool: the CLI and bun. One method, so a bundled CLI later
+// replaces this card alone.
+- (IntakePrefsCard *)buildToolCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Command-line tool"];
+
     self.cliField = [self fieldWithPlaceholder:@"Absolute path of the intake CLI (or its cli.ts)"
                             accessibilityLabel:@"Intake CLI path"];
     self.cliBrowseButton = [self buttonWithTitle:@"Browse…"
                                           action:@selector(browseCli:)
                               accessibilityLabel:@"Choose the intake CLI"];
-    self.cliHint = [self wrappingHelper:@""];
+    [card addHeading:@"CLI path" trailingView:self.cliBrowseButton];
+    [self addField:self.cliField to:card];
+    self.cliHint = [self addHint:@"" to:card];
+    [card addRowGap];
+
     self.bunField = [self fieldWithPlaceholder:@"Automatic" accessibilityLabel:@"bun path"];
     self.bunBrowseButton = [self buttonWithTitle:@"Browse…"
                                           action:@selector(browseBun:)
                               accessibilityLabel:@"Choose bun"];
-    self.bunHint = [self wrappingHelper:@""];
+    [card addHeading:@"bun" trailingView:self.bunBrowseButton];
+    [self addField:self.bunField to:card];
+    self.bunHint = [self addHint:@"" to:card];
+    return card;
+}
+
+// 2. Rules: the rules folder. One method, so a rules wizard later replaces
+// this card alone.
+- (IntakePrefsCard *)buildRulesCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Rules"];
     self.rulesField = [self fieldWithPlaceholder:@"The CLI's own configuration" accessibilityLabel:@"Rules folder"];
     self.rulesBrowseButton = [self buttonWithTitle:@"Browse…"
                                             action:@selector(browseRules:)
                                 accessibilityLabel:@"Choose the rules folder"];
-    self.rulesHint = [self wrappingHelper:@""];
-    NSGridView *cliGrid = [self gridWithRows:@[
-        @[ JLCreateLabel(@"CLI path:"), self.cliField, self.cliBrowseButton ],
-        @[ [self empty], self.cliHint, [self empty] ],
-        @[ JLCreateLabel(@"bun:"), self.bunField, self.bunBrowseButton ],
-        @[ [self empty], self.bunHint, [self empty] ],
-        @[ JLCreateLabel(@"Rules folder:"), self.rulesField, self.rulesBrowseButton ],
-        @[ [self empty], self.rulesHint, [self empty] ],
-    ]];
-    addFullWidth(cliGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:cliGrid];
+    [card addHeading:@"Rules folder" trailingView:self.rulesBrowseButton];
+    [self addField:self.rulesField to:card];
+    self.rulesHint = [self addHint:@"" to:card];
+    return card;
+}
 
-    // ===== Watched folders =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Watched folders")];
-    NSScrollView *foldersScroll =
-        [self buildPathListWithAccessibilityLabel:@"Watched folders, one absolute path per line"];
-    self.foldersTextView = foldersScroll.documentView;
-    self.foldersHint = [self wrappingLabel];
-    self.foldersHint.font = [NSFont systemFontOfSize:10];
-    self.foldersHint.selectable = NO;
-    NSTextField *foldersLabel = JLCreateLabel(@"Folders:");
-    NSGridView *foldersGrid = [self gridWithRows:@[
-        @[ foldersLabel, foldersScroll, [self empty] ],
-        @[ [self empty], self.foldersHint, [self empty] ],
-    ]];
-    // The scroll view has no baseline: align the row's tops instead.
-    NSGridRow *foldersRow = [foldersGrid rowAtIndex:0];
-    foldersRow.rowAlignment = NSGridRowAlignmentNone;
-    foldersRow.yPlacement = NSGridCellPlacementTop;
-    addFullWidth(foldersGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:foldersGrid];
-
-    // ===== Share links (B11) =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Share links")];
-    NSScrollView *linksScroll =
-        [self buildPathListWithAccessibilityLabel:@"Share links, one absolute symlink path per line"];
-    self.shareLinksTextView = linksScroll.documentView;
-    self.shareLinksHint = [self wrappingLabel];
-    self.shareLinksHint.font = [NSFont systemFontOfSize:10];
-    self.shareLinksHint.textColor = [NSColor tertiaryLabelColor];
-    self.shareLinksHint.selectable = NO;
-    self.shareLinksHint.stringValue = kShareLinksHint;  // the flags follow once the links are read
-    NSGridView *linksGrid = [self gridWithRows:@[
-        @[ JLCreateLabel(@"Links:"), linksScroll, [self empty] ],
-        @[ [self empty], self.shareLinksHint, [self empty] ],
-    ]];
-    NSGridRow *linksRow = [linksGrid rowAtIndex:0];
-    linksRow.rowAlignment = NSGridRowAlignmentNone;
-    linksRow.yPlacement = NSGridCellPlacementTop;
-    addFullWidth(linksGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:linksGrid];
-
-    // ===== Library mapping =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Library mapping (for Swap to library paths)")];
-    self.prefixFromField = [self fieldWithPlaceholder:@"e.g. /share/library" accessibilityLabel:@"NAS path prefix"];
-    self.prefixToField = [self fieldWithPlaceholder:@"e.g. /Volumes/library" accessibilityLabel:@"Mac path prefix"];
-    self.prefixHint = [self wrappingHelper:@""];
-    NSGridView *prefixGrid = [self gridWithRows:@[
-        @[ JLCreateLabel(@"NAS path prefix:"), self.prefixFromField, [self empty] ],
-        @[ JLCreateLabel(@"Mac path prefix:"), self.prefixToField, [self empty] ],
-        @[ [self empty], self.prefixHint, [self empty] ],
-    ]];
-    addFullWidth(prefixGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:prefixGrid];
-
-    // ===== Row colours =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Row colours")];
-    NSMutableArray<NSColorWell *> *wells = [NSMutableArray array];
-    NSMutableArray<NSButton *> *offBoxes = [NSMutableArray array];
-    NSMutableArray<NSArray<NSView *> *> *colourRows = [NSMutableArray array];
-    NSMutableArray<NSStackView *> *colourStacks = [NSMutableArray array];
-    for (TintSlot slot : kTintSlots) {
-        NSString *label = @(tintLabel(slot));
-        IntakePrefsColorWell *well = [[IntakePrefsColorWell alloc] initWithFrame:NSMakeRect(0, 0, 44, 22)];
-        well.target = self;
-        well.action = @selector(tintWellChanged:);
-        well.accessibilityLabel = [NSString stringWithFormat:@"%@ row colour", label];
-        well.translatesAutoresizingMaskIntoConstraints = NO;
-        [well.widthAnchor constraintEqualToConstant:44].active = YES;
-        [well.heightAnchor constraintEqualToConstant:22].active = YES;
-        NSButton *off = [NSButton checkboxWithTitle:@"No tint" target:self action:@selector(tintOffChanged:)];
-        off.font = [NSFont systemFontOfSize:11];
-        off.accessibilityLabel = [NSString stringWithFormat:@"No tint for %@ rows", label];
-        NSStackView *pair = [NSStackView stackViewWithViews:@[ well, off ]];
-        pair.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-        pair.alignment = NSLayoutAttributeCenterY;
-        pair.spacing = 10;
-        [wells addObject:well];
-        [offBoxes addObject:off];
-        [colourStacks addObject:pair];
-        [colourRows addObject:@[ JLCreateLabel([label stringByAppendingString:@":"]), pair, [self empty] ]];
+// 3. Status: the loader's values, Test CLI and Reload now, the result line.
+- (IntakePrefsCard *)buildStatusCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Status"];
+    NSArray<NSString *> *names = @[ @"State:", @"CLI version:", @"Releases:", @"Last error:" ];
+    CGFloat labelWidth = 0;
+    for (NSString *name in names) {
+        labelWidth = std::max(labelWidth, std::ceil([IntakePrefsCard smallLabel:name].intrinsicContentSize.width));
     }
-    self.tintWells = wells;
-    self.tintOffCheckboxes = offBoxes;
-    self.resetColoursButton = [self buttonWithTitle:@"Reset colours"
-                                             action:@selector(resetColours:)
-                                 accessibilityLabel:@"Reset the row colours to the defaults"];
-    NSTextField *coloursHint = [self wrappingHelper:@"Row backgrounds, with opacity. Icons that take a colour use "
-                                                    @"it at full opacity; on a tint of 60% opacity or more they use "
-                                                    @"the text colour. No tint: normal background, normal icon "
-                                                    @"colour."];
-    [colourRows addObject:@[ [self empty], self.resetColoursButton, [self empty] ]];
-    [colourRows addObject:@[ [self empty], coloursHint, [self empty] ]];
-    NSGridView *coloursGrid = [self gridWithRows:colourRows];
-    for (NSStackView *pair in colourStacks) {
-        [coloursGrid cellForView:pair].xPlacement = NSGridCellPlacementLeading;
-        // The well has no baseline: centre the row instead.
-        NSGridRow *row = [coloursGrid cellForView:pair].row;
-        row.rowAlignment = NSGridRowAlignmentNone;
-        row.yPlacement = NSGridCellPlacementCenter;
-    }
-    [coloursGrid cellForView:self.resetColoursButton].xPlacement = NSGridCellPlacementLeading;
-    [coloursGrid cellForView:self.resetColoursButton].row.topPadding = 4;
-    addFullWidth(coloursGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:coloursGrid];
+    self.stateValue = [card addValueRow:names[0] labelWidth:labelWidth];
+    self.stateValue.accessibilityLabel = @"State";
+    self.cliVersionValue = [card addValueRow:names[1] labelWidth:labelWidth];
+    self.cliVersionValue.accessibilityLabel = @"CLI version";
+    self.rootsValue = [card addValueRow:names[2] labelWidth:labelWidth];
+    self.rootsValue.accessibilityLabel = @"Releases";
+    self.errorValue = [card addValueRow:names[3] labelWidth:labelWidth];
+    self.errorValue.accessibilityLabel = @"Last error";
+    [card addGap:kButtonsGap];
 
-    // ===== Confirmations =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Confirmations")];
-    self.confirmGcCheckbox = [NSButton checkboxWithTitle:@"Ask before Delete local copy"
-                                                  target:self
-                                                  action:@selector(confirmGcChanged:)];
-    self.confirmGcCheckbox.font = [NSFont systemFontOfSize:11];
-    self.confirmGcCheckbox.accessibilityLabel = @"Ask before Delete local copy";
-    NSTextField *gcHint =
-        [self wrappingHelper:@"Lists the local files and offers Swap, then delete. Off: the local copy is deleted at "
-                             @"once."];
-    self.confirmRejectCheckbox = [NSButton checkboxWithTitle:@"Ask before Reject"
-                                                      target:self
-                                                      action:@selector(confirmRejectChanged:)];
-    self.confirmRejectCheckbox.font = [NSFont systemFontOfSize:11];
-    self.confirmRejectCheckbox.accessibilityLabel = @"Ask before Reject";
-    NSTextField *rejectHint = [self wrappingHelper:@"Lists the albums and asks for an optional reason. Off: Reject "
-                                                   @"runs at once, without a reason."];
-    NSTextField *executeNote = [self wrappingHelper:@"Execute placement always asks: it lists what it will place."];
-    NSGridView *confirmGrid = [self gridWithRows:@[
-        @[ [self empty], self.confirmGcCheckbox, [self empty] ],
-        @[ [self empty], gcHint, [self empty] ],
-        @[ [self empty], self.confirmRejectCheckbox, [self empty] ],
-        @[ [self empty], rejectHint, [self empty] ],
-        @[ [self empty], executeNote, [self empty] ],
-    ]];
-    [confirmGrid cellForView:self.confirmGcCheckbox].xPlacement = NSGridCellPlacementLeading;
-    [confirmGrid cellForView:self.confirmRejectCheckbox].xPlacement = NSGridCellPlacementLeading;
-    [confirmGrid rowAtIndex:2].topPadding = 4;
-    [confirmGrid rowAtIndex:4].topPadding = 4;
-    addFullWidth(confirmGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:confirmGrid];
-
-    // ===== Logging =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Logging")];
-    self.logLevelPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    self.logLevelPopup.font = [NSFont systemFontOfSize:11];
-    [self.logLevelPopup addItemsWithTitles:@[ @"Error", @"Info", @"Debug" ]];
-    self.logLevelPopup.target = self;
-    self.logLevelPopup.action = @selector(logLevelChanged:);
-    self.logLevelPopup.accessibilityLabel = @"Log level";
-    NSTextField *logHint = JLCreateHelperText(@"Messages appear in View > Console with an [intake] prefix.");
-    NSGridView *logGrid = [self gridWithRows:@[
-        @[ JLCreateLabel(@"Log level:"), self.logLevelPopup, [self empty] ],
-        @[ [self empty], logHint, [self empty] ],
-    ]];
-    [logGrid cellForView:self.logLevelPopup].xPlacement = NSGridCellPlacementLeading;
-    addFullWidth(logGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:logGrid];
-
-    // ===== Status =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Status")];
-    self.stateValue = [self valueLabelWithAccessibilityLabel:@"State"];
-    self.cliVersionValue = [self valueLabelWithAccessibilityLabel:@"CLI version"];
-    self.rootsValue = [self valueLabelWithAccessibilityLabel:@"Releases"];
-    self.errorValue = [self valueLabelWithAccessibilityLabel:@"Last error"];
     self.testButton = [self buttonWithTitle:@"Test CLI"
                                      action:@selector(testCli:)
                          accessibilityLabel:@"Test CLI: run intake version"];
@@ -706,62 +489,154 @@ static BOOL g_savedShowsAlpha = NO;
     self.testSpinner.controlSize = NSControlSizeSmall;
     self.testSpinner.displayedWhenStopped = NO;
     self.testSpinner.accessibilityLabel = @"Test CLI running";
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[ self.testButton, self.reloadButton, self.testSpinner ]];
-    buttons.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    buttons.spacing = 8;
-    self.actionResult = [self wrappingLabel];
+    [card addRowWithLeading:@[ self.testButton, self.reloadButton, self.testSpinner ]
+                   trailing:@[]
+                  alignment:NSLayoutAttributeCenterY];
+    self.actionResult = [card addHint:@""];
     self.actionResult.accessibilityLabel = @"Test CLI result";
-    NSGridView *statusGrid = [self gridWithRows:@[
-        @[ JLCreateLabel(@"State:"), self.stateValue, [self empty] ],
-        @[ JLCreateLabel(@"CLI version:"), self.cliVersionValue, [self empty] ],
-        @[ JLCreateLabel(@"Releases:"), self.rootsValue, [self empty] ],
-        @[ JLCreateLabel(@"Last error:"), self.errorValue, [self empty] ],
-        @[ [self empty], buttons, [self empty] ],
-        @[ [self empty], self.actionResult, [self empty] ],
-    ]];
-    [statusGrid cellForView:buttons].xPlacement = NSGridCellPlacementLeading;
-    [statusGrid rowAtIndex:4].topPadding = 4;
-    addFullWidth(statusGrid);
-    [stack setCustomSpacing:JLPrefsSectionGap afterView:statusGrid];
+    return card;
+}
 
-    // ===== Income folders =====
-    [stack addArrangedSubview:JLCreateSectionHeader(@"Income folders")];
-    self.autoScanCheckbox = [NSButton checkboxWithTitle:@"Scan income folders automatically"
-                                                 target:self
-                                                 action:@selector(autoScanChanged:)];
-    self.autoScanCheckbox.font = [NSFont systemFontOfSize:11];
+// 4. Watched folders: the box, then its hint or its problem lines.
+- (IntakePrefsCard *)buildWatchedCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Watched folders"];
+    NSScrollView *foldersScroll =
+        [self buildPathListWithAccessibilityLabel:@"Watched folders, one absolute path per line"];
+    self.foldersTextView = foldersScroll.documentView;
+    [card addView:foldersScroll indent:0 fullWidth:YES gap:kFieldGap];
+    self.foldersHint = [self addHint:@"" to:card];
+    return card;
+}
+
+// 5. Share and library: the share links (B11), the library mapping (B9).
+- (IntakePrefsCard *)buildShareLibraryCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Share and library"];
+
+    [card addSubsection:@"Share links"];
+    NSScrollView *linksScroll =
+        [self buildPathListWithAccessibilityLabel:@"Share links, one absolute symlink path per line"];
+    self.shareLinksTextView = linksScroll.documentView;
+    [card addView:linksScroll indent:0 fullWidth:YES gap:kFieldGap];
+    self.shareLinksHint = [self addHint:kShareLinksHint to:card];  // the flags follow once the links are read
+    [card addRowGap];
+
+    [card addSubsection:@"Library mapping (for Swap to library paths)"];
+    self.prefixFromField = [self fieldWithPlaceholder:@"e.g. /share/library" accessibilityLabel:@"NAS path prefix"];
+    self.prefixToField = [self fieldWithPlaceholder:@"e.g. /Volumes/library" accessibilityLabel:@"Mac path prefix"];
+    [card addHeading:@"NAS path prefix"];
+    [self addField:self.prefixFromField to:card];
+    [card addRowGap];
+    [card addHeading:@"Mac path prefix"];
+    [self addField:self.prefixToField to:card];
+    self.prefixHint = [self addHint:@"" to:card];
+    return card;
+}
+
+// 6. Row colours (B10): a row per tint (name, well, No tint), Reset colours.
+- (IntakePrefsCard *)buildColoursCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Row colours"];
+    NSMutableArray<NSTextField *> *names = [NSMutableArray array];
+    CGFloat nameWidth = 0;
+    for (TintSlot slot : kTintSlots) {
+        NSTextField *name = [NSTextField labelWithString:[@(tintLabel(slot)) stringByAppendingString:@":"]];
+        name.font = [NSFont systemFontOfSize:13];
+        name.lineBreakMode = NSLineBreakByTruncatingTail;
+        nameWidth = std::max(nameWidth, std::ceil(name.intrinsicContentSize.width));
+        [names addObject:name];
+    }
+    NSMutableArray<NSColorWell *> *wells = [NSMutableArray array];
+    NSMutableArray<NSButton *> *offBoxes = [NSMutableArray array];
+    for (size_t i = 0; i < kTintSlotCount; i++) {
+        NSString *label = @(tintLabel(kTintSlots[i]));
+        NSTextField *name = names[i];
+        name.translatesAutoresizingMaskIntoConstraints = NO;
+        [name.widthAnchor constraintEqualToConstant:nameWidth].active = YES;
+        IntakePrefsColorWell *well = [[IntakePrefsColorWell alloc] initWithFrame:NSMakeRect(0, 0, 44, 22)];
+        well.target = self;
+        well.action = @selector(tintWellChanged:);
+        well.accessibilityLabel = [NSString stringWithFormat:@"%@ row colour", label];
+        well.translatesAutoresizingMaskIntoConstraints = NO;
+        [well.widthAnchor constraintEqualToConstant:44].active = YES;
+        [well.heightAnchor constraintEqualToConstant:22].active = YES;
+        NSButton *off = [NSButton checkboxWithTitle:@"No tint" target:self action:@selector(tintOffChanged:)];
+        off.font = [NSFont systemFontOfSize:13];
+        off.accessibilityLabel = [NSString stringWithFormat:@"No tint for %@ rows", label];
+        [card addRowWithLeading:@[ name, well, off ] trailing:@[] alignment:NSLayoutAttributeCenterY];
+        [wells addObject:well];
+        [offBoxes addObject:off];
+    }
+    self.tintWells = wells;
+    self.tintOffCheckboxes = offBoxes;
+    [card addGap:kButtonsGap];
+    self.resetColoursButton = [self buttonWithTitle:@"Reset colours"
+                                             action:@selector(resetColours:)
+                                 accessibilityLabel:@"Reset the row colours to the defaults"];
+    [card addRowWithLeading:@[] trailing:@[ self.resetColoursButton ] alignment:NSLayoutAttributeCenterY];
+    [self addHint:@"Row backgrounds, with opacity. Icons that take a colour use it at full opacity; on a tint of 60% "
+                  @"opacity or more they use the text colour. No tint: normal background, normal icon colour."
+               to:card];
+    return card;
+}
+
+// 7. Behaviour: the confirmations (B6, B10) and the log level.
+- (IntakePrefsCard *)buildBehaviourCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
+    [card addTitle:@"Behaviour"];
+
+    [card addSubsection:@"Confirmations"];
+    self.confirmGcCheckbox =
+        [card addCheckbox:@"Ask before Delete local copy"
+                     hint:@"Lists the local files and offers Swap, then delete. Off: the local copy is deleted at once."
+                   target:self
+                   action:@selector(confirmGcChanged:)];
+    self.confirmGcCheckbox.accessibilityLabel = @"Ask before Delete local copy";
+    self.confirmRejectCheckbox =
+        [card addCheckbox:@"Ask before Reject"
+                     hint:@"Lists the albums and asks for an optional reason. Off: Reject runs at once, without a "
+                          @"reason."
+                   target:self
+                   action:@selector(confirmRejectChanged:)];
+    self.confirmRejectCheckbox.accessibilityLabel = @"Ask before Reject";
+    [self addHint:@"Execute placement always asks: it lists what it will place." to:card];
+    [card addRowGap];
+
+    [card addSubsection:@"Logging"];
+    [card addHeading:@"Log level"];
+    self.logLevelPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [self.logLevelPopup addItemsWithTitles:@[ @"Error", @"Info", @"Debug" ]];
+    self.logLevelPopup.target = self;
+    self.logLevelPopup.action = @selector(logLevelChanged:);
+    self.logLevelPopup.accessibilityLabel = @"Log level";
+    [card addView:self.logLevelPopup indent:0 fullWidth:YES gap:kFieldGap];
+    [self addHint:@"Messages appear in View > Console with an [intake] prefix." to:card];
+    return card;
+}
+
+// 8. Income folders, the wide card: the automatic scan (B12), the folders,
+// the note under them.
+- (IntakePrefsCard *)buildIncomeCard {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::wideCardWidth(2)];
+    [card addTitle:@"Income folders"];
+    self.autoScanCheckbox =
+        [card addCheckbox:@"Scan income folders automatically"
+                     hint:@"Runs intake scan on an income folder 60 s after new files stop arriving there. Folders "
+                          @"on this Mac are also scanned once at startup."
+                   target:self
+                   action:@selector(autoScanChanged:)];
     self.autoScanCheckbox.accessibilityLabel = @"Scan income folders automatically";
-    NSTextField *autoScanHint =
-        [self wrappingHelper:@"Runs intake scan on an income folder 60 s after new files stop arriving there. "
-                             @"Folders on this Mac are also scanned once at startup."];
-    NSGridView *autoScanGrid = [self gridWithRows:@[
-        @[ [self empty], self.autoScanCheckbox, [self empty] ],
-        @[ [self empty], autoScanHint, [self empty] ],
-    ]];
-    [autoScanGrid cellForView:self.autoScanCheckbox].xPlacement = NSGridCellPlacementLeading;
-    addFullWidth(autoScanGrid);
-    NSView *incomeContainer = [self buildIncomeTable];
-    addFullWidth(incomeContainer);
-    self.incomeNote = JLCreateHelperText(@"");
-    NSView *noteContainer = [[NSView alloc] init];
-    noteContainer.translatesAutoresizingMaskIntoConstraints = NO;
-    self.incomeNote.translatesAutoresizingMaskIntoConstraints = NO;
-    [noteContainer addSubview:self.incomeNote];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.incomeNote.topAnchor constraintEqualToAnchor:noteContainer.topAnchor],
-        [self.incomeNote.bottomAnchor constraintEqualToAnchor:noteContainer.bottomAnchor],
-        [self.incomeNote.leadingAnchor constraintEqualToAnchor:noteContainer.leadingAnchor constant:JLPrefsIndent],
-        [self.incomeNote.trailingAnchor constraintLessThanOrEqualToAnchor:noteContainer.trailingAnchor],
-    ]];
-    addFullWidth(noteContainer);
-
-    [self buildKeyViewLoop];
+    [card addView:[self buildIncomeTable] indent:0 fullWidth:YES gap:kFieldGap];
+    self.incomeNote = [self addHint:@"" to:card];
+    return card;
 }
 
 // A multi-line path list (watched folders, share links); the text view is
-// the scroll view's documentView.
+// the scroll view's documentView. The card sets its width.
 - (NSScrollView *)buildPathListWithAccessibilityLabel:(NSString *)label {
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 320, 78)];
+    NSScrollView *scroll =
+        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, prefs_layout::kInnerWidth, kPathListHeight)];
     scroll.borderType = NSBezelBorder;
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
@@ -795,12 +670,14 @@ static BOOL g_savedShowsAlpha = NO;
     scroll.documentView = textView;
 
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    [scroll.heightAnchor constraintEqualToConstant:78].active = YES;
-    [scroll.widthAnchor constraintGreaterThanOrEqualToConstant:200].active = YES;
+    [scroll.heightAnchor constraintEqualToConstant:kPathListHeight].active = YES;
     return scroll;
 }
 
-- (NSView *)buildIncomeTable {
+// The income folders table in its scroll view; the card sets its width (592
+// at 2 and 3 columns, 274 at 1). The last column (Folder) takes what the
+// others leave; when they need more, the table scrolls sideways.
+- (NSScrollView *)buildIncomeTable {
     NSTableView *table = [[NSTableView alloc] initWithFrame:NSZeroRect];
     table.dataSource = self;
     table.delegate = self;
@@ -821,43 +698,40 @@ static BOOL g_savedShowsAlpha = NO;
     }
     self.incomeTable = table;
 
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 420, 112)];
+    NSScrollView *scroll =
+        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, prefs_layout::kInnerWidth, kIncomeTableHeight)];
     scroll.documentView = table;
     scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.borderType = NSBezelBorder;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
-
-    NSView *container = [[NSView alloc] init];
-    container.translatesAutoresizingMaskIntoConstraints = NO;
-    [container addSubview:scroll];
-    [NSLayoutConstraint activateConstraints:@[
-        [scroll.topAnchor constraintEqualToAnchor:container.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
-        [scroll.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:JLPrefsIndent],
-        [scroll.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-        [scroll.heightAnchor constraintEqualToConstant:112],
-    ]];
-    return container;
+    [scroll.heightAnchor constraintEqualToConstant:kIncomeTableHeight].active = YES;
+    return scroll;
 }
 
+// By card, 1 to 8: the info button first and the income table last, as
+// joinHostKeyViewLoop expects. Built once; a column switch moves the cards
+// and leaves this alone.
 - (void)buildKeyViewLoop {
     NSMutableArray<NSView *> *order = [NSMutableArray arrayWithArray:@[
-        self.infoButton,      self.cliField,      self.cliBrowseButton, self.bunField,
-        self.bunBrowseButton, self.rulesField,    self.rulesBrowseButton, self.foldersTextView,
-        self.shareLinksTextView, self.prefixFromField, self.prefixToField,
+        self.infoButton,
+        self.cliField, self.cliBrowseButton, self.bunField, self.bunBrowseButton,  // 1
+        self.rulesField, self.rulesBrowseButton,                                   // 2
+        self.testButton, self.reloadButton,                                        // 3
+        self.foldersTextView,                                                      // 4
+        self.shareLinksTextView, self.prefixFromField, self.prefixToField,         // 5
     ]];
-    for (NSUInteger i = 0; i < self.tintWells.count; i++) {
+    for (NSUInteger i = 0; i < self.tintWells.count; i++) {  // 6
         [order addObject:self.tintWells[i]];
         [order addObject:self.tintOffCheckboxes[i]];
     }
     [order addObjectsFromArray:@[
-        self.resetColoursButton, self.confirmGcCheckbox, self.confirmRejectCheckbox, self.logLevelPopup,
-        self.testButton, self.reloadButton, self.autoScanCheckbox, self.incomeTable,
+        self.resetColoursButton,                                                   // 6
+        self.confirmGcCheckbox, self.confirmRejectCheckbox, self.logLevelPopup,    // 7
+        self.autoScanCheckbox, self.incomeTable,                                   // 8
     ]];
-    for (NSUInteger i = 0; i < order.count; i++) {
-        order[i].nextKeyView = order[(i + 1) % order.count];
-    }
+    [self.page chainKeyViews:order];
 }
 
 #pragma mark - Lifecycle
@@ -1092,7 +966,7 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)setHint:(NSTextField *)hint text:(NSString *)text tone:(StatusTone)tone neutralIsHelper:(BOOL)helper {
     hint.stringValue = text;
     hint.toolTip = text;
-    hint.textColor = (tone == StatusTone::Neutral && helper) ? [NSColor tertiaryLabelColor] : ToneColor(tone);
+    hint.textColor = (tone == StatusTone::Neutral && helper) ? HintColor() : ToneColor(tone);
 }
 
 - (void)refreshPathHints {
@@ -1260,7 +1134,7 @@ static BOOL g_savedShowsAlpha = NO;
     if (problemCount == 0) {
         self.foldersHint.stringValue = @"One absolute path per line, added to the income folders and the folders of "
                                        @"known releases, which are always watched.";
-        self.foldersHint.textColor = [NSColor tertiaryLabelColor];
+        self.foldersHint.textColor = HintColor();
     } else {
         self.foldersHint.attributedStringValue = listing;
     }
@@ -1299,7 +1173,7 @@ static BOOL g_savedShowsAlpha = NO;
     NSFont *font = self.shareLinksHint.font ?: [NSFont systemFontOfSize:10];
     NSMutableAttributedString *listing = [[NSMutableAttributedString alloc]
         initWithString:kShareLinksHint
-            attributes:@{NSFontAttributeName : font, NSForegroundColorAttributeName : [NSColor tertiaryLabelColor]}];
+            attributes:@{NSFontAttributeName : font, NSForegroundColorAttributeName : HintColor()}];
     size_t listed = 0;
     for (const ShareLinkFlag &f : flags) {
         NSColor *color = f.tone == StatusTone::Neutral ? [NSColor secondaryLabelColor] : ToneColor(f.tone);

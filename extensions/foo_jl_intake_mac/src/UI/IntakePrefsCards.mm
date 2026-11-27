@@ -51,6 +51,10 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
     label.font = [NSFont systemFontOfSize:11];
     label.textColor = [NSColor secondaryLabelColor];
     label.translatesAutoresizingMaskIntoConstraints = NO;
+    // Never shorter than its lines: no hugging or edge constraint can cut one
+    // off.
+    [label setContentCompressionResistancePriority:NSLayoutPriorityRequired - 1
+                                    forOrientation:NSLayoutConstraintOrientationVertical];
     label.wrapWidth = width;
     return label;
 }
@@ -210,7 +214,12 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
     row.alignment = alignment;
     row.spacing = kRowSpacing;
     row.edgeInsets = NSEdgeInsetsZero;
-    [row setHuggingPriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationVertical];
+    // Below every view's compression resistance: the row pulls its edges to
+    // each view's top and bottom only as far as the views keep their heights
+    // (at 750 it tied with them, and a taller view, a value on two lines,
+    // was squeezed to the shortest one's height). The card's stack, hugging
+    // at 750, keeps the row as tall as its tallest view.
+    [row setHuggingPriority:NSLayoutPriorityDefaultLow - 1 forOrientation:NSLayoutConstraintOrientationVertical];
     for (NSView *view in leading) [row addView:view inGravity:NSStackViewGravityLeading];
     for (NSView *view in trailing) [row addView:view inGravity:NSStackViewGravityTrailing];
     [self addView:row indent:0 fullWidth:YES gap:kAfterControl];
@@ -291,6 +300,20 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
     [self addHint:hint indent:kHintIndent];
     [self addRowGap];
     return box;
+}
+
+- (IntakePrefsCardLabel *)addValueRow:(NSString *)name labelWidth:(CGFloat)labelWidth {
+    NSTextField *label = [IntakePrefsCard smallLabel:name];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    [label.widthAnchor constraintEqualToConstant:labelWidth].active = YES;
+    IntakePrefsCardLabel *value =
+        [IntakePrefsCardLabel labelWithText:@""
+                                  wrapWidth:widthLess(self.contentWidth, labelWidth + kRowSpacing)];
+    value.textColor = [NSColor labelColor];
+    value.selectable = YES;
+    [self addRowWithLeading:@[ label, value ] trailing:@[] alignment:NSLayoutAttributeFirstBaseline];
+    return value;
 }
 
 #pragma mark - Controls not added to a card

@@ -1,0 +1,696 @@
+//
+//  IntakePrefsPageTests.mm
+//  foo_jl_intake_mac
+//
+//  The preferences page's document view and scroll view (UI/IntakePrefsPage.h)
+//  with eight cards shaped like the real page's (the same helpers, headings
+//  with Browse…, fields, path boxes, value rows, colour rows, checkboxes,
+//  a pop-up, the income table), laid out offscreen. At the coordinator's pane
+//  widths (622.5, 983.5, 1524.5) the page shows 1, 2 and 3 columns, as wide
+//  as pageWidth, each card where Core/IntakePrefsLayout.h puts it, card 8
+//  302 or 620 wide under the tallest column, the info button fully visible
+//  at the page's top-right, the intro wrapping at one column with the cards
+//  under it, and no label cut off and no view past its card; through both
+//  frame setters, with the 16 pt hysteresis, below 342 pt, and two columns
+//  before the host sets the scroll view's frame. A column
+//  switch moves the same boxes and views (origins only), resizes card 8 and
+//  its table and hints, keeps a field being edited (its text and its field
+//  editor, in a window) and the Tab chain. One reflow trigger: a label's
+//  text change marks the page needsLayout, and its layout pass grows the
+//  card, moves only the cards under it (and card 8), grows the page, and
+//  asks for no further pass. The page has no constraints to the clip view
+//  or the scroll view.
+//
+// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm
+// TEST_FRAMEWORKS: AppKit
+
+#import <AppKit/AppKit.h>
+
+#import "../src/UI/IntakePrefsPage.h"
+#include "TestHarness.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+using namespace intake::prefs_layout;
+
+namespace {
+
+const CGFloat kTol = 0.5;
+const CGFloat kPanes[] = {622.5, 983.5, 1524.5};
+const int kPaneColumns[] = {1, 2, 3};
+
+NSString *const kLibraryHint = @"Empty: no mapping. Swap to library paths uses the target paths the CLI reports.";
+NSString *const kShareHint = @"Symlinks to the music share, one per line. Spell each link as foobar2000's items do, "
+                             @"letter case included. Their rows match the share's releases while the link points at "
+                             @"a mounted share.";
+NSString *const kLongError = @"intake version failed: the CLI at /synthetic/tools/intake/cli.ts exited with status 2 "
+                             @"and printed nothing that parses as JSON; check the bun path and the rules folder, then "
+                             @"run Test CLI again. Further detail: E_NO_CLI, stdout was empty, stderr said nothing.";
+
+// The page's controls that the checks use.
+struct Page {
+    IntakePrefsPageView *page = nil;
+    IntakePrefsScrollView *scroll = nil;
+    NSTextField *cliField = nil;
+    NSTextField *prefixField = nil;
+    IntakePrefsCardLabel *errorValue = nil;
+    IntakePrefsCardLabel *libraryHint = nil;
+    IntakePrefsCardLabel *incomeNote = nil;
+    IntakePrefsCardLabel *scanHint = nil;
+    NSScrollView *incomeScroll = nil;
+    NSTableView *incomeTable = nil;
+    NSArray<NSView *> *keyOrder = nil;
+};
+
+NSTextField *field(NSString *placeholder) {
+    NSTextField *f = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    f.placeholderString = placeholder;
+    f.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    f.usesSingleLineMode = YES;
+    return f;
+}
+
+NSButton *button(NSString *title) {
+    return [NSButton buttonWithTitle:title target:nil action:nil];
+}
+
+NSScrollView *pathBox() {
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 274, 78)];
+    scroll.borderType = NSBezelBorder;
+    scroll.hasVerticalScroller = YES;
+    NSTextView *text = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, scroll.contentSize.width, 78)];
+    text.autoresizingMask = NSViewWidthSizable;
+    scroll.documentView = text;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [scroll.heightAnchor constraintEqualToConstant:78].active = YES;
+    return scroll;
+}
+
+IntakePrefsCard *pathCard(NSString *title, NSString *heading, NSTextField **outField, NSMutableArray *keys) {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [card addTitle:title];
+    NSTextField *f = field(@"/synthetic/path");
+    NSButton *browse = button(@"Browse…");
+    [card addHeading:heading trailingView:browse];
+    [card addView:f indent:0 fullWidth:YES gap:4];
+    [card addHint:@"Not set: nothing runs and no row is tinted."];
+    [keys addObjectsFromArray:@[ f, browse ]];
+    if (outField) *outField = f;
+    return card;
+}
+
+Page buildPage() {
+    Page p;
+    NSMutableArray<NSView *> *keys = [NSMutableArray array];
+    NSMutableArray<IntakePrefsCard *> *cards = [NSMutableArray array];
+
+    // 1. Command-line tool: two path settings.
+    NSTextField *cli = nil;
+    IntakePrefsCard *tool = pathCard(@"Command-line tool", @"CLI path", &cli, keys);
+    [tool addRowGap];
+    NSTextField *bun = field(@"Automatic");
+    NSButton *bunBrowse = button(@"Browse…");
+    [tool addHeading:@"bun" trailingView:bunBrowse];
+    [tool addView:bun indent:0 fullWidth:YES gap:4];
+    [tool addHint:@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin."];
+    [keys addObjectsFromArray:@[ bun, bunBrowse ]];
+    [cards addObject:tool];
+    p.cliField = cli;
+
+    // 2. Rules.
+    [cards addObject:pathCard(@"Rules", @"Rules folder", nullptr, keys)];
+
+    // 3. Status.
+    IntakePrefsCard *status = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [status addTitle:@"Status"];
+    const CGFloat labelWidth = std::ceil([IntakePrefsCard smallLabel:@"CLI version:"].intrinsicContentSize.width);
+    [status addValueRow:@"State:" labelWidth:labelWidth].stringValue = @"Running";
+    [status addValueRow:@"CLI version:" labelWidth:labelWidth].stringValue = @"0.3.0";
+    [status addValueRow:@"Releases:" labelWidth:labelWidth].stringValue = @"12 releases in 2 roots";
+    p.errorValue = [status addValueRow:@"Last error:" labelWidth:labelWidth];
+    p.errorValue.stringValue = @"None";
+    [status addGap:4];
+    NSButton *test = button(@"Test CLI");
+    NSButton *reload = button(@"Reload now");
+    NSProgressIndicator *spinner = [[NSProgressIndicator alloc] init];
+    spinner.style = NSProgressIndicatorStyleSpinning;
+    spinner.controlSize = NSControlSizeSmall;
+    [status addRowWithLeading:@[ test, reload, spinner ] trailing:@[] alignment:NSLayoutAttributeCenterY];
+    [status addHint:@""];
+    [keys addObjectsFromArray:@[ test, reload ]];
+    [cards addObject:status];
+
+    // 4. Watched folders.
+    IntakePrefsCard *watched = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [watched addTitle:@"Watched folders"];
+    NSScrollView *folders = pathBox();
+    [watched addView:folders indent:0 fullWidth:YES gap:4];
+    [watched addHint:@"One absolute path per line, added to the income folders and the folders of known releases, "
+                     @"which are always watched."];
+    [keys addObject:folders.documentView];
+    [cards addObject:watched];
+
+    // 5. Share and library.
+    IntakePrefsCard *share = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [share addTitle:@"Share and library"];
+    [share addSubsection:@"Share links"];
+    NSScrollView *links = pathBox();
+    [share addView:links indent:0 fullWidth:YES gap:4];
+    [share addHint:kShareHint];
+    [share addRowGap];
+    [share addSubsection:@"Library mapping (for Swap to library paths)"];
+    NSTextField *from = field(@"e.g. /share/library");
+    NSTextField *to = field(@"e.g. /Volumes/library");
+    [share addHeading:@"NAS path prefix"];
+    [share addView:from indent:0 fullWidth:YES gap:4];
+    [share addRowGap];
+    [share addHeading:@"Mac path prefix"];
+    [share addView:to indent:0 fullWidth:YES gap:4];
+    p.libraryHint = [share addHint:kLibraryHint];
+    [keys addObjectsFromArray:@[ links.documentView, from, to ]];
+    [cards addObject:share];
+    p.prefixField = from;
+
+    // 6. Row colours.
+    IntakePrefsCard *colours = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [colours addTitle:@"Row colours"];
+    for (NSString *name in @[ @"New:", @"Needs review:", @"Proposed:", @"Approved / placing:", @"Placed:", @"Rejected:" ]) {
+        NSTextField *label = [NSTextField labelWithString:name];
+        label.font = [NSFont systemFontOfSize:13];
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        [label.widthAnchor constraintEqualToConstant:118].active = YES;
+        NSColorWell *well = [[NSColorWell alloc] initWithFrame:NSMakeRect(0, 0, 44, 22)];
+        well.translatesAutoresizingMaskIntoConstraints = NO;
+        [well.widthAnchor constraintEqualToConstant:44].active = YES;
+        [well.heightAnchor constraintEqualToConstant:22].active = YES;
+        NSButton *off = [NSButton checkboxWithTitle:@"No tint" target:nil action:nil];
+        off.font = [NSFont systemFontOfSize:13];
+        [colours addRowWithLeading:@[ label, well, off ] trailing:@[] alignment:NSLayoutAttributeCenterY];
+        [keys addObjectsFromArray:@[ well, off ]];
+    }
+    [colours addGap:4];
+    NSButton *reset = button(@"Reset colours");
+    [colours addRowWithLeading:@[] trailing:@[ reset ] alignment:NSLayoutAttributeCenterY];
+    [colours addHint:@"Row backgrounds, with opacity. Icons that take a colour use it at full opacity; on a tint of 60% "
+                     @"opacity or more they use the text colour. No tint: normal background, normal icon colour."];
+    [keys addObject:reset];
+    [cards addObject:colours];
+
+    // 7. Behaviour.
+    IntakePrefsCard *behaviour = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [behaviour addTitle:@"Behaviour"];
+    [behaviour addSubsection:@"Confirmations"];
+    NSButton *gc = [behaviour addCheckbox:@"Ask before Delete local copy"
+                                     hint:@"Lists the local files and offers Swap, then delete. Off: the local copy "
+                                          @"is deleted at once."
+                                   target:nil
+                                   action:nil];
+    NSButton *reject = [behaviour addCheckbox:@"Ask before Reject"
+                                         hint:@"Lists the albums and asks for an optional reason. Off: Reject runs at "
+                                              @"once, without a reason."
+                                       target:nil
+                                       action:nil];
+    [behaviour addHint:@"Execute placement always asks: it lists what it will place."];
+    [behaviour addRowGap];
+    [behaviour addSubsection:@"Logging"];
+    [behaviour addHeading:@"Log level"];
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [popup addItemsWithTitles:@[ @"Error", @"Info", @"Debug" ]];
+    [behaviour addView:popup indent:0 fullWidth:YES gap:4];
+    [behaviour addHint:@"Messages appear in View > Console with an [intake] prefix."];
+    [keys addObjectsFromArray:@[ gc, reject, popup ]];
+    [cards addObject:behaviour];
+
+    // 8. Income folders, the wide card.
+    IntakePrefsCard *income = [[IntakePrefsCard alloc] initWithWidth:wideCardWidth(2)];
+    [income addTitle:@"Income folders"];
+    NSButton *scan = [income addCheckbox:@"Scan income folders automatically"
+                                    hint:@"Runs intake scan on an income folder 60 s after new files stop arriving "
+                                         @"there. Folders on this Mac are also scanned once at startup."
+                                  target:nil
+                                  action:nil];
+    p.scanHint = (IntakePrefsCardLabel *)[income.stack.arrangedSubviews objectAtIndex:2];
+    NSTableView *table = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
+    for (NSArray *spec in @[ @[ @"name", @90 ], @[ @"state", @92 ], @[ @"path", @260 ] ]) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:spec[0]];
+        column.width = [spec[1] doubleValue];
+        column.minWidth = 50;
+        [table addTableColumn:column];
+    }
+    NSScrollView *tableScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 274, 112)];
+    tableScroll.documentView = table;
+    tableScroll.hasVerticalScroller = YES;
+    tableScroll.hasHorizontalScroller = YES;
+    tableScroll.autohidesScrollers = YES;
+    tableScroll.borderType = NSBezelBorder;
+    tableScroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [tableScroll.heightAnchor constraintEqualToConstant:112].active = YES;
+    [income addView:tableScroll indent:0 fullWidth:YES gap:4];
+    p.incomeNote = [income addHint:@"From intake income."];
+    [keys addObjectsFromArray:@[ scan, table ]];
+    [cards addObject:income];
+    p.incomeScroll = tableScroll;
+    p.incomeTable = table;
+
+    p.page = [[IntakePrefsPageView alloc] initWithTitle:@"Intake"
+                                                  intro:@"Tints SimPlaylist rows by music intake status. Changes "
+                                                        @"apply at once."
+                                                  cards:cards
+                                             infoTarget:nil
+                                             infoAction:nil];
+    [keys insertObject:p.page.infoButton atIndex:0];
+    p.keyOrder = keys;
+    [p.page chainKeyViews:keys];
+    p.scroll = [[IntakePrefsScrollView alloc] initWithPage:p.page];
+    return p;
+}
+
+void forEachDescendant(NSView *view, void (^block)(NSView *)) {
+    for (NSView *sub in view.subviews) {
+        block(sub);
+        forEachDescendant(sub, block);
+    }
+}
+
+CGFloat neededHeight(NSTextField *label) {
+    return [label.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(label.frame), 100000)].height;
+}
+
+// Every card label on the page draws all its lines.
+int clippedLabels(NSView *page) {
+    __block int bad = 0;
+    forEachDescendant(page, ^(NSView *view) {
+        if (![view isKindOfClass:[IntakePrefsCardLabel class]]) return;
+        NSTextField *label = (NSTextField *)view;
+        if (NSHeight(label.frame) + kTol < neededHeight(label)) bad++;
+    });
+    return bad;
+}
+
+// Every view inside a card lies inside its box. A scroll view counts as
+// itself: what it scrolls (the income table wider than 274 pt) is clipped by
+// it on purpose.
+int viewsPastBox(NSBox *box, NSView *view) {
+    int bad = 0;
+    for (NSView *sub in view.subviews) {
+        if (sub.isHidden) continue;
+        const NSRect r = [box convertRect:sub.frame fromView:view];
+        if (NSMinX(r) < -kTol || NSMaxX(r) > NSWidth(box.frame) + kTol) bad++;
+        if (NSMinY(r) < -kTol || NSMaxY(r) > NSHeight(box.frame) + kTol) bad++;
+        if (![sub isKindOfClass:[NSScrollView class]]) bad += viewsPastBox(box, sub);
+    }
+    return bad;
+}
+
+int viewsPastTheirCard(IntakePrefsPageView *page) {
+    int bad = 0;
+    for (IntakePrefsCard *card in page.cards) bad += viewsPastBox(card.box, card.box.contentView);
+    return bad;
+}
+
+void layOut(Page &p) {
+    [p.page layoutSubtreeIfNeeded];
+}
+
+void setPane(Page &p, CGFloat width, bool viaSetFrame = false) {
+    if (viaSetFrame) {
+        [p.scroll setFrame:NSMakeRect(0, 0, width, 700)];
+    } else {
+        [p.scroll setFrameSize:NSMakeSize(width, 700)];
+    }
+    layOut(p);
+}
+
+// The page at its column count: every card where the layout model puts it.
+void checkPlacement(Page &p, int columns, const std::string &what) {
+    IntakePrefsPageView *page = p.page;
+    CHECK_EQ(page.columns, columns, (what + ": columns").c_str());
+    CHECK_FLOAT_EQ(NSWidth(page.frame), pageWidth(columns), (what + ": page width").c_str());
+    CHECK(NSEqualPoints(page.frame.origin, NSZeroPoint), (what + ": page at the top left").c_str());
+
+    CardHeights heights{};
+    for (int i = 0; i < kCardCount; i++) heights[i] = NSHeight(page.cards[i].box.frame);
+    const PageLayout layout = cardFrames(heights, columns, page.cardsTop);
+    for (int i = 0; i < kCardCount; i++) {
+        const NSRect f = page.cards[i].box.frame;
+        const std::string card = what + ": card " + std::to_string(i + 1);
+        CHECK_FLOAT_EQ(NSMinX(f), layout.cards[i].x, (card + " x").c_str());
+        CHECK_FLOAT_EQ(NSMinY(f), layout.cards[i].y, (card + " y").c_str());
+        CHECK_FLOAT_EQ(NSWidth(f), layout.cards[i].width, (card + " width").c_str());
+        CHECK(NSMaxX(f) <= NSWidth(page.frame) - kMargin + kTol, (card + " inside the page").c_str());
+        if (i < kIncomeCard) CHECK_EQ(cardColumn(i, columns), kCardColumn[columns - 1][i], (card + " column").c_str());
+    }
+    const NSRect wide = page.cards[kIncomeCard].box.frame;
+    CHECK_FLOAT_EQ(NSWidth(wide), columns == 1 ? 302 : 620, (what + ": card 8 width").c_str());
+    CHECK_FLOAT_EQ(NSMinX(wide), kMargin, (what + ": card 8 at x 20").c_str());
+    CGFloat tallest = 0;
+    for (int i = 0; i < kIncomeCard; i++) tallest = std::max(tallest, NSMaxY(page.cards[i].box.frame));
+    CHECK_FLOAT_EQ(NSMinY(wide), tallest + kCardGap, (what + ": card 8 under the tallest column").c_str());
+    CHECK_FLOAT_EQ(NSHeight(page.frame), NSMaxY(wide) + kMargin, (what + ": page ends 20 under card 8").c_str());
+
+    // No two cards overlap.
+    int overlaps = 0;
+    for (int i = 0; i < kCardCount; i++) {
+        for (int j = i + 1; j < kCardCount; j++) {
+            if (NSIntersectsRect(page.cards[i].box.frame, page.cards[j].box.frame)) overlaps++;
+        }
+    }
+    CHECK_EQ(overlaps, 0, (what + ": no overlap").c_str());
+
+    // The title row: the title at (20, 20), the info button at the page's
+    // top-right, fully inside the page, the intro between the title and the
+    // cards.
+    const NSRect title = [page.titleLabel alignmentRectForFrame:page.titleLabel.frame];
+    CHECK_FLOAT_EQ(NSMinX(title), kMargin, (what + ": title x").c_str());
+    CHECK_FLOAT_EQ(NSMinY(title), kMargin, (what + ": title y").c_str());
+    const NSRect info = [page.infoButton alignmentRectForFrame:page.infoButton.frame];
+    CHECK_FLOAT_EQ(NSMaxX(info), NSWidth(page.frame) - kMargin, (what + ": info button at the right margin").c_str());
+    CHECK(NSMinX(page.infoButton.frame) >= NSMaxX(page.titleLabel.frame), (what + ": info button right of the title").c_str());
+    CHECK(NSContainsRect(page.bounds, page.infoButton.frame), (what + ": info button inside the page").c_str());
+    CHECK(NSWidth(info) > 10 && NSHeight(info) > 10, (what + ": info button has a size").c_str());
+    const NSRect intro = page.intro.frame;
+    CHECK(NSMinY(intro) >= NSMaxY(page.titleLabel.frame) - kTol, (what + ": intro under the title").c_str());
+    CHECK(NSMaxY(intro) <= page.cardsTop - kCardGap + 1 + kTol, (what + ": cards under the intro").c_str());
+    CHECK_FLOAT_EQ(page.intro.wrapWidth, pageWidth(columns) - 2 * kMargin, (what + ": intro wraps at the page").c_str());
+    for (int i = 0; i < kIncomeCard; i++) {
+        CHECK(NSMinY(page.cards[i].box.frame) >= page.cardsTop - kTol, (what + ": column cards under cardsTop").c_str());
+    }
+
+    __block int ambiguous = 0;
+    forEachDescendant(page, ^(NSView *view) {
+        if ([view isKindOfClass:[NSClipView class]] || [view.superview isKindOfClass:[NSClipView class]]) return;
+        if (!view.translatesAutoresizingMaskIntoConstraints && view.hasAmbiguousLayout) ambiguous++;
+    });
+    CHECK_EQ(ambiguous, 0, (what + ": no ambiguous layout").c_str());
+    CHECK_EQ(clippedLabels(page), 0, (what + ": every label draws all its lines").c_str());
+    CHECK_EQ(viewsPastTheirCard(page), 0, (what + ": nothing past its card").c_str());
+    CHECK(!page.needsLayout, (what + ": no layout pending").c_str());
+}
+
+void testColumnsAtCoordinatorPanes() {
+    Page p = buildPage();
+    g_context = "before the host sets the frame";
+    layOut(p);
+    checkPlacement(p, 2, g_context);
+    for (bool viaSetFrame : {false, true}) {
+        for (size_t k = 0; k < 3; k++) {
+            g_context = std::string(viaSetFrame ? "setFrame: " : "setFrameSize: ") + "pane " + std::to_string(kPanes[k]);
+            setPane(p, kPanes[k], viaSetFrame);
+            checkPlacement(p, kPaneColumns[k], g_context);
+            // Fully visible: the page fits the pane less a scroller.
+            CHECK(NSWidth(p.page.frame) <= kPanes[k] - IntakePrefsLegacyScrollerWidth(), "the page fits the pane");
+        }
+        // And back down, from 3.
+        for (int k = 2; k >= 0; k--) {
+            g_context = std::string(viaSetFrame ? "setFrame: " : "setFrameSize: ") + "back to pane " +
+                        std::to_string(kPanes[k]);
+            setPane(p, kPanes[k], viaSetFrame);
+            checkPlacement(p, kPaneColumns[k], g_context);
+        }
+    }
+
+    g_context = "intro";
+    setPane(p, kPanes[1]);
+    const CGFloat twoColumns = NSHeight(p.page.intro.frame);
+    setPane(p, kPanes[0]);
+    const CGFloat oneColumn = NSHeight(p.page.intro.frame);
+    CHECK(oneColumn > twoColumns * 1.5, "the intro takes two lines at one column");
+    CHECK(p.page.cardsTop > NSMaxY(p.page.intro.frame), "the cards start under it");
+
+    g_context = "below one column";
+    setPane(p, 300);
+    checkPlacement(p, 1, g_context);
+    CHECK_FLOAT_EQ(NSWidth(p.page.frame), 342, "the page stays 342 wide and scrolls sideways");
+}
+
+void testHysteresis() {
+    g_context = "hysteresis";
+    Page p = buildPage();
+    const CGFloat scroller = IntakePrefsLegacyScrollerWidth();
+    setPane(p, 983.5);
+    CHECK_EQ(p.page.columns, 2, "two");
+    setPane(p, pageWidth(2) + scroller);
+    CHECK_EQ(p.page.columns, 2, "two while the page fits exactly");
+    setPane(p, pageWidth(2) + scroller - 1);
+    CHECK_EQ(p.page.columns, 1, "one once it does not");
+    setPane(p, pageWidth(2) + kColumnHysteresis + scroller - 1);
+    CHECK_EQ(p.page.columns, 1, "still one 1 pt short of the hysteresis");
+    setPane(p, pageWidth(2) + kColumnHysteresis + scroller);
+    CHECK_EQ(p.page.columns, 2, "two at the hysteresis");
+    setPane(p, pageWidth(3) + kColumnHysteresis + scroller - 1);
+    CHECK_EQ(p.page.columns, 2, "994 - 1: still two");
+    setPane(p, pageWidth(3) + kColumnHysteresis + scroller);
+    CHECK_EQ(p.page.columns, 3, "three at 994");
+    setPane(p, pageWidth(3) + scroller);
+    CHECK_EQ(p.page.columns, 3, "three while it fits");
+    setPane(p, pageWidth(3) + scroller - 1);
+    CHECK_EQ(p.page.columns, 2, "two once it does not");
+}
+
+// Boxes and views stay the same objects; cards 1-7 keep their sizes; card 8
+// changes width with its table and hints.
+void testSwitchMovesWholeCards() {
+    g_context = "column switch";
+    Page p = buildPage();
+    setPane(p, kPanes[1]);
+    NSArray<NSView *> *subviews = [p.page.subviews copy];
+    NSMutableArray<NSArray<NSView *> *> *arranged = [NSMutableArray array];
+    NSSize sizes[kCardCount];
+    for (int i = 0; i < kCardCount; i++) {
+        [arranged addObject:[p.page.cards[i].stack.arrangedSubviews copy]];
+        sizes[i] = p.page.cards[i].box.frame.size;
+    }
+    CHECK_FLOAT_EQ(NSWidth(p.incomeScroll.frame), 592, "the table 592 at two columns");
+    CHECK_FLOAT_EQ(p.incomeNote.wrapWidth, 592, "the note wraps at 592");
+    CHECK_FLOAT_EQ(p.scanHint.wrapWidth, 572, "the scan hint at 572");
+
+    for (CGFloat pane : {kPanes[2], kPanes[0], kPanes[1], kPanes[0], kPanes[2]}) {
+        setPane(p, pane);
+        const int columns = p.page.columns;
+        const std::string what = "at " + std::to_string(columns) + " columns";
+        CHECK([p.page.subviews isEqualToArray:subviews], (what + ": the same views on the page").c_str());
+        for (int i = 0; i < kCardCount; i++) {
+            CHECK([p.page.cards[i].stack.arrangedSubviews isEqualToArray:arranged[i]],
+                  (what + ": the same views in card " + std::to_string(i + 1)).c_str());
+            if (i < kIncomeCard) {
+                CHECK(NSEqualSizes(p.page.cards[i].box.frame.size, sizes[i]),
+                      (what + ": card " + std::to_string(i + 1) + " keeps its size").c_str());
+            }
+        }
+        const CGFloat inner = columns == 1 ? 274 : 592;
+        CHECK_FLOAT_EQ(NSWidth(p.incomeScroll.frame), inner, (what + ": the table follows card 8").c_str());
+        CHECK_FLOAT_EQ(p.incomeNote.wrapWidth, inner, (what + ": the note follows").c_str());
+        CHECK_FLOAT_EQ(p.scanHint.wrapWidth, inner - kHintIndent, (what + ": the scan hint follows").c_str());
+        // The table's columns fit the 592 pt table; at 274 its last column
+        // keeps at least its minimum.
+        [p.incomeScroll layoutSubtreeIfNeeded];
+        NSTableColumn *folder = p.incomeTable.tableColumns.lastObject;
+        CHECK(folder.width >= folder.minWidth - kTol, (what + ": Folder keeps its minimum").c_str());
+        if (columns > 1) {
+            CHECK(NSWidth(p.incomeTable.frame) <= NSWidth(p.incomeScroll.contentView.bounds) + kTol,
+                  (what + ": no sideways scroll in the table at 592").c_str());
+        }
+    }
+}
+
+void testFieldEditorSurvivesSwitch() {
+    g_context = "field editor";
+    Page p = buildPage();
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1600, 800)
+                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:YES];
+    window.releasedWhenClosed = NO;
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 1600, 800)];
+    window.contentView = content;
+    [content addSubview:p.scroll];
+    [p.scroll setFrame:NSMakeRect(0, 0, kPanes[1], 800)];
+    [window layoutIfNeeded];
+    CHECK_EQ(p.page.columns, 2, "two columns in the window");
+
+    NSTextField *f = p.prefixField;  // card 5: moves between columns 2 and 1
+    CHECK([window makeFirstResponder:f], "the field takes focus");
+    NSText *editor = f.currentEditor;
+    CHECK(editor != nil, "a field editor");
+    [editor insertText:@"/synthetic/share/library"];
+    const NSRect before = p.page.cards[kShareLibraryCard].box.frame;
+
+    for (CGFloat pane : {kPanes[2], kPanes[0], kPanes[1]}) {
+        [p.scroll setFrame:NSMakeRect(0, 0, pane, 800)];
+        [window layoutIfNeeded];
+        const std::string what = "at " + std::to_string(p.page.columns) + " columns";
+        CHECK(f.currentEditor == editor, (what + ": the same field editor").c_str());
+        CHECK(window.firstResponder == editor, (what + ": still first responder").c_str());
+        CHECK([editor.string isEqualToString:@"/synthetic/share/library"], (what + ": the text kept").c_str());
+        CHECK([editor isDescendantOf:f], (what + ": the editor inside the field").c_str());
+    }
+    CHECK(!NSEqualRects(before, NSZeroRect), "the card had a frame");
+    [window makeFirstResponder:nil];
+    CHECK([f.stringValue isEqualToString:@"/synthetic/share/library"], "the field has the text when editing ends");
+    [p.scroll removeFromSuperview];
+    [window close];
+}
+
+void testReflowOneTrigger() {
+    g_context = "reflow";
+    Page p = buildPage();
+    setPane(p, kPanes[1]);  // 2 columns: 1, 2, 3, 6 | 4, 5, 7
+    CHECK(!p.page.needsLayout, "nothing pending");
+    NSRect frames[kCardCount];
+    for (int i = 0; i < kCardCount; i++) frames[i] = p.page.cards[i].box.frame;
+    const CGFloat pageHeight = NSHeight(p.page.frame);
+
+    p.errorValue.stringValue = kLongError;  // card 3, column 1
+    CHECK(p.page.needsLayout, "a label's text change marks the page");
+    layOut(p);
+    CHECK(!p.page.needsLayout, "the layout pass asks for no other");
+    const CGFloat grew = NSHeight(p.page.cards[kStatusCard].box.frame) - NSHeight(frames[kStatusCard]);
+    CHECK(grew > 20, "card 3 grew");
+    CHECK(NSEqualRects(p.page.cards[kToolCard].box.frame, frames[kToolCard]), "card 1 above it stays");
+    CHECK(NSEqualRects(p.page.cards[kRulesCard].box.frame, frames[kRulesCard]), "card 2 above it stays");
+    CHECK_FLOAT_EQ(NSMinY(p.page.cards[kColoursCard].box.frame), NSMinY(frames[kColoursCard]) + grew,
+                   "card 6 under it moves down by as much");
+    for (int i : {kWatchedCard, kShareLibraryCard, kBehaviourCard}) {
+        CHECK(NSEqualRects(p.page.cards[i].box.frame, frames[i]), "the other column stays");
+    }
+    CHECK(NSMinY(p.page.cards[kIncomeCard].box.frame) >= NSMinY(frames[kIncomeCard]), "card 8 does not move up");
+    CHECK(NSHeight(p.page.frame) >= pageHeight, "the page does not shrink");
+    checkPlacement(p, 2, "after the reflow");
+
+    // Stable: another pass changes nothing.
+    NSRect after[kCardCount];
+    for (int i = 0; i < kCardCount; i++) after[i] = p.page.cards[i].box.frame;
+    p.page.needsLayout = YES;
+    layOut(p);
+    int moved = 0;
+    for (int i = 0; i < kCardCount; i++) moved += NSEqualRects(after[i], p.page.cards[i].box.frame) ? 0 : 1;
+    CHECK_EQ(moved, 0, "a second pass moves nothing");
+
+    // Back: the card and the page shrink again.
+    p.errorValue.stringValue = @"None";
+    layOut(p);
+    CHECK(NSEqualRects(p.page.cards[kStatusCard].box.frame, frames[kStatusCard]), "card 3 back");
+    CHECK_FLOAT_EQ(NSHeight(p.page.frame), pageHeight, "the page back");
+
+    // Card 8's note: a long CLI error wraps inside it at every count.
+    p.incomeNote.stringValue = kLongError;
+    for (size_t k = 0; k < 3; k++) {
+        setPane(p, kPanes[k]);
+        checkPlacement(p, kPaneColumns[k], "long income note at pane " + std::to_string(kPanes[k]));
+    }
+
+    // An attributed text (the folder problems' style).
+    setPane(p, kPanes[1]);
+    const CGFloat shareHeight = NSHeight(p.page.cards[kShareLibraryCard].box.frame);
+    NSMutableAttributedString *lines = [[NSMutableAttributedString alloc] initWithString:kLibraryHint];
+    for (int i = 1; i <= 6; i++) {
+        [lines appendAttributedString:[[NSAttributedString alloc]
+                                          initWithString:[NSString stringWithFormat:@"\nLine %d (/synthetic/link%d): "
+                                                                                    @"not a symlink", i, i]]];
+    }
+    p.libraryHint.attributedStringValue = lines;
+    CHECK(p.page.needsLayout, "an attributed text change marks the page");
+    layOut(p);
+    CHECK(NSHeight(p.page.cards[kShareLibraryCard].box.frame) > shareHeight + 50, "card 5 grew by six lines");
+    checkPlacement(p, 2, "after six flag lines");
+}
+
+void testLibraryHintAtEveryCount() {
+    Page p = buildPage();
+    for (size_t k = 0; k < 3; k++) {
+        g_context = "library hint at pane " + std::to_string(kPanes[k]);
+        setPane(p, kPanes[k]);
+        CHECK_FLOAT_EQ(p.libraryHint.wrapWidth, 274, "wraps at 274");
+        CHECK_FLOAT_EQ(NSWidth([p.libraryHint alignmentRectForFrame:p.libraryHint.frame]), 274, "drawn at 274");
+        CHECK(NSHeight(p.libraryHint.frame) + kTol >= neededHeight(p.libraryHint), "all its lines drawn");
+        CHECK(NSHeight(p.libraryHint.frame) > 20, "on more than one line");
+    }
+}
+
+void testKeyViewChain() {
+    g_context = "key view chain";
+    Page p = buildPage();
+    NSArray<NSView *> *order = p.keyOrder;
+    auto chainIntact = [&]() {
+        for (NSUInteger i = 0; i < order.count; i++) {
+            if (order[i].nextKeyView != order[(i + 1) % order.count]) return false;
+        }
+        return true;
+    };
+    CHECK(chainIntact(), "each view's next is the next in the order, the last's the first");
+    CHECK(order.firstObject == p.page.infoButton, "the info button first");
+    CHECK(order.lastObject == p.incomeTable, "the income table last");
+    // By card: each view's card is the same or a later one.
+    NSInteger last = -1;
+    int backwards = 0, outside = 0;
+    for (NSUInteger i = 1; i < order.count; i++) {
+        const NSInteger card = [p.page cardIndexOfView:order[i]];
+        if (card < 0) outside++;
+        if (card < last) backwards++;
+        last = std::max(last, card);
+    }
+    CHECK_EQ(outside, 0, "every control after the info button is in a card");
+    CHECK_EQ(backwards, 0, "by card, 1 to 8");
+    CHECK_EQ([p.page cardIndexOfView:p.page.infoButton], -1, "the info button in none");
+    CHECK_EQ([p.page cardIndexOfView:p.incomeTable], kIncomeCard, "the table in card 8");
+
+    // A host join (as joinHostKeyViewLoop does), then switches and reflows.
+    NSView *hostNext = [[NSView alloc] initWithFrame:NSZeroRect];
+    p.incomeTable.nextKeyView = hostNext;
+    for (CGFloat pane : {kPanes[0], kPanes[2], kPanes[1]}) {
+        setPane(p, pane);
+        p.errorValue.stringValue = pane == kPanes[2] ? kLongError : @"None";
+        layOut(p);
+        CHECK(p.incomeTable.nextKeyView == hostNext, "the join to the host survives");
+        bool intact = true;
+        for (NSUInteger i = 0; i + 1 < order.count; i++) intact = intact && order[i].nextKeyView == order[i + 1];
+        CHECK(intact, "the chain is not rebuilt");
+    }
+}
+
+void testNoConstraintsToTheScrollView() {
+    g_context = "no constraints to the scroll view";
+    Page p = buildPage();
+    setPane(p, kPanes[1]);
+    IntakePrefsPageView *page = p.page;
+    CHECK(page.translatesAutoresizingMaskIntoConstraints, "the page is placed with its frame");
+    CHECK_EQ(page.autoresizingMask, 0, "no autoresizing");
+    CHECK(p.scroll.documentView == page, "the page is the document view");
+    int ties = 0;
+    for (NSView *holder : {(NSView *)p.scroll, (NSView *)p.scroll.contentView}) {
+        for (NSLayoutConstraint *c in holder.constraints) {
+            if ([c isKindOfClass:NSClassFromString(@"NSAutoresizingMaskLayoutConstraint")]) continue;
+            if (c.firstItem == page || c.secondItem == page) ties++;
+        }
+    }
+    for (NSLayoutConstraint *c in page.constraints) {
+        if (c.firstItem == p.scroll.contentView || c.secondItem == p.scroll.contentView || c.firstItem == p.scroll ||
+            c.secondItem == p.scroll) {
+            ties++;
+        }
+    }
+    CHECK_EQ(ties, 0, "none");
+    CHECK(p.scroll.hasVerticalScroller && p.scroll.hasHorizontalScroller, "both scrollers, shown when needed");
+    CHECK(p.scroll.autohidesScrollers, "hidden when not");
+    CHECK_EQ(p.scroll.autoresizingMask, NSViewWidthSizable | NSViewHeightSizable, "fills the host's area");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        testColumnsAtCoordinatorPanes();
+        testHysteresis();
+        testSwitchMovesWholeCards();
+        testFieldEditorSurvivesSwitch();
+        testReflowOneTrigger();
+        testLibraryHintAtEveryCount();
+        testKeyViewChain();
+        testNoConstraintsToTheScrollView();
+    }
+    TEST_MAIN_END();
+}

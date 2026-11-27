@@ -16,7 +16,9 @@
 //  alignment rect), every hint draws all its lines, at 10 and 11 pt, indented
 //  or not. A card label's wrap width is its preferredMaxLayoutWidth and its
 //  width constraint; its text, font and wrap width changes reach the nearest
-//  IntakePrefsReflowing ancestor, measuring does not. The helpers' fonts,
+//  IntakePrefsReflowing ancestor, measuring does not. A value row wraps its
+//  value beside its label and grows with it (no row squeezes a taller view
+//  to a shorter one's height). The helpers' fonts,
 //  colours, indents and gaps; the column counts at the coordinator's pane
 //  widths less a legacy scroller. Only NSApplication is started.
 //
@@ -494,6 +496,51 @@ void testHelperStyles() {
     CHECK_EQ(widthViolations(card), 0, "nothing past the content");
 }
 
+// A value row (the Status card's): the value wraps beside its label, and a
+// value on several lines makes the row and the card taller, never cut to
+// the label's height (rows used to hug their views at the views' own
+// compression resistance, so the solver could squeeze the taller one).
+void testValueRow() {
+    g_context = "value row";
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [card addTitle:@"Status"];
+    const CGFloat labelWidth = 62;
+    IntakePrefsCardLabel *value = [card addValueRow:@"Last error:" labelWidth:labelWidth];
+    IntakePrefsCardLabel *next = [card addValueRow:@"State:" labelWidth:labelWidth];
+    next.stringValue = @"Running";
+    NSStackView *row = (NSStackView *)value.superview;
+    CHECK([row isKindOfClass:[NSStackView class]] && row.superview == card.stack, "in a row of the card");
+    CHECK_FLOAT_EQ(value.wrapWidth, 274 - labelWidth - 8, "wraps at the content less the label and the spacing");
+    CHECK([value.textColor isEqual:[NSColor labelColor]], "labelColor");
+    CHECK(value.selectable, "selectable");
+    CHECK_FLOAT_EQ(value.font.pointSize, 11, "11 pt");
+    CHECK_FLOAT_EQ([card.stack customSpacingAfterView:row], 4, "4 under the row");
+    value.stringValue = @"None";
+    const CGFloat oneLine = measureAndLayOut(card);
+    NSTextField *label = [row viewsInGravity:NSStackViewGravityLeading].firstObject;
+    CHECK_FLOAT_EQ(NSWidth([label alignmentRectForFrame:label.frame]), labelWidth, "the label as wide as asked");
+    CHECK_FLOAT_EQ(NSMinX([value alignmentRectForFrame:value.frame]), labelWidth + 8, "the value 8 right of it");
+    CHECK_FLOAT_EQ(NSWidth([value alignmentRectForFrame:value.frame]), value.wrapWidth, "drawn at its wrap width");
+
+    value.stringValue = kScanHint;
+    const CGFloat severalLines = measureAndLayOut(card);
+    CHECK(severalLines > oneLine + 20, "a value on several lines makes the card taller");
+    CHECK(NSHeight(value.frame) + kTol >= neededHeight(value), "all its lines drawn");
+    CHECK(NSHeight(row.frame) + kTol >= NSHeight(value.frame), "the row as tall as the value");
+    CHECK_EQ(clippedLabels(card), 0, "no label cut off");
+    CHECK_EQ(widthViolations(card), 0, "nothing past the content");
+    CHECK(!card.stack.hasAmbiguousLayout, "not ambiguous");
+    checkPadding(card, "value row");
+
+    // A heading row: Browse… keeps its own height beside a shorter heading.
+    IntakePrefsCard *paths = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    NSButton *browse = [NSButton buttonWithTitle:@"Browse…" target:nil action:nil];
+    [paths addHeading:@"CLI path" trailingView:browse];
+    measureAndLayOut(paths);
+    CHECK(NSHeight(browse.frame) + kTol >= browse.intrinsicContentSize.height, "Browse… not squeezed");
+    CHECK(NSHeight(browse.superview.frame) + kTol >= NSHeight(browse.frame), "its row as tall as it");
+}
+
 void testColumnsAtCoordinatorPanes() {
     g_context = "coordinator panes";
     const CGFloat scroller = IntakePrefsLegacyScrollerWidth();
@@ -519,6 +566,7 @@ int main() {
         testCardLabel();
         testReflow();
         testHelperStyles();
+        testValueRow();
         testColumnsAtCoordinatorPanes();
     }
     TEST_MAIN_END();

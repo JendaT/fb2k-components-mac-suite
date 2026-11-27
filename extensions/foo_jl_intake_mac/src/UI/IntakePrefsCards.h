@@ -66,7 +66,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 // A wrapping label whose wrap width is fixed, never taken from its frame
-// (see above). Selectable, as NSTextField's wrapping label is.
+// (see above), and never shorter than its lines (vertical compression
+// resistance 999). Selectable, as NSTextField's wrapping label is.
 @interface IntakePrefsCardLabel : NSTextField
 // 11 pt secondaryLabelColor, wrapping at `width`.
 + (instancetype)labelWithText:(NSString *)text wrapWidth:(CGFloat)width;
@@ -129,6 +130,12 @@ NS_ASSUME_NONNULL_BEGIN
                    target:(nullable id)target
                    action:(nullable SEL)action;
 
+// A value row: `name` as a small label `labelWidth` wide at the left, then
+// its value, 11 pt labelColor, selectable, wrapping at the content width less
+// the label and the row's spacing, first baselines aligned. 4 below. Returns
+// the value (empty).
+- (IntakePrefsCardLabel *)addValueRow:(NSString *)name labelWidth:(CGFloat)labelWidth;
+
 #pragma mark Any content
 
 // `view` at `indent` from the content's left edge: fullWidth, as wide as the
@@ -138,7 +145,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // A full-width row: `leading` from the left, `trailing` right-aligned, 8
 // apart, aligned by `alignment` (NSLayoutAttributeCenterY,
-// NSLayoutAttributeFirstBaseline, NSLayoutAttributeTop, ...). 4 below.
+// NSLayoutAttributeFirstBaseline, NSLayoutAttributeTop, ...), as tall as its
+// tallest view (no view is squeezed to a shorter one's height). 4 below.
 // Returns the row (a horizontal NSStackView).
 - (NSStackView *)addRowWithLeading:(NSArray<NSView *> *)leading
                           trailing:(NSArray<NSView *> *)trailing
