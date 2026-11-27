@@ -15,9 +15,6 @@
 #import "SVPlaylistPageMenu.h"
 #import "SVPlaylistPageViews.h"
 
-/// YES after foobar2000's on_quit: never touch its services again.
-bool SVPlaylistPageIsShutDown();
-
 @interface SVPlaylistPageViewController () {
 @package
     SVPlaylistTrackTable *_table;

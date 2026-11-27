@@ -150,21 +150,20 @@ std::string SVPlaylistUniqueNewName() {
 #pragma mark - Row context menu
 
 namespace {
-// "%album artist%", "%album%" and the first 4 chars of "%date%".
-void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::string &album, std::string *year) {
+// "%album artist%" and "%album%" (empty when missing).
+void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::string &album) {
     static titleformat_object::ptr script;
-    if (script.is_empty()) titleformat_compiler::get()->compile_safe_ex(script, "[%album artist%]$char(1)[%album%]$char(1)[%date%]");
+    if (script.is_empty()) titleformat_compiler::get()->compile_safe_ex(script, "[%album artist%]$char(1)[%album%]");
     pfc::string8 out;
     h->format_title(nullptr, out, script, nullptr);
-    std::string parts[3];
+    std::string parts[2];
     size_t field = 0;
     for (const char *p = out.c_str(); *p; p++) {
-        if (*p == '\x01') { if (++field > 2) break; }
+        if (*p == '\x01') { if (++field > 1) break; }
         else parts[field].push_back(*p);
     }
     artist = parts[0];
     album = parts[1];
-    if (year) *year = parts[2].substr(0, 4);
 }
 } // namespace
 
@@ -219,7 +218,7 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
     [menu addItem:[NSMenuItem separatorItem]];
 
     std::string artist, album;
-    try { SVPlaylistAlbumInfo(_handles[0], artist, album, nullptr); } catch (...) {}
+    try { SVPlaylistAlbumInfo(_handles[0], artist, album); } catch (...) {}
     [self addItem:@"Go to Album" action:@selector(goToAlbum:)
           enabled:canOpenAlbum && _handles.get_count() == 1 && !album.empty() to:menu];
     [self addItem:@"Go to Artist" action:@selector(goToArtist:) enabled:canOpenArtist && !artist.empty() to:menu];
@@ -274,35 +273,73 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
     }
 }
 
-// Ruling R2: key = album artist + U+001F + album; paths = this playlist's tracks of that album.
+// The album as AlbumViewVanced groups it ("%album%||%date%", artist = the one album artist or
+// "Various Artists"), with every library track of that edition. The library is scanned off the
+// main thread; a track outside the library falls back to this playlist's tracks of the album.
 - (void)goToAlbum:(id)sender {
-    if (_handles.get_count() != 1 || !self.onOpenAlbum) return;
-    std::string artist, album, year;
-    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    if (_handles.get_count() != 1 || !self.onOpenAlbum || SVPlaylistPageIsShutDown()) return;
+    const metadb_handle_ptr clicked = _handles[0];
+    titleformat_object::ptr groupScript, artistScript;
+    std::string group, title, year, albumArtist;
+    bool inLibrary = false;
+    metadb_handle_list pool;   // the library, or this playlist when the track is not in it
     try {
-        SVPlaylistAlbumInfo(_handles[0], artist, album, &year);
-        if (album.empty()) return;
-        const metadb_handle_list all = self.playlistItems ? self.playlistItems() : metadb_handle_list();
-        std::string a, b;
-        for (t_size i = 0; i < all.get_count(); i++) {
-            SVPlaylistAlbumInfo(all[i], a, b, nullptr);
-            if (a == artist && b == album) [paths addObject:SVToNS(all[i]->get_path())];
-        }
-        if (paths.count == 0) [paths addObject:SVToNS(_handles[0]->get_path())];
+        auto compiler = titleformat_compiler::get();
+        titleformat_object::ptr titleScript, yearScript;
+        compiler->compile_safe_ex(groupScript, "%album%||%date%");   // AlbumDataSource.mm's fields, unbracketed
+        compiler->compile_safe_ex(artistScript, "%album artist%");
+        compiler->compile_safe_ex(titleScript, "%album%");
+        compiler->compile_safe_ex(yearScript, "%date%");
+        pfc::string8 out;
+        clicked->format_title(nullptr, out, groupScript, nullptr); group = out.c_str();
+        clicked->format_title(nullptr, out, artistScript, nullptr); albumArtist = out.c_str();
+        clicked->format_title(nullptr, out, titleScript, nullptr); title = out.c_str();
+        clicked->format_title(nullptr, out, yearScript, nullptr); year = out.c_str();
+        auto library = library_manager::get();
+        inLibrary = library->is_item_in_library(clicked);
+        if (inLibrary) library->get_all_items(pool);
+        else if (self.playlistItems) pool = self.playlistItems();
     } catch (...) { return; }
-    self.onOpenAlbum(@{
-        @"key": SVToNS(artist + shellcore::kAlbumKeySeparator + album),
-        @"title": SVToNS(album),
-        @"artist": SVToNS(artist),
-        @"year": SVToNS(year),
-        @"paths": paths,
+
+    __weak SVPlaylistRowMenu *weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        std::set<std::string> artists;
+        try {
+            pfc::string8 out;
+            for (t_size i = 0; i < pool.get_count(); i++) {
+                if ((i & 511) == 0 && SVPlaylistPageIsShutDown()) return;
+                out.reset();
+                pool[i]->format_title(nullptr, out, groupScript, nullptr);
+                if (group != out.c_str()) continue;
+                out.reset();
+                pool[i]->format_title(nullptr, out, artistScript, nullptr);
+                if (!inLibrary && albumArtist != out.c_str()) continue;   // playlist fallback: same album artist only
+                artists.insert(out.c_str());
+                [paths addObject:SVToNS(pool[i]->get_path())];
+            }
+        } catch (...) { [paths removeAllObjects]; artists.clear(); }
+        if (paths.count == 0) [paths addObject:SVToNS(clicked->get_path())];
+        // AlbumViewVanced's rule: several distinct album artists -> "Various Artists".
+        const std::string artist = inLibrary && artists.size() > 1 ? std::string("Various Artists") : albumArtist;
+        NSDictionary *info = @{
+            @"key": SVToNS(artist + shellcore::kAlbumKeySeparator + title),
+            @"title": SVToNS(title),
+            @"artist": SVToNS(artist),
+            @"year": SVToNS(year),   // full %date%, as the grid's card
+            @"paths": paths,
+        };
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SVPlaylistRowMenu *s = weakSelf;
+            if (s && s.onOpenAlbum && !SVPlaylistPageIsShutDown()) s.onOpenAlbum(info);
+        });
     });
 }
 
 - (void)goToArtist:(id)sender {
     if (_handles.get_count() == 0 || !self.onOpenArtist) return;
     std::string artist, album;
-    try { SVPlaylistAlbumInfo(_handles[0], artist, album, nullptr); } catch (...) { return; }
+    try { SVPlaylistAlbumInfo(_handles[0], artist, album); } catch (...) { return; }
     if (!artist.empty()) self.onOpenArtist(SVToNS(artist));
 }
 

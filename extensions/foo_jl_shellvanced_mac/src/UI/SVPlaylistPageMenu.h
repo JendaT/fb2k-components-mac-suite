@@ -22,6 +22,9 @@ struct SVPlaylistPicks {
     metadb_handle_list handles;
 };
 
+/// YES after foobar2000's on_quit: never touch its services again.
+bool SVPlaylistPageIsShutDown();
+
 /// NO (and a beep) when a playlist lock forbids `filter` (playlist_lock::filter_*) on `idx`.
 bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter);
 
@@ -42,7 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onRemove)(const SVPlaylistPicks &picks);
 @property (nonatomic, copy, nullable) void (^onOpenAlbum)(NSDictionary<NSString *, id> *info);
 @property (nonatomic, copy, nullable) void (^onOpenArtist)(NSString *artist);
-/// All items of the shown playlist (Go to Album collects that album's tracks from it).
+/// All items of the shown playlist (Go to Album's fallback for a track outside the library).
 @property (nonatomic, copy, nullable) metadb_handle_list (^playlistItems)(void);
 /// Rebuilds `menu` for the target tracks `picks` of the playlist `playlistName`.
 - (void)fillMenu:(NSMenu *)menu picks:(const SVPlaylistPicks &)picks

@@ -109,7 +109,7 @@ static std::string SVFold(NSString *s) {
 
 namespace {
 
-bool g_pageShutDown = false;
+std::atomic<bool> g_pageShutDown{false};   // also read from background loops
 NSHashTable<SVPlaylistPageViewController *> *g_livePages = nil;   // weak; for on_quit
 
 // Forwards changes to the page (playlist callbacks run on the main thread).
