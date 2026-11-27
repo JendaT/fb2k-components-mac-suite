@@ -340,7 +340,7 @@ static const CGFloat kSVRatingStarSlot = 14.0;   // per-star click/draw slot
 }
 // Stars are one control: clicks land on the cell, not the image views.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
-- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return NO; }   // a click that activates the window never rates
 - (void)mouseDown:(NSEvent *)event {
     if (event.clickCount > 1) return;   // a double click must not set then clear
     const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];

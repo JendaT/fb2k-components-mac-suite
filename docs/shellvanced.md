@@ -74,3 +74,4 @@ Privacy and limits:
 - Hosting another component's element: [hosting-ui-elements.md](hosting-ui-elements.md).
 - Playlists are tracked by name. Duplicate names resolve to the first match, and the sidebar refuses renames that would create one.
 - Pure logic (`src/Core/ShellCore.h`, `src/Artists/*Core.h`) is unit-tested by `Scripts/run_tests.sh`, which gates every build.
+- Playlist page: its own playlist callback runs synchronously, while the shell's `SVPlaylistRenamedNotification` arrives a runloop turn later, so both migrate the "playing from" source label on a rename (idempotent). Row thumbnails are cached per album (`album artist|album`) and load newest request first, at most 3 at a time; requests for rows scrolled away are dropped before they load.

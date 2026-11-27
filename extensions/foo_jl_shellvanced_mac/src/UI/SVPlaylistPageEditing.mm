@@ -136,7 +136,7 @@ public:
             const size_t i = picks.items[k];
             if (i < count && pm->playlist_get_item_handle(live, idx, i) && live == picks.handles[k]) items.push_back(i);
         }
-        if (items.empty()) return;
+        if (items.empty()) { NSBeep(); return; }   // every pick moved or vanished meanwhile
         if (!SVPlaylistEditAllowed(idx, playlist_lock::filter_remove)) return;
         std::sort(items.begin(), items.end());
         items.erase(std::unique(items.begin(), items.end()), items.end());

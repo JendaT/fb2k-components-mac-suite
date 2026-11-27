@@ -47,7 +47,7 @@ inline std::string songsLabel(size_t n) {
 
 struct ReorderPlan {
     std::vector<size_t> order;
-    size_t firstMoved;
+    size_t firstMoved = 0;
 };
 
 inline ReorderPlan planMove(size_t count, const std::vector<size_t>& selected, size_t dropRow) {

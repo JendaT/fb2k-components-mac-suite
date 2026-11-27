@@ -8,8 +8,8 @@ JL_COMPONENT_ABOUT(
     "ShellVanced",
     SHELLVANCED_VERSION,
     "Streaming-style shell for foobar2000 macOS\n\n"
-    "Hosts other components (AlbumViewVanced, SimPlaylist) inside a single\n"
-    "layout element. Early work in progress."
+    "Library sidebar with playlist, album and artist pages, hosting\n"
+    "AlbumViewVanced inside a single layout element. Early work in progress."
 );
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_shellvanced.component");
