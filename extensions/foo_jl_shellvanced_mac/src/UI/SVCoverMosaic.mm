@@ -91,7 +91,7 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
     NSCache<NSString *, NSImage *> *_thumbCache;
     NSMutableDictionary<NSString *, NSMutableArray *> *_pending;   // key -> completions (main thread)
     NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *_keysByPlaylist;
-    NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, NSString *> *> *_shortcuts;   // name -> (count|size -> full key)
+    NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, id> *> *_shortcuts;   // name -> (count|size -> full key, or NSNull = no art)
     titleformat_object::ptr _albumScript;
 }
 
@@ -122,11 +122,11 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
     [_shortcuts removeObjectForKey:name];
 }
 
-- (void)rememberShortcut:(NSString *)shortcutKey fullKey:(NSString *)fullKey name:(NSString *)name {
+- (void)rememberShortcut:(NSString *)shortcutKey fullKey:(nullable NSString *)fullKey name:(NSString *)name {
     if (!shortcutKey) return;
     NSMutableDictionary *d = _shortcuts[name];
     if (!d) { d = [NSMutableDictionary dictionary]; _shortcuts[name] = d; }
-    d[shortcutKey] = [fullKey copy];
+    d[shortcutKey] = fullKey ? (id)[fullKey copy] : (id)[NSNull null];
 }
 
 - (void)mosaicForPlaylistNamed:(NSString *)name size:(CGFloat)points
@@ -138,7 +138,9 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
         const t_size idx = SVFindPlaylistExact(SVToStd(name));
         if (idx == pfc_infinite) { completion(nil); return; }
         shortcutKey = [NSString stringWithFormat:@"%u|%g", (unsigned)SVPlaylistItemCount(idx), points];
-        NSString *full = _shortcuts[name][shortcutKey];
+        id full = _shortcuts[name][shortcutKey];
+        // Known to have no art at this count: skip the scan (invalidatePlaylistNamed: clears this).
+        if (full == [NSNull null]) { completion(nil); return; }
         if (full) {
             NSImage *hit = [_mosaicCache objectForKey:full];
             if (hit) { completion(hit); return; }
@@ -159,7 +161,11 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
         }
         picks = playlistpage::mosaicPicks(keys);
     } catch (...) { completion(nil); return; }
-    if (picks.empty()) { completion(nil); return; }
+    if (picks.empty()) {
+        [self rememberShortcut:shortcutKey fullKey:nil name:name];   // non-empty playlist without art keys
+        completion(nil);
+        return;
+    }
 
     NSMutableString *cacheKey = [NSMutableString stringWithFormat:@"m:%@|%u|%g", name, (unsigned)items.get_count(), points];
     std::vector<metadb_handle_ptr> handles;
@@ -194,6 +200,8 @@ static NSImage *SVComposeMosaic(NSArray<NSImage *> *covers, CGFloat points) {
             if (mosaic) {
                 [self->_mosaicCache setObject:mosaic forKey:key];
                 [self rememberShortcut:shortcutKey fullKey:key name:name];
+            } else {
+                [self rememberShortcut:shortcutKey fullKey:nil name:name];   // no cover art found
             }
             NSArray *cbs = self->_pending[key];
             [self->_pending removeObjectForKey:key];

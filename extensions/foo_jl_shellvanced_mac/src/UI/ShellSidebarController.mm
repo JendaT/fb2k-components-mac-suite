@@ -24,9 +24,10 @@ static const CGFloat kHeaderRowHeight    = 72.0;
 static const CGFloat kSearchExtraHeight  = 30.0;   // header grows by this while the search field is open
 static const NSInteger kHeaderRowIndex   = 0;      // the list starts with the Your Library header (Albums is pinned above it)
 static const CGFloat kArtistPhotoSize    = 32.0;
-static const CGFloat kPlaylistThumbSize  = 40.0;
-static const CGFloat kPlaylistThumbRadius = 5.0;
-static const CGFloat kPlaylistRowHeight  = kPlaylistThumbSize + (kArtistRowHeight - kArtistPhotoSize);   // artist-row padding
+static const CGFloat kPlaylistThumbSize  = kArtistPhotoSize;   // playlist rows match artist rows
+static const CGFloat kPlaylistThumbRadius = 4.0;
+static const CGFloat kPlaylistRowHeight  = kArtistRowHeight;
+static const CGFloat kPlaylistNameInset  = 4.0 + kPlaylistThumbSize + 8.0;   // cover inset + cover + gap
 static const CGFloat kHomeTopMargin     = 8.0;    // space above the pinned Albums row
 static const CGFloat kHomeGap           = 12.0;   // space between it and "Your Library"
 static const CGFloat kHomeScrollHeight   = kHomeTopMargin + 28.0 + 2.0;   // the Albums row and its row gap
@@ -272,9 +273,8 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 }
 @end
 
-// Icon + name (+ optional trailing count): the pinned Albums row.
+// Icon + name: the pinned Albums row.
 @interface SVIconRowCellView : NSTableCellView
-@property (nonatomic, strong) NSTextField *countField;
 @end
 
 @implementation SVIconRowCellView
@@ -294,17 +294,8 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
         [name setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
         self.textField = name;
 
-        _countField = [NSTextField labelWithString:@""];
-        _countField.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
-        _countField.textColor = [NSColor tertiaryLabelColor];
-        _countField.alignment = NSTextAlignmentRight;
-        _countField.translatesAutoresizingMaskIntoConstraints = NO;
-        [_countField setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
-        [_countField setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
-
         [self addSubview:icon];
         [self addSubview:name];
-        [self addSubview:_countField];
 
         [NSLayoutConstraint activateConstraints:@[
             [icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
@@ -312,20 +303,10 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
             [icon.widthAnchor constraintEqualToConstant:18],
             [name.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:6],
             [name.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_countField.leadingAnchor constraintEqualToAnchor:name.trailingAnchor constant:6],
-            [_countField.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
-            [_countField.firstBaselineAnchor constraintEqualToAnchor:name.firstBaselineAnchor],
+            [name.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
         ]];
     }
     return self;
-}
-
-// Keep the count readable on the accent-filled selection.
-- (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
-    [super setBackgroundStyle:backgroundStyle];
-    _countField.textColor = backgroundStyle == NSBackgroundStyleEmphasized
-        ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.75]
-        : [NSColor tertiaryLabelColor];
 }
 @end
 
@@ -354,7 +335,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     static NSImage *image;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightRegular];
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightRegular];
         image = [[NSImage imageWithSystemSymbolName:@"music.note.list" accessibilityDescription:nil]
                  imageWithSymbolConfiguration:cfg];
     });
@@ -399,6 +380,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 @property (nonatomic, strong) SVPlaylistThumbView *thumb;
 @property (nonatomic, strong) NSTextField *songsField;
 @property (nonatomic, copy, nullable) NSString *playlistName;   // which playlist the cover belongs to
+@property (nonatomic) t_size coverCount;                         // song count the latest cover request was made for
 @end
 
 @implementation SVPlaylistCellView
@@ -428,11 +410,11 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
         [self addSubview:_songsField];
 
         [NSLayoutConstraint activateConstraints:@[
-            [_thumb.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
+            [_thumb.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:kPlaylistNameInset - 8.0 - kPlaylistThumbSize],
             [_thumb.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [_thumb.widthAnchor constraintEqualToConstant:kPlaylistThumbSize],
             [_thumb.heightAnchor constraintEqualToConstant:kPlaylistThumbSize],
-            [name.leadingAnchor constraintEqualToAnchor:_thumb.trailingAnchor constant:10],
+            [name.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:kPlaylistNameInset],
             [name.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
             [name.bottomAnchor constraintEqualToAnchor:self.centerYAnchor constant:0],
             [_songsField.leadingAnchor constraintEqualToAnchor:name.leadingAnchor],
@@ -1005,7 +987,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
             SVPlaylistCellView *cell = [_table viewAtColumn:0 row:(NSInteger)i makeIfNecessary:NO];
             if (![cell isKindOfClass:[SVPlaylistCellView class]]) continue;
             cell.songsField.stringValue = fresh[i].detail ?: @"";
-            [self loadCoverForCell:cell playlist:fresh[i].title];
+            [self loadCoverForCell:cell playlist:fresh[i].title count:fresh[i].itemCount];
         }
         return;
     }
@@ -1389,13 +1371,15 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 #pragma mark Playlist covers
 
 // Asks for the playlist's mosaic and sets it straight on the cell (never reloads rows).
-- (void)loadCoverForCell:(SVPlaylistCellView *)cell playlist:(NSString *)name {
+- (void)loadCoverForCell:(SVPlaylistCellView *)cell playlist:(NSString *)name count:(t_size)count {
     NSString *wanted = [name copy];
+    cell.coverCount = count;
     __weak SVPlaylistCellView *weakCell = cell;
     [[SVCoverMosaic shared] mosaicForPlaylistNamed:wanted size:kPlaylistThumbSize completion:^(NSImage *image) {
         SVPlaylistCellView *c = weakCell;
         // The cell may have been reused for another playlist meanwhile.
-        if (!c || ![c.playlistName isEqualToString:wanted]) return;
+        // A newer request (other playlist, or the same one after a count change) supersedes this one.
+        if (!c || ![c.playlistName isEqualToString:wanted] || c.coverCount != count) return;
         c.thumb.image = image;   // nil: no art, keep the placeholder
     }];
 }
@@ -1439,7 +1423,6 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
         v.textField.stringValue = @"Albums";
         v.textField.editable = NO;
         v.textField.selectable = NO;
-        v.countField.stringValue = @"";
         return v;
     }
     SVSidebarItem *item = _items[(NSUInteger)row];
@@ -1500,7 +1483,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                 [v addSubview:label];
                 v.textField = label;
                 [NSLayoutConstraint activateConstraints:@[
-                    [label.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:30],
+                    [label.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:kPlaylistNameInset],   // lines up with playlist names
                     [label.trailingAnchor constraintLessThanOrEqualToAnchor:v.trailingAnchor constant:-8],
                     [label.centerYAnchor constraintEqualToAnchor:v.centerYAnchor],
                 ]];
@@ -1543,7 +1526,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
             v.textField.editable = NO;
             v.textField.selectable = NO;
             v.songsField.stringValue = item.detail ?: @"";
-            [self loadCoverForCell:v playlist:item.title];
+            [self loadCoverForCell:v playlist:item.title count:item.itemCount];
             return v;
         }
     }
