@@ -39,7 +39,8 @@ constexpr CGFloat kCardGap = 16.0;
 constexpr CGFloat kCardPad = 14.0;
 constexpr CGFloat kRowGap = 12.0;
 constexpr CGFloat kHintIndent = 20.0;   // under a checkbox's title
-constexpr CGFloat kTop = 42.0;          // below the page title
+constexpr CGFloat kTitleY = 20.0;       // as foobar2000's own pages
+constexpr CGFloat kTop = kTitleY + 32;  // below the page title
 
 enum class RowKind { Popup, Slider, Checkbox, ColorPair };
 
@@ -282,7 +283,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 
 - (void)buildRows {
     NSTextField *title = JLCreatePreferencesTitle(@"Level Meter");
-    title.frame = NSMakeRect(kMargin, 10, 400, 20);
+    title.frame = NSMakeRect(kMargin, kTitleY, 400, 20);
     [_page addSubview:title];
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
 
