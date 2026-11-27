@@ -168,9 +168,18 @@ void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::s
 }
 } // namespace
 
+bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
+    auto pm = playlist_manager::get();
+    if (pm->playlist_lock_is_present(idx) && (pm->playlist_lock_get_filter_mask(idx) & filter)) {
+        NSBeep();
+        return false;
+    }
+    return true;
+}
+
 @implementation SVPlaylistRowMenu {
-    NSIndexSet *_rows;
-    metadb_handle_list _handles;
+    SVPlaylistPicks _picks;
+    metadb_handle_list _handles;   // == _picks.handles
     SVPlaylistFoobarMenu *_foobarMenu;
 }
 
@@ -181,12 +190,12 @@ void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::s
     return mi;
 }
 
-- (void)fillMenu:(NSMenu *)menu rows:(NSIndexSet *)rows handles:(metadb_handle_list_cref)handles
+- (void)fillMenu:(NSMenu *)menu picks:(const SVPlaylistPicks &)picks
     playlistName:(NSString *)playlistName canOpenAlbum:(BOOL)canOpenAlbum canOpenArtist:(BOOL)canOpenArtist {
     [menu removeAllItems];
     menu.autoenablesItems = NO;
-    _rows = [rows copy];
-    _handles = handles;
+    _picks = picks;
+    _handles = picks.handles;
     _foobarMenu = nil;
     if (_handles.get_count() == 0) return;
 
@@ -225,8 +234,8 @@ void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::s
     moreItem.enabled = hasMore;
 }
 
-- (void)play:(id)sender { if (_rows.count && self.onPlay) self.onPlay(_rows); }
-- (void)remove:(id)sender { if (_rows.count && self.onRemove) self.onRemove(_rows); }
+- (void)play:(id)sender { if (!_picks.items.empty() && self.onPlay) self.onPlay(_picks); }
+- (void)remove:(id)sender { if (!_picks.items.empty() && self.onRemove) self.onRemove(_picks); }
 
 - (void)queueNext:(BOOL)next {
     if (_handles.get_count() == 0) return;
@@ -241,7 +250,7 @@ void SVPlaylistAlbumInfo(const metadb_handle_ptr &h, std::string &artist, std::s
 - (void)addToQueue:(id)sender { [self queueNext:NO]; }
 
 - (void)appendToPlaylist:(t_size)idx {
-    if (idx == pfc_infinite || _handles.get_count() == 0) return;
+    if (idx == pfc_infinite || _handles.get_count() == 0 || !SVPlaylistEditAllowed(idx, playlist_lock::filter_add)) return;
     auto pm = playlist_manager::get();
     pm->playlist_undo_backup(idx);
     pm->playlist_insert_items(idx, pm->playlist_get_item_count(idx), _handles, pfc::bit_array_false());

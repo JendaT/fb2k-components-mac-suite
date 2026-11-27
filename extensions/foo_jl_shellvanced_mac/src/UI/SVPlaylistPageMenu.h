@@ -15,6 +15,16 @@
 #include <vector>
 #include "../fb2k_sdk.h"
 
+/// Tracks an edit targets: snapshot item indices with the handle each held. Edits re-check
+/// every pair against the live playlist, so they never hit a track that moved meanwhile.
+struct SVPlaylistPicks {
+    std::vector<size_t> items;
+    metadb_handle_list handles;
+};
+
+/// NO (and a beep) when a playlist lock forbids `filter` (playlist_lock::filter_*) on `idx`.
+bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter);
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// foobar2000's full context menu for a set of tracks. Keep the object alive
@@ -28,14 +38,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// Add to Playlist ▸, Go to Album, Go to Artist, More ▸ (foobar2000's menu). Holds the target
 /// tracks while the menu is open; page actions go back through the blocks.
 @interface SVPlaylistRowMenu : NSObject
-@property (nonatomic, copy, nullable) void (^onPlay)(NSIndexSet *rows);
-@property (nonatomic, copy, nullable) void (^onRemove)(NSIndexSet *rows);
+@property (nonatomic, copy, nullable) void (^onPlay)(const SVPlaylistPicks &picks);
+@property (nonatomic, copy, nullable) void (^onRemove)(const SVPlaylistPicks &picks);
 @property (nonatomic, copy, nullable) void (^onOpenAlbum)(NSDictionary<NSString *, id> *info);
 @property (nonatomic, copy, nullable) void (^onOpenArtist)(NSString *artist);
 /// All items of the shown playlist (Go to Album collects that album's tracks from it).
 @property (nonatomic, copy, nullable) metadb_handle_list (^playlistItems)(void);
-/// Rebuilds `menu` for the target `rows` / `handles` of the playlist `playlistName`.
-- (void)fillMenu:(NSMenu *)menu rows:(NSIndexSet *)rows handles:(metadb_handle_list_cref)handles
+/// Rebuilds `menu` for the target tracks `picks` of the playlist `playlistName`.
+- (void)fillMenu:(NSMenu *)menu picks:(const SVPlaylistPicks &)picks
     playlistName:(NSString *)playlistName canOpenAlbum:(BOOL)canOpenAlbum canOpenArtist:(BOOL)canOpenArtist;
 @end
 
