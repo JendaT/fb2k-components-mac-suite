@@ -5,6 +5,7 @@
 
 #import "SVPlaylistPageViewController.h"
 #include <algorithm>
+#include <atomic>
 #include <initializer_list>
 #include <memory>
 #include <unistd.h>
@@ -194,6 +195,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     std::vector<std::string> _haystacks; // folded "title artist album" per item; dropped on every reload
     BOOL _haystacksReady, _haystackBuilding;
     NSUInteger _haystackToken;
+    std::shared_ptr<std::atomic<bool>> _haystackCancel;   // set when the running background build is superseded
 
     // Data
     std::vector<uintptr_t> _ptrs;        // same handles as raw pointers (selection / playing lookups)
@@ -299,6 +301,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 }
 
 - (void)dropHaystacks {
+    if (_haystackCancel) { _haystackCancel->store(true); _haystackCancel.reset(); }
     ++_haystackToken;
     _haystacks.clear();
     _haystacksReady = NO;
@@ -332,12 +335,14 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     const NSUInteger token = ++_haystackToken;
     metadb_handle_list items = _handles;
     titleformat_object::ptr script = _rowScript;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    _haystackCancel = cancel;
     __weak SVPlaylistPageViewController *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         auto hs = std::make_shared<std::vector<std::string>>();
         hs->reserve(items.get_count());
         for (t_size i = 0; i < items.get_count(); i++) {
-            if (SVPlaylistPageIsShutDown()) return;
+            if (cancel->load() || SVPlaylistPageIsShutDown()) return;
             @autoreleasepool {
                 std::string parts[4];
                 SVFormatRowParts(items[i], script, parts);
@@ -351,26 +356,46 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
             s->_haystacks.swap(*hs);
             s->_haystacksReady = YES;
             s->_haystackBuilding = NO;
+            s->_haystackCancel.reset();
             [s applyFilter];
-            if (!wasMapped && s->_table.numberOfRows > 0) [s->_table scrollRowToVisible:0];
+            // First result for this filter: start at the top (not after Esc cleared it meanwhile).
+            if (!wasMapped && s->_mapped && s->_table.numberOfRows > 0) [s->_table scrollRowToVisible:0];
         });
     });
 }
 
+- (void)updateMapping { [self updateMappingWithPrevious:nullptr]; }
+
 /// Recomputes the row -> item mapping for the current snapshot and filter text.
-- (void)updateMapping {
+/// `previous` (visible handle -> count, taken before a re-snapshot) carries the old result
+/// over by handle while the haystacks rebuild in the background.
+- (void)updateMappingWithPrevious:(std::unordered_map<uintptr_t, int> *)previous {
     if (!self.filterActive) { _mapped = NO; _visibleItems.clear(); return; }
     [self ensureHaystacks];
     if (_haystacksReady && _haystacks.size() == _handles.get_count()) {
         _visibleItems = playlistpage::filterRows(_haystacks, SVFold(_filterField.stringValue));
         _mapped = YES;
-    } else if (_mapped) {
-        // Rebuilding after a reload: keep the previous result (clamped to the snapshot) until it lands.
-        const t_size n = _handles.get_count();
-        _visibleItems.erase(std::remove_if(_visibleItems.begin(), _visibleItems.end(),
-                                           [n](t_size i) { return i >= n; }), _visibleItems.end());
+    } else if (_mapped && previous) {
+        // Rebuilding after a reload: the previously visible handles (duplicates matched in order).
+        _visibleItems.clear();
+        for (t_size i = 0; i < _ptrs.size(); i++) {
+            auto it = previous->find(_ptrs[i]);
+            if (it != previous->end() && it->second > 0) { _visibleItems.push_back(i); it->second--; }
+        }
     }
+    // else: same snapshot (typing while a rebuild runs): the current mapping stays valid.
 }
+
+/// Tracks the header buttons act on: the visible rows while filtered, else the whole playlist.
+- (metadb_handle_list)headerHandles {
+    if (!_mapped) return _handles;
+    metadb_handle_list out;
+    for (t_size item : _visibleItems)
+        if (item < _handles.get_count()) out.add_item(_handles[item]);
+    return out;
+}
+
+- (BOOL)hasVisibleRows { return _mapped ? !_visibleItems.empty() : _handles.get_count() > 0; }
 
 /// Re-applies the filter to the table; the selection follows the items.
 - (void)applyFilter {
@@ -391,6 +416,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     if (![newSel isEqualToIndexSet:_table.selectedRowIndexes])
         [_table selectRowIndexes:newSel byExtendingSelection:NO];
     [self updateEmptyState];
+    [self updateEnabledState];
     [_table updateHoverFromMouse];
 }
 
@@ -739,6 +765,10 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
             if (item < _ptrs.size()) selected[_ptrs[item]]++;
         }
     }
+    std::unordered_map<uintptr_t, int> visible;   // while filtered: carried over by handle if haystacks rebuild
+    if (_mapped)
+        for (t_size item : _visibleItems)
+            if (item < _ptrs.size()) visible[_ptrs[item]]++;
 
     _handles.remove_all();
     if (_index != pfc_infinite) {
@@ -750,7 +780,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     _rows.clear();
     _rows.resize(n);
     [self dropHaystacks];
-    [self updateMapping];   // keeps the filter text; rows -> items for the new snapshot
+    [self updateMappingWithPrevious:&visible];   // keeps the filter text; rows -> items for the new snapshot
     _playingRow = [self computePlayingRow];
 
     [self recomputeTotal];
@@ -830,8 +860,9 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 
 - (void)updateEnabledState {
     const BOOL has = _handles.get_count() > 0;
-    _playButton.enabled = has;
-    _shuffleButton.enabled = has;
+    const BOOL visible = [self hasVisibleRows];   // "No matches": nothing to play
+    _playButton.enabled = visible;
+    _shuffleButton.enabled = visible;
     _moreButton.enabled = _playlistName != nil;
     _filterButton.enabled = has;
     _playButton.needsDisplay = YES;
@@ -941,6 +972,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     if (!reloadAll && !data) return;
     [self reloadRowsKeepingSelection:YES];
     if (reloadAll) [self scheduleMosaicLoad];
+    if (!_ratingColumnAdded) [self updateRatingColumn];   // e.g. tracks added to an empty playlist
 }
 
 - (void)sv_playingTrackChanged:(metadb_handle_ptr)track {
@@ -1000,17 +1032,30 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     }
 }
 
-- (void)playClicked:(id)sender { [self playFromRow:0]; }
+// Filtered: the visible tracks into Now Playing from the first. Otherwise the whole playlist.
+- (void)playClicked:(id)sender {
+    if (!_mapped) { [self playFromRow:0]; return; }
+    metadb_handle_list visible = [self headerHandles];
+    if (visible.get_count() == 0) { NSBeep(); return; }
+    const std::string label = SVToStd(_playlistName);
+    try {
+        upnext::fb::playNow(visible, 0, label.c_str(), SVPreserveQueueSetting());
+    } catch (...) {
+        console::info("[ShellVanced] play filtered tracks failed");
+    }
+}
 
 // Same as the album page: a shuffled copy into Now Playing; foobar's playback order is untouched.
+// Filtered: a shuffled copy of the visible tracks.
 - (void)shuffleClicked:(id)sender {
-    const t_size n = _handles.get_count();
-    if (n == 0) return;
+    metadb_handle_list source = [self headerHandles];
+    const t_size n = source.get_count();
+    if (n == 0) { if (_mapped) NSBeep(); return; }
     std::vector<t_size> order(n);
     for (t_size i = 0; i < n; i++) order[i] = i;
     for (t_size i = n; i > 1; i--) std::swap(order[i - 1], order[arc4random_uniform((uint32_t)i)]);
     metadb_handle_list shuffled;
-    for (t_size idx : order) shuffled.add_item(_handles[idx]);
+    for (t_size idx : order) shuffled.add_item(source[idx]);
     const std::string label = SVToStd(_playlistName);   // bare playlist name; the popover adds "Next from: "
     try {
         upnext::fb::playNow(shuffled, 0, label.c_str(), SVPreserveQueueSetting());
@@ -1140,7 +1185,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     if (!_playlistName) return;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     menu.autoenablesItems = NO;
-    const BOOL has = _handles.get_count() > 0;
+    const BOOL has = [self hasVisibleRows];   // Play Next / Add to Queue follow the filter
     struct Item { NSString *title; SEL action; BOOL enabled; };
     const Item items[] = {
         {@"Rename…", @selector(menuRename:), YES},
@@ -1161,8 +1206,8 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 
 - (void)menuRename:(id)sender { if (_playlistName && self.onRenameRequested) self.onRenameRequested(_playlistName); }
 - (void)menuDelete:(id)sender { if (_playlistName && self.onDeleteRequested) self.onDeleteRequested(_playlistName); }
-- (void)menuPlayNext:(id)sender { [self queue:_handles next:YES]; }
-- (void)menuAddToQueue:(id)sender { [self queue:_handles next:NO]; }
+- (void)menuPlayNext:(id)sender { [self queue:[self headerHandles] next:YES]; }
+- (void)menuAddToQueue:(id)sender { [self queue:[self headerHandles] next:NO]; }
 - (void)filterClicked:(id)sender { [self focusFilter]; }
 
 #pragma mark Table
