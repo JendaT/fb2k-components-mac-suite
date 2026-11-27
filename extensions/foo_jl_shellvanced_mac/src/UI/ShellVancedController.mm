@@ -402,20 +402,18 @@ static NSView *SVMakePlaceholder(NSString *text) {
             if (name.length) [weakSelf navigateTo:Destination{DestKind::Artist, SVToStd(name)}];
         };
         _playlistPage.onRenameRequested = ^(NSString *name) {
-            [weakSelf revealSidebarForPlaylistAction];
-            [weakSelf sidebarPlaylistAction:@selector(beginRenamePlaylistNamed:) name:name];
+            ShellVancedController *strongSelf = weakSelf;
+            [strongSelf revealSidebarForPlaylistAction];
+            [strongSelf->_sidebar beginRenamePlaylistNamed:name];
         };
         _playlistPage.onDeleteRequested = ^(NSString *name) {
-            [weakSelf revealSidebarForPlaylistAction];
-            [weakSelf sidebarPlaylistAction:@selector(confirmDeletePlaylistNamed:) name:name];
+            ShellVancedController *strongSelf = weakSelf;
+            [strongSelf revealSidebarForPlaylistAction];
+            [strongSelf->_sidebar confirmDeletePlaylistNamed:name];
         };
         _playlistPageView = [self embedHosted:_playlistPage placeholder:@""];
     }
     return _playlistPage;
-}
-
-- (void)sidebarPlaylistAction:(SEL)action name:(NSString *)name {
-    ((void (*)(id, SEL, NSString *))objc_msgSend)(_sidebar, action, name);
 }
 
 - (void)revealSidebarForPlaylistAction {
@@ -660,13 +658,14 @@ static NSView *SVMakePlaceholder(NSString *text) {
             [self applyArtistPage:nil];
             SVPlaylistPageViewController *page = [self playlistPage];
             [page showPlaylistNamed:SVToNS(d.name)];
+            // Sampled before showHostView:, whose focus rescue may move focus into the sidebar.
+            NSResponder *fr = self.view.window.firstResponder;
+            BOOL inSidebar = [fr isKindOfClass:[NSView class]] &&
+                [(NSView *)fr isDescendantOf:_sidebar.view];
             [self showHostView:_playlistPageView];
             // Keep the keyboard with the page after user navigation, unless the user is
             // typing elsewhere or driving the sidebar list with the keyboard.
             if (_userNavigated && !_keepFocusOnPlaylistShow && self.view.window) {
-                NSResponder *fr = self.view.window.firstResponder;
-                BOOL inSidebar = [fr isKindOfClass:[NSView class]] &&
-                    [(NSView *)fr isDescendantOf:_sidebar.view];
                 if (!inSidebar) [self.view.window makeFirstResponder:page.tableView];
             }
             break;
@@ -767,8 +766,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (oldName.length == 0 || newName.length == 0) return;
     _history.renamePlaylist(SVToStd(oldName), SVToStd(newName));
     // Keep the "playing from" label (and its indicator) on the renamed playlist.
-    if (strcmp(upnext::fb::getSourceLabel().c_str(), oldName.UTF8String) == 0)
-        upnext::fb::setSourceLabel(newName.UTF8String);
+    try {
+        if (strcmp(upnext::fb::getSourceLabel().c_str(), oldName.UTF8String) == 0)
+            upnext::fb::setSourceLabel(newName.UTF8String);
+    } catch (...) {}
     if (auto cur = _history.current()) {
         [_sidebar reflectDestination:*cur];
         [self persistDestination:*cur];

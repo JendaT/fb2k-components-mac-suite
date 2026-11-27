@@ -1143,6 +1143,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 
 // Makes sure the playlist's row exists (search / chips can hide it); -1 if it can't.
 - (NSInteger)revealRowForPlaylistNamed:(NSString *)name {
+    if (_editingName) [self.view.window makeFirstResponder:_table];   // commit a pending rename first
     NSInteger row = [self rowForPlaylistNamed:name];
     if (row >= 0) return row;
     if (_searchOpen) [self closeSearchReturningFocus:NO];
