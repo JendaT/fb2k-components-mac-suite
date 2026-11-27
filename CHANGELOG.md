@@ -971,7 +971,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 ## Spectrogram
 
-### [Unreleased]
+### [0.1.1] - 2026-11-27
 
 #### Added
 - **Light or dark colours**: "Use" under Panel keeps the light or the dark colours, or follows foobar2000 (System).
