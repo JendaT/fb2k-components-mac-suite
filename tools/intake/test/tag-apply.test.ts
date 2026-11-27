@@ -435,6 +435,33 @@ describe("--all-better", () => {
     expect(doc(sidecarPath).tag_choices!.releases).toEqual({ mb: MBID_OTHER, discogs: null });
   });
 
+  test("--offline: the comparison reads the caches only; a cold cache takes nothing, a warm one the same rows", async () => {
+    const { id, sidecarPath } = logicRoot(w, keys(P));
+    const tagIo = fakeTagIo({
+      "01 A.flac": { fields: { ARTIST: ["Example Artist"], ALBUM: ["Example Album"], TRACKNUMBER: ["1"], TITLE: [] } },
+      "02 B.flac": { fields: { ARTIST: ["Example Artist"], ALBUM: ["Example Album"], TRACKNUMBER: ["2"], TITLE: [] } },
+    });
+    const shim = fakeShim((which) => ({ release: mbRelease(P, { label: null, catno: null, date: null, release_id: which === "search" ? MBID : which }) }));
+    const cacheDir = join(w.tmp, `cache-${++w.seq}`); // one cache for the three calls
+    const before = readFileSync(sidecarPath, "utf8");
+    // Cold cache: no MusicBrainz request, nothing to take, nothing stored.
+    const cold = await apply([id], { allBetter: true, offline: true }, { tagIo, shim, cacheDir });
+    expect(shim.calls).toEqual([]);
+    expect(cold.errors.map((e) => e.code)).toEqual(["E_TAG_CONFLICT"]);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+    // An online dry run fills the cache (writes nothing else) ...
+    const online = await apply([id], { allBetter: true, dryRun: true }, { tagIo, shim, cacheDir });
+    expect(online.exitCode).toBe(0);
+    expect(online.reply.applied.length).toBeGreaterThan(0);
+    expect(shim.calls.length).toBe(1);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+    // ... and offline then takes the same rows from it, with no request.
+    const warm = await apply([id], { allBetter: true, offline: true }, { tagIo, shim, cacheDir });
+    expect(warm.errors).toEqual([]);
+    expect(shim.calls.length).toBe(1);
+    expect(warm.reply.applied.map((a) => [a.path, a.field, a.after])).toEqual(online.reply.applied.map((a) => [a.path, a.field, a.after]));
+  });
+
   test("artist fields with --fields; canonical without it; nothing better: E_TAG_CONFLICT", async () => {
     const { id, sidecarPath } = logicRoot(w, keys(P));
     const tagIo = fakeTagIo({

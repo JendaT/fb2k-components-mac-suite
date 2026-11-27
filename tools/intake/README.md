@@ -383,8 +383,13 @@ bun run src/cli.ts tag-apply <id|root> --clear --json            # before placem
 bun run src/cli.ts tag-apply <id|root> --undo <undo_id> --json   # in the library only
 bun run src/cli.ts tag-apply <id|root> --recover --json
 #   --release-dir <abs> in place of <id|root>; [--remember-artist] with --choices
-#   or --all-better; [--dry-run] with any form
+#   or --all-better; [--dry-run] and [--offline] with any form
 ```
+
+`--offline` works as for `tags`: the `--all-better` comparison reads only
+the MB and Discogs caches (no request; a cold cache gives the `*_offline_miss`
+issues and takes nothing from that source), and `--release-dir` skips the
+hash lookup. With it, `--all-better --dry-run` is a fast, offline preview.
 
 One release per call (one sidecar ref, or `--release-dir`, addressed as
 `tags` addresses it) and exactly one of the five forms. `E_BAD_ARGS`

@@ -179,6 +179,12 @@ export interface TagApplyOpts extends CommonOpts {
   mb: string | null;
   discogs: string | null;
   releaseDir: string | null;
+  /**
+   * Caches only, as `tags --offline`: the `--all-better` comparison reads the
+   * MB and Discogs caches and makes no request (so the dialog's preview can
+   * stay offline), and `--release-dir` skips the hash lookup.
+   */
+  offline?: boolean;
 }
 
 export interface TagApplyDeps extends TagsDeps {
@@ -386,11 +392,12 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   // -- the release (a library one: locked and recovered while it is resolved) --
   const errors: JsonError[] = [];
   // The comparison loads the spelling list first: a malformed one is E_BAD_RULES before anything else.
-  const compare = opts.allBetter ? comparator({ offline: false, refresh: false, mb: opts.mb, discogs: opts.discogs }, deps) : null;
+  const offline = opts.offline === true;
+  const compare = opts.allBetter ? comparator({ offline, refresh: false, mb: opts.mb, discogs: opts.discogs }, deps) : null;
   const session = opts.dryRun ? null : librarySession();
   try {
     const releases = await resolveReleases(
-      args, { releaseDir: opts.releaseDir, offline: false }, errors, { ...deps, ...(session ? { prepareLibrary: session.prepare } : {}) },
+      args, { releaseDir: opts.releaseDir, offline }, errors, { ...deps, ...(session ? { prepareLibrary: session.prepare } : {}) },
     );
     if (errors.length > 0) return { data: null, errors, exitCode: 2 };
     if (releases.length !== 1) return fail("E_BAD_ARGS", "tag-apply takes exactly one release (this ref names several)");
@@ -537,7 +544,7 @@ async function storeLocked(root: RootRef, opts: TagApplyOpts, deps: TagApplyDeps
  */
 async function placedMeanwhile(id: string, opts: TagApplyOpts, deps: TagApplyDeps, p: Pending): Promise<CommandResult<TagApplyData | null>> {
   const errors: JsonError[] = [];
-  const now = await resolveReleases([id], { releaseDir: null, offline: false }, errors, { ...deps, prepareLibrary: p.session!.prepare });
+  const now = await resolveReleases([id], { releaseDir: null, offline: opts.offline === true }, errors, { ...deps, prepareLibrary: p.session!.prepare });
   if (errors.length > 0) return { data: null, errors, exitCode: 2 };
   const release = now.find((r) => r.id === id && r.files_from === "library");
   if (!release) return fail("E_BAD_STATUS", `cannot apply tags: ${id} is no longer before placement`, null);

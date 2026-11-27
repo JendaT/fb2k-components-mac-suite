@@ -480,8 +480,9 @@ file under `tools/intake/`.
 
 ### Apply-all (`tag-apply --all-better`)
 
-- Builds the comparison `tags` builds (live lookups through the caches;
-  `--mb`/`--discogs` switch the release), then `selectAllBetter`.
+- Builds the comparison `tags` builds (live lookups through the caches, or
+  the caches only with `--offline`; `--mb`/`--discogs` switch the release),
+  then `selectAllBetter`.
 - Considered: the rows of the `--fields` fields (every field without it)
   that are `better`, and canonical rows that are better or neutral.
 - Left out without a row: an ID3v2.3 join; an ID field that is not a fill;
