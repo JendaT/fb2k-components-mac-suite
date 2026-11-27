@@ -45,9 +45,16 @@ namespace {
 
     class spectrum_ui_element : public ui_element_mac {
     public:
+        // arg wraps the layout parameters (JL Shell's jl_host and jl_slot);
+        // the controller parses them (Core/ShellHostParams.h).
         service_ptr instantiate(service_ptr arg) override {
             @autoreleasepool {
-                SpectrumController* controller = [[SpectrumController alloc] init];
+                NSDictionary* params = nil;
+                if (arg.is_valid()) {
+                    id obj = fb2k::unwrapNSObject(arg);
+                    if ([obj isKindOfClass:[NSDictionary class]]) params = (NSDictionary*)obj;
+                }
+                SpectrumController* controller = [[SpectrumController alloc] initWithParameters:params];
                 return fb2k::wrapNSObject(controller);
             }
         }

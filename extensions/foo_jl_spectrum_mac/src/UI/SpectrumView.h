@@ -34,6 +34,14 @@ NS_ASSUME_NONNULL_BEGIN
 // Whether audio is currently being displayed (affects the idle placeholder).
 @property (nonatomic) BOOL playing;
 
+// Set by the controller for a JL Shell slot before the first draw; a settings
+// reload never changes them. hostTransparent: no background fill whatever
+// Glass background says, so the shell's panel shows through.
+// ignoresColourMode: the colour pair follows foobar2000's appearance whatever
+// Use says.
+@property (nonatomic) BOOL hostTransparent;
+@property (nonatomic) BOOL ignoresColourMode;
+
 // Re-read display settings (colors, style, gap, peak hold) from config.
 - (void)reloadSettings;
 

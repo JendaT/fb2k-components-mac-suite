@@ -243,6 +243,7 @@ splitter horizontal style=thin
 ### Lifecycle
 
 - An `initquit` service stops every live view's updates and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts. After that no path creates a stream again (window changes and ticks check the shutdown flag first)
+- Hosted by JL Shell (`jl_host=shell`, any `jl_slot`), the panel draws no background, adds no glass blur, clips no corners, ignores Use (it follows the shell's appearance) and sets no minimum size, so the shell's panel shows through and sizes it. These overrides are never saved; in other layouts nothing changes. Parsed in `src/Core/ShellHostParams.h`
 - Settings persist via `fb2k::configStore` under the `foo_jl_spectrum.` prefix (cfg_var does not persist on macOS v2)
 
 ## Requirements

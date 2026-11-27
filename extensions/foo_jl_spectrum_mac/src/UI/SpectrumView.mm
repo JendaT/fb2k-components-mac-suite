@@ -194,8 +194,9 @@ static NSGradient *gradientP3(NSColor *from, NSColor *to) {
 }
 
 // The dark colour pair or the light one: as set by Use, or for foobar2000's
-// appearance (System).
+// appearance (System, and always in a JL Shell slot).
 - (BOOL)usesDarkColours {
+    if (_ignoresColourMode) return fb2k_ui::isDarkMode();
     switch (_colorMode) {
         case spectrum_config::ColorModeLight: return NO;
         case spectrum_config::ColorModeDark:  return YES;
@@ -427,7 +428,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
     const CGFloat W = bounds.size.width - kMarginLeft - kMarginRight;
     const CGFloat H = bounds.size.height - kMarginTop - kMarginBottom;
 
-    if (!_glass) {
+    if (!_glass && !_hostTransparent) {
         CGContextSetFillColorWithColor(ctx, [self bgColor].CGColor);
         CGContextFillRect(ctx, bounds);
     }

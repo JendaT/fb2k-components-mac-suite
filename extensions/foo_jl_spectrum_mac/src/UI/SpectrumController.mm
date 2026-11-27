@@ -5,6 +5,7 @@
 
 #import "SpectrumController.h"
 #include "../../../../shared/PixelSnap.h"
+#include "../Core/ShellHostParams.h"
 #include "../Core/SpectrumAnalyzer.h"
 #include "../Core/SpectrumConfig.h"
 #include <memory>
@@ -23,6 +24,9 @@
     NSTimer *_timer;
     CFTimeInterval _lastTick;   // time of the previous tick, 0 before the first
     NSVisualEffectView *_glassEffectView;
+    // From the host's parameters at init; never saved, never changed by a
+    // settings reload. Classic unless JL Shell hosts the panel.
+    spectrum_host::SlotPresentation _presentation;
     // The "first live frame" console line: when the panel was last shown and
     // whether playback was running then.
     CFTimeInterval _timerStartedAt;  // startTimer's time, until the first tick
@@ -135,22 +139,30 @@ namespace {
 
 @implementation SpectrumController
 
-- (instancetype)init {
+- (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _analyzer = std::make_unique<SpectrumAnalyzer>();
+        _presentation = spectrum_host::presentationFor(spectrum_host::fromParameters(parameters));
     }
     return self;
+}
+
+- (instancetype)init {
+    return [self initWithParameters:nil];
 }
 
 - (void)loadView {
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 120)];
     container.wantsLayer = YES;
-    container.layer.cornerRadius = 6.0;
-    container.layer.masksToBounds = YES;
+    // In a JL Shell slot the shell's panel rounds and clips.
+    container.layer.cornerRadius = _presentation.containerRadius;
+    container.layer.masksToBounds = _presentation.containerRadius > 0;
 
     SpectrumView *view = [[SpectrumView alloc] initWithFrame:container.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    view.hostTransparent = _presentation.transparent;
+    view.ignoresColourMode = !_presentation.honourColourPin;
     view.delegate = self;
     self.spectrumView = view;
 
@@ -171,10 +183,13 @@ namespace {
     [super viewDidLoad];
 
     self.view.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:80],
-        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
-    ]];
+    // The shell sizes its slots itself.
+    if (_presentation.requiredMinSize) {
+        [NSLayoutConstraint activateConstraints:@[
+            [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:80],
+            [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
+        ]];
+    }
 
     [self applySettings];
 
@@ -279,7 +294,8 @@ namespace {
 - (void)updateColorMode {
     using namespace spectrum_config;
     NSAppearanceName name = nil;
-    switch (getColorMode()) {
+    // In a JL Shell slot the panel follows the shell's appearance.
+    switch (_presentation.honourColourPin ? getColorMode() : (int)ColorModeSystem) {
         case ColorModeLight: name = NSAppearanceNameAqua; break;
         case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
         default: break;
@@ -290,7 +306,8 @@ namespace {
 
 - (void)updateGlassBackground {
     using namespace spectrum_config;
-    BOOL glass = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    // In a JL Shell slot the shell draws the background: no blur of our own.
+    BOOL glass = !_presentation.transparent && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {

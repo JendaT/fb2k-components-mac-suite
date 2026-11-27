@@ -71,7 +71,8 @@ foo_jl_spectrum_mac/
 │   ├── Core/
 │   │   ├── SpectrumAnalyzer.h/cpp   # FFT, band mapping, smoothing, dynamics (pure C++)
 │   │   ├── SpectrumConfig.h         # Config keys, enums, defaults, configStore accessors
-│   │   └── SpectrumThemes.h         # Color theme presets
+│   │   ├── SpectrumThemes.h         # Color theme presets
+│   │   └── ShellHostParams.h        # JL Shell's jl_host / jl_slot parameters (SDK-free)
 │   ├── UI/
 │   │   ├── SpectrumView.h/mm        # Core Graphics rendering (bars, curve, grids)
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling
@@ -82,7 +83,8 @@ foo_jl_spectrum_mac/
 │   └── Prefix.pch                   # Precompiled header
 ├── Resources/
 │   └── Info.plist
-├── Scripts/
+├── Scripts/                         # build.sh runs run_tests.sh first
+├── Tests/                           # SDK-free unit tests
 └── README.md
 ```
 
