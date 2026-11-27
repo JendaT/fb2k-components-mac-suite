@@ -9,7 +9,7 @@ All notable changes to JL Shell will be documented in this file.
 - **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, visualisation pane, Glass or Solid, full-bleed titlebar; applied live to open shells, rebuilding only what changed; right-click a gap between the panels to open it.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls, slim waveform) or "Waveform on top" (full-width waveform with its ruler, controls in the bar below), switched live; panels sit 8 pt apart and sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid in Preferences, switched live; regions are rounded panels on a blurred window background, Liquid Glass only on the player bar and waveform band (macOS 26 and later); Reduce Transparency uses Solid.
-- **Visualisation pane**: the button at the top right of the playlist folds Spectrum and Vectorscope open below it, at half the column; drag the gap to resize; open state and height are remembered, a height too tall for a shorter window is fitted when the pane opens (the window keeps its size), and Preferences picks which visualisations it shows.
+- **Visualisation pane**: the button at the top right of the playlist folds Spectrum and Vectorscope open below it, at half the column; drag the gap to resize; open state and height are remembered; opening it never changes the window's size, the height is fitted to the column; Preferences picks which visualisations it shows.
 
 ### Changed
 - **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and no Preferences.

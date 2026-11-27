@@ -236,31 +236,39 @@ static void testColumnHoldsPane() {
     CHECK(clampPaneHeight(500, 288) == 120 && clampPaneHeight(500, 287) == 139.5);
 }
 
-static void testPaneNeedsRefit() {
-    // The finding's case: folded at half of bar_bottom's 596 pt column
-    // (294), then "Waveform on top" leaves a 452 pt column: 294 + 8 + 160 = 462.
-    CHECK(paneHeight(0, 596) == 294);
-    CHECK(paneNeedsRefit(294, 452));
-    CHECK(clampPaneHeight(294, 452) == 284);
-    // Exactly the pages' minimum left: fits.
-    CHECK(!paneNeedsRefit(284, 452));
-    CHECK(paneNeedsRefit(284.5, 452));
-    // A shorter pane in a taller column: AppKit's height fits.
-    CHECK(!paneNeedsRefit(120, 288));
-    CHECK(!paneNeedsRefit(300, 600));
-    CHECK(paneNeedsRefit(300, 467));
-    // A column under 288 can't hold both minimums: no refit, the window grows.
-    CHECK(!paneNeedsRefit(120, 287));
-    CHECK(!paneNeedsRefit(300, 276));
-    CHECK(!paneNeedsRefit(300, 0));
-    // Whatever a refit sets fits afterwards.
-    bool fits = true;
-    for (double column = 288; column <= 1200; column += 7) {
-        for (double restored = 0; restored <= 1200; restored += 13) {
-            fits = fits && !paneNeedsRefit(clampPaneHeight(restored, column), column);
+static void testOpenPaneMinimums() {
+    // A column that holds both: the usual minimums, whatever height
+    // clampPaneHeight gives.
+    CHECK((openPaneMinimums(446, 900) == PaneMinimums{160, 120}));
+    CHECK((openPaneMinimums(732, 900) == PaneMinimums{160, 120}));
+    CHECK((openPaneMinimums(120, 288) == PaneMinimums{160, 120}));
+    CHECK((openPaneMinimums(428, 596) == PaneMinimums{160, 120}));  // 600 remembered, fitted to 596
+    // Under 288: equal shares, and each minimum lowered to its share.
+    CHECK((openPaneMinimums(139.5, 287) == PaneMinimums{139.5, 120}));
+    CHECK(paneHeight(0, 300) == 132);  // half (146) leaves the pages under 160
+    CHECK((openPaneMinimums(132, 300) == PaneMinimums{160, 120}));
+    CHECK((openPaneMinimums(96, 200) == PaneMinimums{96, 96}));
+    CHECK((openPaneMinimums(76, 160) == PaneMinimums{76, 76}));
+    // A height the column doesn't leave the pages 160 for (not one from
+    // clampPaneHeight): the pages get what is left.
+    CHECK((openPaneMinimums(300, 400) == PaneMinimums{92, 120}));
+    CHECK((openPaneMinimums(500, 400) == PaneMinimums{0, 120}));
+    // Never negative.
+    CHECK((openPaneMinimums(0, 0) == PaneMinimums{0, 0}));
+    CHECK((openPaneMinimums(-5, 4) == PaneMinimums{0, 0}));
+    // With clampPaneHeight's height the minimums and the gap never ask for
+    // more than the column, and are the usual ones exactly when it holds both.
+    bool fits = true, usual = true;
+    for (double column = 8; column <= 1200; column += 1.5) {
+        for (double stored = 0; stored <= 1200; stored += 37) {
+            const double pane = paneHeight(static_cast<long long>(stored), column);
+            const PaneMinimums m = openPaneMinimums(pane, column);
+            fits = fits && m.pages + kGap + m.pane <= column + 1e-9 && m.pane <= pane && m.pages <= column - kGap - pane + 1e-9;
+            usual = usual && ((m == PaneMinimums{}) == columnHoldsPane(column));
         }
     }
     CHECK(fits);
+    CHECK(usual);
 }
 
 static void testPaneHeightFromStored() {
@@ -339,7 +347,7 @@ int main() {
     testDefaultPaneHeight();
     testClampPaneHeight();
     testColumnHoldsPane();
-    testPaneNeedsRefit();
+    testOpenPaneMinimums();
     testPaneHeightFromStored();
     testPaneItemFrames();
     testPaneFitsTheWorkedExample();

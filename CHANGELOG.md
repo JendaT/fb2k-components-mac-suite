@@ -1100,7 +1100,7 @@ First release, contributed by @Scannou (#56).
 - **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, visualisation pane, Glass or Solid, full-bleed titlebar; applied live to open shells.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls) or "Waveform on top" (full-width waveform with its ruler), switched live; sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid, switched live; rounded panels, Liquid Glass on the player bar (macOS 26 and later).
-- **Visualisation pane**: a button above the playlist folds Spectrum and Vectorscope open below it; resizable, remembered (fitted to a shorter window when it opens), chosen in Preferences.
+- **Visualisation pane**: a button above the playlist folds Spectrum and Vectorscope open below it; resizable, remembered, never changes the window's size when it opens, chosen in Preferences.
 
 #### Changed
 - **Layout line**: Region keys count only under "From the layout line"; `chrome=` is ignored; tabs mode reads the line as before.

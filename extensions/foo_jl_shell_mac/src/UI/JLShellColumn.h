@@ -16,6 +16,11 @@
 //  remembered (pane_open, pane_height). The pane and its toggle are there
 //  only while some visualisation is enabled and installed.
 //
+//  Opening never changes the window's size (D358): the height is fitted to
+//  the column first, and in a column too short for both minimums (under
+//  288) the pane opens at half of it, with both minimums lowered until the
+//  pane folds or the window grows enough for them.
+//
 
 #pragma once
 
@@ -37,11 +42,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// toggle moves to the new pages' header.
 - (void)showPages:(JLShellPagesViewController*)pages;
 /// Another list rebuilds the pane's panels; empty removes the pane and its
-/// toggle; from none to some the pane is created folded and sized.
+/// toggle; from none to some the pane is created folded, then sized as
+/// preparePane says (at once if the shell's window point has passed), and
+/// it comes back open if it was left open (pane_open is kept meanwhile).
 - (void)setPaneElements:(NSArray<NSString*>*)paneElements;
 /// Call once the shell has been in its window for a run loop turn: sizes the
-/// folded pane to its remembered height and opens it if it was left open.
-/// Waits for the column's first layout with a height if there is none yet.
+/// pane to its remembered height (or half the column), fitted to the column,
+/// and leaves it open if it was left open, folded otherwise. Waits for the
+/// column's first layout with a height if there is none yet.
 - (void)preparePane;
 @property (nonatomic, readonly) BOOL hasPane;
 @property (nonatomic, readonly, getter=isPaneOpen) BOOL paneOpen;

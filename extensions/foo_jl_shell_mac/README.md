@@ -81,7 +81,8 @@ The sidebar and inspector widths are remembered after you drag a divider (sideba
 
 The button at the top right of the pages panel, or Show Visualisations in the shell's right-click menu, folds a pane open below the pages.
 
-- It opens at half the column's height. Drag the gap above it to resize. The open state and the height are remembered; a height too tall for a shorter window is fitted when the pane opens, so the window keeps its size.
+- It opens at half the column's height. Drag the gap above it to resize. The open state and the height are remembered.
+- Opening it never changes the window's size: a remembered height too tall for the column is fitted to it.
 - Spectrum and Vectorscope sit side by side: Spectrum first, taking the spare width, Vectorscope square.
 - The visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum that supports the shell (below) the pane moves as soon as it opens.
 
@@ -166,7 +167,7 @@ Without `meter=1` the console still gets the start line, one line per hosted slo
 - **Vectorscope** has no shell support yet: an opaque tile beside a transparent Spectrum, blank for about 3 s each time the pane opens.
 - **Biography** turned on mid-track shows no track until the next one starts.
 - **Narrow window**: turning the sidebar or inspector on can make the window wider when the other regions are already at their minimum widths (AppKit's rule).
-- **Very short window**: with the middle column under 288 pt, the pane and the pages share it equally, and opening the pane can make the window taller.
+- **Very short window**: with the middle column under 288 pt, the pane opens at half of it and the pages get the rest, both under their usual minimum heights (160 and 120 pt).
 - **Full-bleed** hides the window title. In full screen the panels start 8 pt from the top.
 - **Before macOS 26**: Glass has no Liquid Glass. Nothing before macOS 26 has been tested.
 - **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page, a resizable top band, a menu command or shortcut for the pane, cover art in the bar.

@@ -16,8 +16,10 @@
 //    topOffset(safe area top): below a full-bleed titlebar, never under it.
 //  - the content column holds the pages panel over the visualisation pane,
 //    kGap apart; the pane opens at half the column and keeps its minimum
-//    and the pages theirs (clampPaneHeight); its items sit side by side,
-//    kPaneItemGap apart, a Square item no wider than the pane is tall.
+//    and the pages theirs (clampPaneHeight); a column too short for both
+//    gets equal shares and lowered minimums (openPaneMinimums); its items
+//    sit side by side, kPaneItemGap apart, a Square item no wider than the
+//    pane is tall.
 //
 
 #pragma once
@@ -116,17 +118,27 @@ double clampPaneHeight(double height, double column);
 double paneHeight(long long stored, double column);
 
 /// True when a column `column` tall holds the pages and the pane at their
-/// minimums with the gap between (288 or more). Unfolding the pane in a
-/// shorter column makes AppKit grow the window.
+/// minimums with the gap between (288 or more). An open pane in a shorter
+/// column needs lowered minimums (openPaneMinimums), or AppKit grows the
+/// window to honour them.
 bool columnHoldsPane(double column);
 
-/// True when a folded pane must be resized before it opens: AppKit unfolds
-/// it at `restored`, the height it had when it folded, and in a column
-/// `column` tall that leaves the pages under kPagesMinHeight although the
-/// column holds both minimums. AppKit would then grow the window by the
-/// pane's whole height (NSSplitViewItem.h). False when the column can't hold
-/// both minimums: growing the window is then the only way to show the pane.
-bool paneNeedsRefit(double restored, double column);
+/// The split items' minimums while the pane is open `paneHeight` tall.
+struct PaneMinimums {
+    double pages = kPagesMinHeight;
+    double pane = kPaneMinHeight;
+    bool operator==(const PaneMinimums&) const = default;
+};
+
+/// The minimums for a pane open `paneHeight` tall in a column `column`
+/// tall: kPagesMinHeight and kPaneMinHeight when they leave room for this
+/// height; otherwise each is lowered to what it gets, the pages to what the
+/// pane and the gap leave and the pane to its height. So the minimums never
+/// ask for more than the column, which AppKit would honour by growing the
+/// window. For a height from clampPaneHeight that means: the usual
+/// minimums when the column holds both (288 or more), and lowered ones,
+/// half the column less the gap each, below that. Never negative.
+PaneMinimums openPaneMinimums(double paneHeight, double column);
 
 /// The frames of the pane's items, left to right in `kinds` order, in a pane
 /// `width` x `height`, kPaneItemGap apart; y is 0 and every item is the

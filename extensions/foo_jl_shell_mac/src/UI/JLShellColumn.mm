@@ -77,6 +77,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     BOOL _panePrepared;          // the pane item has been sized
     BOOL _prepareRetryPending;
     BOOL _loggedCollapse;        // the first-build check, once per shell
+    BOOL _minimumsLowered;       // open in a column too short for the usual minimums
+    BOOL _minimumsRestorePending;
     CGFloat _knownPaneHeight;    // the open pane's height before a drag
 }
 
@@ -225,8 +227,9 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     item.minimumThickness = jlshell::kPaneMinHeight;
     item.holdingPriority = jlshell::kPaneHolding;
     item.canCollapse = NO;  // a drag never folds it; only the toggle does
-    // The window keeps its size while the pane fits within the pages'
-    // minimum; otherwise AppKit breaks the preference (NSSplitViewItem.h).
+    // The pages give way when the pane unfolds. AppKit drops this preference
+    // and grows the window when the height it restores doesn't fit
+    // (NSSplitViewItem.h), so every unfold goes through unfoldPaneAt:.
     item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
     [_split addSplitViewItem:item];
     item.collapsed = YES;
@@ -253,31 +256,19 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     // Measure at the real height: the turn after reaching the window can
     // come before the window's first layout pass.
     [window layoutIfNeeded];
-    NSSplitView* splitView = _split.splitView;
-    const CGFloat column = NSHeight(splitView.bounds);
+    const CGFloat column = NSHeight(_split.splitView.bounds);
     if (column <= 0) return;  // viewDidLayout tries again
     _panePrepared = YES;
 
-    // Too short for the pages and the pane at their minimums: unfolding now
-    // would make AppKit grow the window (found offscreen: 400 -> 524 pt).
-    // A folded pane stays as it is; its first open is sized by the safety
-    // net in paneFoldDidEnd.
-    if (!_paneOpen && !jlshell::columnHoldsPane(column)) {
-        JLShellLog([NSString stringWithFormat:@"pane: folded; the %.0f pt column is too short to size it now (%@)",
-                    column, [_paneElements componentsJoinedByString:@", "]]);
-        [self logCollapsed];
-        return;
-    }
-
-    // One synchronous block, nothing drawn in between: unfold, size, fold
-    // again unless it was left open. AppKit restores this height on the
-    // next unfold.
-    _paneItem.collapsed = NO;
-    [splitView layoutSubtreeIfNeeded];
+    // One synchronous block, nothing drawn in between: unfold at the wanted
+    // height, then fold again unless it was left open. AppKit restores this
+    // height on the next unfold.
     const CGFloat height = [self wantedPaneHeight];
-    [self setPaneHeight:height];
+    [self unfoldPaneAt:height];
     if (!_paneOpen) {
         _paneItem.collapsed = YES;
+        [_split.splitView layoutSubtreeIfNeeded];
+        [self restoreUsualMinimums];
     } else {
         _knownPaneHeight = [self currentPaneHeight];
     }
@@ -301,64 +292,111 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     const BOOL open = !_paneOpen;
     _paneOpen = open;
     [self syncToggle];
-    if (open) [self refitFoldedPane];
 
     NSSplitViewItem* item = _paneItem;
-    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion || !self.view.window) {
-        item.collapsed = !open;
-        [_split.splitView layoutSubtreeIfNeeded];
-        [self paneFoldDidEnd:open];
-    } else {
+    const BOOL animate = self.view.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if (open) {
+        // The height comes from the column as it is now, before anything
+        // unfolds (design, toggle step 1).
+        const CGFloat height = [self wantedPaneHeight];
+        if (animate) {
+            [self fitFoldedPaneAt:height];
+            __weak JLShellColumnViewController* weakSelf = self;
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
+                context.duration = kPaneAnimation;
+                item.animator.collapsed = NO;
+            } completionHandler:^{
+                [weakSelf paneFoldDidEnd:YES];
+            }];
+        } else {
+            [self unfoldPaneAt:height];
+            [self paneFoldDidEnd:YES];
+        }
+    } else if (animate) {
         __weak JLShellColumnViewController* weakSelf = self;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
             context.duration = kPaneAnimation;
-            item.animator.collapsed = !open;
+            item.animator.collapsed = YES;
         } completionHandler:^{
-            [weakSelf paneFoldDidEnd:open];
+            [weakSelf paneFoldDidEnd:NO];
         }];
+    } else {
+        item.collapsed = YES;
+        [_split.splitView layoutSubtreeIfNeeded];
+        [self paneFoldDidEnd:NO];
     }
     jlshell_config::saveInt(jlshell::keys::kPaneOpen, open ? 1 : 0);
     JLShellLog(open ? @"pane: open" : @"pane: folded");
 }
 
-/// AppKit unfolds the pane at the height it had when it folded. When the
-/// column has got shorter since (a preset switch, a smaller window, leaving
-/// full screen) and that height no longer leaves the pages their minimum,
-/// AppKit grows the window by the pane's whole height instead (found
-/// offscreen: 720 -> 1022 pt). So the folded pane is sized to the current
-/// column first, in one synchronous block with nothing drawn: the pages'
-/// minimum let go so the unfold can't grow the window either (it does with
-/// the minimum kept: 440 -> 748 pt), the pane sized, the minimum back, the
-/// pane folded again. The animated unfold then restores the fitted height.
-- (void)refitFoldedPane {
-    if (!_paneItem || !_paneItem.collapsed || !_pagesItem) return;
+/// Unfolds the pane `height` tall in one synchronous block, and the window
+/// keeps its size (D358):
+/// - The minimums are set for this height first (openPaneMinimums). In a
+///   column too short for the usual 160 + 8 + 120 they are lowered while the
+///   pane is open, since AppKit grows the window to honour minimums.
+/// - AppKit's own unfold restores the height the pane folded at. When that
+///   height and the pages' minimum don't fit the column, it grows the window
+///   by the whole height plus the gap, and a maximumThickness cap on the pane
+///   doesn't change that (found offscreen: folded at 384, opened in a 356 pt
+///   column: +392 pt). A constraint unfold, at the pane's holding priority,
+///   can't move the window, which holds its size at a higher priority: the
+///   pane gets what the column gives (found offscreen: no growth in any
+///   case), then the divider sets the height.
+- (void)unfoldPaneAt:(CGFloat)height {
     NSSplitView* splitView = _split.splitView;
     const CGFloat column = NSHeight(splitView.bounds);
-    const CGFloat restored = [self currentPaneHeight];
-    if (!jlshell::paneNeedsRefit(restored, column)) return;
-    const CGFloat height = [self wantedPaneHeight];
-    _pagesItem.minimumThickness = 0;
+    if (column <= 0) {  // no layout yet, so no window to grow
+        _paneItem.collapsed = NO;
+        return;
+    }
+    const jlshell::PaneMinimums minimums = jlshell::openPaneMinimums(height, column);
+    _pagesItem.minimumThickness = minimums.pages;
+    _paneItem.minimumThickness = minimums.pane;
+    _minimumsLowered = !(minimums == jlshell::PaneMinimums{});
+    if (_minimumsLowered) {
+        JLShellLog([NSString stringWithFormat:@"pane: a %.0f pt column is short for both minimums; pages %.0f, pane %.0f "
+                                              @"while open",
+                    column, minimums.pages, minimums.pane]);
+    }
+    _paneItem.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
     _paneItem.collapsed = NO;
     [splitView layoutSubtreeIfNeeded];
+    _paneItem.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
     [self setPaneHeight:height];
-    _pagesItem.minimumThickness = jlshell::kPagesMinHeight;
     [splitView layoutSubtreeIfNeeded];
+}
+
+/// Before the animated open: AppKit animates to the height the pane folded
+/// at, which a window resize, a preset switch or leaving full screen may
+/// have left too tall for the column. So the folded pane is set to `height`
+/// first, unfolded and folded again with nothing drawn, and keeps the
+/// minimums for it; the animated unfold then restores a height that fits.
+- (void)fitFoldedPaneAt:(CGFloat)height {
+    [self unfoldPaneAt:height];
     _paneItem.collapsed = YES;
-    [splitView layoutSubtreeIfNeeded];
-    JLShellLog([NSString stringWithFormat:@"pane: refitted from %.0f to %.0f pt for a %.0f pt column", restored, height,
-                column]);
+    [_split.splitView layoutSubtreeIfNeeded];
+}
+
+/// The usual minimums. A folded pane doesn't count, so the pages' 160 is
+/// all the column must hold.
+- (void)restoreUsualMinimums {
+    _minimumsRestorePending = NO;
+    if (!_minimumsLowered) return;
+    _minimumsLowered = NO;
+    _pagesItem.minimumThickness = jlshell::kPagesMinHeight;
+    _paneItem.minimumThickness = jlshell::kPaneMinHeight;
 }
 
 - (void)paneFoldDidEnd:(BOOL)open {
     if (open != _paneOpen || !_paneItem) return;  // toggled again meanwhile, or removed
     if (open) {
-        // Safety net only: AppKit restores the last height, and the column
-        // may have changed while the pane was folded (a height that no
-        // longer fits was refitted before the unfold).
+        // Safety net only: the pane was fitted to the column before it
+        // opened, but the column may have changed during the animation.
         const CGFloat wanted = [self wantedPaneHeight];
         if (fabs([self currentPaneHeight] - wanted) > 1) [self setPaneHeight:wanted];
         _knownPaneHeight = [self currentPaneHeight];
     } else {
+        [self restoreUsualMinimums];
         [self logCollapsed];
     }
 }
@@ -403,6 +441,21 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 
 - (void)splitDidResize:(NSNotification*)notification {
     if (!_paneItem || _paneItem.collapsed || !_panePrepared) return;
+    if (_minimumsLowered && !_minimumsRestorePending && jlshell::columnHoldsPane(NSHeight(_split.splitView.bounds))) {
+        // The window has grown enough for the usual minimums: back to them,
+        // one turn later so the split isn't changed from inside its layout.
+        _minimumsRestorePending = YES;
+        __weak JLShellColumnViewController* weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            JLShellColumnViewController* strongSelf = weakSelf;
+            if (!strongSelf || !strongSelf->_minimumsRestorePending) return;
+            if (!jlshell::columnHoldsPane(NSHeight(strongSelf->_split.splitView.bounds))) {
+                strongSelf->_minimumsRestorePending = NO;  // shorter again meanwhile
+                return;
+            }
+            [strongSelf restoreUsualMinimums];
+        });
+    }
     const CGFloat height = [self currentPaneHeight];
     if (!JLShellIsDividerDrag(self.view.window)) {
         _knownPaneHeight = height;  // the window, an animation or setPosition
