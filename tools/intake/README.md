@@ -60,7 +60,8 @@ the file, the message naming the file and, where known, the key.
 
 Concurrent runs (the per-album lock, `src/lock.ts`): every command that
 writes a sidecar (scan, resolve, identify, assign, propose, approve, reject,
-execute including `--resume`, gc) first takes that root's lock, one file per
+execute including `--resume`, gc), and the developer command `tag-apply`
+(below, also for a library write), first takes that root's lock, one file per
 album in `<cache dir>/locks/` (`INTAKE_CACHE_DIR`, default `~/.cache/intake`;
 never in an income folder or a library dir). It is named by the sidecar id,
 or, for a root that has no sidecar yet, by a hash of its real path, so two
@@ -70,8 +71,8 @@ releases the lock after that root's last write; a batch holds one root's
 lock at a time. A second writer waits up to 5 s, then that root gets
 `E_LOCKED` (`path` the root dir, the message naming the holder's command, pid
 and host) and the batch goes on with the other roots, as with
-`E_BAD_STATUS`. `status`, `version`, `income`, `collections` and every
-`--dry-run` take no lock. A lock whose process is gone (killed or crashed)
+`E_BAD_STATUS`. `status`, `version`, `income`, `collections`, `tags` and
+every `--dry-run` take no lock. A lock whose process is gone (killed or crashed)
 is taken over by the next writer; so is one whose pid now belongs to a
 process with another start time. A lock written on another machine is never
 taken over: remove its file by hand if that machine's run is gone. The
@@ -113,7 +114,8 @@ reaches a URL, a cache file, a log or the JSON output.
 Requests (`src/discogs.ts`) go through a rate limiter whose state,
 `<cache dir>/discogs/limiter.json`, is shared by every intake process, since
 Discogs counts per IP (60 requests a minute with a token, over a moving 60 s
-window). It starts at 1 request/s and slows down when Discogs'
+window; these figures are from memory and unverified against Discogs' docs).
+It starts at 1 request/s and slows down when Discogs'
 `X-Discogs-Ratelimit-Remaining` drops below 5. After an HTTP 429 every intake
 process waits out `Retry-After` (else 60 s); a lookup waits at most 2 minutes
 in total, then counts as `discogs_unreachable`.
@@ -122,8 +124,8 @@ Responses are cached in `<cache dir>/discogs/{release,search,artist}/`: a
 release for 30 days, an artist for 90, a search for 7, and a real empty
 result (a search with no hits, a 404) for 1 day. A failed request is never
 cached. Entries are written to a temp file and renamed, so a killed run
-leaves the old entry or none. identify's search and assign's artist aliases
-go through the cache; delete the dir to start over.
+leaves the old entry or none. identify's search, assign's artist aliases and
+`tags` go through the cache; delete the dir to start over.
 
 ### Archive entry names
 
@@ -192,7 +194,8 @@ installed in. The CLI picks it (as for `shim/tag_io.py`), first match wins:
 4. `python3`. If that `python3` has no beets the shim reports
    `beets_unavailable`.
 
-`INTAKE_BEETS_SHIM` overrides the default with the full command:
+`INTAKE_BEETS_SHIM` overrides the shim's default with the full command (the
+tag helper `shim/tag_io.py` always uses the rule above):
 
 ```bash
 # Homebrew python@3.10 with beets 1.6:
@@ -318,10 +321,13 @@ propose/approve/execute/gc, and their local files are disposed of by hand.
 
 A developer-only setting, for test-share rounds and the component's
 developer build. Commands that are built but not yet in doc 03 are
-dispatched only while `INTAKE_DEV_COMMANDS` (a comma list) names them, and
-only then does `version --json` list them in `commands`; without it they
-are unknown commands (`E_BAD_ARGS`), as before. The one such command today
-is `tags`, which waits for amendment 004:
+dispatched only while `INTAKE_DEV_COMMANDS` (a comma list) names their
+switch value, and only then does `version --json` list them in `commands`;
+without it they are unknown commands (`E_BAD_ARGS`), as before. Today these
+are `tags` and `tag-apply`, which wait for amendment 004; the one value
+`tags` enables both. The rules behind them (sources, fields and aliases,
+hints, apply-all, working defaults, library writes) are in doc 02, "Tag
+comparison and merge".
 
 ```bash
 export INTAKE_DEV_COMMANDS=tags
@@ -333,30 +339,168 @@ bun run src/cli.ts tags --release-dir <abs> --json  # a library folder intake pl
 `tags` lists a release's current tags next to MusicBrainz (the beets shim's
 release mode), Discogs (with a token) and `artist-spelling.yaml` (ARTIST and
 ALBUMARTIST only), every v1 field for the album and each file, each
-difference with a hint (`better`, `worse`, `neutral`, `different`). It is
+difference with a hint (`better`, `worse`, `neutral`, `different`). `data`
+has one entry per release: `{id, root_path, release_dir, status,
+files_from, sources, alignment, album, tracks, not_writable, choices, undo,
+issues}`; `choices` is the sidecar's stored `tag_choices` (before
+placement), `undo` a library release's undo records, newest first. It is
 read-only: no lock, no sidecar or journal write, nothing written in the
 release or root dir; only the caches are written. `--offline` uses the
-caches only and skips the hash lookup below; `--refresh` skips reading them.
-MusicBrainz results are cached in `<cache dir>/mb/release/` for 30 days.
-Positional refs are sidecar ids or root dirs; an id whose sidecar is gone is
-looked up in the journal. `--release-dir` never reads sidecars: it is
-refused at or under an income folder, and looked up in the journal by path,
-else (not with `--offline`, and only under a tier root) by its audio files'
-hashes, for a folder moved by hand. Only files keyed `flacmd5:`, `mp3sha1:`
-or `pcmsha1:` are writable (a later `tag-apply`); the others are listed in
-`not_writable`. A source that gives nothing leaves an issue on the release:
-`beets_unavailable`, `mb_release_not_found` (not found or unreachable: beets
-does not tell them apart), `shim_timeout`, `mb_offline_miss`,
-`mb_weak_match` (the search's best candidate is above distance 0.25: listed
-as an alternative, not used),
+caches only and skips the hash lookup below; `--refresh` skips reading them
+(the two exclude each other); `--mb` and `--discogs` switch the release and
+take exactly one release. MusicBrainz results are cached in
+`<cache dir>/mb/release/` for 30 days. Positional refs are sidecar ids or
+root dirs; an id whose sidecar is gone is looked up in the journal.
+`--release-dir` never reads sidecars: it is refused at or under an income
+folder, and looked up in the journal by path, else (not with `--offline`,
+and only under a tier root) by its audio files' hashes, for a folder moved
+by hand. A release found through the journal (an id whose sidecar is gone,
+every `--release-dir`) gets its files' keys by hashing them, also with
+`--offline`: every audio file is read, which is slow over SMB. Only files
+keyed `flacmd5:`, `mp3sha1:` or `pcmsha1:` are writable by `tag-apply`; the
+others are listed in `not_writable`. A source that gives nothing leaves an
+issue on the release: `beets_unavailable`, `mb_release_not_found` (not
+found or unreachable: beets does not tell them apart), `shim_timeout`,
+`mb_offline_miss`, `mb_weak_match` (the search's best candidate is above
+distance 0.25: listed as an alternative, not used), any other shim error as
+named (`shim_bad_output`, `shim_exit_<n>`, `beets_error: <text>`),
 `discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
 `discogs_offline_miss`, `discogs_release_not_found`, `discogs_weak_match`
 (no search hit's artist and title match the album's: the hits are listed as
-alternatives, not used). A tag I/O helper that
-cannot run is `E_TAG_WRITER` for that release. A MusicBrainz search hit
-between `assign.shim_accept_distance` (0.15) and 0.25 is shown with its rows,
-but `tag-apply --all-better` takes none of them: they are listed as skipped
-`weak_match`.
+alternatives, not used). A library release with an interrupted tag write
+gets `recovery_pending`; `tags` never repairs it. A tag I/O helper that
+cannot run is `E_TAG_WRITER` for that release; the others are still listed
+(exit 1). A MusicBrainz search hit between `assign.shim_accept_distance`
+(0.15) and 0.25 is shown with its rows, but `tag-apply --all-better` takes
+none of them: they are listed as skipped `weak_match`.
+
+#### `tag-apply`
+
+```bash
+bun run src/cli.ts tag-apply <id|root> --choices <file> --json
+bun run src/cli.ts tag-apply <id|root> --all-better [--fields TITLE,ALBUM] [--mb <mbid>] [--discogs <id>] --json
+bun run src/cli.ts tag-apply <id|root> --clear --json            # before placement only
+bun run src/cli.ts tag-apply <id|root> --undo <undo_id> --json   # in the library only
+bun run src/cli.ts tag-apply <id|root> --recover --json
+#   --release-dir <abs> in place of <id|root>; [--remember-artist] with --choices
+#   or --all-better; [--dry-run] with any form
+```
+
+One release per call (one sidecar ref, or `--release-dir`, addressed as
+`tags` addresses it) and exactly one of the five forms. `E_BAD_ARGS`
+otherwise, and for `--fields`, `--mb` or `--discogs` without
+`--all-better`, `--remember-artist` without `--choices` or `--all-better`,
+an unknown `--fields` name, an undo id that is not `u_` and 12 hex digits.
+
+The choices file (`--choices`) is JSON. A malformed one (not JSON, a
+missing or mistyped key, an unknown `source`, an empty `changes`, one file
+and field named twice) is `E_BAD_ARGS`; an unreadable one `E_NOT_FOUND`.
+
+```
+{ "releases": {"mb": "<mbid>" or null, "discogs": "<id>" or null},
+  "changes": [
+    {"path": "cd1/01 Example Track.flac", "field": "TITLE", "source": "discogs",
+     "value": ["Don't Stop"], "expect": ["Dont Stop"]},
+    {"path": null, "field": "ALBUMARTIST", "source": "user", "value": ["Example Artist"],
+     "expect": [{"value": ["EXAMPLE ARTIST"], "paths": ["cd1/01 Example Track.flac"]},
+                {"value": [], "paths": ["cd1/02 Other Track.flac"]}]} ] }
+```
+
+- `source`: `mb`, `discogs`, `canonical`, or `user` for a typed value.
+  `value` and a track `expect` are lists of strings, `[]` an absent field.
+- A track change names one of the release's non-shadow files and a track
+  field (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, MUSICBRAINZ_TRACKID);
+  `expect` is the value the dialog showed.
+- An album change (`path: null`) names an album field (ALBUM, ALBUMARTIST,
+  DATE, LABEL, CATALOGNUMBER, MUSICBRAINZ_ALBUMID, DISCOGS_RELEASE_ID);
+  `expect` is the album's `current` list from `tags`, whose paths must
+  cover every non-shadow file exactly once. Each file is checked against
+  its own entry.
+- `releases` (optional) are the releases the dialog showed; they are
+  stored with the choices.
+
+**Before placement** (`resolved`, `proposed`, `approved`): `--choices` and
+`--all-better` check the changes against the files' current tags and store
+them in the sidecar as `tag_choices` (doc 01), under the album lock; execute
+writes them to the library copies, never to the income files. A second
+apply replaces them, `--clear` removes them (`mode` `stored`, `cleared`).
+Status and `needs_review` are untouched. `tags` shows the stored choices in
+`choices`, and `status --json` gets `tags: {chosen, stale, applied_at}` for
+a root that has them. When album choices change the folder name of a root
+with a proposal, the proposal's target is rebuilt and `target_path` is
+`{before, after}`. `--recover` answers `mode: "recovered"`, `recovered:
+null`; `--undo` is `E_BAD_STATUS`.
+
+**After placement** (a `placed` or `gc_done` sidecar, an id found through
+the journal, or `--release-dir`): `--choices` and `--all-better` write the
+library files now, in two phases (`mode: "written"`, `undo_id` the new undo
+record, null when no value changed); `--undo <undo_id>` writes back each
+field still equal to what that write left (`mode: "undone"`, rows `source:
+"undo"`, `undo_id` the undo's own record, so it can be undone too);
+`--recover` only recovers (`mode: "recovered"`). Every form but `--dry-run`
+first takes the album lock and recovers an interrupted write of the
+release; `recovered` says what that did: `finished`, `rolled_back` or null.
+Nothing is stored in the sidecar; `--clear` is `E_BAD_STATUS`.
+
+`new`, `placing` and `rejected` are `E_BAD_STATUS` in every form.
+
+`--all-better` takes the better rows of the comparison `tags` builds (doc
+02, "Apply-all"); its lookups run with no album lock held, and the lock is
+taken for the checks and the write. `--remember-artist` remembers every
+applied ARTIST/ALBUMARTIST value in `artist-spelling.yaml` (`E_NO_RULES`
+without a rules dir). `--dry-run` gives the same reply with `mode` set to
+what would happen. It writes nothing (no sidecar, library file, undo record,
+journal line or spelling file), takes no lock, never recovers, and adds
+`recovery_pending` to `issues` for a library release owed recovery; it
+still runs `--all-better`'s lookups.
+
+Reply (`data`, one object):
+
+```
+{id, root_path, release_dir, mode, recovered,
+ applied: [{path, field, scope: "album" | "track", before, after, source}],
+ skipped: [{path, field, scope, reason}],
+ target_path: {before, after} | null,
+ replaced_spelling, replaced_spellings: [...], undo_id, issues: [...]}
+```
+
+Rows are per file; `scope: "album"` marks the rows of an album change, an
+album change skipped as a whole (`unknown_field`, `bad_expect`) is one row
+with `path: null`. `replaced_spelling` is the first spelling
+`--remember-artist` replaced, `replaced_spellings` all of them. Skip
+reasons:
+
+- `conflict`: the file's value is no longer `expect` (at store time, or
+  found by the helper's compare-and-set at write time);
+- `changed_since`: `--undo`, the field no longer has the value the undone
+  write left, or the file's audio_hash key changed;
+- `not_writable`: the file's key is not writable, or the helper refuses or
+  cannot read it;
+- `bad_path`: not one of the release's non-shadow files;
+- `bad_expect`: an album change whose `expect` paths do not cover every
+  non-shadow file exactly once;
+- `unknown_field`: not a v1 field at that scope;
+- `ambiguous`, `weak_match`: `--all-better` only (doc 02, "Apply-all").
+
+Exit codes: 0, also with `skipped` rows (a partial apply). 2 when nothing
+can be applied: `E_TAG_CONFLICT` (`E_UNDO_CONFLICT` for `--undo`; also
+"the comparison has no better rows" for `--all-better`), nothing stored or
+written. Doc 03 gives exit 2 `data: null`, so the skipped rows are listed in
+the error's message (`<path|album> <FIELD>: <reason>; ...`). The other exit
+2 errors: `E_LOCKED` (another intake process holds the album, past 5 s),
+`E_TAG_WRITER` (the helper or mutagen missing, or the write failed before
+anything changed), `E_TAG_CONFLICT` when a file's size or mtime changed
+between its copy and the swap (nothing changed), `E_VERIFY` (a copy's
+audio_hash, a failed swap or recovery; when the journal line was written,
+run `--recover`), `E_NOT_FOUND` (an unknown undo id or another album's, a
+dir not in the journal, a missing file, the choices file), `E_NO_TARGET`
+(the tier root is missing or not mounted), `E_NO_JOURNAL`, `E_BAD_STATUS`,
+`E_BAD_ARGS`, `E_NO_RULES`, `E_BAD_RULES` (a malformed
+`artist-spelling.yaml`).
+
+mtime kept on a library write: the files keep their modification time, so
+foobar2000's file monitor and media library do not notice the new tags.
+Tell foobar2000 to reload info for those files.
 
 ## Development
 
