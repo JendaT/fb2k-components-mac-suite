@@ -18,7 +18,8 @@ struct KnownCode {
 // (feature/intake-cli tools/intake/src), and E_LOCKED from the CLI's
 // album lock (not in doc 03 yet): another intake process held that root's
 // lock past a 5 s wait; path the root dir, msg the holder's command, pid
-// and host. Per root, like E_BAD_STATUS. Unknown codes stay renderable.
+// and host, ending "try again later" (so its phrase does not repeat it).
+// Per root, like E_BAD_STATUS. Unknown codes stay renderable.
 const KnownCode kKnownCodes[] = {
     {"E_NO_CLI", "Intake CLI not available"},
     {"E_CLI_TIMEOUT", "Intake CLI timed out"},
@@ -36,7 +37,7 @@ const KnownCode kKnownCodes[] = {
     {"E_EXISTS", "Already exists"},
     {"E_ARCHIVE", "Archive could not be unpacked"},
     {"E_ARCHIVE_TOOL", "Archive tool missing"},
-    {"E_LOCKED", "Album busy, try again"},
+    {"E_LOCKED", "Album busy"},
 };
 
 bool isProviderWideCode(std::string_view code) {

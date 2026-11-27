@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Propose in chunks**: A propose of more than 4 releases (menu, after Assign, after a scan) runs 4 at a time, so a batch killed at the 15-minute cap loses only those 4; the status bar counts n/m.
 - **Timeout tooltips**: Refresh clears tooltips left by a timeout or the 15-minute cap; real per-root errors stay until the status changes.
 - **Short cap reason**: The status bar reads "Assign failed: hit the 15-min limit" (any action), "Propose failed: chunk 3 hit the 15-min limit" or "Scan failed: hit the 15-min limit" when the 15-minute cap stops a call, a propose in chunks or a scan; tooltips and the console keep the full reason.
-- **Album busy**: A release another intake process is working on (`E_LOCKED`) shows "Album busy, try again" in its tooltip and the console; the other releases of the command are not affected.
+- **Album busy**: A release another intake process is working on (`E_LOCKED`) shows "Album busy" in its tooltip and the console; the other releases of the command are not affected.
 - **Income folder guard**: A release root that is an income folder itself (loose files at its top level) is ignored, so stray rows under the folder are not tinted or acted on.
 - **Network shares**: `mac-volume://` rows match, also when a share is mounted twice; a stalled volume is skipped instead of blocking; rows with decomposed (accented) names away from every release skip Unicode normalisation.
 - **Share links**: Rows kept under a local symlink to the music share (`file://<link>/...`, the plorg shadow link) match the share's releases; the link is read without touching the share.

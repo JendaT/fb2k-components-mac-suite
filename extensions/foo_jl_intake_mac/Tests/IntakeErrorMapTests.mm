@@ -133,13 +133,13 @@ int main(void) {
         // The CLI's E_LOCKED msg (tools/intake lock.ts lockedError): the
         // holder's command, pid and host; path the root dir.
         const char *lockMsg = "root is busy: locked by \"execute\" (pid 4242 on fixture-host); try again later";
-        CHECK(intake::knownErrorText("E_LOCKED") == std::string("Album busy, try again"), "E_LOCKED: its phrase");
-        CHECK(intake::renderError(err("E_LOCKED", lockMsg)) == std::string("Album busy, try again: ") + lockMsg,
+        CHECK(intake::knownErrorText("E_LOCKED") == std::string("Album busy"), "E_LOCKED: its phrase");
+        CHECK(intake::renderError(err("E_LOCKED", lockMsg)) == std::string("Album busy: ") + lockMsg,
               "E_LOCKED: phrase, then the holder");
         CHECK(intake::renderError(err("E_LOCKED", lockMsg, "/income/dump/Fixture Album")) ==
-                  std::string("Album busy, try again: ") + lockMsg + " (/income/dump/Fixture Album)",
+                  std::string("Album busy: ") + lockMsg + " (/income/dump/Fixture Album)",
               "E_LOCKED with its root dir: the path appended");
-        CHECK(intake::renderError(err("E_LOCKED")) == "Album busy, try again", "E_LOCKED without msg: the phrase");
+        CHECK(intake::renderError(err("E_LOCKED")) == "Album busy", "E_LOCKED without msg: the phrase");
         CHECK(intake::renderError(err("E_MOCK_UNKNOWN_CODE", "mock: an error code no consumer knows", "/r")) ==
                   "mock: an error code no consumer knows (/r)",
               "unknown code: rendered from msg and path");

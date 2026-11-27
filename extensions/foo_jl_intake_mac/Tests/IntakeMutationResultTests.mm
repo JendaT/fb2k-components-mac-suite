@@ -235,11 +235,19 @@ static void testLocked() {
         MutationOutcome o = summarizeMutation(c.command, roots, partial);
         CHECK(o.succeeded == std::vector<std::string>({"itk_0000000b", "itk_0000000d"}), "the others succeed");
         CHECK(o.rootErrors.size() == 1 && o.failedWithoutError.empty(), "one root failed, with its error");
-        CHECK(errorFor(o, "itk_0000000c") == std::string(c.name) + ": Album busy, try again: " + lockMsg,
+        CHECK(errorFor(o, "itk_0000000c") == std::string(c.name) + ": Album busy: " + lockMsg,
               "the busy root's tooltip, without repeating its folder");
+        if (c.command == CliCommand::Propose) {
+            // Spelled out: the phrase is short, the CLI's msg already names
+            // the holder and says to try again.
+            CHECK(errorFor(o, "itk_0000000c") ==
+                      "propose: Album busy: root is busy: locked by \"execute\" (pid 4242 on fixture-host); "
+                      "try again later",
+                  "the tooltip, literally");
+        }
         CHECK(errorFor(o, "itk_0000000b") == "<none>" && errorFor(o, "itk_0000000d") == "<none>",
               "never broadcast to the others");
-        CHECK(o.isError && o.consoleLine == std::string(c.name) + ": done for 2 of 3 roots; Album busy, try again: " +
+        CHECK(o.isError && o.consoleLine == std::string(c.name) + ": done for 2 of 3 roots; Album busy: " +
                                                 lockMsg + " (" + busyDir + ")",
               "console: n of m, the path kept");
         CHECK(resultScope(c.command, partial) == ErrorScope::PerCommand, "not inert");
@@ -248,9 +256,9 @@ static void testLocked() {
         const EnvelopeResult failed = env(CliOutcome::Failed, nil, {err("E_LOCKED", lockMsg.c_str(), busyDir)});
         MutationOutcome alone = summarizeMutation(c.command, {roots[1]}, failed);
         CHECK(alone.succeeded.empty() &&
-                  errorFor(alone, "itk_0000000c") == std::string(c.name) + ": Album busy, try again: " + lockMsg,
+                  errorFor(alone, "itk_0000000c") == std::string(c.name) + ": Album busy: " + lockMsg,
               "exit 2, one root: its tooltip");
-        CHECK(alone.isError && alone.consoleLine == std::string(c.name) + " failed for 1 root: Album busy, try again: " +
+        CHECK(alone.isError && alone.consoleLine == std::string(c.name) + " failed for 1 root: Album busy: " +
                                                         lockMsg + " (" + busyDir + ")",
               "exit 2: the failed line");
         CHECK(resultScope(c.command, failed) == ErrorScope::PerCommand, "exit 2: not inert either");

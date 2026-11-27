@@ -826,9 +826,9 @@ are CLI commands on the mutation lane.
   - A file created and never written or closed (an empty `touch`) holds
     its income for the full 30 min.
   - The CLI locks one album at a time (the tag CLI's per-album lock; a
-    root held by another intake process answers `E_LOCKED`, "Album busy,
-    try again"), but `scan` takes no lock: a scan run by hand in Terminal
-    while the component scans can race.
+    root held by another intake process answers `E_LOCKED`, "Album
+    busy"), but `scan` takes no lock: a scan run by hand in Terminal while
+    the component scans can race.
   - Scans waiting for their turn are not shown in the status bar; only the
     running one is.
 
@@ -975,8 +975,8 @@ keeps its line up to date.
   waits until the lane is free. The lane covers only this component's
   calls: Terminal runs are not in it. The CLI's own per-album lock (tag
   CLI) makes a call on an album another intake process holds answer
-  `E_LOCKED` for that root after 5 s ("Album busy, try again", a per-root
-  tooltip); `scan` takes no lock.
+  `E_LOCKED` for that root after 5 s ("Album busy", a per-root tooltip);
+  `scan` takes no lock.
 - **Envelope:** one object with a boolean `ok`, an `errors` array and `data`,
   matching the exit code (0 ok; 1 partial: apply `data`, report `errors`; 2
   error: `data` null). A root succeeded when its `id` is in `data`. Anything
@@ -1021,9 +1021,11 @@ configStore (`foo_jl_intake.`), cached; never read on the decorate path.
   `E_BAD_STATUS`). `E_LOCKED` comes with the CLI's album lock (not in doc
   03 yet): another intake process held that root's lock past a 5 s wait
   (Execute holds it for the whole copy); `path` is the root dir, `msg`
-  names the holder's command, pid and host. It reads "Album busy, try
-  again: <msg>" and is per root like `E_BAD_STATUS`: that root's tooltip,
-  the call's other roots unaffected, never inert.
+  names the holder's command, pid and host and ends "try again later".
+  It reads "Album busy: <msg>" (`propose: Album busy: root is busy:
+  locked by "execute" (pid N on <host>); try again later`) and is per
+  root like `E_BAD_STATUS`: that root's tooltip, the call's other roots
+  unaffected, never inert.
 - **Inert** only on a failed version gate, or while no `status` load has
   succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES` or
   `E_CLI_TIMEOUT` (doc 03 "Inert state"). Rows under last-known roots or
