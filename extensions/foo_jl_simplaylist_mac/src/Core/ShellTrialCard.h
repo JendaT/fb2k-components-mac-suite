@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include "HelpMarkup.h"
 #include "PrefsText.h"
 #include "ShellTrial.h"
 #include "ShellTrialFiles.h"
@@ -148,9 +149,11 @@ inline bool shellWayBackCopies(const ShellCardInputs &in) {
     return in.layoutPresent;
 }
 
-// The (?) text: what the card does, then the way back by hand (savedExisted: shellWayBackCopies).
+// The (?) text, in Core/HelpMarkup.h's markup: what the card does, then the way back by hand (savedExisted:
+// shellWayBackCopies), escaped (P11-1), so the profile folder's paths show as they are whatever they hold.
 inline std::string shellTrialHelpText(const std::string &profile, bool savedExisted) {
-    return std::string(prefs_text::kTryShellHelp) + "\n\n" + shellManualRestoreText(profile, savedExisted);
+    return std::string(prefs_text::kTryShellHelp) + "\n\n" +
+           help_markup::escape(shellManualRestoreText(profile, savedExisted));
 }
 
 // The Switch confirmation's text, the way back by hand after it (N8). layoutPresent: whether UI-Layout.txt is there now,

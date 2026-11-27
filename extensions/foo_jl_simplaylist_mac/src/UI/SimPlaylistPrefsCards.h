@@ -128,13 +128,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 // A (?) button, NSBezelStyleHelpButton, 21 x 21, 6 pt right of the anchor and centred on it vertically, in the anchor's
 // superview; its accessibility label "Help: <topic>". An anchor that is a control is first narrowed to the width its
-// text needs (never widened), so the button sits right after the words and on nothing. A click shows text in the
-// button's popover, a second click closes it.
+// text needs (never widened), so the button sits right after the words and on nothing. A click shows text, in
+// Core/HelpMarkup.h's markup, in the button's popover, a second click closes it.
 - (NSButton *)addHelpButtonAfter:(NSView *)anchor text:(NSString *)text topic:(NSString *)topic;
 
-// The help button's popover, made on its first call and the same object after: transient, its text in 12 pt, 340 wide
-// with 14 pt insets. Shown under the button (NSRectEdgeMaxY) by a click, only while the button is in a window.
+// The help button's popover, made on its first call and the same object after: transient, its text formatted by
+// +attributedHelpText: in a selectable, non-editable text view 340 wide and as tall as the text, with 14 pt insets.
+// Shown under the button (NSRectEdgeMaxY) by a click, only while the button is in a window. A click on a link opens it
+// in the default browser.
 + (NSPopover *)helpPopoverForButton:(NSButton *)button;
+
+// A (?) text in Core/HelpMarkup.h's markup, formatted (P11-1): its string is help_markup::plainText's; text 12 pt in
+// labelColor; a heading semibold, with a gap before it; `code` 11 pt monospaced on quaternaryLabelColor; a bullet or
+// step its marker, a tab and its text, wrapped lines indented 18 pt under the text; a link NSLinkAttributeName with its
+// address; a gap where the source has an empty line. Depends on nothing but its argument.
++ (NSAttributedString *)attributedHelpText:(NSString *)markup;
 
 @end
 

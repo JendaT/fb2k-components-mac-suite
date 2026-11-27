@@ -9,9 +9,10 @@
 //  (Core/ShellTrialCard.h, P9-10, N7, N8, N17): each mode's lines and buttons with jl_shell resolving or not, the notes
 //  after this page's own switch or restore (main_restart() false, RecordNotRemoved), a button only where the mode allows
 //  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt
-//  (deleting UI-Layout.txt rather than copying over it when there was none before the switch, P9-L), the (?) text and the
-//  confirmations, and InShellEdited with no UI-Layout.txt (N7), whose note and Back confirmation keep nothing. Pure C++,
-//  compiled standalone; run by Scripts/build.sh.
+//  (deleting UI-Layout.txt rather than copying over it when there was none before the switch, P9-L), the (?) text (its
+//  paths escaped for Core/HelpMarkup.h's markup, so any path shows as it is, P11-1) and the confirmations, and
+//  InShellEdited with no UI-Layout.txt (N7), whose note and Back confirmation keep nothing. Pure C++, compiled
+//  standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/ShellTrial.h"
@@ -448,6 +449,14 @@ int main() {
         CHECK(help == std::string(prefs_text::kTryShellHelp) + "\n\n" + manual, "what the card does, then the way back");
         CHECK(shellTrialHelpText(kProfile, false) == std::string(prefs_text::kTryShellHelp) + "\n\n" + manualNoFile,
               "with no layout file before the switch, the (?) deletes UI-Layout.txt (P9-L)");
+        // P11-1: the (?) text is markup, so the way back's paths are escaped: a profile folder whose path holds
+        // backticks, brackets, a link's shape or backslashes still shows it as it is.
+        for (bool existed : {true, false}) {
+            const std::string odd = "/Users/a`b`/[Music](https://example.org)/x\\`y\\\\z]";
+            CHECK(help_markup::plainText(shellTrialHelpText(odd, existed)) ==
+                      help_markup::plainText(prefs_text::kTryShellHelp) + "\n" + shellManualRestoreText(odd, existed),
+                  "the paths in the (?) show as they are, whatever they hold");
+        }
         const std::string confirm = shellSwitchConfirmText(kProfile, true);
         CHECK(confirm == std::string(prefs_text::kSwitchConfirmText) + "\n\n" + manual,
               "the Switch confirmation, then the way back (N8)");

@@ -8,13 +8,18 @@
 //  always shows the chosen playlist (no longer "whichever one is active"); Try a line names "View › Layout › Edit
 //  Layout…"; the Pattern syntax text gives N12's [Disc %discnumber%] example and %album artist%'s fallback, and the old
 //  claim that [%album artist% - ][%album%] gives just "Album" is gone; the group pattern's placeholder is PR #26's
-//  pattern; each pop-up has an item per stored value. Try JL Shell (P9-10, N8, N17): the design's intro and gate hint,
+//  pattern; each pop-up has an item per stored value. The (?) texts' markup (Core/HelpMarkup.h, P11-1): each closes
+//  (no backtick or link markup left in what the popover shows), the 900-character bound is on what it shows, the
+//  Pattern syntax text has its headed sections, its fields and examples as code, and ends with the link to the Title
+//  Formatting Reference on the foobar2000 wiki; only that text links anywhere; Keep playback's and Try JL Shell's hold no
+//  markup. Try JL Shell (P9-10, N8, N17): the design's intro and gate hint,
 //  its (?) naming Install, Switch to JL Shell and Back to My Layout, the way back by hand ending in deleting state.txt
 //  with its paths left as placeholders (no path is written here), N17's LayoutChanged sentence, the button titles the
 //  texts name, and no placeholder but the ones Core/ShellTrialCard.h fills. Pure C++, compiled standalone; run by
 //  Scripts/build.sh.
 //
 
+#include "../src/Core/HelpMarkup.h"
 #include "../src/Core/PrefsText.h"
 #include "TestHarness.h"
 
@@ -26,6 +31,7 @@
 #include <vector>
 
 using namespace simplaylist::prefs_text;
+namespace help_markup = simplaylist::help_markup;
 
 namespace {
 
@@ -140,7 +146,10 @@ int main() {
         checkText(entry.name, entry.text, std::strcmp(entry.name, "kGroupPatternHelp") == 0 ? 1 : 0);
         if (entry.help) {
             helpTexts++;
-            CHECK(characters(entry.text) < 900, "a (?) text is under 900 characters");
+            const std::string shown = help_markup::plainText(entry.text);
+            CHECK(characters(shown.c_str()) < 900, "a (?) text shows under 900 characters");
+            CHECK(shown.find('`') == std::string::npos && shown.find("](") == std::string::npos,
+                  "its markup closes: no backtick or link markup shown");
         }
     }
     g_context = "the list";
@@ -177,13 +186,68 @@ int main() {
     CHECK(contains(kTryALineHelp, kCopyLineButton), "names the Copy Line button");
 
     g_context = "Pattern syntax (N12)";
-    CHECK(!contains(kPatternSyntaxHelp, "just \"Album\""), "the old claim is gone");
-    CHECK(contains(kPatternSyntaxHelp,
+    const std::string patternShown = help_markup::plainText(kPatternSyntaxHelp);
+    CHECK(!contains(patternShown.c_str(), "just \"Album\""), "the old claim is gone");
+    CHECK(contains(patternShown.c_str(),
                    "[Disc %discnumber%] shows \"Disc 2\" when the track has a disc number, and nothing when it hasn't."),
           "the [ ... ] example");
-    CHECK(contains(kPatternSyntaxHelp, "%album artist% falls back to %artist% when a track has no album artist tag."),
+    CHECK(contains(patternShown.c_str(), "%album artist% falls back to %artist% when a track has no album artist tag."),
           "the fallback sentence");
-    CHECK(contains(kPatternSyntaxHelp, "$if2(%album artist%,%artist%)"), "the $if2 example");
+    CHECK(contains(patternShown.c_str(), "$if2(%album artist%,%artist%)"), "the $if2 example");
+
+    g_context = "Pattern syntax, formatted (P11-1)";
+    {
+        using namespace help_markup;
+        const std::vector<Line> lines = parse(kPatternSyntaxHelp);
+        std::vector<std::string> headings;
+        std::set<std::string> code;
+        int links = 0;
+        for (const Line &line : lines) {
+            if (line.kind == LineKind::Heading) headings.push_back(lineText(line));
+            for (const Run &run : line.runs) {
+                if (run.kind == RunKind::Code) code.insert(run.text);
+                if (run.kind == RunKind::Link) links++;
+            }
+        }
+        CHECK(headings == std::vector<std::string>({"Fields", "Optional parts", "Fallbacks", "Where groups start",
+                                                     "Previews"}),
+              "short headed sections: fields, optional parts, $if2, where groups start, the previews");
+        bool headed = true;
+        for (const Line &line : lines) headed = headed && (line.kind != LineKind::Heading || line.gapBefore);
+        CHECK(headed, "a gap before each heading");
+        for (const char *field : {"%artist%", "%album artist%", "%album%", "%title%", "%tracknumber%", "%discnumber%",
+                                  "%date%", "%length%", "[ \xE2\x80\xA6 ]", "[Disc %discnumber%]", "$if2(%a%,%b%)",
+                                  "$if2(%album artist%,%artist%)"}) {
+            CHECK(code.count(field) == 1, "each field and example as code");
+        }
+        CHECK(!lines.empty() && lines.back().runs.size() == 1 && lines.back().runs[0].kind == RunKind::Link &&
+                  lines.back().runs[0].text == "Title Formatting Reference (foobar2000 wiki)" &&
+                  lines.back().runs[0].url ==
+                      "https://wiki.hydrogenaudio.org/index.php?title=Foobar2000:Title_Formatting_Reference",
+              "it ends with the link to the Title Formatting Reference on the foobar2000 wiki, a line of its own");
+        CHECK_EQ(links, 1, "one link");
+        for (const PrefsTextEntry &entry : kPrefsTexts) {
+            if (!entry.help || entry.text == kPatternSyntaxHelp) continue;
+            bool linkless = true;
+            for (const Line &line : parse(entry.text)) {
+                for (const Run &run : line.runs) linkless = linkless && run.kind != RunKind::Link;
+            }
+            g_context = entry.name;
+            CHECK(linkless, "no other (?) text links anywhere");
+        }
+        g_context = "Pattern syntax, formatted (P11-1)";
+        CHECK(escape(kKeepPlayingHelp) == kKeepPlayingHelp && escape(kTryShellHelp) == kTryShellHelp,
+              "Keep playback's and Try JL Shell's texts hold no markup character");
+        bool paragraphs = true;
+        for (const char *text : {kKeepPlayingHelp, kTryShellHelp}) {
+            for (const Line &line : parse(text)) paragraphs = paragraphs && line.kind == LineKind::Paragraph;
+        }
+        CHECK(paragraphs, "and show as plain paragraphs");
+        const std::vector<Line> steps = parse(kTryALineHelp);
+        int numbered = 0;
+        for (const Line &line : steps) numbered += line.kind == LineKind::Numbered;
+        CHECK_EQ(numbered, 4, "Try a line's four steps, each with a hanging indent");
+    }
 
     g_context = "the group pattern";
     CHECK(std::string(kGroupPatternPlaceholder) == "['['%date%']' ][%album%]", "PR #26's pattern");

@@ -11,14 +11,20 @@
 //  the value label and the right button end at the row's right edge; the warning box holds its symbol and its text.
 //  Controls take the target given at init and their actions. A help button sits 6 pt right of its anchor, narrowed to
 //  its words first, centred on it and on nothing; its action makes one popover holding the given text, and the same
-//  object comes back on a second click (isShown isn't checked: with no window the popover can't show). Only
-//  NSApplication is started, as ViewFixtures.h's startAppKitWithNoWindow does. Run by Scripts/build.sh.
+//  object comes back on a second click (isShown isn't checked: with no window the popover can't show). The popover
+//  (P11-1): a selectable, non-editable TextKit 1 text view with no delegate (links open in the browser) and its own
+//  layout manager (code as rounded chips), 340 wide at 14 pt insets, as tall as its text, the popover 368 wide;
+//  VoiceOver reads its text. +attributedHelpText: formats Core/HelpMarkup.h's markup: 12 pt labelColor text, 11 pt
+//  monospaced code on quaternaryLabelColor, a bolder heading with a gap before it, items with a tab and wrapped lines at
+//  18 pt (measured in the popover), a link's NSURL, a gap for an empty line, its string plainText's, an escaped text as
+//  it is. Only NSApplication is started, as ViewFixtures.h's startAppKitWithNoWindow does. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistPrefsCards.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistPrefsCards.h"
+#include "../src/Core/HelpMarkup.h"
 #import "TestHarness.h"
 
 #include <cmath>
@@ -68,6 +74,53 @@ NSTextField *findLabel(NSView *view, NSString *text) {
         if (NSTextField *found = findLabel(sub, text)) return found;
     }
     return nil;
+}
+
+// A (?) popover's text view holding that text (P11-1: the text as shown, its markup's markers gone).
+NSTextView *findTextView(NSView *view, NSString *text) {
+    for (NSView *sub in view.subviews) {
+        if ([sub isKindOfClass:[NSTextView class]] && [((NSTextView *)sub).string isEqualToString:text]) {
+            return (NSTextView *)sub;
+        }
+        if (NSTextView *found = findTextView(sub, text)) return found;
+    }
+    return nil;
+}
+
+// The height of a text laid out afresh at width, TextKit 1 with no padding.
+CGFloat laidOutHeight(NSAttributedString *text, CGFloat width) {
+    NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:text];
+    NSLayoutManager *layout = [[NSLayoutManager alloc] init];
+    NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSMakeSize(width, 100000)];
+    container.lineFragmentPadding = 0;
+    [layout addTextContainer:container];
+    [storage addLayoutManager:layout];
+    [layout ensureLayoutForTextContainer:container];
+    return NSHeight([layout usedRectForTextContainer:container]);
+}
+
+NSString *ns(const std::string &text) {
+    return [NSString stringWithUTF8String:text.c_str()];
+}
+
+// The attributes at the first character of part in text.
+NSDictionary<NSAttributedStringKey, id> *attributesOf(NSAttributedString *text, NSString *part) {
+    const NSRange range = [text.string rangeOfString:part];
+    if (range.location == NSNotFound) return @{};
+    return [text attributesAtIndex:range.location effectiveRange:nil];
+}
+
+// Whether part has the same attributes all along.
+bool uniform(NSAttributedString *text, NSString *part) {
+    const NSRange range = [text.string rangeOfString:part];
+    if (range.location == NSNotFound) return false;
+    NSRange effective = {};
+    [text attributesAtIndex:range.location longestEffectiveRange:&effective inRange:range];
+    return NSEqualRanges(effective, range);
+}
+
+bool isMonospaced(NSFont *font) {
+    return font != nil && (font.fontDescriptor.symbolicTraits & NSFontDescriptorTraitMonoSpace) != 0;
 }
 
 PrefsCardsTestPage *newPage() {
@@ -262,26 +315,45 @@ int main() {
             NSPopover *popover = [SimPlaylistPrefsCards helpPopoverForButton:help];
             CHECK(popover != nil, "and makes its popover");
             CHECK(popover.behavior == NSPopoverBehaviorTransient, "transient");
-            NSTextField *shown = findLabel(popover.contentViewController.view, helpText);
-            CHECK(shown != nil, "holding the text given");
-            CHECK(shown != nil && shown.font.pointSize == 12 && NSWidth(shown.frame) == 340, "12 pt, 340 wide");
+            NSTextView *shown = findTextView(popover.contentViewController.view, helpText);
+            CHECK(shown != nil, "holding the text given, in a text view");
+            NSFont *shownFont = shown.textStorage.length ? [shown.textStorage attribute:NSFontAttributeName
+                                                                                atIndex:0
+                                                                         effectiveRange:nil]
+                                                         : nil;
+            CHECK(shown != nil && shownFont.pointSize == 12 && NSWidth(shown.frame) == 340, "12 pt, 340 wide");
             CHECK(shown != nil && NSMinX(shown.frame) == 14 && NSMinY(shown.frame) == 14, "14 pt insets");
-            CHECK(shown != nil && NSHeight(shown.frame) >= [shown.cell cellSizeForBounds:NSMakeRect(0, 0, 340, CGFLOAT_MAX)].height,
-                  "tall enough for its last line, as its own cell wraps it");
-            // A long text of several paragraphs, as the group pattern's (?) has: its last line still fits (the popover was
-            // measured by the bare string before, which wraps wider than the label, and cut the last line off).
+            CHECK(NSWidth(popover.contentViewController.view.frame) == 368, "the popover keeps its width, 340 and the insets");
+            CHECK(shown != nil && NSHeight(shown.frame) >= laidOutHeight(shown.textStorage, 340) &&
+                      NSHeight(shown.frame) < laidOutHeight(shown.textStorage, 340) + 1,
+                  "as tall as its text, laid out at its width");
+            CHECK(shown != nil && NSHeight(popover.contentViewController.view.frame) == NSHeight(shown.frame) + 28,
+                  "the popover fits its text and the insets");
+            CHECK(shown != nil && shown.selectable && !shown.editable && !shown.drawsBackground,
+                  "selectable, not editable, no background of its own");
+            CHECK(shown != nil && shown.delegate == nil && shown.textLayoutManager == nil,
+                  "no delegate, TextKit 1: a click on a link opens it in the default browser");
+            CHECK(shown != nil && shown.textContainer.lineFragmentPadding == 0 && NSEqualSizes(shown.textContainerInset, NSZeroSize),
+                  "no padding: the text starts at the inset");
+            CHECK(shown != nil && [shown.accessibilityRole isEqualToString:NSAccessibilityTextAreaRole] &&
+                      [shown.accessibilityValue isEqual:helpText],
+                  "VoiceOver reads the text");
+            // A long text of several paragraphs, as the group pattern's (?) has: its last line still fits.
             NSMutableString *longText = [NSMutableString string];
+            NSMutableString *longShownText = [NSMutableString string];
             for (int i = 0; i < 6; i++) {
                 if (i) [longText appendString:@"\n\n"];
-                [longText appendString:@"Neighbouring tracks that give the same text here stay in one group, even when their "
-                                       @"header text differs; the playlist's order still matters."];
+                if (i) [longShownText appendString:@"\n"];
+                NSString *paragraph = @"Neighbouring tracks that give the same text here stay in one group, even when "
+                                      @"their header text differs; the playlist's order still matters.";
+                [longText appendString:paragraph];
+                [longShownText appendString:paragraph];
             }
             NSButton *longHelp = [cards addHelpButtonAfter:heading text:longText topic:@"Long"];
-            NSTextField *longShown = findLabel([SimPlaylistPrefsCards helpPopoverForButton:longHelp].contentViewController.view,
-                                               longText);
-            CHECK(longShown != nil &&
-                      NSHeight(longShown.frame) >= [longShown.cell cellSizeForBounds:NSMakeRect(0, 0, 340, CGFLOAT_MAX)].height,
-                  "a long text's last line fits too");
+            NSTextView *longShown =
+                findTextView([SimPlaylistPrefsCards helpPopoverForButton:longHelp].contentViewController.view, longShownText);
+            CHECK(longShown != nil && NSHeight(longShown.frame) >= laidOutHeight(longShown.textStorage, 340),
+                  "a long text's last line fits too, its empty lines shown as gaps");
             CHECK(longShown != nil && NSMaxY(longShown.frame) + 14 <= NSHeight(longShown.superview.frame) + 0.001,
                   "inside the popover with its inset");
             CHECK([NSApp sendAction:help.action to:help.target from:help], "a second click");
@@ -298,9 +370,114 @@ int main() {
                                                    text:@"Another text"
                                                   topic:@"Keep playback in its playlist"];
             CHECK([SimPlaylistPrefsCards helpPopoverForButton:other] != popover, "each button its own popover");
-            CHECK(findLabel([SimPlaylistPrefsCards helpPopoverForButton:other].contentViewController.view,
-                            @"Another text") != nil,
+            CHECK(findTextView([SimPlaylistPrefsCards helpPopoverForButton:other].contentViewController.view,
+                               @"Another text") != nil,
                   "with its own text");
+        }
+
+        g_context = "a (?) text formatted (P11-1)";
+        {
+            namespace help_markup = simplaylist::help_markup;
+            NSString *wiki = @"https://wiki.hydrogenaudio.org/index.php?title=Foobar2000:Title_Formatting_Reference";
+            NSString *markup = [NSString
+                stringWithFormat:@"Patterns use `%%artist%%` and more.\n\n# Optional parts\nA paragraph.\n- an item long enough to "
+                                 @"wrap onto a second line in a popover 340 points wide, so its hanging indent shows\n"
+                                 @"- a second item\n1. a step\n\n[Title Formatting Reference (foobar2000 wiki)](%@)",
+                                 wiki];
+            NSAttributedString *text = [SimPlaylistPrefsCards attributedHelpText:markup];
+            CHECK([text.string isEqualToString:ns(help_markup::plainText(markup.UTF8String))], "its string is plainText's");
+            CHECK([text isEqualToAttributedString:[SimPlaylistPrefsCards attributedHelpText:markup]],
+                  "the same text gives the same result");
+
+            NSDictionary *plain = attributesOf(text, @"Patterns use ");
+            NSFont *body = plain[NSFontAttributeName];
+            CHECK(body.pointSize == 12 && !isMonospaced(body), "text: 12 pt, proportional");
+            CHECK([plain[NSForegroundColorAttributeName] isEqual:NSColor.labelColor], "in labelColor");
+            CHECK(plain[NSBackgroundColorAttributeName] == nil && plain[NSLinkAttributeName] == nil, "no tint, no link");
+            CHECK(((NSParagraphStyle *)plain[NSParagraphStyleAttributeName]).paragraphSpacingBefore == 0,
+                  "no gap before the first line");
+
+            NSDictionary *code = attributesOf(text, @"%artist%");
+            CHECK(uniform(text, @"%artist%"), "code: one run");
+            CHECK(isMonospaced(code[NSFontAttributeName]) && ((NSFont *)code[NSFontAttributeName]).pointSize == 11,
+                  "11 pt monospaced");
+            CHECK([code[NSBackgroundColorAttributeName] isEqual:NSColor.quaternaryLabelColor], "on a subtle tint");
+            CHECK([code[NSForegroundColorAttributeName] isEqual:NSColor.labelColor], "in labelColor");
+            CHECK(attributesOf(text, @" and more.")[NSBackgroundColorAttributeName] == nil, "the tint ends with the code");
+
+            NSDictionary *heading = attributesOf(text, @"Optional parts");
+            NSFont *headingFont = heading[NSFontAttributeName];
+            NSFontManager *fonts = [NSFontManager sharedFontManager];
+            CHECK(headingFont.pointSize == 12 && [fonts weightOfFont:headingFont] > [fonts weightOfFont:body],
+                  "a heading: 12 pt, bolder than the text");
+            NSParagraphStyle *headingStyle = heading[NSParagraphStyleAttributeName];
+            CHECK(headingStyle.paragraphSpacingBefore > ((NSParagraphStyle *)attributesOf(
+                                                             text, @"A paragraph.")[NSParagraphStyleAttributeName])
+                                                            .paragraphSpacingBefore,
+                  "a gap before the heading, none between it and its text");
+            CHECK(((NSParagraphStyle *)attributesOf(text, @"Title Formatting")[NSParagraphStyleAttributeName])
+                          .paragraphSpacingBefore > 0,
+                  "a gap where the source has an empty line");
+
+            NSString *bullet = ns(help_markup::kBullet);
+            NSRange first = [text.string rangeOfString:[bullet stringByAppendingString:@"\tan item"]];
+            NSRange step = [text.string rangeOfString:@"1.\ta step"];
+            CHECK(first.location != NSNotFound && step.location != NSNotFound,
+                  "a bullet and a step: the marker, a tab, the text");
+            for (NSString *item : @[ [bullet stringByAppendingString:@"\tan item"],
+                                     [bullet stringByAppendingString:@"\ta second"], @"1.\ta step" ]) {
+                NSParagraphStyle *style = attributesOf(text, item)[NSParagraphStyleAttributeName];
+                CHECK(style.headIndent == 18 && style.firstLineHeadIndent == 0 && style.tabStops.count == 1 &&
+                          style.tabStops.firstObject.location == 18,
+                      "an item's tab and its wrapped lines at 18 pt");
+            }
+            NSRange newline = [text.string rangeOfString:@"\n" options:0 range:NSMakeRange(0, text.length)];
+            CHECK(newline.location != NSNotFound &&
+                      [[text attribute:NSParagraphStyleAttributeName atIndex:newline.location effectiveRange:nil]
+                          isEqual:plain[NSParagraphStyleAttributeName]],
+                  "a line break carries its own line's paragraph style");
+
+            NSDictionary *link = attributesOf(text, @"Title Formatting Reference (foobar2000 wiki)");
+            CHECK(uniform(text, @"Title Formatting Reference (foobar2000 wiki)"), "a link: one run, its label");
+            CHECK([link[NSLinkAttributeName] isEqual:[NSURL URLWithString:wiki]], "its address, an NSURL");
+            CHECK([text.string hasSuffix:@"Title Formatting Reference (foobar2000 wiki)"], "no markup left");
+
+            // In the popover: the item's text and its wrapped line both start at the indent.
+            PrefsCardsTestPage *page = newPage();
+            SimPlaylistPrefsCards *cards = [[SimPlaylistPrefsCards alloc] initWithPage:page target:target];
+            [cards addHeading:@"Group header pattern" x:x y:60 width:w];
+            NSButton *help = [cards addHelpButtonAfter:findLabel(page, @"Group header pattern") text:markup topic:@"Pattern syntax"];
+            NSTextView *view = findTextView([SimPlaylistPrefsCards helpPopoverForButton:help].contentViewController.view,
+                                            text.string);
+            CHECK(view != nil && [view.textStorage isEqualToAttributedString:text], "the popover shows the formatted text");
+            CHECK(view != nil && [view.layoutManager isKindOfClass:NSClassFromString(@"SimPlaylistHelpLayoutManager")],
+                  "its own layout manager, which draws code as rounded chips");
+            if (view != nil && first.location != NSNotFound) {
+                NSLayoutManager *layout = view.layoutManager;
+                const NSUInteger textStart = [layout glyphIndexForCharacterAtIndex:first.location + 2];
+                const NSUInteger markerGlyph = [layout glyphIndexForCharacterAtIndex:first.location];
+                const NSRange paragraph = [text.string paragraphRangeForRange:first];
+                const NSUInteger lastGlyph = [layout glyphIndexForCharacterAtIndex:NSMaxRange(paragraph) - 2];
+                NSRange lastLine = {};
+                [layout lineFragmentRectForGlyphAtIndex:lastGlyph effectiveRange:&lastLine];
+                CHECK([layout locationForGlyphAtIndex:markerGlyph].x < 1, "the bullet at the left edge");
+                CHECK(std::fabs([layout locationForGlyphAtIndex:textStart].x - 18) < 0.5, "the item's text at 18 pt");
+                CHECK(lastLine.location > textStart && std::fabs([layout locationForGlyphAtIndex:lastLine.location].x - 18) < 0.5,
+                      "its wrapped line at 18 pt too, under the text");
+            }
+
+            // A text escaped for the markup (help_markup::escape) shows as it is: no code, no link.
+            const std::string odd = "/Users/a`b`/[x](https://e.org)/c\\d";
+            NSAttributedString *escaped = [SimPlaylistPrefsCards attributedHelpText:ns(help_markup::escape(odd))];
+            __block bool marked = false;
+            [escaped enumerateAttributesInRange:NSMakeRange(0, escaped.length)
+                                        options:0
+                                     usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+                                         marked = marked || attributes[NSLinkAttributeName] != nil ||
+                                                  attributes[NSBackgroundColorAttributeName] != nil;
+                                     }];
+            CHECK([escaped.string isEqualToString:ns(odd)] && !marked, "an escaped text shows as it is");
+            CHECK([SimPlaylistPrefsCards attributedHelpText:@""].length == 0, "no text, nothing");
         }
 
         g_context = "a help button after a checkbox";

@@ -114,7 +114,7 @@ To see the selection in SimPlaylist on a single click, turn on **Enabled** and *
 
 ## Configuration
 
-Access settings via **Preferences > Display > SimPlaylist**. The page is two columns of cards, scrolling vertically; the **(?)** buttons explain the pattern syntax, the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
+Access settings via **Preferences > Display > SimPlaylist**. The page is two columns of cards, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
 
 <!-- Screenshot: Settings panel -->
 ![SimPlaylist Settings](images/simplaylist-settings.png)

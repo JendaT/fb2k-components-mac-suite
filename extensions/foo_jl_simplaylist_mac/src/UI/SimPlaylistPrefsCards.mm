@@ -9,10 +9,42 @@
 
 #import <objc/runtime.h>
 
+#include "../Core/HelpMarkup.h"
+
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
 using namespace simplaylist::prefs_cards;
+
+// The (?) popover's layout manager (P11-1): a code run's tint drawn as a rounded chip 1 pt inside its line's top and
+// bottom, so chips on neighbouring lines stay apart. Any other background (the selection) is drawn as usual.
+@interface SimPlaylistHelpLayoutManager : NSLayoutManager
+@end
+
+@implementation SimPlaylistHelpLayoutManager
+
+- (void)fillBackgroundRectArray:(const NSRect *)rectArray
+                          count:(NSUInteger)rectCount
+              forCharacterRange:(NSRange)charRange
+                          color:(NSColor *)color {
+    NSTextStorage *storage = self.textStorage;
+    const bool code = charRange.location < storage.length &&
+                      [[storage attribute:NSBackgroundColorAttributeName atIndex:charRange.location effectiveRange:nil]
+                          isEqual:color];
+    if (!code) {
+        [super fillBackgroundRectArray:rectArray count:rectCount forCharacterRange:charRange color:color];
+        return;
+    }
+    [color setFill];
+    for (NSUInteger i = 0; i < rectCount; i++) {
+        const NSRect chip = NSInsetRect(rectArray[i], 0, 1);
+        [[NSBezierPath bezierPathWithRoundedRect:chip xRadius:3 yRadius:3] fill];
+    }
+}
+
+@end
 
 namespace {
 
@@ -25,6 +57,50 @@ constexpr CGFloat kHelpButtonGap = 6.0;
 constexpr CGFloat kHelpTextWidth = 340.0;
 constexpr CGFloat kHelpInset = 14.0;
 constexpr CGFloat kValueLabelWidth = 60.0;
+
+// A (?) text's formatting (P11-1): 12 pt text, 11 pt monospaced code (the same x-height), a gap where the source has an
+// empty line, more before a heading, a little between a list's items, and an item's wrapped lines under its text.
+constexpr CGFloat kHelpFontSize = 12.0;
+constexpr CGFloat kHelpCodeFontSize = 11.0;
+constexpr CGFloat kHelpParagraphGap = 7.0;
+constexpr CGFloat kHelpHeadingGap = 11.0;
+constexpr CGFloat kHelpAfterHeading = 2.0;
+constexpr CGFloat kHelpItemGap = 3.0;
+constexpr CGFloat kHelpListIndent = 18.0;
+
+NSString *nsUTF8(const std::string &text) {
+    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+void appendRun(NSMutableAttributedString *text, const std::string &run, NSDictionary<NSAttributedStringKey, id> *attributes) {
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:nsUTF8(run) attributes:attributes]];
+}
+
+// The popover's text view, its text laid out at width: selectable, not editable, no background, no padding. TextKit 1,
+// so its layout manager measures the text and draws code as chips, and a click on a link opens it in the default
+// browser (NSTextView's own clickedOnLink:, with no delegate).
+NSTextView *newHelpTextView(NSAttributedString *text, CGFloat width) {
+    NSTextView *view = [NSTextView textViewUsingTextLayoutManager:NO];
+    [view.textContainer replaceLayoutManager:[[SimPlaylistHelpLayoutManager alloc] init]];
+    view.editable = NO;
+    view.selectable = YES;
+    view.richText = YES;
+    view.importsGraphics = NO;
+    view.drawsBackground = NO;
+    view.textContainerInset = NSZeroSize;
+    view.horizontallyResizable = NO;
+    view.verticallyResizable = NO;
+    NSTextContainer *container = view.textContainer;
+    container.lineFragmentPadding = 0;
+    container.widthTracksTextView = NO;
+    container.heightTracksTextView = NO;
+    container.containerSize = NSMakeSize(width, CGFLOAT_MAX);
+    [view.textStorage setAttributedString:text];
+    [view.layoutManager ensureLayoutForTextContainer:container];
+    const CGFloat height = std::ceil(NSHeight([view.layoutManager usedRectForTextContainer:container]));
+    view.frame = NSMakeRect(0, 0, width, height);
+    return view;
+}
 
 }  // namespace
 
@@ -206,22 +282,66 @@ constexpr CGFloat kValueLabelWidth = 60.0;
     return button;
 }
 
++ (NSAttributedString *)attributedHelpText:(NSString *)markup {
+    namespace help_markup = simplaylist::help_markup;
+    using help_markup::LineKind;
+    using help_markup::RunKind;
+    NSFont *body = [NSFont systemFontOfSize:kHelpFontSize];
+    NSFont *heading = [NSFont systemFontOfSize:kHelpFontSize weight:NSFontWeightSemibold];
+    NSFont *code = [NSFont monospacedSystemFontOfSize:kHelpCodeFontSize weight:NSFontWeightRegular];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] init];
+    const std::vector<help_markup::Line> lines = help_markup::parse(markup.UTF8String ?: "");
+    for (size_t k = 0; k < lines.size(); k++) {
+        const help_markup::Line &line = lines[k];
+        const bool item = line.kind == LineKind::Bullet || line.kind == LineKind::Numbered;
+        NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+        if (line.gapBefore) {
+            style.paragraphSpacingBefore = line.kind == LineKind::Heading ? kHelpHeadingGap : kHelpParagraphGap;
+        } else if (item && k > 0) {
+            style.paragraphSpacingBefore = kHelpItemGap;
+        }
+        if (line.kind == LineKind::Heading) style.paragraphSpacing = kHelpAfterHeading;
+        if (item) {
+            // The marker, a tab to the indent, the text; its wrapped lines start at the indent too.
+            style.headIndent = kHelpListIndent;
+            style.tabStops = @[ [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
+                                                                 location:kHelpListIndent
+                                                                  options:@{}] ];
+        }
+        NSDictionary<NSAttributedStringKey, id> *base = @{
+            NSFontAttributeName : line.kind == LineKind::Heading ? heading : body,
+            NSForegroundColorAttributeName : NSColor.labelColor,
+            NSParagraphStyleAttributeName : style,
+        };
+        if (!line.marker.empty()) appendRun(text, line.marker + "\t", base);
+        for (const help_markup::Run &run : line.runs) {
+            NSMutableDictionary<NSAttributedStringKey, id> *attributes = [base mutableCopy];
+            if (run.kind == RunKind::Code) {
+                attributes[NSFontAttributeName] = code;
+                attributes[NSBackgroundColorAttributeName] = NSColor.quaternaryLabelColor;
+            } else if (run.kind == RunKind::Link) {
+                if (NSURL *url = [NSURL URLWithString:nsUTF8(run.url)]) attributes[NSLinkAttributeName] = url;
+            }
+            appendRun(text, run.text, attributes);
+        }
+        // The line break carries its line's paragraph style: it ends that paragraph.
+        if (k + 1 < lines.size()) appendRun(text, "\n", base);
+    }
+    return text;
+}
+
 + (NSPopover *)helpPopoverForButton:(NSButton *)button {
     NSPopover *popover = objc_getAssociatedObject(button, &kHelpPopoverKey);
     if (popover) return popover;
 
-    NSString *text = objc_getAssociatedObject(button, &kHelpTextKey) ?: @"";
-    NSTextField *label = [NSTextField wrappingLabelWithString:text];
-    label.font = [NSFont systemFontOfSize:12];
-    label.preferredMaxLayoutWidth = kHelpTextWidth;
-    // Measured by the label's own cell, which wraps narrower than the bare string would (its padding), so the last line
-    // isn't cut off.
-    const CGFloat textHeight = std::ceil([label.cell cellSizeForBounds:NSMakeRect(0, 0, kHelpTextWidth, CGFLOAT_MAX)].height);
+    NSString *markup = objc_getAssociatedObject(button, &kHelpTextKey) ?: @"";
+    NSTextView *textView = newHelpTextView([self attributedHelpText:markup], kHelpTextWidth);
+    const CGFloat textHeight = NSHeight(textView.frame);
 
     NSView *content = [[NSView alloc]
         initWithFrame:NSMakeRect(0, 0, kHelpTextWidth + 2 * kHelpInset, textHeight + 2 * kHelpInset)];
-    label.frame = NSMakeRect(kHelpInset, kHelpInset, kHelpTextWidth, textHeight);
-    [content addSubview:label];
+    textView.frame = NSMakeRect(kHelpInset, kHelpInset, kHelpTextWidth, textHeight);
+    [content addSubview:textView];
 
     NSViewController *controller = [[NSViewController alloc] init];
     controller.view = content;

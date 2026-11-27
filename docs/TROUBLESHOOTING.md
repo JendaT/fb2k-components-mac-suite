@@ -141,6 +141,19 @@ again. `renderInContext:` doesn't show it (it has each view draw again); the win
 SimPlaylist's status pill (P9S-G); `extensions/foo_jl_simplaylist_mac/Tests/SimPlaylistStatusPillTests.mm` composites a
 window's layers with `CARenderer` to check it.
 
+### Inline Code Backgrounds Touch Between Lines in a Text View
+
+**Symptoms:** Text with `NSBackgroundColorAttributeName` on short runs (inline code) shows square tints that touch the ones
+on the next line, and adding `lineSpacing` makes them touch more.
+
+**Cause:** TextKit 1 fills a background run over its whole line fragment, `lineSpacing` included.
+
+**Solution:** An `NSLayoutManager` subclass overriding `fillBackgroundRectArray:count:forCharacterRange:color:` that insets
+each rect and rounds it, only for runs whose background attribute is that colour (the selection goes to `super`). Put it
+in with `[textView.textContainer replaceLayoutManager:]` on a view from `+[NSTextView textViewUsingTextLayoutManager:NO]`:
+the view keeps owning the text storage, which a hand-built storage, layout manager and container under ARC would need
+kept alive by hand. SimPlaylist's (?) popovers do this (`src/UI/SimPlaylistPrefsCards.mm`, P11-1).
+
 ---
 
 ## Directory Reference

@@ -151,12 +151,13 @@ NSView *viewWithIdentifierIn(NSView *view, NSString *identifier) {
     return nil;
 }
 
-// The first text field's text at any depth: a help popover's text.
+// The first text field's or text view's text at any depth: a help popover's text (a text view since P11-1).
 NSString *textIn(NSView *view) {
     for (NSView *sub in view.subviews) {
         if ([sub isKindOfClass:[NSTextField class]] && ((NSTextField *)sub).stringValue.length > 0) {
             return ((NSTextField *)sub).stringValue;
         }
+        if ([sub isKindOfClass:[NSTextView class]] && ((NSTextView *)sub).string.length > 0) return ((NSTextView *)sub).string;
         if (NSString *found = textIn(sub)) return found;
     }
     return nil;

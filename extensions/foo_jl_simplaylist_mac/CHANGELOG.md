@@ -32,6 +32,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Preferences, Display Style**: Also holds List's group header and column header settings; settings the chosen style doesn't use are dimmed; untested in the app.
 - **Preferences, wide window**: The cards spread into three or four columns when the window is wide enough, and back to two when it narrows; untested in the app.
 - **Pattern fields**: %albumartist%, %albumartists% and %year% get a note saying which tag each reads and what %album artist% or %date% does, instead of an "Unknown field" warning; untested in the app.
+- **Preferences help**: The (?) popovers show headings, fields and examples as code, and indented steps; Pattern syntax ends with a link to the Title Formatting Reference on the foobar2000 wiki; untested in the app.
 - **Album art, cold covers**: Up to 8 covers load at once instead of 4, with loads ahead of the view still held to 4; measured in the sandbox, a cold scroll in a 10k playlist fills in about a third sooner and a cold style switch about 10% sooner.
 
 ### Fixed

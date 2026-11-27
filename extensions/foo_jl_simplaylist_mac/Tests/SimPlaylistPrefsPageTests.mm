@@ -10,9 +10,11 @@
 //  spacing slot; the cards are where the design puts them, in reading order, Display Style holding List's group headers,
 //  the column header and the panel's settings after the style's own (P10-1, D339); each style enables the settings it
 //  reads and disables the others, moving and hiding nothing; the page is as tall as the taller column plus kMargin; each
-//  (?) button holds its text, shown whole in its popover (the Keep playing one today's, unchanged; the
-//  group pattern's with its warning sign, D339); the spacing slot shows Album spacing for Inline and Group header spacing
-//  otherwise, in one frame. The group pattern block (P9-6): under the header pattern's
+//  (?) button holds its text, formatted (P11-1: the markup's markers gone), shown whole in a selectable text view 340
+//  wide in its 368 wide popover (the Keep playing one today's, unchanged; the group pattern's with its warning sign,
+//  D339), each popover rendered light and dark for eyes, and Try JL Shell's shows a profile path holding the markup's
+//  characters as it is; the spacing slot shows Album spacing for Inline and Group header spacing otherwise, in one
+//  frame. The group pattern block (P9-6): under the header pattern's
 //  line, the box with its action and (?), the field indented under it with PR #26's pattern as its placeholder, its line,
 //  the warning box with its lead and text, then the subgroup pattern. -layoutReport fails a page with a control moved onto
 //  another or out of its card. Each card's labels fit (P9-Q): the library sort note shows whole, and every text a pattern's
@@ -45,6 +47,7 @@
 #import "../src/UI/SimPlaylistPrefsPage.h"
 #include "../src/Core/ConfigDefaults.h"
 #include "../src/Core/DisplayStyle.h"
+#include "../src/Core/HelpMarkup.h"
 #include "../src/Core/PatternWarnings.h"
 #include "../src/Core/PrefsControls.h"
 #include "../src/Core/PrefsText.h"
@@ -166,28 +169,43 @@ NSTextField *findLabel(NSView *view, NSString *text) {
     return nil;
 }
 
-NSTextField *popoverLabel(NSButton *button) {
+// A (?) popover's text view (P11-1: a text view, formatted, where it was a label).
+NSTextView *popoverTextView(NSButton *button) {
     NSPopover *popover = [SimPlaylistPrefsCards helpPopoverForButton:button];
     for (NSView *sub in popover.contentViewController.view.subviews) {
-        if ([sub isKindOfClass:[NSTextField class]]) return (NSTextField *)sub;
+        if ([sub isKindOfClass:[NSTextView class]]) return (NSTextView *)sub;
     }
     return nil;
 }
 
 NSString *popoverText(NSButton *button) {
-    return popoverLabel(button).stringValue;
+    return popoverTextView(button).string;
 }
 
-// Whether a (?) popover shows its whole text: its label as tall as the text wrapped at the label's width, and inside the
-// popover's view (D339: the group pattern's text carries a warning sign, drawn from the emoji font).
+// What a (?) text in Core/HelpMarkup.h's markup shows: its markers gone.
+NSString *shownText(const char *markup) {
+    return ns(simplaylist::help_markup::plainText(markup).c_str());
+}
+
+// Whether a (?) popover shows its whole text: its text view as tall as the text laid out afresh at the view's width
+// (TextKit 1, no padding), and inside the popover's view (D339: the group pattern's text carries a warning sign, drawn
+// from the emoji font).
 bool popoverFits(NSButton *button) {
-    NSTextField *label = popoverLabel(button);
-    if (!label) return false;
-    const NSRect frame = label.frame;
-    const CGFloat whole = [label.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height;
-    const NSRect content = label.superview.bounds;
-    return whole <= NSHeight(frame) + 0.5 && NSMinY(frame) >= 0 && NSMaxY(frame) <= NSHeight(content) + 0.001 &&
-           NSMaxX(frame) <= NSWidth(content) + 0.001;
+    NSTextView *view = popoverTextView(button);
+    if (!view) return false;
+    const NSRect frame = view.frame;
+    NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:view.textStorage];
+    NSLayoutManager *layout = [[NSLayoutManager alloc] init];
+    NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSMakeSize(NSWidth(frame), 10000)];
+    container.lineFragmentPadding = 0;
+    [layout addTextContainer:container];
+    [storage addLayoutManager:layout];
+    [layout ensureLayoutForTextContainer:container];
+    const CGFloat whole = NSHeight([layout usedRectForTextContainer:container]);
+    const NSRange glyphs = [layout glyphRangeForTextContainer:container];
+    const NSRect content = view.superview.bounds;
+    return storage.length > 0 && glyphs.length == layout.numberOfGlyphs && whole <= NSHeight(frame) + 0.5 &&
+           NSMinY(frame) >= 0 && NSMaxY(frame) <= NSHeight(content) + 0.001 && NSMaxX(frame) <= NSWidth(content) + 0.001;
 }
 
 bool inside(NSRect outer, NSRect inner) {
@@ -585,7 +603,8 @@ void checkMainPage() {
                            popoverText(c.helpButtons[i]).length > 0;
         }
         CHECK(helpsInOrder, "in their order, each with its text");
-        CHECK([popoverText(c.helpButtons[1]) isEqualToString:ns(prefs_text::kGroupPatternHelp)], "the group pattern's text");
+        CHECK([popoverText(c.helpButtons[1]) isEqualToString:shownText(prefs_text::kGroupPatternHelp)],
+              "the group pattern's text");
 
         if (n > 2) {
             g_context = "renders, " + std::to_string(n) + " columns";
@@ -706,8 +725,20 @@ void checkMainPage() {
         CHECK(button.bezelStyle == NSBezelStyleHelpButton, helps[i].topic);
         CHECK([button.accessibilityLabel isEqualToString:[@"Help: " stringByAppendingString:ns(helps[i].topic)]],
               "Help: <topic>");
-        CHECK([popoverText(button) isEqualToString:ns(helps[i].text)], "its text");
+        CHECK([popoverText(button) isEqualToString:shownText(helps[i].text)], "its text, formatted");
         CHECK(popoverFits(button), "its popover shows the whole text");
+        NSTextView *view = popoverTextView(button);
+        CHECK(view.selectable && !view.editable, "selectable, not editable");
+        CHECK(NSWidth(view.superview.frame) == 368 && NSWidth(view.frame) == 340, "the popover 368 wide, its text 340");
+        // For eyes: each popover as it shows, light and dark (no pixel goldens).
+        for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+            NSView *content = view.superview;
+            NSBitmapImageRep *rep = render(content, appearance);
+            const std::string name = "prefs-help-" + std::to_string(i + 1) +
+                                     (appearance == NSAppearanceNameAqua ? "-light.png" : "-dark.png");
+            CHECK(rep != nil && writePNG(rep, name.c_str()), "rendered for eyes");
+            content.appearance = nil;
+        }
         CHECK(helps[i].anchor != nil && NSMinX(button.frame) >= NSMaxX(helps[i].anchor.frame), "right of its anchor");
     }
 
@@ -956,7 +987,11 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     CHECK(othersStill, "the other cards where they were");
     CHECK_DOUBLE_EQ(c.pageHeight, NSMaxY(card.frame) + kMargin, "the page ends kMargin under the card");
     CHECK_DOUBLE_EQ(NSHeight(c.page.frame), c.pageHeight, "and the page's frame with it");
-    CHECK([popoverText(c.shellHelpButton) isEqualToString:ns(help.c_str())], "the (?) text, the profile's paths in it");
+    CHECK([popoverText(c.shellHelpButton) isEqualToString:shownText(help.c_str())],
+          "the (?) text, the profile's paths in it");
+    CHECK([popoverText(c.shellHelpButton) hasSuffix:ns(simplaylist::shellManualRestoreText(in.profile,
+                                                                                          shellWayBackCopies(in)).c_str())],
+          "the paths as they are");
     CHECK(inside(card.frame, c.shellHelpButton.frame), "the (?) in the card");
 
     CHECK(c.shellGate == gate, "the gate given, or none");
@@ -1087,6 +1122,9 @@ void checkShellCard() {
                     layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, ""), gate,
                                             (what + ", no local profile").c_str());
                 }
+                // P11-1: a profile path holding the (?) markup's characters shows in the popover as it is.
+                layoutAndCheckShellCard(k, inputs(mode, resolves, ShellCardNotice::None, "/Volumes/[Music](https://e.org)/`x`"),
+                                        nil, (std::string(shellTrialModeName(mode)) + ", markup in the path").c_str());
             }
         }
         // P9-L: the way back by hand that deletes UI-Layout.txt (no layout file before the switch), and InShellEdited with

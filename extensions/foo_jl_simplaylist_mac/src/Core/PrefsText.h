@@ -17,6 +17,9 @@
 //
 //  kPrefsTexts lists every text once, for the tests; kPrefsItemLists every pop-up's items.
 //
+//  The (?) texts are written in Core/HelpMarkup.h's markup (P11-1): headings, `code`, steps, a link. Keep playback's and
+//  Try JL Shell's hold none, so the first is still the pre-P9 text character for character.
+//
 //  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsTextsTests.cpp. UTF-8: "…", "›", "⌥" and "•" are typographic
 //  characters, not emoji, and so is "·". The one emoji is the warning sign (U+26A0 U+FE0F, then a space) that opens the
 //  "right fix" paragraph of the group pattern's (?) text, at the user's request (D339). It is written as escapes, so this
@@ -211,20 +214,35 @@ inline constexpr const char *kBackUnconfirmed =
     "Your layout was written back, but it couldn't be checked ({reason}). Nothing restarts; this page shows where the "
     "trial stands.";
 
-// The (?) buttons: each one's topic (its accessibility label is "Help: <topic>") and text.
+// The (?) buttons: each one's topic (its accessibility label is "Help: <topic>") and text. The texts are written in
+// Core/HelpMarkup.h's markup (P11-1): "# " a heading, `code`, "1. " a step, [text](address) a link, an empty line a gap.
 inline constexpr const char *kPatternSyntaxTopic = "Pattern syntax";
+// Ends with a link to the Title Formatting Reference on the foobar2000 wiki (D353; hydrogenaudio's bot guard answers
+// curl with 403, so the address is unverified from a script).
 inline constexpr const char *kPatternSyntaxHelp =
-    "Patterns use foobar2000's title formatting. Field names keep their spaces: %artist%, %album artist%, %album%, "
-    "%title%, %tracknumber%, %discnumber%, %date%, %length%. %album artist% falls back to %artist% when a track has no "
-    "album artist tag.\n"
+    "Patterns use foobar2000's title formatting.\n"
     "\n"
-    "[ … ] shows its contents only when a field inside has a value: [Disc %discnumber%] shows \"Disc 2\" when the "
+    "# Fields\n"
+    "Field names keep their spaces: `%artist%`, `%album artist%`, `%album%`, `%title%`, `%tracknumber%`, "
+    "`%discnumber%`, `%date%`, `%length%`. `%album artist%` falls back to `%artist%` when a track has no album artist "
+    "tag.\n"
+    "\n"
+    "# Optional parts\n"
+    "`[ … ]` shows its contents only when a field inside has a value: `[Disc %discnumber%]` shows \"Disc 2\" when the "
     "track has a disc number, and nothing when it hasn't.\n"
     "\n"
-    "$if2(%a%,%b%) uses %a%, or %b% when %a% is empty, for example $if2(%album artist%,%artist%).\n"
+    "# Fallbacks\n"
+    "`$if2(%a%,%b%)` uses `%a%`, or `%b%` when `%a%` is empty, for example `$if2(%album artist%,%artist%)`.\n"
     "\n"
+    "# Where groups start\n"
     "A new group starts wherever the header pattern gives a different text from the track before, or the group "
-    "pattern does when that option is on. Each preview formats the focused track of the active playlist.";
+    "pattern does when that option is on.\n"
+    "\n"
+    "# Previews\n"
+    "Each preview formats the focused track of the active playlist.\n"
+    "\n"
+    "[Title Formatting Reference (foobar2000 wiki)]"
+    "(https://wiki.hydrogenaudio.org/index.php?title=Foobar2000:Title_Formatting_Reference)";
 
 inline constexpr const char *kGroupPatternTopic = "Group pattern";
 inline constexpr const char *kGroupPatternHelp =
@@ -234,8 +252,8 @@ inline constexpr const char *kGroupPatternHelp =
     "With this option on, the header pattern still names the group, from its first track, and this pattern decides "
     "which neighbouring tracks form one group, even when their header text differs.\n"
     "\n"
-    "Example: header [%album artist% - ][%album%] and group pattern ['['%date%']' ][%album%] show a compilation whose "
-    "tracks carry different album artists as one group.\n"
+    "Example: header `[%album artist% - ][%album%]` and group pattern `['['%date%']' ][%album%]` show a compilation "
+    "whose tracks carry different album artists as one group.\n"
     "\n"
     // The warning sign, U+26A0 U+FE0F (D339), then a space.
     "\xE2\x9A\xA0\xEF\xB8\x8F "
@@ -253,11 +271,11 @@ inline constexpr const char *kTryALineHelp =
     "To try one:\n"
     "1. Choose a playlist and click Copy Line.\n"
     "2. Open View › Layout › Edit Layout…\n"
-    "3. Replace an existing simplaylist line with the copied one, or paste it on a new line where another panel "
+    "3. Replace an existing `simplaylist` line with the copied one, or paste it on a new line where another panel "
     "should go, indented like its neighbours (one space per level).\n"
     "4. Click Apply.\n"
     "\n"
-    "To undo it, change the line back to simplaylist (or delete it) and click Apply. Before a bigger change, copy "
+    "To undo it, change the line back to `simplaylist` (or delete it) and click Apply. Before a bigger change, copy "
     "your layout text somewhere safe.";
 
 inline constexpr const char *kKeepPlayingTopic = "Keep playback in its playlist";
