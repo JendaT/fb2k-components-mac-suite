@@ -585,9 +585,12 @@ void SpectrumAnalyzer::ensureStream() {
 
 void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
                                        std::chrono::steady_clock::time_point attemptAt) {
-    // Timed from the first attempt the stream reported a playback time for,
-    // so neither time hidden (no attempts) nor time stopped counts; a stream
-    // that was warm when first read reports about 0 ms.
+    // Timed from the first attempt the stream reported a playback time for;
+    // an attempt with no time restarts it. Attempts come only from ticks
+    // while the view is shown and its window uncovered, so a stream that
+    // warmed up while hidden, before its first attempt, reports about 0 ms.
+    // A hide does not restart the timing: hidden or covered after the first
+    // attempt with a time and before audio came, that time counts too.
     if (!hasTime) { _readyTiming = false; return; }
     if (!_readyTiming) { _readyTiming = true; _readyFrom = attemptAt; }
     if (!gotData) return;

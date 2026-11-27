@@ -404,8 +404,11 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
 
         bool live = _analyzer->tick(dt);
         if (live && _shownAt > 0) {
-            // Should not happen now that the stream outlives a hide; says so
-            // if it does.
+            // The panel keeps its stream through a hide, so it starts at once
+            // and should not log this. The full-screen window's controller
+            // creates its own stream when its view enters that window, and a
+            // new stream waits about one output buffer for audio, so a
+            // full-screen open during playback is expected to log it.
             const double ms = (now - _shownAt) * 1000.0;
             if (_shownPlaying && ms > 250.0) {
                 FB2K_console_formatter() << "[Spectrum] first live frame " << (int)ms << " ms after shown";
