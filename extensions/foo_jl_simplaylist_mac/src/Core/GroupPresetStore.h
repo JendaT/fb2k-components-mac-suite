@@ -46,6 +46,11 @@ NS_ASSUME_NONNULL_BEGIN
 // NO if nothing was written.
 + (BOOL)savePresets:(NSArray<GroupPreset *> *)presets activeIndex:(NSInteger)index;
 
+// Adds the default presets' "Album artist - album / cover" (GroupPresetAlbumArtistName) to the stored list once, by the
+// flag kAlbumArtistPresetAdded (addGroupPresetOnce in GroupPreset.h says when). At on_init, before a panel or the
+// preferences page reads the list: opening the page still writes nothing (P9-D8). The console says when it appends.
++ (GroupPresetAddition)addAlbumArtistPresetOnce;
+
 @end
 
 NS_ASSUME_NONNULL_END

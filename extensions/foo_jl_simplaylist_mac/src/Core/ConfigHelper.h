@@ -46,6 +46,10 @@ static const char* const kGroupPresets = "group_presets";
 // A kGroupPresets that couldn't be decoded in full, copied here before anything replaces it, and
 // never read by the code except to see if the copy is already there.
 static const char* const kGroupPresetsCorrupt = "group_presets.corrupt";
+// Set (1) once the preset "Album artist - album / cover" has been added to the stored list, found there, or found in no
+// stored list (the defaults hold it), so it is added once and a user who removes it never gets it back (D356, P11-2;
+// Core/GroupPreset.h, addGroupPresetOnce).
+static const char* const kAlbumArtistPresetAdded = "preset_album_artist_added";
 
 // Column configuration keys
 static const char* const kColumns = "columns";
@@ -425,7 +429,8 @@ inline void setSharedConfigGuid(const char* key, const GUID& value) {
     setSharedConfigString(key, pfc::print_guid(value).c_str());
 }
 
-// Default group presets JSON
+// Default group presets JSON. The first two are P8's, unchanged (P9-D9); the third shows the album artist and groups by
+// album and folder (D356, P11-2; Core/GroupPreset.h's GroupPresetAlbumArtistName), and goes into stored lists once.
 inline const char* getDefaultGroupPresetsJSON() {
     return R"JSON({
   "presets": [
@@ -454,6 +459,26 @@ inline const char* getDefaultGroupPresetsJSON() {
         "pattern": "[%album%]",
         "display": "text"
       },
+      "group_column": {
+        "pattern": "[%album%]",
+        "display": "front"
+      },
+      "subgroups": [
+        {
+          "pattern": "[Disc %discnumber%]",
+          "display": "text"
+        }
+      ]
+    },
+    {
+      "name": "Album artist - album / cover",
+      "sorting_pattern": "%path_sort%",
+      "header": {
+        "pattern": "[%album artist% - ][%album%]",
+        "display": "text"
+      },
+      "grouping_pattern": "[%album%]|$directory_path(%path%)",
+      "grouping_pattern_enabled": true,
       "group_column": {
         "pattern": "[%album%]",
         "display": "front"

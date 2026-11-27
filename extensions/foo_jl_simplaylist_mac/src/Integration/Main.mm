@@ -15,6 +15,7 @@
 #import "../UI/SimPlaylistController.h"
 #import "PlaylistCallbacks.h"
 #import "ShellDependency.h"
+#import "../Core/GroupPresetStore.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -94,6 +95,9 @@ class simplaylist_init : public initquit {
 public:
     void on_init() override {
         SPL_MARK(on_init);
+        // The preset "Album artist - album / cover" goes into a stored preset list once (D356, P11-2), before a panel
+        // reads the list; the active preset stays.
+        [GroupPreset addAlbumArtistPresetOnce];
         SimPlaylistCallbackManager::instance().initCallbacks();
         // Try JL Shell's install (p9-design P9-10): jl_dependency's resume note, read once; acted on only after an
         // install from SimPlaylist's page. Nothing of the shell trial runs at launch (P9-D17).

@@ -12,6 +12,8 @@
 static const NSInteger kGroupPresetSchema = 1;
 
 NSString *const GroupPresetDefaultGroupingPattern = @"['['%date%']' ][%album%]";
+NSString *const GroupPresetAlbumArtistName = @"Album artist - album / cover";
+NSString *const GroupPresetAlbumFolderGroupingPattern = @"[%album%]|$directory_path(%path%)";
 
 // A stored object with the known fields put over it.
 static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary *known) {
@@ -305,3 +307,25 @@ static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary 
 }
 
 @end
+
+GroupPresetAddition addGroupPresetOnce(GroupPreset *preset, const GroupPresetAdditionIO &io) {
+    if (io.added()) return GroupPresetAdditionAlreadyAdded;
+    std::string stored;
+    const simplaylist_config::ConfigRead read = io.readStored(stored);
+    if (read == simplaylist_config::ConfigRead::Unreadable) return GroupPresetAdditionStopped;
+    if (read == simplaylist_config::ConfigRead::Missing) {
+        return io.markAdded() ? GroupPresetAdditionInDefaults : GroupPresetAdditionStopped;
+    }
+    NSString *json = [NSString stringWithUTF8String:stored.c_str()];
+    if (![GroupPreset isWholePresetsJSON:json]) return GroupPresetAdditionStopped;
+    NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:json];
+    for (GroupPreset *existing in presets) {
+        if ([existing.name isEqualToString:preset.name]) {
+            return io.markAdded() ? GroupPresetAdditionNameTaken : GroupPresetAdditionStopped;
+        }
+    }
+    NSInteger active = [GroupPreset activeIndexFromJSON:json];
+    if (active < 0 || active >= (NSInteger)presets.count) active = 0;
+    if (!io.save([presets arrayByAddingObject:preset], active)) return GroupPresetAdditionStopped;
+    return io.markAdded() ? GroupPresetAdditionAppended : GroupPresetAdditionStopped;
+}

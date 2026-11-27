@@ -4691,7 +4691,7 @@ shell_trial file=saved|state|edited vh=<sha256>|none|error bytes=<n>|-
   line of its own: `probe_sandbox.sh`'s `SPL_CENSUS_KEYS` for SimPlaylist (every key `src/Core/ConfigHelper.h` names,
   `probe_report_check.py` holds the two to one set, then `schema`, `welcome_seen` (which `ConfigHelper.h` names from Z5, kept
   after `schema` so the lines keep their order) and the two retired keys 1.6.x left,
-  `subgroup_height` and `active_preset_index`), and the four suite keys of `shared/JLPlayRouterCore.h` for jl. `table` is the
+  `subgroup_height` and `active_preset_index`, then `preset_album_artist_added`, P11-2's flag), and the four suite keys of `shared/JLPlayRouterCore.h` for jl. `table` is the
   tables it's in, `vh` the sha256 of its rows, each its table and value (Python's `repr`) and sorted, `none` with no row. A
   **family** is the rest, by counts and hashes only, never a name, as its names hold playlist GUIDs and names: `anchors`
   (`scroll_anchor.g.<GUID>`), `v1anchors` (`scroll_anchor.<sanitized name>`, 1.6.x's), `v1cache` (`group_cache.<sanitized
@@ -4792,8 +4792,9 @@ run shows SimPlaylist writing in its own keys by itself, as the scroll anchors a
 name an `spl:` code either. The verdict names what it let through as `(SimPlaylist's own writes allowed: ...)`, after the
 host's. Beside the trial kinds and `panels_bound`, a line's first word may be `migrating`: a launch whose census before has no
 `foo_simplaylist_mac.schema` key, SimPlaylist 2.0's first launch on that profile, which runs the one-time migrations (the
-schema, the anchors by GUID, column ids and `columns.pre_ids`), as the first launch on every fresh copy of base does (base is
-a clone of a profile from before 2.0) and no later launch on the copy. Its `*` lines come from the second launch on a copy
+schema, the anchors by GUID, column ids and `columns.pre_ids`, and from P11-2 the preset "Album artist - album / cover"
+added once: its flag, and the stored preset list when base has one), as the first launch on every fresh copy of base does
+(base is a clone of a profile from before 2.0) and no later launch on the copy. Its `*` lines come from the second launch on a copy
 (p8-design L3), its `migrating` lines from a first. `--spl-allow <file>` takes another file. It ships with one line, from
 the design rather than a control (Z8): `* spl:v1cache`, the sweep's removal of 1.6.x's group cache rows, which comes in the
 first launch on a copy that runs past the sweep's 30 s, if base has such rows, first or later, and never again on that

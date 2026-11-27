@@ -2,7 +2,8 @@
 //  GroupPresetTests.mm
 //  foo_simplaylist_mac
 //
-//  Unit tests for the GroupPreset model and its JSON codec.
+//  Unit tests for the GroupPreset model and its JSON codec, and the default presets: P8's two unchanged, then the album
+//  artist preset (D356, P11-2; Tests/AlbumArtistPresetTests.mm tests what it groups and adding it once).
 //
 //  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
 //  Nothing here touches the config store — GroupPreset.mm is deliberately free
@@ -608,17 +609,43 @@ int main(void) {
     }
 
     {
-        g_context = "group pattern: the default presets are unchanged";
+        g_context = "the default presets: P8's two unchanged (P9-D9), then the album artist preset (D356)";
         NSString *defaults = defaultPresetsJSONText();
         CHECK(defaults != nil, "found in ConfigHelper.h");
         if (defaults) {
-            // The literal bytes as P8 left them: P9-D9 keeps the default presets as they are.
-            CHECK(fnv1a(defaults) == 0xa219e68b8fa42706ULL, "byte for byte");
-            CHECK([defaults rangeOfString:@"grouping_pattern"].location == NSNotFound, "no group pattern in them");
+            // The literal's bytes, so any edit to it is seen here: before P11-2 they hashed to 0xa219e68b8fa42706.
+            CHECK(fnv1a(defaults) == 0x709853fbc947ed3cULL, "byte for byte");
+            // P8's two presets as P8 wrote them, frozen here: P9-D9 keeps them as they are.
+            NSString *p8 = @"[{\"name\": \"Artist - album / cover\", \"sorting_pattern\": \"%path_sort%\", "
+                           @"\"header\": {\"pattern\": \"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]\", "
+                           @"\"display\": \"text\"}, \"group_column\": {\"pattern\": \"[%album%]\", \"display\": "
+                           @"\"front\"}, \"subgroups\": [{\"pattern\": \"[Disc %discnumber%]\", \"display\": "
+                           @"\"text\"}]}, {\"name\": \"Album\", \"sorting_pattern\": \"%path_sort%\", \"header\": "
+                           @"{\"pattern\": \"[%album%]\", \"display\": \"text\"}, \"group_column\": {\"pattern\": "
+                           @"\"[%album%]\", \"display\": \"front\"}, \"subgroups\": [{\"pattern\": \"[Disc "
+                           @"%discnumber%]\", \"display\": \"text\"}]}]";
+            NSArray *frozen = [NSJSONSerialization JSONObjectWithData:[p8 dataUsingEncoding:NSUTF8StringEncoding]
+                                                              options:0
+                                                                error:nil];
+            NSArray *stored = rootOf(defaults)[@"presets"];
+            CHECK([frozen isKindOfClass:[NSArray class]] && frozen.count == 2, "the frozen copy reads");
+            CHECK(stored.count == 3, "three presets");
+            CHECK(stored.count == 3 && [[stored subarrayWithRange:NSMakeRange(0, 2)] isEqual:frozen],
+                  "the first two field for field as P8 wrote them, with no group pattern");
+            CHECK([rootOf(defaults)[@"active_index"] isEqual:@0], "the first active");
             NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:defaults];
-            CHECK_EQ(presets.count, 2, "two presets");
-            for (GroupPreset *preset in presets) {
-                CHECK(!preset.groupingPatternEnabled && preset.groupingPattern.length == 0, preset.name.UTF8String);
+            CHECK_EQ(presets.count, 3, "three read");
+            if (presets.count == 3) {
+                CHECK([namesOf(presets) isEqualToArray:(@[@"Artist - album / cover", @"Album",
+                                                          GroupPresetAlbumArtistName])],
+                      "the album artist preset last");
+                for (NSUInteger i = 0; i < 2; i++) {
+                    CHECK(!presets[i].groupingPatternEnabled && presets[i].groupingPattern.length == 0,
+                          presets[i].name.UTF8String);
+                }
+                CHECK(presets[2].groupingPatternEnabled &&
+                          [presets[2].groupingPattern isEqualToString:GroupPresetAlbumFolderGroupingPattern],
+                      "its group pattern on (Tests/AlbumArtistPresetTests.mm checks the rest)");
             }
             NSString *saved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:defaults];
             CHECK([rootOf(saved)[@"presets"] isEqual:rootOf(defaults)[@"presets"]], "a save writes them field for field");

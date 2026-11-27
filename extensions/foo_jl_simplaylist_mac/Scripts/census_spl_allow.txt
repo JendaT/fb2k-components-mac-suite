@@ -28,3 +28,5 @@ migrating spl:columns  the one-time column id migration rewrites the column docu
 migrating spl:custom_columns  the same migration rewrites the custom columns document
 migrating spl:columns.pre_ids  the migration keeps the document as it was before ids, once
 * spl:anchors  scroll positions by playlist GUID, saved at quit; a first launch also copies 1.6.x's anchors to GUID keys
+migrating spl:preset_album_artist_added  the first launch with P11-2's build flags the preset added once (D356)
+migrating spl:group_presets  and appends "Album artist - album / cover" to a stored preset list that lacks it, once

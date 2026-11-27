@@ -116,7 +116,8 @@ inline Tracks withDerivedKeys(Tracks tracks) {
     return tracks;
 }
 
-void checkSameLayoutImpl(const GroupLayout &got, const GroupLayout &want, const char *what, const char *file, int line) {
+inline void checkSameLayoutImpl(const GroupLayout &got, const GroupLayout &want, const char *what, const char *file,
+                                int line) {
     g_checks++;
     const bool same = equalRaw(got, want) && [got.groupDurations isEqualToArray:want.groupDurations] &&
                       got.specKey == want.specKey;
@@ -133,7 +134,7 @@ void checkSameLayoutImpl(const GroupLayout &got, const GroupLayout &want, const 
 #define checkSameLayout(got, want, what) checkSameLayoutImpl(got, want, what, __FILE__, __LINE__)
 
 // Every group the same size, each one disc.
-Tracks evenTracks(size_t count, size_t groupSize) {
+inline Tracks evenTracks(size_t count, size_t groupSize) {
     Tracks tracks(count);
     for (size_t i = 0; i < count; i++) {
         tracks[i].header = "Album " + std::to_string(i / groupSize);

@@ -93,4 +93,31 @@ static bool copyPresetsAsideIfDamaged(const std::string &stored) {
     return simplaylist_config::setConfigStringChecked(simplaylist_config::kGroupPresets, json.UTF8String);
 }
 
++ (GroupPresetAddition)addAlbumArtistPresetOnce {
+    GroupPreset *albumArtist = nil;
+    NSString *defaults = [NSString stringWithUTF8String:simplaylist_config::getDefaultGroupPresetsJSON()];
+    for (GroupPreset *preset in [self presetsFromJSON:defaults]) {
+        if ([preset.name isEqualToString:GroupPresetAlbumArtistName]) albumArtist = preset;
+    }
+    if (!albumArtist) return GroupPresetAdditionStopped;
+
+    GroupPresetAdditionIO io;
+    io.added = [] { return simplaylist_config::getConfigInt(simplaylist_config::kAlbumArtistPresetAdded, 0) != 0; };
+    io.readStored = [](std::string &json) {
+        return simplaylist_config::readConfigString(simplaylist_config::kGroupPresets, json);
+    };
+    io.save = [](NSArray<GroupPreset *> *presets, NSInteger index) {
+        return (bool)[GroupPreset savePresets:presets activeIndex:index];
+    };
+    io.markAdded = [] {
+        return simplaylist_config::setConfigIntConfirmed(simplaylist_config::kAlbumArtistPresetAdded, 1);
+    };
+    const GroupPresetAddition outcome = addGroupPresetOnce(albumArtist, io);
+    if (outcome == GroupPresetAdditionAppended) {
+        FB2K_console_formatter() << "[SimPlaylist] Added the group preset \"" << GroupPresetAlbumArtistName.UTF8String
+                                 << "\" to Preferences";
+    }
+    return outcome;
+}
+
 @end
