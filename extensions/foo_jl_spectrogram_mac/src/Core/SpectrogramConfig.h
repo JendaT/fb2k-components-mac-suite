@@ -69,6 +69,11 @@ constexpr uint32_t kDefaultBgColorDark    = 0xFF161616;
 constexpr uint32_t kDefaultGridColorLight = 0xFF808080;
 constexpr uint32_t kDefaultGridColorDark  = 0xFF909090;
 
+// Which pair the panel draws with: the one for foobar2000's appearance, or
+// always the light or the dark one
+enum ColorMode { ColorModeSystem = 0, ColorModeLight = 1, ColorModeDark = 2 };
+constexpr int      kDefaultColorMode = ColorModeSystem;
+
 // --- Config keys (stored under kConfigPrefix) ---
 static const char* const kConfigPrefix     = "foo_jl_spectrogram.";
 static const char* const kKeyFftSize        = "fft_size";
@@ -95,6 +100,7 @@ static const char* const kKeyBgColorLight   = "bg_color_light";
 static const char* const kKeyBgColorDark    = "bg_color_dark";
 static const char* const kKeyGridColorLight = "grid_color_light";
 static const char* const kKeyGridColorDark  = "grid_color_dark";
+static const char* const kKeyColorMode      = "color_mode";   // ColorMode
 // Custom colormap: floor, low, mid, peak (see spectrogram_colormap::kCustomStops)
 static const char* const kKeyCustomColors[] = {
     "custom_color_floor", "custom_color_low", "custom_color_mid", "custom_color_peak"

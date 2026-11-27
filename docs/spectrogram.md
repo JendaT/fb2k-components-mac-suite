@@ -112,6 +112,7 @@ Changing the frequency scale or range clears the picture, since older columns wo
 | Floor, Low, Mid, Peak | The four colors of the ramp; filled in by the chosen preset, editing one switches to Custom | | From Inferno |
 | Panel: Background | Margins around the plot, one color for Light mode and one for Dark mode; labels are derived from it so they stay readable | | Light gray / near-black |
 | Panel: Grid | Color of the frequency lines across the plot, for Light mode and Dark mode | | Neutral gray |
+| Panel: Use | Which pair is drawn: System follows foobar2000's light or dark appearance; Light mode or Dark mode keeps one | System, Light mode, Dark mode | System |
 | Grid opacity | Opacity of those lines (0% hides them) | 0-100% | 15% |
 
 Choosing a theme ramp also sets the panel colors to that Spectrum Analyzer theme's.

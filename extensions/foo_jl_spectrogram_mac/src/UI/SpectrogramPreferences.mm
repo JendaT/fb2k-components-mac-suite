@@ -55,6 +55,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     NSColorWell   *_bgColorDarkWell;
     NSColorWell   *_gridColorLightWell;
     NSColorWell   *_gridColorDarkWell;
+    NSPopUpButton *_colorModePopup;
     NSSlider      *_gridOpacitySlider;
     NSTextField   *_gridOpacityLabel;
 
@@ -371,7 +372,12 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
         }
         y += 28;
     }
-    [self addHint:@"Margins around the plot; labels take their colour from the background." x:x y:&y width:w lines:1];
+    // Which pair is drawn: in ColorMode order
+    [self addSmallLabel:@"Use" frame:NSMakeRect(x, y + 5, 70, 15)];
+    _colorModePopup = [self addPopup:@[ @"System", @"Light mode", @"Dark mode" ]
+                              action:@selector(popupChanged:) x:x + 72 y:&y width:w - 72];
+    [self addHint:@"Margins around the plot; labels take their colour from the background. System "
+                   "follows foobar2000's light or dark appearance." x:x y:&y width:w lines:2];
     y += kRowGap;
 
     _gridOpacityLabel = [self addHeading:@"Grid opacity" valueX:x y:&y width:w];
@@ -483,6 +489,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     [self selectIndexPopup:_windowPopup index:getConfigInt(kKeyWindow, kDefaultWindow)];
     [self selectIndexPopup:_channelPopup index:getConfigInt(kKeyChannel, kDefaultChannel)];
     [self selectIndexPopup:_freqScalePopup index:getConfigInt(kKeyFreqScale, kDefaultFreqScale)];
+    [self selectIndexPopup:_colorModePopup index:getConfigInt(kKeyColorMode, kDefaultColorMode)];
     if (![_colormapPopup selectItemWithTag:getConfigInt(kKeyColormap, kDefaultColormap)])
         [_colormapPopup selectItemWithTag:kDefaultColormap];
     if (![_freqFontPopup selectItemWithTag:getConfigInt(kKeyFreqFontSize, kDefaultFreqFontSize)])
@@ -576,6 +583,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     else if (sender == _scrollSpeedPopup) setConfigInt(kKeyScrollSpeed, _scrollSpeedPopup.selectedItem.tag);
     else if (sender == _orientationPopup) setConfigInt(kKeyOrientation, _orientationPopup.selectedItem.tag);
     else if (sender == _fullScreenOrientationPopup) setConfigInt(kKeyFullScreenOrientation, _fullScreenOrientationPopup.selectedItem.tag);
+    else if (sender == _colorModePopup)   setConfigInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
     [self notifyChanged];
 }
 
