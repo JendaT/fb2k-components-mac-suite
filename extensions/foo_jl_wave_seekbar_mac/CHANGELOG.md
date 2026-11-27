@@ -2,6 +2,17 @@
 
 All notable changes to Waveform Seekbar will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **JL Shell**: A compact waveform fills the shell's player bar (no ruler, level scale or margins, no wheel zoom); its top band gets a large one with the time ruler; in every shell slot no background, blur or corners of its own, and the window's light or dark appearance.
+
+### Fixed
+- **Window resize**: Resizing the window no longer rebuilds the waveform at every step; it is drawn stretched until the resize ends, then rebuilt once.
+
+### Technical
+- **Decode-ahead reserve**: Kept per seekbar, so one going away (a layout change, a shell preset switch) clears only its own, whatever order a host builds and tears them down in.
+
 ## [2.1.1] - 2026-11-27
 
 ### Added

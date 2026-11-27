@@ -95,8 +95,13 @@ void setLowLatency(const void *owner, bool on);
 // reserve's and while hovering alike (INFINITY: no bound); towards a track's
 // end it goes down to 0 so the change to the next track happens live. See
 // LoopEngine::setReserveSeconds and setAheadCapSeconds.
-// A pair older than kFreshSeconds lapses (no reserve, no cap).
-void setReserve(double seconds, double aheadCap);
+// A pair older than kFreshSeconds lapses (no reserve, no cap). The last
+// seekbar (`owner`) to send one owns it until another sends.
+void setReserve(const void *owner, double seconds, double aheadCap);
+// No reserve and no cap, at once, but only when `owner` sent the last pair:
+// a seekbar going away (or stopping its checks) leaves another's alone, in
+// whatever order a host tears one down and builds the next
+void clearReserve(const void *owner);
 
 // foobar2000's output buffer is what delays every change. While the mixer
 // is on it is set to `mixerMs` (0: left alone); the user's own is kept and

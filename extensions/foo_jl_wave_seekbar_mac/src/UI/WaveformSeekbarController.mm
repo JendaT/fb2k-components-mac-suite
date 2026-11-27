@@ -15,6 +15,7 @@
 #import "../Core/WaveformConfig.h"
 #include "../Core/WaveformGeometry.h"
 #include "../Core/PhraseMarkers.h"
+#include "../Core/ShellHostParams.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 #include "../Integration/BeatLoop.h"
 #include <cmath>
@@ -48,6 +49,10 @@ public:
     __weak NSWindow *_observedWindow;               // whose screen changes resize a locked width or height
     NSTimer *_analysisWatchdog;                     // Breaks a stuck "Analyzing..." state
     int _analysisRetries;                           // Re-requests already spent on this track
+    // Where the host shows the seekbar and how, from init (before loadView);
+    // a settings reload never writes them
+    waveseek_host::HostSlot _hostSlot;
+    waveseek_host::SlotPresentation _host;
 }
 
 @property (nonatomic, readwrite) WaveformSeekbarView *waveformView;
@@ -58,24 +63,37 @@ public:
 @implementation WaveformSeekbarController
 
 - (instancetype)init {
+    return [self initWithParameters:nil];
+}
+
+- (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _isPaused = NO;
+        _hostSlot = waveseek_host::fromParameters(parameters);
+        _host = waveseek_host::presentationFor(_hostSlot);
+        if (waveseek_host::inShell(_hostSlot)) {
+            const char *slot = _hostSlot == waveseek_host::HostSlot::ShellBar ? "bar (compact)"
+                             : _hostSlot == waveseek_host::HostSlot::ShellTop ? "top (large)" : "other";
+            FB2K_console_formatter() << "[WaveSeek] JL Shell slot: " << slot;
+        }
     }
     return self;
 }
 
 - (void)loadView {
-    // Container hosts an optional blur view behind the waveform (glass mode)
+    // Container hosts an optional blur view behind the waveform (glass mode).
+    // In a JL Shell slot it clips nothing: the shell's panel has the corners.
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 80)];
     container.wantsLayer = YES;
-    container.layer.cornerRadius = 6.0;
-    container.layer.masksToBounds = YES;
+    container.layer.cornerRadius = _host.containerRadius;
+    container.layer.masksToBounds = _host.containerRadius > 0.0;
 
     // Create the waveform view programmatically
     WaveformSeekbarView *view = [[WaveformSeekbarView alloc] initWithFrame:container.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     view.delegate = self;  // Set delegate for context menu events
+    if (waveseek_host::inShell(_hostSlot)) [view setHostPresentation:_host];
     self.waveformView = view;
 
     [container addSubview:view];
@@ -86,11 +104,15 @@ public:
 }
 
 // Light or Dark pins the panel's appearance, so the colours, the overlays'
-// text and the glass all follow it; System leaves foobar2000's
+// text and the glass all follow it; System leaves foobar2000's. In a JL Shell
+// slot the stored choice is ignored (kept for classic layouts): the seekbar
+// follows the shell's window, so it never draws dark colours on a light bar.
 - (void)updateColorMode {
     using namespace waveform_config;
     NSAppearanceName name = nil;
-    switch (getConfigInt(kKeyColorMode, kDefaultColorMode)) {
+    const int64_t mode = _host.colourPin == waveseek_host::ColourPin::Honour
+                             ? getConfigInt(kKeyColorMode, kDefaultColorMode) : ColorModeSystem;
+    switch (mode) {
         case ColorModeLight: name = NSAppearanceNameAqua; break;
         case ColorModeDark: name = NSAppearanceNameDarkAqua; break;
         default: break;
@@ -99,9 +121,10 @@ public:
     self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
+// In a JL Shell slot there is no blur of its own: the shell's surface shows through
 - (void)updateGlassBackground {
     using namespace waveform_config;
-    BOOL glass = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    BOOL glass = _host.ownBlur && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
@@ -217,23 +240,25 @@ public:
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // Minimum size for the UI element
+    // Minimum size for the UI element; a JL Shell slot sizes it instead
     self.view.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:100],
-        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
-    ]];
+    if (_host.requiredMinSize) {
+        [NSLayoutConstraint activateConstraints:@[
+            [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:100],
+            [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
+        ]];
+    }
 
     // Restore a locked width and height (sized for the screen once the view
-    // is in a window)
+    // is in a window). A JL Shell slot ignores the stored locks.
     using namespace waveform_config;
-    if (getConfigBool(kKeyLockWidth, false) && getConfigInt(kKeyLockedWidth, 400) >= kMinLockedWidth) {
+    if (_host.honourLocks && getConfigBool(kKeyLockWidth, false) && getConfigInt(kKeyLockedWidth, 400) >= kMinLockedWidth) {
         _widthLocked = YES;
         _widthConstraint = [self.view.widthAnchor constraintEqualToConstant:[self lockedLength:YES]];
         _widthConstraint.priority = NSLayoutPriorityRequired;
         _widthConstraint.active = YES;
     }
-    if (getConfigBool(kKeyLockHeight, false) && getConfigInt(kKeyLockedHeight, 80) >= kMinLockedHeight) {
+    if (_host.honourLocks && getConfigBool(kKeyLockHeight, false) && getConfigInt(kKeyLockedHeight, 80) >= kMinLockedHeight) {
         _heightLocked = YES;
         _heightConstraint = [self.view.heightAnchor constraintEqualToConstant:[self lockedLength:NO]];
         _heightConstraint.priority = NSLayoutPriorityRequired;
@@ -622,25 +647,28 @@ static const int kAnalysisMaxRetries = 1;
 
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Waveform Seekbar"];
 
-    // Lock Width menu item
-    NSMenuItem *lockWidthItem = [[NSMenuItem alloc]
-        initWithTitle:@"Lock Width"
-        action:@selector(menuToggleLockWidth:)
-        keyEquivalent:@""];
-    lockWidthItem.target = self;
-    lockWidthItem.state = _widthLocked ? NSControlStateValueOn : NSControlStateValueOff;
-    [menu addItem:lockWidthItem];
+    // The locks write global settings: not offered in a JL Shell slot, which sizes the seekbar
+    if (_host.showLockItems) {
+        // Lock Width menu item
+        NSMenuItem *lockWidthItem = [[NSMenuItem alloc]
+            initWithTitle:@"Lock Width"
+            action:@selector(menuToggleLockWidth:)
+            keyEquivalent:@""];
+        lockWidthItem.target = self;
+        lockWidthItem.state = _widthLocked ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:lockWidthItem];
 
-    // Lock Height menu item
-    NSMenuItem *lockHeightItem = [[NSMenuItem alloc]
-        initWithTitle:@"Lock Height"
-        action:@selector(menuToggleLockHeight:)
-        keyEquivalent:@""];
-    lockHeightItem.target = self;
-    lockHeightItem.state = _heightLocked ? NSControlStateValueOn : NSControlStateValueOff;
-    [menu addItem:lockHeightItem];
+        // Lock Height menu item
+        NSMenuItem *lockHeightItem = [[NSMenuItem alloc]
+            initWithTitle:@"Lock Height"
+            action:@selector(menuToggleLockHeight:)
+            keyEquivalent:@""];
+        lockHeightItem.target = self;
+        lockHeightItem.state = _heightLocked ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:lockHeightItem];
 
-    [menu addItem:[NSMenuItem separatorItem]];
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
 
     // Preferences menu item
     NSMenuItem *preferencesItem = [[NSMenuItem alloc]

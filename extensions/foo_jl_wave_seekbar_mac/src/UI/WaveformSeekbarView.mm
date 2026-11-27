@@ -10,7 +10,13 @@
 //  with an overlay of the background shaped by the cursor effect, then the
 //  cursor and overlays. A
 //  theme change, or a change between the Simple styles, recolours the
-//  masks; only a new track, size or style family rebuilds them.
+//  masks; only a new track, size or style family rebuilds them. During a
+//  live resize the composite is drawn stretched, and the masks are rebuilt
+//  once at the new size when it ends.
+//
+//  A host (JL Shell) can set how the seekbar is shown (Core/ShellHostParams.h):
+//  transparent, and in its bar compact (no ruler, gutter or margins, no wheel
+//  zoom) or in its top band with the time ruler.
 //
 
 #import "WaveformSeekbarView.h"
@@ -31,6 +37,7 @@
 #include "../Core/PhraseMarkers.h"
 #include "../Core/BeatJump.h"
 #include "../Core/CursorFx.h"
+#include "../Core/ShellHostParams.h"
 #include "CursorEffectPainter.h"
 #include "../Integration/BeatLoop.h"
 #include "../../../../shared/ThemeColor.h"
@@ -395,13 +402,13 @@ struct BarSegment {
     // The part of the track the waveform shows, and the part the masks show
     // (more than that while the view follows the cursor, so it can move
     // without rebuilding them) with the view's zoom and pixel width they
-    // were built for, and where they were last drawn, in pixels from the
-    // waveform's left edge
+    // were built for, and where they were last drawn from the waveform's
+    // left edge (1:1 in whole pixels, or stretched during a live resize)
     waveseek::ZoomRange _zoom;
     waveseek::ZoomRange _maskZoom;
     double _maskViewZoom;
     size_t _maskViewWidth;
-    long _maskOffsetPx;
+    waveseek::MaskPlacement _maskPlacement;
     size_t _classicBuckets;
     // Following the cursor: the spot it stays at (a fraction across; taken
     // where the cursor is when it comes into view), and when the zoom last
@@ -506,6 +513,9 @@ struct BarSegment {
     double _loopDragBeat;
     waveseek::BeatLoop _loopDragOrigin;
     waveseek::BeatLoop _loopDragPreview;
+    // How the host shows the seekbar: classic unless JL Shell set it. Never
+    // saved, and reloadSettings leaves it alone.
+    waveseek_host::SlotPresentation _host;
 }
 
 @end
@@ -574,7 +584,7 @@ struct BarSegment {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    beatloop::setReserve(0.0, INFINITY);   // a seekbar that goes away asks no decode-ahead
+    beatloop::clearReserve((__bridge const void *)self);   // a seekbar that goes away asks no decode-ahead
     beatloop::setLowLatency((__bridge const void *)self, false);   // nor short steps or the hint
     [self invalidateMasks];
     if (_deviceRGBColorSpace) CGColorSpaceRelease(_deviceRGBColorSpace);
@@ -695,6 +705,23 @@ struct BarSegment {
     [self setNeedsDisplay:YES];
 }
 
+#pragma mark - Host
+
+- (void)setHostPresentation:(const waveseek_host::SlotPresentation &)presentation {
+    _host = presentation;
+    self.layer.cornerRadius = presentation.containerRadius;
+    self.layer.masksToBounds = presentation.containerRadius > 0.0;
+    [self invalidateMasks];   // the waveform's rect may change with the ruler, gutter and margins
+    [self updateColorsForAppearance];
+    [self setNeedsDisplay:YES];
+}
+
+// No fill of its own: the Glass background setting, or a host that shows
+// through. The colours are then derived against the appearance.
+- (BOOL)effectiveGlass {
+    return _glassBackground || _host.transparent;
+}
+
 - (BOOL)isDarkAppearance {
     NSAppearanceName name = [self.effectiveAppearance
         bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
@@ -718,7 +745,7 @@ struct BarSegment {
     // Over glass (or a see-through colour) the guides are derived against
     // the appearance instead.
     theme::RGB background = theme::RGB::fromARGB(bgARGB);
-    if (_glassBackground || ((bgARGB >> 24) & 0xFF) < 128) {
+    if ([self effectiveGlass] || ((bgARGB >> 24) & 0xFF) < 128) {
         background = dark ? kBlack : theme::RGB{ 1, 1, 1 };
     }
     _tokens = theme::deriveTokens(theme::RGB::fromARGB(waveARGB), background);
@@ -1134,7 +1161,7 @@ struct BarSegment {
 #pragma mark - Drawing
 
 - (BOOL)isOpaque {
-    if (self.glassBackground) return NO;
+    if ([self effectiveGlass]) return NO;
     return self.backgroundColor.alphaComponent >= 1.0;
 }
 
@@ -1146,12 +1173,13 @@ struct BarSegment {
         const CGRect bounds = self.bounds;
 
         // In glass mode skip an opaque colour so the blur shows through, but
-        // let a translucent colour act as a tint over the blur
+        // let a translucent colour act as a tint over the blur. A host that
+        // shows through gets no fill at all.
         const CGFloat bgAlpha = self.backgroundColor.alphaComponent;
-        if (!self.glassBackground) {
+        if (![self effectiveGlass]) {
             CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
             CGContextFillRect(context, bounds);
-        } else if (bgAlpha > 0.0 && bgAlpha < 1.0) {
+        } else if (!_host.transparent && bgAlpha > 0.0 && bgAlpha < 1.0) {
             CGContextSetFillColorWithColor(context, self.backgroundColor.CGColor);
             CGContextFillRect(context, bounds);
         }
@@ -1184,9 +1212,12 @@ struct BarSegment {
 }
 
 // The waveform's part of the view, after the scales that are on and fit
-// Height of the time ruler, 0 when it's off or doesn't fit
+// Height of the time ruler, 0 when it's off or doesn't fit. A host may turn
+// the ruler, the gutter and the margins on or off over the settings; the
+// size thresholds still apply.
 - (CGFloat)rulerHeight {
-    return (_showTimeRuler && self.bounds.size.height >= TS(kRulerHeight) + kMinWaveformHeight)
+    return (waveseek_host::resolve(_host.ruler, _showTimeRuler) &&
+            self.bounds.size.height >= TS(kRulerHeight) + kMinWaveformHeight)
         ? TS(kRulerHeight) : 0.0;
 }
 
@@ -1195,10 +1226,10 @@ struct BarSegment {
     const CGFloat ruler = [self rulerHeight];
     r.origin.y += ruler;
     r.size.height -= ruler;
-    if (_showLevelScale && r.size.width >= TS(kGutterWidth) + kMinWaveformWidth) {
+    if (waveseek_host::resolve(_host.gutter, _showLevelScale) && r.size.width >= TS(kGutterWidth) + kMinWaveformWidth) {
         r.size.width -= TS(kGutterWidth);
     }
-    if (r.size.height >= kMinWaveformHeight + 2 * kWaveformMargin) {
+    if (waveseek_host::resolve(_host.margins, true) && r.size.height >= kMinWaveformHeight + 2 * kWaveformMargin) {
         r = CGRectInset(r, 0, kWaveformMargin);
     }
     // On whole pixels: the composite is built at the pixel size and would be
@@ -1291,6 +1322,7 @@ struct BarSegment {
     const bool covered = _masks[0] && pixelH == _maskHeight && _maskFamily == familyOf(_style) && _maskMono == _mono &&
                          _maskViewWidth == pixelW && _maskViewZoom == _zoom.zoom &&
                          from >= _maskZoom.start - grid / 2 && to <= _maskZoom.end() + grid / 2;
+    if (!covered && [self drawStretchedInContext:context rect:rect from:from to:to]) return;
     if (!covered) {
         // Following, once the zoom has settled: a view's width more on each
         // side, on whole pixels of the track; else just what is in view
@@ -1309,12 +1341,49 @@ struct BarSegment {
 
     // At whole pixels, so the composite is never resampled
     const CGFloat scale = [self backingScale];
-    _maskOffsetPx = std::lround((_maskZoom.start - _zoom.start) / grid);
-    const CGRect dest = CGRectMake(rect.origin.x + _maskOffsetPx / scale, rect.origin.y, _maskWidth / scale, rect.size.height);
+    const long offsetPx = std::lround((_maskZoom.start - _zoom.start) / grid);
+    _maskPlacement = waveseek::MaskPlacement{ offsetPx / scale, _maskWidth / scale, offsetPx, false };
+    const CGRect dest = CGRectMake(rect.origin.x + offsetPx / scale, rect.origin.y, _maskWidth / scale, rect.size.height);
     CGContextSaveGState(context);
     CGContextClipToRect(context, rect);
     CGContextDrawImage(context, dest, _composite);
     CGContextRestoreGState(context);
+}
+
+// During a live resize: the cached composite stretched into the new rect
+// instead of masks rebuilt at every step (rebuilt at the masks' size if it
+// was freed). NO when the masks can't stand in (none yet, another style
+// family or channel mode, another zoom, or the view left them).
+- (BOOL)drawStretchedInContext:(CGContextRef)context rect:(CGRect)rect from:(double)from to:(double)to {
+    waveseek::StretchQuery q;
+    q.liveResize = self.inLiveResize;
+    q.haveMasks = _masks[0] != NULL;
+    q.sameShape = _maskFamily == familyOf(_style) && _maskMono == _mono;
+    q.maskViewZoom = _maskViewZoom;
+    q.viewZoom = _zoom.zoom;
+    q.maskStart = _maskZoom.start;
+    q.maskSpan = _maskZoom.span();
+    q.maskWidth = _maskWidth;
+    q.viewFrom = from;
+    q.viewTo = to;
+    if (!waveseek::canStretch(q)) return NO;
+    if (!_composite && ![self buildComposite]) return NO;
+
+    const waveseek::StretchDest d = waveseek::stretchDest(rect.origin.x, rect.size.width, _maskZoom.start,
+                                                          _maskZoom.span(), _zoom.start, _zoom.span());
+    _maskPlacement = waveseek::MaskPlacement{ d.x - rect.origin.x, d.width, 0, true };
+    CGContextSaveGState(context);
+    CGContextClipToRect(context, rect);
+    CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
+    CGContextDrawImage(context, CGRectMake(d.x, rect.origin.y, d.width, rect.size.height), _composite);
+    CGContextRestoreGState(context);
+    return YES;
+}
+
+// One rebuild at the size the resize ended at
+- (void)viewDidEndLiveResize {
+    [super viewDidEndLiveResize];
+    [self setNeedsDisplay:YES];
 }
 
 // Zoomed in with a follow mode on
@@ -1400,7 +1469,7 @@ struct BarSegment {
     if (!self.shadePlayedPortion || self.playedDimming <= 0.0 || self.playbackPosition <= 0.0) return;
 
     NSColor *dimBase = self.backgroundColor;
-    if (self.glassBackground) {
+    if ([self effectiveGlass]) {
         dimBase = [self isDarkAppearance] ? [NSColor blackColor] : [NSColor whiteColor];
     }
     NSColor *bgDeviceColor = [dimBase colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
@@ -1677,7 +1746,7 @@ struct BarSegment {
 - (void)edgesAtX:(CGFloat)x lane:(int)lane amplitude:(CGFloat)amplitude top:(CGFloat *)top bottom:(CGFloat *)bottom {
     *top = *bottom = 0.0;
     const analysis::Columns& r = _readout;
-    const long c = (long)std::floor(x * [self backingScale]) - _maskOffsetPx;
+    const long c = waveseek::maskColumnAt(_maskPlacement, x, [self backingScale], _maskWidth);
     if (r.channels == 0 || c < 0 || c >= (long)r.count) return;
     const bool two = r.channels == 2;
     auto up = [&](int ch) { return std::max(0.0f, r.max[ch][c]); };
@@ -1823,8 +1892,10 @@ struct BarSegment {
     const float flicker = 0.75f + 0.25f * fx::noise1((float)std::fmod(CFAbsoluteTimeGetCurrent(), 1000.0) * 9.0f, 77u);
     // The waveform's silhouette where it was drawn; the cracks anchored at
     // the track's start so they stay put on it as the zone moves along
-    const CGFloat scale = [self backingScale];
-    const CGRect maskRect = CGRectMake(_maskOffsetPx / scale, wave.origin.y, _maskWidth / scale, wave.size.height);
+    // (its pixels per point: the backing scale 1:1, or as stretched during a live resize)
+    const CGFloat scale = _maskPlacement.stretched && _maskPlacement.width > 0.0
+                              ? (CGFloat)(_maskWidth / _maskPlacement.width) : [self backingScale];
+    const CGRect maskRect = CGRectMake(_maskPlacement.x, wave.origin.y, _maskPlacement.width, wave.size.height);
     const fx::EarthColours colours = [self earthColours];
     painter.scorch(context, CGRectMake(playedWidth - zone, wave.origin.y, zone, wave.size.height), _masks[0], maskRect,
                    scale, bounds.size.width * _zoom.acrossOf(0.0), 0.6f + 0.4f * level, flicker, colours,
@@ -2250,7 +2321,7 @@ struct BarSegment {
 
     // The masks' column under the mouse; none beyond the track's ends
     const analysis::Columns& r = _readout;
-    const long column = (long)std::floor((mouseX - rect.origin.x) * scale) - _maskOffsetPx;
+    const long column = waveseek::maskColumnAt(_maskPlacement, mouseX - rect.origin.x, scale, _maskWidth);
     if (column < 0 || column >= (long)r.count) return;
     const size_t c = (size_t)column;
     const double seconds = _zoom.positionAt((mouseX - rect.origin.x) / std::max<CGFloat>(1.0, rect.size.width))
@@ -3146,11 +3217,11 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     if (self.trackDuration > 0.0 && std::isfinite(seconds)) {
         cap = std::max(0.0, (self.trackDuration - seconds - kAheadEndSeconds) / 2.0);
     }
-    beatloop::setReserve(reserve, cap);
+    beatloop::setReserve((__bridge const void *)self, reserve, cap);
 }
 
 - (void)positionChecksStopped {
-    beatloop::setReserve(0.0, INFINITY);
+    beatloop::clearReserve((__bridge const void *)self);
     beatloop::setLowLatency((__bridge const void *)self, false);   // the next check sends it again
 }
 
@@ -3593,7 +3664,8 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 // (or Shift with a wheel) pans while zoomed in, the waveform following the
 // fingers.
 - (void)scrollWheel:(NSEvent *)event {
-    if (![self canZoom]) {
+    // The shell's bar: the wheel is the host's (a slim seekbar zooms by accident)
+    if (_host.wheel == waveseek_host::Wheel::Ignore || ![self canZoom]) {
         [super scrollWheel:event];
         return;
     }

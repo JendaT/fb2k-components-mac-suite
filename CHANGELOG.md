@@ -372,6 +372,14 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
+### [Unreleased]
+
+#### Added
+- **JL Shell**: Compact waveform filling the shell's player bar, large one with the time ruler in its top band; transparent in every shell slot.
+
+#### Fixed
+- **Window resize**: Drawn stretched while the window is resized, rebuilt once at the end.
+
 ### [2.1.1] - 2026-11-27
 
 #### Added

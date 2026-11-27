@@ -142,6 +142,134 @@ void testRedrawThreshold() {
     CHECK_NEAR(positionRedrawThreshold(1.0), 0.001, 1e-12, "a one-pixel view uses the fallback");
 }
 
+// Masks of the whole track, 800 px wide, built for the view at zoom 1
+StretchQuery wholeTrackDuringResize() {
+    StretchQuery q;
+    q.liveResize = true;
+    q.haveMasks = true;
+    q.sameShape = true;
+    q.maskViewZoom = q.viewZoom = 1.0;
+    q.maskStart = 0.0;
+    q.maskSpan = 1.0;
+    q.maskWidth = 800;
+    q.viewFrom = 0.0;
+    q.viewTo = 1.0;
+    return q;
+}
+
+void testCanStretch() {
+    TEST_CASE("live resize: when to stretch");
+
+    CHECK(canStretch(wholeTrackDuringResize()), "masks covering the view during a live resize stretch");
+
+    StretchQuery q = wholeTrackDuringResize();
+    q.haveMasks = false;
+    CHECK(!canStretch(q), "no masks: build them (a first load during a resize)");
+
+    q = wholeTrackDuringResize();
+    q.maskWidth = 0;
+    CHECK(!canStretch(q), "masks with no width are no masks");
+
+    q = wholeTrackDuringResize();
+    q.liveResize = false;
+    CHECK(!canStretch(q), "outside a live resize: rebuild at the new size");
+
+    q = wholeTrackDuringResize();
+    q.sameShape = false;
+    CHECK(!canStretch(q), "another style family or channel mode: rebuild");
+
+    q = wholeTrackDuringResize();
+    q.viewZoom = 2.0;
+    CHECK(!canStretch(q), "zoomed since the masks were built: rebuild");
+
+    // Zoomed in 4x, following: masks a view's width either side
+    q = wholeTrackDuringResize();
+    q.maskViewZoom = q.viewZoom = 4.0;
+    q.maskStart = 0.25;
+    q.maskSpan = 0.75;
+    q.maskWidth = 2400;
+    q.viewFrom = 0.5;
+    q.viewTo = 0.75;
+    CHECK(canStretch(q), "a zoomed view inside its masks stretches");
+    q.viewFrom = 0.75;
+    q.viewTo = 1.0;
+    CHECK(canStretch(q), "the view at the masks' (and the track's) end");
+    q.viewFrom = 0.1;
+    q.viewTo = 0.35;
+    CHECK(!canStretch(q), "the view left the masks: rebuild");
+
+    // Half a mask column of slack at either end, no more
+    q = wholeTrackDuringResize();
+    q.maskStart = 0.25;
+    q.maskSpan = 0.5;
+    q.maskWidth = 1000;   // a column is 0.0005 of the track
+    q.viewFrom = 0.25 - 0.0002;
+    q.viewTo = 0.75 + 0.0002;
+    CHECK(canStretch(q), "within half a column of the masks' ends");
+    q.viewFrom = 0.25 - 0.0003;
+    CHECK(!canStretch(q), "more than half a column before their start");
+    q.viewFrom = 0.25;
+    q.viewTo = 0.75 + 0.0003;
+    CHECK(!canStretch(q), "more than half a column after their end");
+}
+
+void testStretchDest() {
+    TEST_CASE("live resize: where the masks go");
+
+    StretchDest d = stretchDest(10.0, 600.0, 0.0, 1.0, 0.0, 1.0);
+    CHECK_NEAR(d.x, 10.0, 1e-9, "unchanged zoom: the masks start at the rect");
+    CHECK_NEAR(d.width, 600.0, 1e-9, "unchanged zoom: the masks span the rect");
+
+    // Zoomed in 4x at 0.5 .. 0.75, masks of 0.25 .. 1.0
+    d = stretchDest(10.0, 400.0, 0.25, 0.75, 0.5, 0.25);
+    CHECK_NEAR(d.x, 10.0 - 400.0, 1e-9, "masks start a view's width to the left");
+    CHECK_NEAR(d.width, 1200.0, 1e-9, "masks three views wide");
+
+    // Centred at the track's start: the view shows space before it
+    d = stretchDest(0.0, 500.0, 0.0, 0.5, -0.25, 0.5);
+    CHECK_NEAR(d.x, 250.0, 1e-9, "masks start halfway across");
+    CHECK_NEAR(d.width, 500.0, 1e-9, "same span: the rect's width");
+
+    d = stretchDest(5.0, 300.0, 0.0, 1.0, 0.0, 0.0);
+    CHECK_NEAR(d.x, 5.0, 1e-9, "no span in view: the rect");
+    CHECK_NEAR(d.width, 300.0, 1e-9, "no span in view: the rect's width");
+}
+
+void testMaskColumn() {
+    TEST_CASE("masks' column under a point");
+
+    MaskPlacement p;
+    p.offsetPx = 0;
+    p.x = 0.0;
+    p.width = 400.0;
+    CHECK(maskColumnAt(p, 0.0, 2.0, 800) == 0, "1:1: the left edge is column 0");
+    CHECK(maskColumnAt(p, 0.49, 2.0, 800) == 0, "1:1: under half a point at 2x is column 0");
+    CHECK(maskColumnAt(p, 0.5, 2.0, 800) == 1, "1:1: half a point at 2x is column 1");
+    CHECK(maskColumnAt(p, 399.9, 2.0, 800) == 799, "1:1: the last column");
+
+    p.offsetPx = -800;   // following: the masks start a view's width to the left
+    p.x = -400.0;
+    CHECK(maskColumnAt(p, 0.0, 2.0, 2400) == 800, "1:1 with an offset: the view's left edge");
+    p.offsetPx = 20;     // centred near the start: space before the track
+    p.x = 10.0;
+    CHECK(maskColumnAt(p, 5.0, 2.0, 800) == -10, "1:1: before the masks is outside");
+
+    // Stretched: 800 columns over 600 points (the window grew from 400)
+    MaskPlacement s;
+    s.stretched = true;
+    s.x = 0.0;
+    s.width = 600.0;
+    CHECK(maskColumnAt(s, 0.0, 2.0, 800) == 0, "stretched: the left edge is column 0");
+    CHECK(maskColumnAt(s, 300.0, 2.0, 800) == 400, "stretched: halfway is the middle column");
+    CHECK(maskColumnAt(s, 599.9, 2.0, 800) == 799, "stretched: the last column");
+    CHECK(maskColumnAt(s, 600.0, 2.0, 800) == 800, "stretched: past the end is outside");
+    s.x = -600.0;
+    s.width = 1800.0;   // zoomed, masks three views wide
+    CHECK(maskColumnAt(s, 0.0, 2.0, 2400) == 800, "stretched with an offset: the view's left edge");
+    s.width = 0.0;
+    CHECK(maskColumnAt(s, 10.0, 2.0, 800) == -1, "stretched to nothing: outside");
+}
+
 } // namespace
 
 int main() {
@@ -154,5 +282,8 @@ int main() {
     testSeekConversion();
     testAccessibilityNudge();
     testRedrawThreshold();
+    testCanStretch();
+    testStretchDest();
+    testMaskColumn();
     return testsupport::summarize("WaveformGeometryTests");
 }
