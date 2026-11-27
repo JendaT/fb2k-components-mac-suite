@@ -11,6 +11,7 @@
 #import "../Artists/SVArtistLibrary.h"
 #import "../Artists/SVArtistHeaderView.h"
 #import "SVAlbumPageViewController.h"
+#import "SVPlaylistPageViewController.h"
 
 using shellcore::DestKind;
 using shellcore::Destination;
@@ -138,6 +139,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
     SVAlbumPageViewController *_albumPage;
     NSView *_albumPageView;
     NSMutableDictionary<NSString *, NSDictionary *> *_albumInfo;
+
+    // Playlist page (own hosted view); replaces the hosted SimPlaylist.
+    SVPlaylistPageViewController *_playlistPage;
+    NSView *_playlistPageView;
+    BOOL _keepFocusOnPlaylistShow;   // activePlaylistDidChange: while the user types elsewhere
 
     shellcore::NavHistory _history;
 
@@ -385,6 +391,38 @@ static NSView *SVMakePlaceholder(NSString *text) {
     return _albumPage;
 }
 
+- (SVPlaylistPageViewController *)playlistPage {
+    if (!_playlistPage) {
+        _playlistPage = [[SVPlaylistPageViewController alloc] init];
+        __weak ShellVancedController *weakSelf = self;
+        _playlistPage.onOpenAlbum = ^(NSDictionary<NSString *, id> *info) {
+            [weakSelf openAlbumFromGrid:info];
+        };
+        _playlistPage.onOpenArtist = ^(NSString *name) {
+            if (name.length) [weakSelf navigateTo:Destination{DestKind::Artist, SVToStd(name)}];
+        };
+        _playlistPage.onRenameRequested = ^(NSString *name) {
+            [weakSelf revealSidebarForPlaylistAction];
+            [weakSelf sidebarPlaylistAction:@selector(beginRenamePlaylistNamed:) name:name];
+        };
+        _playlistPage.onDeleteRequested = ^(NSString *name) {
+            [weakSelf revealSidebarForPlaylistAction];
+            [weakSelf sidebarPlaylistAction:@selector(confirmDeletePlaylistNamed:) name:name];
+        };
+        _playlistPageView = [self embedHosted:_playlistPage placeholder:@""];
+    }
+    return _playlistPage;
+}
+
+- (void)sidebarPlaylistAction:(SEL)action name:(NSString *)name {
+    ((void (*)(id, SEL, NSString *))objc_msgSend)(_sidebar, action, name);
+}
+
+- (void)revealSidebarForPlaylistAction {
+    if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
+}
+
+// Unused: the shell no longer hosts SimPlaylist (the native playlist page replaced it).
 - (NSView *)playlistHostView {
     if (!_playlistView) {
         // Shell mode: SimPlaylist plays into Now Playing; always shows the active playlist.
@@ -620,7 +658,17 @@ static NSView *SVMakePlaceholder(NSString *text) {
                 if (pm->get_active_playlist() != idx) pm->set_active_playlist(idx);
             } catch (...) {}
             [self applyArtistPage:nil];
-            [self showHostView:[self playlistHostView]];
+            SVPlaylistPageViewController *page = [self playlistPage];
+            [page showPlaylistNamed:SVToNS(d.name)];
+            [self showHostView:_playlistPageView];
+            // Keep the keyboard with the page after user navigation, unless the user is
+            // typing elsewhere or driving the sidebar list with the keyboard.
+            if (_userNavigated && !_keepFocusOnPlaylistShow && self.view.window) {
+                NSResponder *fr = self.view.window.firstResponder;
+                BOOL inSidebar = [fr isKindOfClass:[NSView class]] &&
+                    [(NSView *)fr isDescendantOf:_sidebar.view];
+                if (!inSidebar) [self.view.window makeFirstResponder:page.tableView];
+            }
             break;
         }
         case DestKind::Artist: {
@@ -718,6 +766,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *newName = note.userInfo[@"new"];
     if (oldName.length == 0 || newName.length == 0) return;
     _history.renamePlaylist(SVToStd(oldName), SVToStd(newName));
+    // Keep the "playing from" label (and its indicator) on the renamed playlist.
+    if (strcmp(upnext::fb::getSourceLabel().c_str(), oldName.UTF8String) == 0)
+        upnext::fb::setSourceLabel(newName.UTF8String);
     if (auto cur = _history.current()) {
         [_sidebar reflectDestination:*cur];
         [self persistDestination:*cur];
@@ -735,7 +786,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
     try { active = playlist_manager::get()->get_active_playlist(); } catch (...) {}
     std::string name = SVPlaylistName(active);
     if (name.empty() || name == cur->name || name == shellcore::kNowPlayingPlaylistName) return;
+    NSResponder *fr = self.view.window.firstResponder;
+    _keepFocusOnPlaylistShow = [fr isKindOfClass:[NSTextView class]] &&
+        (((NSTextView *)fr).isFieldEditor || ((NSTextView *)fr).isEditable);
     [self navigateTo:Destination{DestKind::Playlist, name}];
+    _keepFocusOnPlaylistShow = NO;
 }
 
 #pragma mark Keyboard shortcuts
@@ -754,8 +809,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
     if (mods == NSEventModifierFlagCommand) {
         if ([key isEqualToString:@"f"] || [key isEqualToString:@"l"]) {
-            [self focusSearch];
-            return YES;          // also a deliberate no-op on playlist pages
+            auto cur = _history.current();
+            if (cur && cur->kind == DestKind::Playlist) [[self playlistPage] focusFilter];
+            else [self focusSearch];
+            return YES;          // a deliberate no-op on artist / album pages
         }
         if (typing && ![key isEqualToString:@"f"] && ![key isEqualToString:@"l"]) return NO;
         if ([key isEqualToString:@"["]) { [self goBack]; return YES; }

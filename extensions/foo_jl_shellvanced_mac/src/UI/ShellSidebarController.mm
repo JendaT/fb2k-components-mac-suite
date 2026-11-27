@@ -1141,6 +1141,25 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     return -1;
 }
 
+// Makes sure the playlist's row exists (search / chips can hide it); -1 if it can't.
+- (NSInteger)revealRowForPlaylistNamed:(NSString *)name {
+    NSInteger row = [self rowForPlaylistNamed:name];
+    if (row >= 0) return row;
+    if (_searchOpen) [self closeSearchReturningFocus:NO];
+    if (!shellcore::showsPlaylists(_filter)) [self setFilter:LibraryFilter::All];
+    return [self rowForPlaylistNamed:name];
+}
+
+- (void)beginRenamePlaylistNamed:(NSString *)name {
+    NSInteger row = [self revealRowForPlaylistNamed:name];
+    if (row >= 0) [self beginRenameAtRow:row];
+}
+
+- (void)confirmDeletePlaylistNamed:(NSString *)name {
+    NSInteger row = [self revealRowForPlaylistNamed:name];
+    if (row >= 0) [self deleteRow:row];
+}
+
 - (void)playRow:(NSInteger)row {
     SVSidebarItem *item = [self playlistItemAtRow:row];
     t_size idx = [self resolveItem:item];
