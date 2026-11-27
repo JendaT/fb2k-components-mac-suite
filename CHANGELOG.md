@@ -764,6 +764,11 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 ## Playback Controls
 
+### [Unreleased]
+
+#### Changed
+- **Requires macOS 12**: built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01
+
 ### [0.1.0] - 2025-12-30
 
 #### Added

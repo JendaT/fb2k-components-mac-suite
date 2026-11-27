@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to Playback Controls will be documented in this file.
+
+## [Unreleased]
+
+### Changed
+- **Requires macOS 12**: Built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01.
+
+## [0.1.0] - 2025-12-30
+
+Initial release.
+
+### Added
+- Transport buttons: Play/Pause (state-aware), Stop, Previous, Next
+- Volume slider with dB display
+- Customizable track info rows using titleformat expressions
+- Click track info to navigate to playing track in playlist
+- Drag-to-reorder buttons in editing mode
+- Compact and normal display modes
+- Per-instance configuration
+- Universal binary (arm64 + x86_64)
