@@ -15,7 +15,7 @@
 #define JL_LAYOUT_PARAMETERS \
     "mode=window|tabs titles=<label,label,...> " \
     "sidebar=<element|none> pages=<element,element,...> inspector=<element|none> " \
-    "controls=<element|none> seekbar=<element|none> chrome=standard|fullbleed meter=1|0"
-#define JL_PREFERENCES_PATH "none"
+    "controls=<element|none> seekbar=<element|none> meter=1|0"
+#define JL_PREFERENCES_PATH "Display > JL Shell"
 
 #include "../../../../shared/component_info.h"

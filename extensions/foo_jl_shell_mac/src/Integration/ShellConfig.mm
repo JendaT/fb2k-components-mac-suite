@@ -1,0 +1,65 @@
+//
+// ShellConfig.mm
+// foo_jl_shell
+//
+
+#include "../fb2k_sdk.h"
+#import "ShellConfig.h"
+
+#include <climits>
+
+namespace jlshell_config {
+
+namespace {
+
+// getConfigInt has no "absent" answer, so ask with a value nobody stores.
+constexpr int64_t kAbsent = INT64_MIN;
+
+std::string fullKey(const char* key) {
+    return std::string(kPrefix) + key;
+}
+
+}  // namespace
+
+std::map<std::string, std::string> loadStored() {
+    std::map<std::string, std::string> stored;
+    for (const jlshell::SettingKey& key : jlshell::settingKeys()) {
+        try {
+            auto store = fb2k::configStore::get();
+            const std::string name = fullKey(key.name);
+            if (key.isInt) {
+                const int64_t value = store->getConfigInt(name.c_str(), kAbsent);
+                if (value != kAbsent) stored[key.name] = std::to_string(value);
+            } else {
+                fb2k::stringRef value = store->getConfigString(name.c_str(), nullptr);
+                if (value.is_valid() && value->c_str()) stored[key.name] = value->c_str();
+            }
+        } catch (...) {
+        }
+    }
+    return stored;
+}
+
+jlshell::ShellSettings loadSettings() {
+    return jlshell::parseSettings(loadStored());
+}
+
+void saveString(const char* key, const char* value) {
+    try {
+        fb2k::configStore::get()->setConfigString(fullKey(key).c_str(), value ? value : "");
+    } catch (...) {
+    }
+}
+
+void saveBool(const char* key, bool value) {
+    try {
+        fb2k::configStore::get()->setConfigInt(fullKey(key).c_str(), value ? 1 : 0);
+    } catch (...) {
+    }
+}
+
+void postSettingsChanged() {
+    [NSNotificationCenter.defaultCenter postNotificationName:JLShellSettingsChangedNotification object:nil];
+}
+
+}  // namespace jlshell_config

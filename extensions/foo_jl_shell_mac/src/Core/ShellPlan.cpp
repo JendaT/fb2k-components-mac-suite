@@ -1,0 +1,157 @@
+//
+//  ShellPlan.cpp
+//  foo_jl_shell
+//
+
+#include "ShellPlan.h"
+
+#include <algorithm>
+
+namespace jlshell {
+
+const std::vector<std::string>& defaultPages() {
+    static const std::vector<std::string> pages{"simplaylist", "albumart_ext"};
+    return pages;
+}
+
+const std::vector<std::string>& defaultTabsPages() {
+    static const std::vector<std::string> pages{"simplaylist", "albumart_ext", "spectrum"};
+    return pages;
+}
+
+namespace {
+
+ShellPlan makeTabsPlan(const LayoutParams& params, const std::function<bool(const std::string&)>& resolves) {
+    ShellPlan plan;
+    plan.tabs = true;
+    plan.meter = params.meter;
+
+    // 0.2.0: every named element gets a slot; one that doesn't resolve shows a placeholder.
+    const auto typed = [&](const std::optional<std::string>& name) -> std::optional<Region> {
+        if (!name || name->empty()) return std::nullopt;
+        return Region{*name, !resolves(*name)};
+    };
+    plan.sidebar = typed(params.sidebar);
+    plan.inspector = typed(params.inspector);
+    plan.sidebarShown = plan.sidebar.has_value();
+    plan.inspectorShown = plan.inspector.has_value();
+
+    for (const std::string& name : params.pages ? *params.pages : defaultTabsPages()) {
+        plan.pages.push_back(Region{name, !resolves(name)});
+    }
+    if (params.titles) plan.titles = *params.titles;
+
+    plan.controls = typed(params.controls);
+    plan.seekbar = typed(params.seekbar);
+    plan.controlsEdge = plan.controls ? Edge::Bottom : Edge::None;
+    plan.seekbarEdge = plan.seekbar ? Edge::Bottom : Edge::None;
+    return plan;
+}
+
+}  // namespace
+
+ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
+                   const std::function<bool(const std::string&)>& resolves) {
+    if (params.tabs) return makeTabsPlan(params, resolves);
+
+    ShellPlan plan;
+    plan.meter = params.meter;
+    const bool fromLine = settings.preset == Preset::LayoutLine;
+
+    const auto byDefault = [&](const std::string& name) -> std::optional<Region> {
+        if (resolves(name)) return Region{name, false};
+        plan.leftOut.push_back(name);
+        return std::nullopt;
+    };
+    const auto region = [&](const std::optional<std::string>& given, const char* fallback) -> std::optional<Region> {
+        if (fromLine && given) {
+            if (given->empty()) return std::nullopt;
+            return Region{*given, !resolves(*given)};
+        }
+        return byDefault(fallback);
+    };
+
+    plan.sidebar = region(params.sidebar, kDefaultSidebar);
+    plan.inspector = region(params.inspector, kDefaultInspector);
+    plan.sidebarShown = plan.sidebar.has_value() && (fromLine || settings.sidebar);
+    plan.inspectorShown = plan.inspector.has_value() && (fromLine || settings.inspector);
+
+    if (fromLine && params.pages) {
+        for (const std::string& name : *params.pages) plan.pages.push_back(Region{name, !resolves(name)});
+    } else {
+        for (const std::string& name : defaultPages()) {
+            if (auto page = byDefault(name)) plan.pages.push_back(*page);
+        }
+    }
+    if (fromLine && params.titles) plan.titles = *params.titles;
+
+    plan.controls = region(params.controls, kDefaultControls);
+    plan.seekbar = region(params.seekbar, kDefaultSeekbar);
+    // Moving the controls into the top band as well would be one line here.
+    plan.controlsEdge = plan.controls ? Edge::Bottom : Edge::None;
+    plan.seekbarEdge = !plan.seekbar ? Edge::None
+                     : settings.preset == Preset::WaveTop ? Edge::Top : Edge::Bottom;
+
+    for (const VisCandidate& candidate : visCandidates()) {
+        const std::string name = candidate.element;
+        if (std::find(settings.vis.begin(), settings.vis.end(), name) == settings.vis.end()) continue;
+        if (resolves(name)) plan.pane.push_back(name);
+        else plan.leftOut.push_back(name);
+    }
+
+    plan.look = settings.look;
+    plan.fullBleed = settings.fullBleed;
+    return plan;
+}
+
+const char* slotFor(Edge e) {
+    switch (e) {
+        case Edge::Top: return "top";
+        case Edge::Bottom: return "bar";
+        case Edge::None: break;
+    }
+    return "";
+}
+
+unsigned diff(const ShellPlan& built, const ShellPlan& target) {
+    unsigned changes = 0;
+    if (built.fullBleed != target.fullBleed) changes |= Chrome;
+    if (built.look != target.look) changes |= Restyle;
+    if (built.sidebarShown != target.sidebarShown) changes |= SidebarShown;
+    if (built.sidebar != target.sidebar) changes |= SidebarElement;
+    if (built.inspectorShown != target.inspectorShown) changes |= InspectorShown;
+    if (built.inspector != target.inspector) changes |= InspectorElement;
+    if (built.pages != target.pages || built.titles != target.titles) changes |= Pages;
+    if (built.controls != target.controls || built.seekbar != target.seekbar ||
+        built.controlsEdge != target.controlsEdge || built.seekbarEdge != target.seekbarEdge) {
+        changes |= Band;
+    }
+    if (built.pane != target.pane) changes |= Pane;
+    return changes;
+}
+
+std::string describeChanges(unsigned changes) {
+    static const struct {
+        Change flag;
+        const char* name;
+    } names[] = {
+        {Chrome, "chrome"},
+        {Restyle, "restyle"},
+        {SidebarShown, "sidebar-shown"},
+        {SidebarElement, "sidebar-element"},
+        {InspectorShown, "inspector-shown"},
+        {InspectorElement, "inspector-element"},
+        {Pages, "pages"},
+        {Band, "band"},
+        {Pane, "pane"},
+    };
+    std::string out;
+    for (const auto& entry : names) {
+        if (!(changes & entry.flag)) continue;
+        if (!out.empty()) out += ',';
+        out += entry.name;
+    }
+    return out.empty() ? "none" : out;
+}
+
+}  // namespace jlshell

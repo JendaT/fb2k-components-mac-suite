@@ -1,0 +1,279 @@
+//
+//  JLShellPreferences.mm
+//  foo_jl_shell
+//
+
+#import "JLShellPreferences.h"
+#import "JLShellHost.h"
+
+#include "../Core/ShellPlan.h"
+#include "../Core/ShellSettings.h"
+#include "../Integration/ComponentInfo.h"
+#include "../Integration/ShellConfig.h"
+#include "../Integration/ShellGuids.h"
+#import "../../../../shared/PreferencesCommon.h"
+
+// Uniquely named flipped view (avoids ObjC runtime clashes across components).
+@interface JLShellPrefsFlippedView : NSView
+@end
+@implementation JLShellPrefsFlippedView
+- (BOOL)isFlipped { return YES; }
+@end
+
+namespace {
+
+constexpr CGFloat kPageWidth = 500;
+constexpr CGFloat kTitleY = 20;       // as foobar2000's own pages (D340)
+constexpr CGFloat kControlX = 144;    // left margin + label width + 4
+constexpr CGFloat kHeaderToRow = 24;
+constexpr CGFloat kHelperGap = 4;     // control bottom to its helper
+constexpr CGFloat kHelperLine = 13;
+constexpr CGFloat kBottomMargin = 20;
+constexpr CGFloat kPopupWidth = 260;
+const CGFloat kWideHelperWidth = kPageWidth - 2 * JLPrefsLeftMargin;              // 460
+const CGFloat kControlHelperWidth = kPageWidth - kControlX - JLPrefsLeftMargin;   // under a control
+
+// Popup items in tag order; the tag is the jlshell::Preset value.
+struct PresetChoice {
+    jlshell::Preset preset;
+    NSString* title;
+    NSString* help;
+};
+
+const PresetChoice kPresetChoices[] = {
+    {jlshell::Preset::BarBottom, @"Player bar at the bottom",
+     @"Playback controls and a slim waveform in a bar along the bottom."},
+    {jlshell::Preset::WaveTop, @"Waveform on top",
+     @"A large waveform with its time ruler across the top. The playback controls stay in a bar along the bottom."},
+    {jlshell::Preset::LayoutLine, @"From the layout line",
+     @"The jl_shell line in the layout editor sets the regions: sidebar=, pages=, titles=, inspector=, controls=, "
+     @"seekbar=. A region it leaves out gets the default."},
+};
+
+NSString* const kSidebarTitle = @"Sidebar: Playlist Organizer";
+NSString* const kInspectorTitle = @"Inspector: Biography";
+NSString* const kNotInstalled = @" (not installed)";
+
+}  // namespace
+
+@implementation JLShellPreferences {
+    NSPopUpButton* _layoutPopup;
+    NSTextField* _layoutHelper;
+    NSButton* _sidebarCheckbox;
+    NSButton* _inspectorCheckbox;
+    NSTextField* _panelsHelper;
+    NSButton* _fullBleedCheckbox;
+    BOOL _sidebarInstalled;
+    BOOL _inspectorInstalled;
+    CGFloat _y;  // layout cursor: the bottom of what is placed so far
+}
+
+- (instancetype)init {
+    return [super initWithNibName:nil bundle:nil];
+}
+
+- (void)loadView {
+    JLShellPrefsFlippedView* page = [[JLShellPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kPageWidth, 400)];
+    self.view = page;
+    [self buildUI];
+    [page setFrameSize:NSMakeSize(kPageWidth, _y + kBottomMargin)];
+    [self loadSettings];
+}
+
+- (void)viewWillAppear {
+    [super viewWillAppear];
+    [self loadSettings];
+}
+
+#pragma mark - Building
+
+- (void)buildUI {
+    NSView* page = self.view;
+
+    NSTextField* title = JLCreatePreferencesTitle(@"JL Shell");
+    title.frame = NSMakeRect(JLPrefsLeftMargin, kTitleY, 400, 20);
+    [page addSubview:title];
+    JLAddPreferencesInfoButton(page, title, self, @selector(showComponentInfo:));
+    _y = NSMaxY(title.frame);
+
+    // --- Layout -------------------------------------------------------------
+    [self addSectionHeader:@"Layout"];
+    const CGFloat layoutRow = [self takeRow];
+    _layoutPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, layoutRow, kPopupWidth, 25) pullsDown:NO];
+    NSMutableArray<NSString*>* helps = [NSMutableArray array];
+    for (const PresetChoice& choice : kPresetChoices) {
+        [_layoutPopup addItemWithTitle:choice.title];
+        _layoutPopup.lastItem.tag = (NSInteger)choice.preset;
+        [helps addObject:choice.help];
+    }
+    _layoutPopup.target = self;
+    _layoutPopup.action = @selector(layoutChanged:);
+    [page addSubview:_layoutPopup];
+    [self addLabel:@"Layout:" beside:_layoutPopup];
+    _layoutHelper = [self addHelperBelow:_layoutPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:helps maxLines:3];
+
+    // --- Panels -------------------------------------------------------------
+    [self addSectionHeader:@"Panels"];
+    _sidebarCheckbox = [self addCheckbox:kSidebarTitle action:@selector(sidebarChanged:)];
+    _inspectorCheckbox = [self addCheckbox:kInspectorTitle action:@selector(inspectorChanged:)];
+    _panelsHelper = [self addHelperBelow:_inspectorCheckbox x:kControlX width:kControlHelperWidth
+                                   texts:@[@"Set by the layout line."] maxLines:1];
+
+    // --- Appearance ---------------------------------------------------------
+    [self addSectionHeader:@"Appearance"];
+    _fullBleedCheckbox = [self addCheckbox:@"Full-bleed titlebar" action:@selector(fullBleedChanged:)];
+    [self addHelperBelow:_fullBleedCheckbox x:kControlX width:kControlHelperWidth
+                   texts:@[@"The panels reach the window buttons and the window title is hidden."] maxLines:2];
+}
+
+- (void)addSectionHeader:(NSString*)text {
+    _y += JLPrefsSectionGap;
+    NSTextField* header = JLCreateSectionHeader(text);
+    header.frame = NSMakeRect(JLPrefsLeftMargin, _y, 300, 17);
+    [self.view addSubview:header];
+    _y += kHeaderToRow;
+}
+
+/// The top of the next row; moves the cursor one row down.
+- (CGFloat)takeRow {
+    const CGFloat row = _y;
+    _y += JLPrefsRowHeight;
+    return row;
+}
+
+/// A label in the label column, on `control`'s text baseline.
+- (void)addLabel:(NSString*)text beside:(NSView*)control {
+    NSTextField* label = JLCreateLabel(text);
+    label.frame = NSMakeRect(JLPrefsLeftMargin, 0, JLPrefsLabelWidth, 17);
+    const CGFloat baseline = NSMinY(control.frame) + control.firstBaselineOffsetFromTop;
+    [label setFrameOrigin:NSMakePoint(JLPrefsLeftMargin, round(baseline - label.firstBaselineOffsetFromTop))];
+    [self.view addSubview:label];
+}
+
+- (NSButton*)addCheckbox:(NSString*)title action:(SEL)action {
+    const CGFloat row = [self takeRow];
+    NSButton* checkbox = [NSButton checkboxWithTitle:title target:self action:action];
+    checkbox.frame = NSMakeRect(kControlX, row + 2, kControlHelperWidth, 18);
+    [self.view addSubview:checkbox];
+    return checkbox;
+}
+
+/// A wrapping helper 4 pt below `control`, showing texts[0]. It reserves
+/// the lines the longest of `texts` needs at this width (at most
+/// `maxLines`), so switching between them never moves the rows below.
+/// The cursor moves past it.
+- (NSTextField*)addHelperBelow:(NSView*)control
+                             x:(CGFloat)x
+                         width:(CGFloat)width
+                         texts:(NSArray<NSString*>*)texts
+                      maxLines:(NSInteger)maxLines {
+    NSTextField* helper = JLCreateHelperText(texts.firstObject ?: @"");
+    helper.usesSingleLineMode = NO;
+    helper.cell.wraps = YES;
+    helper.cell.truncatesLastVisibleLine = YES;
+    helper.lineBreakMode = NSLineBreakByWordWrapping;
+    helper.maximumNumberOfLines = maxLines;
+    helper.preferredMaxLayoutWidth = width;
+
+    NSInteger lines = 1;
+    for (NSString* text in texts) {
+        helper.stringValue = text;
+        const CGFloat height = [helper.cell cellSizeForBounds:NSMakeRect(0, 0, width, CGFLOAT_MAX)].height;
+        const CGFloat lineHeight = ceil(helper.font.ascender - helper.font.descender + helper.font.leading);
+        lines = MAX(lines, (NSInteger)ceil(height / lineHeight - 0.25));
+    }
+    lines = MIN(lines, maxLines);
+    helper.stringValue = texts.firstObject ?: @"";
+
+    const CGFloat y = NSMaxY(control.frame) + kHelperGap;
+    helper.frame = NSMakeRect(x, y, width, lines * kHelperLine);
+    [self.view addSubview:helper];
+    _y = MAX(_y, NSMaxY(helper.frame));
+    return helper;
+}
+
+#pragma mark - Settings
+
+- (void)loadSettings {
+    const jlshell::ShellSettings s = jlshell_config::loadSettings();
+    _sidebarInstalled = JLShellElementResolves(@(jlshell::kDefaultSidebar));
+    _inspectorInstalled = JLShellElementResolves(@(jlshell::kDefaultInspector));
+
+    [_layoutPopup selectItemWithTag:(NSInteger)s.preset];
+    _sidebarCheckbox.state = s.sidebar ? NSControlStateValueOn : NSControlStateValueOff;
+    _inspectorCheckbox.state = s.inspector ? NSControlStateValueOn : NSControlStateValueOff;
+    _fullBleedCheckbox.state = s.fullBleed ? NSControlStateValueOn : NSControlStateValueOff;
+    _sidebarCheckbox.title = _sidebarInstalled ? kSidebarTitle : [kSidebarTitle stringByAppendingString:kNotInstalled];
+    _inspectorCheckbox.title =
+        _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
+    [self updateForPreset:s.preset];
+}
+
+/// The helper follows the preset; the panel checkboxes count only under the presets.
+- (void)updateForPreset:(jlshell::Preset)preset {
+    for (const PresetChoice& choice : kPresetChoices) {
+        if (choice.preset == preset) _layoutHelper.stringValue = choice.help;
+    }
+    const BOOL fromLine = preset == jlshell::Preset::LayoutLine;
+    _sidebarCheckbox.enabled = !fromLine && _sidebarInstalled;
+    _inspectorCheckbox.enabled = !fromLine && _inspectorInstalled;
+    _panelsHelper.hidden = !fromLine;
+}
+
+- (jlshell::Preset)selectedPreset {
+    switch (_layoutPopup.selectedTag) {
+        case (NSInteger)jlshell::Preset::WaveTop: return jlshell::Preset::WaveTop;
+        case (NSInteger)jlshell::Preset::LayoutLine: return jlshell::Preset::LayoutLine;
+        default: return jlshell::Preset::BarBottom;
+    }
+}
+
+#pragma mark - Actions
+
+- (void)layoutChanged:(id)sender {
+    const jlshell::Preset preset = [self selectedPreset];
+    jlshell_config::saveString(jlshell::keys::kLayoutPreset, jlshell::presetToStored(preset));
+    [self updateForPreset:preset];
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)sidebarChanged:(id)sender {
+    jlshell_config::saveBool(jlshell::keys::kShowSidebar, _sidebarCheckbox.state == NSControlStateValueOn);
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)inspectorChanged:(id)sender {
+    jlshell_config::saveBool(jlshell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)fullBleedChanged:(id)sender {
+    jlshell_config::saveBool(jlshell::keys::kFullBleed, _fullBleedCheckbox.state == NSControlStateValueOn);
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)showComponentInfo:(NSButton*)sender {
+    JLShowComponentInfo(sender, JLComponentInfoRows());
+}
+
+@end
+
+#pragma mark - Registration
+
+namespace {
+
+class jl_shell_preferences_page : public preferences_page {
+public:
+    service_ptr instantiate() override {
+        @autoreleasepool {
+            return fb2k::wrapNSObject([[JLShellPreferences alloc] init]);
+        }
+    }
+    const char* get_name() override { return "JL Shell"; }
+    GUID get_guid() override { return g_guid_jl_shell_prefs_page; }
+    GUID get_parent_guid() override { return preferences_page::guid_display; }
+};
+
+FB2K_SERVICE_FACTORY(jl_shell_preferences_page);
+
+}  // namespace

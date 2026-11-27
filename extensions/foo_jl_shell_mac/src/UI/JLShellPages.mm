@@ -9,8 +9,8 @@
 
 #include <sys/resource.h>
 
-// Spike instrument: process CPU over three 5-second windows after each page
-// switch. Comparing pages while a track plays shows what hidden pages cost.
+// Diagnostics (meter=1): process CPU over three 5-second windows after each
+// page switch. Comparing pages while a track plays shows what hidden pages cost.
 static const NSTimeInterval kCPUWindow = 5.0;
 static const NSInteger kCPUWindows = 3;
 
@@ -40,6 +40,7 @@ static NSString* JLShellPageTitle(NSString* element) {
     NSMutableArray<JLShellSlotViewController*>* _pages;
     NSSegmentedControl* _switcher;
     NSInteger _selected;
+    BOOL _diagnostics;
     BOOL _loggedSafeArea;
     NSTimer* _cpuTimer;
     double _cpuStart;
@@ -47,9 +48,12 @@ static NSString* JLShellPageTitle(NSString* element) {
     NSInteger _cpuSamples;
 }
 
-- (instancetype)initWithPageElements:(NSArray<NSString*>*)elements titles:(NSArray<NSString*>*)titles {
+- (instancetype)initWithPageElements:(NSArray<NSString*>*)elements
+                              titles:(NSArray<NSString*>*)titles
+                         diagnostics:(BOOL)diagnostics {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _elements = [elements copy];
+        _diagnostics = diagnostics;
         NSMutableArray<NSString*>* resolved = [NSMutableArray array];
         for (NSUInteger i = 0; i < elements.count; ++i) {
             NSString* given = i < titles.count ? titles[i] : nil;
@@ -121,7 +125,7 @@ static NSString* JLShellPageTitle(NSString* element) {
 
 - (void)viewDidAppear {
     [super viewDidAppear];
-    if (_loggedSafeArea) return;
+    if (!_diagnostics || _loggedSafeArea) return;
     _loggedSafeArea = YES;
     // Once, after the split view has settled. A left inset near the sidebar's
     // width means the content extends beneath the floating sidebar.
@@ -147,7 +151,7 @@ static NSString* JLShellPageTitle(NSString* element) {
     _selected = index;
     _switcher.selectedSegment = index;
     JLShellLog([NSString stringWithFormat:@"page: %@", _titles[(NSUInteger)index]]);
-    [self startCPUSampling];
+    if (_diagnostics) [self startCPUSampling];
 }
 
 - (void)startCPUSampling {

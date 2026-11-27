@@ -59,7 +59,14 @@ NSViewController* JLShellInstantiateElement(NSString* name,
     return result;
 }
 
-// Spike instrument: the log file, opened once per foobar2000 session.
+static BOOL g_fileLogEnabled = NO;
+
+void JLShellEnableFileLog(void) {
+    g_fileLogEnabled = YES;
+}
+
+// Diagnostics: the log file, opened once per foobar2000 session, and only
+// after a shell with meter=1 turned it on.
 static NSFileHandle* JLShellLogFile(void) {
     static NSFileHandle* handle = nil;
     static dispatch_once_t once;
@@ -84,6 +91,7 @@ static NSFileHandle* JLShellLogFile(void) {
 void JLShellLog(NSString* message) {
     FB2K_console_formatter() << "[JL Shell] " << (message.UTF8String ?: "");
 
+    if (!g_fileLogEnabled) return;
     NSFileHandle* file = JLShellLogFile();
     if (!file) return;
     static NSDateFormatter* formatter = [] {
@@ -109,6 +117,19 @@ static NSString* JLShellElementName(const Element& element) {
     } catch (...) {
     }
     return nil;
+}
+
+BOOL JLShellElementResolves(NSString* name) {
+    if (name.length == 0) return NO;
+    const char* cname = name.UTF8String;
+    if (!cname) return NO;
+    try {
+        for (auto element : ui_element_mac::enumerate()) {
+            if (element->match_name(cname) && element->get_guid() != g_guid_jl_shell_element) return YES;
+        }
+    } catch (...) {
+    }
+    return NO;
 }
 
 NSString* JLShellElementDisplayName(NSString* name) {
@@ -169,43 +190,6 @@ void JLShellLogElementCensus(void) {
                 hostable.count ? [hostable componentsJoinedByString:@", "] : @"none"]);
     JLShellLog([NSString stringWithFormat:@"census: no ui_element_mac (core-internal or not installed): %@",
                 internal.count ? [internal componentsJoinedByString:@", "] : @"none"]);
-
-    // Playlist identity probe (SimPlaylist v2: PlaylistRef needs GUIDs that
-    // survive restarts). The core names its playlist files by GUID and lists
-    // them in playlists-v2.0/index.txt, which persists across sessions: if the
-    // API's GUIDs match that file, they are the persistent identity.
-    try {
-        playlist_manager_v5::ptr pm5;
-        if (!playlist_manager_v5::tryGet(pm5)) {
-            JLShellLog(@"census: playlist_manager_v5 NOT available");
-        } else {
-            NSString* indexPath = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/foobar2000-v2/playlists-v2.0/index.txt"];
-            NSString* index = [NSString stringWithContentsOfFile:indexPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
-            NSCharacterSet* junk = [NSCharacterSet characterSetWithCharactersInString:@"﻿ \t\r"];
-            NSMutableSet<NSString*>* onDisk = [NSMutableSet set];
-            for (NSString* line in [index componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
-                NSString* trimmed = [line stringByTrimmingCharactersInSet:junk];
-                if ([trimmed rangeOfString:@":"].location == 36) {
-                    [onDisk addObject:[[trimmed substringToIndex:36] uppercaseString]];
-                }
-            }
-            auto pm = playlist_manager::get();
-            const t_size count = pm->get_playlist_count();
-            size_t matches = 0, roundTrips = 0;
-            for (t_size i = 0; i < count; ++i) {
-                const GUID g = pm5->playlist_get_guid(i);
-                NSString* text = [NSString stringWithFormat:@"%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-                                  (unsigned)g.Data1, g.Data2, g.Data3, g.Data4[0], g.Data4[1],
-                                  g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]];
-                if ([onDisk containsObject:text]) ++matches;
-                if (pm5->find_playlist_by_guid(g) == i) ++roundTrips;
-            }
-            JLShellLog([NSString stringWithFormat:@"census: playlist_manager_v5 available; %zu playlists, %zu GUIDs match playlists-v2.0/index.txt (%lu entries), %zu find_playlist_by_guid round-trips",
-                        (size_t)count, matches, (unsigned long)onDisk.count, roundTrips]);
-        }
-    } catch (...) {
-        JLShellLog(@"census: playlist GUID probe threw");
-    }
 }
 
 void JLShellMakeFlexible(NSView* view) {

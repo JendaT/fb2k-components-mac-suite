@@ -28,6 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy) NSString* elementName;
 @property (nonatomic, readonly, copy) NSString* slot;
 @property (nonatomic, readonly, strong, nullable) NSViewController* hostedController;
+/// Removes the hosted component: its view leaves the window first, so it
+/// gets its disappear callbacks while still a child, then the controller.
+/// Call before removing the slot itself.
+- (void)tearDown;
 @end
 
 NS_ASSUME_NONNULL_END

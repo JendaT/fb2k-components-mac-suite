@@ -5,6 +5,8 @@
 # Core models are plain C++ (no foobar2000 SDK), so they compile standalone
 # with clang in about a second - no Xcode target or SDK needed. build.sh runs
 # this first and aborts the build on any failure.
+#
+# Each Tests/*Tests.cpp is its own binary, linked with every src/Core/*.cpp.
 
 set -e
 
@@ -14,11 +16,23 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-echo "==> Compiling unit tests (FrameStats)..."
-clang++ -std=c++20 -O1 -Wall -Wextra \
-    "$PROJECT_DIR/Tests/FrameStatsTests.cpp" \
-    "$PROJECT_DIR/src/Core/FrameStats.cpp" \
-    -o "$TEST_BUILD_DIR/framestats_tests"
+CORE_SOURCES=("$PROJECT_DIR"/src/Core/*.cpp)
+FAILED=0
 
-echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/framestats_tests"
+for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp; do
+    name="$(basename "$test_file" .cpp)"
+    echo "==> Compiling $name..."
+    clang++ -std=c++20 -O1 -Wall -Wextra \
+        "$test_file" "${CORE_SOURCES[@]}" \
+        -o "$TEST_BUILD_DIR/$name"
+    echo "==> Running $name..."
+    if ! "$TEST_BUILD_DIR/$name"; then
+        FAILED=1
+    fi
+done
+
+if [ "$FAILED" -ne 0 ]; then
+    echo "==> Unit tests FAILED"
+    exit 1
+fi
+echo "==> All unit tests passed"

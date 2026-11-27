@@ -100,4 +100,12 @@
     }
 }
 
+- (void)tearDown {
+    NSViewController* hosted = _hostedController;
+    if (!hosted) return;
+    _hostedController = nil;
+    [hosted.view removeFromSuperview];
+    [hosted removeFromParentViewController];
+}
+
 @end

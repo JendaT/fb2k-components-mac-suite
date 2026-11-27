@@ -1,0 +1,19 @@
+//
+//  JLShellPreferences.h
+//  foo_jl_shell
+//
+//  Preferences > Display > JL Shell: layout preset, panels and appearance.
+//  Each change writes one key and posts JLShellSettingsChangedNotification,
+//  so open shells apply it live. Opening the page writes nothing.
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface JLShellPreferences : NSViewController
+@end
+
+NS_ASSUME_NONNULL_END

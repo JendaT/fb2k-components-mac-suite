@@ -3,17 +3,28 @@
 //  foo_jl_shell
 //
 //  Root of the shell: sidebar | pages | inspector in one NSSplitViewController,
-//  a fixed-height transport bar below. The shell owns every size; hosted
-//  components only fill the slot they are given.
+//  a fixed-height bar below. The shell owns every size; hosted components
+//  only fill the slot they are given.
+//
+//  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
+//  - window mode: the Preferences page (Display > JL Shell) picks the layout
+//    preset, the sides, full-bleed and the visualisations; the layout line's
+//    region parameters count only under "From the layout line". Changes
+//    apply live; only the parts that changed are rebuilt.
+//  - mode=tabs: the shell as a tab manager inside a classic layout; reads
+//    the line as 0.2.0 did and no Preferences.
 //
 //  Layout parameters (all optional):
-//    sidebar=<element|none>      default plorg
-//    pages=<element,element,...> default simplaylist,albumart_ext,spectrum
-//    inspector=<element|none>    default biography
-//    controls=<element|none>     default playback_controls
-//    seekbar=<element|none>      default waveform-seekbar
-//    chrome=standard|fullbleed   default standard (fullbleed changes the host window, reversibly)
-//    meter=1|0                   default 1 (log live-resize frame cadence)
+//    mode=window|tabs            default window
+//    sidebar=<element|none>      default plorg (tabs: none)
+//    pages=<element,element,...> default simplaylist,albumart_ext (tabs: simplaylist,albumart_ext,spectrum)
+//    titles=<label,label,...>    default built-in labels
+//    inspector=<element|none>    default biography (tabs: none)
+//    controls=<element|none>     default playback_controls (tabs: none)
+//    seekbar=<element|none>      default waveform-seekbar (tabs: none)
+//    meter=1|0                   default 0; 1 turns on the diagnostics (frame
+//                                meter, page CPU, census, log file)
+//    chrome=                     retired: ignored, full-bleed is in Preferences
 //
 
 #pragma once

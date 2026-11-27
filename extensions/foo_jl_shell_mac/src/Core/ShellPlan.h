@@ -1,0 +1,92 @@
+//
+//  ShellPlan.h
+//  foo_jl_shell
+//
+//  What a shell shows: settings and layout parameters combined under the
+//  precedence rules (D347, D348), and what changed between two plans. SDK-free;
+//  Tests/ShellPlanTests.cpp covers the rules.
+//
+//  Window mode:
+//  - the stored preset picks the layout;
+//  - under "Player bar at the bottom" and "Waveform on top" the regions are
+//    the defaults below, an element that doesn't resolve is left out, and
+//    the sidebar and inspector are shown per their checkboxes;
+//  - under "From the layout line" a region key in the line counts (none or
+//    empty: none; a name that doesn't resolve: placeholder), a key it leaves
+//    out gets the default if that resolves, and the checkboxes don't apply;
+//  - look, full-bleed and the pane come from Preferences in every preset.
+//  Tabs mode reads the line as 0.2.0 did and no Preferences.
+//
+
+#pragma once
+
+#include "ShellLayoutParams.h"
+#include "ShellSettings.h"
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace jlshell {
+
+/// Defaults under the presets (and for keys the layout line leaves out).
+inline constexpr const char* kDefaultSidebar = "plorg";
+inline constexpr const char* kDefaultInspector = "biography";
+inline constexpr const char* kDefaultControls = "playback_controls";
+inline constexpr const char* kDefaultSeekbar = "waveform-seekbar";
+/// Window-mode pages; titles are the built-in labels.
+const std::vector<std::string>& defaultPages();
+/// Tabs mode's pages default, as in 0.2.0.
+const std::vector<std::string>& defaultTabsPages();
+
+enum class Edge { None, Bottom, Top };
+
+struct Region {
+    std::string element;
+    bool placeholder = false;  // typed in the line but doesn't resolve: the slot shows why
+    bool operator==(const Region&) const = default;
+};
+
+struct ShellPlan {
+    bool tabs = false, meter = false;
+    std::optional<Region> sidebar, inspector;
+    bool sidebarShown = false, inspectorShown = false;
+    std::vector<Region> pages;
+    std::vector<std::string> titles;  // empty titles: built-in labels
+    std::optional<Region> controls, seekbar;
+    Edge controlsEdge = Edge::None, seekbarEdge = Edge::None;  // None exactly when the region is absent
+    std::vector<std::string> pane;  // enabled, resolving, candidate order
+    Look look = Look::Glass;
+    bool fullBleed = false;
+    /// Diagnostics only (not compared by diff): default elements and pane
+    /// candidates left out because they don't resolve.
+    std::vector<std::string> leftOut;
+};
+
+ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
+                   const std::function<bool(const std::string&)>& resolves);
+
+/// The jl_slot a band region gets: Top -> "top", Bottom -> "bar", None -> "".
+const char* slotFor(Edge e);
+
+enum Change : unsigned {
+    Chrome = 1,
+    Restyle = 2,
+    SidebarShown = 4,
+    SidebarElement = 8,
+    InspectorShown = 16,
+    InspectorElement = 32,
+    Pages = 64,
+    Band = 128,
+    Pane = 256,
+};
+
+/// The parts of `target` that differ from `built`. Band: either element or
+/// either edge changed.
+unsigned diff(const ShellPlan& built, const ShellPlan& target);
+
+/// Comma-separated change names in apply order, "none" for 0.
+std::string describeChanges(unsigned changes);
+
+}  // namespace jlshell

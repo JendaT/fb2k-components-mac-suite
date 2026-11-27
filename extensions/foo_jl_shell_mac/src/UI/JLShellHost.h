@@ -22,14 +22,23 @@ NSViewController* _Nullable JLShellInstantiateElement(NSString* name,
                                                       NSString* _Nullable* _Nullable error);
 
 /// Writes one line to the foobar2000 console, prefixed with "[JL Shell] ".
-/// Spike instrument: the line is also appended, timestamped, to
-/// ~/Library/Logs/foobar2000/jl_shell.log so test runs can be read back.
+/// Once JLShellEnableFileLog has run, the line is also appended, timestamped,
+/// to ~/Library/Logs/foobar2000/jl_shell.log so test runs can be read back.
 void JLShellLog(NSString* message);
+
+/// Turns the log file on for the rest of the process. A shell with meter=1
+/// calls it; without one, the shell writes no file.
+void JLShellEnableFileLog(void);
 
 /// Logs every registered ui_element_mac by name, then which layout names
 /// (core panes from a real UI-Layout.txt included) resolve to one, i.e.
-/// what a shell slot could host. Runs once at startup from Main.mm.
+/// what a shell slot could host. Diagnostics: the first shell with meter=1
+/// runs it, once per process.
 void JLShellLogElementCensus(void);
+
+/// True when some ui_element_mac other than the shell itself answers to
+/// `name`, i.e. a slot asking for it would host something.
+BOOL JLShellElementResolves(NSString* name);
 
 /// The user-readable name (get_name) of the element that answers to `name`,
 /// or nil when nothing matches or the element has no name.

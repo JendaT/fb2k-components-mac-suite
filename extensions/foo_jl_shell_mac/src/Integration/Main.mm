@@ -2,8 +2,9 @@
 //  Main.mm
 //  foo_jl_shell
 //
-//  Component declaration and UI element registration for the JL Shell
-//  prototype (Phase 0 spike, docs/design/2026-10-30-jl-shell.md).
+//  Component declaration and UI element registration for JL Shell
+//  (docs/design/2026-10-30-jl-shell.md). The Preferences page registers
+//  itself in UI/JLShellPreferences.mm.
 //
 
 #import "../UI/JLShellController.h"
@@ -18,16 +19,21 @@ const GUID g_guid_jl_shell_element = {
     0xf98b565f, 0xc40a, 0x4b98, { 0x9e, 0xa8, 0x49, 0xd1, 0xdf, 0x21, 0xee, 0x65 }
 };
 
+// {8127E20B-9CD2-4762-B9E3-0974AF3208F4}
+const GUID g_guid_jl_shell_prefs_page = {
+    0x8127e20b, 0x9cd2, 0x4762, { 0xb9, 0xe3, 0x09, 0x74, 0xaf, 0x32, 0x08, 0xf4 }
+};
+
 namespace {
 
 JL_COMPONENT_ABOUT(
-    "JL Shell (prototype)",
+    "JL Shell (preview)",
     SHELL_VERSION,
-    "Prototype of a full-window interface that hosts JL components in a fixed, "
-    "resizable layout: sidebar, pages, inspector and a transport bar.\n\n"
+    "A full-window interface that hosts JL components in a fixed, resizable "
+    "layout: sidebar, pages, inspector and a player bar.\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
-    "Parameters: " JL_LAYOUT_PARAMETERS "\n\n"
-    "Spike build: logs live-resize frame cadence to the console as [JL Shell] lines."
+    "Parameters: " JL_LAYOUT_PARAMETERS "\n"
+    "Preferences: " JL_PREFERENCES_PATH
 );
 
 class jl_shell_ui_element : public ui_element_mac {
@@ -60,19 +66,5 @@ public:
 };
 
 FB2K_SERVICE_FACTORY(jl_shell_ui_element);
-
-// Spike instrument: once every component has registered, log which layout
-// names a shell slot can host. Runs whether or not the shell is in the layout.
-class jl_shell_initquit : public initquit {
-public:
-    void on_init() override {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            JLShellLogElementCensus();
-        });
-    }
-    void on_quit() override {}
-};
-
-FB2K_SERVICE_FACTORY(jl_shell_initquit);
 
 } // namespace

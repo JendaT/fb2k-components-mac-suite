@@ -1,0 +1,43 @@
+#pragma once
+
+//
+// ShellConfig.h
+// foo_jl_shell
+//
+// The shell's settings in foobar2000's configStore, under "foo_jl_shell.".
+// Key names and how values read back live in Core/ShellSettings.h; this
+// layer only moves them in and out of the store. Reads and writes never
+// throw: a store error reads as the default and drops the write.
+//
+
+#include "../Core/ShellSettings.h"
+
+#include <cstdint>
+#include <map>
+#include <string>
+
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
+/// Posted on the main thread by the Preferences page after it writes a
+/// setting. Open shells re-read the settings and apply what changed.
+static NSString* const JLShellSettingsChangedNotification = @"JLShellSettingsChanged";
+#endif
+
+namespace jlshell_config {
+
+inline constexpr const char* kPrefix = "foo_jl_shell.";
+
+/// Every settings key that is stored, as text (ints as decimal). A key that
+/// was never written is not in the map.
+std::map<std::string, std::string> loadStored();
+
+/// loadStored() read through jlshell::parseSettings.
+jlshell::ShellSettings loadSettings();
+
+void saveString(const char* key, const char* value);
+void saveBool(const char* key, bool value);
+
+/// Posts JLShellSettingsChangedNotification. Call on the main thread.
+void postSettingsChanged();
+
+}  // namespace jlshell_config
