@@ -43,6 +43,7 @@
     NSTextField   *_lowHzField;
     NSTextField   *_highHzField;
     NSPopUpButton *_themePopup;
+    NSPopUpButton *_colorModePopup;
     NSButton      *_gridCheckbox;
     NSButton      *_labelsCheckbox;
     NSButton      *_glassCheckbox;
@@ -68,7 +69,7 @@
 - (NSString *)preferencesTitle { return @"Vectorscope"; }
 
 - (void)loadView {
-    VectorscopeFlippedView *view = [[VectorscopeFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 894)];
+    VectorscopeFlippedView *view = [[VectorscopeFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 924)];
     self.view = view;
     [NSColor setIgnoresAlpha:NO];
     [NSColorPanel sharedColorPanel].showsAlpha = YES;
@@ -287,6 +288,19 @@
     y += 32;
     [self addBandColorRowAt:y wells:_bandColorDarkWells];
     y += 32;
+
+    // Which pair is drawn: items in ColorMode order, the popup from the
+    // wells' left edge to the rows' right edge
+    [self.view addSubview:[self label:@"Use:" at:NSMakePoint(30, y + 3)]];
+    _colorModePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(72, y, 272, 25)];
+    [_colorModePopup addItemWithTitle:@"System"];
+    [_colorModePopup addItemWithTitle:@"Light mode"];
+    [_colorModePopup addItemWithTitle:@"Dark mode"];
+    _colorModePopup.toolTip = @"Light mode or Dark mode keeps those colors whatever the appearance; "
+                               "System follows foobar2000's light or dark appearance";
+    _colorModePopup.target = self; _colorModePopup.action = @selector(colorModeChanged:);
+    [self.view addSubview:_colorModePopup];
+    y += 30;
 }
 
 // Band colors of the band-colored trace (and its correlation bars).
@@ -377,6 +391,7 @@
     [self selectIndexPopup:_traceColorModePopup index:getConfigInt(kKeyTraceColorMode, kDefaultTraceColorMode)];
     [self selectIndexPopup:_correlationModePopup index:getConfigInt(kKeyCorrelationMode, kDefaultCorrelationMode)];
     [self selectIndexPopup:_meterPositionPopup index:getConfigInt(kKeyMeterPosition, kDefaultMeterPosition)];
+    [self selectIndexPopup:_colorModePopup index:getConfigInt(kKeyColorMode, kDefaultColorMode)];
 
     int dotSize = getConfigIntClamped(kKeyDotSize, kDefaultDotSize, 0, kMaxDotSize);
     if (dotSize < kMinDotSize) dotSize = 0;
@@ -597,6 +612,11 @@
     using namespace vectorscope_config;
     applyThemeToConfig((int)_themePopup.selectedTag);   // no-op for Custom
     [self reloadColorWells];
+    [self notifyChanged];
+}
+
+- (void)colorModeChanged:(id)sender {
+    vectorscope_config::setConfigInt(vectorscope_config::kKeyColorMode, _colorModePopup.indexOfSelectedItem);
     [self notifyChanged];
 }
 

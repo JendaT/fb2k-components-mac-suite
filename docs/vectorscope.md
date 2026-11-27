@@ -80,6 +80,8 @@ Full-scale outline (diamond, or square in the Lissajous style), dashed level gui
 
 Fourteen presets stamp trace, background, grid, and band colors for both light and dark appearance at once. They share names and trace/background/grid colors with the Spectrum Analyzer and Waveform Seekbar themes: the CRT phosphors P31 green, P3 amber, P4 white, and P7 blue (listed first), then Default (Blue), Classic (Green), Nord, Dracula, Gruvbox, Solarized, Tokyo Night, Catppuccin, Monokai, Sunset. The phosphor themes take their band colors from the other phosphors (amber low, green mid, blue high), except P3 amber in dark appearance, whose mid and high bands are olive and cyan. The selector shows whichever preset matches the current colors, so editing any color well switches it to Custom.
 
+**Use** picks which set of colors is drawn: System (the default) follows foobar2000's light or dark appearance; Light mode or Dark mode keeps the light or the dark set whatever the appearance.
+
 ### Glass Background
 
 Optional translucent behind-window blur instead of a solid background color (same effect as SimPlaylist, Waveform Seekbar, and Spectrum Analyzer).
@@ -130,6 +132,7 @@ Access settings via **Preferences > Display > Vectorscope**, or right-click the 
 | Grid opacity | Grid line and label opacity (0% hides) | 32% |
 | Colors (Light / Dark) | Trace, background, and grid color per appearance | Slate on off-white / P4 white on near-black, pale gray grid |
 | Band colors (Light / Dark) | Low, mid, and high color of the band-colored trace; set by the theme | Amber, white, blue |
+| Use | Which color pair is drawn: System (follows foobar2000's appearance), Light mode or Dark mode | System |
 
 ## Layout Editor
 

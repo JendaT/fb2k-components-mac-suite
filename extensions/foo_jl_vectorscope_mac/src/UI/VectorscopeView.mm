@@ -60,6 +60,7 @@ namespace {
     bool     _showLabels;
     int      _gridOpacity;
     bool     _glass;
+    int      _colorMode;     // vectorscope_config::ColorMode
     uint32_t _traceColorLight, _bgColorLight, _gridColorLight;
     uint32_t _traceColorDark,  _bgColorDark,  _gridColorDark;
     uint32_t _bandColorLight[kPhosphorBands], _bandColorDark[kPhosphorBands];
@@ -140,6 +141,7 @@ namespace {
     _showLabels   = getConfigBool(kKeyShowLabels, kDefaultShowLabels);
     _gridOpacity  = getConfigIntClamped(kKeyGridOpacity, kDefaultGridOpacity, 0, 100);
     _glass        = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    _colorMode    = getConfigIntClamped(kKeyColorMode, kDefaultColorMode, ColorModeSystem, ColorModeDark);
     _traceColorLight = (uint32_t)getConfigInt(kKeyTraceColorLight, kDefaultTraceColorLight);
     _bgColorLight    = (uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight);
     _gridColorLight  = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
@@ -279,22 +281,33 @@ static NSColor *colorFromARGB(uint32_t argb) {
     return JLColorFromARGB(argb);
 }
 
+// Light mode or Dark mode keeps that colour pair; System follows
+// foobar2000's appearance. The controller pins the panel's appearance to
+// match, so system colours drawn here agree with the pair.
+- (BOOL)usesDarkColours {
+    switch (_colorMode) {
+        case vectorscope_config::ColorModeLight: return NO;
+        case vectorscope_config::ColorModeDark:  return YES;
+        default:                                 return fb2k_ui::isDarkMode();
+    }
+}
+
 - (uint32_t)traceARGB {
-    return fb2k_ui::isDarkMode() ? _traceColorDark : _traceColorLight;
+    return [self usesDarkColours] ? _traceColorDark : _traceColorLight;
 }
 
 - (const uint32_t *)bandARGB {
-    return fb2k_ui::isDarkMode() ? _bandColorDark : _bandColorLight;
+    return [self usesDarkColours] ? _bandColorDark : _bandColorLight;
 }
 
 - (NSColor *)traceColor { return colorFromARGB([self traceARGB]); }
 
 - (NSColor *)bgColor {
-    return colorFromARGB(fb2k_ui::isDarkMode() ? _bgColorDark : _bgColorLight);
+    return colorFromARGB([self usesDarkColours] ? _bgColorDark : _bgColorLight);
 }
 
 - (NSColor *)gridColor {
-    return colorFromARGB(fb2k_ui::isDarkMode() ? _gridColorDark : _gridColorLight);
+    return colorFromARGB([self usesDarkColours] ? _gridColorDark : _gridColorLight);
 }
 
 - (NSColor *)gridLineColor {
@@ -359,7 +372,7 @@ static NSColor *colorFromARGB(uint32_t argb) {
         return;
     }
     // The white-hot core only reads as "brighter" on a dark background.
-    const bool hotCore = fb2k_ui::isDarkMode();
+    const bool hotCore = [self usesDarkColours];
     if (_lutDirty) {
         buildPhosphorLUT([self traceARGB], hotCore, _lut);
         [self matchPixels:_lut count:256];

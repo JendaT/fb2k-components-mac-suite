@@ -162,11 +162,27 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
     s.manualGain = (float)std::pow(10.0, getConfigIntClamped(kKeyGainDb, kDefaultGainDb, 0, kMaxGainDb) / 20.0);
     _analyzer->configure(s);
 
+    [self updateColorMode];
     [self updateGlassBackground];
 }
 
 - (void)handleSettingsChanged:(NSNotification *)note {
     [self applySettings];
+}
+
+// Light mode or Dark mode pins the panel's appearance, so the system colours
+// the view draws (the meter's red) and the glass follow the chosen colour
+// pair; System leaves foobar2000's appearance.
+- (void)updateColorMode {
+    using namespace vectorscope_config;
+    NSAppearanceName name = nil;
+    switch (getConfigInt(kKeyColorMode, kDefaultColorMode)) {
+        case ColorModeLight: name = NSAppearanceNameAqua; break;
+        case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
+        default: break;
+    }
+    if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
+    self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
 - (void)updateGlassBackground {
