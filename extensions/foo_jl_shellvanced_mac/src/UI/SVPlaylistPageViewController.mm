@@ -14,12 +14,12 @@
 #include "../Core/PlaylistPageCore.h"
 #include "../Integration/ShellPlaylists.h"
 #import "SVCoverMosaic.h"
+#import "SVPlaylistPageViews.h"
 
 static const CGFloat kCoverSize = 200.0;
 static const CGFloat kPad = 24.0;
 static const CGFloat kHeaderHeight = kCoverSize + 2 * kPad;
 static const CGFloat kRowHeight = 52.0;
-static const CGFloat kThumbSize = 40.0;
 static const CGFloat kPlayButtonSize = 48.0;
 static const CGFloat kAlbumColumnMinWidth = 600.0;   // table narrower than this: Album column hidden
 static const t_size kInlineDurationLimit = 2000;     // above this the total is summed off the main thread
@@ -31,14 +31,6 @@ static NSString *const kColTime  = @"time";
 
 static NSString *const kEmptyText = @"This playlist is empty — drag tracks here or use Add to playlist";
 
-static NSImage *SVSymbol(NSString *name, CGFloat points, NSFontWeight weight, NSString *desc) {
-    NSImage *img = [NSImage imageWithSystemSymbolName:name accessibilityDescription:desc];
-    if (!img) return nil;
-    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:points weight:weight];
-    return [img imageWithSymbolConfiguration:cfg] ?: img;
-}
-
-// Read at play time: SimPlaylist's "double-click keeps the queue" setting (default on).
 static bool SVPreserveQueueSetting() {
     try {
         auto store = fb2k::configStore::get();
@@ -47,386 +39,6 @@ static bool SVPreserveQueueSetting() {
     } catch (...) {}
     return true;
 }
-
-#pragma mark - Small views
-
-// Rounded square with a placeholder symbol behind the image (header mosaic, row thumbnails).
-@interface SVPlaylistCoverView : NSView
-@property (nonatomic, strong, nullable) NSImage *image;
-- (instancetype)initWithCornerRadius:(CGFloat)radius symbolSize:(CGFloat)symbolSize shadow:(BOOL)shadow;
-@end
-
-@interface SVPlaylistCoverPlate : NSView
-@end
-
-@implementation SVPlaylistCoverPlate
-- (BOOL)wantsUpdateLayer { return YES; }
-- (void)updateLayer {
-    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
-        self.layer.backgroundColor = [[NSColor labelColor] colorWithAlphaComponent:0.08].CGColor;
-    }];
-}
-@end
-
-@implementation SVPlaylistCoverView {
-    SVPlaylistCoverPlate *_plate;
-    NSImageView *_placeholder;
-    NSImageView *_imageView;
-    CGFloat _radius;
-    BOOL _shadow;
-}
-
-- (instancetype)initWithCornerRadius:(CGFloat)radius symbolSize:(CGFloat)symbolSize shadow:(BOOL)shadow {
-    if ((self = [super initWithFrame:NSZeroRect])) {
-        _radius = radius;
-        _shadow = shadow;
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-        self.wantsLayer = YES;
-
-        _plate = [[SVPlaylistCoverPlate alloc] initWithFrame:NSZeroRect];
-        _plate.wantsLayer = YES;
-        _plate.layer.cornerRadius = radius;
-        _plate.layer.masksToBounds = YES;
-        _plate.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _placeholder = [NSImageView imageViewWithImage:SVSymbol(@"music.note.list", symbolSize, NSFontWeightRegular, nil)];
-        _placeholder.contentTintColor = [NSColor tertiaryLabelColor];
-        _placeholder.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _imageView = [[NSImageView alloc] initWithFrame:NSZeroRect];
-        _imageView.imageScaling = NSImageScaleProportionallyUpOrDown;
-        _imageView.translatesAutoresizingMaskIntoConstraints = NO;
-
-        [self addSubview:_plate];
-        [_plate addSubview:_placeholder];
-        [_plate addSubview:_imageView];
-        [NSLayoutConstraint activateConstraints:@[
-            [_plate.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            [_plate.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [_plate.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [_plate.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-            [_placeholder.centerXAnchor constraintEqualToAnchor:_plate.centerXAnchor],
-            [_placeholder.centerYAnchor constraintEqualToAnchor:_plate.centerYAnchor],
-            [_imageView.leadingAnchor constraintEqualToAnchor:_plate.leadingAnchor],
-            [_imageView.trailingAnchor constraintEqualToAnchor:_plate.trailingAnchor],
-            [_imageView.topAnchor constraintEqualToAnchor:_plate.topAnchor],
-            [_imageView.bottomAnchor constraintEqualToAnchor:_plate.bottomAnchor],
-        ]];
-        if (shadow) {
-            self.layer.shadowColor = [NSColor blackColor].CGColor;
-            self.layer.shadowOpacity = 0.28f;
-            self.layer.shadowRadius = 14;
-            self.layer.shadowOffset = CGSizeMake(0, -5);
-        }
-    }
-    return self;
-}
-
-- (void)layout {
-    [super layout];
-    if (_shadow) {
-        CGPathRef path = CGPathCreateWithRoundedRect(self.bounds, _radius, _radius, nullptr);
-        self.layer.shadowPath = path;
-        CGPathRelease(path);
-    }
-}
-
-- (NSImage *)image { return _imageView.image; }
-- (void)setImage:(NSImage *)image {
-    _imageView.image = image;
-    _placeholder.hidden = image != nil;
-}
-@end
-
-// Round accent Play button: white play glyph on a controlAccentColor circle.
-@interface SVPlaylistPlayButton : NSButton
-@end
-
-@implementation SVPlaylistPlayButton {
-    NSTrackingArea *_tracking;
-    BOOL _hovered;
-}
-- (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        self.bordered = NO;
-        self.title = @"";
-        self.buttonType = NSButtonTypeMomentaryChange;
-        self.translatesAutoresizingMaskIntoConstraints = NO;
-        self.toolTip = @"Play";
-        self.accessibilityLabel = @"Play";
-    }
-    return self;
-}
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_tracking) [self removeTrackingArea:_tracking];
-    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
-                                               owner:self userInfo:nil];
-    [self addTrackingArea:_tracking];
-}
-- (void)mouseEntered:(NSEvent *)event { _hovered = YES; self.needsDisplay = YES; }
-- (void)mouseExited:(NSEvent *)event  { _hovered = NO;  self.needsDisplay = YES; }
-- (void)drawRect:(NSRect)dirtyRect {
-    NSColor *fill = [NSColor controlAccentColor];
-    if (!self.enabled) fill = [fill colorWithAlphaComponent:0.35];
-    else if (self.cell.isHighlighted) fill = [fill shadowWithLevel:0.18] ?: fill;
-    else if (_hovered) fill = [fill highlightWithLevel:0.12] ?: fill;
-    [fill setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(self.bounds, 0.5, 0.5)] fill];
-
-    NSImage *glyph = SVSymbol(@"play.fill", 19, NSFontWeightSemibold, nil);
-    if (!glyph) return;
-    NSSize gs = glyph.size;
-    NSRect gr = NSMakeRect(NSMidX(self.bounds) - gs.width / 2 + 1.5,   // optical centre of a triangle
-                           NSMidY(self.bounds) - gs.height / 2, gs.width, gs.height);
-    NSColor *tint = [NSColor colorWithWhite:1 alpha:self.enabled ? 1 : 0.7];
-    NSImage *tinted = [NSImage imageWithSize:gs flipped:NO drawingHandler:^BOOL(NSRect dst) {
-        [glyph drawInRect:dst];
-        [tint set];
-        NSRectFillUsingOperation(dst, NSCompositingOperationSourceAtop);
-        return YES;
-    }];
-    [tinted drawInRect:gr];
-}
-@end
-
-// Borderless SF Symbol button: secondary tint, primary on hover.
-@interface SVPlaylistIconButton : NSButton
-+ (instancetype)buttonWithSymbol:(NSString *)symbol label:(NSString *)label target:(id)target action:(SEL)action;
-@end
-
-@implementation SVPlaylistIconButton {
-    NSTrackingArea *_tracking;
-}
-+ (instancetype)buttonWithSymbol:(NSString *)symbol label:(NSString *)label target:(id)target action:(SEL)action {
-    SVPlaylistIconButton *b = [[self alloc] initWithFrame:NSZeroRect];
-    b.bordered = NO;
-    b.buttonType = NSButtonTypeMomentaryChange;
-    b.image = SVSymbol(symbol, 20, NSFontWeightRegular, label);
-    b.imagePosition = NSImageOnly;
-    b.contentTintColor = [NSColor secondaryLabelColor];
-    b.target = target;
-    b.action = action;
-    b.toolTip = label;
-    b.accessibilityLabel = label;
-    b.translatesAutoresizingMaskIntoConstraints = NO;
-    return b;
-}
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_tracking) [self removeTrackingArea:_tracking];
-    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
-                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
-                                               owner:self userInfo:nil];
-    [self addTrackingArea:_tracking];
-}
-- (void)mouseEntered:(NSEvent *)event { if (self.enabled) self.contentTintColor = [NSColor labelColor]; }
-- (void)mouseExited:(NSEvent *)event  { self.contentTintColor = [NSColor secondaryLabelColor]; }
-@end
-
-// "#" column: index, ▶ while the row is hovered, speaker for the playing row.
-@interface SVPlaylistIndexCell : NSTableCellView
-@property (nonatomic, readonly) NSButton *playButton;
-@property (nonatomic) BOOL rowHovered;
-@property (nonatomic) BOOL playing;
-@end
-
-@implementation SVPlaylistIndexCell {
-    NSImageView *_speaker;
-}
-- (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        NSTextField *label = [NSTextField labelWithString:@""];
-        label.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
-        label.textColor = [NSColor secondaryLabelColor];
-        label.alignment = NSTextAlignmentRight;
-        label.translatesAutoresizingMaskIntoConstraints = NO;
-        self.textField = label;
-
-        _playButton = [[NSButton alloc] initWithFrame:NSZeroRect];
-        _playButton.bordered = NO;
-        _playButton.buttonType = NSButtonTypeMomentaryChange;
-        _playButton.image = SVSymbol(@"play.fill", 12, NSFontWeightRegular, @"Play");
-        _playButton.imagePosition = NSImageOnly;
-        _playButton.contentTintColor = [NSColor labelColor];
-        _playButton.toolTip = @"Play";
-        _playButton.translatesAutoresizingMaskIntoConstraints = NO;
-
-        _speaker = [NSImageView imageViewWithImage:SVSymbol(@"speaker.wave.2.fill", 13, NSFontWeightRegular, @"Playing")];
-        _speaker.contentTintColor = [NSColor controlAccentColor];
-        _speaker.translatesAutoresizingMaskIntoConstraints = NO;
-
-        for (NSView *v in @[label, _playButton, _speaker]) [self addSubview:v];
-        [NSLayoutConstraint activateConstraints:@[
-            [label.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
-            [label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
-            [label.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_playButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
-            [_playButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_playButton.widthAnchor constraintEqualToConstant:24],
-            [_playButton.heightAnchor constraintEqualToConstant:24],
-            [_speaker.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
-            [_speaker.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-        ]];
-        [self updateState];
-    }
-    return self;
-}
-- (void)setRowHovered:(BOOL)rowHovered { if (_rowHovered != rowHovered) { _rowHovered = rowHovered; [self updateState]; } }
-- (void)setPlaying:(BOOL)playing { if (_playing != playing) { _playing = playing; [self updateState]; } }
-- (void)updateState {
-    self.textField.hidden = _rowHovered || _playing;
-    _playButton.hidden = !_rowHovered;
-    _speaker.hidden = !_playing || _rowHovered;
-}
-- (void)setBackgroundStyle:(NSBackgroundStyle)style {
-    [super setBackgroundStyle:style];
-    const BOOL emphasized = style == NSBackgroundStyleEmphasized;
-    _speaker.contentTintColor = emphasized ? [NSColor alternateSelectedControlTextColor] : [NSColor controlAccentColor];
-    _playButton.contentTintColor = emphasized ? [NSColor alternateSelectedControlTextColor] : [NSColor labelColor];
-}
-@end
-
-// "Title" column: 40 pt rounded thumbnail, title over artist.
-@interface SVPlaylistTrackCell : NSTableCellView
-@property (nonatomic, readonly) SVPlaylistCoverView *thumb;
-@property (nonatomic, readonly) NSTextField *artistField;
-@property (nonatomic) uintptr_t handleKey;   // guards async thumbnails against cell reuse
-@property (nonatomic) BOOL playing;
-@end
-
-@implementation SVPlaylistTrackCell
-- (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        _thumb = [[SVPlaylistCoverView alloc] initWithCornerRadius:4 symbolSize:14 shadow:NO];
-
-        NSTextField *title = [NSTextField labelWithString:@""];
-        title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-        title.lineBreakMode = NSLineBreakByTruncatingTail;
-        title.translatesAutoresizingMaskIntoConstraints = NO;
-        [title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-        self.textField = title;
-
-        _artistField = [NSTextField labelWithString:@""];
-        _artistField.font = [NSFont systemFontOfSize:12];
-        _artistField.textColor = [NSColor secondaryLabelColor];
-        _artistField.lineBreakMode = NSLineBreakByTruncatingTail;
-        _artistField.translatesAutoresizingMaskIntoConstraints = NO;
-        [_artistField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-
-        for (NSView *v in @[_thumb, title, _artistField]) [self addSubview:v];
-        [NSLayoutConstraint activateConstraints:@[
-            [_thumb.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
-            [_thumb.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_thumb.widthAnchor constraintEqualToConstant:kThumbSize],
-            [_thumb.heightAnchor constraintEqualToConstant:kThumbSize],
-            [title.leadingAnchor constraintEqualToAnchor:_thumb.trailingAnchor constant:12],
-            [title.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-4],
-            [title.bottomAnchor constraintEqualToAnchor:self.centerYAnchor constant:1],
-            [_artistField.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
-            [_artistField.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-4],
-            [_artistField.topAnchor constraintEqualToAnchor:self.centerYAnchor constant:2],
-        ]];
-        [self updateTitleColor];
-    }
-    return self;
-}
-- (void)setPlaying:(BOOL)playing { _playing = playing; [self updateTitleColor]; }
-- (void)setBackgroundStyle:(NSBackgroundStyle)style {
-    [super setBackgroundStyle:style];
-    [self updateTitleColor];
-}
-- (void)updateTitleColor {
-    if (self.backgroundStyle == NSBackgroundStyleEmphasized) {
-        self.textField.textColor = [NSColor alternateSelectedControlTextColor];
-        _artistField.textColor = [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.75];
-    } else {
-        self.textField.textColor = _playing ? [NSColor controlAccentColor] : [NSColor labelColor];
-        _artistField.textColor = [NSColor secondaryLabelColor];
-    }
-}
-@end
-
-// Full-width rounded hover tint; selection drawn rounded, merged across adjacent selected rows.
-@interface SVPlaylistRowView : NSTableRowView
-@property (nonatomic) BOOL hovered;
-@end
-
-@implementation SVPlaylistRowView
-- (void)setHovered:(BOOL)hovered {
-    if (_hovered == hovered) return;
-    _hovered = hovered;
-    self.needsDisplay = YES;
-    for (NSView *v in self.subviews)
-        if ([v isKindOfClass:[SVPlaylistIndexCell class]]) ((SVPlaylistIndexCell *)v).rowHovered = hovered;
-}
-- (void)drawBackgroundInRect:(NSRect)dirtyRect {
-    [super drawBackgroundInRect:dirtyRect];
-    if (!_hovered || self.selected) return;
-    [[[NSColor labelColor] colorWithAlphaComponent:0.06] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0, 1) xRadius:6 yRadius:6] fill];
-}
-- (void)drawSelectionInRect:(NSRect)dirtyRect {
-    NSColor *c = self.emphasized ? [NSColor selectedContentBackgroundColor] : [NSColor unemphasizedSelectedContentBackgroundColor];
-    [c setFill];
-    NSRect r = self.bounds;
-    const CGFloat top = self.previousRowSelected ? 0 : 1, bottom = self.nextRowSelected ? 0 : 1;
-    r.origin.y += top;
-    r.size.height -= top + bottom;
-    [[NSBezierPath bezierPathWithRoundedRect:r xRadius:6 yRadius:6] fill];
-    // Square off the edges shared with a selected neighbour (row views are flipped: y=0 is the top).
-    if (self.previousRowSelected) NSRectFill(NSMakeRect(r.origin.x, r.origin.y, r.size.width, r.size.height / 2));
-    if (self.nextRowSelected) NSRectFill(NSMakeRect(r.origin.x, NSMidY(r), r.size.width, r.size.height / 2));
-}
-@end
-
-// Table that forwards plain key presses (Return, Q) to the page and tracks the hovered row.
-@interface SVPlaylistTrackTable : NSTableView
-@property (nonatomic, copy, nullable) BOOL (^keyHandler)(NSEvent *event);
-@property (nonatomic, copy, nullable) void (^hoverHandler)(NSInteger oldRow, NSInteger newRow);
-@property (nonatomic, readonly) NSInteger hoveredRow;
-- (void)updateHoverFromMouse;
-@end
-
-@implementation SVPlaylistTrackTable {
-    NSTrackingArea *_hoverTracking;
-}
-- (instancetype)initWithFrame:(NSRect)frame {
-    if ((self = [super initWithFrame:frame])) _hoveredRow = -1;
-    return self;
-}
-- (void)keyDown:(NSEvent *)event {
-    if (self.keyHandler && self.keyHandler(event)) return;
-    [super keyDown:event];   // Space included: passed up to the shell / PlayVanced
-}
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_hoverTracking) [self removeTrackingArea:_hoverTracking];
-    _hoverTracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
-                                                  options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
-                                                          NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
-                                                    owner:self userInfo:nil];
-    [self addTrackingArea:_hoverTracking];
-}
-- (void)setHovered:(NSInteger)row {
-    if (row == _hoveredRow) return;
-    NSInteger old = _hoveredRow;
-    _hoveredRow = row;
-    if (self.hoverHandler) self.hoverHandler(old, row);
-}
-- (void)hoverAtWindowPoint:(NSPoint)p {
-    NSPoint local = [self convertPoint:p fromView:nil];
-    [self setHovered:NSPointInRect(local, self.visibleRect) ? [self rowAtPoint:local] : -1];
-}
-- (void)mouseMoved:(NSEvent *)event   { [super mouseMoved:event]; [self hoverAtWindowPoint:event.locationInWindow]; }
-- (void)mouseEntered:(NSEvent *)event { [super mouseEntered:event]; [self hoverAtWindowPoint:event.locationInWindow]; }
-- (void)mouseExited:(NSEvent *)event  { [super mouseExited:event]; [self setHovered:-1]; }
-- (void)updateHoverFromMouse {
-    if (!self.window) { [self setHovered:-1]; return; }
-    [self hoverAtWindowPoint:self.window.mouseLocationOutsideOfEventStream];
-}
-@end
 
 #pragma mark - Controller
 
@@ -680,7 +292,7 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
             col.headerCell.attributedStringValue = [[NSAttributedString alloc] initWithString:c.title attributes:headerAttrs];
         } else {   // ⏱: clock glyph
             NSTextAttachment *clock = [[NSTextAttachment alloc] init];
-            NSImage *glyph = SVSymbol(@"clock", 11, NSFontWeightMedium, @"Duration");
+            NSImage *glyph = SVPlaylistSymbol(@"clock", 11, NSFontWeightMedium, @"Duration");
             clock.image = glyph;
             if (glyph) clock.bounds = NSMakeRect(0, -1.5, glyph.size.width, glyph.size.height);
             NSMutableAttributedString *s = [[NSAttributedString attributedStringWithAttachment:clock] mutableCopy];
@@ -789,6 +401,7 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
         return;
     }
     [self ensureObservers];
+    [self resetPendingUpdates];   // a queued "removed"/reload belongs to the previous playlist
     _playlistName = [name copy];
     _index = SVFindPlaylistExact(SVToStd(name));
     _titleLabel.stringValue = name;
@@ -800,7 +413,13 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
     [self loadMosaic];
 }
 
+- (void)resetPendingUpdates {
+    _pendingRemoved = _pendingStructural = _pendingData = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(loadMosaic) object:nil];
+}
+
 - (void)clearPage {
+    [self resetPendingUpdates];
     ++_durationToken;
     ++_mosaicToken;
     _playlistName = nil;
@@ -910,7 +529,15 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
     _playButton.needsDisplay = YES;
 }
 
+// Structural bursts (several deletes / reorders) end in one mosaic request.
+- (void)scheduleMosaicLoad {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(loadMosaic) object:nil];
+    [self performSelector:@selector(loadMosaic) withObject:nil afterDelay:0.3];
+}
+
 - (void)loadMosaic {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(loadMosaic) object:nil];
+    if (g_pageShutDown) return;
     NSString *name = _playlistName;
     if (!name) return;
     const NSUInteger token = ++_mosaicToken;
@@ -927,6 +554,10 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
     SVRowText &r = _rows[i];
     if (r.title) return r;
     std::string parts[3];
+    if (g_pageShutDown) {   // never touch foobar after on_quit
+        r.title = r.artist = r.album = r.length = @"";
+        return r;
+    }
     try {
         if (_rowScript.is_empty())
             titleformat_compiler::get()->compile_safe_ex(_rowScript, "%title%$char(1)[%artist%]$char(1)[%album%]");
@@ -965,15 +596,21 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
     if (!_playlistName) return;
     const t_size idx = SVFindPlaylistExact(SVToStd(_playlistName), _index);
     if (idx == _index) return;
+    const BOOL appeared = _index == pfc_infinite;
     _index = idx;
     if (idx == pfc_infinite) {   // the shown playlist was deleted; the shell navigates away
         _pendingRemoved = YES;
+        [self scheduleReload];
+    } else if (appeared) {       // (re)created under the shown name
+        [[SVCoverMosaic shared] invalidatePlaylistNamed:_playlistName];
+        _pendingStructural = YES;
         [self scheduleReload];
     }
 }
 
 - (void)sv_playlistRenamed:(t_size)index to:(NSString *)name {
     if (!_playlistName || index != _index || name.length == 0 || [name isEqualToString:_playlistName]) return;
+    if ([name isEqualToString:SVToNS(shellcore::kNowPlayingPlaylistName)]) { [self clearPage]; return; }
     NSString *old = _playlistName;
     _playlistName = [name copy];
     _titleLabel.stringValue = name;
@@ -995,10 +632,16 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
     const BOOL removed = _pendingRemoved, structural = _pendingStructural, data = _pendingData;
     _pendingRemoved = _pendingStructural = _pendingData = NO;
     if (g_pageShutDown) return;
-    if (removed) { [self clearPage]; return; }
-    if (!structural && !data) return;
+    BOOL reloadAll = structural;
+    if (removed) {
+        // Clear only if the playlist is still gone (it may have been recreated meanwhile).
+        if (_playlistName) _index = SVFindPlaylistExact(SVToStd(_playlistName), _index);
+        if (_index == pfc_infinite) { [self clearPage]; return; }
+        reloadAll = YES;
+    }
+    if (!reloadAll && !data) return;
     [self reloadRowsKeepingSelection:YES];
-    if (structural) [self loadMosaic];
+    if (reloadAll) [self scheduleMosaicLoad];
 }
 
 - (void)sv_playingTrackChanged:(metadb_handle_ptr)track {
@@ -1032,12 +675,6 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
 
 #pragma mark Playback
 
-- (const char *)sourceLabel {
-    static thread_local std::string label;
-    label = SVToStd(_playlistName);
-    return label.c_str();
-}
-
 - (metadb_handle_list)handlesAtRows:(NSIndexSet *)rows {
     metadb_handle_list out;
     for (NSUInteger idx = rows.firstIndex; idx != NSNotFound; idx = [rows indexGreaterThanIndex:idx])
@@ -1068,8 +705,9 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
     for (t_size i = n; i > 1; i--) std::swap(order[i - 1], order[arc4random_uniform((uint32_t)i)]);
     metadb_handle_list shuffled;
     for (t_size idx : order) shuffled.add_item(_handles[idx]);
+    const std::string label = SVToStd(_playlistName);   // bare playlist name; the popover adds "Next from: "
     try {
-        upnext::fb::playNow(shuffled, 0, [self sourceLabel], SVPreserveQueueSetting());
+        upnext::fb::playNow(shuffled, 0, label.c_str(), SVPreserveQueueSetting());
     } catch (...) {
         console::info("[ShellVanced] shuffle playlist failed");
     }
@@ -1207,8 +845,9 @@ FB2K_SERVICE_FACTORY(sv_playlist_page_initquit);
         const uintptr_t key = (uintptr_t)handle.get_ptr();
         cell.handleKey = key;
         cell.thumb.image = nil;
+        if (g_pageShutDown) return cell;
         __weak SVPlaylistTrackCell *weakCell = cell;
-        [[SVCoverMosaic shared] thumbnailForHandle:handle size:kThumbSize completion:^(NSImage *image) {
+        [[SVCoverMosaic shared] thumbnailForHandle:handle size:kSVPlaylistThumbSize completion:^(NSImage *image) {
             SVPlaylistTrackCell *c = weakCell;
             if (c && c.handleKey == key) c.thumb.image = image;   // the cell may have been reused
         }];

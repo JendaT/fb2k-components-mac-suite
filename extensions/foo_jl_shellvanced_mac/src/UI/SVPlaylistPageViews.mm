@@ -1,0 +1,348 @@
+//
+//  SVPlaylistPageViews.mm
+//  foo_jl_shellvanced_mac
+//
+
+#import "SVPlaylistPageViews.h"
+
+NSImage *SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeight weight, NSString *desc) {
+    NSImage *img = [NSImage imageWithSystemSymbolName:name accessibilityDescription:desc];
+    if (!img) return nil;
+    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:points weight:weight];
+    return [img imageWithSymbolConfiguration:cfg] ?: img;
+}
+
+@interface SVPlaylistCoverPlate : NSView
+@end
+
+@implementation SVPlaylistCoverPlate
+- (BOOL)wantsUpdateLayer { return YES; }
+- (void)updateLayer {
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        self.layer.backgroundColor = [[NSColor labelColor] colorWithAlphaComponent:0.08].CGColor;
+    }];
+}
+@end
+
+@implementation SVPlaylistCoverView {
+    SVPlaylistCoverPlate *_plate;
+    NSImageView *_placeholder;
+    NSImageView *_imageView;
+    CGFloat _radius;
+    BOOL _shadow;
+}
+
+- (instancetype)initWithCornerRadius:(CGFloat)radius symbolSize:(CGFloat)symbolSize shadow:(BOOL)shadow {
+    if ((self = [super initWithFrame:NSZeroRect])) {
+        _radius = radius;
+        _shadow = shadow;
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        self.wantsLayer = YES;
+
+        _plate = [[SVPlaylistCoverPlate alloc] initWithFrame:NSZeroRect];
+        _plate.wantsLayer = YES;
+        _plate.layer.cornerRadius = radius;
+        _plate.layer.masksToBounds = YES;
+        _plate.translatesAutoresizingMaskIntoConstraints = NO;
+
+        _placeholder = [NSImageView imageViewWithImage:SVPlaylistSymbol(@"music.note.list", symbolSize, NSFontWeightRegular, nil)];
+        _placeholder.contentTintColor = [NSColor tertiaryLabelColor];
+        _placeholder.translatesAutoresizingMaskIntoConstraints = NO;
+
+        _imageView = [[NSImageView alloc] initWithFrame:NSZeroRect];
+        _imageView.imageScaling = NSImageScaleProportionallyUpOrDown;
+        _imageView.translatesAutoresizingMaskIntoConstraints = NO;
+
+        [self addSubview:_plate];
+        [_plate addSubview:_placeholder];
+        [_plate addSubview:_imageView];
+        [NSLayoutConstraint activateConstraints:@[
+            [_plate.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_plate.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_plate.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_plate.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [_placeholder.centerXAnchor constraintEqualToAnchor:_plate.centerXAnchor],
+            [_placeholder.centerYAnchor constraintEqualToAnchor:_plate.centerYAnchor],
+            [_imageView.leadingAnchor constraintEqualToAnchor:_plate.leadingAnchor],
+            [_imageView.trailingAnchor constraintEqualToAnchor:_plate.trailingAnchor],
+            [_imageView.topAnchor constraintEqualToAnchor:_plate.topAnchor],
+            [_imageView.bottomAnchor constraintEqualToAnchor:_plate.bottomAnchor],
+        ]];
+        if (shadow) {
+            self.layer.shadowColor = [NSColor blackColor].CGColor;
+            self.layer.shadowOpacity = 0.28f;
+            self.layer.shadowRadius = 14;
+            self.layer.shadowOffset = CGSizeMake(0, -5);
+        }
+    }
+    return self;
+}
+
+- (void)layout {
+    [super layout];
+    if (_shadow) {
+        CGPathRef path = CGPathCreateWithRoundedRect(self.bounds, _radius, _radius, nullptr);
+        self.layer.shadowPath = path;
+        CGPathRelease(path);
+    }
+}
+
+- (NSImage *)image { return _imageView.image; }
+- (void)setImage:(NSImage *)image {
+    _imageView.image = image;
+    _placeholder.hidden = image != nil;
+}
+@end
+
+@implementation SVPlaylistPlayButton {
+    NSTrackingArea *_tracking;
+    BOOL _hovered;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.bordered = NO;
+        self.title = @"";
+        self.buttonType = NSButtonTypeMomentaryChange;
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        self.toolTip = @"Play";
+        self.accessibilityLabel = @"Play";
+    }
+    return self;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_tracking) [self removeTrackingArea:_tracking];
+    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
+                                               owner:self userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+- (void)mouseEntered:(NSEvent *)event { _hovered = YES; self.needsDisplay = YES; }
+- (void)mouseExited:(NSEvent *)event  { _hovered = NO;  self.needsDisplay = YES; }
+- (void)drawRect:(NSRect)dirtyRect {
+    NSColor *fill = [NSColor controlAccentColor];
+    if (!self.enabled) fill = [fill colorWithAlphaComponent:0.35];
+    else if (self.cell.isHighlighted) fill = [fill shadowWithLevel:0.18] ?: fill;
+    else if (_hovered) fill = [fill highlightWithLevel:0.12] ?: fill;
+    [fill setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(self.bounds, 0.5, 0.5)] fill];
+
+    NSImage *glyph = SVPlaylistSymbol(@"play.fill", 19, NSFontWeightSemibold, nil);
+    if (!glyph) return;
+    NSSize gs = glyph.size;
+    NSRect gr = NSMakeRect(NSMidX(self.bounds) - gs.width / 2 + 1.5,   // optical centre of a triangle
+                           NSMidY(self.bounds) - gs.height / 2, gs.width, gs.height);
+    NSColor *tint = [NSColor colorWithWhite:1 alpha:self.enabled ? 1 : 0.7];
+    NSImage *tinted = [NSImage imageWithSize:gs flipped:NO drawingHandler:^BOOL(NSRect dst) {
+        [glyph drawInRect:dst];
+        [tint set];
+        NSRectFillUsingOperation(dst, NSCompositingOperationSourceAtop);
+        return YES;
+    }];
+    [tinted drawInRect:gr];
+}
+@end
+
+@implementation SVPlaylistIconButton {
+    NSTrackingArea *_tracking;
+}
++ (instancetype)buttonWithSymbol:(NSString *)symbol label:(NSString *)label target:(id)target action:(SEL)action {
+    SVPlaylistIconButton *b = [[self alloc] initWithFrame:NSZeroRect];
+    b.bordered = NO;
+    b.buttonType = NSButtonTypeMomentaryChange;
+    b.image = SVPlaylistSymbol(symbol, 20, NSFontWeightRegular, label);
+    b.imagePosition = NSImageOnly;
+    b.contentTintColor = [NSColor secondaryLabelColor];
+    b.target = target;
+    b.action = action;
+    b.toolTip = label;
+    b.accessibilityLabel = label;
+    b.translatesAutoresizingMaskIntoConstraints = NO;
+    return b;
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_tracking) [self removeTrackingArea:_tracking];
+    _tracking = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                             options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
+                                               owner:self userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+- (void)mouseEntered:(NSEvent *)event { if (self.enabled) self.contentTintColor = [NSColor labelColor]; }
+- (void)mouseExited:(NSEvent *)event  { self.contentTintColor = [NSColor secondaryLabelColor]; }
+@end
+
+@implementation SVPlaylistIndexCell {
+    NSImageView *_speaker;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        NSTextField *label = [NSTextField labelWithString:@""];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
+        label.textColor = [NSColor secondaryLabelColor];
+        label.alignment = NSTextAlignmentRight;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        self.textField = label;
+
+        _playButton = [[NSButton alloc] initWithFrame:NSZeroRect];
+        _playButton.bordered = NO;
+        _playButton.buttonType = NSButtonTypeMomentaryChange;
+        _playButton.image = SVPlaylistSymbol(@"play.fill", 12, NSFontWeightRegular, @"Play");
+        _playButton.imagePosition = NSImageOnly;
+        _playButton.contentTintColor = [NSColor labelColor];
+        _playButton.toolTip = @"Play";
+        _playButton.translatesAutoresizingMaskIntoConstraints = NO;
+
+        _speaker = [NSImageView imageViewWithImage:SVPlaylistSymbol(@"speaker.wave.2.fill", 13, NSFontWeightRegular, @"Playing")];
+        _speaker.contentTintColor = [NSColor controlAccentColor];
+        _speaker.translatesAutoresizingMaskIntoConstraints = NO;
+
+        for (NSView *v in @[label, _playButton, _speaker]) [self addSubview:v];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
+            [label.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
+            [label.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_playButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
+            [_playButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_playButton.widthAnchor constraintEqualToConstant:24],
+            [_playButton.heightAnchor constraintEqualToConstant:24],
+            [_speaker.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
+            [_speaker.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        ]];
+        [self updateState];
+    }
+    return self;
+}
+- (void)setRowHovered:(BOOL)rowHovered { if (_rowHovered != rowHovered) { _rowHovered = rowHovered; [self updateState]; } }
+- (void)setPlaying:(BOOL)playing { if (_playing != playing) { _playing = playing; [self updateState]; } }
+- (void)updateState {
+    self.textField.hidden = _rowHovered || _playing;
+    _playButton.hidden = !_rowHovered;
+    _speaker.hidden = !_playing || _rowHovered;
+}
+- (void)setBackgroundStyle:(NSBackgroundStyle)style {
+    [super setBackgroundStyle:style];
+    const BOOL emphasized = style == NSBackgroundStyleEmphasized;
+    _speaker.contentTintColor = emphasized ? [NSColor alternateSelectedControlTextColor] : [NSColor controlAccentColor];
+    _playButton.contentTintColor = emphasized ? [NSColor alternateSelectedControlTextColor] : [NSColor labelColor];
+}
+@end
+
+@implementation SVPlaylistTrackCell
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        _thumb = [[SVPlaylistCoverView alloc] initWithCornerRadius:4 symbolSize:14 shadow:NO];
+
+        NSTextField *title = [NSTextField labelWithString:@""];
+        title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        title.lineBreakMode = NSLineBreakByTruncatingTail;
+        title.translatesAutoresizingMaskIntoConstraints = NO;
+        [title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        self.textField = title;
+
+        _artistField = [NSTextField labelWithString:@""];
+        _artistField.font = [NSFont systemFontOfSize:12];
+        _artistField.textColor = [NSColor secondaryLabelColor];
+        _artistField.lineBreakMode = NSLineBreakByTruncatingTail;
+        _artistField.translatesAutoresizingMaskIntoConstraints = NO;
+        [_artistField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        for (NSView *v in @[_thumb, title, _artistField]) [self addSubview:v];
+        [NSLayoutConstraint activateConstraints:@[
+            [_thumb.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
+            [_thumb.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_thumb.widthAnchor constraintEqualToConstant:kSVPlaylistThumbSize],
+            [_thumb.heightAnchor constraintEqualToConstant:kSVPlaylistThumbSize],
+            [title.leadingAnchor constraintEqualToAnchor:_thumb.trailingAnchor constant:12],
+            [title.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-4],
+            [title.bottomAnchor constraintEqualToAnchor:self.centerYAnchor constant:1],
+            [_artistField.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
+            [_artistField.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-4],
+            [_artistField.topAnchor constraintEqualToAnchor:self.centerYAnchor constant:2],
+        ]];
+        [self updateTitleColor];
+    }
+    return self;
+}
+- (void)setPlaying:(BOOL)playing { _playing = playing; [self updateTitleColor]; }
+- (void)setBackgroundStyle:(NSBackgroundStyle)style {
+    [super setBackgroundStyle:style];
+    [self updateTitleColor];
+}
+- (void)updateTitleColor {
+    if (self.backgroundStyle == NSBackgroundStyleEmphasized) {
+        self.textField.textColor = [NSColor alternateSelectedControlTextColor];
+        _artistField.textColor = [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.75];
+    } else {
+        self.textField.textColor = _playing ? [NSColor controlAccentColor] : [NSColor labelColor];
+        _artistField.textColor = [NSColor secondaryLabelColor];
+    }
+}
+@end
+
+@implementation SVPlaylistRowView
+- (void)setHovered:(BOOL)hovered {
+    if (_hovered == hovered) return;
+    _hovered = hovered;
+    self.needsDisplay = YES;
+    for (NSView *v in self.subviews)
+        if ([v isKindOfClass:[SVPlaylistIndexCell class]]) ((SVPlaylistIndexCell *)v).rowHovered = hovered;
+}
+- (void)drawBackgroundInRect:(NSRect)dirtyRect {
+    [super drawBackgroundInRect:dirtyRect];
+    if (!_hovered || self.selected) return;
+    [[[NSColor labelColor] colorWithAlphaComponent:0.06] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 0, 1) xRadius:6 yRadius:6] fill];
+}
+- (void)drawSelectionInRect:(NSRect)dirtyRect {
+    NSColor *c = self.emphasized ? [NSColor selectedContentBackgroundColor] : [NSColor unemphasizedSelectedContentBackgroundColor];
+    [c setFill];
+    NSRect r = self.bounds;
+    const CGFloat top = self.previousRowSelected ? 0 : 1, bottom = self.nextRowSelected ? 0 : 1;
+    r.origin.y += top;
+    r.size.height -= top + bottom;
+    [[NSBezierPath bezierPathWithRoundedRect:r xRadius:6 yRadius:6] fill];
+    // Square off the edges shared with a selected neighbour (row views are flipped: y=0 is the top).
+    if (self.previousRowSelected) NSRectFill(NSMakeRect(r.origin.x, r.origin.y, r.size.width, r.size.height / 2));
+    if (self.nextRowSelected) NSRectFill(NSMakeRect(r.origin.x, NSMidY(r), r.size.width, r.size.height / 2));
+}
+@end
+
+@implementation SVPlaylistTrackTable {
+    NSTrackingArea *_hoverTracking;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) _hoveredRow = -1;
+    return self;
+}
+- (void)keyDown:(NSEvent *)event {
+    if (self.keyHandler && self.keyHandler(event)) return;
+    [super keyDown:event];   // Space included: passed up to the shell / PlayVanced
+}
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_hoverTracking) [self removeTrackingArea:_hoverTracking];
+    _hoverTracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                  options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+                                                          NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
+                                                    owner:self userInfo:nil];
+    [self addTrackingArea:_hoverTracking];
+}
+- (void)setHovered:(NSInteger)row {
+    if (row == _hoveredRow) return;
+    NSInteger old = _hoveredRow;
+    _hoveredRow = row;
+    if (self.hoverHandler) self.hoverHandler(old, row);
+}
+- (void)hoverAtWindowPoint:(NSPoint)p {
+    NSPoint local = [self convertPoint:p fromView:nil];
+    [self setHovered:NSPointInRect(local, self.visibleRect) ? [self rowAtPoint:local] : -1];
+}
+- (void)mouseMoved:(NSEvent *)event   { [super mouseMoved:event]; [self hoverAtWindowPoint:event.locationInWindow]; }
+- (void)mouseEntered:(NSEvent *)event { [super mouseEntered:event]; [self hoverAtWindowPoint:event.locationInWindow]; }
+- (void)mouseExited:(NSEvent *)event  { [super mouseExited:event]; [self setHovered:-1]; }
+- (void)updateHoverFromMouse {
+    if (!self.window) { [self setHovered:-1]; return; }
+    [self hoverAtWindowPoint:self.window.mouseLocationOutsideOfEventStream];
+}
+@end
