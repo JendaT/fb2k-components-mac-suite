@@ -305,7 +305,8 @@ inline constexpr const char *kTryShellHelp =
     "restart foobar2000. Only GitHub is contacted, and only after you click Install.\n"
     "\n"
     "Switch to JL Shell saves your layout file (UI-Layout.txt) in the simplaylist_shell folder of your foobar2000 "
-    "profile, writes a one-line JL Shell layout with the panels you have installed, and restarts.\n"
+    "profile, replaces it with a one-line layout that holds JL Shell alone, and restarts. JL Shell's own page, "
+    "Preferences › Display › JL Shell, sets its layout and panels.\n"
     "\n"
     "Back to My Layout puts the saved file back exactly as it was and restarts.";
 

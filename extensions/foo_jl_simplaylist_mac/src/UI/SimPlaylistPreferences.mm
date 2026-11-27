@@ -1219,9 +1219,9 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }];
 }
 
-// The switch (ShellTrialFiles, P9-9) with the line of the panels that resolve (P9-D18), then foobar2000's own restart
-// (P9-D19). The restart only resolving is all main_restart() tells; on false the card says to quit and reopen. Anything
-// but Done is said in a sheet, and the card shows the mode the files then read as.
+// The switch (ShellTrialFiles, P9-9) with the bare `jl_shell` line (D347), then foobar2000's own restart (P9-D19). The
+// restart only resolving is all main_restart() tells; on false the card says to quit and reopen. Anything but Done is
+// said in a sheet, and the card shows the mode the files then read as.
 - (void)performShellSwitch {
     using Result = simplaylist::ShellTrialFiles::Outcome::Result;
     simplaylist::ShellTrialFiles files = simplaylist::shellTrialFiles();

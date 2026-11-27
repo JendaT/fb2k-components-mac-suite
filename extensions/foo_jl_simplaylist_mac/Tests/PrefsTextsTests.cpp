@@ -276,6 +276,10 @@ int main() {
     CHECK(contains(kTryShellHelp, "Install") && contains(kTryShellHelp, "Switch to JL Shell") &&
               contains(kTryShellHelp, "Back to My Layout") && contains(kTryShellHelp, "only after you click Install"),
           "the (?) names Install, Switch and Back, and that only a click contacts GitHub");
+    CHECK(contains(kTryShellHelp, "JL Shell alone") &&
+              contains(kTryShellHelp, "Preferences \xE2\x80\xBA Display \xE2\x80\xBA JL Shell") &&
+              !contains(kTryShellHelp, "panels you have installed"),
+          "the switch writes JL Shell alone, whose own page sets the layout (D347)");
     CHECK(std::string(kTryShellCard) == "Try JL Shell" && std::string(kTryShellBadge) == "\xC2\xB7 Experimental",
           "TRY JL SHELL \xC2\xB7 EXPERIMENTAL, once in capitals");
     for (const char *manual : {kShellManualRestore, kShellManualRestoreInProfile}) {

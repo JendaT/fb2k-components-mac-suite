@@ -4093,7 +4093,7 @@ P9-8b (f997f4a3) on: the active undo steps reading `own_windows` 1 in the on arm
 P9-9 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D17 to P9-D19, N7, N9, N14): the shell trial's switch and restore, proven
 in the real host before the Try JL Shell card (P9-10) is built. A switch is a file plus a restart, as the SDK has no layout call:
 `Core/ShellTrialFiles` saves `UI-Layout.txt` byte for byte in `<profile>/simplaylist_shell/UI-Layout.saved.txt`, writes
-`state.txt` (the record), then writes a one-line `jl_shell` layout from the panels that resolve; Back puts the saved bytes back
+`state.txt` (the record), then writes the one-line layout `jl_shell` (D347); Back puts the saved bytes back
 and removes `state.txt` last. Each write is durable before the next (N9). The mode is a function of the files alone
 (`Core/ShellTrial.h`). `Integration/ShellTrialService` gives the profile, the elements, JL Shell's version and the restart,
 which in a probe build is only counted: **the probe never calls `main_restart`** (N14), as the relaunch might not carry the
@@ -4160,7 +4160,8 @@ name: ready, already_shell, in_shell, in_shell_edited, layout_changed, own_layou
 D297) is a classic layout changed after a record was left behind; both Switch and Back start from it. `record_not_removed` is a
 Back that restored the layout but couldn't remove `state.txt` (N17); its restart isn't counted, as only a done Back's is. No run
 reaches either yet. `saved_sha`, `saved_bytes` and `written_sha` are the record's (`state.txt`): the one written, or for a Back
-the one it restored from. `line_hash` is the SHA-256 of the line a switch writes now, from the elements that resolve (P9-D18).
+the one it restored from. `line_hash` is the SHA-256 of the line a switch writes now, `jl_shell` alone (D347; before it, the
+line of the elements that resolve, P9-D18). `elements` names the shell's default panels that resolve.
 `shell_version` is JL Shell's version through `componentversion` (N14; `unknown` when no file name matches, which answers what
 the host reports on the Mac). `layout_id_h` is the SHA-256 of the host's `Mac.UI.layoutID`, read with
 `configStore::getConfigString` and never written (p9-design section 10, item 2). Hashes and names of panels only: no layout

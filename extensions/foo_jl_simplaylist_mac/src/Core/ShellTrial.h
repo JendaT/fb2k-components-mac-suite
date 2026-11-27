@@ -2,9 +2,9 @@
 //  ShellTrial.h
 //  foo_simplaylist_mac
 //
-//  The shell trial's rules (p9-design P9-9, P9-D17, P9-D18, corrections N7, N14 and N17): the record a switch leaves in
-//  <profile>/simplaylist_shell/state.txt, the one-line JL Shell layout a switch writes, whether a layout already uses
-//  the shell, the loaded shell's version, and the trial's mode as a function of the files alone.
+//  The shell trial's rules (p9-design P9-9, P9-D17, D347, corrections N7, N14 and N17): the record a switch leaves in
+//  <profile>/simplaylist_shell/state.txt, the one-line JL Shell layout a switch writes (`jl_shell` alone), whether a
+//  layout already uses the shell, the loaded shell's version, and the trial's mode as a function of the files alone.
 //
 //  The mode needs no setting and no launch-time work: a crash between any two steps of a switch or a restore leaves
 //  files whose mode says what is safe to do next. The files themselves are ShellTrialFiles' (ShellTrialFiles.h).
@@ -141,28 +141,21 @@ inline std::optional<ShellTrialRecord> decodeShellTrialRecord(const std::string 
     return record;
 }
 
-// The panels a shell line can name, besides SimPlaylist, which is always there: each true when its element resolves.
+// The suite's panels JL Shell's default layout uses, besides SimPlaylist: each true when its element resolves. The line
+// no longer names them (D347); the sandbox's shell_trial still reports them (its elements= field).
 struct ShellElements {
     bool albumArt = false;          // albumart_ext, a page
-    bool spectrum = false;          // a page
+    bool spectrum = false;          // the visualisation pane
     bool plorg = false;             // the sidebar
     bool biography = false;         // the inspector
     bool playbackControls = false;  // the controls
     bool waveformSeekbar = false;   // the seekbar
 };
 
-// P9-D18: only elements that resolve, `none` for an empty slot, and the developer frame meter off (it defaults to on
-// in window mode). ASCII, one line, no newline.
-inline std::string shellLayoutLine(const ShellElements &available) {
-    std::string line = std::string(kShellElementName) + " mode=window chrome=standard meter=0 pages=simplaylist";
-    if (available.albumArt) line += ",albumart_ext";
-    if (available.spectrum) line += ",spectrum";
-    line += std::string(" sidebar=") + (available.plorg ? "plorg" : "none");
-    line += std::string(" inspector=") + (available.biography ? "biography" : "none");
-    line += std::string(" controls=") + (available.playbackControls ? "playback_controls" : "none");
-    line += std::string(" seekbar=") + (available.waveformSeekbar ? "waveform-seekbar" : "none");
-    return line;
-}
+// D347 (supersedes P9-D18): `jl_shell` alone, whatever resolves. The shell picks its layout and panels from its own
+// Preferences page and leaves out what isn't installed; its frame meter is off unless the line says meter=1. ASCII, one
+// line, no newline.
+inline std::string shellLayoutLine(const ShellElements &) { return kShellElementName; }
 
 // N14: the first non-empty line's element is one of the shell's names, compared without regard to ASCII case. A name
 // counts when the line ends after it (trailing blanks allowed) or a space and a key=value parameter follow it, so

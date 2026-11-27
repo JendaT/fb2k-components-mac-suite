@@ -1118,7 +1118,7 @@ fault_exited = False
 ST_PROFILE = os.path.join(home, "Library/foobar2000-v2")
 ST_FOLDER = os.path.join(ST_PROFILE, "simplaylist_shell")
 ST_LAYOUT = os.path.join(ST_PROFILE, "UI-Layout.txt")
-ST_LINE = b"jl_shell mode=window chrome=standard meter=0 pages=simplaylist,albumart_ext sidebar=none inspector=none controls=none seekbar=none"
+ST_LINE = b"jl_shell"  # the line a switch writes (D347)
 
 def st_read(path):
     try:

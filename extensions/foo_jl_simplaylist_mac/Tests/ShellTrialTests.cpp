@@ -2,10 +2,10 @@
 //  ShellTrialTests.cpp
 //  foo_simplaylist_mac
 //
-//  Core/ShellTrial.h (p9-design P9-9, N7, N14, N17): the state.txt record's codec, the shell line for each set of
-//  installed panels (P9-D18), which layouts already use the shell, the loaded shell's version through componentversion
-//  entries, and every row of the trial's mode, including each crash point of a switch and a restore and a classic
-//  layout changed after a record was left behind (LayoutChanged, D297). Then the Try JL Shell card's rows
+//  Core/ShellTrial.h (p9-design P9-9, N7, N14, N17): the state.txt record's codec, the shell line (`jl_shell` alone for
+//  every set of installed panels, D347), which layouts already use the shell, the loaded shell's version through
+//  componentversion entries, and every row of the trial's mode, including each crash point of a switch and a restore
+//  and a classic layout changed after a record was left behind (LayoutChanged, D297). Then the Try JL Shell card's rows
 //  (Core/ShellTrialCard.h, P9-10, N7, N8, N17): each mode's lines and buttons with jl_shell resolving or not, the notes
 //  after this page's own switch or restore (main_restart() false, RecordNotRemoved), a button only where the mode allows
 //  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt
@@ -189,37 +189,40 @@ int main() {
         CHECK(!decodeShellTrialRecord("not a record at all").has_value(), "garbage");
     }
 
-    g_context = "the shell line";
+    g_context = "the shell line (D347)";
     {
         ShellElements everything;
         everything.albumArt = everything.spectrum = everything.plorg = everything.biography = true;
         everything.playbackControls = everything.waveformSeekbar = true;
-        CHECK(shellLayoutLine(everything) ==
-                  "jl_shell mode=window chrome=standard meter=0 pages=simplaylist,albumart_ext,spectrum sidebar=plorg "
-                  "inspector=biography controls=playback_controls seekbar=waveform-seekbar",
-              "everything installed");
-        CHECK(shellLayoutLine(ShellElements{}) ==
-                  "jl_shell mode=window chrome=standard meter=0 pages=simplaylist sidebar=none inspector=none "
-                  "controls=none seekbar=none",
-              "only SimPlaylist");
+        CHECK(shellLayoutLine(everything) == "jl_shell", "everything installed");
+        CHECK(shellLayoutLine(ShellElements{}) == "jl_shell", "only SimPlaylist");
         ShellElements sandbox = everything;
         sandbox.plorg = false;
         sandbox.biography = false;
-        CHECK(shellLayoutLine(sandbox) ==
-                  "jl_shell mode=window chrome=standard meter=0 pages=simplaylist,albumart_ext,spectrum sidebar=none "
-                  "inspector=none controls=playback_controls seekbar=waveform-seekbar",
-              "the sandbox's set, without plorg or biography");
+        CHECK(shellLayoutLine(sandbox) == "jl_shell", "the sandbox's set, without plorg or biography");
         ShellElements spectrumOnly;
         spectrumOnly.spectrum = true;
-        CHECK(shellLayoutLine(spectrumOnly).find(" pages=simplaylist,spectrum ") != std::string::npos,
-              "a page that resolves follows simplaylist on its own");
+
+        // Every set of the six flags: the shell picks its layout from its own Preferences, so the line names nothing.
+        int sets = 0, bare = 0;
+        for (unsigned bits = 0; bits < 64; bits++) {
+            ShellElements set;
+            set.albumArt = (bits & 1) != 0;
+            set.spectrum = (bits & 2) != 0;
+            set.plorg = (bits & 4) != 0;
+            set.biography = (bits & 8) != 0;
+            set.playbackControls = (bits & 16) != 0;
+            set.waveformSeekbar = (bits & 32) != 0;
+            sets++;
+            bare += shellLayoutLine(set) == "jl_shell";
+        }
+        CHECK(sets == 64 && bare == sets, "every set gives exactly jl_shell");
 
         for (const ShellElements &set : {everything, ShellElements{}, sandbox, spectrumOnly}) {
             const std::string line = shellLayoutLine(set);
             bool ascii = true;
             for (char c : line) ascii = ascii && c >= 0x20 && c <= 0x7e;
             CHECK(ascii, "printable ASCII, no newline");
-            CHECK(line.find("meter=0") != std::string::npos, "the frame meter off");
             CHECK(layoutUsesShell(line), "the line it writes counts as using the shell");
         }
     }

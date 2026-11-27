@@ -14736,7 +14736,7 @@ void runSortTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 //   1. a panels census (when=start): a line per SimPlaylist panel with its host parameters, so a launch in the shell shows
 //      SimPlaylist hosted (host=1 slot=page, D156);
 //   2. the action:
-//      switch  ShellTrialFiles::switchToShell with the line from the elements that resolve (P9-D18). When done, a second
+//      switch  ShellTrialFiles::switchToShell with the bare `jl_shell` line (D347). When done, a second
 //              panels census a second later (when=after_write, N14: whether the live window changed; expected not), then
 //              restartForShellTrial, which in a probe build only counts: the probe never calls main_restart (P9-D19, N14);
 //      back    ShellTrialFiles::restoreLayout, then the restart, counted, when done;

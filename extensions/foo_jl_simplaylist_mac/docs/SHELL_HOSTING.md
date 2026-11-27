@@ -294,10 +294,10 @@ last. A crash between any two steps
 leaves files whose mode is safe to act on, which the sandbox's fault runs showed for each step ("Shell trial" in
 `docs/OPEN_PATH_PROBE.md`).
 
-**The line**, from the elements that resolve (P9-D18), one line with no newline:
-`jl_shell mode=window chrome=standard meter=0 pages=simplaylist[,albumart_ext][,spectrum] sidebar=plorg|none
-inspector=biography|none controls=playback_controls|none seekbar=waveform-seekbar|none`. The shell passes a hosted panel only
-`jl_host` and `jl_slot`, so a SimPlaylist page there follows the global display style.
+**The line** is `jl_shell` alone, one line with no newline, whatever is installed (D347, which supersedes P9-D18's line of
+the elements that resolve). The shell picks its layout and panels from its own Preferences page (Display › JL Shell), leaves out
+the elements that don't resolve, and keeps its frame meter off unless the line says `meter=1`. The shell passes a hosted panel
+only `jl_host` and `jl_slot`, so a SimPlaylist page there follows the global display style.
 
 **The mode table** (`shellTrialMode`, from the files alone; the card's row from `shellCardRow`):
 
@@ -343,9 +343,10 @@ yet, checked 2026-11-20):
 5. A normal release, neither draft nor prerelease, tagged `shell-v<version>` with `foo_jl_shell.fb2k-component` and SHA256SUMS:
    an ad hoc signed bundle whose executable is `foo_jl_shell` and whose `CFBundleShortVersionString` is at least `kShellMinVersion`.
 6. The `FB2KUpdateSource` Info.plist key.
-7. A stable element name `jl_shell`, matched with its aliases ("JL Shell", "jl-shell", "foo_jl_shell"), accepting `mode=window`,
-   `pages=`, `sidebar`, `inspector`, `controls` and `seekbar` with `none`, `chrome=standard` and `meter=0`, as 0.1.3 does; the
-   page instantiating SimPlaylist with `jl_host=shell jl_slot=page`; and `componentversion` naming the file `foo_jl_shell`.
+7. A stable element name `jl_shell`, matched with its aliases ("JL Shell", "jl-shell", "foo_jl_shell"), that builds its
+   window from a bare `jl_shell` line, taking the layout from its own Preferences (D347, built for 0.2.0 in P11 and not yet
+   measured in the app; 0.1.3 read the regions from the line); the page instantiating SimPlaylist with
+   `jl_host=shell jl_slot=page`; and `componentversion` naming the file `foo_jl_shell`.
    [measured 2026-11-19 and 2026-11-20, D301, D303, D306] The daily 0.1.3 build, added to a run copy, resolved as `jl_shell`,
    reported version 0.1.3 under that file name, and hosted SimPlaylist with `host=1 slot=page`.
 

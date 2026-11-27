@@ -2,9 +2,9 @@
 //  ShellTrialService.h
 //  foo_simplaylist_mac
 //
-//  The host's side of the shell trial (p9-design P9-9, P9-D18, P9-D19, correction N14): the profile folder the trial's
-//  files live in, which panels the shell line can name, whether JL Shell itself resolves, its loaded version, and the
-//  restart that makes a switch or a restore take effect.
+//  The host's side of the shell trial (p9-design P9-9, P9-D19, D347, correction N14): the profile folder the trial's
+//  files live in, which of the shell's default panels resolve, whether JL Shell itself resolves, its loaded version, and
+//  the restart that makes a switch or a restore take effect.
 //
 //  The SDK has no layout call: ui_element_mac has only instantiate, match_name, get_name and get_guid
 //  (ui_element_mac.h:10-16). So a switch is a file (Core/ShellTrialFiles.h) plus a restart.
@@ -35,11 +35,11 @@ ShellTrialFiles shellTrialFiles();
 // Whether a ui_element_mac answers to jl_shell.
 bool shellElementResolves();
 
-// The panels a shell line can name, each by whether a ui_element_mac answers to its layout name.
+// The shell's default panels, each by whether a ui_element_mac answers to its layout name (the sandbox reports them).
 ShellElements resolvedShellElements();
 
-// The line a switch writes now (P9-D18).
-inline std::string shellTrialLayoutLine() { return shellLayoutLine(resolvedShellElements()); }
+// The line a switch writes now: `jl_shell` alone (D347), so nothing is looked up for it.
+inline std::string shellTrialLayoutLine() { return shellLayoutLine(ShellElements{}); }
 
 // The loaded JL Shell's version, read through componentversion (N14). No match, or an empty version, is unknown:
 // what the host reports as a component's file name on the Mac is unverified, and whatever goes by the version falls
