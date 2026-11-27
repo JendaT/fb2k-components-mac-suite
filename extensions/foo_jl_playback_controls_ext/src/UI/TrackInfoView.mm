@@ -26,6 +26,15 @@
     return self;
 }
 
+- (instancetype)initSingleRow {
+    self = [super initWithFrame:NSZeroRect];
+    if (self) {
+        _singleRow = YES;
+        [self commonInit];
+    }
+    return self;
+}
+
 - (instancetype)initWithCoder:(NSCoder *)coder {
     self = [super initWithCoder:coder];
     if (self) {
@@ -42,12 +51,20 @@
     _topRowColor = [NSColor labelColor];
     _bottomRowColor = [NSColor secondaryLabelColor];
     _isHovering = NO;
+    if (_singleRow) {
+        _topRowFont = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    }
 
     [self setupViews];
     [self setupTrackingArea];
 }
 
 - (void)setupViews {
+    if (_singleRow) {
+        [self setupSingleRowViews];
+        return;
+    }
+
     // Top row label (artist - title)
     self.topRowLabel = [NSTextField labelWithString:self.topRowText];
     self.topRowLabel.font = self.topRowFont;
@@ -86,6 +103,29 @@
     ]];
 }
 
+// The single row: one label, inset 2 on the leading side, flush on the
+// trailing side, centred vertically. The host pins the height (16 pt in the
+// stacked layout); the width is whatever the host gives, with no minimum.
+- (void)setupSingleRowViews {
+    self.topRowLabel = [NSTextField labelWithString:self.topRowText];
+    self.topRowLabel.font = self.topRowFont;
+    self.topRowLabel.textColor = self.topRowColor;
+    self.topRowLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.topRowLabel.usesSingleLineMode = YES;
+    self.topRowLabel.allowsDefaultTighteningForTruncation = YES;
+    self.topRowLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.topRowLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                               forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    [self addSubview:self.topRowLabel];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.topRowLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
+        [self.topRowLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [self.topRowLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
+    ]];
+}
+
 - (void)setupTrackingArea {
     self.trackingArea = [[NSTrackingArea alloc]
                          initWithRect:self.bounds
@@ -102,6 +142,10 @@
 - (void)setTopRowText:(NSString *)topRowText {
     _topRowText = [topRowText copy];
     self.topRowLabel.stringValue = topRowText ?: @"";
+    if (_singleRow) {
+        // The whole text, however much of it the row shows
+        self.topRowLabel.toolTip = topRowText.length > 0 ? topRowText : nil;
+    }
 }
 
 - (void)setBottomRowText:(NSString *)bottomRowText {
@@ -139,6 +183,10 @@
 
     // Change cursor to pointing hand
     [[NSCursor pointingHandCursor] push];
+
+    if (_singleRow) {
+        [self setNeedsDisplay:YES];
+    }
 }
 
 - (void)mouseExited:(NSEvent *)event {
@@ -146,6 +194,10 @@
     self.topRowLabel.textColor = self.topRowColor;
 
     [NSCursor pop];
+
+    if (_singleRow) {
+        [self setNeedsDisplay:YES];
+    }
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -170,7 +222,11 @@
 
     // Draw subtle background on hover
     if (self.isHovering) {
-        [[NSColor colorWithWhite:0.5 alpha:0.1] setFill];
+        if (_singleRow) {
+            [[[NSColor labelColor] colorWithAlphaComponent:0.06] setFill];
+        } else {
+            [[NSColor colorWithWhite:0.5 alpha:0.1] setFill];
+        }
         NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds
                                                              xRadius:4
                                                              yRadius:4];

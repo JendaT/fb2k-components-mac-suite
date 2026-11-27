@@ -4,8 +4,14 @@ All notable changes to Playback Controls will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **JL Shell**: Stacked layout in the shell's player bar, track name above the controls.
+
 ### Changed
 - **Requires macOS 12**: Built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01.
+
+### Technical
+- **Tests**: SDK-free unit tests (`Scripts/run_tests.sh`) run before every build.
 
 ## [0.1.0] - 2025-12-30
 

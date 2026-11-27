@@ -50,6 +50,10 @@ Open **View → Layout → Edit Layout...**, add a line with one of these names 
 
 There is no preferences page. Right-click the panel for **Edit Layout** (drag the buttons to reorder them; a long press also starts it) and **Display Mode** (Full or Compact).
 
+### In JL Shell
+
+In JL Shell's player bar (and the band across the top) the panel uses a stacked layout: the track name (the top row format) on a row of its own across the full width, and below it Previous, Stop, Play/Pause, Next, the time (the bottom row format) and the volume. It draws no background, so the shell's bar shows through. Hover over the track name for the whole text; click it to jump to the playing track. Edit Layout, Display Mode and the button order belong to the classic layout and don't apply there, and the panel has no context menu of its own. Anywhere else in the shell, and in other layouts, the panel looks as before.
+
 ## Build Scripts
 
 All scripts are located in the `Scripts/` directory and share `shared/scripts/lib.sh`.
@@ -60,6 +64,7 @@ All scripts are located in the `Scripts/` directory and share `shared/scripts/li
 | `install.sh` | Install a pre-built component (`--config Debug`) |
 | `clean.sh` | Remove build artifacts |
 | `generate_xcode_project.rb` | Generate the Xcode project from `src/` |
+| `run_tests.sh` | SDK-free unit tests in `Tests/`; `build.sh` runs them first |
 
 ## License
 

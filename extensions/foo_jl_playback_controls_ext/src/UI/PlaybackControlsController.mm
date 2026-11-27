@@ -6,8 +6,21 @@
 //
 
 #import "PlaybackControlsController.h"
+#import "PlaybackControlsDisplay.h"
 #import "PlaybackControlsView.h"
+#import "PlaybackControlsStackedView.h"
 #import "../Core/PlaybackControlsConfig.h"
+#include "../Core/ShellHostParams.h"
+
+using playback_controls_host::Layout;
+
+// The classic view already implements the display methods; this says so
+// without touching its header.
+@interface PlaybackControlsView (PlaybackControlsDisplay) <PlaybackControlsDisplay>
+@end
+
+@implementation PlaybackControlsView (PlaybackControlsDisplay)
+@end
 
 NSNotificationName const PlaybackControlsStateDidChangeNotification = @"PlaybackControlsStateDidChangeNotification";
 
@@ -16,7 +29,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 @interface PlaybackControlsController () <PlaybackControlsViewDelegate>
 
-@property (nonatomic, strong) PlaybackControlsView *controlsView;
+@property (nonatomic, strong) NSView<PlaybackControlsDisplay> *controlsView;
 @property (nonatomic, copy, nullable) NSString *instanceId;
 
 // Writeable versions of readonly properties
@@ -35,7 +48,11 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 @end
 
-@implementation PlaybackControlsController
+@implementation PlaybackControlsController {
+    // From the host's parameters at init (jl_host / jl_slot); never saved.
+    // Stacked in JL Shell's bar and top band, classic everywhere else.
+    Layout _layout;
+}
 
 + (nullable instancetype)activeController {
     return s_activeController;
@@ -45,6 +62,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _instanceId = params[@"instance_id"];
+        _layout = playback_controls_host::layoutFor(playback_controls_host::fromParameters(params));
         _topRowText = @"Not Playing";
         _bottomRowText = @"";
         _currentVolume = 0.0f;
@@ -62,7 +80,25 @@ static __weak PlaybackControlsController *s_activeController = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+// The classic view, or nil in the stacked layout. Edit mode, the button order
+// and the display mode exist only there.
+- (nullable PlaybackControlsView *)classicView {
+    if (_layout != Layout::Classic) return nil;
+    return (PlaybackControlsView *)self.controlsView;
+}
+
 - (void)loadView {
+    if (_layout == Layout::Stacked) {
+        // JL Shell's bar or top band. display_mode and button_order are
+        // neither read nor written here.
+        console::info("[PlaybackControls] JL Shell: stacked layout");
+        PlaybackControlsStackedView *stacked = [[PlaybackControlsStackedView alloc] init];
+        stacked.delegate = self;
+        self.controlsView = stacked;
+        self.view = stacked;
+        return;
+    }
+
     // Determine display mode
     playback_controls_config::DisplayMode mode =
         playback_controls_config::getDisplayMode(_instanceId.UTF8String);
@@ -128,6 +164,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
 #pragma mark - Button Order
 
 - (void)loadButtonOrder {
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
+
     std::string orderJson = playback_controls_config::getButtonOrder(_instanceId.UTF8String);
     NSData *data = [[NSString stringWithUTF8String:orderJson.c_str()]
                     dataUsingEncoding:NSUTF8StringEncoding];
@@ -136,12 +175,15 @@ static __weak PlaybackControlsController *s_activeController = nil;
     NSArray *order = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
 
     if (!error && [order isKindOfClass:[NSArray class]]) {
-        [self.controlsView setButtonOrder:order];
+        [classic setButtonOrder:order];
     }
 }
 
 - (void)saveButtonOrder {
-    NSArray *order = [self.controlsView buttonOrder];
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
+
+    NSArray *order = [classic buttonOrder];
     NSError *error = nil;
     NSData *data = [NSJSONSerialization dataWithJSONObject:order options:0 error:&error];
 
@@ -298,43 +340,47 @@ static __weak PlaybackControlsController *s_activeController = nil;
 #pragma mark - Editing Mode
 
 - (void)enterEditingMode {
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
     self.isEditingMode = YES;
-    [self.controlsView enterEditingMode];
+    [classic enterEditingMode];
 }
 
 - (void)exitEditingMode {
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
     self.isEditingMode = NO;
-    [self.controlsView exitEditingMode];
+    [classic exitEditingMode];
     [self saveButtonOrder];
 }
 
 #pragma mark - PlaybackControlsViewDelegate
 
-- (void)controlsViewDidTapPlayPause:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapPlayPause:(NSView *)view {
     [self playOrPause];
 }
 
-- (void)controlsViewDidTapStop:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapStop:(NSView *)view {
     [self stop];
 }
 
-- (void)controlsViewDidTapPrevious:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapPrevious:(NSView *)view {
     [self previous];
 }
 
-- (void)controlsViewDidTapNext:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapNext:(NSView *)view {
     [self next];
 }
 
-- (void)controlsView:(PlaybackControlsView *)view didChangeVolume:(float)volume {
+- (void)controlsView:(NSView *)view didChangeVolume:(float)volume {
     [self setVolume:volume];
 }
 
-- (void)controlsViewDidTapTrackInfo:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapTrackInfo:(NSView *)view {
     [self navigateToPlayingTrack];
 }
 
-- (void)controlsViewDidRequestEditMode:(PlaybackControlsView *)view {
+- (void)controlsViewDidRequestEditMode:(NSView *)view {
     if (self.isEditingMode) {
         [self exitEditingMode];
     } else {
@@ -342,11 +388,11 @@ static __weak PlaybackControlsController *s_activeController = nil;
     }
 }
 
-- (void)controlsViewDidChangeButtonOrder:(PlaybackControlsView *)view {
+- (void)controlsViewDidChangeButtonOrder:(NSView *)view {
     [self saveButtonOrder];
 }
 
-- (void)controlsViewDidRequestContextMenu:(PlaybackControlsView *)view atPoint:(NSPoint)point {
+- (void)controlsViewDidRequestContextMenu:(NSView *)view atPoint:(NSPoint)point {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playback Controls"];
 
     // Edit layout option

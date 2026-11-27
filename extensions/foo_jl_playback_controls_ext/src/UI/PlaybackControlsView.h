@@ -13,17 +13,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class PlaybackControlsView;
 
+// The sender is the classic view or, in JL Shell's bar, PlaybackControlsStackedView.
 @protocol PlaybackControlsViewDelegate <NSObject>
 @optional
-- (void)controlsViewDidTapPlayPause:(PlaybackControlsView *)view;
-- (void)controlsViewDidTapStop:(PlaybackControlsView *)view;
-- (void)controlsViewDidTapPrevious:(PlaybackControlsView *)view;
-- (void)controlsViewDidTapNext:(PlaybackControlsView *)view;
-- (void)controlsView:(PlaybackControlsView *)view didChangeVolume:(float)volume;
-- (void)controlsViewDidTapTrackInfo:(PlaybackControlsView *)view;
-- (void)controlsViewDidRequestEditMode:(PlaybackControlsView *)view;
-- (void)controlsViewDidChangeButtonOrder:(PlaybackControlsView *)view;
-- (void)controlsViewDidRequestContextMenu:(PlaybackControlsView *)view atPoint:(NSPoint)point;
+- (void)controlsViewDidTapPlayPause:(NSView *)view;
+- (void)controlsViewDidTapStop:(NSView *)view;
+- (void)controlsViewDidTapPrevious:(NSView *)view;
+- (void)controlsViewDidTapNext:(NSView *)view;
+- (void)controlsView:(NSView *)view didChangeVolume:(float)volume;
+- (void)controlsViewDidTapTrackInfo:(NSView *)view;
+- (void)controlsViewDidRequestEditMode:(NSView *)view;
+- (void)controlsViewDidChangeButtonOrder:(NSView *)view;
+- (void)controlsViewDidRequestContextMenu:(NSView *)view atPoint:(NSPoint)point;
 @end
 
 // Button type identifiers
