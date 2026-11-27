@@ -217,6 +217,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     SVPlaylistPagePlayObserver *_playObserver;
 
     SVPlaylistRowMenu *_rowMenu;         // builds the row context menu and runs its items
+    NSInteger _selectionSyncSuppressed;  // > 0 while the page reloads / restores its own selection
 }
 
 - (instancetype)initWithNibName:(NSNibName)nibNameOrNil bundle:(NSBundle *)nibBundleOrNil {
@@ -402,6 +403,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 
 /// Re-applies the filter to the table; the selection follows the items.
 - (void)applyFilter {
+    _selectionSyncSuppressed++;
     std::vector<t_size> selItems;
     NSIndexSet *sel = _table.selectedRowIndexes;
     for (NSUInteger r = sel.firstIndex; r != NSNotFound; r = [sel indexGreaterThanIndex:r]) {
@@ -421,6 +423,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     [self updateEmptyState];
     [self updateEnabledState];
     [_table updateHoverFromMouse];
+    _selectionSyncSuppressed--;
 }
 
 #pragma mark Rating
@@ -734,7 +737,9 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     _totalKnown = NO;
     [self resetFilter];
     [self reloadRowsKeepingSelection:NO];
+    _selectionSyncSuppressed++;
     [_table deselectAll:nil];
+    _selectionSyncSuppressed--;
     if (_table.numberOfRows > 0) [_table scrollRowToVisible:0];
     [self updateRatingColumn];
     [self loadMosaic];
@@ -761,7 +766,9 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     _titleLabel.stringValue = @"";
     _metaLabel.stringValue = @"";
     _cover.image = nil;
+    _selectionSyncSuppressed++;
     [_table reloadData];
+    _selectionSyncSuppressed--;
     [self updateEmptyState];
     [self updateEnabledState];
 }
@@ -769,6 +776,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 // Re-snapshots the playlist. Scroll position is kept by reloadData; selection is
 // carried over by handle (duplicates matched in order) when `keep` is set.
 - (void)reloadRowsKeepingSelection:(BOOL)keep {
+    _selectionSyncSuppressed++;
     std::unordered_map<uintptr_t, int> selected;
     if (keep) {
         NSIndexSet *sel = _table.selectedRowIndexes;
@@ -816,6 +824,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     [self updateEmptyState];
     [self updateEnabledState];
     [_table updateHoverFromMouse];
+    _selectionSyncSuppressed--;
 }
 
 - (void)recomputeTotal {
@@ -960,7 +969,12 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     [[SVCoverMosaic shared] invalidatePlaylistNamed:old];
     [[SVCoverMosaic shared] invalidatePlaylistNamed:name];
     [self loadMosaic];
-    [self refreshPlayingRow];   // the indicator follows the source label, which keeps the old name
+    // The "playing from" label follows the rename (the shell does the same a runloop turn later).
+    try {
+        if (std::string(upnext::fb::getSourceLabel().c_str()) == SVToStd(old))
+            upnext::fb::setSourceLabel(SVToStd(name).c_str());
+    } catch (...) {}
+    [self refreshPlayingRow];
 }
 
 - (void)scheduleReload {
@@ -1224,6 +1238,38 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 - (void)filterClicked:(id)sender { [self focusFilter]; }
 
 #pragma mark Table
+
+// The user's selection on the page becomes foobar2000's selection (and focus) of the playlist,
+// when it is the active one. Only items still holding the snapshot's handle are selected.
+- (void)tableViewSelectionDidChange:(NSNotification *)notification {
+    if (_selectionSyncSuppressed > 0 || g_pageShutDown || !_playlistName) return;
+    const t_size idx = [self livePlaylistIndex];
+    if (idx == pfc_infinite) return;
+    try {
+        auto pm = playlist_manager::get();
+        if (pm->get_active_playlist() != idx) return;
+        const t_size count = pm->playlist_get_item_count(idx);
+        pfc::bit_array_bittable mask(count);
+        metadb_handle_ptr live;
+        auto liveItem = [&](NSInteger row) -> t_size {
+            const t_size item = [self itemIndexForRow:row];
+            if (item == pfc_infinite || item >= count) return pfc_infinite;
+            return pm->playlist_get_item_handle(live, idx, item) && live == _handles[item] ? item : pfc_infinite;
+        };
+        NSIndexSet *sel = _table.selectedRowIndexes;
+        for (NSUInteger r = sel.firstIndex; r != NSNotFound; r = [sel indexGreaterThanIndex:r]) {
+            const t_size item = liveItem((NSInteger)r);
+            if (item != pfc_infinite) mask.set(item, true);
+        }
+        pm->playlist_set_selection(idx, pfc::bit_array_true(), mask);
+        const NSInteger clicked = _table.clickedRow;
+        const NSInteger focusRow = (clicked >= 0 && [sel containsIndex:(NSUInteger)clicked]) ? clicked : _table.selectedRow;
+        const t_size focus = focusRow >= 0 ? liveItem(focusRow) : pfc_infinite;
+        if (focus != pfc_infinite) pm->playlist_set_focus_item(idx, focus);
+    } catch (...) {
+        console::info("[ShellVanced] mirroring the playlist page selection failed");
+    }
+}
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
     return _mapped ? (NSInteger)_visibleItems.size() : (NSInteger)_handles.get_count();
