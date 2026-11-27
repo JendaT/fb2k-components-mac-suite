@@ -92,6 +92,10 @@ bool columnHoldsPane(double column) {
     return column - kGap - kPagesMinHeight >= kPaneMinHeight;
 }
 
+bool paneNeedsRefit(double restored, double column) {
+    return columnHoldsPane(column) && restored + kGap + kPagesMinHeight > column;
+}
+
 double clampPaneHeight(double height, double column) {
     // Both minimums can't hold: share equally (std::clamp needs lo <= hi).
     if (!columnHoldsPane(column)) return defaultPaneHeight(column);

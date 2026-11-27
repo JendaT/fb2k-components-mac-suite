@@ -120,6 +120,14 @@ double paneHeight(long long stored, double column);
 /// shorter column makes AppKit grow the window.
 bool columnHoldsPane(double column);
 
+/// True when a folded pane must be resized before it opens: AppKit unfolds
+/// it at `restored`, the height it had when it folded, and in a column
+/// `column` tall that leaves the pages under kPagesMinHeight although the
+/// column holds both minimums. AppKit would then grow the window by the
+/// pane's whole height (NSSplitViewItem.h). False when the column can't hold
+/// both minimums: growing the window is then the only way to show the pane.
+bool paneNeedsRefit(double restored, double column);
+
 /// The frames of the pane's items, left to right in `kinds` order, in a pane
 /// `width` x `height`, kPaneItemGap apart; y is 0 and every item is the
 /// pane's height. A Square item is as wide as an equal share of the width,

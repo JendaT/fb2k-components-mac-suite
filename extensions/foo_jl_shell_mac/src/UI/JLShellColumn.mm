@@ -69,6 +69,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     JLShellPanelViewController* _contentPanel;
     JLShellPagesViewController* _pages;
     JLShellPaneViewController* _pane;
+    NSSplitViewItem* _pagesItem;
     NSSplitViewItem* _paneItem;
     NSButton* _toggle;
     BOOL _paneOpen;              // wanted state: remembered, and what the toggle shows
@@ -109,6 +110,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     pagesItem.minimumThickness = jlshell::kPagesMinHeight;
     pagesItem.holdingPriority = jlshell::kPagesHolding;
     [_split addSplitViewItem:pagesItem];
+    _pagesItem = pagesItem;
 
     [self addChildViewController:_split];
     JLShellPinView(_split.view, self.view);
@@ -299,6 +301,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     const BOOL open = !_paneOpen;
     _paneOpen = open;
     [self syncToggle];
+    if (open) [self refitFoldedPane];
 
     NSSplitViewItem* item = _paneItem;
     if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion || !self.view.window) {
@@ -318,11 +321,40 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     JLShellLog(open ? @"pane: open" : @"pane: folded");
 }
 
+/// AppKit unfolds the pane at the height it had when it folded. When the
+/// column has got shorter since (a preset switch, a smaller window, leaving
+/// full screen) and that height no longer leaves the pages their minimum,
+/// AppKit grows the window by the pane's whole height instead (found
+/// offscreen: 720 -> 1022 pt). So the folded pane is sized to the current
+/// column first, in one synchronous block with nothing drawn: the pages'
+/// minimum let go so the unfold can't grow the window either (it does with
+/// the minimum kept: 440 -> 748 pt), the pane sized, the minimum back, the
+/// pane folded again. The animated unfold then restores the fitted height.
+- (void)refitFoldedPane {
+    if (!_paneItem || !_paneItem.collapsed || !_pagesItem) return;
+    NSSplitView* splitView = _split.splitView;
+    const CGFloat column = NSHeight(splitView.bounds);
+    const CGFloat restored = [self currentPaneHeight];
+    if (!jlshell::paneNeedsRefit(restored, column)) return;
+    const CGFloat height = [self wantedPaneHeight];
+    _pagesItem.minimumThickness = 0;
+    _paneItem.collapsed = NO;
+    [splitView layoutSubtreeIfNeeded];
+    [self setPaneHeight:height];
+    _pagesItem.minimumThickness = jlshell::kPagesMinHeight;
+    [splitView layoutSubtreeIfNeeded];
+    _paneItem.collapsed = YES;
+    [splitView layoutSubtreeIfNeeded];
+    JLShellLog([NSString stringWithFormat:@"pane: refitted from %.0f to %.0f pt for a %.0f pt column", restored, height,
+                column]);
+}
+
 - (void)paneFoldDidEnd:(BOOL)open {
     if (open != _paneOpen || !_paneItem) return;  // toggled again meanwhile, or removed
     if (open) {
         // Safety net only: AppKit restores the last height, and the column
-        // may have changed while the pane was folded.
+        // may have changed while the pane was folded (a height that no
+        // longer fits was refitted before the unfold).
         const CGFloat wanted = [self wantedPaneHeight];
         if (fabs([self currentPaneHeight] - wanted) > 1) [self setPaneHeight:wanted];
         _knownPaneHeight = [self currentPaneHeight];

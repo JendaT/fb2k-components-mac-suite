@@ -236,6 +236,33 @@ static void testColumnHoldsPane() {
     CHECK(clampPaneHeight(500, 288) == 120 && clampPaneHeight(500, 287) == 139.5);
 }
 
+static void testPaneNeedsRefit() {
+    // The finding's case: folded at half of bar_bottom's 596 pt column
+    // (294), then "Waveform on top" leaves a 452 pt column: 294 + 8 + 160 = 462.
+    CHECK(paneHeight(0, 596) == 294);
+    CHECK(paneNeedsRefit(294, 452));
+    CHECK(clampPaneHeight(294, 452) == 284);
+    // Exactly the pages' minimum left: fits.
+    CHECK(!paneNeedsRefit(284, 452));
+    CHECK(paneNeedsRefit(284.5, 452));
+    // A shorter pane in a taller column: AppKit's height fits.
+    CHECK(!paneNeedsRefit(120, 288));
+    CHECK(!paneNeedsRefit(300, 600));
+    CHECK(paneNeedsRefit(300, 467));
+    // A column under 288 can't hold both minimums: no refit, the window grows.
+    CHECK(!paneNeedsRefit(120, 287));
+    CHECK(!paneNeedsRefit(300, 276));
+    CHECK(!paneNeedsRefit(300, 0));
+    // Whatever a refit sets fits afterwards.
+    bool fits = true;
+    for (double column = 288; column <= 1200; column += 7) {
+        for (double restored = 0; restored <= 1200; restored += 13) {
+            fits = fits && !paneNeedsRefit(clampPaneHeight(restored, column), column);
+        }
+    }
+    CHECK(fits);
+}
+
 static void testPaneHeightFromStored() {
     CHECK(paneHeight(0, 770) == 381);      // nothing stored: half
     CHECK(paneHeight(-3, 770) == 381);
@@ -312,6 +339,7 @@ int main() {
     testDefaultPaneHeight();
     testClampPaneHeight();
     testColumnHoldsPane();
+    testPaneNeedsRefit();
     testPaneHeightFromStored();
     testPaneItemFrames();
     testPaneFitsTheWorkedExample();
