@@ -393,6 +393,14 @@ static void JLShellShowPreferences(void) {
     NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:content];
     contentItem.minimumThickness = jlshell::kContentMin;
     contentItem.holdingPriority = jlshell::kContentHolding;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (@available(macOS 26.0, *)) {
+        // Tabs mode, as in 0.2.0: the content extends beneath the floating
+        // glass sidebar (KB 13). The pages stay inside the safe area, so
+        // nothing hides under the glass.
+        if (_plan.tabs) contentItem.automaticallyAdjustsSafeAreaInsets = YES;
+    }
+#endif
     [_split addSplitViewItem:contentItem];
 
     if (_plan.inspector) {
@@ -421,20 +429,34 @@ static void JLShellShowPreferences(void) {
     NSViewController* controller =
         _plan.tabs ? [[JLShellSlotViewController alloc] initWithElementName:element slot:slotName]
                    : [[JLShellPanelViewController alloc] initWithElementName:element slot:slotName look:_look.look];
-    // A plain item: the sidebar and inspector behaviours add a material of
-    // their own, which would sit under the shell's panel.
-    NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:controller];
+    NSSplitViewItem* item = nil;
+    if (_plan.tabs) {
+        // 0.2.0's items (D347): the system sidebar and inspector, which a
+        // divider drag can collapse. Setting canCollapse on a sidebar also
+        // sets canCollapseFromWindowResize (NSSplitViewItem.h), as in 0.2.0.
+        item = inspector ? [NSSplitViewItem inspectorWithViewController:controller]
+                         : [NSSplitViewItem sidebarWithViewController:controller];
+        item.canCollapse = YES;
+    } else {
+        // A plain item: the sidebar and inspector behaviours add a material
+        // of their own, which would sit under the shell's panel.
+        item = [NSSplitViewItem splitViewItemWithViewController:controller];
+        // Only Preferences hide a side; a divider drag never collapses one.
+        // (A plain item isn't spring-loaded; +sidebarWithViewController:
+        // would turn that on, and it has no use without canCollapse.)
+        item.canCollapse = NO;
+        // The window keeps its size while the side fits within its
+        // siblings' minimums; otherwise AppKit breaks the preference
+        // (NSSplitViewItem.h).
+        item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+    }
     const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
     item.minimumThickness = metrics.minimum;
     item.maximumThickness = metrics.maximum;
     item.holdingPriority = metrics.holding;  // sides keep their width; window resizing goes to the content
-    // Only Preferences hide a side; a divider drag never collapses one.
-    item.canCollapse = NO;
-    // The window keeps its size while the side fits within its siblings'
-    // minimums; otherwise AppKit breaks the preference (NSSplitViewItem.h).
-    item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
     // Collapsed before it is added: its view, and so the element, loads only
-    // when the side is first shown (NSSplitViewItem.h).
+    // when the side is first shown (NSSplitViewItem.h). Tabs mode shows
+    // every side it has.
     item.collapsed = !shown;
     return item;
 }
