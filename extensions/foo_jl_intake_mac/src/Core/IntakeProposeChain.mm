@@ -242,8 +242,8 @@ std::string ProposeChain::stopShortReason(const ProposeChainStop &stop) const {
     if (!stop.hardCap) return stop.reason;
     // The chunk killed is the one recorded last (one chunk in flight at a
     // time, numbered as handed out).
-    if (chunksRecorded_ == 0) return "hit the 15-min limit";
-    return "chunk " + std::to_string(chunksRecorded_) + " hit the 15-min limit";
+    if (chunksRecorded_ == 0) return kActivityHardCapReason;
+    return "chunk " + std::to_string(chunksRecorded_) + " " + kActivityHardCapReason;
 }
 
 ActivityResult ProposeChain::result() const {

@@ -781,7 +781,9 @@ void onFinished(uint64_t token, CliCommand command, const std::vector<MutationRo
     const MutationOutcome outcome = summarizeMutation(command, roots, result.envelope);
     // B14: the status-bar result of this call (the entry of its lane token);
     // the propose after an assign folds in the assign's, the one after an
-    // auto-scan the scan's.
+    // auto-scan the scan's. A call killed at the hard cap reads "<X> failed:
+    // hit the 15-min limit" (outcome.hardCap); its tooltips and console line
+    // keep the full E_CLI_TIMEOUT text.
     const ActivityResult own = activityResultFor(outcome, roots.size(), name);
     const ActivityResult activity = run == LaneRun::ProposeAfterAssign ? afterAssignResult(token, own)
                                     : run == LaneRun::ProposeAfterScan ? afterScanResult(token, own)

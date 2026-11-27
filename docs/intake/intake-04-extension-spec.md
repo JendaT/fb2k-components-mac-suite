@@ -865,7 +865,12 @@ keeps its line up to date.
   …", "Delete failed: …", "Row count failed: …", "Swap failed: …" or "Scan
   failed: …". The reason is the first root's error without its
   "<command>: " prefix when no root succeeded, "<k> of <n> albums" when
-  some did. An assign that failed
+  some did. A call killed at the 15-minute cap (propose of up to 4 roots,
+  assign, approve, reject, gc; also after an assign or a scan) reads
+  "<X> failed: hit the 15-min limit" ("Assign failed: hit the 15-min
+  limit", gc "Delete failed: …"), short for the narrow pill and decided by
+  the call's outcome (Timeout), never its text; its tooltips, console line
+  and detail keep the full `E_CLI_TIMEOUT` text. An assign that failed
   for some roots ends its entry as "Assign failed: <k> of <n> albums" even
   when the propose after it succeeded; the Delete flow's sidecar reads end
   as "Row count failed: …" when a file list could not be read. A scan names

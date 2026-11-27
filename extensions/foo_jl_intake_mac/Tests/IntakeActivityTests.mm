@@ -9,7 +9,7 @@
 //  window to the millisecond, the order of the list, " (+N more)", progress
 //  (n/m), rename, keys (begin and end by lane token, run stem, swap serial;
 //  unknown and double ends), clear, activityResultFor over hand-built
-//  outcomes, deadlines (the execute dry run's 15 minutes),
+//  outcomes (a hard-cap kill: the short reason), deadlines (the execute dry run's 15 minutes),
 //  activityAfterAssign and activityReadsResult. B12: the scan kind (the
 //  income's name as its label, "N new albums" only in a result that found
 //  some, no album detail); the propose after a scan (ScanThenPropose: the
@@ -572,6 +572,21 @@ static void testResultFor() {
 
     r = activityResultFor(outcome({"a"}, {}, {"b"}, "approve: done for 1 of 2 roots", false), 2, "approve");
     CHECK(!r.succeeded && r.reason == "1 of 2 albums", "a root missing from data counts as failed");
+
+    // Killed at the hard cap (MutationOutcome::hardCap): the short reason,
+    // whatever the roots' texts; the console line stays the detail.
+    const std::string capText = "Intake CLI timed out: still running at the hard cap; terminated";
+    MutationOutcome cap = outcome({}, {{"a", "approve: " + capText}, {"b", "approve: " + capText}}, {},
+                                  "approve failed for 2 roots: " + capText, true);
+    cap.hardCap = true;
+    r = activityResultFor(cap, 2, "approve");
+    CHECK(!r.succeeded && r.reason == "hit the 15-min limit" && r.reason == kActivityHardCapReason,
+          "the hard cap: the short reason");
+    CHECK(r.detail == "approve failed for 2 roots: " + capText, "the detail keeps the full text");
+    CHECK(resultText(ActivityKind::Approve, 2, "", r) == "Approve failed: hit the 15-min limit", "the pill");
+    cap.hardCap = false;
+    r = activityResultFor(cap, 2, "approve");
+    CHECK(!r.succeeded && r.reason == capText, "the same texts without the flag: the root's error");
 }
 
 // A running entry with a deadline (the execute dry run, which the runner

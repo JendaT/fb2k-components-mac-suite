@@ -185,7 +185,7 @@ AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &resu
             out.line = failedLine;
             // Short for the narrow status bar pill ("Scan failed: hit the
             // 15-min limit"); the line keeps the full error.
-            out.activity = failedWith("hit the 15-min limit", out.line);
+            out.activity = failedWith(kActivityHardCapReason, out.line);
             break;
         case CliOutcome::Cancelled:
             out.line = prefix + " cancelled";

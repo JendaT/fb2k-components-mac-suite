@@ -40,6 +40,12 @@
 //  Host-synthesized results (E_NO_CLI, E_CLI_TIMEOUT at the hard cap) fail
 //  every named root with that text. Cancelled has no errors.
 //
+//  hardCap: the envelope's outcome is Timeout. A mutating call is killed
+//  only at the 15-minute hard cap (IntakeProcess ReportAtBudget), so the
+//  status bar's result says so briefly (activityResultFor: "hit the 15-min
+//  limit"); the tooltips and the console line keep the full text. Decided
+//  by the outcome, never by the text.
+//
 //  Text: "<command>: <renderError>" (IntakeErrorMap: known codes get their
 //  phrase, unknown codes are rendered from msg, or the code). The path is
 //  left out when it only repeats the root's own folder or id; any other
@@ -80,6 +86,7 @@ struct MutationOutcome {
     std::vector<std::string> failedWithoutError;                // failed, but no error named them
     std::string consoleLine;
     bool isError = false;  // log the line at Error level
+    bool hardCap = false;  // killed at the 15-minute hard cap (outcome Timeout; see the top of this file)
 };
 
 // `displayName` replaces cliCommandName(command) in the texts and the
