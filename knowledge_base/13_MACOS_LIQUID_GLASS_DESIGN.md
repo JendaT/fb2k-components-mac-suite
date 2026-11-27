@@ -161,6 +161,27 @@ Use NSSplitViewController for automatic glass treatment:
 splitViewItem.automaticallyAdjustsSafeAreaInsets = YES;
 ```
 
+### Custom Split View on NSSplitViewController (macOS 27)
+
+The header allows a custom `splitView` set before the controller's view loads (for example, an `NSSplitView` subclass whose `dividerThickness` is an 8 pt gap). On macOS 27, a split view set this way behaves differently from the one the controller creates (found in JL Shell P11-8, scratch experiments):
+
+- With fewer than two items (none, or only one), AppKit asks `splitView:shouldHideDividerAtIndex:` about dividers that don't exist (index 0 with no items; 0 and -1 with one). The controller's own implementation reads past its items array, throws `NSRangeException`, and AppKit turns that into a crash (`+[NSApplication _crashOnException:]`). This happens when the view loads and again whenever an item is removed down to one.
+- The controller never hides an edge divider next to a collapsed item. A collapsed sidebar leaves a gap the width of the divider at the window's edge.
+
+The default split view does neither. To fix both, subclass `NSSplitViewController`. The header says these overrides must call super:
+
+```objc
+- (BOOL)splitView:(NSSplitView*)sv shouldHideDividerAtIndex:(NSInteger)i {
+    if (i < 0 || i + 1 >= (NSInteger)self.splitViewItems.count) return YES;  // no such divider
+    (void)[super splitView:sv shouldHideDividerAtIndex:i];
+    return self.splitViewItems[i].collapsed || self.splitViewItems[i + 1].collapsed;
+}
+// Guard effectiveRect:forDrawnRect:ofDividerAtIndex: and
+// additionalEffectiveRectOfDividerAtIndex: the same way (NSZeroRect).
+```
+
+The arranged subviews are `_NSSplitViewItemViewWrapper` views, not the items' own views. An item added collapsed still has a hidden wrapper, so divider indices count it. To set a side's width, find the wrapper that contains the item's view. See `extensions/foo_jl_shell_mac/src/UI/JLShellGapSplitView.mm`.
+
 ### Control Customization
 
 ```objc
@@ -321,3 +342,4 @@ controlGlass.translatesAutoresizingMaskIntoConstraints = NO;
 | Date | Change |
 |------|--------|
 | 2026-01-13 | Initial document based on WWDC25 resources |
+| 2026-11-27 | Custom split view on NSSplitViewController: crash with fewer than two items, edge dividers (macOS 27) |

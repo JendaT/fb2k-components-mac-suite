@@ -1098,3 +1098,4 @@ First release, contributed by @Scannou (#56).
 #### Added
 - **First public release** (experimental): one window hosting JL components; try it from SimPlaylist's Preferences › Try JL Shell.
 - **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, full-bleed titlebar, applied live to open shells; the layout line's regions count only under "From the layout line", and diagnostics (frame meter, log file) need `meter=1`.
+- **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls) or "Waveform on top" (full-width waveform with its ruler), switched live; sidebar and inspector widths are remembered.

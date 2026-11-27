@@ -5,11 +5,14 @@
 
 #import "JLShellController.h"
 #import "JLShellFrameMeter.h"
+#import "JLShellGapSplitView.h"
 #import "JLShellHost.h"
+#import "JLShellMenu.h"
 #import "JLShellPages.h"
 #import "JLShellSlot.h"
 #import "JLShellTransport.h"
 
+#include "../Core/ShellGeometry.h"
 #include "../Core/ShellLayoutParams.h"
 #include "../Core/ShellPlan.h"
 #include "../Core/ShellSettings.h"
@@ -17,14 +20,9 @@
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellGuids.h"
 
-// Geometry policy (docs/design/2026-10-30-jl-shell.md, section 4.2).
-static const CGFloat kSidebarMin = 200, kSidebarMax = 320, kSidebarInitial = 240;
-static const CGFloat kInspectorMin = 220, kInspectorMax = 380, kInspectorInitial = 280;
-static const CGFloat kContentMin = 320;
-static const NSLayoutPriority kSideHolding = 260;   // sidebar and inspector keep their width...
-static const NSLayoutPriority kContentHolding = 250; // ...so window resizing goes to the content
-static const CGFloat kTransportHeight = 56, kTransportControlsWidth = 240, kTransportMargin = 12;
+// Sizes live in Core/ShellGeometry.h.
 static const NSTimeInterval kSideAnimation = 0.2;
+static const NSTimeInterval kWidthSaveDelay = 0.3;  // after the last divider drag step
 
 #pragma mark - Helpers
 
@@ -56,6 +54,12 @@ static std::function<bool(const std::string&)> JLShellResolver(void) {
 
 static NSString* JLShellRegionText(const std::optional<jlshell::Region>& region) {
     return region ? JLShellString(region->element) : @"none";
+}
+
+static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& region, jlshell::Edge edge) {
+    if (!region) return @"none";
+    return edge == jlshell::Edge::Top ? [JLShellString(region->element) stringByAppendingString:@" (top)"]
+                                      : JLShellString(region->element);
 }
 
 static void JLShellShowPreferences(void) {
@@ -93,7 +97,6 @@ static void JLShellShowPreferences(void) {
 @property (nonatomic, weak, nullable) id<JLShellRootViewDelegate> delegate;
 @property (nonatomic, strong, nullable) JLShellFrameMeter* meter;
 @property (nonatomic) BOOL fullBleed;
-@property (nonatomic) BOOL showsShellMenu;
 - (void)applyChrome;
 - (void)restoreChrome;
 @end
@@ -169,17 +172,8 @@ static void JLShellShowPreferences(void) {
 }
 
 - (NSMenu*)menuForEvent:(NSEvent*)event {
-    if (!self.showsShellMenu) return [super menuForEvent:event];
-    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
-    NSMenuItem* item = [menu addItemWithTitle:@"JL Shell Preferences…"
-                                       action:@selector(showShellPreferences:)
-                                keyEquivalent:@""];
-    item.target = self;
-    return menu;
-}
-
-- (void)showShellPreferences:(id)sender {
-    JLShellShowPreferences();
+    // The controller is next up the responder chain; nil in tabs mode.
+    return JLShellMenuFor(self) ?: [super menuForEvent:event];
 }
 
 @end
@@ -218,7 +212,7 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Controller
 
-@interface JLShellController () <JLShellRootViewDelegate>
+@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider>
 @end
 
 @implementation JLShellController {
@@ -230,10 +224,12 @@ static void JLShellShowPreferences(void) {
     NSSplitViewItem* _sidebarItem;
     NSSplitViewItem* _inspectorItem;
     JLShellContentViewController* _content;
-    JLShellTransportViewController* _band;
-    NSLayoutConstraint* _splitBottom;
+    NSMutableArray<JLShellBandViewController*>* _bands;
+    NSArray<NSLayoutConstraint*>* _rowConstraints;  // the split's top and bottom, rebuilt with the bands
     JLShellFrameMeter* _meter;
-    BOOL _appliedInitialWidths;
+    BOOL _windowTurnPassed;   // one turn after the shell reached a window
+    BOOL _widthsSettled;      // initial widths applied, or the user dragged a divider first
+    BOOL _widthRetryPending;
     BOOL _applyPending;
 }
 
@@ -241,6 +237,7 @@ static void JLShellShowPreferences(void) {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _params = [parameters isKindOfClass:[NSDictionary class]] ? [parameters copy] : @{};
         _layout = jlshell::parseLayoutParams(JLShellParameterMap(_params));
+        _bands = [NSMutableArray array];
     }
     return self;
 }
@@ -252,9 +249,6 @@ static void JLShellShowPreferences(void) {
 - (void)loadView {
     JLShellRootView* root = [[JLShellRootView alloc] initWithFrame:NSMakeRect(0, 0, 1100, 720)];
     root.delegate = self;
-    // In tabs mode the shell is one element among others: it never touches
-    // the window, and no Preferences apply to it.
-    root.showsShellMenu = !_layout.tabs;
     self.view = root;
 }
 
@@ -278,17 +272,18 @@ static void JLShellShowPreferences(void) {
     [self logStart];
 
     [self buildSplit];
-    [self buildBandForPlan:_plan];
+    [self buildBandsForPlan:_plan];
 
     // --- Frame meter (meter=1) ----------------------------------------------
     if (_plan.meter) {
         _meter = [[JLShellFrameMeter alloc] initWithView:root];
         root.meter = _meter;
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                               selector:@selector(splitDidResize:)
-                                                   name:NSSplitViewDidResizeSubviewsNotification
-                                                 object:_split.splitView];
     }
+    // Divider drags (remembered widths, the meter) and the initial-width retry.
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(splitDidResize:)
+                                               name:NSSplitViewDidResizeSubviewsNotification
+                                             object:_split.splitView];
 
     if (!_plan.tabs) {
         [NSNotificationCenter.defaultCenter addObserver:self
@@ -308,7 +303,8 @@ static void JLShellShowPreferences(void) {
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
                 JLShellRegionText(_plan.inspector), (_plan.inspector && !_plan.inspectorShown) ? @" (hidden)" : @"",
-                JLShellRegionText(_plan.controls), JLShellRegionText(_plan.seekbar),
+                JLShellBandRegionText(_plan.controls, _plan.controlsEdge),
+                JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge),
                 _plan.fullBleed ? @"on" : @"off", _plan.meter ? @"on" : @"off"]);
 
     if (_plan.meter) {
@@ -344,9 +340,15 @@ static void JLShellShowPreferences(void) {
 - (void)buildSplit {
     NSView* root = self.view;
 
-    _split = [[NSSplitViewController alloc] init];
-    (void)_split.view;                // load first so the split view exists
-    _split.splitView.vertical = YES;  // side by side
+    // Window mode: panels with kGap gaps for dividers. Tabs mode keeps 0.2.0's
+    // thin divider: the shell is one element among others there.
+    if (_plan.tabs) {
+        _split = [[NSSplitViewController alloc] init];
+        _split.splitView.vertical = YES;  // side by side
+    } else {
+        _split = [[JLShellGapSplitViewController alloc] initWithVertical:YES];
+    }
+    (void)_split.view;
 
     if (_plan.sidebar) {
         _sidebarItem = [self sideItemFor:*_plan.sidebar inspector:NO shown:_plan.sidebarShown];
@@ -356,15 +358,8 @@ static void JLShellShowPreferences(void) {
     _content = [[JLShellContentViewController alloc] initWithNibName:nil bundle:nil];
     [_content showPages:[self pagesForPlan:_plan]];
     NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:_content];
-    contentItem.minimumThickness = kContentMin;
-    contentItem.holdingPriority = kContentHolding;
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
-    if (@available(macOS 26.0, *)) {
-        // Let content extend beneath the floating glass sidebar (KB 13). The
-        // pages stay inside the safe area, so nothing hides under the glass.
-        contentItem.automaticallyAdjustsSafeAreaInsets = YES;
-    }
-#endif
+    contentItem.minimumThickness = jlshell::kContentMin;
+    contentItem.holdingPriority = jlshell::kContentHolding;
     [_split addSplitViewItem:contentItem];
 
     if (_plan.inspector) {
@@ -376,10 +371,11 @@ static void JLShellShowPreferences(void) {
     NSView* splitView = _split.view;
     splitView.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:splitView];
+    // Top and bottom follow the bands (buildBandsForPlan:).
+    const CGFloat inset = _plan.tabs ? 0 : jlshell::kGap;
     NSArray<NSLayoutConstraint*>* edges = @[
-        [splitView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
-        [splitView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
-        [splitView.topAnchor constraintEqualToAnchor:root.topAnchor],
+        [splitView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:inset],
+        [splitView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-inset],
     ];
     for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
     [NSLayoutConstraint activateConstraints:edges];
@@ -389,11 +385,13 @@ static void JLShellShowPreferences(void) {
     JLShellSlotViewController* slot =
         [[JLShellSlotViewController alloc] initWithElementName:JLShellString(region.element)
                                                           slot:inspector ? @"inspector" : @"sidebar"];
-    NSSplitViewItem* item = inspector ? [NSSplitViewItem inspectorWithViewController:slot]
-                                      : [NSSplitViewItem sidebarWithViewController:slot];
-    item.minimumThickness = inspector ? kInspectorMin : kSidebarMin;
-    item.maximumThickness = inspector ? kInspectorMax : kSidebarMax;
-    item.holdingPriority = kSideHolding;
+    // A plain item: the sidebar and inspector behaviours add a material of
+    // their own, which would sit under the shell's panel (P11-9).
+    NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:slot];
+    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    item.minimumThickness = metrics.minimum;
+    item.maximumThickness = metrics.maximum;
+    item.holdingPriority = metrics.holding;  // sides keep their width; window resizing goes to the content
     // Only Preferences hide a side; a divider drag never collapses one.
     item.canCollapse = NO;
     // The window keeps its size while the side fits within its siblings'
@@ -413,50 +411,58 @@ static void JLShellShowPreferences(void) {
     return [[JLShellPagesViewController alloc] initWithPageElements:elements titles:titles diagnostics:plan.meter];
 }
 
-/// Tears down the bar, then builds it for `plan` in the same turn. The split's
-/// bottom follows: above the bar, or the root's bottom when there is none.
-- (void)buildBandForPlan:(const jlshell::ShellPlan&)plan {
+/// Tears down every band, then builds one per edge in use for `plan`, in the
+/// same turn: the bottom bar, and the top band when a region is on Top. The
+/// split sits between them, kGap from each; without a top band its top
+/// follows the top-offset rule (below a full-bleed titlebar), without a bar
+/// its bottom sits kGap above the root's. Tabs mode: the split at the root's
+/// edges, as in 0.2.0.
+- (void)buildBandsForPlan:(const jlshell::ShellPlan&)plan {
     NSView* root = self.view;
     NSView* splitView = _split.view;
 
-    if (_splitBottom) {
-        _splitBottom.active = NO;
-        _splitBottom = nil;
+    if (_rowConstraints) [NSLayoutConstraint deactivateConstraints:_rowConstraints];
+    _rowConstraints = nil;
+    for (JLShellBandViewController* band in _bands) {
+        [band removeFromView];  // disappear callbacks while still a child
+        [band removeFromParentViewController];
     }
-    if (_band) {
-        [_band.view removeFromSuperview];  // disappear callbacks while still a child
-        [_band removeFromParentViewController];
-        _band = nil;
-    }
+    [_bands removeAllObjects];
 
-    // Interim until the top band exists (P11-8): every band region goes in
-    // the bottom bar, the 0.2.0 transport.
-    NSString* controls = plan.controls ? JLShellString(plan.controls->element) : nil;
-    NSString* seekbar = plan.seekbar ? JLShellString(plan.seekbar->element) : nil;
-    if (controls || seekbar) {
-        _band = [[JLShellTransportViewController alloc] initWithControls:controls
-                                                                 seekbar:seekbar
-                                                           controlsWidth:kTransportControlsWidth
-                                                                  height:kTransportHeight];
-        [self addChildViewController:_band];
-        NSView* bar = _band.view;
-        bar.translatesAutoresizingMaskIntoConstraints = NO;
-        [root addSubview:bar];
-        // These go with the bar when it is removed.
-        NSArray<NSLayoutConstraint*>* constraints = @[
-            [bar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:kTransportMargin],
-            [bar.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-kTransportMargin],
-            [bar.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-kTransportMargin],
-            [bar.heightAnchor constraintEqualToConstant:kTransportHeight],
-        ];
-        for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
-        [NSLayoutConstraint activateConstraints:constraints];
-        _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:bar.topAnchor constant:-kTransportMargin];
-    } else {
-        _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor];
+    JLShellBandViewController* top = [self addBandOnEdge:jlshell::Edge::Top plan:plan];
+    JLShellBandViewController* bottom = [self addBandOnEdge:jlshell::Edge::Bottom plan:plan];
+
+    NSMutableArray<NSLayoutConstraint*>* rows = [NSMutableArray array];
+    if (top) {
+        [rows addObject:[splitView.topAnchor constraintEqualToAnchor:top.view.bottomAnchor constant:jlshell::kGap]];
+    } else if (plan.tabs) {
+        [rows addObject:[splitView.topAnchor constraintEqualToAnchor:root.topAnchor]];
     }
-    _splitBottom.priority = 999;
-    _splitBottom.active = YES;
+    if (bottom) {
+        [rows addObject:[splitView.bottomAnchor constraintEqualToAnchor:bottom.view.topAnchor constant:-jlshell::kGap]];
+    } else {
+        [rows addObject:[splitView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor
+                                                               constant:plan.tabs ? 0 : -jlshell::kGap]];
+    }
+    for (NSLayoutConstraint* constraint in rows) constraint.priority = 999;
+    if (!top && !plan.tabs) [rows addObjectsFromArray:JLShellTopOffsetConstraints(splitView, root)];
+    [NSLayoutConstraint activateConstraints:rows];
+    _rowConstraints = rows;
+}
+
+/// The band for the regions `plan` puts on `edge`, placed in the root; nil
+/// when none is there.
+- (nullable JLShellBandViewController*)addBandOnEdge:(jlshell::Edge)edge plan:(const jlshell::ShellPlan&)plan {
+    NSString* controls = (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
+    NSString* seekbar = (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
+    if (!controls && !seekbar) return nil;
+    JLShellBandViewController* band = [[JLShellBandViewController alloc] initWithControls:controls
+                                                                                  seekbar:seekbar
+                                                                                     edge:edge];
+    [self addChildViewController:band];
+    [band placeInView:self.view];
+    [_bands addObject:band];
+    return band;
 }
 
 #pragma mark - Live apply
@@ -489,10 +495,9 @@ static void JLShellShowPreferences(void) {
         [self applySide:YES target:target elementChanged:(changes & jlshell::InspectorElement) != 0];
     }
     if (changes & jlshell::Pages) [_content showPages:[self pagesForPlan:target]];
-    // Interim: an edge-only change moves nothing until the top band exists (P11-8).
-    if ((changes & jlshell::Band) && (_plan.controls != target.controls || _plan.seekbar != target.seekbar)) {
-        [self buildBandForPlan:target];
-    }
+    // Elements or edges: Playback Controls and the seekbar come back in their
+    // new slots; the pages and sides are untouched.
+    if (changes & jlshell::Band) [self buildBandsForPlan:target];
     // Pane: the visualisation pane arrives with P11-10.
 
     _plan = target;
@@ -518,13 +523,13 @@ static void JLShellShowPreferences(void) {
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
 
     if (!elementChanged) {
-        [self setSideItem:item shown:shown];
+        [self setSideItem:item shown:shown inspector:inspector];
         return;
     }
 
     // Another element (only between a preset and the layout line): a new item
     // in the same place, collapsed per `shown`, at the old width.
-    CGFloat width = inspector ? kInspectorInitial : kSidebarInitial;
+    CGFloat width = [self wantedWidthForInspector:inspector];
     if (item) {
         if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
         if ([item.viewController isKindOfClass:[JLShellSlotViewController class]]) {
@@ -553,8 +558,17 @@ static void JLShellShowPreferences(void) {
 }
 
 /// Collapses or uncollapses a side, animated unless Reduce Motion is on.
-- (void)setSideItem:(NSSplitViewItem*)item shown:(BOOL)shown {
+/// A side that was off at launch has never loaded: its first enable is not
+/// animated and sets its remembered width in the same turn, before anything
+/// draws. Later, AppKit restores the last width on uncollapse.
+- (void)setSideItem:(NSSplitViewItem*)item shown:(BOOL)shown inspector:(BOOL)inspector {
     if (!item || item.collapsed == !shown) return;
+    if (shown && !item.viewController.viewLoaded) {
+        item.collapsed = NO;
+        [_split.view layoutSubtreeIfNeeded];
+        [self setWidth:[self wantedWidthForInspector:inspector] ofSideItem:item];
+        return;
+    }
     if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
         item.collapsed = !shown;
         return;
@@ -565,59 +579,154 @@ static void JLShellShowPreferences(void) {
     } completionHandler:nil];
 }
 
-/// Sets a shown side's width through its divider: the first item's right
-/// divider, or the last item's left one.
+#pragma mark - Side widths
+
+/// The remembered width of a side, or its initial width. Tabs mode keeps
+/// 0.2.0's behaviour: initial widths, nothing remembered.
+- (CGFloat)wantedWidthForInspector:(BOOL)inspector {
+    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    if (_plan.tabs) return metrics.initial;
+    const char* key = inspector ? jlshell::keys::kInspectorWidth : jlshell::keys::kSidebarWidth;
+    return jlshell::sideWidth(jlshell_config::loadInt(key, 0), metrics);
+}
+
+/// The split view's arranged subview that holds `item`'s view.
+- (nullable NSView*)arrangedViewOfItem:(NSSplitViewItem*)item {
+    if (!item.viewController.viewLoaded) return nil;
+    NSView* view = item.viewController.view;
+    for (NSView* arranged in _split.splitView.arrangedSubviews) {
+        if (view == arranged || [view isDescendantOf:arranged]) return arranged;
+    }
+    return nil;
+}
+
+/// Sets a shown side's width through its divider: the first view's right
+/// divider, or the last view's left one.
 - (void)setWidth:(CGFloat)width ofSideItem:(nullable NSSplitViewItem*)item {
     if (!item || item.collapsed) return;
-    NSArray<NSSplitViewItem*>* items = _split.splitViewItems;
-    const NSUInteger index = [items indexOfObject:item];
-    if (index == NSNotFound || items.count < 2) return;
+    NSView* arranged = [self arrangedViewOfItem:item];
+    if (!arranged) return;
     NSSplitView* splitView = _split.splitView;
+    NSArray<NSView*>* views = splitView.arrangedSubviews;
+    const NSUInteger index = [views indexOfObject:arranged];
+    if (index == NSNotFound || views.count < 2) return;
     if (index == 0) {
         [splitView setPosition:width ofDividerAtIndex:0];
-    } else if (index == items.count - 1) {
+    } else if (index == views.count - 1) {
         [splitView setPosition:NSWidth(splitView.bounds) - width - splitView.dividerThickness
               ofDividerAtIndex:(NSInteger)index - 1];
     }
 }
 
-#pragma mark - Diagnostics
+/// Writes the widths of the sides that are shown (after a divider drag).
+- (void)saveWidths {
+    if (_plan.tabs) return;
+    NSView* sidebar = (_sidebarItem && !_sidebarItem.collapsed) ? [self arrangedViewOfItem:_sidebarItem] : nil;
+    NSView* inspector = (_inspectorItem && !_inspectorItem.collapsed) ? [self arrangedViewOfItem:_inspectorItem] : nil;
+    if (sidebar) jlshell_config::saveInt(jlshell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
+    if (inspector) jlshell_config::saveInt(jlshell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
+    if (sidebar || inspector) {
+        JLShellLog([NSString stringWithFormat:@"widths remembered:%@%@",
+                    sidebar ? [NSString stringWithFormat:@" sidebar %.0f", NSWidth(sidebar.frame)] : @"",
+                    inspector ? [NSString stringWithFormat:@" inspector %.0f", NSWidth(inspector.frame)] : @""]);
+    }
+}
 
 - (void)splitDidResize:(NSNotification*)notification {
     NSWindow* window = self.view.window;
-    if (window.inLiveResize) {
+    if (!window) return;
+    // Only a drag counts: initial sizing, setPosition and collapse
+    // animations resize the subviews too, with no mouse button down. The
+    // button state is the hardware's, so a click in another app would count
+    // too (seen in an offscreen render); a divider drag needs this app active.
+    const BOOL liveResize = window.inLiveResize;
+    const BOOL drag = !liveResize && NSApp.isActive && (NSEvent.pressedMouseButtons & 1) != 0;
+    if (liveResize) {
         [_meter noteActivity:@"window resize"];
-    } else if (NSEvent.pressedMouseButtons & 1) {
-        // Only a drag counts: initial sizing, setPosition and collapse
-        // animations resize the subviews too, with no mouse button down.
+    } else if (drag) {
         [_meter noteActivity:@"divider drag"];
+    }
+
+    if (drag) {
+        _widthsSettled = YES;  // the user sizes the sides from here on
+        if (!_plan.tabs) {
+            // Default run loop mode: fires once the drag has ended.
+            [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveWidths) object:nil];
+            [self performSelector:@selector(saveWidths) withObject:nil afterDelay:kWidthSaveDelay];
+        }
+    } else if (_windowTurnPassed && !_widthsSettled && !_widthRetryPending) {
+        // Too narrow at the window point: retry once the split has grown,
+        // one turn later so the split isn't resized from inside its layout.
+        _widthRetryPending = YES;
+        __weak JLShellController* weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            JLShellController* strongSelf = weakSelf;
+            if (!strongSelf) return;
+            strongSelf->_widthRetryPending = NO;
+            [strongSelf applyInitialWidths];
+        });
     }
 }
 
 #pragma mark - JLShellRootViewDelegate
 
 - (void)shellRootViewDidMoveToWindow:(NSWindow*)window {
-    if (_appliedInitialWidths) return;
+    if (_windowTurnPassed) return;
     // Wait one turn of the run loop so the split view has its real width.
     __weak JLShellController* weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf applyInitialWidths];
+        JLShellController* strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_windowTurnPassed) return;
+        strongSelf->_windowTurnPassed = YES;
+        [strongSelf applyInitialWidths];
     });
 }
 
+/// Applies the remembered (or initial) widths to the shown sides, once, when
+/// the split holds every shown side and the content at their minimums. Until
+/// then it is retried at each split resize, or given up when the user drags
+/// a divider first.
 - (void)applyInitialWidths {
-    if (_appliedInitialWidths) return;
+    if (_widthsSettled || !_split) return;
+    NSWindow* window = self.view.window;
+    if (!window) return;
+    // Measure the split at its real width: the turn after reaching the window
+    // can come before the window's first layout pass (found in an offscreen
+    // render: a stale width fitted the sides to it).
+    [window layoutIfNeeded];
     NSSplitView* splitView = _split.splitView;
     const CGFloat width = NSWidth(splitView.bounds);
     const BOOL sidebar = _sidebarItem && !_sidebarItem.collapsed;
     const BOOL inspector = _inspectorItem && !_inspectorItem.collapsed;
-    // Too narrow for the defaults: leave NSSplitViewController's own sizing.
-    if (width < (sidebar ? kSidebarInitial : 0) + kContentMin + (inspector ? kInspectorInitial : 0)) return;
-    _appliedInitialWidths = YES;
+    if (width < jlshell::initialWidthsMinimum(sidebar, inspector)) return;
+    _widthsSettled = YES;
+    if (!sidebar && !inspector) return;
 
-    if (sidebar) [self setWidth:kSidebarInitial ofSideItem:_sidebarItem];
-    if (inspector) [self setWidth:kInspectorInitial ofSideItem:_inspectorItem];
-    JLShellLog([NSString stringWithFormat:@"initial widths applied (shell width %.0f)", width]);
+    jlshell::SideWidths wanted;
+    if (sidebar) wanted.sidebar = [self wantedWidthForInspector:NO];
+    if (inspector) wanted.inspector = [self wantedWidthForInspector:YES];
+    const jlshell::SideWidths fitted = jlshell::fitSideWidths(width, wanted);
+    if (sidebar) [self setWidth:fitted.sidebar ofSideItem:_sidebarItem];
+    if (inspector) [self setWidth:fitted.inspector ofSideItem:_inspectorItem];
+    JLShellLog([NSString stringWithFormat:@"initial widths applied: sidebar %.0f, inspector %.0f (split width %.0f)",
+                fitted.sidebar, fitted.inspector, width]);
+}
+
+#pragma mark - JLShellMenuProvider
+
+- (NSMenu*)shellMenu {
+    // In tabs mode the shell is one element among others, and no Preferences apply to it.
+    if (_layout.tabs) return nil;
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
+    NSMenuItem* item = [menu addItemWithTitle:@"JL Shell Preferences…"
+                                       action:@selector(showShellPreferences:)
+                                keyEquivalent:@""];
+    item.target = self;
+    return menu;
+}
+
+- (void)showShellPreferences:(id)sender {
+    JLShellShowPreferences();
 }
 
 @end

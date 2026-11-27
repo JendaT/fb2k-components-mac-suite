@@ -1,0 +1,98 @@
+//
+//  ShellGeometry.h
+//  foo_jl_shell
+//
+//  Every size the shell gives its regions, in points, and the arithmetic
+//  that places them. SDK-free; Tests/ShellGeometryTests.cpp covers it.
+//
+//  Window mode (docs/design/2026-10-30-jl-shell.md, P11):
+//  - panels sit kGap from the window's edges and from each other;
+//  - the bottom bar (76) holds the regions on Edge::Bottom, the top band
+//    (136) those on Edge::Top; each band pads its slots 12 left and right,
+//    8 top and bottom, so a bar slot is 60 tall and a top slot 120;
+//  - controls and seekbar in one band: the controls get kControlsWidth,
+//    kSlotGap, then the seekbar takes the rest; one region alone spans it;
+//  - the top row (the top band, or the split without one) starts at
+//    topOffset(safe area top): below a full-bleed titlebar, never under it.
+//
+
+#pragma once
+
+#include "ShellPlan.h"
+
+#include <optional>
+
+namespace jlshell {
+
+inline constexpr double kGap = 8;             // window edge to panels, between panels, every divider
+inline constexpr double kRadius = 12;         // panels and bands
+inline constexpr double kHeaderHeight = 36;   // content panel header (P11-9)
+
+inline constexpr double kBottomBarHeight = 76;
+inline constexpr double kTopBandHeight = 136;
+inline constexpr double kBandPaddingX = 12;
+inline constexpr double kBandPaddingY = 8;
+inline constexpr double kControlsWidth = 320;  // controls beside the seekbar in one band
+inline constexpr double kSlotGap = 12;         // between the controls slot and the seekbar slot
+
+struct SideMetrics {
+    double minimum, maximum, initial;
+    float holding;  // NSLayoutPriority
+};
+inline constexpr SideMetrics kSidebarMetrics{200, 320, 240, 260};
+inline constexpr SideMetrics kInspectorMetrics{220, 380, 280, 260};
+inline constexpr double kContentMin = 320;
+inline constexpr float kContentHolding = 250;  // window resizing goes to the content
+
+// The content column split (P11-10).
+inline constexpr double kPagesMinHeight = 160;
+inline constexpr float kPagesHolding = 250;
+inline constexpr double kPaneMinHeight = 120;
+inline constexpr float kPaneHolding = 251;     // window height changes go to the pages
+inline constexpr double kPaneItemGap = 8;
+
+/// Band height for the regions on `edge`: Bottom 76, Top 136, None 0.
+double bandHeight(Edge edge);
+/// A slot's height inside that band: the height less the vertical padding.
+double bandSlotHeight(Edge edge);
+
+struct SlotFrame {
+    double x = 0, y = 0, width = 0, height = 0;
+    bool operator==(const SlotFrame&) const = default;
+};
+
+struct BandSlots {
+    std::optional<SlotFrame> controls, seekbar;
+};
+
+/// Slot frames inside a band `bandWidth` wide; y is measured from the
+/// band's bottom (the padding is the same at the top). A slot is absent when
+/// its region is; widths never go negative in a band too narrow for both.
+BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar);
+
+/// Where the top row starts below the root's top: kGap, or the titlebar's
+/// safe-area inset when that is larger (full-bleed).
+double topOffset(double safeAreaTop);
+
+/// A side's width from its stored state: 0 or less means the initial width;
+/// anything else is clamped to the side's minimum and maximum.
+double sideWidth(long long stored, const SideMetrics& side);
+
+/// The narrowest split that holds the shown sides and the content at their
+/// minimums, with a divider gap beside each shown side. Initial widths are
+/// applied only once the split is at least this wide.
+double initialWidthsMinimum(bool sidebar, bool inspector);
+
+struct SideWidths {
+    double sidebar = 0, inspector = 0;  // 0 for a side that isn't shown
+};
+
+/// The side widths to set in a split `splitWidth` wide: the wanted widths
+/// when they leave the content its minimum; otherwise each side gives up
+/// width in proportion to what it has above its minimum, so the content
+/// keeps kContentMin and no side drops below its own minimum. `wanted` 0
+/// means the side isn't shown; reduced widths are whole points. Call only
+/// when splitWidth is at least initialWidthsMinimum for the shown sides.
+SideWidths fitSideWidths(double splitWidth, SideWidths wanted);
+
+}  // namespace jlshell

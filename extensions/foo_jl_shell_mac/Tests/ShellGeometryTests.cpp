@@ -1,0 +1,202 @@
+//
+//  ShellGeometryTests.cpp
+//  foo_jl_shell
+//
+//  Standalone unit tests for Core/ShellGeometry: band and slot sizes, what
+//  fits in them, the top-offset rule and side widths. The worked example is
+//  the design's (window 1440 x 900, full-bleed titlebar inset 38).
+//  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
+//
+
+#include "../src/Core/ShellGeometry.h"
+
+#include <cstdio>
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        if (!(cond)) {                                                           \
+            ++g_failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
+        }                                                                        \
+    } while (0)
+
+using namespace jlshell;
+
+static bool isFrame(const std::optional<SlotFrame>& f, double x, double y, double w, double h) {
+    return f && *f == SlotFrame{x, y, w, h};
+}
+
+static void testBandHeights() {
+    CHECK(bandHeight(Edge::Bottom) == 76);
+    CHECK(bandHeight(Edge::Top) == 136);
+    CHECK(bandHeight(Edge::None) == 0);
+    CHECK(bandSlotHeight(Edge::Bottom) == 60);
+    CHECK(bandSlotHeight(Edge::Top) == 120);
+    CHECK(bandSlotHeight(Edge::None) == 0);
+}
+
+static void testWhatFits() {
+    // Playback Controls' stacked group (foo_jl_playback_controls_ext,
+    // ShellHostParams.h / PlaybackControlsStackedView): title row 16, gap 4,
+    // controls row 32.
+    const double stackedGroup = 16 + 4 + 32;
+    CHECK(bandSlotHeight(Edge::Bottom) >= stackedGroup);
+
+    // Waveform Seekbar (WaveformSeekbarView.mm): the ruler shows when the
+    // view is at least TS(22) + 40 tall, margins 8 + 8 need 40 + 16 of
+    // waveform; TS scales by text size / 10, 1.6 at the largest size, 16.
+    const double waveformWithMargins = 40 + 2 * 8;
+    const double rulerAtSize16 = 22 * 1.6;  // 35.2
+    CHECK(bandSlotHeight(Edge::Top) >= waveformWithMargins + rulerAtSize16);
+
+    // Playback Controls' stacked fixed widths (kStackedFixedWidth): buttons
+    // 134 + gap 12 + gap 12 + volume 80; the time label gets the rest.
+    CHECK(kControlsWidth >= 238);
+}
+
+static void testBandSlotsWorkedExample() {
+    // Bottom bar under "Player bar at the bottom": 1440 - 2 * 8 = 1424 wide.
+    BandSlots bar = bandSlots(1424, Edge::Bottom, true, true);
+    CHECK(isFrame(bar.controls, 12, 8, 320, 60));
+    CHECK(isFrame(bar.seekbar, 12 + 320 + 12, 8, 1068, 60));
+
+    // "Waveform on top": the waveform alone across the top band, the
+    // controls alone across the bar.
+    BandSlots top = bandSlots(1424, Edge::Top, false, true);
+    CHECK(!top.controls);
+    CHECK(isFrame(top.seekbar, 12, 8, 1400, 120));
+    BandSlots controlsOnly = bandSlots(1424, Edge::Bottom, true, false);
+    CHECK(isFrame(controlsOnly.controls, 12, 8, 1400, 60));
+    CHECK(!controlsOnly.seekbar);
+}
+
+static void testBandSlotsEdgeCases() {
+    // Nothing on the edge, or no edge.
+    BandSlots none = bandSlots(1424, Edge::Bottom, false, false);
+    CHECK(!none.controls && !none.seekbar);
+    BandSlots noEdge = bandSlots(1424, Edge::None, true, true);
+    CHECK(!noEdge.controls && !noEdge.seekbar);
+
+    // Too narrow for both: the controls shrink to the inner width and the
+    // seekbar to nothing; never a negative width.
+    BandSlots narrow = bandSlots(300, Edge::Bottom, true, true);
+    CHECK(isFrame(narrow.controls, 12, 8, 276, 60));
+    CHECK(narrow.seekbar && narrow.seekbar->width == 0);
+    BandSlots tiny = bandSlots(10, Edge::Top, false, true);
+    CHECK(isFrame(tiny.seekbar, 12, 8, 0, 120));
+
+    // Just wide enough for the seekbar to start.
+    BandSlots exact = bandSlots(12 + 320 + 12 + 12, Edge::Bottom, true, true);
+    CHECK(exact.seekbar && exact.seekbar->width == 0);
+    BandSlots oneMore = bandSlots(12 + 320 + 12 + 12 + 1, Edge::Bottom, true, true);
+    CHECK(oneMore.seekbar && oneMore.seekbar->width == 1);
+}
+
+static void testTopOffset() {
+    CHECK(topOffset(0) == 8);    // standard titlebar: the content starts below it
+    CHECK(topOffset(4) == 8);
+    CHECK(topOffset(8) == 8);
+    CHECK(topOffset(38) == 38);  // full-bleed, as measured in run 2
+}
+
+static void testWorkedExampleRows() {
+    // Window 1440 x 900, full-bleed, inset 38.
+    const double window = 900, inset = 38;
+    const double barTop = window - kGap - bandHeight(Edge::Bottom);  // 816
+    CHECK(barTop == 816);
+
+    // Bottom preset: the split from the top offset to kGap above the bar.
+    const double splitTop = topOffset(inset);
+    const double splitBottom = barTop - kGap;
+    CHECK(splitTop == 38 && splitBottom == 808 && splitBottom - splitTop == 770);
+
+    // Top preset: the band from the top offset, the split kGap below it.
+    const double bandBottom = topOffset(inset) + bandHeight(Edge::Top);  // 174
+    CHECK(bandBottom == 174);
+    CHECK(splitBottom - (bandBottom + kGap) == 626);
+
+    // Split widths at the defaults: 240 | 8 | 888 | 8 | 280 in 1424.
+    CHECK(1424 - kSidebarMetrics.initial - kInspectorMetrics.initial - 2 * kGap == 888);
+}
+
+static void testSideWidth() {
+    CHECK(sideWidth(0, kSidebarMetrics) == 240);
+    CHECK(sideWidth(-5, kSidebarMetrics) == 240);
+    CHECK(sideWidth(300, kSidebarMetrics) == 300);
+    CHECK(sideWidth(50, kSidebarMetrics) == 200);
+    CHECK(sideWidth(1000, kSidebarMetrics) == 320);
+    CHECK(sideWidth(0, kInspectorMetrics) == 280);
+    CHECK(sideWidth(221, kInspectorMetrics) == 221);
+    CHECK(sideWidth(100, kInspectorMetrics) == 220);
+    CHECK(sideWidth(500, kInspectorMetrics) == 380);
+}
+
+static void testInitialWidthsMinimum() {
+    CHECK(initialWidthsMinimum(true, true) == 200 + 8 + 320 + 8 + 220);
+    CHECK(initialWidthsMinimum(true, false) == 200 + 8 + 320);
+    CHECK(initialWidthsMinimum(false, true) == 320 + 8 + 220);
+    CHECK(initialWidthsMinimum(false, false) == 320);
+}
+
+static void testFitSideWidths() {
+    // Room for everything: the wanted widths.
+    SideWidths roomy = fitSideWidths(1424, SideWidths{240, 280});
+    CHECK(roomy.sidebar == 240 && roomy.inspector == 280);
+    // Exactly enough: unchanged.
+    SideWidths exact = fitSideWidths(240 + 8 + 320 + 8 + 280, SideWidths{240, 280});
+    CHECK(exact.sidebar == 240 && exact.inspector == 280);
+
+    // At the minimum split: both sides at their minimums, the content at 320.
+    SideWidths tight = fitSideWidths(initialWidthsMinimum(true, true), SideWidths{240, 280});
+    CHECK(tight.sidebar == 200 && tight.inspector == 220);
+
+    // In between: proportional to the width above each minimum (40 and 60),
+    // whole points, the content never below its minimum.
+    const double split = 800;  // 56 short of 240 + 8 + 320 + 8 + 280
+    SideWidths between = fitSideWidths(split, SideWidths{240, 280});
+    CHECK(between.sidebar >= 200 && between.inspector >= 220);
+    CHECK(between.sidebar == 217 && between.inspector == 246);  // 240 - 22.4, 280 - 33.6, rounded down
+    CHECK(split - between.sidebar - between.inspector - 2 * kGap >= kContentMin);
+
+    // One side shown: it alone gives way.
+    SideWidths inspectorOnly = fitSideWidths(320 + 8 + 250, SideWidths{0, 280});
+    CHECK(inspectorOnly.sidebar == 0 && inspectorOnly.inspector == 250);
+    SideWidths sidebarOnly = fitSideWidths(320 + 8 + 210, SideWidths{300, 0});
+    CHECK(sidebarOnly.sidebar == 210 && sidebarOnly.inspector == 0);
+
+    // A side already at its minimum gives nothing; the other gives it all.
+    SideWidths oneAtMin = fitSideWidths(200 + 8 + 320 + 8 + 250, SideWidths{200, 280});
+    CHECK(oneAtMin.sidebar == 200 && oneAtMin.inspector == 250);
+
+    // Called below the minimum anyway: never under a side's minimum.
+    SideWidths below = fitSideWidths(600, SideWidths{240, 280});
+    CHECK(below.sidebar == 200 && below.inspector == 220);
+
+    // No side shown.
+    SideWidths neither = fitSideWidths(320, SideWidths{});
+    CHECK(neither.sidebar == 0 && neither.inspector == 0);
+}
+
+static void testSlotNames() {
+    CHECK(std::string(slotFor(Edge::Bottom)) == "bar");
+    CHECK(std::string(slotFor(Edge::Top)) == "top");
+}
+
+int main() {
+    testBandHeights();
+    testWhatFits();
+    testBandSlotsWorkedExample();
+    testBandSlotsEdgeCases();
+    testTopOffset();
+    testWorkedExampleRows();
+    testSideWidth();
+    testInitialWidthsMinimum();
+    testFitSideWidths();
+    testSlotNames();
+    std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

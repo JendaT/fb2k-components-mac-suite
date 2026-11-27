@@ -37,6 +37,11 @@ jlshell::ShellSettings loadSettings();
 void saveString(const char* key, const char* value);
 void saveBool(const char* key, bool value);
 
+/// Shell state (widths): an int under `key`, `fallback` when never written
+/// or unreadable. Saving posts no notification.
+int64_t loadInt(const char* key, int64_t fallback);
+void saveInt(const char* key, int64_t value);
+
 /// Posts JLShellSettingsChangedNotification. Call on the main thread.
 void postSettingsChanged();
 

@@ -2,9 +2,11 @@
 //  JLShellController.h
 //  foo_jl_shell
 //
-//  Root of the shell: sidebar | pages | inspector in one NSSplitViewController,
-//  a fixed-height bar below. The shell owns every size; hosted components
-//  only fill the slot they are given.
+//  Root of the shell: sidebar | pages | inspector in one NSSplitViewController
+//  with 8 pt gaps for dividers, and fixed-height bands: the bottom bar, and
+//  under "Waveform on top" a waveform band across the top. The shell owns
+//  every size (Core/ShellGeometry.h); hosted components only fill the slot
+//  they are given. Side widths are remembered after a divider drag.
 //
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout

@@ -58,6 +58,21 @@ void saveBool(const char* key, bool value) {
     }
 }
 
+int64_t loadInt(const char* key, int64_t fallback) {
+    try {
+        return fb2k::configStore::get()->getConfigInt(fullKey(key).c_str(), fallback);
+    } catch (...) {
+    }
+    return fallback;
+}
+
+void saveInt(const char* key, int64_t value) {
+    try {
+        fb2k::configStore::get()->setConfigInt(fullKey(key).c_str(), value);
+    } catch (...) {
+    }
+}
+
 void postSettingsChanged() {
     [NSNotificationCenter.defaultCenter postNotificationName:JLShellSettingsChangedNotification object:nil];
 }

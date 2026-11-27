@@ -26,6 +26,9 @@ inline constexpr const char* kShowInspector = "show_inspector"; // int 0/1
 inline constexpr const char* kFullBleed = "full_bleed";         // int 0/1
 inline constexpr const char* kAppearance = "appearance";        // string: glass, solid
 inline constexpr const char* kVisElements = "vis_elements";     // string: comma list, or "none"
+// State the shell writes itself, with no notification (not in settingKeys).
+inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
+inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
 }
 
 struct SettingKey {
