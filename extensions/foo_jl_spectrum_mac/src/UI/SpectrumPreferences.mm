@@ -83,8 +83,9 @@ bool colorBarsOnly() {
 
 // --- Factory presets (P31 Spectrum's) ---
 
-// Every setting to its default. Glass background is left alone: it is a
-// window effect, not part of the analyzer's look the presets describe.
+// Every setting to its default. Glass background and Use (which color pair
+// is drawn) are left alone: they fit the panel to its window, not part of the
+// analyzer's look the presets describe.
 void writeDefaults() {
     setConfigInt(kKeyDrawMode, kDefaultDrawMode);
     setConfigInt(kKeyCurveStyle, kDefaultCurveStyle);
@@ -581,6 +582,11 @@ const Preset kPresets[] = {
     [self colorPair:@"Levels" light:kKeyBarColorLight dark:kKeyBarColorDark];
     [self colorPair:@"Background" light:kKeyBgColorLight dark:kKeyBgColorDark];
     [self colorPair:@"Grid" light:kKeyGridColorLight dark:kKeyGridColorDark];
+    [self addRow:[self popup:@"Use"
+                     choices:{{@"System", ColorModeSystem}, {@"Light mode", ColorModeLight}, {@"Dark mode", ColorModeDark}}
+                       width:130
+                         get:[] { return getColorMode(); } set:[](int v) { setConfigInt(kKeyColorMode, v); }
+                     tooltip:@"Which color pair is drawn; System follows foobar2000's light or dark appearance"]];
     {
         auto [g, s] = boolKey(kKeyGlassBackground, kDefaultGlassBackground);
         [self addRow:[self checkbox:@"Glass background" get:g set:s tooltip:@"Translucent blur background instead of a solid color"]];

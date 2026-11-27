@@ -141,6 +141,7 @@ namespace {
     [container addSubview:view];
     self.view = container;
 
+    [self updateColorMode];
     [self updateGlassBackground];
 }
 
@@ -244,11 +245,26 @@ namespace {
     _settings = s;
     _analyzer->configure(s);
 
+    [self updateColorMode];
     [self updateGlassBackground];
 }
 
 - (void)handleSettingsChanged:(NSNotification *)note {
     [self applySettings];
+}
+
+// Light or Dark pins the panel's appearance, so the system colours drawn in
+// it and the glass follow the chosen colour pair; System leaves foobar2000's
+- (void)updateColorMode {
+    using namespace spectrum_config;
+    NSAppearanceName name = nil;
+    switch (getColorMode()) {
+        case ColorModeLight: name = NSAppearanceNameAqua; break;
+        case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
+        default: break;
+    }
+    if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
+    self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
 - (void)updateGlassBackground {

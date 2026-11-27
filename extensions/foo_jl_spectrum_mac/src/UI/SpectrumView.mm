@@ -46,6 +46,7 @@
     bool     _showLegend;   // Live / Peak hold legend in Curve mode
     int      _gridOpacity;
     bool     _glass;
+    int      _colorMode;   // spectrum_config::ColorMode
     uint32_t _barColorLight;
     uint32_t _bgColorLight;
     uint32_t _barColorDark;
@@ -107,6 +108,7 @@
     _showLegend    = getConfigBool(kKeyShowLegend, kDefaultShowLegend);
     _gridOpacity   = (int)getConfigInt(kKeyGridOpacity, kDefaultGridOpacity);
     _glass         = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    _colorMode     = getColorMode();
     _barColorLight = (uint32_t)getConfigInt(kKeyBarColorLight, kDefaultBarColorLight);
     _bgColorLight  = (uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight);
     _barColorDark  = (uint32_t)getConfigInt(kKeyBarColorDark, kDefaultBarColorDark);
@@ -183,12 +185,22 @@ static NSGradient *gradientP3(NSColor *from, NSColor *to) {
                                    colorSpace:[NSColorSpace displayP3ColorSpace]];
 }
 
+// The dark colour pair or the light one: as set by Use, or for foobar2000's
+// appearance (System).
+- (BOOL)usesDarkColours {
+    switch (_colorMode) {
+        case spectrum_config::ColorModeLight: return NO;
+        case spectrum_config::ColorModeDark:  return YES;
+        default:                              return fb2k_ui::isDarkMode();
+    }
+}
+
 - (NSColor *)barColor {
-    return colorFromARGB(fb2k_ui::isDarkMode() ? _barColorDark : _barColorLight);
+    return colorFromARGB([self usesDarkColours] ? _barColorDark : _barColorLight);
 }
 
 - (NSColor *)bgColor {
-    return colorFromARGB(fb2k_ui::isDarkMode() ? _bgColorDark : _bgColorLight);
+    return colorFromARGB([self usesDarkColours] ? _bgColorDark : _bgColorLight);
 }
 
 // Side-channel line: the bar colour's complementary hue, so it reads as a
@@ -211,7 +223,7 @@ static NSGradient *gradientP3(NSColor *from, NSColor *to) {
 }
 
 - (NSColor *)gridColor {
-    return colorFromARGB(fb2k_ui::isDarkMode() ? _gridColorDark : _gridColorLight);
+    return colorFromARGB([self usesDarkColours] ? _gridColorDark : _gridColorLight);
 }
 
 - (NSColor *)gridLineColor {
@@ -453,7 +465,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
     if (drawDb)        [self drawDbGuidesInContext:ctx];
 
     NSColor *base = [self barColor];
-    const BOOL dark = fb2k_ui::isDarkMode();
+    const BOOL dark = [self usesDarkColours];
     // blendP3 returns nil when it cannot convert the colors.
     NSColor *shadowColor = blendP3(base, 0.6, [NSColor grayColor]) ?: base;
     NSColor *capColor = (dark ? blendP3(base, 0.7, [NSColor whiteColor])
@@ -531,7 +543,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
                 [grad drawInRect:barRect(i, bv) angle:angle];
         }
     } else if (_barStyle == BarStyleSpectrum) {
-        const CGFloat brightness = fb2k_ui::isDarkMode() ? 1.0 : 0.9;
+        const CGFloat brightness = [self usesDarkColours] ? 1.0 : 0.9;
         for (NSInteger i = 0; i < n; ++i) {
             const CGFloat bv = clamp01(_bars[i]);
             if (bv * _pMag < 1.0) continue;

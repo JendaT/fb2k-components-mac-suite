@@ -126,9 +126,9 @@ Optional translucent behind-window blur instead of a solid background color (sam
 
 Hover over the plot to read the spectrum under the mouse: a dashed crosshair through the live curve, a dot on it, and a box with the frequency, the nearest note with its offset in cents, and the level in dB. In Bars mode it reads the bar under the mouse at its centre frequency. In Curve mode the frequency is also marked on the axis.
 
-### Dark Mode Support
+### Light and Dark
 
-Separate bar, background, and grid colors for light and dark appearance; the view redraws on appearance change.
+Separate bar, background, and grid colors for light and dark. **Use** picks the pair: System (the default) follows foobar2000's light or dark appearance and redraws when it changes; Light mode or Dark mode keeps one pair whatever the appearance.
 
 ## Configuration
 
@@ -138,7 +138,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 
 ### Presets
 
-**Preset** replaces every setting, colors included, with a factory preset (the Glass background setting is left alone):
+**Preset** replaces every setting, colors included, with a factory preset (the Glass background and Use settings are left alone):
 
 | Preset | Description |
 |--------|-------------|
@@ -197,6 +197,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Theme | Color preset (Custom + 14 presets, phosphors first) | P3 amber |
 | Grid opacity | Grid line opacity (0% hides the grid) | 60% |
 | Levels / Background / Grid | Light and dark color for each | P3 amber colors |
+| Use | Which color pair is drawn: System (follows foobar2000's appearance), Light mode or Dark mode | System |
 | Glass background | Translucent blur instead of solid color | Off |
 
 ## Layout Editor
