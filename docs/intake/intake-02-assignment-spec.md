@@ -707,9 +707,14 @@ album lock:
   dir, the files' dirs and the files written, and set back afterwards.
   `readonly.json` in the temp dir lists them, with the album's sidecar id,
   for a recovery.
-- **mtime is kept**, so neither foobar2000's file monitor nor its media
-  library notices the change: foobar2000 must be told to re-read the
-  files' info (component item 13; doc 04). The btime changes.
+- **mtime is kept** to the nanosecond (`touch -r` from the original), so
+  neither foobar2000's file monitor nor its media library notices the
+  change: foobar2000 must be told to re-read the files' info (component
+  item 13; doc 04). The btime changes.
+- **Duration:** every changed file is copied, written, verified and
+  swapped over SMB, so a library write takes minutes per album (the first
+  test-share round: about 3 minutes for 5 FLAC tracks). Read-only calls on
+  the same share slow down meanwhile (`tags` took 54 s during that write).
 - **Recovery** runs only inside `tag-apply`, under the lock: first in
   every form but `--dry-run`, or alone with `--recover`. Per interrupted
   write (a temp dir, or a `pending` record of the album):

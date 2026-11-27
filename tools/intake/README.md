@@ -507,9 +507,14 @@ dir not in the journal, a missing file, the choices file), `E_NO_TARGET`
 `E_BAD_ARGS`, `E_NO_RULES`, `E_BAD_RULES` (a malformed
 `artist-spelling.yaml`).
 
-mtime kept on a library write: the files keep their modification time, so
-foobar2000's file monitor and media library do not notice the new tags.
-Tell foobar2000 to reload info for those files.
+mtime kept on a library write: the files keep their modification time (to
+the nanosecond), so foobar2000's file monitor and media library do not
+notice the new tags. Tell foobar2000 to reload info for those files.
+
+A library write copies each changed file over SMB, writes and verifies it,
+then swaps it in: expect minutes per album (about 3 minutes for 5 FLAC
+tracks in the first test-share round), and slower reads on that share
+meanwhile.
 
 ## Development
 
