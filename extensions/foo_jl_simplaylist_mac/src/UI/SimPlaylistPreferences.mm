@@ -49,6 +49,11 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSTextField *subgroupPatternField;
 @property (nonatomic, strong) NSTextField *headerPatternLine;    // its typo warning, or "Preview: ..."
 @property (nonatomic, strong) NSTextField *subgroupPatternLine;
+// The rows under the lines (P11-2): a field's note, or the button that replaces a typo.
+@property (nonatomic, strong) SimPlaylistPatternNoteRow *headerPatternNoteRow;
+@property (nonatomic, strong) SimPlaylistPatternNoteRow *subgroupPatternNoteRow;
+@property (nonatomic, strong) SimPlaylistPatternNoteRow *groupPatternNoteRow;
+@property (nonatomic, strong) SimPlaylistPatternNoteRow *librarySortNoteRow;
 @property (nonatomic, copy) NSString *headerPatternPreview;      // the preview last computed (debounced), for the line
 @property (nonatomic, copy) NSString *subgroupPatternPreview;
 // "Use different pattern for the group" (P9-6, after PR #26 by Scannou), its field and the field's line.
@@ -77,7 +82,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSButton *keepPlayingPlaylistCheckbox;
 @property (nonatomic, strong) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, strong) NSTextField *librarySortPatternField;
-@property (nonatomic, strong) NSTextField *librarySortNote;  // or the pattern's typo warning, or a field's note (P9-Q)
+@property (nonatomic, strong) NSTextField *librarySortNote;  // or the pattern's typo warning
 // The library sort pattern the selection was last sorted by from here, or as stored when the page opened (N14).
 @property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
@@ -180,6 +185,10 @@ static std::string shellProfileForDisplay() {
     _groupPatternCheckbox = c.groupPatternCheckbox;
     _groupPatternField = c.groupPatternField;
     _groupPatternLine = c.groupPatternLine;
+    _headerPatternNoteRow = c.headerPatternNoteRow;
+    _subgroupPatternNoteRow = c.subgroupPatternNoteRow;
+    _groupPatternNoteRow = c.groupPatternNoteRow;
+    _librarySortNoteRow = c.librarySortNoteRow;
     _showFirstSubgroupCheckbox = c.showFirstSubgroupCheckbox;
     _hideSingleSubgroupCheckbox = c.hideSingleSubgroupCheckbox;
     _headerStylePopup = c.headerStylePopup;
@@ -496,12 +505,21 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 }
 
 // The note for a pattern holding a field that reads a tag of its own name, such as %albumartist% (Core/PatternWarnings.h,
-// P9-Q): what it reads and what foobar2000's own field does. nil when there is none.
-+ (NSString *)noteForPattern:(NSString *)pattern {
+// P9-Q, D356): the trade-off between it and foobar2000's own field. A sort pattern gets only the notes that hold for
+// sorting. nil when there is none.
++ (NSString *)noteForPattern:(NSString *)pattern use:(simplaylist::PatternUse)use {
     if (pattern.length == 0) return nil;
-    const std::string note = simplaylist::patternFieldNote(pattern.UTF8String ?: "");
+    const std::string note = simplaylist::patternFieldNote(pattern.UTF8String ?: "", use);
     if (note.empty()) return nil;
     return [NSString stringWithUTF8String:note.c_str()];
+}
+
+// The title of the button that replaces the pattern's first typo (P11-2), nil when it holds none.
++ (NSString *)replaceTitleForPattern:(NSString *)pattern {
+    if (pattern.length == 0) return nil;
+    const simplaylist::PatternTypoFix fix = simplaylist::patternTypoFix(pattern.UTF8String ?: "");
+    if (!fix.typo) return nil;
+    return [NSString stringWithUTF8String:simplaylist::patternTypoFixTitle(*fix.typo).c_str()];
 }
 
 // Resolve a pattern against a representative track from the active playlist —
@@ -554,24 +572,26 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 // thread, so per-field refreshes are debounced from controlTextDidChange:.
 static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
-// The line under a pattern field (P9-4): the typo warning in orange when there is one, at once as the pattern changes;
-// otherwise a field's note in the hint colour (P9-Q), as at once; otherwise "Preview: " and the preview last computed,
-// which the debounce brings up to date. Empty for an empty pattern.
-- (void)showPatternLine:(NSTextField *)line pattern:(NSString *)pattern preview:(NSString *)preview {
+// The line under a pattern field (P9-4, P11-2): the typo warning in orange when there is one, at once as the pattern
+// changes, with the button that replaces its first typo in the row under it; otherwise "Preview: " and the preview last
+// computed, which the debounce brings up to date (empty for an empty pattern), and in the row a field's note (P9-Q,
+// D356) after its info symbol, as at once.
+- (void)showPatternLine:(NSTextField *)line
+                    row:(SimPlaylistPatternNoteRow *)row
+                pattern:(NSString *)pattern
+                preview:(NSString *)preview {
     NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
     if (warning) {
         line.stringValue = warning;
         line.textColor = [NSColor systemOrangeColor];
-        return;
-    }
-    NSString *note = [SimPlaylistPreferencesController noteForPattern:pattern];
-    if (note) {
-        line.stringValue = note;
-        line.textColor = [NSColor secondaryLabelColor];
+        NSString *title = [SimPlaylistPreferencesController replaceTitleForPattern:pattern];
+        [_controls showNote:nil replaceTitle:title inRow:row];
         return;
     }
     line.stringValue = preview.length > 0 ? [@(simplaylist::prefs_text::kPreviewPrefix) stringByAppendingString:preview] : @"";
     line.textColor = [NSColor secondaryLabelColor];
+    NSString *note = [SimPlaylistPreferencesController noteForPattern:pattern use:simplaylist::PatternUse::Grouping];
+    [_controls showNote:note replaceTitle:nil inRow:row];
 }
 
 - (void)refreshHeaderPatternPreview {
@@ -591,19 +611,29 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 }
 
 - (void)refreshHeaderPatternWarning {
-    [self showPatternLine:_headerPatternLine pattern:_headerPatternField.stringValue preview:_headerPatternPreview];
+    [self showPatternLine:_headerPatternLine
+                      row:_headerPatternNoteRow
+                  pattern:_headerPatternField.stringValue
+                  preview:_headerPatternPreview];
 }
 
 - (void)refreshSubgroupPatternWarning {
-    [self showPatternLine:_subgroupPatternLine pattern:_subgroupPatternField.stringValue preview:_subgroupPatternPreview];
+    [self showPatternLine:_subgroupPatternLine
+                      row:_subgroupPatternNoteRow
+                  pattern:_subgroupPatternField.stringValue
+                  preview:_subgroupPatternPreview];
 }
 
 - (void)refreshGroupPatternWarning {
     if (!_groupPatternField.enabled) {
         _groupPatternLine.stringValue = @"";
+        [_controls showNote:nil replaceTitle:nil inRow:_groupPatternNoteRow];
         return;
     }
-    [self showPatternLine:_groupPatternLine pattern:_groupPatternField.stringValue preview:_groupPatternPreview];
+    [self showPatternLine:_groupPatternLine
+                      row:_groupPatternNoteRow
+                  pattern:_groupPatternField.stringValue
+                  preview:_groupPatternPreview];
 }
 
 - (void)refreshPatternWarnings {
@@ -703,7 +733,16 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 #pragma mark - NSTextFieldDelegate
 
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
-    if (notification.object == _librarySortPatternField) {
+    if ([notification.object isKindOfClass:[NSTextField class]]) [self patternEditingEndedInField:notification.object];
+}
+
+- (void)controlTextDidChange:(NSNotification *)notification {
+    if ([notification.object isKindOfClass:[NSTextField class]]) [self patternTextChangedInField:notification.object];
+}
+
+// The end of editing in a pattern field: what leaving the field after typing does.
+- (void)patternEditingEndedInField:(NSTextField *)field {
+    if (field == _librarySortPatternField) {
         [self librarySortPatternEditingEnded];
         return;
     }
@@ -715,16 +754,17 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     if ([self patternFieldsDifferFromPresetAtIndex:_currentPresetIndex]) [self saveAndNotify];
     // Clearing the group pattern turns the option off (N5): the save above, or the debounced one before it, stored it off
     // with both keys gone, and the box says so now that editing has ended (not while typing, which may go on past empty).
-    if (notification.object == _groupPatternField && _groupPatternField.stringValue.length == 0 &&
+    if (field == _groupPatternField && _groupPatternField.stringValue.length == 0 &&
         _groupPatternCheckbox.state == NSControlStateValueOn) {
         _groupPatternCheckbox.state = NSControlStateValueOff;
         [self refreshGroupPatternControls];
     }
 }
 
-- (void)controlTextDidChange:(NSNotification *)notification {
+// A change of text in a pattern field: what each keystroke does.
+- (void)patternTextChangedInField:(NSTextField *)field {
     // Not part of the preset: saved on its own, without rebuilding the panels.
-    if (notification.object == _librarySortPatternField) {
+    if (field == _librarySortPatternField) {
         [self refreshLibrarySortNote];
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveLibrarySortPattern) object:nil];
         [self performSelector:@selector(saveLibrarySortPattern) withObject:nil afterDelay:0.5];
@@ -732,7 +772,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }
     // Live warnings update immediately so the user gets feedback as they type;
     // only the edited field's preview is (re)scheduled.
-    if (notification.object == _headerPatternField) {
+    if (field == _headerPatternField) {
         [self refreshHeaderPatternWarning];
         [self refreshGroupPatternControls];  // the group pattern's box needs a header pattern
         [NSObject cancelPreviousPerformRequestsWithTarget:self
@@ -741,7 +781,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         [self performSelector:@selector(refreshHeaderPatternPreview)
                    withObject:nil
                    afterDelay:kPreviewDebounceSeconds];
-    } else if (notification.object == _subgroupPatternField) {
+    } else if (field == _subgroupPatternField) {
         [self refreshSubgroupPatternWarning];
         [NSObject cancelPreviousPerformRequestsWithTarget:self
                                                  selector:@selector(refreshSubgroupPatternPreview)
@@ -749,7 +789,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         [self performSelector:@selector(refreshSubgroupPatternPreview)
                    withObject:nil
                    afterDelay:kPreviewDebounceSeconds];
-    } else if (notification.object == _groupPatternField) {
+    } else if (field == _groupPatternField) {
         [self refreshGroupPatternWarning];
         [NSObject cancelPreviousPerformRequestsWithTarget:self
                                                  selector:@selector(refreshGroupPatternPreview)
@@ -757,10 +797,31 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         [self performSelector:@selector(refreshGroupPatternPreview)
                    withObject:nil
                    afterDelay:kPreviewDebounceSeconds];
+    } else {
+        return;
     }
     // Debounce save/notify to avoid rebuilding on every keystroke
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
     [self performSelector:@selector(saveAndNotify) withObject:nil afterDelay:0.5];
+}
+
+// A note row's button (P11-2): its field's first typo replaced wherever it stands, through the same path as typing it
+// and leaving the field: the line and the row at once, the preview debounced, and the change saved now (the library
+// sort pattern saved and the selection sorted again). An edit in the field ends first, saving what it changed (P9-D8),
+// so its field editor can't put the old text back over the replacement.
+- (void)replacePatternTypo:(id)sender {
+    NSTextField *field = nil;
+    if (sender == _headerPatternNoteRow.replaceButton) field = _headerPatternField;
+    if (sender == _groupPatternNoteRow.replaceButton) field = _groupPatternField;
+    if (sender == _subgroupPatternNoteRow.replaceButton) field = _subgroupPatternField;
+    if (sender == _librarySortNoteRow.replaceButton) field = _librarySortPatternField;
+    if (!field || !field.enabled) return;
+    if (field.currentEditor) [field.window makeFirstResponder:nil];
+    const simplaylist::PatternTypoFix fix = simplaylist::patternTypoFix(field.stringValue.UTF8String ?: "");
+    if (!fix.typo) return;
+    field.stringValue = nsText(fix.fixed);
+    [self patternTextChangedInField:field];
+    [self patternEditingEndedInField:field];
 }
 
 - (void)refreshArtCacheSize {
@@ -941,6 +1002,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_sortLibrarySelectionCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kSortLibrarySelection, enabled);
     _librarySortPatternField.enabled = simplaylist::librarySortFieldEnabled(enabled);
+    [self refreshLibrarySortNote];  // its replace button only while the field takes input
     simplaylist::sortLibrarySelection();
 }
 
@@ -978,14 +1040,22 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }
 }
 
-// The library sort pattern's typo warning in orange; otherwise a field's note (P9-Q), or the library sort note, in the
-// hint colour.
+// The library sort pattern's typo warning in orange, with the button that replaces its first typo in the row under it
+// while the field takes input; otherwise the library sort note in the hint colour, and in the row a note that holds for
+// a sort pattern (%year%'s; the album artist notes speak of headers and groups, D356).
 - (void)refreshLibrarySortNote {
     NSString *pattern = _librarySortPatternField.stringValue;
     NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
-    NSString *note = warning ? nil : [SimPlaylistPreferencesController noteForPattern:pattern];
-    _librarySortNote.stringValue = warning ?: note ?: @(simplaylist::prefs_text::kLibrarySortNote);
+    _librarySortNote.stringValue = warning ?: @(simplaylist::prefs_text::kLibrarySortNote);
     _librarySortNote.textColor = warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
+    if (warning) {
+        NSString *title =
+            _librarySortPatternField.enabled ? [SimPlaylistPreferencesController replaceTitleForPattern:pattern] : nil;
+        [_controls showNote:nil replaceTitle:title inRow:_librarySortNoteRow];
+    } else {
+        NSString *note = [SimPlaylistPreferencesController noteForPattern:pattern use:simplaylist::PatternUse::Sorting];
+        [_controls showNote:note replaceTitle:nil inRow:_librarySortNoteRow];
+    }
 }
 
 - (void)queueDisplayStyleChanged:(id)sender {

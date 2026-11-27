@@ -17,6 +17,14 @@
 //  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
 //  is correct Album Artist tags.
 //
+//  Under each pattern field: its line, the preview or a typo warning (the library sort field's own note in place of a
+//  preview), and under the line a note row (P11-2, D356): an info symbol and a field's note (Core/PatternWarnings.h's
+//  kPatternNotes, a trade-off), or under a typo warning a small button that replaces the typo, or nothing.
+//  -showNote:replaceTitle:inRow: sets it. A row that shows nothing takes no height; one that shows a note or the button
+//  takes what it needs, and the views of its card under it, its card's box, the cards under that in its column and Try
+//  JL Shell move by the difference (moved, never rebuilt, as a change of column count moves them), so a field being
+//  edited keeps its editor. A whole note runs to six lines, which every pattern field would otherwise keep empty.
+//
 //  Reading order. The six column cards are built in this order, and within a column they stack in it, kCardGap apart:
 //  Grouping, Display Style (the style with Rows' and Grid's options, then Group headers, Column header and Panel), Track
 //  Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art, Layout Lines. Which column holds which is a
@@ -52,13 +60,14 @@
 //  refresh (SimPlaylistPrefsSizedView's refreshInWindow), so a busy-elsewhere gate starts its poll (P9-L). It is two
 //  columns wide at every count, so the gate keeps the width it was made for.
 //
-//  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every view of a card,
-//  hidden or shown, lies inside its own card, and any other view of the page but the title row counts as outside
+//  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every view of a
+//  card, hidden or shown, lies inside its own card, and any other view of the page but the title row counts as outside
 //  (P10-D6); everything shown lies inside the page at its width; no label, checkbox or button cuts its text (a checkbox
 //  title too long for the card wraps onto a second line), a label limited to its lines included; every (?) button has a
-//  text. A pattern's line reserves the lines its longest note or fixed text needs (P9-Q), so the library sort note shows
-//  whole; only a preview, the focused track's text, may be longer than its line, and is counted apart. It lays the page
-//  out first, so the info button is measured where it will be drawn.
+//  text. A pattern's line reserves the lines its longest typo warning or fixed text needs (P9-Q), so the library sort
+//  note shows whole; only a preview, the focused track's text, may be longer than its line, and is counted apart. A
+//  note row is as tall as what it shows. It lays the page out first, so the info button is measured where it will be
+//  drawn.
 //
 //  No SDK (Scripts/check_sdk_free.sh): AppKit and pure Core headers only. Tested offscreen by
 //  Tests/SimPlaylistPrefsPageTests.mm: with no window, and for the gate's refresh and the column count's changes in a
@@ -143,6 +152,8 @@ extern NSString *const SimPlaylistPrefsShellRestartId;           // [Restart foo
 - (void)showSavedLayout:(id)sender;
 - (void)showShellFolder:(id)sender;
 - (void)restartForShell:(id)sender;
+// A note row's button under a typo warning (P11-2): the sender is the row's replaceButton.
+- (void)replacePatternTypo:(id)sender;
 @end
 
 // The actions the Custom Columns page sends its target: SimPlaylistCustomColumnsController's.
@@ -171,6 +182,19 @@ typedef struct {
     CGFloat height;
 } SimPlaylistPrefsLayoutReport;
 
+// The row under a pattern field's line (P11-2, D356), at the line's x and width: an info symbol (info.circle) and a
+// note beside it, both in the hint colour; or a small button that replaces a known typo; or nothing, hidden and no
+// height. SimPlaylistPrefsControls' -showNote:replaceTitle:inRow: sets it.
+@interface SimPlaylistPatternNoteRow : NSObject
+@property (nonatomic, readonly) NSTextField *line;          // the pattern's line it sits under
+@property (nonatomic, readonly) NSImageView *icon;          // info.circle, before the note's first line
+@property (nonatomic, readonly) NSTextField *label;         // the note, 11 pt, wrapped, as tall as its text
+@property (nonatomic, readonly) NSButton *replaceButton;    // small; its action replacePatternTypo:
+@property (nonatomic, readonly) CGFloat height;             // what it takes under the line: 0 while it shows nothing
+@property (nonatomic, readonly) BOOL showsNote;
+@property (nonatomic, readonly) BOOL showsReplaceButton;
+@end
+
 // SimPlaylist's page, as laid out: every control, the cards and (?) buttons, and the page's height.
 @interface SimPlaylistPrefsControls : NSObject
 
@@ -188,12 +212,15 @@ typedef struct {
 // Grouping
 @property (nonatomic, readonly) NSPopUpButton *presetPopup;
 @property (nonatomic, readonly) NSTextField *headerPatternField;
-@property (nonatomic, readonly) NSTextField *headerPatternLine;  // its typo warning, a field's note, or "Preview: ..."
+@property (nonatomic, readonly) NSTextField *headerPatternLine;  // its typo warning, or "Preview: ..."
+@property (nonatomic, readonly) SimPlaylistPatternNoteRow *headerPatternNoteRow;
 @property (nonatomic, readonly) NSButton *groupPatternCheckbox;    // "Use different pattern for the group"
 @property (nonatomic, readonly) NSTextField *groupPatternField;
-@property (nonatomic, readonly) NSTextField *groupPatternLine;     // its typo warning, a field's note, or "Preview: ..."
+@property (nonatomic, readonly) NSTextField *groupPatternLine;     // its typo warning, or "Preview: ..."
+@property (nonatomic, readonly) SimPlaylistPatternNoteRow *groupPatternNoteRow;
 @property (nonatomic, readonly) NSTextField *subgroupPatternField;
 @property (nonatomic, readonly) NSTextField *subgroupPatternLine;
+@property (nonatomic, readonly) SimPlaylistPatternNoteRow *subgroupPatternNoteRow;
 @property (nonatomic, readonly) NSButton *showFirstSubgroupCheckbox;
 @property (nonatomic, readonly) NSButton *hideSingleSubgroupCheckbox;
 // Display Style: the style and its options
@@ -226,7 +253,8 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *keepPlayingPlaylistCheckbox;
 @property (nonatomic, readonly) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, readonly) NSTextField *librarySortPatternField;
-@property (nonatomic, readonly) NSTextField *librarySortNote;  // its note, its typo warning, or a field's note
+@property (nonatomic, readonly) NSTextField *librarySortNote;  // its note, or its typo warning
+@property (nonatomic, readonly) SimPlaylistPatternNoteRow *librarySortNoteRow;  // a sort pattern's note: %year%'s only
 @property (nonatomic, readonly) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, readonly) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, readonly) NSButton *debugRenderingCheckbox;
@@ -272,6 +300,14 @@ typedef struct {
 // only under List, each heading dimmed with its pop-up. The card's other settings are read in every style and stay
 // enabled. Moves and hides nothing. The controller calls it as it loads and on a style change.
 - (void)enableSettingsForDisplayStyle:(long)displayStyle;
+
+// A note row (P11-2): the button titled title when it isn't empty, otherwise the note when it isn't, otherwise nothing.
+// When what it shows takes another height, the views of its card under it, its card's box, the cards under that in
+// its column and Try JL Shell move by the difference, and the page's height follows; nothing is added, taken off or
+// rebuilt. Writes nothing.
+- (void)showNote:(nullable NSString *)note
+    replaceTitle:(nullable NSString *)title
+           inRow:(SimPlaylistPatternNoteRow *)row;
 
 // The page's first view, at any depth, with that identifier; nil for none.
 - (nullable NSView *)viewWithIdentifier:(NSString *)identifier;

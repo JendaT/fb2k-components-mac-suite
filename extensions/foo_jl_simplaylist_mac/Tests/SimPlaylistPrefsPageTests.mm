@@ -2,42 +2,49 @@
 //  SimPlaylistPrefsPageTests.mm
 //  foo_simplaylist_mac
 //
-//  The Preferences pages in cards (UI/SimPlaylistPrefsPage.h, p9-design P9-4), laid out offscreen with no window around a
-//  stub target that answers every action (the gate's refresh and the column count's changes in a borderless window,
-//  never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control
-//  with its id, of its kind, whose action reaches the target; the other ids are there once; no two shown controls overlap
-//  and no two cards, every control lies inside a card and everything inside the 660 pt page, in both states of the
-//  spacing slot; the cards are where the design puts them, in reading order, Display Style holding List's group headers,
-//  the column header and the panel's settings after the style's own (P10-1, D339); each style enables the settings it
-//  reads and disables the others, moving and hiding nothing; the page is as tall as the taller column plus kMargin; each
-//  (?) button holds its text, formatted (P11-1: the markup's markers gone), shown whole in a selectable text view 340
-//  wide in its 368 wide popover (the Keep playing one today's, unchanged; the group pattern's with its warning sign,
-//  D339), each popover rendered light and dark for eyes, and Try JL Shell's shows a profile path holding the markup's
+//  The Preferences pages in cards (UI/SimPlaylistPrefsPage.h, p9-design P9-4), laid out offscreen with no window around
+//  a stub target that answers every action (the gate's refresh and the column count's changes in a borderless window,
+//  never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control with its id, of its
+//  kind, whose action reaches the target; the other ids are there once; no two shown controls overlap and no two cards,
+//  every control lies inside a card and everything inside the 660 pt page, in both states of the spacing slot; the
+//  cards are where the design puts them, in reading order, Display Style holding List's group headers, the column
+//  header and the panel's settings after the style's own (P10-1, D339); each style enables the settings it reads and
+//  disables the others, moving and hiding nothing; the page is as tall as the taller column plus kMargin; each (?)
+//  button holds its text, formatted (P11-1: the markup's markers gone), shown whole in a selectable text view 340 wide
+//  in its 368 wide popover (the Keep playing one today's, unchanged; the group pattern's with its warning sign, D339),
+//  each popover rendered light and dark for eyes, and Try JL Shell's shows a profile path holding the markup's
 //  characters as it is; the spacing slot shows Album spacing for Inline and Group header spacing otherwise, in one
-//  frame. The group pattern block (P9-6): under the header pattern's
-//  line, the box with its action and (?), the field indented under it with PR #26's pattern as its placeholder, its line,
-//  the warning box with its lead and text, then the subgroup pattern. -layoutReport fails a page with a control moved onto
-//  another or out of its card. Each card's labels fit (P9-Q): the library sort note shows whole, and every text a pattern's
-//  line can show but a preview (each field note of Core/PatternWarnings.h, each typo warning, the library note) fits in
-//  each line; the report counts a label cut at its last line, a one-line label too narrow and a hint too low, and counts a
-//  preview longer than its line apart. The Custom Columns page: one card, the table 592 by 300 with its columns, the +/- under its
-//  bottom-left corner. Try JL Shell (P9-10): full width under both columns, the page's last card, its (?) the design's
-//  text with the way back by hand; for every mode of the trial, with jl_shell resolving or not, after each of this page's
-//  own actions, with no gate, a gate of its own height or one that sizes itself, and with a long profile path, its
-//  controls fit inside it (no overlap, nothing outside, no text cut), its lines and buttons are the row's in order, each
-//  button's action reaches the target, and laying it out again moves no other card; once the page is in a window it asks
-//  the gate to refresh, and so on a gate laid onto a page in one (P9-L). Two, three and four columns (P10-2): at each
-//  count every card where a copy of the reading order's table puts it, the column bottoms, Try JL Shell 620 wide under
-//  the lowest, the page as wide as its columns, the report clean in every state of the spacing slot (each view inside its
-//  own card, hidden ones too), the controls in their cards, the info button at the right edge, the (?) buttons in order;
-//  every Try JL Shell layout at each count; the same views across counts, back where they were at two; the report fails a
-//  control moved into another card, a hidden one out of its own, a view added after the build. In a borderless window,
-//  as the host holds the scroll view: its frame set or the window resized changes the count at the thresholds and only
-//  there, built into a wide one it starts at three, Custom Columns stays 660, a field being edited keeps its editor and
-//  text with no end of editing while it moves, the gate stays on the page, a short page shows from its top and a page
-//  scrolled to its bottom stays inside it, a narrow pane keeps two. Light and dark renders of both pages, light at three
-//  and four columns, and of the card in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens:
-//  system fonts vary). Run by Scripts/build.sh.
+//  frame. The group pattern block (P9-6): under the header pattern's line, the box with its action and (?), the field
+//  indented under it with PR #26's pattern as its placeholder, its line, the warning box with its lead and text, then
+//  the subgroup pattern. -layoutReport fails a page with a control moved onto another or out of its card. Each card's
+//  labels fit (P9-Q): the library sort note shows whole, and every text a pattern's line can show but a preview (each
+//  typo warning of Core/PatternWarnings.h, the library note) fits in each line; the report counts a label cut at its
+//  last line, a one-line label too narrow and a hint too low, and counts a preview longer than its line apart. The note
+//  rows (P11-2, D356), under the four pattern lines at 2, 3 and 4 columns: empty, hidden and of no height as built,
+//  each inside its own card; each field note of Core/PatternWarnings.h shows whole in each, after the info symbol,
+//  under its line, and each replace button with its title whole and its action reaching the target; the row's card
+//  grows by the row's height and the views under it, the cards under it in its column and Try JL Shell move by as much,
+//  the other cards stay, the report clean; emptied, every view is back where it was; all four shown at once stay with
+//  their cards across column counts; in a window, a field being edited under a row that grows keeps its editor and text
+//  with no end of editing; renders with notes and a button, light and dark. The Custom Columns page: one card, the
+//  table 592 by 300 with its columns, the +/- under its bottom-left corner. Try JL Shell (P9-10): full width under both
+//  columns, the page's last card, its (?) the design's text with the way back by hand; for every mode of the trial,
+//  with jl_shell resolving or not, after each of this page's own actions, with no gate, a gate of its own height or one
+//  that sizes itself, and with a long profile path, its controls fit inside it (no overlap, nothing outside, no text
+//  cut), its lines and buttons are the row's in order, each button's action reaches the target, and laying it out again
+//  moves no other card; once the page is in a window it asks the gate to refresh, and so on a gate laid onto a page in
+//  one (P9-L). Two, three and four columns (P10-2): at each count every card where a copy of the reading order's table
+//  puts it, the column bottoms, Try JL Shell 620 wide under the lowest, the page as wide as its columns, the report
+//  clean in every state of the spacing slot (each view inside its own card, hidden ones too), the controls in their
+//  cards, the info button at the right edge, the (?) buttons in order; every Try JL Shell layout at each count; the
+//  same views across counts, back where they were at two; the report fails a control moved into another card, a hidden
+//  one out of its own, a view added after the build. In a borderless window, as the host holds the scroll view: its
+//  frame set or the window resized changes the count at the thresholds and only there, built into a wide one it starts
+//  at three, Custom Columns stays 660, a field being edited keeps its editor and text with no end of editing while it
+//  moves, the gate stays on the page, a short page shows from its top and a page scrolled to its bottom stays inside
+//  it, a narrow pane keeps two. Light and dark renders of both pages, light at three and four columns, and of the card
+//  in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens: system fonts vary). Run by
+//  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistPrefsPage.mm src/UI/SimPlaylistPrefsCards.mm
 // TEST_FRAMEWORKS: AppKit
@@ -56,6 +63,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 using namespace simplaylist::prefs_cards;
 namespace prefs_text = simplaylist::prefs_text;
@@ -107,6 +115,7 @@ RECORD(backToMyLayout)
 RECORD(showSavedLayout)
 RECORD(showShellFolder)
 RECORD(restartForShell)
+RECORD(replacePatternTypo)
 RECORD(addRemoveClicked)
 #undef RECORD
 @end
@@ -797,13 +806,12 @@ void checkMainPage() {
         printf("    library note: %ld lines, %.0f pt\n", (long)library.maximumNumberOfLines, NSHeight(library.frame));
         CHECK_EQ([c layoutReport].cut, 0u, "no text cut with it");
 
-        // Every text a pattern's line can show but a preview, in every pattern line.
+        // Every text a pattern's line can show but a preview, in every pattern line: a typo warning, or the library's
+        // note in its own line. A field's note shows in the row under the line (P11-2, checkNoteRows).
         NSMutableArray<NSString *> *texts = [NSMutableArray array];
-        for (const simplaylist::PatternNote &entry : simplaylist::kPatternNotes) [texts addObject:ns(entry.note)];
         for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
             [texts addObject:ns(simplaylist::patternTypoWarning(entry.typo).c_str())];
         }
-        [texts addObject:ns(simplaylist::patternFieldNote("[%albumartist% - ] [%album%]").c_str())];  // D306's pattern
         [texts addObject:ns(prefs_text::kLibrarySortNote)];
         NSArray<NSTextField *> *lines = @[c.headerPatternLine, c.groupPatternLine, c.subgroupPatternLine, library];
         for (NSTextField *line in lines) {
@@ -1489,6 +1497,246 @@ void checkScrollView() {
     CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(2), 600)), "an empty page left as it is");
 }
 
+// The note rows (P11-2, D356).
+struct NoteRowCase {
+    const char *name;
+    SimPlaylistPatternNoteRow *row;
+    NSTextField *field;
+    const char *card;
+};
+
+// Every field note, and every replace button's title once.
+NSArray<NSString *> *noteTexts() {
+    NSMutableArray<NSString *> *notes = [NSMutableArray array];
+    for (const simplaylist::PatternNote &entry : simplaylist::kPatternNotes) [notes addObject:ns(entry.note)];
+    return notes;
+}
+
+NSArray<NSString *> *replaceTitles() {
+    NSMutableOrderedSet<NSString *> *titles = [NSMutableOrderedSet orderedSet];
+    for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
+        [titles addObject:ns(simplaylist::patternTypoFixTitle(entry).c_str())];
+    }
+    return titles.array;
+}
+
+bool rowEmpty(SimPlaylistPatternNoteRow *row) {
+    return row.height == 0 && !row.showsNote && !row.showsReplaceButton && row.icon.hidden && row.label.hidden &&
+           row.replaceButton.hidden;
+}
+
+// What showing something in a row did, against the page as it was (frames, in the page's order) and the cards' frames.
+void checkRowShown(SimPlaylistPrefsControls *c, const NoteRowCase &k, NSArray<NSValue *> *frames,
+                   NSArray<NSValue *> *cardFrames, NSUInteger cardIndex, int n) {
+    NSView *page = c.page;
+    SimPlaylistPatternNoteRow *row = k.row;
+    const CGFloat lineBottom = NSMaxY(row.line.frame);
+    const CGFloat h = row.height;
+    const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+    CHECK(report.overlaps == 0 && report.outside == 0 && report.cut == 0, "the report clean");
+    // The row's card grows by its height; the cards under it in its column move down by as much, the others stay.
+    const int *column = kTableColumn[n - 2];
+    for (NSUInteger i = 0; i < (NSUInteger)kColumnCards && i < c.cards.count; i++) {
+        const NSRect was = cardFrames[i].rectValue, now = c.cards[i].frame;
+        NSRect want = was;
+        if (i == cardIndex) want.size.height += h;
+        if (i > cardIndex && column[i] == column[cardIndex]) want.origin.y += h;
+        CHECK(std::fabs(NSMinY(now) - NSMinY(want)) < 0.001 && std::fabs(NSHeight(now) - NSHeight(want)) < 0.001 &&
+                  NSMinX(now) == NSMinX(want),
+              i == cardIndex ? "its card grows by the row's height"
+                             : "a card under it moves by as much, the others stay");
+    }
+    // Every view under the row moves down by its height, the views above it stay; the row's own are under the line.
+    NSArray<NSView *> *own = @[row.icon, row.label, row.replaceButton];
+    NSBox *card = c.cards[cardIndex];
+    bool aboveStay = true, belowMove = true;
+    for (NSUInteger i = 0; i < page.subviews.count && i < frames.count; i++) {
+        NSView *view = page.subviews[i];
+        if ([own indexOfObjectIdenticalTo:view] != NSNotFound || view == card) continue;
+        if (cardOf(c.cards, view) != card && view != c.shellCard) continue;
+        const NSRect was = frames[i].rectValue;
+        if (view != c.shellCard && NSMinY(was) < lineBottom) {
+            aboveStay = aboveStay && NSEqualRects(was, view.frame);
+        } else if (view != c.shellCard) {
+            belowMove = belowMove && std::fabs(NSMinY(view.frame) - NSMinY(was) - h) < 0.001 &&
+                        NSMinX(view.frame) == NSMinX(was) && NSHeight(view.frame) == NSHeight(was);
+        }
+    }
+    CHECK(aboveStay, "the views of its card above it stay");
+    CHECK(belowMove, "the views of its card under it move down by its height");
+    CHECK(inside(card.frame, row.icon.frame) && inside(card.frame, row.label.frame) &&
+              inside(card.frame, row.replaceButton.frame),
+          "the row in its card");
+}
+
+void checkNoteRows() {
+    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
+    const std::vector<NoteRowCase> cases = {
+        {"the header pattern's row", c.headerPatternNoteRow, c.headerPatternField, prefs_text::kGroupingCard},
+        {"the group pattern's row", c.groupPatternNoteRow, c.groupPatternField, prefs_text::kGroupingCard},
+        {"the subgroup pattern's row", c.subgroupPatternNoteRow, c.subgroupPatternField, prefs_text::kGroupingCard},
+        {"the library sort pattern's row", c.librarySortNoteRow, c.librarySortPatternField, prefs_text::kBehaviorCard},
+    };
+    NSArray<NSString *> *notes = noteTexts();
+    NSArray<NSString *> *titles = replaceTitles();
+    CHECK(notes.count == 3 && titles.count == 5, "three notes, five corrections");
+
+    for (int n = kMinColumns; n <= kMaxColumns; n++) {
+        [c showColumns:n];
+        [page layoutSubtreeIfNeeded];  // the info button follows the page's width at a layout pass
+        for (const NoteRowCase &k : cases) {
+            g_context = std::string(k.name) + ", " + std::to_string(n) + " columns";
+            SimPlaylistPatternNoteRow *row = k.row;
+            NSBox *card = cardTitled(page, c.cards, k.card);
+            const NSUInteger cardIndex = card ? [c.cards indexOfObjectIdenticalTo:card] : NSNotFound;
+            CHECK(row != nil && card != nil && cardIndex < (NSUInteger)kColumnCards, "the row and its card");
+            if (!row || cardIndex >= (NSUInteger)kColumnCards) continue;
+            CHECK(rowEmpty(row), "empty as built: hidden, no height");
+            CHECK(cardOf(c.cards, row.icon) == card && cardOf(c.cards, row.label) == card &&
+                      cardOf(c.cards, row.replaceButton) == card,
+                  "in its card");
+            CHECK(NSMinX(row.icon.frame) == NSMinX(row.line.frame) &&
+                      NSMinX(row.replaceButton.frame) == NSMinX(row.line.frame),
+                  "at its line's x");
+            CHECK(row.replaceButton.target == target && row.replaceButton.action == @selector(replacePatternTypo:),
+                  "its button's action");
+            NSArray<NSValue *> *frames = framesOf(page);
+            NSMutableArray<NSValue *> *cardFrames = [NSMutableArray array];
+            for (NSBox *box in c.cards) [cardFrames addObject:[NSValue valueWithRect:box.frame]];
+            const CGFloat pageHeight = c.pageHeight;
+
+            for (NSString *note in notes) {
+                [c showNote:note replaceTitle:nil inRow:row];
+                CHECK(row.showsNote && !row.showsReplaceButton && !row.icon.hidden && !row.label.hidden &&
+                          row.replaceButton.hidden && [row.label.stringValue isEqualToString:note],
+                      "a note: the symbol and the text");
+                const NSRect icon = row.icon.frame, label = row.label.frame, line = row.line.frame;
+                CHECK(std::fabs(NSMinY(label) - (NSMaxY(line) + 4)) < 0.001 && NSMinY(icon) == NSMinY(label),
+                      "4 pt under its line, the symbol on the first line");
+                CHECK(NSMaxX(icon) < NSMinX(label) && NSMaxX(label) == NSMaxX(line), "the text right of the symbol");
+                CHECK(std::fabs(row.height - (4 + NSHeight(label))) < 0.001 && NSHeight(label) >= 14,
+                      "as tall as the text");
+                NSImage *image = row.icon.image;
+                CHECK(image != nil && image.isTemplate && row.icon.contentTintColor == [NSColor secondaryLabelColor],
+                      "the info symbol, tinted in the hint colour");
+                checkRowShown(c, k, frames, cardFrames, cardIndex, n);
+                [c showNote:nil replaceTitle:nil inRow:row];
+                CHECK(rowEmpty(row) && sameFrames(page, frames, 0.001) && c.pageHeight == pageHeight,
+                      "emptied: every view back where it was");
+            }
+            for (NSString *title in titles) {
+                [c showNote:nil replaceTitle:title inRow:row];
+                NSButton *button = row.replaceButton;
+                CHECK(row.showsReplaceButton && !button.hidden && row.icon.hidden && row.label.hidden &&
+                          [button.title isEqualToString:title],
+                      "the button alone");
+                CHECK(std::ceil(button.cell.cellSize.width) <= NSWidth(button.frame) + 0.5 &&
+                          NSWidth(button.frame) <= NSWidth(row.line.frame),
+                      "its title whole, within the line's width");
+                CHECK(button.controlSize == NSControlSizeSmall &&
+                          std::fabs(row.height - (4 + NSHeight(button.frame))) < 0.001,
+                      "small, the row as tall as it");
+                const NSUInteger calls = target.calls.count;
+                CHECK([NSApp sendAction:button.action to:button.target from:button] &&
+                          target.calls.count == calls + 1 &&
+                          [target.calls.lastObject isEqualToString:@"replacePatternTypo:"],
+                      "its action reaches the target, once");
+                checkRowShown(c, k, frames, cardFrames, cardIndex, n);
+            }
+            // From the button to a note and back to nothing: each height in turn, nothing left over.
+            [c showNote:notes[0] replaceTitle:nil inRow:row];
+            checkRowShown(c, k, frames, cardFrames, cardIndex, n);
+            [c showNote:notes[0] replaceTitle:titles[0] inRow:row];
+            CHECK(row.showsReplaceButton && row.label.hidden, "the button wins over a note");
+            checkRowShown(c, k, frames, cardFrames, cardIndex, n);
+            [c showNote:nil replaceTitle:nil inRow:row];
+            CHECK(rowEmpty(row) && sameFrames(page, frames, 0.001) && c.pageHeight == pageHeight, "and back");
+        }
+    }
+
+    g_context = "the note rows: all four at once";
+    {
+        [c showColumns:2];
+        [page layoutSubtreeIfNeeded];
+        NSArray<NSValue *> *frames = framesOf(page);
+        NSString *longest = notes[0];
+        for (NSString *note in notes) longest = note.length > longest.length ? note : longest;
+        for (const NoteRowCase &k : cases) [c showNote:longest replaceTitle:nil inRow:k.row];
+        for (int n : {2, 3, 4, 3, 2}) {
+            [c showColumns:n];
+            g_context = "the note rows: all four at once, " + std::to_string(n) + " columns";
+            checkPlacement(c, n);
+            const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+            CHECK(report.overlaps == 0 && report.outside == 0 && report.cut == 0, "the report clean");
+            for (const NoteRowCase &k : cases) {
+                CHECK(std::fabs(NSMinY(k.row.label.frame) - (NSMaxY(k.row.line.frame) + 4)) < 0.001,
+                      "each row under its line, moved with its card");
+            }
+        }
+        // For eyes: the rows as the controller shows them, a note, a button, the year note under the library.
+        [c showNote:nil replaceTitle:ns(simplaylist::patternTypoFixTitle(simplaylist::kPatternTypos[1]).c_str())
+              inRow:c.groupPatternNoteRow];
+        [c showNote:ns(simplaylist::patternFieldNote("%year%").c_str())
+               replaceTitle:nil
+                      inRow:c.subgroupPatternNoteRow];
+        [c showNote:ns(simplaylist::patternFieldNote("%year%", simplaylist::PatternUse::Sorting).c_str())
+               replaceTitle:nil
+                      inRow:c.librarySortNoteRow];
+        c.headerPatternLine.stringValue = @"Preview: Artist - Album";
+        c.groupPatternLine.stringValue = ns(simplaylist::patternTypoWarning("%trackno%").c_str());
+        c.groupPatternLine.textColor = [NSColor systemOrangeColor];
+        c.subgroupPatternLine.stringValue = @"Preview: 2001";
+        g_context = "the note rows: renders";
+        NSBitmapImageRep *light = render(page, NSAppearanceNameAqua);
+        NSBitmapImageRep *dark = render(page, NSAppearanceNameDarkAqua);
+        CHECK(light && dark && writePNG(light, "prefs-notes-light.png") && writePNG(dark, "prefs-notes-dark.png"),
+              "written for eyes");
+        c.headerPatternLine.stringValue = @"";
+        c.groupPatternLine.stringValue = @"";
+        c.subgroupPatternLine.stringValue = @"";
+        for (const NoteRowCase &k : cases) [c showNote:nil replaceTitle:nil inRow:k.row];
+        [page layoutSubtreeIfNeeded];
+        CHECK(sameFrames(page, frames, 0.001), "all emptied: every view back where it was at two columns");
+    }
+
+    g_context = "the note rows: a field being edited under a row that grows";
+    {
+        ColumnsWindow w = columnsWindow(target, [SimPlaylistPrefsPage paneWidthForPageWidth:pageWidth(2)], 800);
+        SimPlaylistPrefsControls *wc = w.c;
+        NSTextField *field = wc.subgroupPatternField;
+        __block int ended = 0;
+        id observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
+                                                                        object:field
+                                                                         queue:nil
+                                                                    usingBlock:^(NSNotification *) {
+                                                                        ended++;
+                                                                    }];
+        CHECK([w.window makeFirstResponder:field], "the subgroup field takes first responder");
+        NSResponder *editor = w.window.firstResponder;
+        if ([editor isKindOfClass:[NSText class]]) ((NSText *)editor).string = @"abc";
+        const NSPoint at = field.frame.origin;
+        [wc showNote:notes[0] replaceTitle:nil inRow:wc.headerPatternNoteRow];
+        CHECK(std::fabs(NSMinY(field.frame) - at.y - wc.headerPatternNoteRow.height) < 0.001, "the field moved down");
+        CHECK(w.window.firstResponder == editor && [editor isKindOfClass:[NSText class]] &&
+                  [(NSView *)editor isDescendantOf:field] && [((NSText *)editor).string isEqualToString:@"abc"],
+              "its editor inside it, its text as typed");
+        [wc showNote:nil replaceTitle:nil inRow:wc.headerPatternNoteRow];
+        CHECK(NSEqualPoints(field.frame.origin, at), "back where it was");
+        CHECK(w.window.firstResponder == editor, "the same responder");
+        CHECK_EQ(ended, 0, "no end of editing");
+        [wc showNote:notes[2] replaceTitle:nil inRow:wc.subgroupPatternNoteRow];
+        CHECK(NSEqualPoints(field.frame.origin, at) && w.window.firstResponder == editor, "its own row grows under it");
+        [wc showNote:nil replaceTitle:nil inRow:wc.subgroupPatternNoteRow];
+        [w.window makeFirstResponder:nil];
+        CHECK_EQ(ended, 1, "let go: one end of editing");
+        [[NSNotificationCenter defaultCenter] removeObserver:observer];
+        [w.scroll removeFromSuperview];
+        [w.window close];
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -1505,6 +1753,7 @@ int main(int argc, char **argv) {
         checkShellGateRefresh();
         checkColumnsInScrollView();
         checkScrollView();
+        checkNoteRows();
         printf("    renders in %s/prefs-*.png\n", g_outDir.c_str());
     }
     TEST_MAIN_END();

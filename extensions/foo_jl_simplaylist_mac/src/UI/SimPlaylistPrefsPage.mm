@@ -51,7 +51,7 @@ constexpr CGFloat kCardsTop = kTitleY + 32;  // as Waveform's page
 constexpr CGFloat kNilHintAdvance = 8;       // what addCheckbox adds after a checkbox with no hint
 constexpr CGFloat kButtonGap = 8;            // between a pop-up or a label and the button right of it
 constexpr CGFloat kSliderHeight = 21;
-constexpr int kPatternLineLines = 2;         // a pattern's line at least: its preview, typo warning or note
+constexpr int kPatternLineLines = 2;         // a pattern's line at least: its preview or typo warning
 constexpr CGFloat kHintLineHeight = 14;      // a line of an 11 pt hint, as addHint: reserves them
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
 constexpr CGFloat kCustomColumnsTableHeight = 300;
@@ -62,6 +62,9 @@ constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
 constexpr CGFloat kShellLineGap = 4;        // between the switch row's lines
 constexpr CGFloat kShellButtonsGap = 8;     // between its lines and its buttons
 constexpr CGFloat kShellButtonStep = 4;     // between two of its buttons' frames, as the gate places its own
+constexpr CGFloat kNoteRowGap = 4;          // between a pattern's line and what its note row shows (P11-2)
+constexpr CGFloat kNoteIconSide = 14;       // the info symbol's frame, a line of the note high
+constexpr CGFloat kNoteTextInset = 17;      // the note's text right of the row's x: the symbol and 3 pt
 
 // The wide card, two columns wide at every count (Try JL Shell, P10-D4; Custom Columns' card), and what it holds.
 constexpr CGFloat kWideCardWidth = pageWidth(2) - 2 * kMargin;  // 620
@@ -380,6 +383,89 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 @end
 
+#pragma mark - A pattern's note row
+
+@interface SimPlaylistPatternNoteRow ()
+@property (nonatomic, readwrite) NSTextField *line;
+@property (nonatomic, readwrite) NSImageView *icon;
+@property (nonatomic, readwrite) NSTextField *label;
+@property (nonatomic, readwrite) NSButton *replaceButton;
+@property (nonatomic, readwrite) CGFloat height;
+@property (nonatomic, readwrite) BOOL showsNote;
+@property (nonatomic, readwrite) BOOL showsReplaceButton;
+@property (nonatomic) NSInteger cardIndex;  // its card in the controls' cards, -1 until the builder knows
+@end
+
+@implementation SimPlaylistPatternNoteRow
+
+// Its three views on the page, hidden and of no height, at the line's x and width right under it.
+- (instancetype)initUnderLine:(NSTextField *)line page:(NSView *)page target:(id)target {
+    self = [super init];
+    if (!self) return nil;
+    _line = line;
+    _cardIndex = -1;
+    NSImage *symbol = [NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:@"Note"];
+    NSImageSymbolConfiguration *size = [NSImageSymbolConfiguration configurationWithPointSize:11
+                                                                                       weight:NSFontWeightRegular];
+    symbol = [symbol imageWithSymbolConfiguration:size];
+    _icon = [NSImageView imageViewWithImage:symbol ?: [[NSImage alloc] init]];
+    _icon.imageScaling = NSImageScaleProportionallyDown;
+    _icon.contentTintColor = [NSColor secondaryLabelColor];
+    _label = [NSTextField wrappingLabelWithString:@""];
+    _label.font = [NSFont systemFontOfSize:11];
+    _label.textColor = [NSColor secondaryLabelColor];
+    _replaceButton = [NSButton buttonWithTitle:@"" target:target action:@selector(replacePatternTypo:)];
+    _replaceButton.controlSize = NSControlSizeSmall;
+    _replaceButton.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
+    for (NSView *view in [self views]) {
+        view.hidden = YES;
+        [page addSubview:view];
+    }
+    [self layoutNote:nil replaceTitle:nil];
+    return self;
+}
+
+- (NSArray<NSView *> *)views {
+    return @[_icon, _label, _replaceButton];
+}
+
+// Shows the button titled title when it isn't empty, otherwise the note when it isn't, otherwise nothing, right under
+// the line where it is now, and sets height to what that takes.
+- (void)layoutNote:(NSString *)note replaceTitle:(NSString *)title {
+    const NSRect line = _line.frame;
+    const CGFloat x = NSMinX(line), width = NSWidth(line), top = NSMaxY(line) + kNoteRowGap;
+    _showsReplaceButton = title.length > 0;
+    _showsNote = !_showsReplaceButton && note.length > 0;
+    _replaceButton.title = _showsReplaceButton ? title : @"";
+    _label.stringValue = _showsNote ? note : @"";
+    CGFloat content = 0;
+    if (_showsReplaceButton) {
+        [_replaceButton sizeToFit];
+        const NSSize size = _replaceButton.frame.size;
+        _replaceButton.frame = NSMakeRect(x, top, std::min(size.width, width), size.height);
+        content = size.height;
+    } else {
+        _replaceButton.frame = NSMakeRect(x, top, width, 0);
+    }
+    const CGFloat textWidth = width - kNoteTextInset;
+    if (_showsNote) {
+        _label.preferredMaxLayoutWidth = textWidth;
+        const CGFloat height = std::ceil([_label.cell cellSizeForBounds:NSMakeRect(0, 0, textWidth, 10000)].height);
+        _label.frame = NSMakeRect(x + kNoteTextInset, top, textWidth, height);
+        _icon.frame = NSMakeRect(x, top, kNoteIconSide, kNoteIconSide);
+        content = std::max(height, kNoteIconSide);
+    } else {
+        _label.frame = NSMakeRect(x + kNoteTextInset, top, textWidth, 0);
+        _icon.frame = NSMakeRect(x, top, kNoteIconSide, 0);
+    }
+    _replaceButton.hidden = !_showsReplaceButton;
+    _label.hidden = !_showsNote;
+    _icon.hidden = !_showsNote;
+    _height = content > 0 ? kNoteRowGap + content : 0;
+}
+
+@end
+
 #pragma mark - The controls
 
 @interface SimPlaylistPrefsControls ()
@@ -393,11 +479,14 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSPopUpButton *presetPopup;
 @property (nonatomic, readwrite) NSTextField *headerPatternField;
 @property (nonatomic, readwrite) NSTextField *headerPatternLine;
+@property (nonatomic, readwrite) SimPlaylistPatternNoteRow *headerPatternNoteRow;
 @property (nonatomic, readwrite) NSButton *groupPatternCheckbox;
 @property (nonatomic, readwrite) NSTextField *groupPatternField;
 @property (nonatomic, readwrite) NSTextField *groupPatternLine;
+@property (nonatomic, readwrite) SimPlaylistPatternNoteRow *groupPatternNoteRow;
 @property (nonatomic, readwrite) NSTextField *subgroupPatternField;
 @property (nonatomic, readwrite) NSTextField *subgroupPatternLine;
+@property (nonatomic, readwrite) SimPlaylistPatternNoteRow *subgroupPatternNoteRow;
 @property (nonatomic, readwrite) NSButton *showFirstSubgroupCheckbox;
 @property (nonatomic, readwrite) NSButton *hideSingleSubgroupCheckbox;
 @property (nonatomic, readwrite) NSTextField *headerDisplayHeading;
@@ -429,6 +518,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, readwrite) NSTextField *librarySortPatternField;
 @property (nonatomic, readwrite) NSTextField *librarySortNote;
+@property (nonatomic, readwrite) SimPlaylistPatternNoteRow *librarySortNoteRow;
 @property (nonatomic, readwrite) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, readwrite) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, readwrite) NSButton *debugRenderingCheckbox;
@@ -656,6 +746,28 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     enableWithHeading(_inlineAlbumSpacingPopup, _albumSpacingHeading, list);
 }
 
+- (void)showNote:(NSString *)note replaceTitle:(NSString *)title inRow:(SimPlaylistPatternNoteRow *)row {
+    if (!row) return;
+    const CGFloat before = row.height;
+    const CGFloat top = NSMaxY(row.line.frame);
+    [row layoutNote:note replaceTitle:title];
+    const CGFloat delta = row.height - before;
+    const NSInteger k = row.cardIndex;
+    if (delta == 0 || k < 0 || k >= (NSInteger)_cardViews.count || k >= (NSInteger)_cards.count) return;
+    // The views of its card under it: every one whose top is at or under the row's old bottom, but the row's own and
+    // the box. Then the box grows or shrinks by as much from its top, and the columns are placed again.
+    NSBox *box = _cards[k];
+    NSArray<NSView *> *own = [row views];
+    NSMutableArray<NSView *> *below = [NSMutableArray array];
+    for (NSView *view in _cardViews[k]) {
+        if (view == box || [own indexOfObjectIdenticalTo:view] != NSNotFound) continue;
+        if (NSMinY(view.frame) >= top + before - 0.5) [below addObject:view];
+    }
+    moveViews(below, 0, delta);
+    [box setFrameSize:NSMakeSize(NSWidth(box.frame), NSHeight(box.frame) + delta)];
+    if (_columns > 0) [self showColumns:_columns];
+}
+
 - (NSView *)viewWithIdentifier:(NSString *)identifier {
     return viewWithIdentifierIn(_page, identifier);
 }
@@ -787,16 +899,18 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [_help addObject:[_cards addHelpButtonAfter:anchor text:ns(text) topic:ns(topic)]];
 }
 
-// The line under a pattern field: a typo warning, a field's note (Core/PatternWarnings.h's kPatternNotes, P9-Q), or
-// "Preview: ..."; the controller sets it. fixed, when given, is a text of the line's own that shows when the pattern
-// has neither warning nor note (the library sort note), and the line holds it until the controller sets it. The line
-// reserves kPatternLineLines, or as many lines as the longest note or fixed text needs at its width, so each of those
-// shows whole; a longer preview or list of typos is cut at the end of its last line.
+// The line under a pattern field: a typo warning or "Preview: ..."; the controller sets it. fixed, when given, is a
+// text of the line's own that shows when the pattern has no typo warning (the library sort note), and the line holds it
+// until the controller sets it. The line reserves kPatternLineLines, or as many lines as a typo warning or the fixed
+// text needs at its width, so each of those shows whole; a longer preview or list of typos is cut at the end of its
+// last line.
 - (NSTextField *)addPatternLineAtX:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width fixed:(const char *)fixed {
     const CGFloat top = *y;
     NSTextField *line = [_cards addHint:@"" x:x y:y width:width lines:kPatternLineLines];
     NSMutableArray<NSString *> *texts = [NSMutableArray array];
-    for (const simplaylist::PatternNote &entry : simplaylist::kPatternNotes) [texts addObject:ns(entry.note)];
+    for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
+        [texts addObject:ns(simplaylist::patternTypoWarning(entry.typo).c_str())];
+    }
     if (fixed) [texts addObject:ns(fixed)];
     CGFloat height = NSHeight(line.frame);
     for (NSString *text in texts) {
@@ -811,6 +925,11 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     line.maximumNumberOfLines = lines;
     line.cell.truncatesLastVisibleLine = YES;
     return line;
+}
+
+// The note row under a pattern's line (P11-2): empty, so it takes no height until the controller shows something in it.
+- (SimPlaylistPatternNoteRow *)addNoteRowUnderLine:(NSTextField *)line {
+    return [[SimPlaylistPatternNoteRow alloc] initUnderLine:line page:_page target:_target];
 }
 
 - (SimPlaylistPrefsControls *)buildMain {
@@ -843,6 +962,13 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
     _c.cardViews = [cardViews copy];
     _c.cards = [_cardBoxes copy];
+    // Each note row's card: the one whose views hold its symbol.
+    for (SimPlaylistPatternNoteRow *row in @[_c.headerPatternNoteRow, _c.groupPatternNoteRow, _c.subgroupPatternNoteRow,
+                                              _c.librarySortNoteRow]) {
+        for (NSUInteger k = 0; k < cardViews.count; k++) {
+            if ([cardViews[k] indexOfObjectIdenticalTo:row.icon] != NSNotFound) row.cardIndex = (NSInteger)k;
+        }
+    }
     _c.helpButtons = [_help copy];
     [_c showColumns:kMinColumns];
     // 7. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
@@ -869,6 +995,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.headerPatternField = [_cards addTextField:@"" placeholder:ns(prefs_text::kHeaderPatternPlaceholder) x:x y:&y width:w];
     _c.headerPatternField.identifier = SimPlaylistPrefsHeaderPatternId;
     _c.headerPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
+    _c.headerPatternNoteRow = [self addNoteRowUnderLine:_c.headerPatternLine];
     y += kRowGap;
 
     // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), whose text ends with the
@@ -889,6 +1016,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                           width:w - kHintIndent];
     _c.groupPatternField.identifier = SimPlaylistPrefsGroupPatternId;
     _c.groupPatternLine = [self addPatternLineAtX:x + kHintIndent y:&y width:w - kHintIndent fixed:nullptr];
+    _c.groupPatternNoteRow = [self addNoteRowUnderLine:_c.groupPatternLine];
     y += kRowGap;
 
     [self addHeading:prefs_text::kSubgroupPatternHeading x:x y:&y width:w];
@@ -899,6 +1027,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                              width:w];
     _c.subgroupPatternField.identifier = SimPlaylistPrefsSubgroupPatternId;
     _c.subgroupPatternLine = [self addPatternLineAtX:x y:&y width:w fixed:nullptr];
+    _c.subgroupPatternNoteRow = [self addNoteRowUnderLine:_c.subgroupPatternLine];
     y += kRowGap;
     _c.showFirstSubgroupCheckbox = [self addCheckbox:prefs_text::kShowFirstSubgroupCheckbox
                                                 hint:nullptr
@@ -1092,6 +1221,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                                 y:&y
                                             width:w - kHintIndent
                                             fixed:prefs_text::kLibrarySortNote];
+    _c.librarySortNoteRow = [self addNoteRowUnderLine:_c.librarySortNote];
     y += kRowGap;
 
     [self addSubsection:prefs_text::kFinderSubsection x:x y:&y];
