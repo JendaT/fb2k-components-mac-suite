@@ -5,11 +5,26 @@ All notable changes to JL Shell will be documented in this file.
 ## [0.2.0] - 2026-11-25
 
 ### Added
-- **First public release** (experimental): try it from SimPlaylist's Preferences › Try JL Shell. Same code as 0.1.3, version bumped only.
-- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, full-bleed titlebar, applied live to open shells; the layout line's regions count only under "From the layout line", and diagnostics (frame meter, log file) need `meter=1`.
+- **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
+- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, visualisation pane, Glass or Solid, full-bleed titlebar; applied live to open shells, rebuilding only what changed; right-click a gap between the panels to open it.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls, slim waveform) or "Waveform on top" (full-width waveform with its ruler, controls in the bar below), switched live; panels sit 8 pt apart and sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid in Preferences, switched live; regions are rounded panels on a blurred window background, Liquid Glass only on the player bar and waveform band (macOS 26 and later); Reduce Transparency uses Solid.
 - **Visualisation pane**: the button at the top right of the playlist folds Spectrum and Vectorscope open below it, at half the column; drag the gap to resize; open state and height are remembered, a height too tall for a shorter window is fitted when the pane opens (the window keeps its size), and Preferences picks which visualisations it shows.
+
+### Changed
+- **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and no Preferences.
+- **Default pages**: Playlist and Now Playing; Spectrum moved into the visualisation pane (tabs mode keeps `simplaylist,albumart_ext,spectrum`).
+- **Missing components**: A default component that isn't installed is left out, with one console line, instead of showing a placeholder; a name typed in the layout line still shows one.
+- **Slot names**: Hosted components get `jl_slot` `bar`, `top`, `pane`, `page`, `sidebar` or `inspector`; the prototype's `transport` is gone.
+- **Diagnostics**: Frame meter, page CPU, census and the log file only with `meter=1`, now off by default in both modes.
+
+### Removed
+- **Playlist identity probe**: 0.1.3's census check is gone.
+
+### Notes
+- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0 (stacked bar layout), Waveform Seekbar 2.1.1 (compact and large waveform), Spectrum 1.1.2 (starts at once, transparent) and SimPlaylist 1.6.1 (transparent list); older versions are hosted with their classic look.
+- **Vectorscope**: No shell support yet; in the pane it is an opaque tile that starts moving about 3 s after the pane opens.
+- **Requirements**: macOS 12 or later; Liquid Glass on the bars needs macOS 26 or later.
 
 ## [0.1.3] - 2026-11-05
 
