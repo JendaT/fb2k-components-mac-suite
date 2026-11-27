@@ -2,6 +2,11 @@
 
 All notable changes to Spectrogram will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ## [0.1.0] - 2026-11-09
 
 First release, contributed by @Scannou (#45).

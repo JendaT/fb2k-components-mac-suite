@@ -238,7 +238,7 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 #pragma mark - Cards
 
 - (void)buildUI {
-    CGFloat y = 10;
+    CGFloat y = 20;  // title as far from the top as foobar2000's own pages
     NSTextField *title = JLCreatePreferencesTitle(@"Spectrogram");
     title.frame = NSMakeRect(kMargin, y, 400, 20);
     [_page addSubview:title];
