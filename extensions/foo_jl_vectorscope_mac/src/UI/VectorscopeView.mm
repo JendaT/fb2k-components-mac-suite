@@ -223,6 +223,16 @@ namespace {
     [super viewDidMoveToWindow];
     [self updateImageColorSpace];
     [self updateLayout];
+    if ([self.delegate respondsToSelector:@selector(vectorscopeViewDidMoveToWindow:)]) {
+        [self.delegate vectorscopeViewDidMoveToWindow:self];
+    }
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if ([self.delegate respondsToSelector:@selector(vectorscopeViewDidUnhide:)]) {
+        [self.delegate vectorscopeViewDidUnhide:self];
+    }
 }
 
 // The trace image is built in the window's colour space. An image in any

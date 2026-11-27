@@ -23,6 +23,12 @@
     CFTimeInterval _lastTick;
     NSTimer *_timer;
     NSVisualEffectView *_glassEffectView;
+    // The "first live frame" console line: when the panel was last shown and
+    // whether playback was running then.
+    CFTimeInterval _timerStartedAt;  // startTimer's time, until the first tick
+    CFTimeInterval _shownAt;         // 0 once a live frame came, or not shown
+    BOOL _shownPlaying;
+    BOOL _visibleTicking;            // the previous tick drew (in a window, shown)
 }
 @property (nonatomic, readwrite) VectorscopeView *scopeView;
 - (void)shutdownForQuit;
@@ -45,6 +51,16 @@ namespace {
         g_controllers.erase(std::remove_if(g_controllers.begin(), g_controllers.end(),
             [c](__weak VectorscopeController* w){ return w == nil || w == c; }),
             g_controllers.end());
+    }
+}
+
+// Whether a track is playing and not paused, for the "first live frame" line.
+static bool isPlaybackRunning() {
+    try {
+        auto pc = playback_control::get();
+        return pc.is_valid() && pc->is_playing() && !pc->is_paused();
+    } catch (...) {
+        return false;
     }
 }
 
@@ -124,10 +140,14 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
     [self startTimer];
 }
 
+// Hidden (a page or tab switch, a folded pane) or the window ordered out:
+// stop drawing and clear what is shown, but keep the stream. A new stream has
+// no audio for the first seconds of playback (ScopeSource.h), which was the
+// delay before the trace moved each time the panel was shown again.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _source->suspend();
+    _source->reset();
     [self.scopeView clearTrace];
 }
 
@@ -209,6 +229,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
     [self stopTimer];
     if (g_shutdown.load()) return;
     _lastTick = CACurrentMediaTime();
+    _timerStartedAt = _lastTick;
     __weak typeof(self) weakSelf = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
                                              repeats:YES
@@ -223,12 +244,20 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 - (void)stopTimer {
     [_timer invalidate];
     _timer = nil;
+    _visibleTicking = NO;
+    _timerStartedAt = 0;
+    _shownAt = 0;
 }
 
 - (void)tick {
     @autoreleasepool {
         if (g_shutdown.load()) { [self stopTimer]; return; }
-        if (!self.view.window || self.view.isHiddenOrHasHiddenAncestor) return;
+        if (!self.view.window || self.view.isHiddenOrHasHiddenAncestor) {
+            _visibleTicking = NO;
+            _timerStartedAt = 0;
+            _shownAt = 0;
+            return;
+        }
         JLPixelSnapContent(self.view, self.scopeView);
 
         // Real elapsed time drives the afterglow and meter decay, so a late
@@ -238,8 +267,26 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
         const double dt = std::min(std::max(now - _lastTick, 0.0), 0.1);
         _lastTick = now;
 
+        if (!_visibleTicking) {
+            _visibleTicking = YES;
+            _shownAt = _timerStartedAt > 0 ? _timerStartedAt : now;
+            _timerStartedAt = 0;
+            _shownPlaying = isPlaybackRunning();
+        }
+
         double sampleRate = 0;
         const bool live = _source->pull(_lr, sampleRate);
+        if (live && _shownAt > 0) {
+            // The stream outlives a hide, so a panel shown again should not
+            // log this. A panel that enters a window during playback creates
+            // a new stream, which waits about one output buffer for audio, so
+            // it may.
+            const double ms = (now - _shownAt) * 1000.0;
+            if (_shownPlaying && ms > 250.0) {
+                FB2K_console_formatter() << "[Vectorscope] first live frame " << (int)ms << " ms after shown";
+            }
+            _shownAt = 0;
+        }
         const size_t frames = live ? _lr.size() / 2 : 0;
         if (frames > 0) {
             _xy.resize(frames * 2);
@@ -271,6 +318,30 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 }
 
 #pragma mark - VectorscopeViewDelegate
+
+- (void)vectorscopeViewDidMoveToWindow:(VectorscopeView *)view {
+    // At quit on_quit has released the streams; creating one now would throw
+    // exception_service_not_found when the core tears down.
+    if (g_shutdown.load()) { [self stopTimer]; return; }
+    if (view.window) {
+        // Hidden or not: by the time a hidden page or folded pane is shown,
+        // the stream has its audio.
+        _source->ensureStream();
+        if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
+    } else {
+        [self stopTimer];
+        _source->suspend();
+        [view clearTrace];
+    }
+}
+
+// viewDidAppear starts the timer too; this covers a panel that was hidden
+// when it entered the window, should the host not send appearance callbacks.
+- (void)vectorscopeViewDidUnhide:(VectorscopeView *)view {
+    if (g_shutdown.load() || _timer) return;
+    if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
+    [self startTimer];
+}
 
 - (void)vectorscopeViewRequestsContextMenu:(VectorscopeView *)view atPoint:(NSPoint)point {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Vectorscope"];
