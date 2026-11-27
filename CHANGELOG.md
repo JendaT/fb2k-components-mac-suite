@@ -973,6 +973,9 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 ### [Unreleased]
 
+#### Added
+- **Light or dark colours**: "Use" under Panel keeps the light or the dark colours, or follows foobar2000 (System).
+
 #### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 

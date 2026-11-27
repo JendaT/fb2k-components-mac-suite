@@ -4,6 +4,9 @@ All notable changes to Spectrogram will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Light or dark colours**: "Use" under Panel draws with the light or the dark panel colours whatever foobar2000's appearance, or follows it (System, the default).
+
 ### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
