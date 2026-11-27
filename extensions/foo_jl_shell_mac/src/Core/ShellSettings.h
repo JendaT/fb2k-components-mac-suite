@@ -29,6 +29,8 @@ inline constexpr const char* kVisElements = "vis_elements";     // string: comma
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
+inline constexpr const char* kPaneOpen = "pane_open";             // int 0/1: the visualisation pane is open
+inline constexpr const char* kPaneHeight = "pane_height";         // int pt, 0 = half the column
 }
 
 struct SettingKey {
@@ -51,6 +53,10 @@ struct VisCandidate {
 
 /// The visualisations the pane may host, in pane order.
 const std::vector<VisCandidate>& visCandidates();
+
+/// How `element` shares the pane's width: its candidate's kind; Flexible
+/// for a name that isn't a candidate.
+PaneKind paneKindOf(const std::string& element);
 
 struct ShellSettings {
     Preset preset = Preset::BarBottom;

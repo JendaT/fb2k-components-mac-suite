@@ -14,6 +14,10 @@
 //    kSlotGap, then the seekbar takes the rest; one region alone spans it;
 //  - the top row (the top band, or the split without one) starts at
 //    topOffset(safe area top): below a full-bleed titlebar, never under it.
+//  - the content column holds the pages panel over the visualisation pane,
+//    kGap apart; the pane opens at half the column and keeps its minimum
+//    and the pages theirs (clampPaneHeight); its items sit side by side,
+//    kPaneItemGap apart, a Square item no wider than the pane is tall.
 //
 
 #pragma once
@@ -21,6 +25,7 @@
 #include "ShellPlan.h"
 
 #include <optional>
+#include <vector>
 
 namespace jlshell {
 
@@ -94,5 +99,33 @@ struct SideWidths {
 /// means the side isn't shown; reduced widths are whole points. Call only
 /// when splitWidth is at least initialWidthsMinimum for the shown sides.
 SideWidths fitSideWidths(double splitWidth, SideWidths wanted);
+
+/// The pane's height when none is remembered, in a column `column` tall:
+/// half of what the gap above the pane leaves, (column - kGap) / 2; never
+/// negative.
+double defaultPaneHeight(double column);
+
+/// `height` fitted to a column `column` tall: at least kPaneMinHeight, and
+/// no more than leaves the pages kPagesMinHeight below the gap. A column
+/// under 288 can't hold both minimums, so pane and pages share it equally,
+/// whatever `height` asks. Never negative.
+double clampPaneHeight(double height, double column);
+
+/// The pane's height from its stored state (pane_height): 0 or less means
+/// defaultPaneHeight; either way fitted by clampPaneHeight.
+double paneHeight(long long stored, double column);
+
+/// True when a column `column` tall holds the pages and the pane at their
+/// minimums with the gap between (288 or more). Unfolding the pane in a
+/// shorter column makes AppKit grow the window.
+bool columnHoldsPane(double column);
+
+/// The frames of the pane's items, left to right in `kinds` order, in a pane
+/// `width` x `height`, kPaneItemGap apart; y is 0 and every item is the
+/// pane's height. A Square item is as wide as an equal share of the width,
+/// but no wider than the pane is tall; Flexible items share the rest
+/// equally. With no Flexible item every item gets an equal share. Widths
+/// never go negative; align the frames to the backing store when placing.
+std::vector<SlotFrame> paneItemFrames(double width, double height, const std::vector<PaneKind>& kinds);
 
 }  // namespace jlshell

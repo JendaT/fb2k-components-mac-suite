@@ -186,6 +186,118 @@ static void testSlotNames() {
     CHECK(std::string(slotFor(Edge::Top)) == "top");
 }
 
+static void testDefaultPaneHeight() {
+    // The worked example's columns: 770 (bottom preset), 626 (top preset).
+    CHECK(defaultPaneHeight(770) == 381);
+    CHECK(defaultPaneHeight(626) == 309);
+    CHECK(defaultPaneHeight(900) == 446);
+    CHECK(defaultPaneHeight(287) == 139.5);
+    CHECK(defaultPaneHeight(8) == 0);
+    CHECK(defaultPaneHeight(0) == 0);   // never negative
+    CHECK(defaultPaneHeight(-50) == 0);
+}
+
+static void testClampPaneHeight() {
+    // Column 900: the pane between 120 and 900 - 8 - 160 = 732.
+    CHECK(clampPaneHeight(446, 900) == 446);
+    CHECK(clampPaneHeight(50, 900) == 120);
+    CHECK(clampPaneHeight(120, 900) == 120);
+    CHECK(clampPaneHeight(732, 900) == 732);
+    CHECK(clampPaneHeight(800, 900) == 732);
+    // Column 288: both minimums exactly, whatever is asked.
+    CHECK(clampPaneHeight(50, 288) == 120);
+    CHECK(clampPaneHeight(120, 288) == 120);
+    CHECK(clampPaneHeight(500, 288) == 120);
+    // Below 288 both minimums can't hold: pane and pages share equally.
+    CHECK(clampPaneHeight(50, 287) == 139.5);
+    CHECK(clampPaneHeight(500, 287) == 139.5);
+    CHECK(clampPaneHeight(300, 200) == 96);
+    CHECK(clampPaneHeight(300, 0) == 0);     // never negative
+    CHECK(clampPaneHeight(300, -20) == 0);
+    CHECK(clampPaneHeight(-5, 900) == 120);
+
+    // Whenever both minimums fit, both hold.
+    bool held = true;
+    for (double column = 288; column <= 1600; column += 7) {
+        for (double h : {0.0, 60.0, 120.0, 300.0, 900.0, 5000.0}) {
+            const double pane = clampPaneHeight(h, column);
+            held = held && pane >= kPaneMinHeight && column - kGap - pane >= kPagesMinHeight - 1e-9;
+        }
+    }
+    CHECK(held);
+}
+
+static void testColumnHoldsPane() {
+    CHECK(columnHoldsPane(288));    // 120 + 8 + 160
+    CHECK(columnHoldsPane(900));
+    CHECK(!columnHoldsPane(287));
+    CHECK(!columnHoldsPane(0));
+    // The same threshold as clampPaneHeight's equal shares.
+    CHECK(clampPaneHeight(500, 288) == 120 && clampPaneHeight(500, 287) == 139.5);
+}
+
+static void testPaneHeightFromStored() {
+    CHECK(paneHeight(0, 770) == 381);      // nothing stored: half
+    CHECK(paneHeight(-3, 770) == 381);
+    CHECK(paneHeight(300, 770) == 300);
+    CHECK(paneHeight(300, 400) == 232);    // 400 - 8 - 160
+    CHECK(paneHeight(50, 770) == 120);
+    CHECK(paneHeight(300, 250) == 121);    // short column: equal shares
+}
+
+static void testPaneItemFrames() {
+    using K = PaneKind;
+    // Worked example, bottom preset: content 888 wide, pane 381 tall.
+    // Spectrum takes what Vectorscope's square leaves.
+    std::vector<SlotFrame> f = paneItemFrames(888, 381, {K::Flexible, K::Square});
+    CHECK(f.size() == 2);
+    CHECK(f.size() == 2 && f[0] == (SlotFrame{0, 0, 499, 381}) && f[1] == (SlotFrame{507, 0, 381, 381}));
+    // Top preset: pane 309 tall.
+    f = paneItemFrames(888, 309, {K::Flexible, K::Square});
+    CHECK(f.size() == 2 && f[0] == (SlotFrame{0, 0, 571, 309}) && f[1] == (SlotFrame{579, 0, 309, 309}));
+
+    // Vectorscope only: no Flexible item, so it gets the whole width.
+    f = paneItemFrames(888, 381, {K::Square});
+    CHECK(f.size() == 1 && f[0] == (SlotFrame{0, 0, 888, 381}));
+    f = paneItemFrames(888, 381, {K::Flexible});
+    CHECK(f.size() == 1 && f[0] == (SlotFrame{0, 0, 888, 381}));
+
+    // Three items: the square keeps its height, the two flexible ones share the rest.
+    f = paneItemFrames(1400, 300, {K::Flexible, K::Square, K::Flexible});
+    CHECK(f.size() == 3 && f[0] == (SlotFrame{0, 0, 542, 300}) && f[1] == (SlotFrame{550, 0, 300, 300}) &&
+          f[2] == (SlotFrame{858, 0, 542, 300}));
+    // A square narrower than tall when the share is smaller than the height.
+    f = paneItemFrames(616, 400, {K::Flexible, K::Square, K::Square});
+    CHECK(f.size() == 3 && f[1].width == 200 && f[2].width == 200 && f[0].width == 200);
+    // Squares only: equal shares, even when wider than tall.
+    f = paneItemFrames(916, 100, {K::Square, K::Square, K::Square});
+    CHECK(f.size() == 3 && f[0].width == 300 && f[1].x == 308 && f[2].x == 616 && f[2].width == 300);
+
+    // Narrow: shares shrink together; never negative.
+    f = paneItemFrames(100, 381, {K::Flexible, K::Square});
+    CHECK(f.size() == 2 && f[0] == (SlotFrame{0, 0, 46, 381}) && f[1] == (SlotFrame{54, 0, 46, 381}));
+    f = paneItemFrames(4, 381, {K::Flexible, K::Square});
+    CHECK(f.size() == 2 && f[0].width == 0 && f[1].width == 0);
+    f = paneItemFrames(888, -10, {K::Flexible, K::Square});
+    CHECK(f.size() == 2 && f[0].height == 0 && f[1].width == 0 && f[0].width == 880);
+
+    // Every frame spans the pane's height, and the items with their gaps fill its width.
+    f = paneItemFrames(1000, 250, {K::Flexible, K::Square});
+    CHECK(f.size() == 2 && f[0].height == 250 && f[1].x + f[1].width == 1000);
+
+    CHECK(paneItemFrames(888, 381, {}).empty());
+}
+
+static void testPaneFitsTheWorkedExample() {
+    // Bottom preset at 1440 x 900: the content column is the split, 770
+    // tall; the pane opens at half, the pages panel (header included) keeps
+    // the other half.
+    const double column = 770;
+    const double pane = paneHeight(0, column);
+    CHECK(pane == 381 && column - kGap - pane == 381);
+    CHECK(column - kGap - pane >= kPagesMinHeight + kHeaderHeight);
+}
+
 int main() {
     testBandHeights();
     testWhatFits();
@@ -197,6 +309,12 @@ int main() {
     testInitialWidthsMinimum();
     testFitSideWidths();
     testSlotNames();
+    testDefaultPaneHeight();
+    testClampPaneHeight();
+    testColumnHoldsPane();
+    testPaneHeightFromStored();
+    testPaneItemFrames();
+    testPaneFitsTheWorkedExample();
     std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

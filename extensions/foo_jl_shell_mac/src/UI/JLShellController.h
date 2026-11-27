@@ -13,6 +13,11 @@
 //  panels, Liquid Glass on the bands from macOS 26) or Solid; Reduce
 //  Transparency gives Solid (Core/ShellLook.h).
 //
+//  Window mode's content column holds the pages over a foldable
+//  visualisation pane (UI/JLShellColumn.h): a toggle at the top right of the
+//  pages, or the shell menu, folds it open at half the column; the gap above
+//  it drags; open state and height are remembered.
+//
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
 //    preset, the sides, the look, full-bleed and the visualisations; the layout line's

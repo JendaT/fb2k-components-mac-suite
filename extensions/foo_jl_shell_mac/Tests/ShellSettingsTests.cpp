@@ -150,6 +150,27 @@ static void testCandidates() {
     CHECK(c.size() == 2);
     CHECK(std::strcmp(c[0].element, "spectrum") == 0 && c[0].kind == PaneKind::Flexible);
     CHECK(std::strcmp(c[1].element, "vectorscope") == 0 && c[1].kind == PaneKind::Square);
+    CHECK(std::strcmp(c[0].title, "Spectrum") == 0 && std::strcmp(c[1].title, "Vectorscope") == 0);
+
+    CHECK(paneKindOf("spectrum") == PaneKind::Flexible);
+    CHECK(paneKindOf("vectorscope") == PaneKind::Square);
+    CHECK(paneKindOf("Vectorscope") == PaneKind::Flexible);  // layout names match exactly
+    CHECK(paneKindOf("levelmeter") == PaneKind::Flexible);
+    CHECK(paneKindOf("") == PaneKind::Flexible);
+}
+
+static void testStateKeysAreNotSettings() {
+    // The pane's open state and height are state the shell writes itself:
+    // not settings, so writing them never posts the notification or reaches
+    // parseSettings.
+    for (const SettingKey& key : settingKeys()) {
+        CHECK(std::strcmp(key.name, keys::kPaneOpen) != 0);
+        CHECK(std::strcmp(key.name, keys::kPaneHeight) != 0);
+        CHECK(std::strcmp(key.name, keys::kSidebarWidth) != 0);
+        CHECK(std::strcmp(key.name, keys::kInspectorWidth) != 0);
+    }
+    CHECK(std::strcmp(keys::kPaneOpen, "pane_open") == 0);
+    CHECK(std::strcmp(keys::kPaneHeight, "pane_height") == 0);
 }
 
 static void testHelpers() {
@@ -169,6 +190,7 @@ int main() {
     testRoundTrip();
     testKeyTable();
     testCandidates();
+    testStateKeysAreNotSettings();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

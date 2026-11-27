@@ -68,6 +68,13 @@ const std::vector<VisCandidate>& visCandidates() {
     return table;
 }
 
+PaneKind paneKindOf(const std::string& element) {
+    for (const VisCandidate& candidate : visCandidates()) {
+        if (element == candidate.element) return candidate.kind;
+    }
+    return PaneKind::Flexible;
+}
+
 const char* presetToStored(Preset preset) {
     switch (preset) {
         case Preset::WaveTop: return "wave_top";

@@ -15,6 +15,10 @@
 #include "../Integration/ShellGuids.h"
 #import "../../../../shared/PreferencesCommon.h"
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 // Uniquely named flipped view (avoids ObjC runtime clashes across components).
 @interface JLShellPrefsFlippedView : NSView
 @end
@@ -57,6 +61,8 @@ const PresetChoice kPresetChoices[] = {
 NSString* const kSidebarTitle = @"Sidebar: Playlist Organizer";
 NSString* const kInspectorTitle = @"Inspector: Biography";
 NSString* const kNotInstalled = @" (not installed)";
+NSString* const kPaneHelp =
+    @"Open or close it with the button at the top right of the playlist. Drag the gap above it to resize.";
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
 NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
 
@@ -68,6 +74,7 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     NSButton* _sidebarCheckbox;
     NSButton* _inspectorCheckbox;
     NSTextField* _panelsHelper;
+    NSMutableArray<NSButton*>* _visCheckboxes;  // in visCandidates() order
     NSButton* _glassRadio;
     NSButton* _solidRadio;
     NSTextField* _styleHelper;
@@ -127,6 +134,14 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     _inspectorCheckbox = [self addCheckbox:kInspectorTitle action:@selector(inspectorChanged:)];
     _panelsHelper = [self addHelperBelow:_inspectorCheckbox x:kControlX width:kControlHelperWidth
                                    texts:@[@"Set by the layout line."] maxLines:1];
+
+    // --- Visualisation pane ------------------------------------------------
+    [self addSectionHeader:@"Visualisation pane"];
+    _visCheckboxes = [NSMutableArray array];
+    for (const jlshell::VisCandidate& candidate : jlshell::visCandidates()) {
+        [_visCheckboxes addObject:[self addCheckbox:@(candidate.title) action:@selector(visChanged:)]];
+    }
+    [self addHelperBelow:_visCheckboxes.lastObject x:kControlX width:kControlHelperWidth texts:@[kPaneHelp] maxLines:3];
 
     // --- Appearance ---------------------------------------------------------
     [self addSectionHeader:@"Appearance"];
@@ -234,6 +249,19 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     _inspectorCheckbox.title =
         _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
     [self updateForPreset:s.preset];
+
+    // The pane counts in every preset. One that isn't installed keeps its
+    // stored state, disabled, for when it is.
+    const auto& candidates = jlshell::visCandidates();
+    for (NSUInteger i = 0; i < _visCheckboxes.count && i < candidates.size(); ++i) {
+        const jlshell::VisCandidate& candidate = candidates[i];
+        NSButton* checkbox = _visCheckboxes[i];
+        const BOOL installed = JLShellElementResolves(@(candidate.element));
+        const BOOL enabled = std::find(s.vis.begin(), s.vis.end(), candidate.element) != s.vis.end();
+        checkbox.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+        checkbox.title = installed ? @(candidate.title) : [@(candidate.title) stringByAppendingString:kNotInstalled];
+        checkbox.enabled = installed;
+    }
 }
 
 /// The helper follows the preset; the panel checkboxes count only under the presets.
@@ -290,6 +318,16 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
 
 - (void)inspectorChanged:(id)sender {
     jlshell_config::saveBool(jlshell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)visChanged:(id)sender {
+    std::vector<std::string> vis;
+    const auto& candidates = jlshell::visCandidates();
+    for (NSUInteger i = 0; i < _visCheckboxes.count && i < candidates.size(); ++i) {
+        if (_visCheckboxes[i].state == NSControlStateValueOn) vis.emplace_back(candidates[i].element);
+    }
+    jlshell_config::saveString(jlshell::keys::kVisElements, jlshell::visToStored(vis).c_str());
     jlshell_config::postSettingsChanged();
 }
 

@@ -4,6 +4,7 @@
 //
 
 #import "JLShellController.h"
+#import "JLShellColumn.h"
 #import "JLShellFrameMeter.h"
 #import "JLShellGapSplitView.h"
 #import "JLShellHost.h"
@@ -53,6 +54,12 @@ static std::function<bool(const std::string&)> JLShellResolver(void) {
         NSString* text = [NSString stringWithUTF8String:name.c_str()];
         return text != nil && JLShellElementResolves(text);
     };
+}
+
+static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const std::string& name : names) [out addObject:JLShellString(name)];
+    return out;
 }
 
 static NSString* JLShellRegionText(const std::optional<jlshell::Region>& region) {
@@ -224,7 +231,8 @@ static void JLShellShowPreferences(void) {
     NSSplitViewController* _split;
     NSSplitViewItem* _sidebarItem;
     NSSplitViewItem* _inspectorItem;
-    JLShellPanelViewController* _content;
+    JLShellColumnViewController* _column;  // window mode: the pages panel over the visualisation pane
+    JLShellPanelViewController* _content;  // tabs mode: the bare pages
     NSMutableArray<JLShellBandViewController*>* _bands;
     NSArray<NSLayoutConstraint*>* _rowConstraints;  // the split's top and bottom, rebuilt with the bands
     JLShellFrameMeter* _meter;
@@ -312,13 +320,14 @@ static void JLShellShowPreferences(void) {
     NSString* mode = _plan.tabs ? @"tabs mode"
                                 : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
                                    jlshell::presetToStored(_preset), JLShellLookText(_plan.look, _look)];
-    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ full-bleed=%@ meter=%@",
+    NSString* pane = _plan.pane.empty() ? @"none" : [JLShellNames(_plan.pane) componentsJoinedByString:@","];
+    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ full-bleed=%@ meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
                 JLShellRegionText(_plan.inspector), (_plan.inspector && !_plan.inspectorShown) ? @" (hidden)" : @"",
                 JLShellBandRegionText(_plan.controls, _plan.controlsEdge),
-                JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge),
+                JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), pane,
                 _plan.fullBleed ? @"on" : @"off", _plan.meter ? @"on" : @"off"]);
 
     if (_plan.meter) {
@@ -369,11 +378,19 @@ static void JLShellShowPreferences(void) {
         [_split addSplitViewItem:_sidebarItem];
     }
 
-    // Window mode: the pages in a panel. Tabs mode: bare, as in 0.2.0.
-    _content = _plan.tabs ? [[JLShellBareContentViewController alloc] initWithLook:_look.look]
-                          : [[JLShellPanelViewController alloc] initWithLook:_look.look];
-    [_content showChild:[self pagesForPlan:_plan]];
-    NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:_content];
+    // Window mode: the pages in a panel, the visualisation pane below them.
+    // Tabs mode: the pages bare, as in 0.2.0.
+    NSViewController* content = nil;
+    if (_plan.tabs) {
+        _content = [[JLShellBareContentViewController alloc] initWithLook:_look.look];
+        [_content showChild:[self pagesForPlan:_plan]];
+        content = _content;
+    } else {
+        _column = [[JLShellColumnViewController alloc] initWithLook:_look.look paneElements:JLShellNames(_plan.pane)];
+        [_column showPages:[self pagesForPlan:_plan]];
+        content = _column;
+    }
+    NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:content];
     contentItem.minimumThickness = jlshell::kContentMin;
     contentItem.holdingPriority = jlshell::kContentHolding;
     [_split addSplitViewItem:contentItem];
@@ -516,17 +533,25 @@ static void JLShellShowPreferences(void) {
     if (changes & (jlshell::InspectorShown | jlshell::InspectorElement)) {
         [self applySide:YES target:target elementChanged:(changes & jlshell::InspectorElement) != 0];
     }
-    if (changes & jlshell::Pages) [_content showChild:[self pagesForPlan:target]];
+    if (changes & jlshell::Pages) [_column showPages:[self pagesForPlan:target]];
     // Elements or edges: Playback Controls and the seekbar come back in their
     // new slots; the pages and sides are untouched.
     if (changes & jlshell::Band) [self buildBandsForPlan:target];
-    // Pane: the visualisation pane arrives with P11-10.
+    // The pane's panels: kept where the element stays, the pane and its
+    // toggle gone with an empty list, created folded from none.
+    if (changes & jlshell::Pane) [_column setPaneElements:JLShellNames(target.pane)];
 
     _plan = target;
     _preset = settings.preset;
-    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@)",
+    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ pane=%@)",
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                JLShellLookText(target.look, _look), target.fullBleed ? @"on" : @"off"]);
+                JLShellLookText(target.look, _look), target.fullBleed ? @"on" : @"off", [self paneStateText]]);
+}
+
+/// For log lines: "open", "closed" or "none".
+- (NSString*)paneStateText {
+    if (!_column.hasPane) return @"none";
+    return _column.paneOpen ? @"open" : @"closed";
 }
 
 /// Draws `stored` as this system allows (Core/ShellLook.h). When the drawn
@@ -553,6 +578,7 @@ static void JLShellShowPreferences(void) {
             ((JLShellPanelViewController*)item.viewController).look = look.look;
         }
     }
+    _column.look = look.look;  // the pages panel and the pane's panels, folded or not
     if (_split.isViewLoaded) JLShellRestylePanels(_split.view, look.look);
     return changed;
 }
@@ -745,6 +771,8 @@ static void JLShellShowPreferences(void) {
         if (!strongSelf || strongSelf->_windowTurnPassed) return;
         strongSelf->_windowTurnPassed = YES;
         [strongSelf applyInitialWidths];
+        // Independently of whether the widths fit yet.
+        [strongSelf->_column preparePane];
     });
 }
 
@@ -784,6 +812,13 @@ static void JLShellShowPreferences(void) {
     // In tabs mode the shell is one element among others, and no Preferences apply to it.
     if (_layout.tabs) return nil;
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
+    if (_column.hasPane) {
+        NSMenuItem* pane = [menu addItemWithTitle:_column.paneOpen ? @"Hide Visualisations" : @"Show Visualisations"
+                                           action:@selector(togglePane:)
+                                    keyEquivalent:@""];
+        pane.target = _column;
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
     NSMenuItem* item = [menu addItemWithTitle:@"JL Shell Preferences…"
                                        action:@selector(showShellPreferences:)
                                 keyEquivalent:@""];
