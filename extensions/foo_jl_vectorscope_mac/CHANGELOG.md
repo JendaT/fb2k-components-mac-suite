@@ -6,6 +6,7 @@ All notable changes to Vectorscope will be documented in this file.
 
 ### Fixed
 - **Correlation meter**: The horizontal meter is centred on the scope, so its zero lines up with the scope's axis (@Scannou, #61).
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ## [1.1.1] - 2026-11-09
 

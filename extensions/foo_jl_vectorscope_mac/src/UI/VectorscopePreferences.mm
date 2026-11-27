@@ -68,7 +68,7 @@
 - (NSString *)preferencesTitle { return @"Vectorscope"; }
 
 - (void)loadView {
-    VectorscopeFlippedView *view = [[VectorscopeFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 884)];
+    VectorscopeFlippedView *view = [[VectorscopeFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 894)];
     self.view = view;
     [NSColor setIgnoresAlpha:NO];
     [NSColorPanel sharedColorPanel].showsAlpha = YES;
@@ -78,7 +78,7 @@
 
 - (void)buildUI {
     using namespace vectorscope_config;
-    CGFloat y = 10;
+    CGFloat y = 20;  // title as far from the top as foobar2000's own pages
     const CGFloat labelX = 20;
     const CGFloat controlX = 150;
 
