@@ -8,6 +8,8 @@
 #include "../../../../shared/UpNext.h"   // after the SDK include
 #include "../Core/ShellCore.h"
 #include "../Integration/ShellPlaylists.h"
+#include "../../../../shared/ArtistNames.h"
+#import "../Artists/SVArtistLibrary.h"
 
 @implementation SVPlaylistFoobarMenu {
     service_ptr_t<contextmenu_manager> _manager;   // v2 when available (a contextmenu_manager subclass)
@@ -176,10 +178,33 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
     return true;
 }
 
+@interface SVPlaylistRowMenu () <NSMenuDelegate>
+@end
+
 @implementation SVPlaylistRowMenu {
     SVPlaylistPicks _picks;
-    metadb_handle_list _handles;   // == _picks.handles
+    metadb_handle_list _handles;   // == _picks.handles, captured when the menu opened
     SVPlaylistFoobarMenu *_foobarMenu;
+    NSMenu *_moreMenu;             // filled from foobar2000's context menu when first opened
+    BOOL _moreFilled;
+    NSString *_artistTarget;       // Go to Artist: a name the artist index knows, nil = disabled
+}
+
+// %album artist% when the artist index has it; else the first artist of %artist% if indexed; else nil.
+static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::string &albumArtist) {
+    SVArtistLibrary *lib = [SVArtistLibrary shared];
+    if (!albumArtist.empty() && !artistnames::isVariousArtists(albumArtist)) {
+        NSString *name = SVToNS(albumArtist);
+        if ([lib trackCountForArtist:name] > 0) return name;   // the index folds case / accents itself
+    }
+    static titleformat_object::ptr script;
+    if (script.is_empty()) titleformat_compiler::get()->compile_safe_ex(script, "[%artist%]");
+    pfc::string8 out;
+    h->format_title(nullptr, out, script, nullptr);
+    const auto parts = artistnames::splitArtists(out.c_str());
+    if (parts.empty() || artistnames::isVariousArtists(parts[0])) return nil;
+    NSString *first = SVToNS(parts[0]);
+    return [lib trackCountForArtist:first] > 0 ? first : nil;
 }
 
 - (NSMenuItem *)addItem:(NSString *)title action:(SEL)action enabled:(BOOL)enabled to:(NSMenu *)menu {
@@ -196,6 +221,9 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
     _picks = picks;
     _handles = picks.handles;
     _foobarMenu = nil;
+    _moreMenu = nil;
+    _moreFilled = NO;
+    _artistTarget = nil;
     if (_handles.get_count() == 0) return;
 
     [self addItem:@"Play" action:@selector(play:) enabled:YES to:menu];
@@ -218,19 +246,35 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
     [menu addItem:[NSMenuItem separatorItem]];
 
     std::string artist, album;
-    try { SVPlaylistAlbumInfo(_handles[0], artist, album); } catch (...) {}
+    try {
+        SVPlaylistAlbumInfo(_handles[0], artist, album);
+        if (canOpenArtist) _artistTarget = SVPlaylistIndexedArtist(_handles[0], artist);
+    } catch (...) {}
     [self addItem:@"Go to Album" action:@selector(goToAlbum:)
           enabled:canOpenAlbum && _handles.get_count() == 1 && !album.empty() to:menu];
-    [self addItem:@"Go to Artist" action:@selector(goToArtist:) enabled:canOpenArtist && !artist.empty() to:menu];
+    [self addItem:@"Go to Artist" action:@selector(goToArtist:) enabled:_artistTarget != nil to:menu];
     [menu addItem:[NSMenuItem separatorItem]];
 
-    NSMenu *more = [[NSMenu alloc] initWithTitle:@"More"];
-    more.autoenablesItems = NO;
+    // foobar2000's menu is built only when the submenu opens (menuNeedsUpdate:).
+    _moreMenu = [[NSMenu alloc] initWithTitle:@"More"];
+    _moreMenu.autoenablesItems = NO;
+    _moreMenu.delegate = self;
+    [self addItem:@"Loading…" action:nil enabled:NO to:_moreMenu];
+    [menu addItemWithTitle:@"More" action:nil keyEquivalent:@""].submenu = _moreMenu;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    if (menu != _moreMenu || _moreFilled) return;
+    _moreFilled = YES;
+    [menu removeAllItems];
     _foobarMenu = [[SVPlaylistFoobarMenu alloc] init];
-    const BOOL hasMore = [_foobarMenu fillMenu:more forHandles:_handles];
-    NSMenuItem *moreItem = [menu addItemWithTitle:@"More" action:nil keyEquivalent:@""];
-    moreItem.submenu = more;
-    moreItem.enabled = hasMore;
+    if (SVPlaylistPageIsShutDown() || ![_foobarMenu fillMenu:menu forHandles:_handles])
+        [self addItem:@"No Commands" action:nil enabled:NO to:menu];
+}
+
+// Key equivalents never build foobar2000's menu.
+- (BOOL)menuHasKeyEquivalent:(NSMenu *)menu forEvent:(NSEvent *)event target:(id *)target action:(SEL *)action {
+    return NO;
 }
 
 - (void)play:(id)sender { if (!_picks.items.empty() && self.onPlay) self.onPlay(_picks); }
@@ -337,10 +381,7 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
 }
 
 - (void)goToArtist:(id)sender {
-    if (_handles.get_count() == 0 || !self.onOpenArtist) return;
-    std::string artist, album;
-    try { SVPlaylistAlbumInfo(_handles[0], artist, album); } catch (...) { return; }
-    if (!artist.empty()) self.onOpenArtist(SVToNS(artist));
+    if (_artistTarget && self.onOpenArtist) self.onOpenArtist(_artistTarget);
 }
 
 @end

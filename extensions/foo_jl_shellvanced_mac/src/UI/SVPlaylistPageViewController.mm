@@ -1175,9 +1175,11 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 #pragma mark Row context menu
 
 // Right-click like Finder: on a selected row, the selection; elsewhere just the clicked row.
+// Empty space (no clicked row): no menu.
 - (NSIndexSet *)targetRows {
     const NSInteger clicked = _table.clickedRow;
-    if (clicked >= 0 && ![_table.selectedRowIndexes containsIndex:(NSUInteger)clicked])
+    if (clicked < 0) return [NSIndexSet indexSet];
+    if (![_table.selectedRowIndexes containsIndex:(NSUInteger)clicked])
         return [NSIndexSet indexSetWithIndex:(NSUInteger)clicked];
     return _table.selectedRowIndexes;
 }
