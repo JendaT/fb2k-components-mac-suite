@@ -50,6 +50,7 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
     IntakePrefsCardLabel *label = [self wrappingLabelWithString:text];
     label.font = [NSFont systemFontOfSize:11];
     label.textColor = [NSColor secondaryLabelColor];
+    label.selectable = NO;  // hints ignore clicks; a value opts in
     label.translatesAutoresizingMaskIntoConstraints = NO;
     // Never shorter than its lines: no hugging or edge constraint can cut one
     // off.

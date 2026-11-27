@@ -493,6 +493,7 @@ static BOOL g_savedShowsAlpha = NO;
                    trailing:@[]
                   alignment:NSLayoutAttributeCenterY];
     self.actionResult = [card addHint:@""];
+    self.actionResult.selectable = YES;  // as before the cards: the result can be copied
     self.actionResult.accessibilityLabel = @"Test CLI result";
     return card;
 }

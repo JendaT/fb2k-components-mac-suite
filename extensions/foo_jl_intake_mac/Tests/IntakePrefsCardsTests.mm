@@ -480,6 +480,9 @@ void testHelperStyles() {
     CHECK_FLOAT_EQ(NSMinX([checkHint alignmentRectForFrame:checkHint.frame]), 20, "the hint 20 in");
     CHECK_FLOAT_EQ(((IntakePrefsCardLabel *)checkHint).wrapWidth, 254, "wrapping at 274 - 20");
     CHECK_FLOAT_EQ([card.stack customSpacingAfterView:checkHint], 12, "the row gap after it");
+    CHECK(!checkHint.selectable, "a checkbox's hint not selectable");
+    IntakePrefsCard *other = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    CHECK(![other addHint:@"A plain hint."].selectable, "a hint not selectable");
     CHECK_FLOAT_EQ([card.stack customSpacingAfterView:bare], 3 + 8 + 4, "a bare checkbox: 3 + 8, then 4 above a subsection");
 
     CHECK_FLOAT_EQ(sub.font.pointSize, 12, "subsection 12 pt");

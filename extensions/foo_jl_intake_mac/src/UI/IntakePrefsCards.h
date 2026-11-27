@@ -67,7 +67,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // A wrapping label whose wrap width is fixed, never taken from its frame
 // (see above), and never shorter than its lines (vertical compression
-// resistance 999). Selectable, as NSTextField's wrapping label is.
+// resistance 999). Not selectable (NSTextField's wrapping label is): a hint
+// ignores clicks; set selectable for a value (addValueRow does).
 @interface IntakePrefsCardLabel : NSTextField
 // 11 pt secondaryLabelColor, wrapping at `width`.
 + (instancetype)labelWithText:(NSString *)text wrapWidth:(CGFloat)width;
