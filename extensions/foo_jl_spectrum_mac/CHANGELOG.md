@@ -2,6 +2,11 @@
 
 All notable changes to Spectrum Analyzer will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s; the visualisation stream is kept while the panel is in a window.
+
 ## [1.1.2] - 2026-11-27
 
 ### Added

@@ -8,6 +8,7 @@
 #include <Accelerate/Accelerate.h>
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 
 namespace {
     // Convert a normalized magnitude (a full-scale sine reads 1.0) into a
@@ -487,21 +488,15 @@ bool SpectrumAnalyzer::tick(double dt) {
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
     bool gotData = false;
+    if (_stream.is_empty()) ensureStream();
     try {
-        if (_stream.is_empty()) {
-            auto vm = visualisation_manager::get();
-            if (vm.is_valid()) {
-                vm->create_stream(_stream, 0);
-                if (_stream.is_valid()) {
-                    _stream->set_channel_mode(visualisation_stream_v2::channel_mode_default);
-                    _backlogSec = 0.0;   // readAudio() requests what the FFT size needs
-                }
-            }
-        }
-
         if (_stream.is_valid()) {
+            const auto attemptAt = _readyLogged ? std::chrono::steady_clock::time_point{}
+                                                : std::chrono::steady_clock::now();
             double t = 0;
-            if (_stream->get_absolute_time(t)) gotData = readAudio(t);
+            const bool hasTime = _stream->get_absolute_time(t);
+            if (hasTime) gotData = readAudio(t);
+            if (!_readyLogged) noteReadAttempt(hasTime, gotData, attemptAt);
         }
     } catch (...) {
         gotData = false;
@@ -564,12 +559,45 @@ bool SpectrumAnalyzer::tick(double dt) {
     return gotData;
 }
 
-void SpectrumAnalyzer::suspend() {
-    // Called when the view goes off-screen: drop the stream so the core can
-    // stop the visualisation backend. The stream is lazily recreated on the
-    // next tick(). (Do NOT release per-frame while active — a freshly created
-    // stream returns no data for its first reads and would never warm up.)
-    releaseStream();
+void SpectrumAnalyzer::ensureStream() {
+    if (_stream.is_valid()) return;
+    try {
+        auto vm = visualisation_manager::get();
+        if (vm.is_valid()) {
+            vm->create_stream(_stream, 0);
+            if (_stream.is_valid()) {
+                _stream->set_channel_mode(visualisation_stream_v2::channel_mode_default);
+                // The history one frame needs, asked for now so a stream kept
+                // while hidden has it when first read. readAudio() raises it
+                // for lower sample rates.
+                _backlogSec = 0.0;
+                const double backlog = std::max(1.0, _settings.fftSize / 44100.0 + 0.1);
+                _stream->request_backlog(backlog);
+                _backlogSec = backlog;
+                _readyLogged = false;
+                _readyTiming = false;
+            }
+        }
+    } catch (...) {
+        // No visualisation manager or no v2 stream: no audio, tick() retries.
+    }
+}
+
+void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
+                                       std::chrono::steady_clock::time_point attemptAt) {
+    // Timed from the first attempt the stream reported a playback time for,
+    // so neither time hidden (no attempts) nor time stopped counts; a stream
+    // that was warm when first read reports about 0 ms.
+    if (!hasTime) { _readyTiming = false; return; }
+    if (!_readyTiming) { _readyTiming = true; _readyFrom = attemptAt; }
+    if (!gotData) return;
+    _readyLogged = true;
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - _readyFrom).count();
+    FB2K_console_formatter() << "[Spectrum] stream ready after " << (int64_t)ms << " ms";
+}
+
+void SpectrumAnalyzer::reset() {
     std::fill(_bars.begin(), _bars.end(), 0.0f);
     std::fill(_shadow.begin(), _shadow.end(), 0.0f);
     std::fill(_peaks.begin(), _peaks.end(), 0.0f);
@@ -578,4 +606,11 @@ void SpectrumAnalyzer::suspend() {
     std::fill(_binPowSide.begin(), _binPowSide.end(), 0.0f);
     clearPeakHistory();
     _active = false;
+}
+
+void SpectrumAnalyzer::suspend() {
+    // Lets the core stop the visualisation backend once no stream is left.
+    // Never per idle frame: a new stream would have to warm up again.
+    reset();
+    releaseStream();
 }

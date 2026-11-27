@@ -149,6 +149,14 @@
     [self setNeedsDisplay:YES];
 }
 
+- (void)clearBars {
+    std::fill(_bars.begin(), _bars.end(), 0.0f);
+    std::fill(_shadow.begin(), _shadow.end(), 0.0f);
+    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
+    std::fill(_side.begin(), _side.end(), 0.0f);
+    [self setNeedsDisplay:YES];
+}
+
 #pragma mark - Color helpers
 
 // Theme colours are Display P3 (shared/ThemeColor.h).
@@ -1212,6 +1220,13 @@ static NSString *noteName(double f) {
 - (void)viewDidHide {
     [super viewDidHide];
     _hovering = NO;   // nor when it is hidden (tab switch)
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if ([self.delegate respondsToSelector:@selector(spectrumViewDidUnhide:)]) {
+        [self.delegate spectrumViewDidUnhide:self];
+    }
 }
 
 #pragma mark - Appearance changes

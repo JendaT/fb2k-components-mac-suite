@@ -12,6 +12,7 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include <chrono>
 #include <deque>
 #include <vector>
 
@@ -57,8 +58,20 @@ public:
     // Returns true if live audio data was read, false if idle/decaying.
     bool tick(double dt);
 
-    // Drop the visualisation stream (call when the view goes off-screen).
-    // The stream is lazily recreated on the next tick().
+    // The visualisation stream's lifetime. A stream created during playback
+    // has no audio for the current time at first (vis.h: "shortly after
+    // visualisation_stream creation data for currently played audio might not
+    // be available yet"); presumably until the audio already queued for
+    // output when it was created has played (about 3 s seen with a 3391 ms
+    // output buffer). So the stream is kept while the view is in a window,
+    // hidden or not, and a hide only resets the display state.
+    //
+    // Create the stream if there is none, with the backlog the FFT size
+    // needs. Never throws. tick() calls it too, so a failed attempt is retried.
+    void ensureStream();
+    // Clear levels, RMS power, peaks and peak history; keep the stream.
+    void reset();
+    // reset() and release the stream (the view left its window, or quit).
     void suspend();
 
     // Current normalized bar magnitudes (0..1), one per bar.
@@ -85,6 +98,8 @@ private:
     // `mag`; `cumPow` is the running sum of mag^2 (needed for octave smoothing).
     float barTarget(int bar, const std::vector<float>& mag, const std::vector<double>& cumPow, int binCount) const;
     void releaseStream();
+    // The "stream ready" line's timing, after each read attempt until logged.
+    void noteReadAttempt(bool hasTime, bool gotData, std::chrono::steady_clock::time_point attemptAt);
     // Fill _mid (and _side) with fftSize samples around stream time `t`.
     bool readAudio(double t);
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
@@ -98,6 +113,11 @@ private:
     Settings _settings;
     service_ptr_t<visualisation_stream_v2> _stream;
     double _backlogSec = 0.0;     // history requested from the stream
+    // The "stream ready" console line: once per created stream, on its first
+    // read with audio, timed from the first read attempt during playback.
+    bool _readyLogged = true;
+    bool _readyTiming = false;
+    std::chrono::steady_clock::time_point _readyFrom;
     audio_chunk_impl _chunk;      // reused by readAudio (up to fftSize x channels)
 
     // FFT

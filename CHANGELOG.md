@@ -745,6 +745,11 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 
 ## Spectrum Analyzer
 
+### [Unreleased]
+
+#### Fixed
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s.
+
 ### [1.1.2] - 2026-11-27
 
 #### Added
