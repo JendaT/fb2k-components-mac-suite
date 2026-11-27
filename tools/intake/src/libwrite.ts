@@ -37,7 +37,8 @@
 //    (an edit in between, e.g. by foobar2000, aborts the write for every
 //    file: E_TAG_CONFLICT); uchg is cleared on the original if it had it;
 //    the original is renamed into orig/, then the copy into place; the new
-//    file gets the original's mode, atime and mtime, then its uchg.
+//    file gets the original's mode, then its atime and mtime copied from
+//    the original in orig/ (copyTimes, below), then its uchg.
 // 4. Commit: the journal line (journalLine: `retagged`, or `retag_undone`
 //    for an undo) is the commit point; then the record is set "done" (and
 //    an undone record gets `undone_at`), the temp dir is deleted and the dir
@@ -51,6 +52,16 @@
 // journaled); the error asks for `tag-apply --recover`, which finishes it.
 // There is no in-place fallback: a rename the share refuses fails the write.
 //
+// Times (copyTimes): a written file keeps its original's mtime to the
+// nanosecond. They are copied from the original file with `touch -c -r`
+// (one spawn per file), never through utimes() in float seconds, which near
+// 1.8e9 s loses the sub-microsecond part: foobar2000 keeps file times in
+// 100 ns units, so a drift of 100 ns can read as a changed file. When touch
+// cannot run or exits non-zero, the times are set with utimesSync from the
+// original's stat (microsecond precision) and the write goes on; only a
+// failing utimesSync fails it, as before. The times are set before the
+// file's uchg: touch fails on a uchg file.
+//
 // recoverDir, under the album lock, for every interrupted write in a release
 // dir: its temp dirs, and the album's "pending" records (owedRecovery; only
 // the album's dir of the undo store is listed). Per write:
@@ -58,10 +69,10 @@
 //   deleted. `finished`.
 // - record "pending" and every new file in place, or the journal line
 //   written and the temp dir gone: the write is finished: each new file
-//   gets its original's mode and times (from orig/) and its uchg, unless it
-//   already has uchg (its last step); the journal line is appended unless
-//   it is there; the record is set "done" (an undone record gets
-//   `undone_at`); the temp dir is deleted. `finished`.
+//   gets its original's mode and times (from the file in orig/, copyTimes)
+//   and its uchg, unless it already has uchg (its last step); the journal
+//   line is appended unless it is there; the record is set "done" (an
+//   undone record gets `undone_at`); the temp dir is deleted. `finished`.
 //   "Every new file in place" is decided from names alone, never by reading
 //   tags or comparing bytes: the swap only renames, so for each file of the
 //   record orig/<path> exists, new/<path> does not and <release>/<path>
@@ -78,10 +89,11 @@
 //
 // libWriteHooks are test seams: `at` runs before each step (and may throw to
 // inject a failure there), `crash` makes a thrown failure skip every cleanup,
-// as a process killed at that point would.
+// as a process killed at that point would, `touch` replaces /usr/bin/touch
+// (a missing or failing one tests copyTimes' fallback).
 
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { recordById, recordByPath, tagTempIds, type Release } from "./address.ts";
 import { fsyncFile, removeTemp, verifyTree } from "./commands-p3.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
@@ -112,7 +124,27 @@ export type LibWriteStep =
   | "commit_cleanup";
 
 /** Test seams (see the header). */
-export const libWriteHooks: { at?: (step: LibWriteStep, path: string | null) => void; crash?: boolean } = {};
+export const libWriteHooks: { at?: (step: LibWriteStep, path: string | null) => void; crash?: boolean; touch?: string } = {};
+
+const TOUCH = "/usr/bin/touch";
+
+/**
+ * Give `target` the atime and mtime of `ref` to the nanosecond: `touch -c
+ * -r` (one spawn; -c never creates `target`). When touch cannot be started
+ * or exits non-zero, utimesSync sets them from `fallback` (`ref`'s stat:
+ * float seconds, microsecond precision); a utimesSync error is thrown. True
+ * when touch set them. See the header (Times).
+ */
+export function copyTimes(ref: string, target: string, fallback: { atimeMs: number; mtimeMs: number }): boolean {
+  try {
+    const r = Bun.spawnSync([libWriteHooks.touch ?? TOUCH, "-c", "-r", resolve(ref), resolve(target)], { stdout: "ignore", stderr: "ignore" });
+    if (r.exitCode === 0) return true;
+  } catch {
+    // touch missing or not runnable: the fallback below
+  }
+  utimesSync(target, fallback.atimeMs / 1000, fallback.mtimeMs / 1000);
+  return false;
+}
 
 /** A write's temp dir in `releaseDir`. */
 export const tempDirOf = (releaseDir: string, undoId: string): string => join(releaseDir, `.intake-tmp-${undoId}`);
@@ -365,7 +397,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
       step.placed = true;
       hook("swap_times", p);
       chmodSync(live, st.mode & 0o7777);
-      utimesSync(live, st.atimeMs / 1000, st.mtimeMs / 1000);
+      copyTimes(join(origDir, p), live, st);
       if (flaggedFiles.has(p)) {
         if (!setImmutable([live], true)) throw new Error(`cannot set the read-only flag (uchg) of ${p} back`);
         step.flagSet = true;
@@ -531,9 +563,10 @@ function recoverOne(dir: string, id: string, journalPath: string, album: string 
 function settleNewFile(dir: string, origDir: string, path: string, flagged: boolean): void {
   const live = join(dir, path);
   if (immutablePaths([live]).length > 0) return;
-  const o = statSync(join(origDir, path));
+  const orig = join(origDir, path);
+  const o = statSync(orig);
   chmodSync(live, o.mode & 0o7777);
-  utimesSync(live, o.atimeMs / 1000, o.mtimeMs / 1000);
+  copyTimes(orig, live, o);
   if (flagged) setImmutable([live], true);
 }
 
