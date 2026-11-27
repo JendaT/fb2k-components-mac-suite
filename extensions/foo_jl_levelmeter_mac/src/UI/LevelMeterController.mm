@@ -170,6 +170,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 - (void)applySettings {
     _engine->configure(levelmeter_config::loadEngineSettings());
     _restDb = levelmeter_config::loadDisplaySettings(true).restDb();
+    [self updateColorMode];
     [self.meterView reloadSettings];
     [self updateGlassBackground];
     [self.meterView showSnapshot:_engine->snapshot()];
@@ -185,6 +186,20 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
     // Maxima, hold markers and clip lights start fresh for the new track.
     if (getConfigBool(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack)) _engine->resetPeaks();
     [self.meterView showSnapshot:_engine->snapshot()];
+}
+
+// Light or Dark pins the panel's appearance, so the glass and any system
+// colours match the colour set the meter draws; System leaves foobar2000's
+- (void)updateColorMode {
+    using namespace levelmeter_config;
+    NSAppearanceName name = nil;
+    switch (getColorMode()) {
+        case ColorModeLight: name = NSAppearanceNameAqua; break;
+        case ColorModeDark: name = NSAppearanceNameDarkAqua; break;
+        default: break;
+    }
+    if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
+    self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
 - (void)updateGlassBackground {

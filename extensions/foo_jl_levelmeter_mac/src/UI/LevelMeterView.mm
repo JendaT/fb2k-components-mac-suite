@@ -23,6 +23,17 @@
 }
 @end
 
+// Whether to draw the dark colour set: fixed by the Use setting, or
+// foobar2000's appearance for System
+static bool useDarkColors() {
+    using namespace levelmeter_config;
+    switch (getColorMode()) {
+        case ColorModeLight: return false;
+        case ColorModeDark: return true;
+        default: return fb2k_ui::isDarkMode();
+    }
+}
+
 // The view draws the background, scales and names, which only change with
 // the settings or the size; the live view above it draws the readings.
 // Redrawing the scale text every frame cost more main-thread time than the
@@ -70,7 +81,7 @@
 - (BOOL)isOpaque { return NO; }
 
 - (void)reloadSettings {
-    _settings = levelmeter_config::loadDisplaySettings(fb2k_ui::isDarkMode());
+    _settings = levelmeter_config::loadDisplaySettings(useDarkColors());
     [self setNeedsDisplay:YES];
     [_liveView setNeedsDisplay:YES];
     [_overlayView setNeedsDisplay:YES];

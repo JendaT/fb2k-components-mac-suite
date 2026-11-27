@@ -26,7 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<LevelMeterViewDelegate> delegate;
 
-// Re-read display settings from config (colors follow the appearance).
+// Re-read display settings from config (colors follow the Use setting:
+// foobar2000's appearance, or always light or dark).
 - (void)reloadSettings;
 
 // Show a new set of readings.

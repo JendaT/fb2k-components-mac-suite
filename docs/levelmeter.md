@@ -86,7 +86,7 @@ The digital meter runs its bars upright or across the panel; **Auto** picks whic
 
 ### Color Themes
 
-Fourteen presets set the meter's six colours (background, text, level, warning, over, loudness) for light and dark appearance at once. They share names with the other visualisers' themes: the CRT phosphors P31 green, P3 amber, P4 white and P7 blue (listed first), then Default (Blue), Classic (Green), Nord, Dracula, Gruvbox, Solarized, Tokyo Night, Catppuccin, Monokai, Sunset. Editing a colour switches the theme to Custom. Colours are drawn in Display P3, like the other visualisers' (see [Theme colours](theme-colours.md)).
+Fourteen presets set the meter's six colours (background, text, level, warning, over, loudness) for light and dark appearance at once. They share names with the other visualisers' themes: the CRT phosphors P31 green, P3 amber, P4 white and P7 blue (listed first), then Default (Blue), Classic (Green), Nord, Dracula, Gruvbox, Solarized, Tokyo Night, Catppuccin, Monokai, Sunset. Editing a colour switches the theme to Custom. **Use** picks the set: System (the default) follows foobar2000's light or dark appearance; Light mode or Dark mode keeps one set whatever the appearance. Colours are drawn in Display P3, like the other visualisers' (see [Theme colours](theme-colours.md)).
 
 ### Glass Background
 
@@ -126,6 +126,7 @@ Access settings via **Preferences > Display > Level Meter**, or right-click the 
 |---------|-------------|---------|
 | Theme | Colour preset (Custom + 14 presets) | Classic (Green) |
 | Colours (Light / Dark) | Background, text, level, warning, over and loudness colour per appearance | Set by the theme |
+| Use | Which colour set is drawn: System (follows foobar2000's appearance), Light mode or Dark mode | System |
 | Glass background | Translucent blur instead of the background colour | Off |
 
 ### Show

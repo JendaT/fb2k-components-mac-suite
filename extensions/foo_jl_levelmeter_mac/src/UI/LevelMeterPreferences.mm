@@ -42,7 +42,7 @@ constexpr CGFloat kHintIndent = 20.0;   // under a checkbox's title
 constexpr CGFloat kTitleY = 20.0;       // as foobar2000's own pages
 constexpr CGFloat kTop = kTitleY + 32;  // below the page title
 
-enum class RowKind { Popup, Slider, Checkbox, ColorPair };
+enum class RowKind { Popup, SmallPopup, Slider, Checkbox, ColorPair };
 
 struct Choice {
     NSString *title;
@@ -55,7 +55,7 @@ struct Choice {
 struct Row {
     RowKind kind = RowKind::Popup;
     int card = 0;
-    NSTextField *heading = nil;     // popup / slider title, colour name
+    NSTextField *heading = nil;     // popup / slider title, colour name, small popup label
     NSControl *control = nil;       // popup, slider, checkbox, or light colour well
     NSColorWell *darkWell = nil;    // colour pair
     NSTextField *value = nil;       // slider value or note
@@ -228,6 +228,15 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     return r;
 }
 
+// A popup beside a small label, lined up with the colour pairs' wells.
+- (Row)smallPopup:(NSString *)title choices:(std::vector<Choice>)choices
+              get:(std::function<int()>)get set:(std::function<void(int)>)set hint:(NSString *)hint {
+    Row r = [self popup:title choices:std::move(choices) get:std::move(get) set:std::move(set) hint:hint];
+    r.kind = RowKind::SmallPopup;
+    r.heading.font = [NSFont systemFontOfSize:11];
+    return r;
+}
+
 - (Row)slider:(NSString *)title min:(int)lo max:(int)hi
           get:(std::function<int()>)get set:(std::function<void(int)>)set
        format:(std::function<NSString *(int)>)format hint:(NSString *)hint {
@@ -382,11 +391,14 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
                              }
                             hint:nil]];
     }
-    for (int i = 0; i < kColorCount; ++i) {
-        [self colorPair:i hint:i == kColorCount - 1
-            ? @"Editing a colour switches Theme to Custom. The Vintage and Dark faces keep their own colours."
-            : nil];
-    }
+    for (int i = 0; i < kColorCount; ++i) [self colorPair:i hint:nil];
+    // Which set is drawn: in ColorMode order
+    [self addRow:[self smallPopup:@"Use"
+                          choices:{{@"System", ColorModeSystem}, {@"Light mode", ColorModeLight},
+                                   {@"Dark mode", ColorModeDark}}
+                              get:[] { return getColorMode(); } set:[](int v) { setConfigInt(kKeyColorMode, v); }
+                             hint:@"Editing a colour switches Theme to Custom. The Vintage and Dark faces keep their "
+                                   "own colours. System follows foobar2000's light or dark appearance."]];
     {
         auto [g, s] = boolKey(kKeyGlass, kDefaultGlass);
         [self addRow:[self checkbox:@"Glass background" get:g set:s
@@ -555,7 +567,8 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 
 - (void)loadValueOfRow:(Row &)r {
     switch (r.kind) {
-        case RowKind::Popup: {
+        case RowKind::Popup:
+        case RowKind::SmallPopup: {
             NSPopUpButton *p = (NSPopUpButton *)r.control;
             if (![p selectItemWithTag:r.get()]) [p selectItemAtIndex:0];
             break;
@@ -596,6 +609,14 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
             y += [self placeHint:r.hint x:x y:y width:w];
             y += kRowGap;
             break;
+        case RowKind::SmallPopup:
+            // Label and popup in the colour pairs' columns
+            r.heading.frame = NSMakeRect(x, y + 5, 80, 15);
+            r.control.frame = NSMakeRect(x + 82, y, w - 80, 26);
+            y += 30;
+            y += [self placeHint:r.hint x:x y:y width:w];
+            y += kRowGap;
+            break;
         case RowKind::Slider: {
             r.heading.frame = NSMakeRect(x, y, w * 0.5, 17);
             // While disabled the value gives way to a note saying why.
@@ -625,7 +646,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
             r.darkWell.frame = NSMakeRect(x + 168, y, 36, 22);
             r.darkCaption.frame = NSMakeRect(x + 208, y + 4, 40, 15);
             y += 28;
-            // The last pair carries the colours' hint and closes the group.
+            // A pair with a hint closes the group.
             if (r.hint) {
                 y += [self placeHint:r.hint x:x y:y width:w];
                 y += kRowGap;
@@ -678,6 +699,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     Row &r = _rows[(size_t)sender.tag];
     switch (r.kind) {
         case RowKind::Popup:
+        case RowKind::SmallPopup:
             r.set((int)((NSPopUpButton *)r.control).selectedItem.tag);
             break;
         case RowKind::Slider: {

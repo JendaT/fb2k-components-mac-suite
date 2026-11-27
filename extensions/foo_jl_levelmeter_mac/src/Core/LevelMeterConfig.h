@@ -25,6 +25,14 @@ static const GUID guid_preferences_page = {
     {0xA3, 0x93, 0x68, 0x5A, 0x0F, 0x1D, 0x92, 0x71}
 };
 
+// Which colour set the meter draws: the one for foobar2000's appearance, or
+// always the light or the dark one
+enum ColorMode {
+    ColorModeSystem = 0,
+    ColorModeLight = 1,
+    ColorModeDark = 2
+};
+
 // --- Ranges and defaults ---
 constexpr int kDefaultStyle          = (int)MeterStyle::Digital;
 constexpr int kDefaultOrientation    = (int)Orientation::Auto;
@@ -68,6 +76,7 @@ constexpr bool kDefaultPeakLed       = true;
 constexpr int kDefaultPeakLedDb      = -1;
 constexpr int kMinPeakLedDb          = -20;
 constexpr bool kDefaultGlass         = false;
+constexpr int kDefaultColorMode      = ColorModeSystem;
 
 // --- Config keys (stored under kConfigPrefix) ---
 static const char* const kConfigPrefix      = "foo_jl_levelmeter.";
@@ -104,6 +113,7 @@ static const char* const kKeyPeakLed        = "peak_led";
 static const char* const kKeyPeakLedDb      = "peak_led_db";
 static const char* const kKeyGlass          = "glass_background";
 static const char* const kKeyTheme          = "theme";
+static const char* const kKeyColorMode      = "color_mode";   // ColorMode: which colour set is drawn
 // Colours: background, text, safe, warn, over, loudness
 constexpr int kColorCount = 6;
 static const char* const kKeyColorLight[kColorCount] = {
@@ -177,6 +187,10 @@ inline int getTextSize() {
     const int64_t v = getConfigInt(kKeyTextSize, kDefaultTextSize);
     for (int size : kTextSizes) if (size == v) return size;
     return kDefaultTextSize;
+}
+
+inline int getColorMode() {
+    return getConfigIntClamped(kKeyColorMode, kDefaultColorMode, ColorModeSystem, ColorModeDark);
 }
 
 inline bool getShowCorrelation() {
