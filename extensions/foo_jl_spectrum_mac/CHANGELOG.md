@@ -2,7 +2,7 @@
 
 All notable changes to Spectrum Analyzer will be documented in this file.
 
-## [Unreleased]
+## [1.1.2] - 2026-11-27
 
 ### Added
 - **Light or dark colours**: "Use" under Appearance draws the panel with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).

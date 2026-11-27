@@ -50,8 +50,8 @@
 #define TIDAL_VERSION_INT 041
 
 // Spectrum Analyzer
-#define SPECTRUM_VERSION "1.1.1"
-#define SPECTRUM_VERSION_INT 111
+#define SPECTRUM_VERSION "1.1.2"
+#define SPECTRUM_VERSION_INT 112
 
 // Vectorscope
 #define VECTORSCOPE_VERSION "1.1.2"
