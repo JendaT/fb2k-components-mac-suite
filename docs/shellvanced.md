@@ -1,6 +1,6 @@
 # ShellVanced
 
-A Spotify-style shell element: a sidebar with "Your Library" (playlists and artists), a main page that hosts AlbumViewVanced or SimPlaylist, and back/forward navigation. Playback always goes through the single **Now Playing** up-next list (see `shared/UpNext.h`). PlayVanced's Up Next popover shows that list.
+A Spotify-style shell element: a sidebar with "Your Library" (playlists and artists), a main page that hosts AlbumViewVanced or shows the shell's own album and playlist pages, and back/forward navigation. Playback always goes through the single **Now Playing** up-next list (see `shared/UpNext.h`). PlayVanced's Up Next popover shows that list.
 
 ## Pages
 
@@ -8,18 +8,29 @@ A Spotify-style shell element: a sidebar with "Your Library" (playlists and arti
 |------|----------------|-------|
 | Albums | AlbumViewVanced | ⌘F / ⌘L focus its search field. Click a card opens the Album page (after the double-click interval); double-click plays; cards stay draggable |
 | Album | Album page (tracks of one edition: artist + title + year) | Opened from a card; restores after relaunch by scanning the library |
-| Playlist | SimPlaylist with `vanced=1` | Selecting a playlist makes it the active playlist (SimPlaylist shows the active playlist) |
+| Playlist | Playlist page (one playlist, by name) | See below. Selecting a playlist still makes it foobar's active playlist |
 | Artist | AlbumViewVanced with `setArtistFilter:` + artist header | Header: artist photo (Deezer, optionally Spotify; or round album-cover fallback), counts, Play / Shuffle |
 
 Missing components show a placeholder instead of the page.
 
 The **Albums** item is pinned above the scrolling library list. 🔍 in the "Your Library" header filters playlists and artists as you type (↓ moves into the results, Esc closes).
 
+## Playlist page
+
+- **Header**: 2×2 mosaic of the first four distinct album covers, name, song count and total length, Play, Shuffle (shuffled copy into Now Playing; foobar's playback order is untouched), ⋯ (Rename, Delete, Play Next, Add to Queue), 🔍 filter.
+- **Rows**: number (▶ on hover, speaker on the playing track), cover thumbnail, title over artist, album (hidden when narrow), rating stars (only when a rating command exists in foobar's context menu; click a star to rate, click the current value to clear), length.
+- **Play**: double-click, Return or the hover ▶ plays the playlist into Now Playing from that track; the queue is kept when SimPlaylist's "double-click preserves queue" setting is on (default).
+- **Edit**: Delete removes; drag to reorder (⌥-drag copies); drop tracks or files to insert; ⌘Z / ⇧⌘Z undo and redo through foobar's playlist undo. Every edit checks the tracks are still where they were; if the playlist changed underneath, mismatched items are skipped. Locked playlists refuse edits.
+- **Right-click**: Play, Play Next, Add to Queue, Remove, Add to Playlist ▸ (or New Playlist…), Go to Album, Go to Artist, More ▸ (foobar's full context menu).
+- **Filter**: ⌘F or 🔍; matches title, artist and album, ignoring case and accents; ↓ moves into the results, Esc closes. While filtered, the header's Play, Shuffle, Play Next and Add to Queue use only the matching tracks (a row's double-click still plays the whole playlist from that track), and reordering is off.
+- **Playing marker**: shown only when Now Playing was started from this playlist (source label equals the playlist name); a rename carries the label along.
+- Sidebar playlist rows show the same mosaic (small) and the song count.
+
 ## Shortcuts
 
 | Key | Action |
 |-----|--------|
-| ⌘F / ⌘L | Focus Albums search |
+| ⌘F / ⌘L | Focus Albums search; on a playlist page, open its filter |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘1 | Albums |
 | ⌘N | New playlist (inline rename) |

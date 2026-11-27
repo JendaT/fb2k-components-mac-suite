@@ -6,7 +6,7 @@
 - **Scaffold**: Initial component with the `ShellVanced` layout element.
 - **Element hosting**: Embeds AlbumViewVanced via its ui_element; shows a placeholder when it isn't installed.
 - **Sidebar**: Source-list sidebar with Albums home, "Your Library" header, Playlists/Artists filter chips and playlist item counts (Now Playing hidden).
-- **Playlists**: Select to open in SimPlaylist; + / ⌘N creates and renames inline; context menu Play, Rename, Delete; drop tracks or files to append.
+- **Playlists**: Select to open the playlist page; + / ⌘N creates and renames inline; context menu Play, Rename, Delete; drop tracks or files to append.
 - **Navigation**: Back/forward history, destination title bar, collapsible sidebar; last page, sidebar width and filter persist.
 - **Artists**: Sidebar artist list with round photos; artist page with header (photo, counts, Play / Shuffle) over the artist's albums and "Appears on".
 - **Artist photos**: Deezer lookup with strict same-name disambiguation; falls back to the newest album cover, then initials; cached on disk.
@@ -15,6 +15,8 @@
 - **Library search**: 🔍 in "Your Library" filters playlists and artists as you type.
 - **Pinned Albums**: The Albums item stays above the scrolling library list.
 - **Spotify photos**: Optional fallback for artists without a real Deezer photo; Client ID/Secret in Preferences → Display → ShellVanced (Keychain), paced and rate-limit aware.
+- **Playlist page**: Spotify-style page replaces SimPlaylist: cover mosaic header, Play / Shuffle, two-line rows with thumbnails, album and rating columns; ⌘F filter; Delete, drag to reorder, drop to add, ⌘Z undo; right-click Play Next, Add to Queue, Add to Playlist, Go to Album/Artist and foobar's full menu.
+- **Sidebar playlists**: Cover mosaic thumbnail and song count.
 
 ### Removed
 - **Key dump**: Spike logging of foobar's main-menu shortcuts.

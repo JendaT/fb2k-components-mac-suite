@@ -697,7 +697,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
-- **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced and SimPlaylist pages
+- **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced pages and its own album and playlist pages
 - **Playlists**: Open, play into Now Playing, create (⌘N), rename, delete, drop to append
 - **Artists**: Artist page with Deezer photo header, Play / Shuffle, albums plus "Appears on"
 - **Navigation**: Back/forward history, collapsible sidebar, last page restored
@@ -706,6 +706,8 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Library search**: 🔍 in "Your Library" filters playlists and artists as you type
 - **Pinned Albums**: The Albums item stays above the scrolling library list
 - **Spotify photos**: Optional fallback for artists without a real Deezer photo; Client ID/Secret in Preferences → Display → ShellVanced (Keychain), paced and rate-limit aware
+- **Playlist page**: Spotify-style page replaces SimPlaylist: cover mosaic header, Play / Shuffle, two-line rows with thumbnails, album and rating columns; ⌘F filter; Delete, drag to reorder, drop to add, ⌘Z undo; right-click Play Next, Add to Queue, Add to Playlist, Go to Album/Artist and foobar's full menu
+- **Sidebar playlists**: Cover mosaic thumbnail and song count
 
 #### Fixed
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)
