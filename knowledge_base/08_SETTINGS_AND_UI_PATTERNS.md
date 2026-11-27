@@ -189,6 +189,93 @@ macOS uses bottom-left origin by default. For top-down layout (like Windows), cr
 }
 ```
 
+### Card Design: Container Cards (Intake)
+
+The suite's newer preferences pages (Waveform Seekbar, SimPlaylist, Intake)
+put settings in rounded cards 302 pt wide, in columns that follow the
+pane's width. Intake builds each card as a self-contained container; the two
+references place every control on the page with frames.
+
+Code: `extensions/foo_jl_intake_mac/src/UI/IntakePrefsCards.h` (card,
+wrapping label), `IntakePrefsPage.h` (page, scroll view),
+`src/Core/IntakePrefsLayout.h` (column rule, card frames; plain C++, unit
+tested). Status: built 2026-11-27, offscreen AppKit tests pass; the in-app
+check is pending.
+
+| | Waveform Seekbar | SimPlaylist | Intake |
+|---|---|---|---|
+| Controls | Page subviews, framed from a y that advances; the box inserted behind them | The same; each card's views kept in a list | Inside the card: one NSBox holding one vertical NSStackView (Auto Layout) |
+| Card height | The y advance at build time; a hint reserves lines for text that changes | The y advance; a note that changes height moves the views under it by hand (`showNote:`) | The stack's `fittingSize` height plus 2 × 14 pt padding |
+| Column switch | Removes every view, builds the page again, reloads the settings | Moves each card's view list (`moveViews`) | Moves each card's box (origin only) |
+| Columns | 2-3 | 2-4, `columnsForWidth` with 16 pt hysteresis | 1-3, the same rule |
+
+**The pattern:**
+
+1. **Card = NSBox + one stack.** NSBoxCustom, no title, radius 8, 1 pt
+   `separatorColor` border, `labelColor` at 0.035 as fill,
+   `contentViewMargins` zero (NSBox insets its content by default). Its
+   content view holds one vertical NSStackView with
+   `translatesAutoresizingMaskIntoConstraints = NO`, a required width (274
+   for a 302 card), top and leading pinned 14 pt in, and **no bottom pin**:
+   the box's content view keeps autoresizing constraints, so a required
+   bottom pin fights a text that grows.
+2. **Measure.** The box is the card's width by the stack's
+   `fittingSize.height` + 28, rounded up. Set the frame only when it
+   differs.
+3. **Exact wrap widths up front.** Every wrapping label gets its real width
+   when it is built: 274, 254 under a checkbox (20 pt hint indent), less
+   beside a label column. A label that starts at a guess and corrects
+   itself after a layout pass is measured too tall the first time, and
+   nothing measures it again.
+4. **Frame-placed page.** The page is flipped, framed by hand (autoresizing
+   mask 0), with **no constraints to the clip view or scroll view**:
+   constraints from the page reach the preferences host, which then keeps
+   the pane at the page's minimum width (Intake's old page held it at about
+   561 pt whatever the window did). A scroll view subclass overrides both
+   `setFrame:` and `setFrameSize:` and fits the columns each time (the host
+   sets the frame before adding the view; window resizes set it too). The
+   column count comes from the scroll view's width less a legacy vertical
+   scroller, so a scroller appearing never changes it.
+5. **Column switch moves, never rebuilds.** Only the boxes' origins change
+   (and a wide card's width), so a field being edited keeps its text and
+   its field editor. The Tab order is chained once, by card; rebuilding it
+   would close the loop again and undo the join to the host's key view
+   loop.
+6. **One reflow trigger.** The wrapping label subclass overrides
+   `invalidateIntrinsicContentSize` (text, attributed text, font and wrap
+   width changes all call it) and tells the nearest ancestor adopting a
+   small protocol. The page sets `needsLayout`; its `layout` re-measures
+   every card, places the cards and resizes the page (and so the scroll
+   range). There is no list of the places that set a text, async
+   completions included. Change frames only when they differ, and ignore
+   the labels' calls during the page's own pass, or one layout pass asks
+   for another.
+7. **One-column fallback.** A narrow pane gets one column (page 342 pt)
+   instead of a clipped page: the wide card shrinks from 620 to 302 pt
+   (re-measured, not rebuilt) and its table scrolls sideways. Below 342 pt
+   the pane scrolls sideways. Everything that depends on the page's width
+   (the info button at the top right, the intro's wrap width, the wide
+   card) follows every width change.
+
+**Gotchas:**
+
+- **`preferredMaxLayoutWidth` is the alignment rect's width, not the
+  frame's.** An NSTextField label's frame is 4 pt wider than its alignment
+  rect (2 pt each side). Setting `preferredMaxLayoutWidth` from the frame
+  width measures the text 4 pt wider than it is drawn: a text whose
+  one-line width falls within those 4 pt is measured as one line and drawn
+  as two, and the frame hides the second. macOS avoids leaving one word
+  alone on the last line, so the visible cut can fall a word or two early
+  (Intake's Library mapping hint stopped at "...the target paths the").
+  Fix: set the wrap width and a required width constraint on the label
+  (`widthAnchor` is the alignment rect's) together, never from a frame.
+- **A row that hugs at its views' compression resistance squeezes them.**
+  A horizontal NSStackView row hugging vertically at 750 ties with its
+  views' vertical compression resistance (750), so Auto Layout may shrink a
+  taller view to the shortest one's height: a two-line value was cut to one
+  line, and a Browse… button squeezed to its heading's height. Rows hug at
+  249; wrapping labels resist vertical compression at 999.
+
 ---
 
 ## 4. Core Graphics Waveform Rendering

@@ -1002,14 +1002,46 @@ default and one Debug line, confirmations: "Ask before Delete local copy"
 (`confirm_gc`) and "Ask before Reject" (`confirm_reject`), configInts, on
 unless 0, default on. Off runs the command at once with no sheet (Reject
 then without a reason) and drops the item's ellipsis from the next menu.
-Execute placement always asks (dry run, then its sheet). A status line
+Execute placement always asks (dry run, then its sheet). A Status card
 (state, CLI version, root count, last error) with Test CLI and Reload now,
-and the income folders in use, headed by the checkbox "Scan income folders
-automatically" (`auto_scan`, B12, a configInt, on unless 0, default on;
+and the income folders in use (a table, a note under it), headed by the
+checkbox "Scan income folders automatically" (`auto_scan`, B12, a
+configInt, on unless 0, default on;
 the hint under it: "Runs intake scan on an income folder 60 s after new
 files stop arriving there. Folders on this Mac are also scanned once at
 startup."), applied at once (see Automatic income scan: Setting).
 configStore (`foo_jl_intake.`), cached; never read on the decorate path.
+
+Layout: the suite's card design (as SimPlaylist's and Waveform Seekbar's
+pages); the pattern and its gotchas are in
+`knowledge_base/08_SETTINGS_AND_UI_PATTERNS.md` (Card design).
+- **Title row:** "Intake" (15 pt) at (20, 20), the (?) info button at the
+  page's top right at every width, the intro line under the title.
+- **Cards,** 302 pt wide (274 pt of content), each setting's name above its
+  field (Browse… right-aligned on the name's row), hints and check results
+  under it: 1 Command-line tool (CLI path, bun), 2 Rules (rules folder),
+  3 Status (the four values, Test CLI with its spinner, Reload now, the
+  result line), 4 Watched folders, 5 Share and library (sections Share
+  links, Library mapping), 6 Row colours, 7 Behaviour (sections
+  Confirmations, Logging), 8 Income folders (the checkbox and its hint, the
+  table, the note). Cards 1 and 2 are each built by one method, so a
+  bundled CLI or a rules wizard replaces one card.
+- **Columns:** 1 to 3; pageWidth(n) = 40 + 302n + 16(n − 1): 342, 660,
+  978. From the scroll view's width less a legacy vertical scroller: one
+  more column once it reaches pageWidth(n + 1) + 16, one fewer once it is
+  under pageWidth(n); below 342 one column, and the pane scrolls sideways.
+  1 column: cards 1-7; 2: 1, 2, 3, 6 | 4, 5, 7; 3: 1, 2, 3 | 4, 5 | 6, 7.
+  Card 8 under the tallest column, 620 pt wide at 2 and 3 columns and 302
+  at 1 (its table then scrolls sideways).
+- **Changes in place:** a column switch moves whole cards, so a field being
+  edited keeps its text; a text that changes height (path checks, the
+  library mapping hint, folder problems, share-link flags, status values,
+  the result line, the income note) re-measures its card and moves the
+  cards under it. Tab order by card, 1 to 8, built once (the info button
+  first, the income table last).
+- **Code:** `src/UI/IntakePrefsPage.h` (page, scroll view),
+  `src/UI/IntakePrefsCards.h` (cards, wrapping label),
+  `src/Core/IntakePrefsLayout.h` (column rule and card frames).
 
 ### Failure behavior
 - **Codes:** CLI codes in `errors[]` are an open set, shown from `msg`/`path`
@@ -1030,8 +1062,8 @@ configStore (`foo_jl_intake.`), cached; never read on the decorate path.
   succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES` or
   `E_CLI_TIMEOUT` (doc 03 "Inert state"). Rows under last-known roots or
   watched folders get a tooltip naming the error, else a console line and the
-  preferences status line explain. Retried on Refresh, Reload now, a change
-  of the CLI path, bun path or rules folder, an FSEvents batch or a mount
+  preferences page's Status card explain. Retried on Refresh, Reload now, a
+  change of the CLI path, bun path or rules folder, an FSEvents batch or a mount
   (other preference changes load nothing, see Reload).
 - **Everything else is per command:** console line + per-root tooltip; never
   modal, never inert. A per-root tooltip stays until the root's status
