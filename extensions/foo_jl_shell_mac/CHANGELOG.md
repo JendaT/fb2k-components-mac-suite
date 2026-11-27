@@ -8,6 +8,7 @@ All notable changes to JL Shell will be documented in this file.
 - **First public release** (experimental): try it from SimPlaylist's Preferences › Try JL Shell. Same code as 0.1.3, version bumped only.
 - **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, full-bleed titlebar, applied live to open shells; the layout line's regions count only under "From the layout line", and diagnostics (frame meter, log file) need `meter=1`.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls, slim waveform) or "Waveform on top" (full-width waveform with its ruler, controls in the bar below), switched live; panels sit 8 pt apart and sidebar and inspector widths are remembered.
+- **Look**: Glass (default) or Solid in Preferences, switched live; regions are rounded panels on a blurred window background, Liquid Glass only on the player bar and waveform band (macOS 26 and later); Reduce Transparency uses Solid.
 
 ## [0.1.3] - 2026-11-05
 

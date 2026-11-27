@@ -5,7 +5,10 @@
 
 #import "JLShellPages.h"
 #import "JLShellHost.h"
+#import "JLShellMenu.h"
 #import "JLShellSlot.h"
+
+#include "../Core/ShellGeometry.h"
 
 #include <sys/resource.h>
 
@@ -34,10 +37,28 @@ static NSString* JLShellPageTitle(NSString* element) {
     return titles[element] ?: JLShellElementDisplayName(element) ?: element;
 }
 
+/// The header's empty space shows the shell menu.
+@interface JLShellPagesHeaderView : NSView
+@end
+
+@implementation JLShellPagesHeaderView
+
+- (NSSize)intrinsicContentSize {
+    return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
+}
+
+- (NSMenu*)menuForEvent:(NSEvent*)event {
+    return JLShellMenuFor(self) ?: [super menuForEvent:event];
+}
+
+@end
+
 @implementation JLShellPagesViewController {
     NSArray<NSString*>* _elements;
     NSArray<NSString*>* _titles;
     NSMutableArray<JLShellSlotViewController*>* _pages;
+    JLShellPagesHeaderView* _header;
+    NSLayoutConstraint* _headerHeight;
     NSSegmentedControl* _switcher;
     NSInteger _selected;
     BOOL _diagnostics;
@@ -74,20 +95,26 @@ static NSString* JLShellPageTitle(NSString* element) {
     [super viewDidLoad];
     NSView* root = self.view;
 
-    if (_elements.count == 0) {
-        [(JLShellSlotView*)root showPlaceholder:@"No pages configured"];
-        return;
-    }
+    _header = [[JLShellPagesHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 480, jlshell::kHeaderHeight)];
+    _header.translatesAutoresizingMaskIntoConstraints = NO;
+    JLShellMakeFlexible(_header);
+    [root addSubview:_header];
 
     JLShellSlotView* pageArea = [[JLShellSlotView alloc] initWithFrame:root.bounds];
     pageArea.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:pageArea];
 
-    // Pages and the switcher stay inside the safe area: when the content
-    // extends beneath the floating sidebar or a full-bleed titlebar, hosted
-    // components would otherwise draw under the glass.
+    // Pages and the header stay inside the safe area: when the content
+    // extends beneath a full-bleed titlebar, hosted components would
+    // otherwise draw under it.
     NSLayoutGuide* safe = root.safeAreaLayoutGuide;
+    _headerHeight = [_header.heightAnchor constraintEqualToConstant:0];
     NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
+        [_header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+        [_header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+        [_header.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        _headerHeight,
+        [pageArea.topAnchor constraintEqualToAnchor:_header.bottomAnchor],
         [pageArea.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [pageArea.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [pageArea.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
@@ -98,20 +125,30 @@ static NSString* JLShellPageTitle(NSString* element) {
                                                       trackingMode:NSSegmentSwitchTrackingSelectOne
                                                             target:self
                                                             action:@selector(switchPage:)];
+        _switcher.controlSize = NSControlSizeRegular;  // draws its own glass on macOS 26 and later
         _switcher.translatesAutoresizingMaskIntoConstraints = NO;
-        [root addSubview:_switcher];
-        // Centred and unconstrained in width: it never pushes the content area.
+        [_header addSubview:_switcher];
+        // Centred, and never past 8 pt from the edges; unconstrained in
+        // width, so it never pushes the content area.
+        NSLayoutConstraint* centred = [_switcher.centerXAnchor constraintEqualToAnchor:_header.centerXAnchor];
+        centred.priority = NSLayoutPriorityDefaultHigh;
         [constraints addObjectsFromArray:@[
-            [_switcher.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
-            [_switcher.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-            [pageArea.topAnchor constraintEqualToAnchor:_switcher.bottomAnchor constant:8],
+            [_switcher.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
+            centred,
+            [_switcher.leadingAnchor constraintGreaterThanOrEqualToAnchor:_header.leadingAnchor constant:8],
+            [_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:_header.trailingAnchor constant:-8],
         ]];
-    } else {
-        [constraints addObject:[pageArea.topAnchor constraintEqualToAnchor:safe.topAnchor]];
     }
-    for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
+    for (NSLayoutConstraint* constraint in constraints) {
+        if (constraint.priority > 999) constraint.priority = 999;
+    }
     [NSLayoutConstraint activateConstraints:constraints];
+    [self installAccessory];
 
+    if (_elements.count == 0) {
+        [pageArea showPlaceholder:@"No pages configured"];
+        return;
+    }
     for (NSString* element in _elements) {
         JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:@"page"];
         [self addChildViewController:page];
@@ -121,6 +158,35 @@ static NSString* JLShellPageTitle(NSString* element) {
     }
 
     [self selectPage:0];
+}
+
+- (void)setTrailingAccessory:(NSView*)accessory {
+    if (accessory == _trailingAccessory) return;
+    [_trailingAccessory removeFromSuperview];  // its constraints go with it
+    _trailingAccessory = accessory;
+    if (self.isViewLoaded) [self installAccessory];
+}
+
+/// Puts the accessory in the header, and the header in or out.
+- (void)installAccessory {
+    NSView* accessory = _trailingAccessory;
+    if (accessory) {
+        accessory.translatesAutoresizingMaskIntoConstraints = NO;
+        [_header addSubview:accessory];
+        NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
+            [accessory.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor constant:-8],
+            [accessory.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
+        ]];
+        if (_switcher) {
+            [constraints addObject:[_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:accessory.leadingAnchor
+                                                                                      constant:-8]];
+        }
+        for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
+        [NSLayoutConstraint activateConstraints:constraints];
+    }
+    const BOOL shown = _switcher != nil || accessory != nil;
+    _header.hidden = !shown;
+    _headerHeight.constant = shown ? jlshell::kHeaderHeight : 0;
 }
 
 - (void)viewDidAppear {

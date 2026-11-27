@@ -9,11 +9,14 @@
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
 #import "JLShellPages.h"
+#import "JLShellPanel.h"
 #import "JLShellSlot.h"
+#import "JLShellTheme.h"
 #import "JLShellTransport.h"
 
 #include "../Core/ShellGeometry.h"
 #include "../Core/ShellLayoutParams.h"
+#include "../Core/ShellLook.h"
 #include "../Core/ShellPlan.h"
 #include "../Core/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
@@ -60,6 +63,14 @@ static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& reg
     if (!region) return @"none";
     return edge == jlshell::Edge::Top ? [JLShellString(region->element) stringByAppendingString:@" (top)"]
                                       : JLShellString(region->element);
+}
+
+/// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)".
+static NSString* JLShellLookText(jlshell::Look stored, const jlshell::EffectiveLook& look) {
+    if (look.look == jlshell::Look::Solid) {
+        return stored == jlshell::Look::Glass ? @"solid (reduce transparency)" : @"solid";
+    }
+    return look.liquidGlass ? @"glass" : @"glass (no Liquid Glass)";
 }
 
 static void JLShellShowPreferences(void) {
@@ -180,32 +191,20 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Content
 
-/// The content split item's controller. A split item's controller can't be
-/// replaced while the item is in the split (NSSplitViewItem.h), so the pages
-/// live one level down and are swapped here.
-@interface JLShellContentViewController : NSViewController
-- (void)showPages:(nullable JLShellPagesViewController*)pages;
+/// Tabs mode's content: the pages with no panel around them, as in 0.2.0.
+/// (A split item's controller can't be replaced while the item is in the
+/// split, NSSplitViewItem.h, so the pages live one level down in either mode.)
+@interface JLShellBareContentViewController : JLShellPanelViewController
 @end
 
-@implementation JLShellContentViewController {
-    JLShellPagesViewController* _pages;
-}
+@implementation JLShellBareContentViewController
 
 - (void)loadView {
     self.view = [[JLShellSlotView alloc] initWithFrame:NSMakeRect(0, 0, 480, 400)];
 }
 
-- (void)showPages:(JLShellPagesViewController*)pages {
-    JLShellPagesViewController* old = _pages;
-    _pages = pages;
-    if (old) {
-        [old.view removeFromSuperview];  // disappear callbacks while still a child
-        [old removeFromParentViewController];
-    }
-    if (pages) {
-        [self addChildViewController:pages];
-        JLShellPinView(pages.view, self.view);
-    }
+- (void)setLook:(jlshell::Look)look {
+    // No panel, no look.
 }
 
 @end
@@ -220,10 +219,12 @@ static void JLShellShowPreferences(void) {
     jlshell::LayoutParams _layout;
     jlshell::ShellPlan _plan;     // what is built
     jlshell::Preset _preset;      // for log lines; the plan holds the result
+    jlshell::EffectiveLook _look; // what is drawn for _plan.look (window mode)
+    JLShellCanvasView* _canvas;   // window mode: the root's first subview
     NSSplitViewController* _split;
     NSSplitViewItem* _sidebarItem;
     NSSplitViewItem* _inspectorItem;
-    JLShellContentViewController* _content;
+    JLShellPanelViewController* _content;
     NSMutableArray<JLShellBandViewController*>* _bands;
     NSArray<NSLayoutConstraint*>* _rowConstraints;  // the split's top and bottom, rebuilt with the bands
     JLShellFrameMeter* _meter;
@@ -244,6 +245,7 @@ static void JLShellShowPreferences(void) {
 
 - (void)dealloc {
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
 }
 
 - (void)loadView {
@@ -260,6 +262,7 @@ static void JLShellShowPreferences(void) {
     const jlshell::ShellSettings settings = _layout.tabs ? jlshell::ShellSettings() : jlshell_config::loadSettings();
     _preset = settings.preset;
     _plan = jlshell::makePlan(settings, _layout, JLShellResolver());
+    _look = JLShellCurrentLook(_plan.look);
     root.fullBleed = _plan.fullBleed;
 
     if (_plan.meter) {
@@ -271,6 +274,11 @@ static void JLShellShowPreferences(void) {
     }
     [self logStart];
 
+    // Window mode: the canvas behind everything (tabs mode has none).
+    if (!_plan.tabs) {
+        _canvas = [[JLShellCanvasView alloc] initWithFrame:root.bounds look:_look.look];
+        [root addSubview:_canvas positioned:NSWindowBelow relativeTo:nil];
+    }
     [self buildSplit];
     [self buildBandsForPlan:_plan];
 
@@ -290,6 +298,11 @@ static void JLShellShowPreferences(void) {
                                                selector:@selector(settingsChanged:)
                                                    name:JLShellSettingsChangedNotification
                                                  object:nil];
+        // Reduce Transparency switches the look; Increase Contrast the hairline.
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
+                                                           selector:@selector(accessibilityDisplayOptionsChanged:)
+                                                               name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                                                             object:nil];
     }
 }
 
@@ -297,7 +310,8 @@ static void JLShellShowPreferences(void) {
     NSMutableArray<NSString*>* pages = [NSMutableArray array];
     for (const jlshell::Region& page : _plan.pages) [pages addObject:JLShellString(page.element)];
     NSString* mode = _plan.tabs ? @"tabs mode"
-                                : [NSString stringWithFormat:@"window mode, preset=%s", jlshell::presetToStored(_preset)];
+                                : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
+                                   jlshell::presetToStored(_preset), JLShellLookText(_plan.look, _look)];
     JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ full-bleed=%@ meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
@@ -355,8 +369,10 @@ static void JLShellShowPreferences(void) {
         [_split addSplitViewItem:_sidebarItem];
     }
 
-    _content = [[JLShellContentViewController alloc] initWithNibName:nil bundle:nil];
-    [_content showPages:[self pagesForPlan:_plan]];
+    // Window mode: the pages in a panel. Tabs mode: bare, as in 0.2.0.
+    _content = _plan.tabs ? [[JLShellBareContentViewController alloc] initWithLook:_look.look]
+                          : [[JLShellPanelViewController alloc] initWithLook:_look.look];
+    [_content showChild:[self pagesForPlan:_plan]];
     NSSplitViewItem* contentItem = [NSSplitViewItem splitViewItemWithViewController:_content];
     contentItem.minimumThickness = jlshell::kContentMin;
     contentItem.holdingPriority = jlshell::kContentHolding;
@@ -382,12 +398,15 @@ static void JLShellShowPreferences(void) {
 }
 
 - (NSSplitViewItem*)sideItemFor:(const jlshell::Region&)region inspector:(BOOL)inspector shown:(BOOL)shown {
-    JLShellSlotViewController* slot =
-        [[JLShellSlotViewController alloc] initWithElementName:JLShellString(region.element)
-                                                          slot:inspector ? @"inspector" : @"sidebar"];
+    NSString* element = JLShellString(region.element);
+    NSString* slotName = inspector ? @"inspector" : @"sidebar";
+    // Window mode: a panel around the slot. Tabs mode: the slot alone, as in 0.2.0.
+    NSViewController* controller =
+        _plan.tabs ? [[JLShellSlotViewController alloc] initWithElementName:element slot:slotName]
+                   : [[JLShellPanelViewController alloc] initWithElementName:element slot:slotName look:_look.look];
     // A plain item: the sidebar and inspector behaviours add a material of
-    // their own, which would sit under the shell's panel (P11-9).
-    NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:slot];
+    // their own, which would sit under the shell's panel.
+    NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:controller];
     const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
     item.minimumThickness = metrics.minimum;
     item.maximumThickness = metrics.maximum;
@@ -456,9 +475,12 @@ static void JLShellShowPreferences(void) {
     NSString* controls = (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
     NSString* seekbar = (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
     if (!controls && !seekbar) return nil;
+    const jlshell::BandSurface surface =
+        plan.tabs ? jlshell::tabsBandSurface(JLShellHasLiquidGlass()) : jlshell::bandSurface(_look);
     JLShellBandViewController* band = [[JLShellBandViewController alloc] initWithControls:controls
                                                                                   seekbar:seekbar
-                                                                                     edge:edge];
+                                                                                     edge:edge
+                                                                                  surface:surface];
     [self addChildViewController:band];
     [band placeInView:self.view];
     [_bands addObject:band];
@@ -487,14 +509,14 @@ static void JLShellShowPreferences(void) {
 
     // Apply order: Chrome, Restyle, Sidebar, Inspector, Pages, Band, Pane.
     if (changes & jlshell::Chrome) [self applyFullBleed:target.fullBleed];
-    // Restyle: the look (Glass or Solid) arrives with P11-9.
+    if (changes & jlshell::Restyle) [self applyLook:target.look];
     if (changes & (jlshell::SidebarShown | jlshell::SidebarElement)) {
         [self applySide:NO target:target elementChanged:(changes & jlshell::SidebarElement) != 0];
     }
     if (changes & (jlshell::InspectorShown | jlshell::InspectorElement)) {
         [self applySide:YES target:target elementChanged:(changes & jlshell::InspectorElement) != 0];
     }
-    if (changes & jlshell::Pages) [_content showPages:[self pagesForPlan:target]];
+    if (changes & jlshell::Pages) [_content showChild:[self pagesForPlan:target]];
     // Elements or edges: Playback Controls and the seekbar come back in their
     // new slots; the pages and sides are untouched.
     if (changes & jlshell::Band) [self buildBandsForPlan:target];
@@ -502,9 +524,44 @@ static void JLShellShowPreferences(void) {
 
     _plan = target;
     _preset = settings.preset;
-    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%s full-bleed=%@)",
+    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@)",
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                jlshell::lookToStored(target.look), target.fullBleed ? @"on" : @"off"]);
+                JLShellLookText(target.look, _look), target.fullBleed ? @"on" : @"off"]);
+}
+
+/// Draws `stored` as this system allows (Core/ShellLook.h). When the drawn
+/// look changes: a new canvas in place of the old one, and each band's
+/// surface swapped. Always: every panel restyled and redrawn, including the
+/// sides that haven't loaded yet. Hosted views never leave the window.
+/// Returns whether the drawn look changed.
+- (BOOL)applyLook:(jlshell::Look)stored {
+    const jlshell::EffectiveLook look = JLShellCurrentLook(stored);
+    const BOOL changed = !(look == _look);
+    _look = look;
+    if (changed) {
+        JLShellCanvasView* canvas = [[JLShellCanvasView alloc] initWithFrame:self.view.bounds look:look.look];
+        if (_canvas) {
+            [self.view replaceSubview:_canvas with:canvas];
+        } else {
+            [self.view addSubview:canvas positioned:NSWindowBelow relativeTo:nil];
+        }
+        _canvas = canvas;
+        for (JLShellBandViewController* band in _bands) band.surface = jlshell::bandSurface(look);
+    }
+    for (NSSplitViewItem* item in _split.splitViewItems) {
+        if ([item.viewController isKindOfClass:[JLShellPanelViewController class]]) {
+            ((JLShellPanelViewController*)item.viewController).look = look.look;
+        }
+    }
+    if (_split.isViewLoaded) JLShellRestylePanels(_split.view, look.look);
+    return changed;
+}
+
+- (void)accessibilityDisplayOptionsChanged:(NSNotification*)notification {
+    if (_plan.tabs || !_split) return;
+    if ([self applyLook:_plan.look]) {
+        JLShellLog([NSString stringWithFormat:@"accessibility: look=%@", JLShellLookText(_plan.look, _look)]);
+    }
 }
 
 - (void)applyFullBleed:(BOOL)on {
@@ -532,9 +589,7 @@ static void JLShellShowPreferences(void) {
     CGFloat width = [self wantedWidthForInspector:inspector];
     if (item) {
         if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
-        if ([item.viewController isKindOfClass:[JLShellSlotViewController class]]) {
-            [(JLShellSlotViewController*)item.viewController tearDown];
-        }
+        [[self slotControllerOfItem:item] tearDown];
         [_split removeSplitViewItem:item];
         item = nil;
     }
@@ -577,6 +632,17 @@ static void JLShellShowPreferences(void) {
         context.duration = kSideAnimation;
         item.animator.collapsed = !shown;
     } completionHandler:nil];
+}
+
+/// The slot a side item hosts: the item's controller in tabs mode, the
+/// panel's slot in window mode.
+- (nullable JLShellSlotViewController*)slotControllerOfItem:(NSSplitViewItem*)item {
+    NSViewController* controller = item.viewController;
+    if ([controller isKindOfClass:[JLShellSlotViewController class]]) return (JLShellSlotViewController*)controller;
+    if ([controller isKindOfClass:[JLShellPanelViewController class]]) {
+        return ((JLShellPanelViewController*)controller).slotController;
+    }
+    return nil;
 }
 
 #pragma mark - Side widths

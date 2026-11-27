@@ -3,16 +3,22 @@
 //  foo_jl_shell
 //
 //  A band: a fixed-height strip (not a split) holding the regions on one
-//  edge, the playback controls and/or the seekbar, on a glass surface
-//  (NSGlassEffectView on macOS 26+, a vibrancy view before that). Sizes in
+//  edge, the playback controls and/or the seekbar. Sizes in
 //  Core/ShellGeometry.h: the bottom bar is 76 pt with 60 pt slots, the top
 //  band 136 pt with 120 pt slots. Both slots get jl_slot=slotFor(edge).
+//
+//  The band's view is a plain container: subview 0 is the surface (Liquid
+//  Glass, the panel fill of the look, or tabs mode's vibrancy before macOS
+//  26; Core/ShellLook.h), subview 1 the content holding the slots. A look
+//  change replaces the surface only, so the hosted views never leave the
+//  window.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
 
+#include "../Core/ShellLook.h"
 #include "../Core/ShellPlan.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -29,8 +35,11 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 /// one region alone spans the band.
 - (instancetype)initWithControls:(nullable NSString*)controls
                          seekbar:(nullable NSString*)seekbar
-                            edge:(jlshell::Edge)edge;
+                            edge:(jlshell::Edge)edge
+                         surface:(jlshell::BandSurface)surface;
 @property (nonatomic, readonly) jlshell::Edge edge;
+/// Setting another surface replaces subview 0 only.
+@property (nonatomic) jlshell::BandSurface surface;
 /// Adds the band's view to `root`, kGap from its leading and trailing edges,
 /// with the edge's height, kGap above the bottom (Bottom) or placed by the
 /// top-offset rule (Top). The band owns these constraints.

@@ -6,6 +6,7 @@
 #import "JLShellTransport.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
+#import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
 #include "../Core/ShellGeometry.h"
@@ -24,8 +25,8 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 
 #pragma mark - Views
 
-/// The band's root: flexible, and the shell menu for a right-click nothing
-/// inside handles.
+/// The band's root, a plain container for the surface and the content:
+/// flexible, and the shell menu for a right-click nothing inside handles.
 @interface JLShellBandView : NSView
 @end
 
@@ -86,14 +87,19 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @implementation JLShellBandViewController {
     NSString* _controls;
     NSString* _seekbar;
+    NSView* _surfaceView;
     NSArray<NSLayoutConstraint*>* _placement;
 }
 
-- (instancetype)initWithControls:(NSString*)controls seekbar:(NSString*)seekbar edge:(jlshell::Edge)edge {
+- (instancetype)initWithControls:(NSString*)controls
+                         seekbar:(NSString*)seekbar
+                            edge:(jlshell::Edge)edge
+                         surface:(jlshell::BandSurface)surface {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _controls = [controls copy];
         _seekbar = [seekbar copy];
         _edge = edge;
+        _surface = surface;
     }
     return self;
 }
@@ -106,36 +112,51 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     return _edge == jlshell::Edge::Top ? @"top band" : @"bottom bar";
 }
 
-// The surface. Its content view is pinned to the surface's edges with
-// constraints, whatever view hierarchy the glass builds internally.
-- (NSView*)makeSurfaceWithContent:(NSView*)content {
-    content.translatesAutoresizingMaskIntoConstraints = NO;
+/// The surface for `surface`, filling the band. Liquid Glass gets no content
+/// view: the content is an ordinary sibling above it (NSGlassEffectView.h
+/// defines a z-order only for the glass's own content view), so swapping the
+/// surface never moves the hosted views.
+- (NSView*)makeSurfaceView:(jlshell::BandSurface)surface {
+    const NSRect bounds = self.view.bounds;
+    NSView* view = nil;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
-    if (@available(macOS 26.0, *)) {
-        NSGlassEffectView* glass = [[NSGlassEffectView alloc] initWithFrame:self.view.bounds];
-        glass.cornerRadius = jlshell::kRadius;
-        glass.contentView = content;
-        if ([content isDescendantOf:glass]) {
-            // The glass decides where the content view lives; only add constraints.
-            JLShellPinEdges(content, glass);
-        } else {
-            // Not in the hierarchy yet, so constraints to the glass would throw.
-            content.translatesAutoresizingMaskIntoConstraints = YES;
-            content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-            content.frame = glass.bounds;
+    if (surface == jlshell::BandSurface::LiquidGlass) {
+        if (@available(macOS 26.0, *)) {
+            NSGlassEffectView* glass = [[NSGlassEffectView alloc] initWithFrame:bounds];
+            glass.style = NSGlassEffectViewStyleRegular;
+            glass.cornerRadius = jlshell::kRadius;
+            view = glass;
         }
-        return glass;
     }
 #endif
-    NSVisualEffectView* vibrancy = [[NSVisualEffectView alloc] initWithFrame:self.view.bounds];
-    vibrancy.material = NSVisualEffectMaterialHeaderView;
-    vibrancy.blendingMode = NSVisualEffectBlendingModeWithinWindow;
-    vibrancy.state = NSVisualEffectStateFollowsWindowActiveState;
-    vibrancy.wantsLayer = YES;
-    vibrancy.layer.cornerRadius = jlshell::kRadius;
-    vibrancy.layer.masksToBounds = YES;
-    JLShellPinView(content, vibrancy);
-    return vibrancy;
+    if (!view && (surface == jlshell::BandSurface::GlassFill || surface == jlshell::BandSurface::SolidFill)) {
+        JLShellPanelView* fill = [[JLShellPanelView alloc] initWithFrame:bounds];
+        fill.look = surface == jlshell::BandSurface::SolidFill ? jlshell::Look::Solid : jlshell::Look::Glass;
+        view = fill;
+    }
+    if (!view) {
+        // Vibrancy, and Liquid Glass on a system without it: 0.2.0's surface.
+        NSVisualEffectView* vibrancy = [[NSVisualEffectView alloc] initWithFrame:bounds];
+        vibrancy.material = NSVisualEffectMaterialHeaderView;
+        vibrancy.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+        vibrancy.state = NSVisualEffectStateFollowsWindowActiveState;
+        vibrancy.wantsLayer = YES;
+        vibrancy.layer.cornerRadius = jlshell::kRadius;
+        vibrancy.layer.masksToBounds = YES;
+        view = vibrancy;
+    }
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    return view;
+}
+
+- (void)setSurface:(jlshell::BandSurface)surface {
+    if (surface == _surface) return;
+    _surface = surface;
+    if (!self.isViewLoaded || !_surfaceView) return;
+    NSView* replacement = [self makeSurfaceView:surface];
+    [self.view replaceSubview:_surfaceView with:replacement];  // keeps index 0
+    _surfaceView = replacement;
+    JLShellLog([NSString stringWithFormat:@"band: %@ surface %s", [self edgeName], jlshell::surfaceName(surface)]);
 }
 
 - (nullable NSView*)addSlotForElement:(NSString*)element toContent:(NSView*)content {
@@ -151,11 +172,15 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    NSView* band = self.view;
 
-    JLShellBandContentView* content = [[JLShellBandContentView alloc] initWithFrame:self.view.bounds];
+    _surfaceView = [self makeSurfaceView:_surface];
+    [band addSubview:_surfaceView];  // subview 0
+
+    JLShellBandContentView* content = [[JLShellBandContentView alloc] initWithFrame:band.bounds];
     content.edge = _edge;
-    NSView* surface = [self makeSurfaceWithContent:content];
-    JLShellPinView(surface, self.view);
+    content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [band addSubview:content];  // subview 1, above the surface
 
     content.controlsSlot = [self addSlotForElement:_controls toContent:content];
     content.seekbarSlot = [self addSlotForElement:_seekbar toContent:content];
@@ -163,9 +188,8 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     NSMutableArray<NSString*>* regions = [NSMutableArray array];
     if (_controls.length) [regions addObject:_controls];
     if (_seekbar.length) [regions addObject:_seekbar];
-    JLShellLog([NSString stringWithFormat:@"band: %@ (%@), %@ surface", [self edgeName],
-                [regions componentsJoinedByString:@", "],
-                [surface isKindOfClass:[NSVisualEffectView class]] ? @"vibrancy" : @"glass"]);
+    JLShellLog([NSString stringWithFormat:@"band: %@ (%@), %s surface", [self edgeName],
+                [regions componentsJoinedByString:@", "], jlshell::surfaceName(_surface)]);
 }
 
 - (void)placeInView:(NSView*)root {

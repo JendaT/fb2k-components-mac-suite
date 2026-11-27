@@ -5,7 +5,9 @@
 
 #import "JLShellPreferences.h"
 #import "JLShellHost.h"
+#import "JLShellTheme.h"
 
+#include "../Core/ShellLook.h"
 #include "../Core/ShellPlan.h"
 #include "../Core/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
@@ -30,6 +32,8 @@ constexpr CGFloat kHelperGap = 4;     // control bottom to its helper
 constexpr CGFloat kHelperLine = 13;
 constexpr CGFloat kBottomMargin = 20;
 constexpr CGFloat kPopupWidth = 260;
+constexpr CGFloat kSolidRadioX = 224;
+constexpr CGFloat kRadioWidth = 72;
 const CGFloat kWideHelperWidth = kPageWidth - 2 * JLPrefsLeftMargin;              // 460
 const CGFloat kControlHelperWidth = kPageWidth - kControlX - JLPrefsLeftMargin;   // under a control
 
@@ -53,6 +57,8 @@ const PresetChoice kPresetChoices[] = {
 NSString* const kSidebarTitle = @"Sidebar: Playlist Organizer";
 NSString* const kInspectorTitle = @"Inspector: Biography";
 NSString* const kNotInstalled = @" (not installed)";
+NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
+NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
 
 }  // namespace
 
@@ -62,6 +68,9 @@ NSString* const kNotInstalled = @" (not installed)";
     NSButton* _sidebarCheckbox;
     NSButton* _inspectorCheckbox;
     NSTextField* _panelsHelper;
+    NSButton* _glassRadio;
+    NSButton* _solidRadio;
+    NSTextField* _styleHelper;
     NSButton* _fullBleedCheckbox;
     BOOL _sidebarInstalled;
     BOOL _inspectorInstalled;
@@ -121,6 +130,21 @@ NSString* const kNotInstalled = @" (not installed)";
 
     // --- Appearance ---------------------------------------------------------
     [self addSectionHeader:@"Appearance"];
+    const CGFloat styleRow = [self takeRow];
+    _glassRadio = [NSButton radioButtonWithTitle:@"Glass" target:self action:@selector(styleChanged:)];
+    _glassRadio.frame = NSMakeRect(kControlX, styleRow + 2, kRadioWidth, 18);
+    [page addSubview:_glassRadio];
+    _solidRadio = [NSButton radioButtonWithTitle:@"Solid" target:self action:@selector(styleChanged:)];
+    _solidRadio.frame = NSMakeRect(kSolidRadioX, styleRow + 2, kRadioWidth, 18);
+    [page addSubview:_solidRadio];
+    [self addLabel:@"Style:" beside:_glassRadio];
+    // Shown only when something overrides or limits Glass. The space for the
+    // notes this system can show is kept either way, so the rows below never
+    // move; the macOS version can't change while running, Reduce
+    // Transparency can.
+    NSArray<NSString*>* styleNotes = JLShellHasLiquidGlass() ? @[kReduceTransparencyNote]
+                                                             : @[kNoLiquidGlassNote, kReduceTransparencyNote];
+    _styleHelper = [self addHelperBelow:_glassRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
     _fullBleedCheckbox = [self addCheckbox:@"Full-bleed titlebar" action:@selector(fullBleedChanged:)];
     [self addHelperBelow:_fullBleedCheckbox x:kControlX width:kControlHelperWidth
                    texts:@[@"The panels reach the window buttons and the window title is hidden."] maxLines:2];
@@ -203,6 +227,9 @@ NSString* const kNotInstalled = @" (not installed)";
     _sidebarCheckbox.state = s.sidebar ? NSControlStateValueOn : NSControlStateValueOff;
     _inspectorCheckbox.state = s.inspector ? NSControlStateValueOn : NSControlStateValueOff;
     _fullBleedCheckbox.state = s.fullBleed ? NSControlStateValueOn : NSControlStateValueOff;
+    _glassRadio.state = s.look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
+    _solidRadio.state = s.look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
+    [self updateStyleHelper];
     _sidebarCheckbox.title = _sidebarInstalled ? kSidebarTitle : [kSidebarTitle stringByAppendingString:kNotInstalled];
     _inspectorCheckbox.title =
         _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
@@ -218,6 +245,25 @@ NSString* const kNotInstalled = @" (not installed)";
     _sidebarCheckbox.enabled = !fromLine && _sidebarInstalled;
     _inspectorCheckbox.enabled = !fromLine && _inspectorInstalled;
     _panelsHelper.hidden = !fromLine;
+}
+
+/// The note under Style follows the system: Reduce Transparency, or a
+/// system without Liquid Glass; none otherwise.
+- (void)updateStyleHelper {
+    const bool reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    switch (jlshell::lookNote(reduceTransparency, JLShellHasLiquidGlass())) {
+        case jlshell::LookNote::ReduceTransparency:
+            _styleHelper.stringValue = kReduceTransparencyNote;
+            _styleHelper.hidden = NO;
+            break;
+        case jlshell::LookNote::NoLiquidGlass:
+            _styleHelper.stringValue = kNoLiquidGlassNote;
+            _styleHelper.hidden = NO;
+            break;
+        case jlshell::LookNote::None:
+            _styleHelper.hidden = YES;
+            break;
+    }
 }
 
 - (jlshell::Preset)selectedPreset {
@@ -244,6 +290,14 @@ NSString* const kNotInstalled = @" (not installed)";
 
 - (void)inspectorChanged:(id)sender {
     jlshell_config::saveBool(jlshell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)styleChanged:(NSButton*)sender {
+    const jlshell::Look look = sender == _solidRadio ? jlshell::Look::Solid : jlshell::Look::Glass;
+    _glassRadio.state = look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
+    _solidRadio.state = look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
+    jlshell_config::saveString(jlshell::keys::kAppearance, jlshell::lookToStored(look));
     jlshell_config::postSettingsChanged();
 }
 

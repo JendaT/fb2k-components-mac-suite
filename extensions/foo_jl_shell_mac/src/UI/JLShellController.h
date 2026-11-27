@@ -8,9 +8,14 @@
 //  every size (Core/ShellGeometry.h); hosted components only fill the slot
 //  they are given. Side widths are remembered after a divider drag.
 //
+//  Window mode draws a canvas behind everything and each region as a rounded
+//  panel on it (UI/JLShellPanel.h): Glass (a behind-window blur, translucent
+//  panels, Liquid Glass on the bands from macOS 26) or Solid; Reduce
+//  Transparency gives Solid (Core/ShellLook.h).
+//
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
-//    preset, the sides, full-bleed and the visualisations; the layout line's
+//    preset, the sides, the look, full-bleed and the visualisations; the layout line's
 //    region parameters count only under "From the layout line". Changes
 //    apply live; only the parts that changed are rebuilt.
 //  - mode=tabs: the shell as a tab manager inside a classic layout; reads
