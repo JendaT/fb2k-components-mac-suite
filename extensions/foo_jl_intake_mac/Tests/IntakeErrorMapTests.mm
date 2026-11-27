@@ -3,7 +3,8 @@
 //  foo_jl_intake_mac
 //
 //  Unit tests for IntakeErrorMap: provider-wide vs per-command scope
-//  (PLAN.md 3.4) and the user-facing text for known and unknown codes.
+//  (PLAN.md 3.4) and the user-facing text for known and unknown codes,
+//  E_LOCKED (the CLI's album lock) included.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
@@ -72,6 +73,18 @@ int main(void) {
               "an unknown code on version: per command");
         CHECK(intake::errorScope(CliCommand::Status, "e_no_rules") == ErrorScope::PerCommand,
               "codes are case-sensitive");
+        // E_LOCKED (the CLI's album lock) is per root, like E_BAD_STATUS:
+        // never provider-wide, on any command.
+        const CliCommand lockCommands[] = {CliCommand::Version, CliCommand::Status, CliCommand::Propose,
+                                           CliCommand::Assign,  CliCommand::Approve, CliCommand::Reject,
+                                           CliCommand::Execute, CliCommand::Resume,  CliCommand::Gc,
+                                           CliCommand::Scan};
+        int lockPerCommand = 0;
+        for (CliCommand cmd : lockCommands) {
+            if (intake::errorScope(cmd, "E_LOCKED") == ErrorScope::PerCommand) lockPerCommand++;
+        }
+        CHECK_EQ(lockPerCommand, (int)(sizeof lockCommands / sizeof lockCommands[0]),
+                 "E_LOCKED on any command: per command, never inert");
 
         // --- result scope ---
         g_context = "result-scope";
@@ -89,20 +102,27 @@ int main(void) {
         intake::EnvelopeResult ok;
         ok.outcome = intake::CliOutcome::Ok;
         CHECK(intake::resultScope(CliCommand::Status, ok) == ErrorScope::PerCommand, "Ok: nothing provider-wide");
+        intake::EnvelopeResult locked;
+        locked.outcome = intake::CliOutcome::Failed;
+        locked.errors = {err("E_LOCKED", "root is busy", "/r/a")};
+        CHECK(intake::resultScope(CliCommand::Propose, locked) == ErrorScope::PerCommand &&
+                  intake::resultScope(CliCommand::Execute, locked) == ErrorScope::PerCommand &&
+                  intake::resultScope(CliCommand::Status, locked) == ErrorScope::PerCommand,
+              "an E_LOCKED result: per command");
 
         // --- text ---
         g_context = "text";
         const char *known[] = {"E_NO_CLI", "E_CLI_TIMEOUT", "E_NO_RULES", "E_NO_JOURNAL", "E_INTERNAL",
                                "E_BAD_ARGS", "E_BAD_STATUS", "E_NOT_FOUND", "E_PARSE", "E_NO_TARGET",
                                "E_NO_EVIDENCE", "E_VERIFY", "E_TARGET_EXISTS", "E_EXISTS", "E_ARCHIVE",
-                               "E_ARCHIVE_TOOL"};
+                               "E_ARCHIVE_TOOL", "E_LOCKED"};
         int withText = 0;
         for (const char *code : known) {
             const char *text = intake::knownErrorText(code);
             if (text && *text) withText++;
         }
         CHECK_EQ(withText, (int)(sizeof known / sizeof known[0]),
-                 "every code CLI 0.2.1 emits, plus the host codes, has a short text");
+                 "every code CLI 0.2.1 emits, plus the host codes and E_LOCKED, has a short text");
         CHECK(intake::knownErrorText("E_MOCK_UNKNOWN_CODE") == nullptr, "an unknown code has no fixed text");
 
         CHECK(intake::renderError(err("E_NO_RULES")) == "Intake rules not configured",
@@ -110,6 +130,16 @@ int main(void) {
         CHECK(intake::renderError(err("E_BAD_STATUS", "cannot approve from status placed", "/r/a")) ==
                   "Not allowed in the current state: cannot approve from status placed (/r/a)",
               "known code: phrase, msg, path");
+        // The CLI's E_LOCKED msg (tools/intake lock.ts lockedError): the
+        // holder's command, pid and host; path the root dir.
+        const char *lockMsg = "root is busy: locked by \"execute\" (pid 4242 on fixture-host); try again later";
+        CHECK(intake::knownErrorText("E_LOCKED") == std::string("Album busy, try again"), "E_LOCKED: its phrase");
+        CHECK(intake::renderError(err("E_LOCKED", lockMsg)) == std::string("Album busy, try again: ") + lockMsg,
+              "E_LOCKED: phrase, then the holder");
+        CHECK(intake::renderError(err("E_LOCKED", lockMsg, "/income/dump/Fixture Album")) ==
+                  std::string("Album busy, try again: ") + lockMsg + " (/income/dump/Fixture Album)",
+              "E_LOCKED with its root dir: the path appended");
+        CHECK(intake::renderError(err("E_LOCKED")) == "Album busy, try again", "E_LOCKED without msg: the phrase");
         CHECK(intake::renderError(err("E_MOCK_UNKNOWN_CODE", "mock: an error code no consumer knows", "/r")) ==
                   "mock: an error code no consumer knows (/r)",
               "unknown code: rendered from msg and path");

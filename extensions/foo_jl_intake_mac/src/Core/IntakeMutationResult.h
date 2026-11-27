@@ -35,7 +35,8 @@
 //   3. an error matching no root (no path and no id in its msg, a path
 //      outside them) is the command's own: it goes to every failed root
 //      left without one.
-//  E_BAD_STATUS on one root therefore never touches the others.
+//  E_BAD_STATUS or E_LOCKED (the CLI's album lock, path the root dir) on
+//  one root therefore never touches the others.
 //  Host-synthesized results (E_NO_CLI, E_CLI_TIMEOUT at the hard cap) fail
 //  every named root with that text. Cancelled has no errors.
 //

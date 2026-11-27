@@ -1006,7 +1006,14 @@ configStore (`foo_jl_intake.`), cached; never read on the decorate path.
   as per-command errors (`E_BAD_ARGS`, `E_INTERNAL` included); handled
   specifically: `E_NO_RULES` (see inert), `E_NO_JOURNAL`, `E_BAD_STATUS`.
   Host-synthesised: `E_NO_CLI` (binary missing or not executable, spawn
-  failure, no valid envelope) and `E_CLI_TIMEOUT`.
+  failure, no valid envelope) and `E_CLI_TIMEOUT`. A known code gets a
+  short phrase before its `msg` ("Not allowed in the current state: …" for
+  `E_BAD_STATUS`). `E_LOCKED` comes with the CLI's album lock (not in doc
+  03 yet): another intake process held that root's lock past a 5 s wait
+  (Execute holds it for the whole copy); `path` is the root dir, `msg`
+  names the holder's command, pid and host. It reads "Album busy, try
+  again: <msg>" and is per root like `E_BAD_STATUS`: that root's tooltip,
+  the call's other roots unaffected, never inert.
 - **Inert** only on a failed version gate, or while no `status` load has
   succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES` or
   `E_CLI_TIMEOUT` (doc 03 "Inert state"). Rows under last-known roots or

@@ -14,7 +14,9 @@
 //  propose on two virtual roots sharing one folder. B9: gc results (done,
 //  E_VERIFY naming placed.target_path, E_NO_JOURNAL naming the root folder,
 //  a partial with E_BAD_STATUS), synthetic and from the mock's gc states
-//  (placed-gc_done, gc-e_verify, gc-e_no_journal).
+//  (placed-gc_done, gc-e_verify, gc-e_no_journal). E_LOCKED (the CLI's
+//  album lock, path the root dir) on one root of a propose or an execute:
+//  that root's tooltip only, the others succeed, never inert.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm src/Core/IntakePath.mm
 // TEST_DEPS: src/Core/IntakeLog.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
@@ -24,6 +26,7 @@
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeCommandArgs.h"
+#include "../src/Core/IntakeErrorMap.h"
 #include "../src/Core/IntakeMutationResult.h"
 #include "../src/Core/IntakeRootErrors.h"
 #include "../src/Core/IntakeStatusModel.h"
@@ -203,6 +206,49 @@ static void testHostAndNfd() {
     MutationOutcome quiet = summarizeMutation(CliCommand::Approve, roots,
                                               env(CliOutcome::Partial, rows({"itk_0000000b"}), {}));
     CHECK(quiet.failedWithoutError == std::vector<std::string>({"itk_0000000c"}), "failed without an error is noted");
+}
+
+// E_LOCKED: another intake process held one root's album lock past the
+// CLI's 5 s wait (Execute holds it for the whole copy). Path the root dir,
+// msg the holder; the CLI goes on with the other roots, as with
+// E_BAD_STATUS.
+static void testLocked() {
+    const std::string lockMsg = "root is busy: locked by \"execute\" (pid 4242 on fixture-host); try again later";
+    const std::string busyDir = kDump + "Fixture Artist - Busy Album";
+    const std::vector<MutationRoot> roots = {root("itk_0000000b", kDump + "Fixture Artist - First", IntakeStatus::Resolved),
+                                             root("itk_0000000c", busyDir, IntakeStatus::Resolved),
+                                             root("itk_0000000d", kDump + "Fixture Artist - Third", IntakeStatus::Resolved)};
+    const struct {
+        CliCommand command;
+        const char *name;
+    } commands[] = {{CliCommand::Propose, "propose"}, {CliCommand::Execute, "execute"}};
+    for (const auto &c : commands) {
+        g_context = std::string("locked/") + c.name;
+        const EnvelopeResult partial = env(CliOutcome::Partial, rows({"itk_0000000b", "itk_0000000d"}),
+                                           {err("E_LOCKED", lockMsg.c_str(), busyDir)});
+        MutationOutcome o = summarizeMutation(c.command, roots, partial);
+        CHECK(o.succeeded == std::vector<std::string>({"itk_0000000b", "itk_0000000d"}), "the others succeed");
+        CHECK(o.rootErrors.size() == 1 && o.failedWithoutError.empty(), "one root failed, with its error");
+        CHECK(errorFor(o, "itk_0000000c") == std::string(c.name) + ": Album busy, try again: " + lockMsg,
+              "the busy root's tooltip, without repeating its folder");
+        CHECK(errorFor(o, "itk_0000000b") == "<none>" && errorFor(o, "itk_0000000d") == "<none>",
+              "never broadcast to the others");
+        CHECK(o.isError && o.consoleLine == std::string(c.name) + ": done for 2 of 3 roots; Album busy, try again: " +
+                                                lockMsg + " (" + busyDir + ")",
+              "console: n of m, the path kept");
+        CHECK(resultScope(c.command, partial) == ErrorScope::PerCommand, "not inert");
+
+        // Exit 2: the call named only the busy root.
+        const EnvelopeResult failed = env(CliOutcome::Failed, nil, {err("E_LOCKED", lockMsg.c_str(), busyDir)});
+        MutationOutcome alone = summarizeMutation(c.command, {roots[1]}, failed);
+        CHECK(alone.succeeded.empty() &&
+                  errorFor(alone, "itk_0000000c") == std::string(c.name) + ": Album busy, try again: " + lockMsg,
+              "exit 2, one root: its tooltip");
+        CHECK(alone.isError && alone.consoleLine == std::string(c.name) + " failed for 1 root: Album busy, try again: " +
+                                                        lockMsg + " (" + busyDir + ")",
+              "exit 2: the failed line");
+        CHECK(resultScope(c.command, failed) == ErrorScope::PerCommand, "exit 2: not inert either");
+    }
 }
 
 static void testErrorStore() {
@@ -776,6 +822,7 @@ int main() {
         testFailedGeneral();
         testSharedFolder();
         testHostAndNfd();
+        testLocked();
         testErrorStore();
         testErrorStoreInFlight();
         testErrorStoreTimeouts();

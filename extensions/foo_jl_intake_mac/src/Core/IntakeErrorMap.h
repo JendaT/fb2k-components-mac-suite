@@ -12,7 +12,8 @@
 //     line, one console line). A failed version gate is also provider-wide;
 //     the gate (B2) decides that itself.
 //   - PerCommand: everything else, E_INTERNAL included (an uncaught throw
-//     inside one CLI call, CLI 0.2.1+), and every error of a mutating or
+//     inside one CLI call, CLI 0.2.1+) and E_LOCKED (another intake process
+//     holds that root's album lock), and every error of a mutating or
 //     picker call. Shown as a console line plus a `lastError` tooltip on the
 //     affected root.
 //
