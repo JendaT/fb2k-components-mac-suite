@@ -280,6 +280,81 @@ NSImage *SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeight weight, N
 }
 @end
 
+static const NSInteger kSVRatingStars = 5;
+static const CGFloat kSVRatingStarPoints = 10.0;
+static const CGFloat kSVRatingStarSlot = 14.0;   // per-star click/draw slot
+
+@implementation SVPlaylistRatingCell {
+    NSArray<NSImageView *> *_stars;
+}
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        NSMutableArray<NSImageView *> *stars = [NSMutableArray array];
+        for (NSInteger i = 0; i < kSVRatingStars; i++) {
+            NSImageView *iv = [[NSImageView alloc] initWithFrame:NSZeroRect];
+            iv.translatesAutoresizingMaskIntoConstraints = NO;
+            iv.imageScaling = NSImageScaleNone;
+            [self addSubview:iv];
+            [NSLayoutConstraint activateConstraints:@[
+                [iv.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2 + i * kSVRatingStarSlot],
+                [iv.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+                [iv.widthAnchor constraintEqualToConstant:kSVRatingStarSlot],
+                [iv.heightAnchor constraintEqualToConstant:kSVRatingStarSlot],
+            ]];
+            [stars addObject:iv];
+        }
+        _stars = stars;
+        [self updateStars];
+    }
+    return self;
+}
+- (void)setRating:(NSInteger)rating {
+    _rating = MAX(0, MIN(kSVRatingStars, rating));
+    [self updateStars];
+}
+- (void)setPlaying:(BOOL)playing { _playing = playing; [self updateStars]; }
+- (void)setBackgroundStyle:(NSBackgroundStyle)style {
+    [super setBackgroundStyle:style];
+    [self updateStars];
+}
+- (void)updateStars {
+    static NSImage *filled, *empty;
+    if (!filled) {
+        filled = SVPlaylistSymbol(@"star.fill", kSVRatingStarPoints, NSFontWeightRegular, nil);
+        empty = SVPlaylistSymbol(@"star", kSVRatingStarPoints, NSFontWeightRegular, nil);
+        [filled setTemplate:YES];   // (`template` is a C++ keyword)
+        [empty setTemplate:YES];
+    }
+    const BOOL emphasized = self.backgroundStyle == NSBackgroundStyleEmphasized;
+    NSColor *on = emphasized ? [NSColor alternateSelectedControlTextColor]
+                             : (_playing ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor]);
+    NSColor *off = emphasized ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.45]
+                              : [NSColor tertiaryLabelColor];
+    for (NSInteger i = 0; i < kSVRatingStars; i++) {
+        NSImageView *iv = _stars[i];
+        const BOOL lit = i < _rating;
+        iv.image = lit ? filled : empty;
+        iv.contentTintColor = lit ? on : off;
+    }
+    self.toolTip = _rating > 0 ? [NSString stringWithFormat:@"Rating: %ld of 5", (long)_rating] : @"Not rated";
+}
+// Stars are one control: clicks land on the cell, not the image views.
+- (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (void)mouseDown:(NSEvent *)event {
+    if (event.clickCount > 1) return;   // a double click must not set then clear
+    const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    const CGFloat x = p.x - 2;
+    if (x < 0 || x >= kSVRatingStars * kSVRatingStarSlot) { [super mouseDown:event]; return; }
+    if (self.onClick) self.onClick(self, (NSInteger)(x / kSVRatingStarSlot) + 1);
+}
+// Accessibility: one adjustable-ish element announcing the value.
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSAccessibilityRole)accessibilityRole { return NSAccessibilityLevelIndicatorRole; }
+- (NSString *)accessibilityLabel { return @"Rating"; }
+- (id)accessibilityValue { return @(_rating); }
+@end
+
 @implementation SVPlaylistRowView
 - (void)setHovered:(BOOL)hovered {
     if (_hovered == hovered) return;

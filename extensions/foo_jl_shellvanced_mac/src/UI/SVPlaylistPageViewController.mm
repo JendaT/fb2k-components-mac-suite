@@ -6,6 +6,7 @@
 #import "SVPlaylistPageViewController.h"
 #include <algorithm>
 #include <initializer_list>
+#include <memory>
 #include <unistd.h>
 #include <string>
 #include <unordered_map>
@@ -15,6 +16,7 @@
 #include "../Core/ShellCore.h"
 #include "../Core/PlaylistPageCore.h"
 #include "../Integration/ShellPlaylists.h"
+#include "../Integration/SVRatingCommand.h"
 #import "SVCoverMosaic.h"
 #import "SVPlaylistPageViews.h"
 #import "SVPlaylistPageMenu.h"
@@ -26,14 +28,23 @@ static const CGFloat kHeaderHeight = kCoverSize + 2 * kPad;
 static const CGFloat kRowHeight = 52.0;
 static const CGFloat kPlayButtonSize = 48.0;
 static const CGFloat kAlbumColumnMinWidth = 600.0;   // table narrower than this: Album column hidden
+static const CGFloat kRatingColumnMinWidth = 520.0;  // table narrower than this: Rating column hidden too
+static const CGFloat kRatingColumnWidth = 80.0;
+static const CGFloat kFilterFieldWidth = 260.0;
+static const t_size kRatingSampleSize = 5;           // handles passed to SVRatingAvailable
 static const t_size kInlineDurationLimit = 2000;     // above this the total is summed off the main thread
 
 static NSString *const kColNum   = @"num";
 static NSString *const kColTitle = @"title";
 static NSString *const kColAlbum = @"album";
 static NSString *const kColTime  = @"time";
+static NSString *const kColRating = @"rating";
 
 static NSString *const kEmptyText = @"This playlist is empty — drag tracks here or use Add to playlist";
+static NSString *const kNoMatchesText = @"No matches";
+
+// One compiled script per row: title, artist, album, rating (fields separated by \x01).
+static const char *const kRowScript = "%title%$char(1)[%artist%]$char(1)[%album%]$char(1)[%rating%]";
 
 static bool SVPreserveQueueSetting() {
     try {
@@ -52,9 +63,42 @@ struct SVRowText {
     NSString *artist = nil;
     NSString *album = nil;
     NSString *length = nil;
+    NSInteger rating = 0;    // 0-5 from %rating%
 };
 
-@interface SVPlaylistPageViewController () <NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSMenuItemValidation>
+// Formats one row's fields with kRowScript: title (filename when empty), artist, album, rating.
+// Safe off the main thread.
+static void SVFormatRowParts(const metadb_handle_ptr &h, const titleformat_object::ptr &script, std::string parts[4]) {
+    try {
+        if (script.is_valid()) {
+            pfc::string8 out;
+            h->format_title(nullptr, out, script, nullptr);
+            size_t field = 0;
+            for (const char *p = out.c_str(); *p; p++) {
+                if (*p == '\x01') { if (++field > 3) break; }
+                else parts[field].push_back(*p);
+            }
+        }
+    } catch (...) {}
+    if (parts[0].empty()) {
+        try { parts[0] = pfc::string_filename_ext(h->get_path()).c_str(); } catch (...) {}
+    }
+}
+
+static NSInteger SVParseRating(const std::string &s) {
+    const long v = strtol(s.c_str(), nullptr, 10);
+    return v < 0 ? 0 : (v > 5 ? 5 : (NSInteger)v);
+}
+
+// Filter folding: case + diacritics insensitive, UTF-8 (haystacks and needle alike).
+static std::string SVFold(NSString *s) {
+    if (s.length == 0) return {};
+    NSString *f = [s stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch locale:nil];
+    const char *u = f.UTF8String;
+    return u ? std::string(u) : std::string();
+}
+
+@interface SVPlaylistPageViewController () <NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSMenuItemValidation, NSSearchFieldDelegate>
 - (void)sv_itemsChangedInPlaylist:(t_size)playlist structural:(BOOL)structural;
 - (void)sv_playlistsChanged;
 - (void)sv_playlistRenamed:(t_size)index to:(NSString *)name;
@@ -137,7 +181,19 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     // Table (_table, _playlistName, _index, _handles and the drag state: SVPlaylistPageEditing.h)
     NSScrollView *_scroll;
     NSTableColumn *_albumColumn;
+    NSTableColumn *_ratingColumn;        // added before ⏱ once SVRatingAvailable says YES
+    BOOL _ratingColumnAdded;
     NSTextField *_emptyLabel;
+
+    // Filter
+    NSSearchField *_filterField;         // hidden until 🔍 / ⌘F
+    NSLayoutConstraint *_scrollTopToHeader, *_scrollTopToFilter;
+    NSString *_lastFilterText;
+    std::vector<t_size> _visibleItems;   // row -> item (ascending) while _mapped
+    BOOL _mapped;                        // NO: rows == items (no filter, or haystacks still building)
+    std::vector<std::string> _haystacks; // folded "title artist album" per item; dropped on every reload
+    BOOL _haystacksReady, _haystackBuilding;
+    NSUInteger _haystackToken;
 
     // Data
     std::vector<uintptr_t> _ptrs;        // same handles as raw pointers (selection / playing lookups)
@@ -176,8 +232,198 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 - (NSString *)playlistName { return _playlistName; }
 - (NSTableView *)tableView { [self view]; return _table; }
 
+#pragma mark Filter
+
 - (void)focusFilter {
-    // Task 5: in-page filter.
+    [self view];
+    if (!_playlistName || (_handles.get_count() == 0 && _filterField.hidden)) return;
+    if (_filterField.hidden) [self setFilterVisible:YES];
+    [self.view.window makeFirstResponder:_filterField];
+    [_filterField selectText:nil];
+}
+
+- (void)setFilterVisible:(BOOL)visible {
+    _filterField.hidden = !visible;
+    if (visible) { _scrollTopToHeader.active = NO; _scrollTopToFilter.active = YES; }
+    else { _scrollTopToFilter.active = NO; _scrollTopToHeader.active = YES; }
+}
+
+/// Esc: clears and hides the field, shows every row again, focus back to the table.
+- (void)hideFilter {
+    if (_filterField.hidden) return;
+    _filterField.stringValue = @"";
+    _lastFilterText = nil;
+    [self setFilterVisible:NO];
+    [self applyFilter];
+    [self.view.window makeFirstResponder:_table];
+    if (_table.selectedRow >= 0) [_table scrollRowToVisible:_table.selectedRow];
+}
+
+- (BOOL)filterHasFocus {
+    id fr = self.view.window.firstResponder;
+    return fr == _filterField || ([fr isKindOfClass:[NSText class]] && ((NSText *)fr).delegate == (id)_filterField);
+}
+
+/// Another playlist / cleared page: the filter does not carry over.
+- (void)resetFilter {
+    _filterField.stringValue = @"";
+    _lastFilterText = nil;
+    if (!_filterField.hidden) {
+        if ([self filterHasFocus]) [self.view.window makeFirstResponder:_table];
+        [self setFilterVisible:NO];
+    }
+    [self dropHaystacks];
+    _mapped = NO;
+    _visibleItems.clear();
+}
+
+- (void)filterFieldChanged:(id)sender {
+    NSString *text = _filterField.stringValue ?: @"";
+    if ([text isEqualToString:_lastFilterText ?: @""]) return;
+    _lastFilterText = [text copy];
+    [self applyFilter];
+    if (_table.numberOfRows > 0) [_table scrollRowToVisible:0];
+}
+
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
+    if (control != _filterField) return NO;
+    if (selector == @selector(cancelOperation:)) { [self hideFilter]; return YES; }
+    if (selector == @selector(moveDown:)) {
+        if (_table.numberOfRows == 0) return YES;
+        [self.view.window makeFirstResponder:_table];
+        [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+        [_table scrollRowToVisible:0];
+        return YES;
+    }
+    return NO;
+}
+
+- (void)dropHaystacks {
+    ++_haystackToken;
+    _haystacks.clear();
+    _haystacksReady = NO;
+    _haystackBuilding = NO;
+}
+
+- (BOOL)ensureRowScript {
+    if (_rowScript.is_valid()) return YES;
+    try { titleformat_compiler::get()->compile_safe_ex(_rowScript, kRowScript); } catch (...) {}
+    return _rowScript.is_valid();
+}
+
+/// Builds the folded haystacks: inline for small playlists, otherwise on a background
+/// queue (stale results dropped by token). Rows stay as they are until it lands.
+- (void)ensureHaystacks {
+    if (_haystacksReady || _haystackBuilding || g_pageShutDown) return;
+    const t_size n = _handles.get_count();
+    if (n <= kInlineDurationLimit) {
+        std::vector<std::string> hs;
+        hs.reserve(n);
+        for (t_size i = 0; i < n; i++) {
+            const SVRowText &t = [self rowTextAt:i];
+            hs.push_back(SVFold([NSString stringWithFormat:@"%@ %@ %@", t.title, t.artist, t.album]));
+        }
+        _haystacks.swap(hs);
+        _haystacksReady = YES;
+        return;
+    }
+    if (![self ensureRowScript]) return;
+    _haystackBuilding = YES;
+    const NSUInteger token = ++_haystackToken;
+    metadb_handle_list items = _handles;
+    titleformat_object::ptr script = _rowScript;
+    __weak SVPlaylistPageViewController *weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        auto hs = std::make_shared<std::vector<std::string>>();
+        hs->reserve(items.get_count());
+        for (t_size i = 0; i < items.get_count(); i++) {
+            if (SVPlaylistPageIsShutDown()) return;
+            @autoreleasepool {
+                std::string parts[4];
+                SVFormatRowParts(items[i], script, parts);
+                hs->push_back(SVFold(SVToNS(parts[0] + " " + parts[1] + " " + parts[2])));
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SVPlaylistPageViewController *s = weakSelf;
+            if (!s || token != s->_haystackToken || hs->size() != s->_handles.get_count()) return;
+            const BOOL wasMapped = s->_mapped;
+            s->_haystacks.swap(*hs);
+            s->_haystacksReady = YES;
+            s->_haystackBuilding = NO;
+            [s applyFilter];
+            if (!wasMapped && s->_table.numberOfRows > 0) [s->_table scrollRowToVisible:0];
+        });
+    });
+}
+
+/// Recomputes the row -> item mapping for the current snapshot and filter text.
+- (void)updateMapping {
+    if (!self.filterActive) { _mapped = NO; _visibleItems.clear(); return; }
+    [self ensureHaystacks];
+    if (_haystacksReady && _haystacks.size() == _handles.get_count()) {
+        _visibleItems = playlistpage::filterRows(_haystacks, SVFold(_filterField.stringValue));
+        _mapped = YES;
+    } else if (_mapped) {
+        // Rebuilding after a reload: keep the previous result (clamped to the snapshot) until it lands.
+        const t_size n = _handles.get_count();
+        _visibleItems.erase(std::remove_if(_visibleItems.begin(), _visibleItems.end(),
+                                           [n](t_size i) { return i >= n; }), _visibleItems.end());
+    }
+}
+
+/// Re-applies the filter to the table; the selection follows the items.
+- (void)applyFilter {
+    std::vector<t_size> selItems;
+    NSIndexSet *sel = _table.selectedRowIndexes;
+    for (NSUInteger r = sel.firstIndex; r != NSNotFound; r = [sel indexGreaterThanIndex:r]) {
+        const t_size item = [self itemIndexForRow:(NSInteger)r];
+        if (item != pfc_infinite) selItems.push_back(item);
+    }
+    [self updateMapping];
+    _playingRow = [self computePlayingRow];
+    [_table reloadData];
+    NSMutableIndexSet *newSel = [NSMutableIndexSet indexSet];
+    for (t_size item : selItems) {
+        const NSInteger r = [self rowForItemIndex:item];
+        if (r >= 0) [newSel addIndex:(NSUInteger)r];
+    }
+    if (![newSel isEqualToIndexSet:_table.selectedRowIndexes])
+        [_table selectRowIndexes:newSel byExtendingSelection:NO];
+    [self updateEmptyState];
+    [_table updateHoverFromMouse];
+}
+
+#pragma mark Rating
+
+/// Adds the Rating column (before ⏱) once a rating command exists for this playlist's tracks.
+- (void)updateRatingColumn {
+    if (_ratingColumnAdded || g_pageShutDown) return;
+    const t_size n = std::min(_handles.get_count(), kRatingSampleSize);
+    if (n == 0) return;
+    metadb_handle_list sample;
+    for (t_size i = 0; i < n; i++) sample.add_item(_handles[i]);
+    BOOL available = NO;
+    try { available = SVRatingAvailable(sample); } catch (...) {}
+    if (!available) return;
+    [_table addTableColumn:_ratingColumn];
+    const NSInteger timeCol = [_table columnWithIdentifier:kColTime];
+    if (timeCol >= 0) [_table moveColumn:_table.numberOfColumns - 1 toColumn:timeCol];
+    _ratingColumnAdded = YES;
+    _ratingColumn.hidden = NSWidth(_scroll.frame) < kRatingColumnMinWidth;
+    [_table sizeToFit];
+}
+
+- (void)ratingCell:(SVPlaylistRatingCell *)cell clickedStar:(NSInteger)star {
+    if (g_pageShutDown) return;
+    const t_size item = [self itemIndexForRow:[_table rowForView:cell]];
+    if (item == pfc_infinite) return;
+    const NSInteger current = [self rowTextAt:item].rating;
+    metadb_handle_list items;
+    items.add_item(_handles[item]);
+    BOOL ok = NO;
+    try { ok = SVSetRating(items, star == current ? 0 : star); } catch (...) {}
+    if (!ok) NSBeep();   // the modify callback refreshes the row on success
 }
 
 #pragma mark Observers
@@ -307,6 +553,12 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         [_table addTableColumn:col];
         if ([c.ident isEqualToString:kColAlbum]) _albumColumn = col;
     }
+    // Rating: created now, inserted before ⏱ by -updateRatingColumn when rating commands exist.
+    _ratingColumn = [[NSTableColumn alloc] initWithIdentifier:kColRating];
+    _ratingColumn.minWidth = _ratingColumn.maxWidth = _ratingColumn.width = kRatingColumnWidth;
+    _ratingColumn.resizingMask = NSTableColumnNoResizing;
+    _ratingColumn.title = @"Rating";
+    _ratingColumn.headerCell.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Rating" attributes:headerAttrs];
 
     __weak SVPlaylistPageViewController *weakSelf = self;
     _table.keyHandler = ^BOOL(NSEvent *event) { return [weakSelf handleTableKey:event]; };
@@ -334,6 +586,18 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     rowMenu.delegate = self;
     rowMenu.autoenablesItems = NO;
     _table.menu = rowMenu;
+
+    _filterField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
+    _filterField.translatesAutoresizingMaskIntoConstraints = NO;
+    _filterField.placeholderString = @"Filter tracks";
+    _filterField.sendsSearchStringImmediately = YES;   // live: action on every edit and on the clear button
+    _filterField.sendsWholeSearchString = NO;
+    _filterField.target = self;
+    _filterField.action = @selector(filterFieldChanged:);
+    _filterField.delegate = self;
+    _filterField.hidden = YES;
+    _filterField.accessibilityLabel = @"Filter tracks";
+    [root addSubview:_filterField];
 
     _emptyLabel = [SVPlaylistPassthroughLabel wrappingLabelWithString:kEmptyText];
     _emptyLabel.font = [NSFont systemFontOfSize:14];
@@ -378,7 +642,9 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         [_filterButton.centerYAnchor constraintEqualToAnchor:_playButton.centerYAnchor],
         [_filterButton.leadingAnchor constraintGreaterThanOrEqualToAnchor:_moreButton.trailingAnchor constant:12],
 
-        [_scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor],
+        [_filterField.topAnchor constraintEqualToAnchor:header.bottomAnchor],
+        [_filterField.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-kPad],
+        [_filterField.widthAnchor constraintEqualToConstant:kFilterFieldWidth],
         [_scroll.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:kPad - 8],
         [_scroll.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-(kPad - 8)],
         [_scroll.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
@@ -387,16 +653,21 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         [_emptyLabel.centerYAnchor constraintEqualToAnchor:_scroll.centerYAnchor],
         [_emptyLabel.widthAnchor constraintLessThanOrEqualToAnchor:_scroll.widthAnchor constant:-2 * kPad],
     ]];
+    _scrollTopToHeader = [_scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor];
+    _scrollTopToFilter = [_scroll.topAnchor constraintEqualToAnchor:_filterField.bottomAnchor constant:8];
+    _scrollTopToHeader.active = YES;
     [self updateEnabledState];
 }
 
 - (void)viewDidLayout {
     [super viewDidLayout];
-    const BOOL hide = NSWidth(_scroll.frame) < kAlbumColumnMinWidth;
-    if (_albumColumn.hidden != hide) {
-        _albumColumn.hidden = hide;
-        [_table sizeToFit];
-    }
+    const CGFloat w = NSWidth(_scroll.frame);
+    BOOL changed = NO;
+    const BOOL hideAlbum = w < kAlbumColumnMinWidth;
+    if (_albumColumn.hidden != hideAlbum) { _albumColumn.hidden = hideAlbum; changed = YES; }
+    const BOOL hideRating = w < kRatingColumnMinWidth;
+    if (_ratingColumnAdded && _ratingColumn.hidden != hideRating) { _ratingColumn.hidden = hideRating; changed = YES; }
+    if (changed) [_table sizeToFit];
 }
 
 - (void)scrolled:(NSNotification *)note { [_table updateHoverFromMouse]; }
@@ -412,6 +683,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     }
     if ([_playlistName isEqualToString:name] && _index != pfc_infinite) {
         if (!_cover.image) [self loadMosaic];   // a nil mosaic just asks again (cheap when cached)
+        [self updateRatingColumn];
         return;
     }
     [self ensureObservers];
@@ -422,9 +694,11 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     _titleLabel.stringValue = name;
     _cover.image = nil;
     _totalKnown = NO;
+    [self resetFilter];
     [self reloadRowsKeepingSelection:NO];
     [_table deselectAll:nil];
     if (_table.numberOfRows > 0) [_table scrollRowToVisible:0];
+    [self updateRatingColumn];
     [self loadMosaic];
 }
 
@@ -443,6 +717,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     _handles.remove_all();
     _ptrs.clear();
     _rows.clear();
+    [self resetFilter];
     _playingRow = -1;
     _totalKnown = NO;
     _titleLabel.stringValue = @"";
@@ -459,8 +734,10 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     std::unordered_map<uintptr_t, int> selected;
     if (keep) {
         NSIndexSet *sel = _table.selectedRowIndexes;
-        for (NSUInteger i = sel.firstIndex; i != NSNotFound; i = [sel indexGreaterThanIndex:i])
-            if (i < _ptrs.size()) selected[_ptrs[i]]++;
+        for (NSUInteger i = sel.firstIndex; i != NSNotFound; i = [sel indexGreaterThanIndex:i]) {
+            const t_size item = [self itemIndexForRow:(NSInteger)i];
+            if (item < _ptrs.size()) selected[_ptrs[item]]++;
+        }
     }
 
     _handles.remove_all();
@@ -472,6 +749,8 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     for (t_size i = 0; i < n; i++) _ptrs[i] = (uintptr_t)_handles[i].get_ptr();
     _rows.clear();
     _rows.resize(n);
+    [self dropHaystacks];
+    [self updateMapping];   // keeps the filter text; rows -> items for the new snapshot
     _playingRow = [self computePlayingRow];
 
     [self recomputeTotal];
@@ -482,7 +761,11 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         if (!selected.empty()) {
             for (t_size i = 0; i < n; i++) {
                 auto it = selected.find(_ptrs[i]);
-                if (it != selected.end() && it->second > 0) { [newSel addIndex:i]; it->second--; }
+                if (it != selected.end() && it->second > 0) {
+                    it->second--;
+                    const NSInteger r = [self rowForItemIndex:i];
+                    if (r >= 0) [newSel addIndex:(NSUInteger)r];
+                }
             }
         }
         if (![newSel isEqualToIndexSet:_table.selectedRowIndexes])
@@ -533,7 +816,16 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 }
 
 - (void)updateEmptyState {
-    _emptyLabel.hidden = !(_playlistName && _index != pfc_infinite && _handles.get_count() == 0);
+    const BOOL shown = _playlistName && _index != pfc_infinite;
+    if (shown && _handles.get_count() == 0) {
+        _emptyLabel.stringValue = kEmptyText;
+        _emptyLabel.hidden = NO;
+    } else if (shown && _mapped && _visibleItems.empty()) {
+        _emptyLabel.stringValue = kNoMatchesText;
+        _emptyLabel.hidden = NO;
+    } else {
+        _emptyLabel.hidden = YES;
+    }
 }
 
 - (void)updateEnabledState {
@@ -569,27 +861,18 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 - (const SVRowText &)rowTextAt:(NSUInteger)i {
     SVRowText &r = _rows[i];
     if (r.title) return r;
-    std::string parts[3];
+    std::string parts[4];
     if (g_pageShutDown) {   // never touch foobar after on_quit
         r.title = r.artist = r.album = r.length = @"";
         return r;
     }
-    try {
-        if (_rowScript.is_empty())
-            titleformat_compiler::get()->compile_safe_ex(_rowScript, "%title%$char(1)[%artist%]$char(1)[%album%]");
-        pfc::string8 out;
-        _handles[i]->format_title(nullptr, out, _rowScript, nullptr);
-        size_t field = 0;
-        for (const char *p = out.c_str(); *p; p++) {
-            if (*p == '\x01') { if (++field > 2) break; }
-            else parts[field].push_back(*p);
-        }
-        if (parts[0].empty()) parts[0] = pfc::string_filename_ext(_handles[i]->get_path()).c_str();
-        r.length = SVToNS(shellcore::formatTrackLength(_handles[i]->get_length()));
-    } catch (...) {}
-    r.title = SVToNS(parts[0]);
-    r.artist = SVToNS(parts[1]);
-    r.album = SVToNS(parts[2]);
+    [self ensureRowScript];
+    SVFormatRowParts(_handles[i], _rowScript, parts);
+    try { r.length = SVToNS(shellcore::formatTrackLength(_handles[i]->get_length())); } catch (...) {}
+    r.title = SVToNS(parts[0]) ?: @"";
+    r.artist = SVToNS(parts[1]) ?: @"";
+    r.album = SVToNS(parts[2]) ?: @"";
+    r.rating = SVParseRating(parts[3]);
     if (!r.length) r.length = @"";
     return r;
 }
@@ -669,7 +952,8 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     if (_playingHandle.is_empty() || !_playlistName || _ptrs.empty()) return -1;
     bool matches = false;
     try { matches = std::string(upnext::fb::getSourceLabel().c_str()) == SVToStd(_playlistName); } catch (...) {}
-    return (NSInteger)playlistpage::playingRow(_ptrs, (uintptr_t)_playingHandle.get_ptr(), matches);
+    const long item = playlistpage::playingRow(_ptrs, (uintptr_t)_playingHandle.get_ptr(), matches);
+    return item < 0 ? -1 : [self rowForItemIndex:(t_size)item];   // -1 when the filter hides it
 }
 
 - (void)refreshPlayingRow {
@@ -682,7 +966,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         if (r >= 0 && r < _table.numberOfRows) [rows addIndex:(NSUInteger)r];
     if (rows.count == 0) return;
     NSMutableIndexSet *cols = [NSMutableIndexSet indexSet];
-    for (NSString *ident in @[kColNum, kColTitle]) {
+    for (NSString *ident in @[kColNum, kColTitle, kColRating]) {
         const NSInteger c = [_table columnWithIdentifier:ident];
         if (c >= 0) [cols addIndex:(NSUInteger)c];
     }
@@ -770,6 +1054,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         return NO;
     }
     if (mods != 0) return NO;
+    if (c == 0x1b && !_filterField.hidden) { [self hideFilter]; return YES; }
     if (c == NSDeleteCharacter || c == NSBackspaceCharacter || c == NSDeleteFunctionKey) {
         if (_table.selectedRowIndexes.count == 0) return NO;
         [self removePicks:[self picksForRows:_table.selectedRowIndexes]];
@@ -792,18 +1077,27 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 
 #pragma mark Rows and items
 
-// Task 5 hooks: rows == playlist item indices until the filter adds a row -> item mapping.
-- (BOOL)filterActive { return NO; }
+// Rows == playlist item indices unless the filter maps rows to items (_visibleItems, ascending).
+- (BOOL)filterActive { return _filterField && !_filterField.hidden && _filterField.stringValue.length > 0; }
 
 /// Playlist item index shown at `row` (snapshot index into _handles), pfc_infinite when out of range.
 - (t_size)itemIndexForRow:(NSInteger)row {
-    if (row < 0 || (t_size)row >= _handles.get_count()) return pfc_infinite;
+    if (row < 0) return pfc_infinite;
+    if (_mapped) {
+        if ((size_t)row >= _visibleItems.size()) return pfc_infinite;
+        const t_size item = _visibleItems[(size_t)row];
+        return item < _handles.get_count() ? item : pfc_infinite;
+    }
+    if ((t_size)row >= _handles.get_count()) return pfc_infinite;
     return (t_size)row;
 }
 
 /// Row showing item `item`, -1 when it is not shown.
 - (NSInteger)rowForItemIndex:(t_size)item {
-    return item < _handles.get_count() ? (NSInteger)item : -1;
+    if (item >= _handles.get_count()) return -1;
+    if (!_mapped) return (NSInteger)item;
+    auto it = std::lower_bound(_visibleItems.begin(), _visibleItems.end(), item);
+    return (it != _visibleItems.end() && *it == item) ? (NSInteger)(it - _visibleItems.begin()) : -1;
 }
 
 #pragma mark Row context menu
@@ -874,7 +1168,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 #pragma mark Table
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return (NSInteger)_handles.get_count();
+    return _mapped ? (NSInteger)_visibleItems.size() : (NSInteger)_handles.get_count();
 }
 
 - (NSTableRowView *)tableView:(NSTableView *)tableView rowViewForRow:(NSInteger)row {
@@ -900,9 +1194,10 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    if (row < 0 || (NSUInteger)row >= _rows.size()) return nil;
+    const t_size item = [self itemIndexForRow:row];
+    if (item == pfc_infinite || item >= _rows.size()) return nil;
     NSString *ident = column.identifier;
-    const SVRowText &text = [self rowTextAt:(NSUInteger)row];
+    const SVRowText &text = [self rowTextAt:item];
 
     if ([ident isEqualToString:kColNum]) {
         SVPlaylistIndexCell *cell = [tableView makeViewWithIdentifier:ident owner:self];
@@ -912,7 +1207,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
             cell.playButton.target = self;
             cell.playButton.action = @selector(indexPlayClicked:);
         }
-        cell.textField.stringValue = [NSString stringWithFormat:@"%ld", (long)row + 1];
+        cell.textField.stringValue = [NSString stringWithFormat:@"%lu", (unsigned long)item + 1];   // playlist position
         cell.playing = row == _playingRow;
         cell.rowHovered = row == _table.hoveredRow;
         cell.playButton.accessibilityLabel = [NSString stringWithFormat:@"Play %@", text.title];
@@ -928,7 +1223,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
         cell.textField.stringValue = text.title;
         cell.artistField.stringValue = text.artist;
         cell.playing = row == _playingRow;
-        const metadb_handle_ptr handle = _handles[(t_size)row];
+        const metadb_handle_ptr handle = _handles[item];
         const uintptr_t key = (uintptr_t)handle.get_ptr();
         cell.handleKey = key;
         cell.thumb.image = nil;
@@ -938,6 +1233,19 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
             SVPlaylistTrackCell *c = weakCell;
             if (c && c.handleKey == key) c.thumb.image = image;   // the cell may have been reused
         }];
+        return cell;
+    }
+
+    if ([ident isEqualToString:kColRating]) {
+        SVPlaylistRatingCell *cell = [tableView makeViewWithIdentifier:ident owner:self];
+        if (!cell) {
+            cell = [[SVPlaylistRatingCell alloc] initWithFrame:NSZeroRect];
+            cell.identifier = ident;
+            __weak SVPlaylistPageViewController *weakSelf = self;
+            cell.onClick = ^(SVPlaylistRatingCell *c, NSInteger star) { [weakSelf ratingCell:c clickedStar:star]; };
+        }
+        cell.rating = text.rating;
+        cell.playing = row == _playingRow;
         return cell;
     }
 

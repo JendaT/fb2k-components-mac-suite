@@ -47,6 +47,13 @@ NSImage * _Nullable SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeigh
 @property (nonatomic) BOOL playing;
 @end
 
+// Rating column: five small stars (star.fill / star). A click on star N calls onClick(N).
+@interface SVPlaylistRatingCell : NSTableCellView
+@property (nonatomic) NSInteger rating;      // 0-5
+@property (nonatomic) BOOL playing;
+@property (nonatomic, copy, nullable) void (^onClick)(SVPlaylistRatingCell *cell, NSInteger star);
+@end
+
 // Full-width rounded hover tint; selection drawn rounded, merged across adjacent selected rows.
 @interface SVPlaylistRowView : NSTableRowView
 @property (nonatomic) BOOL hovered;
