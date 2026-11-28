@@ -31,18 +31,31 @@
 //  alone; leaving the window puts the window's setting back. With no host
 //  loop, no window, or a host loop that never comes back, the loop stays
 //  closed inside the page; no walk runs forever.
+//  The hold (the window's recalculation off while the page is shown) is
+//  given back exactly once, whichever paths run: the page hidden through a
+//  container around it or itself (a page shown meanwhile is taken into the
+//  window's loop), removed from the window, hidden and then removed, taken
+//  out of a hidden container (AppKit's unhide on the way out joins nothing);
+//  shown again, the order is joined again between the host's views. No path
+//  turns on a window whose own setting is off; a join while hidden takes no
+//  hold and recalculates nothing, a second join while held recalculates
+//  nothing and keeps the links; an unhide outside a window does nothing. One
+//  debug line per event in a window (captured with a test log backend),
+//  none at the Info level.
 //
-// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm
+// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm src/Core/IntakeLog.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 
 #import "../src/UI/IntakePrefsPage.h"
+#include "../src/Core/IntakeLog.h"
 #include "TestHarness.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 using namespace intake::prefs_layout;
 
@@ -56,6 +69,36 @@ using namespace intake::prefs_layout;
 }
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     return [NSTextField labelWithString:@"/synthetic/income"];
+}
+@end
+
+// A host window that counts what the hold does to it: the flag turned on and
+// off, and the loop recalculated (AppKit's own recalculation at a Tab counts
+// too, so a count is read around one call).
+@interface KeyLoopWindow : NSWindow
+@property (nonatomic) int setsOn;
+@property (nonatomic) int setsOff;
+@property (nonatomic) int recalculations;
+- (void)resetCounts;
+@end
+
+@implementation KeyLoopWindow
+- (void)setAutorecalculatesKeyViewLoop:(BOOL)flag {
+    if (flag) {
+        _setsOn++;
+    } else {
+        _setsOff++;
+    }
+    [super setAutorecalculatesKeyViewLoop:flag];
+}
+- (void)recalculateKeyViewLoop {
+    _recalculations++;
+    [super recalculateKeyViewLoop];
+}
+- (void)resetCounts {
+    _setsOn = 0;
+    _setsOff = 0;
+    _recalculations = 0;
 }
 @end
 
@@ -770,9 +813,10 @@ void testEmptyResultLine() {
 // one at the bottom (text fields: key views whatever Full Keyboard Access
 // says).
 struct Host {
-    NSWindow *window = nil;
+    KeyLoopWindow *window = nil;
     NSTextField *top = nil;
     NSTextField *bottom = nil;
+    NSView *container = nil;  // the host's view holding the page, when asked for
 };
 
 NSTextField *hostField(NSString *label, CGFloat y) {
@@ -781,12 +825,14 @@ NSTextField *hostField(NSString *label, CGFloat y) {
     return f;
 }
 
-Host hostWindow(Page &p, CGFloat pane, bool hostFields, bool loopComputedBefore = false) {
+// inContainer: the page in a host view of its own (one the host may hide), at
+// the same place. The window's counts start at 0 when it is returned.
+Host hostWindow(Page &p, CGFloat pane, bool hostFields, bool loopComputedBefore = false, bool inContainer = false) {
     Host h;
-    h.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, pane + 200, 800)
-                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
-                                             backing:NSBackingStoreBuffered
-                                               defer:YES];
+    h.window = [[KeyLoopWindow alloc] initWithContentRect:NSMakeRect(0, 0, pane + 200, 800)
+                                                styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                                                  backing:NSBackingStoreBuffered
+                                                    defer:YES];
     h.window.releasedWhenClosed = NO;
     h.window.autorecalculatesKeyViewLoop = YES;
     NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, pane + 200, 800)];
@@ -800,9 +846,17 @@ Host hostWindow(Page &p, CGFloat pane, bool hostFields, bool loopComputedBefore 
     // The page shown in a window whose loop was computed before it came
     // (the host switching pages): the page's addition only marks the loop.
     if (loopComputedBefore) [h.window recalculateKeyViewLoop];
-    [content addSubview:p.scroll];
-    [p.scroll setFrame:NSMakeRect(200, 0, pane, 800)];
+    if (inContainer) {
+        h.container = [[NSView alloc] initWithFrame:NSMakeRect(200, 0, pane, 800)];
+        [content addSubview:h.container];
+        [h.container addSubview:p.scroll];
+        [p.scroll setFrame:NSMakeRect(0, 0, pane, 800)];
+    } else {
+        [content addSubview:p.scroll];
+        [p.scroll setFrame:NSMakeRect(200, 0, pane, 800)];
+    }
     [h.window layoutIfNeeded];
+    [h.window resetCounts];
     return h;
 }
 
@@ -1055,6 +1109,320 @@ void testKeyLoopFallbacks() {
     }
 }
 
+#pragma mark - The hold given back: hidden, removed
+
+// The debug lines, as the log backend receives them.
+const std::string kLeftGaveBack =
+    "[intake] prefs: page left the window; key view loop recalculation given back to the window";
+const std::string kLeftNoHold = "[intake] prefs: page left the window; no key view loop hold to give back";
+const std::string kHiddenGaveBack =
+    "[intake] prefs: page hidden; key view loop recalculation given back to the window";
+const std::string kHiddenNoHold = "[intake] prefs: page hidden; no key view loop hold to give back";
+const std::string kShownAgain = "[intake] prefs: page shown again; key view loop joined";
+
+std::vector<std::string> g_logLines;
+
+void captureLog(intake::LogLevel, const char *message) {
+    g_logLines.push_back(message != nullptr ? message : "");
+}
+
+// Captures the log at the Debug level for its scope; then the level it found
+// and the default (no-op) backend back, the one this binary runs with
+// (IntakeLog has no getter for the backend).
+struct LogCapture {
+    intake::LogLevel savedLevel;
+    LogCapture() : savedLevel(intake::logLevel()) {
+        g_logLines.clear();
+        intake::setLogBackend(captureLog);
+        intake::setLogLevel(intake::LogLevel::Debug);
+    }
+    ~LogCapture() {
+        intake::setLogBackend(nullptr);
+        intake::setLogLevel(savedLevel);
+        g_logLines.clear();
+    }
+    LogCapture(const LogCapture &) = delete;
+    LogCapture &operator=(const LogCapture &) = delete;
+};
+
+void checkLog(const std::vector<std::string> &want, const std::string &what) {
+    std::string got;
+    for (const std::string &line : g_logLines) got += "\n    " + line;
+    const bool same = g_logLines == want;
+    CHECK(same, (what + ": the log lines" + (same ? "" : " (got:" + got + "\n  )")).c_str());
+}
+
+// The host showing the page: viewWillAppear's join, the first show's
+// recalculation, viewDidAppear's join.
+void showPage(Page &p, Host &h) {
+    [p.scroll joinWindowKeyViewLoop];
+    [h.window recalculateKeyViewLoop];
+    [p.scroll joinWindowKeyViewLoop];
+}
+
+// Every nextKeyView of the page's order, the scroll view and the host's fields.
+NSArray *keyLinks(Page &p, Host &h) {
+    NSMutableArray<NSView *> *views = [NSMutableArray arrayWithArray:p.keyOrder];
+    [views addObject:p.scroll];
+    if (h.top != nil) [views addObject:h.top];
+    if (h.bottom != nil) [views addObject:h.bottom];
+    NSMutableArray *links = [NSMutableArray array];
+    for (NSView *view in views) [links addObject:view.nextKeyView ?: (id)[NSNull null]];
+    return links;
+}
+
+// Hidden through a view around it (a host hiding the page it no longer shows
+// instead of removing it): the hold given back once, so a page shown
+// meanwhile is taken into the window's loop; shown again, the page's order
+// joined again between the host's views. A second join while held changes
+// nothing.
+void testKeyLoopHiddenContainer() {
+    g_context = "hold: hidden through its container";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true, false, true);
+    checkLog({}, "added to a window");
+    showPage(p, h);
+    checkLoop(p, h, "joined");
+    checkLog({}, "joined");
+
+    NSArray *links = keyLinks(p, h);
+    [h.window resetCounts];
+    [p.scroll joinWindowKeyViewLoop];
+    CHECK_EQ(h.window.recalculations, 0, "a second join while held does not recalculate");
+    CHECK_EQ(h.window.setsOn + h.window.setsOff, 0, "nor touch the window's setting");
+    checkArray(keyLinks(p, h), links, "the same links");
+
+    h.container.hidden = YES;
+    CHECK(h.window.autorecalculatesKeyViewLoop, "hidden: the window recalculates by itself again");
+    CHECK_EQ(h.window.setsOn, 1, "given back once");
+    checkLog({kHiddenGaveBack}, "hidden");
+
+    // Another page shown in its place (added after the hide): the window
+    // takes its field into the loop at the next Tab.
+    NSView *other = [[NSView alloc] initWithFrame:h.container.frame];
+    NSTextField *otherField = hostField(@"other page", 400);
+    [other addSubview:otherField];
+    [h.window.contentView addSubview:other];
+    [h.window makeFirstResponder:h.top];
+    bool reached = false, intoPage = false;
+    for (int i = 0; i < 6; i++) {
+        NSView *got = tab(h.window, true);
+        reached = reached || got == otherField;
+        intoPage = intoPage || (got != nil && [got isDescendantOf:p.scroll]);
+    }
+    CHECK(reached, "Tab reaches the other page's field");
+    CHECK(!intoPage, "and never the hidden page");
+    [h.window makeFirstResponder:nil];
+    [other removeFromSuperview];
+    CHECK_EQ(h.window.setsOn, 1, "still given back once");
+
+    h.container.hidden = NO;
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "shown again: held again");
+    CHECK_EQ(h.window.setsOn, 1, "given back once in all");
+    checkLog({kHiddenGaveBack, kShownAgain}, "shown again");
+    checkLoop(p, h, "shown again");
+
+    // Leaving afterwards gives that hold back.
+    [h.container removeFromSuperview];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "left: given back");
+    CHECK_EQ(h.window.setsOn, 2, "the second hold given back once");
+    checkLog({kHiddenGaveBack, kShownAgain, kLeftGaveBack}, "left");
+    [h.window close];
+}
+
+// The scroll view itself hidden: the same. At the Info level the lines are
+// dropped and the hold still goes and comes back.
+void testKeyLoopHiddenScrollView() {
+    g_context = "hold: the scroll view hidden";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[0], true);
+    showPage(p, h);
+    checkLoop(p, h, "joined");
+
+    p.scroll.hidden = YES;
+    CHECK(h.window.autorecalculatesKeyViewLoop, "hidden: given back");
+    CHECK_EQ(h.window.setsOn, 1, "once");
+    checkLog({kHiddenGaveBack}, "hidden");
+    p.scroll.hidden = NO;
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "shown again: held again");
+    checkLog({kHiddenGaveBack, kShownAgain}, "shown again");
+    checkLoop(p, h, "shown again");
+
+    intake::setLogLevel(intake::LogLevel::Info);
+    p.scroll.hidden = YES;
+    CHECK(h.window.autorecalculatesKeyViewLoop, "at Info: given back");
+    p.scroll.hidden = NO;
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "at Info: held again");
+    checkLog({kHiddenGaveBack, kShownAgain}, "at Info: no debug line");
+    intake::setLogLevel(intake::LogLevel::Debug);
+    CHECK_EQ(h.window.setsOn, 2, "each hold given back once");
+
+    [p.scroll removeFromSuperview];
+    CHECK_EQ(h.window.setsOn, 3, "left: the last hold given back");
+    checkLog({kHiddenGaveBack, kShownAgain, kLeftGaveBack}, "left");
+    [h.window close];
+}
+
+// Removed from the window (7554be94's path): given back once, one line.
+// Added to a window: no line. Moved to another window: the first gets its
+// setting back, the second is held only once joined there.
+void testKeyLoopLeavingWindow() {
+    g_context = "hold: leaving the window";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[2], true);
+    checkLog({}, "added to a window: no line");
+    showPage(p, h);
+    checkLoop(p, h, "joined");
+    [p.scroll removeFromSuperview];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "given back");
+    CHECK_EQ(h.window.setsOn, 1, "once");
+    checkLog({kLeftGaveBack}, "left");
+
+    [h.window.contentView addSubview:p.scroll];
+    checkLog({kLeftGaveBack}, "added again: no line");
+    showPage(p, h);
+    checkLoop(p, h, "joined again");
+
+    Page q = buildPage();
+    Host second = hostWindow(q, kPanes[2], true);
+    [q.scroll removeFromSuperview];
+    [h.window resetCounts];
+    [second.window resetCounts];
+    g_logLines.clear();
+    [second.window.contentView addSubview:p.scroll];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "moved to another window: the first's setting back");
+    CHECK_EQ(h.window.setsOn, 1, "once");
+    CHECK_EQ(second.window.setsOn + second.window.setsOff, 0, "the second untouched until a join");
+    checkLog({kLeftGaveBack}, "moved: one line");
+    [p.scroll removeFromSuperview];
+    checkLog({kLeftGaveBack, kLeftNoHold}, "out of the second, never joined there");
+    [second.window close];
+    [h.window close];
+}
+
+// Hidden, then removed while hidden (both paths): given back once in all,
+// and the leaving line says there was nothing to give back. Added back while
+// hidden, viewWillAppear's join takes no hold; shown again, joined. Taken
+// out of a hidden container: AppKit's unhide on the way out (sent while the
+// view is still in the window) joins nothing.
+void testKeyLoopHiddenThenLeaving() {
+    g_context = "hold: hidden, then removed";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true, false, true);
+    showPage(p, h);
+    checkLoop(p, h, "joined");
+    h.container.hidden = YES;
+    [h.container removeFromSuperview];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "given back");
+    CHECK_EQ(h.window.setsOn, 1, "once in all");
+    checkLog({kHiddenGaveBack, kLeftNoHold}, "hidden, then left");
+
+    [h.window.contentView addSubview:h.container];
+    [h.window resetCounts];
+    [p.scroll joinWindowKeyViewLoop];
+    CHECK_EQ(h.window.recalculations, 0, "added back hidden: a join recalculates nothing");
+    CHECK_EQ(h.window.setsOff, 0, "and takes no hold");
+    checkLog({kHiddenGaveBack, kLeftNoHold}, "added back hidden: no line");
+    h.container.hidden = NO;
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "shown again: joined");
+    checkLog({kHiddenGaveBack, kLeftNoHold, kShownAgain}, "shown again");
+    checkLoop(p, h, "shown again");
+
+    g_context = "hold: taken out of a hidden container";
+    g_logLines.clear();
+    h.container.hidden = YES;
+    CHECK(h.window.autorecalculatesKeyViewLoop, "hidden: given back");
+    [h.window resetCounts];
+    [p.scroll removeFromSuperview];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "still given back");
+    CHECK_EQ(h.window.recalculations, 0, "no join on the way out");
+    CHECK_EQ(h.window.setsOff, 0, "no hold on the way out");
+    CHECK_EQ(h.window.setsOn, 0, "nothing more to give back");
+    checkLog({kHiddenGaveBack, kLeftNoHold}, "no 'shown again'");
+    [h.window close];
+}
+
+// Unhidden outside a window: no join, the window untouched, no line.
+void testKeyLoopUnhiddenOutsideWindow() {
+    g_context = "hold: unhidden outside a window";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true);
+    showPage(p, h);
+    [p.scroll removeFromSuperview];
+    g_logLines.clear();
+    [h.window resetCounts];
+    NSArray<NSView *> *order = p.keyOrder;
+    NSView *stale = [[NSView alloc] initWithFrame:NSZeroRect];
+    order.lastObject.nextKeyView = stale;  // a join would close the order again
+    p.scroll.hidden = YES;
+    p.scroll.hidden = NO;
+    CHECK(order.lastObject.nextKeyView == stale, "no join");
+    CHECK_EQ(h.window.setsOn + h.window.setsOff + h.window.recalculations, 0, "the window untouched");
+    CHECK(h.window.autorecalculatesKeyViewLoop, "its setting as given back");
+    checkLog({}, "no line");
+    [h.window close];
+}
+
+// A window whose own setting is off: no path turns it on, and the page's
+// order is joined at every showing.
+void testKeyLoopHiddenInOwnLoopWindow() {
+    g_context = "hold: a window that keeps its own loop";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true, false, true);
+    h.window.autorecalculatesKeyViewLoop = NO;
+    [h.window recalculateKeyViewLoop];  // the host's own loop, computed once
+    [h.window resetCounts];
+    [p.scroll joinWindowKeyViewLoop];
+    [p.scroll joinWindowKeyViewLoop];
+    checkLoop(p, h, "joined");
+    h.container.hidden = YES;
+    checkLog({kHiddenNoHold}, "hidden: nothing held");
+    h.container.hidden = NO;
+    checkLog({kHiddenNoHold, kShownAgain}, "shown again");
+    checkLoop(p, h, "container shown again");
+    p.scroll.hidden = YES;
+    p.scroll.hidden = NO;
+    checkLoop(p, h, "scroll view shown again");
+    [h.container removeFromSuperview];
+    checkLog({kHiddenNoHold, kShownAgain, kHiddenNoHold, kShownAgain, kLeftNoHold}, "left");
+    CHECK_EQ(h.window.setsOn, 0, "never turned on");
+    CHECK_EQ(h.window.recalculations, 0, "never recalculated by the page");
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "still off");
+    [h.window close];
+}
+
+// A join while hidden: no hold, no recalculation, no link changed; shown,
+// joined (one recalculation, one hold).
+void testKeyLoopJoinWhileHidden() {
+    g_context = "hold: join while hidden";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true, false, true);
+    h.container.hidden = YES;
+    checkLog({kHiddenNoHold}, "hidden before any join");
+    [h.window resetCounts];
+    NSArray *links = keyLinks(p, h);
+    [p.scroll joinWindowKeyViewLoop];
+    [p.scroll joinWindowKeyViewLoop];
+    CHECK_EQ(h.window.recalculations, 0, "no recalculation");
+    CHECK_EQ(h.window.setsOff, 0, "no hold");
+    CHECK(h.window.autorecalculatesKeyViewLoop, "the window recalculates by itself");
+    checkArray(keyLinks(p, h), links, "no link changed");
+    h.container.hidden = NO;
+    CHECK_EQ(h.window.recalculations, 1, "shown: recalculated once");
+    CHECK_EQ(h.window.setsOff, 1, "and held");
+    checkLog({kHiddenNoHold, kShownAgain}, "shown");
+    checkLoop(p, h, "shown");
+    [h.container removeFromSuperview];
+    [h.window close];
+}
+
 }  // namespace
 
 int main() {
@@ -1071,6 +1439,13 @@ int main() {
         testEmptyResultLine();
         testKeyLoopInTheWindow();
         testKeyLoopFallbacks();
+        testKeyLoopHiddenContainer();
+        testKeyLoopHiddenScrollView();
+        testKeyLoopLeavingWindow();
+        testKeyLoopHiddenThenLeaving();
+        testKeyLoopUnhiddenOutsideWindow();
+        testKeyLoopHiddenInOwnLoopWindow();
+        testKeyLoopJoinWhileHidden();
     }
     TEST_MAIN_END();
 }

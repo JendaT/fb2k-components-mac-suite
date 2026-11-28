@@ -82,8 +82,13 @@
 //  its loop with the page in place, the page's order is linked between the
 //  host's views before and after the page found in that loop (or closed
 //  inside the page when there are none), and the window's recalculation is
-//  held off until the page leaves the window. Every control has an
-//  accessibility label.
+//  held off while the page is shown. Whether foobar2000 removes the page it
+//  no longer shows or only hides it is not known, so the scroll view gives
+//  the window's setting back either way (leaving the window, or hidden
+//  itself or through a view around it), and joins again when it is shown
+//  after a hide (viewDidUnhide: an unhide runs neither viewWillAppear nor
+//  viewDidAppear). Each of these writes one debug line ("prefs: page ...").
+//  Every control has an accessibility label.
 //
 //  Wrapping labels (hints, status values, the Test CLI result, the folder
 //  problems, the share link flags, the income note) are card labels
@@ -792,7 +797,8 @@ static BOOL g_savedShowsAlpha = NO;
 // The page's order in the window's key view loop, kept there while the page
 // is shown (see the Keyboard paragraph at the top): Tab leaves after the
 // income table and Shift-Tab before the info button when the host's loop
-// goes on around the page, else the loop stays closed inside it.
+// goes on around the page, else the loop stays closed inside it. Nothing
+// while the page is hidden (the scroll view joins when it is shown again).
 - (void)joinWindowKeyViewLoop {
     [(IntakePrefsScrollView *)self.view joinWindowKeyViewLoop];
 }

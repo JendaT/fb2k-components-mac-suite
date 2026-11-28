@@ -1040,7 +1040,11 @@ pages); the pattern and its gotchas are in
   card and moves the cards under it. Tab order by card, 1 to 8, built once
   (the info button first, the income table last) and kept in the
   Preferences window's key view loop while the page is shown (the window
-  would otherwise replace it with a geometric order).
+  would otherwise replace it with a geometric order). The window's own
+  recalculation is given back when the page leaves the window or is hidden
+  (foobar2000 may do either when another page is chosen), and the order is
+  joined again when the page is shown after a hide; each step writes a
+  debug line ("prefs: page ...").
 - **Code:** `src/UI/IntakePrefsPage.h` (page, scroll view),
   `src/UI/IntakePrefsCards.h` (cards, wrapping label),
   `src/Core/IntakePrefsLayout.h` (column rule and card frames).

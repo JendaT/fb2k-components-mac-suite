@@ -9,6 +9,8 @@
 
 #import "../../../../shared/PreferencesCommon.h"
 
+#include "../Core/IntakeLog.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -21,6 +23,14 @@ constexpr CGFloat kIntroGap = 4;         // the title's bottom to the intro's to
 constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first cards
 // A walk along nextKeyView stops after this many views even without a repeat.
 constexpr NSUInteger kMaxKeyViewWalk = 100000;
+
+// The key view loop hold's debug lines (the UAT kit greps them).
+constexpr const char *kLogLeftGaveBack =
+    "prefs: page left the window; key view loop recalculation given back to the window";
+constexpr const char *kLogLeftNoHold = "prefs: page left the window; no key view loop hold to give back";
+constexpr const char *kLogHiddenGaveBack = "prefs: page hidden; key view loop recalculation given back to the window";
+constexpr const char *kLogHiddenNoHold = "prefs: page hidden; no key view loop hold to give back";
+constexpr const char *kLogShownAgain = "prefs: page shown again; key view loop joined";
 
 BOOL InsideRoot(NSView *view, NSView *root) {
     return view == root || [view isDescendantOf:root];
@@ -220,7 +230,8 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
 
 @implementation IntakePrefsScrollView {
     // The window whose key view loop recalculation joinWindowKeyViewLoop
-    // turned off; it is turned on again when the scroll view leaves it.
+    // turned off (the hold); releaseKeyViewLoopHold turns it on again when
+    // the scroll view leaves that window or is hidden.
     __weak NSWindow *_heldWindow;
 }
 
@@ -260,14 +271,19 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
 #pragma mark - Keyboard
 
 - (void)joinWindowKeyViewLoop {
+    // Not while the page is hidden: no hold while it is not shown;
+    // viewDidUnhide joins when it is shown again.
+    if (self.isHiddenOrHasHiddenAncestor) return;
     if (![self.documentView isKindOfClass:[IntakePrefsPageView class]]) return;
     IntakePrefsPageView *page = self.documentView;
     NSArray<NSView *> *order = page.keyOrder;
     if (order.count == 0) return;
 
     // 1. The window's own recalculation, now, then held off while the page
-    // is in it. Without the hold, the next view added anywhere in the window
-    // (a table reload adds rows) replaces the order again at the next Tab.
+    // is shown in it. Without the hold, the next view added anywhere in the
+    // window (a table reload adds rows) replaces the order again at the next
+    // Tab. Held already (a second join): the window's flag is NO, so neither
+    // runs again, and step 2 finds the same host views in the earlier join.
     NSWindow *window = self.window;
     if (window != nil && window.autorecalculatesKeyViewLoop) {
         [window recalculateKeyViewLoop];
@@ -295,16 +311,49 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
     }
 }
 
+// The one release path: the held window's recalculation turned on again and
+// the window forgotten. Only a window this view turned off is ever turned on,
+// and only once, whichever of the paths below run and in whatever order.
+// Returns whether there was a hold to give back.
+- (BOOL)releaseKeyViewLoopHold {
+    NSWindow *held = _heldWindow;
+    _heldWindow = nil;
+    if (held == nil) return NO;
+    held.autorecalculatesKeyViewLoop = YES;
+    return YES;
+}
+
 // Leaving the window: its own key view loop setting back, so the next page
 // (and the window after this one) gets the host's behaviour. Removing the
 // page from a window that recalculates marks its loop for recalculation.
 - (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+    NSWindow *window = self.window;
+    const BOOL leaving = window != nil && window != newWindow;
     NSWindow *held = _heldWindow;
-    if (held != nil && held != newWindow) {
-        held.autorecalculatesKeyViewLoop = YES;
-        _heldWindow = nil;
-    }
+    const BOOL gaveBack = held != nil && held != newWindow && [self releaseKeyViewLoopHold];
+    if (leaving) intake::logDebug(gaveBack ? kLogLeftGaveBack : kLogLeftNoHold);
     [super viewWillMoveToWindow:newWindow];
+}
+
+// Hidden (itself or a view around it, as a host may hide the page it no
+// longer shows instead of removing it): the setting back as on leaving, so
+// the pages shown meanwhile get the host's behaviour.
+- (void)viewDidHide {
+    [super viewDidHide];
+    if (self.window == nil) return;
+    intake::logDebug([self releaseKeyViewLoopHold] ? kLogHiddenGaveBack : kLogHiddenNoHold);
+}
+
+// Shown again: viewWillAppear and viewDidAppear do not run for an unhide, so
+// the join is made here. Taken out of a hidden view, AppKit sends this while
+// the view is still in the window and its superview still hidden, just
+// before viewWillMoveToWindow:; that is not a showing.
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if (self.window == nil || self.isHiddenOrHasHiddenAncestor) return;
+    if (self.superview != nil && self.superview.isHiddenOrHasHiddenAncestor) return;
+    [self joinWindowKeyViewLoop];
+    intake::logDebug(kLogShownAgain);
 }
 
 @end

@@ -288,8 +288,22 @@ check is pending.
   from `viewWillAppear` and `viewDidAppear`): recalculate once with the
   page in place, find the host's views before and after the page in that
   loop, link the chain between them, and set `autorecalculatesKeyViewLoop`
-  NO until the page leaves the window (`viewWillMoveToWindow:` puts it
-  back). To check an order, Tab with real key events or
+  NO while the page is shown. Give the setting back both when the page
+  leaves the window (`viewWillMoveToWindow:`) and when it is hidden, itself
+  or through an ancestor (`viewDidHide`): a host may hide the page it no
+  longer shows instead of removing it, and a hold left on freezes the other
+  pages' loop. Join again in `viewDidUnhide` (an unhide runs neither
+  `viewWillAppear` nor `viewDidAppear`) and never join while
+  `isHiddenOrHasHiddenAncestor`. One release path (a weak held window,
+  forgotten when given back), so the setting is given back once and only to
+  a window that had it on. AppKit details: hide notifications go parent
+  first; a view taken out of a hidden superview gets `viewDidUnhide` while
+  still in the window (superview still hidden), before
+  `viewWillMoveToWindow:`, so skip a join there; `recalculateKeyViewLoop`
+  links hidden views too; views added while the flag is NO are not marked
+  for recalculation, so a page added before the held page is hidden enters
+  the loop only after the next view added or removed. To check an order,
+  Tab with real key events or
   `selectKeyViewFollowingView:` from the field; `selectNextKeyView:` while
   a field is edited starts from the field editor and does not move on.
 - **AppKit breaks lines after "/".** A fixed hint listing paths
