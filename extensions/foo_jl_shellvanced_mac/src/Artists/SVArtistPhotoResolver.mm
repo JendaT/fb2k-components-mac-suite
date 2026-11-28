@@ -267,14 +267,15 @@ static NSString *StatusName(SVSpotifyStatus st) {
             Trace(self->_out, @"search returned %zu candidates", cands.size());
             for (const auto &c : cands)
                 Trace(self->_out, @"  candidate \"%@\" id=%@ image=%@", S(c.name), S(c.id), c.imageUrl.empty() ? @"no" : @"yes");
+            const std::vector<size_t> exact = spmatch::exactCandidates(self->_artist, cands);
+            Trace(self->_out, @"exact-name candidates: %zu", exact.size());
+            if (exact.empty()) { [self verifiedMiss:@"no exact-name candidate"]; return; }
+            if (exact.size() > 4) { [self verifiedMiss:@"too many exact-name candidates (> 4), ambiguous"]; return; }
             std::vector<spmatch::Candidate> use;
-            for (size_t i : spmatch::exactCandidates(self->_artist, cands)) use.push_back(cands[i]);
-            Trace(self->_out, @"exact-name candidates: %zu", use.size());
-            if (use.empty()) { [self verifiedMiss:@"no exact-name candidate"]; return; }
-            if (use.size() > 4) { [self verifiedMiss:@"too many exact-name candidates (> 4), ambiguous"]; return; }
-            BOOL anyImage = NO;
-            for (const auto &c : use) if (!c.imageUrl.empty()) anyImage = YES;
-            if (!anyImage) { [self verifiedMiss:@"no exact-name candidate has an image"]; return; }
+            for (size_t i : spmatch::withImage(exact, cands)) use.push_back(cands[i]);
+            if (use.size() < exact.size())
+                Trace(self->_out, @"dropped %zu image-less candidates", exact.size() - use.size());
+            if (use.empty()) { [self verifiedMiss:@"no exact-name candidate has an image"]; return; }
             self->_cands = use;
             [self confirmFrom:0];
         });

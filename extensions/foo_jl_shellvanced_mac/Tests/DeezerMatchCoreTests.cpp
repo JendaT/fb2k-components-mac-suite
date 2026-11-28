@@ -120,6 +120,9 @@ int main() {
         CHECK(spmatch::pickImageUrl({}).empty(), "none");
         std::vector<spmatch::Candidate> c = {{"1", "Nailik Hypnotik", "u"}, {"2", "NAILIK HYPNOTIK", ""}, {"3", "Nailik", "u"}};
         CHECK(spmatch::exactCandidates("nailik hypnotik", c) == (std::vector<size_t>{0, 1}), "exact set keeps image-less candidates");
+        CHECK(spmatch::withImage(spmatch::exactCandidates("nailik hypnotik", c), c) == (std::vector<size_t>{0}), "image-less exact candidates dropped");
+        std::vector<spmatch::Candidate> noImg = {{"1", "X", ""}};
+        CHECK(spmatch::withImage({0}, noImg).empty() && spmatch::withImage({5}, noImg).empty(), "none with image / bad index");
         CHECK(spmatch::parseRetryAfter("120") == 120, "retry 120");
         CHECK(spmatch::parseRetryAfter("") == 3600 && spmatch::parseRetryAfter("abc", 77) == 77, "retry fallback");
         CHECK(spmatch::parseRetryAfter("0") == 1 && spmatch::parseRetryAfter("99999999") == 7 * 24 * 3600, "retry clamp");

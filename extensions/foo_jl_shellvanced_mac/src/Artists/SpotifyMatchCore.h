@@ -47,6 +47,15 @@ inline std::vector<size_t> exactCandidates(const std::string& artist, const std:
     return out;
 }
 
+// Of `exact` (indices into cands), only those with an image can supply a photo; the others are dropped before
+// any album request. Ambiguity (too many exact names) is judged on the full list by the caller.
+inline std::vector<size_t> withImage(const std::vector<size_t>& exact, const std::vector<Candidate>& cands) {
+    std::vector<size_t> out;
+    for (size_t i : exact)
+        if (i < cands.size() && !cands[i].imageUrl.empty()) out.push_back(i);
+    return out;
+}
+
 // A candidate's normalized album titles: `primary` = album/single groups, `all` = every group
 // (adds appears_on/compilation).
 // `coArtistKeys` = artistKeys of the other artists credited on the candidate's albums (candidate itself excluded).
