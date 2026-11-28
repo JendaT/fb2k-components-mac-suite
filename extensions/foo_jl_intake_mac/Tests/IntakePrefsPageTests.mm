@@ -665,7 +665,8 @@ void testKeyViewChain() {
     CHECK_EQ([p.page cardIndexOfView:p.page.infoButton], -1, "the info button in none");
     CHECK_EQ([p.page cardIndexOfView:p.incomeTable], kIncomeCard, "the table in card 8");
 
-    // A host join (as joinHostKeyViewLoop does), then switches and reflows.
+    // A link from the last view to a host view (the end of joinWindowKeyViewLoop's
+    // join): column switches and reflows leave it and the chain alone.
     NSView *hostNext = [[NSView alloc] initWithFrame:NSZeroRect];
     p.incomeTable.nextKeyView = hostNext;
     for (CGFloat pane : {kPanes[0], kPanes[2], kPanes[1]}) {
