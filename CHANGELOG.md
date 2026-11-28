@@ -372,23 +372,17 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
-### [Unreleased]
-
-#### Added
-- **JL Shell**: Compact waveform filling the shell's player bar, large one with the time ruler in its top band; transparent in every shell slot.
-
-#### Fixed
-- **Window resize**: Drawn stretched while the window is resized, rebuilt once at the end.
-
 ### [2.1.1] - 2026-11-27
 
 #### Added
 - **Light or dark colours**: "Use" under Colours keeps the light or the dark colours, or follows foobar2000 (System).
+- **JL Shell**: Compact waveform filling the shell's player bar, large one with the time ruler in its top band; transparent in every shell slot.
 
 #### Changed
 - **Simple styles in light mode**: Two-tone, Glow and Heat use the light mode colours and the theme's background instead of black.
 
 #### Fixed
+- **Window resize**: Drawn stretched while the window is resized, rebuilt once at the end.
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ### [2.1.0] - 2026-11-10
