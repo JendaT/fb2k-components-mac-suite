@@ -27,6 +27,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 @property (nonatomic, strong) NSButton *shuffleButton;
 @property (nonatomic, strong) NSButton *repeatButton;
 @property (nonatomic, strong) NSButton *upNextButton;
+@property (nonatomic, strong) NSButton *artViewButton;
 @property (nonatomic, strong) NSButton *muteButton;
 @property (nonatomic, strong) NSSlider *progressSlider;
 @property (nonatomic, strong) NSTextField *elapsedLabel;
@@ -164,6 +165,18 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     _upNextButton.image.accessibilityDescription = @"Up Next";
     [_upNextButton setAccessibilityLabel:@"Up Next"];
     [self addSubview:_upNextButton];
+
+    _artViewButton = [self makeTransportButton:@"photo.artframe" size:kSmallButtonSize action:@selector(artViewPressed:)];
+    if (!_artViewButton.image) {
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration
+            configurationWithPointSize:12 weight:NSFontWeightMedium scale:NSImageSymbolScaleMedium];
+        _artViewButton.image = [[NSImage imageWithSystemSymbolName:@"rectangle.inset.filled"
+                                          accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
+    }
+    _artViewButton.toolTip = @"Now Playing View";
+    _artViewButton.image.accessibilityDescription = @"Now Playing View";
+    [_artViewButton setAccessibilityLabel:@"Now Playing View"];
+    [self addSubview:_artViewButton];
 
     _muteButton = [self makeTransportButton:@"speaker.wave.2.fill" size:kSmallButtonSize action:@selector(mutePressed:)];
     [self addSubview:_muteButton];
@@ -327,24 +340,31 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     }
     CGFloat baseControlsX = showSecondary ? rightX - kPadding : rightX;
 
-    // Up Next sits left of shuffle. Priority when space runs out: rating
-    // goes first, then Up Next (the progress bar keeps at least 120pt).
+    // Up Next sits left of shuffle, the Now Playing view button left of Up Next.
+    // Priority when space runs out: rating goes first, then the art-view
+    // button, then Up Next (the progress bar keeps at least 120pt).
     CGFloat upNextX = rightX - kButtonSpacing * 3 - kSmallButtonSize;
     CGFloat upNextControlsX = upNextX - kPadding;
-    CGFloat ratingX = upNextControlsX - kPadding - kRatingWidth;
+    CGFloat artX = upNextX - kButtonSpacing * 3 - kSmallButtonSize;
+    CGFloat artControlsX = artX - kPadding;
+    CGFloat ratingX = artControlsX - kPadding - kRatingWidth;
     BOOL showRating = (ratingX - x) >= 120.0;
-    BOOL showUpNext = showRating || (upNextControlsX - x) >= 120.0;
+    BOOL showArt = showRating || (artControlsX - x) >= 120.0;
+    BOOL showUpNext = showArt || (upNextControlsX - x) >= 120.0;
 
     _upNextButton.hidden = !showUpNext;
     _upNextButton.frame = NSMakeRect(upNextX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
+    _artViewButton.hidden = !showArt;
+    _artViewButton.frame = NSMakeRect(artX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
     {
-        // Toast ends just left of Up Next (or of the right-side controls).
-        CGFloat toastRight = (showUpNext ? upNextX : controlsXForToast(showSecondary, rightX, baseControlsX)) - kButtonSpacing * 2;
+        // Toast ends just left of the art-view button, Up Next, or the right-side controls.
+        CGFloat toastAnchor = showArt ? artX : (showUpNext ? upNextX : controlsXForToast(showSecondary, rightX, baseControlsX));
+        CGFloat toastRight = toastAnchor - kButtonSpacing * 2;
         CGFloat toastWidth = 170.0;
         _upNextToastLabel.frame = NSMakeRect(MAX(x, toastRight - toastWidth), midY - 8,
                                              MIN(toastWidth, MAX(0.0, toastRight - x)), 16);
     }
-    CGFloat controlsX = showUpNext ? upNextControlsX : baseControlsX;
+    CGFloat controlsX = showArt ? artControlsX : (showUpNext ? upNextControlsX : baseControlsX);
 
     // Rating sits after the track bar and before the right-side controls.
     _ratingLabel.hidden = !showRating;
@@ -478,6 +498,10 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 
 - (void)repeatPressed:(id)sender {
     [self.delegate nowPlayingViewDidCycleRepeat];
+}
+
+- (void)artViewPressed:(id)sender {
+    [self.delegate nowPlayingViewDidPressArtView];
 }
 
 - (void)upNextPressed:(id)sender {
@@ -629,6 +653,11 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 - (void)setUpNextActive:(BOOL)upNextActive {
     _upNextActive = upNextActive;
     _upNextButton.contentTintColor = upNextActive ? [NSColor controlAccentColor] : fb2k_ui::textColor();
+}
+
+- (void)setArtViewActive:(BOOL)artViewActive {
+    _artViewActive = artViewActive;
+    _artViewButton.contentTintColor = artViewActive ? [NSColor controlAccentColor] : fb2k_ui::textColor();
 }
 
 - (NSView *)upNextAnchorView {

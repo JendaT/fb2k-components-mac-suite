@@ -20,6 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)nowPlayingViewDidTapTrackInfo;
 - (void)nowPlayingViewDidRequestSetRating:(NSInteger)rating;
 - (void)nowPlayingViewDidPressUpNext;
+- (void)nowPlayingViewDidPressArtView;
 @end
 
 @interface NowPlayingView : NSView
@@ -36,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) NSInteger playbackOrder;
 // Highlights the Up Next button while its popover is shown.
 @property (nonatomic, assign) BOOL upNextActive;
+// Highlights the Now Playing view button while that page is shown.
+@property (nonatomic, assign) BOOL artViewActive;
 // The Up Next button when visible, else nil (popover falls back to the bar).
 @property (nonatomic, readonly, nullable) NSView *upNextAnchorView;
 // Stopped only: Play has something to start (Now Playing has items).

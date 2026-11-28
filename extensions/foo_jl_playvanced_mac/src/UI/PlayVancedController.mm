@@ -89,6 +89,15 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     [self compileTitleFormats];
     [self syncVolume];
     [self syncPlaybackOrder];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(nowPlayingViewVisibilityChanged:)
+                                                 name:@"fb2k.nowPlayingViewDidChange"
+                                               object:nil];
+}
+
+- (void)nowPlayingViewVisibilityChanged:(NSNotification *)note {
+    _barView.artViewActive = [note.userInfo[@"visible"] boolValue];
 }
 
 - (void)compileTitleFormats {
@@ -287,6 +296,11 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 - (BOOL)ownsWindow:(NSWindow *)window {
     if (!window || !self.isViewLoaded) return NO;
     return self.view.window == window || (_upNext && _upNext.popoverWindow == window);
+}
+
+- (void)nowPlayingViewDidPressArtView {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.toggleNowPlayingView"
+                                                        object:nil];
 }
 
 - (void)nowPlayingViewDidPressUpNext {
@@ -532,6 +546,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_upNext close];
     PlayVancedCallbackManager::instance().unregisterController(self);
 }
