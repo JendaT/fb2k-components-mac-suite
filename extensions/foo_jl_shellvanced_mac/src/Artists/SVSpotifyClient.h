@@ -25,6 +25,8 @@ typedef NS_ENUM(NSInteger, SVSpotifyStatus) {
     SVSpotifyStatusFailed,      // network / server / parse problem: retry later
     SVSpotifyStatusBlocked,     // rate-limited (429); persisted until Retry-After passes
     SVSpotifyStatusAuthFailed,  // credentials rejected; disabled until credentials change
+    SVSpotifyStatusUnavailable, // never returned by the client: the resolver skipped Spotify (not configured/blocked)
+    SVSpotifyStatusBudget,      // request budget (rolling 24 h / per-run cap) exhausted: no request was made; retry later
 };
 
 @interface SVSpotifyClient : NSObject
@@ -42,17 +44,11 @@ typedef NS_ENUM(NSInteger, SVSpotifyStatus) {
 - (void)searchArtist:(NSString *)name urgent:(BOOL)urgent
           completion:(void (^)(std::vector<spmatch::Candidate> candidates, SVSpotifyStatus status))completion;
 
-/// Album titles (album/single: up to 3 pages of 10, then appears_on/compilation: up to 2 pages of 10):
-/// `allTitles` = every group, `primaryTitles` = album/single groups only.
-/// `total` is the endpoint's total, -1 when unknown. `artistNames` = distinct credited artist names across
-/// the albums (candidate included; used locally for co-artist evidence). `otherAlbums` = the
-/// appears_on/compilation entries as {"id", "name"} (for the compilation track check).
-- (void)albumsForArtistId:(NSString *)artistId urgent:(BOOL)urgent
-               completion:(void (^)(NSArray<NSString *> *_Nullable allTitles,
-                                    NSArray<NSString *> *_Nullable primaryTitles,
-                                    NSArray<NSString *> *artistNames,
-                                    NSArray<NSDictionary<NSString *, NSString *> *> *otherAlbums,
-                                    long total, SVSpotifyStatus status))completion;
+/// One page (10 entries) of GET /artists/{id}/albums for `groups` ("album,single" or "appears_on,compilation").
+/// Each item: {"id", "name", "artists": [credited artist names]}. `hasNext` = more pages exist.
+- (void)albumsPageForArtistId:(NSString *)artistId groups:(NSString *)groups page:(int)page urgent:(BOOL)urgent
+                   completion:(void (^)(NSArray<NSDictionary *> *_Nullable items, BOOL hasNext,
+                                        SVSpotifyStatus status))completion;
 
 /// Titles of the tracks on album `albumId` credited to `artistId` (matched by Spotify id; up to 2 pages
 /// of 50). Only the album id is sent.
@@ -75,6 +71,20 @@ typedef NS_ENUM(NSInteger, SVSpotifyStatus) {
 /// Incremented by every credentialsChanged; pipelines started under an older value must not persist
 /// Spotify negatives / cover-like files.
 @property (nonatomic, readonly) NSUInteger generation;
+
+/// API requests (token requests included, image downloads not) are budgeted over a rolling 24 h, persisted in
+/// spotify-budget.json (shared by every process using this client): kDailyBudget = 120, of which the last
+/// kUrgentReserve = 30 only serve urgent jobs. An exhausted budget completes the job with
+/// SVSpotifyStatusBudget without a network call.
+@property (nonatomic, readonly) NSInteger budgetRemaining;  // of the full daily budget
+/// Optional cap on API requests made by this process (0 = none); same status when reached.
+@property (nonatomic) NSInteger sessionRequestCap;
+@property (nonatomic, readonly) NSInteger sessionRequestCount;
+/// Seconds-since-1970 the persisted 429 block lasts until (0 = none).
+@property (nonatomic, readonly) NSTimeInterval blockedUntil;
+/// Called (worker thread) with a one-line description of every 429: Retry-After and the first 300 characters
+/// of the body. Never contains credentials.
+@property (nonatomic, copy, nullable) void (^rateLimitLogger)(NSString *line);
 
 @end
 

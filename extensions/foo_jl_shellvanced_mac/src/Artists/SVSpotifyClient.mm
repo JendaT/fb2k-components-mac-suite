@@ -14,16 +14,22 @@ static const NSTimeInterval kRequestTimeout = 15.0;
 // GET /artists/{id}/albums: Development Mode maximum page size, and pages read per group
 // (own releases first: they carry the strongest title evidence).
 static const int kAlbumPageSize = 10;
-static const int kAlbumPagesPrimary = 3;
-static const int kAlbumPagesOther = 2;
+// Request budget (rolling 24 h): non-urgent jobs may use kDailyBudget - kUrgentReserve, urgent ones all of it.
+static const NSInteger kDailyBudget = 120;
+static const NSInteger kUrgentReserve = 30;
+static const NSTimeInterval kBudgetWindow = 24 * 60 * 60;
 
-static NSURL *BlockFileURL(void) {
+static NSURL *CacheFileURL(NSString *file);
+static NSURL *BlockFileURL(void) { return CacheFileURL(@"spotify-block.json"); }
+static NSURL *BudgetFileURL(void) { return CacheFileURL(@"spotify-budget.json"); }
+
+static NSURL *CacheFileURL(NSString *file) {
     NSURL *caches = [[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory
                                                            inDomains:NSUserDomainMask].firstObject;
     NSURL *dir = [[caches URLByAppendingPathComponent:@"foo_jl_shellvanced" isDirectory:YES]
                      URLByAppendingPathComponent:@"artists" isDirectory:YES];
     [[NSFileManager defaultManager] createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    return [dir URLByAppendingPathComponent:@"spotify-block.json"];
+    return [dir URLByAppendingPathComponent:file];
 }
 
 static std::string Str(id v) {
@@ -47,6 +53,9 @@ static std::string Str(id v) {
     BOOL _sessionDisabled;         // _stateLock: too many consecutive failures
     spmatch::FailureTracker _failures;  // _stateLock
     NSUInteger _generation;        // _stateLock
+    BOOL _jobUrgent;               // worker only: urgency of the job being run
+    NSInteger _sessionRequests;    // _stateLock
+    NSInteger _sessionCap;         // _stateLock
 }
 
 + (instancetype)shared {
@@ -78,6 +87,49 @@ static std::string Str(id v) {
 }
 
 #pragma mark - State
+
+- (NSTimeInterval)blockedUntil {
+    @synchronized (_stateLock) { return _blockUntil > [NSDate date].timeIntervalSince1970 ? _blockUntil : 0; }
+}
+
+- (NSInteger)sessionRequestCap { @synchronized (_stateLock) { return _sessionCap; } }
+- (void)setSessionRequestCap:(NSInteger)cap { @synchronized (_stateLock) { _sessionCap = cap; } }
+- (NSInteger)sessionRequestCount { @synchronized (_stateLock) { return _sessionRequests; } }
+
+#pragma mark - Budget
+
+// Timestamps of API requests in the last 24 h, from disk (another process may have added some).
+- (NSMutableArray<NSNumber *> *)loadBudgetLog {
+    NSMutableArray<NSNumber *> *out = [NSMutableArray array];
+    NSData *data = [NSData dataWithContentsOfURL:BudgetFileURL()];
+    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    NSArray *arr = [json isKindOfClass:[NSDictionary class]] ? json[@"t"] : nil;
+    const NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+    if ([arr isKindOfClass:[NSArray class]])
+        for (id v in arr)
+            if ([v isKindOfClass:[NSNumber class]] && now - [v doubleValue] < kBudgetWindow && [v doubleValue] <= now + 60)
+                [out addObject:v];
+    return out;
+}
+
+- (NSInteger)budgetRemaining {
+    @synchronized (_stateLock) { return MAX(0, kDailyBudget - (NSInteger)[self loadBudgetLog].count); }
+}
+
+// Worker only. Reserves one API request; NO = exhausted (daily budget for this job's urgency, or the run cap).
+- (BOOL)spendBudget {
+    @synchronized (_stateLock) {
+        if (_sessionCap > 0 && _sessionRequests >= _sessionCap) return NO;
+        NSMutableArray<NSNumber *> *log = [self loadBudgetLog];
+        const NSInteger limit = _jobUrgent ? kDailyBudget : kDailyBudget - kUrgentReserve;
+        if ((NSInteger)log.count >= limit) return NO;
+        [log addObject:@([NSDate date].timeIntervalSince1970)];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"t": log} options:0 error:nil];
+        [data writeToURL:BudgetFileURL() atomically:YES];
+        _sessionRequests++;
+        return YES;
+    }
+}
 
 - (BOOL)isBlocked {
     @synchronized (_stateLock) { return _blockUntil > [NSDate date].timeIntervalSince1970; }
@@ -133,8 +185,9 @@ static std::string Str(id v) {
 
 // `urgent` jobs run before everything already waiting.
 - (void)schedule:(void (^)(void))job urgent:(BOOL)urgent {
+    void (^wrapped)(void) = ^{ self->_jobUrgent = urgent; job(); };
     @synchronized (_jobLock) {
-        if (urgent) [_jobs insertObject:[job copy] atIndex:0]; else [_jobs addObject:[job copy]];
+        if (urgent) [_jobs insertObject:[wrapped copy] atIndex:0]; else [_jobs addObject:[wrapped copy]];
         if (_draining) return;
         _draining = YES;
     }
@@ -177,8 +230,14 @@ static std::string Str(id v) {
     return result;
 }
 
-- (void)noteRateLimit:(NSHTTPURLResponse *)resp {
+- (void)noteRateLimit:(NSHTTPURLResponse *)resp body:(NSData *)body {
     NSString *ra = [resp valueForHTTPHeaderField:@"Retry-After"];
+    void (^logger)(NSString *) = self.rateLimitLogger;
+    if (logger) {
+        NSString *text = body.length ? [[NSString alloc] initWithData:[body subdataWithRange:NSMakeRange(0, MIN((NSUInteger)300, body.length))]
+                                                              encoding:NSUTF8StringEncoding] : @"";
+        logger([NSString stringWithFormat:@"spotify HTTP 429: Retry-After=%@ body=%@", ra ?: @"(none)", text ?: @"(binary)"]);
+    }
     [self blockForSeconds:spmatch::parseRetryAfter(ra.UTF8String ?: "")];
 }
 
@@ -191,12 +250,13 @@ static std::string Str(id v) {
     [req setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
     [req setValue:[NSString stringWithUTF8String:spmatch::basicAuthValue(cid.UTF8String ?: "", secret.UTF8String ?: "").c_str()]
         forHTTPHeaderField:@"Authorization"];
+    if (![self spendBudget]) { if (message) *message = @"Request budget exhausted"; return SVSpotifyStatusBudget; }
     NSHTTPURLResponse *resp = nil;
     NSData *data = [self perform:req response:&resp];
     if (!data) { if (message) *message = @"Network error"; return SVSpotifyStatusFailed; }
     id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (resp.statusCode == 429) {
-        if (recordBlock) [self noteRateLimit:resp];  // a Test of an unsaved ID stays local to its result
+        if (recordBlock) [self noteRateLimit:resp body:data];  // a Test of an unsaved ID stays local to its result
         if (message) *message = @"Rate limited by Spotify";
         return SVSpotifyStatusBlocked;
     }
@@ -256,10 +316,11 @@ static std::string Str(id v) {
         }
         NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
         [req setValue:[@"Bearer " stringByAppendingString:token] forHTTPHeaderField:@"Authorization"];
+        if (![self spendBudget]) { result = SVSpotifyStatusBudget; break; }
         NSHTTPURLResponse *resp = nil;
         NSData *data = [self perform:req response:&resp];
         if (!data) { result = SVSpotifyStatusFailed; break; }
-        if (resp.statusCode == 429) { [self noteRateLimit:resp]; result = SVSpotifyStatusBlocked; break; }
+        if (resp.statusCode == 429) { [self noteRateLimit:resp body:data]; result = SVSpotifyStatusBlocked; break; }
         if (resp.statusCode == 403) {  // forbidden for this app: treat like rejected credentials
             @synchronized (_stateLock) { if (gen == _generation) _authFailed = YES; }
             result = SVSpotifyStatusAuthFailed;
@@ -322,58 +383,36 @@ static BOOL IsSpotifyId(NSString *s) {
     return s.length > 0 && s.length <= 40 && [s rangeOfCharacterFromSet:bad].location == NSNotFound;
 }
 
-- (void)albumsForArtistId:(NSString *)artistId urgent:(BOOL)urgent
-               completion:(void (^)(NSArray<NSString *> *, NSArray<NSString *> *, NSArray<NSString *> *,
-                                    NSArray<NSDictionary<NSString *, NSString *> *> *, long, SVSpotifyStatus))completion {
-    if (!IsSpotifyId(artistId)) {
-        completion(nil, nil, @[], @[], -1, SVSpotifyStatusFailed);
+- (void)albumsPageForArtistId:(NSString *)artistId groups:(NSString *)groups page:(int)page urgent:(BOOL)urgent
+                   completion:(void (^)(NSArray<NSDictionary *> *, BOOL, SVSpotifyStatus))completion {
+    if (!IsSpotifyId(artistId) || page < 0 ||
+        !([groups isEqualToString:@"album,single"] || [groups isEqualToString:@"appears_on,compilation"])) {
+        completion(nil, NO, SVSpotifyStatusFailed);
         return;
     }
     [self schedule:^{
         // Development Mode caps this endpoint at limit=10 (anything larger is a 400) and no longer returns
         // `album_group`, so own releases and guest appearances are requested as separate groups.
-        struct Group { NSString *groups; int maxPages; BOOL primary; };
-        static const Group kGroups[] = {
-            {@"album,single", kAlbumPagesPrimary, YES},
-            {@"appears_on,compilation", kAlbumPagesOther, NO},
-        };
-        NSMutableArray<NSString *> *all = [NSMutableArray array], *primary = [NSMutableArray array];
-        NSMutableOrderedSet<NSString *> *artistNames = [NSMutableOrderedSet orderedSet];
-        NSMutableArray<NSDictionary<NSString *, NSString *> *> *other = [NSMutableArray array];
-        long total = 0;
-        for (const Group &g : kGroups) {
-            for (int page = 0; page < g.maxPages; page++) {
-                NSDictionary *json = nil;
-                SVSpotifyStatus st = [self getPath:[NSString stringWithFormat:@"/v1/artists/%@/albums", artistId] query:@[
-                    [NSURLQueryItem queryItemWithName:@"include_groups" value:g.groups],
-                    [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%d", kAlbumPageSize]],
-                    [NSURLQueryItem queryItemWithName:@"offset" value:[NSString stringWithFormat:@"%d", page * kAlbumPageSize]]]
-                                      json:&json];
-                if (st != SVSpotifyStatusOK) { completion(nil, nil, @[], @[], -1, st); return; }
-                if (page == 0) total = (total >= 0 && [json[@"total"] respondsToSelector:@selector(longValue)])
-                                           ? total + [json[@"total"] longValue] : -1;
-                NSArray *items = [json[@"items"] isKindOfClass:[NSArray class]] ? json[@"items"] : @[];
-                for (id item in items) {
-                    if (![item isKindOfClass:[NSDictionary class]]) continue;
-                    NSString *t = item[@"name"];
-                    if (![t isKindOfClass:[NSString class]] || t.length == 0) continue;
-                    [all addObject:t];
-                    if (!g.primary) {
-                        NSString *aid = item[@"id"];
-                        if ([aid isKindOfClass:[NSString class]] && IsSpotifyId(aid)) [other addObject:@{@"id": aid, @"name": t}];
-                        continue;
-                    }
-                    [primary addObject:t];
-                    // Co-artists only from album/single groups (not appears_on / compilation).
-                    if ([item[@"artists"] isKindOfClass:[NSArray class]])
-                        for (id a in item[@"artists"])
-                            if ([a isKindOfClass:[NSDictionary class]] && [a[@"name"] isKindOfClass:[NSString class]] && [a[@"name"] length])
-                                [artistNames addObject:a[@"name"]];
-                }
-                if (![json[@"next"] isKindOfClass:[NSString class]]) break;
-            }
+        NSDictionary *json = nil;
+        SVSpotifyStatus st = [self getPath:[NSString stringWithFormat:@"/v1/artists/%@/albums", artistId] query:@[
+            [NSURLQueryItem queryItemWithName:@"include_groups" value:groups],
+            [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%d", kAlbumPageSize]],
+            [NSURLQueryItem queryItemWithName:@"offset" value:[NSString stringWithFormat:@"%d", page * kAlbumPageSize]]]
+                              json:&json];
+        if (st != SVSpotifyStatusOK) { completion(nil, NO, st); return; }
+        NSMutableArray<NSDictionary *> *out = [NSMutableArray array];
+        for (id item in ([json[@"items"] isKindOfClass:[NSArray class]] ? json[@"items"] : @[])) {
+            if (![item isKindOfClass:[NSDictionary class]]) continue;
+            NSString *t = item[@"name"], *aid = item[@"id"];
+            if (![t isKindOfClass:[NSString class]] || t.length == 0) continue;
+            NSMutableArray<NSString *> *names = [NSMutableArray array];
+            if ([item[@"artists"] isKindOfClass:[NSArray class]])
+                for (id a in item[@"artists"])
+                    if ([a isKindOfClass:[NSDictionary class]] && [a[@"name"] isKindOfClass:[NSString class]] && [a[@"name"] length])
+                        [names addObject:a[@"name"]];
+            [out addObject:@{@"id": ([aid isKindOfClass:[NSString class]] && IsSpotifyId(aid)) ? aid : @"", @"name": t, @"artists": names}];
         }
-        completion(all, primary, artistNames.array, other, total, SVSpotifyStatusOK);
+        completion(out, [json[@"next"] isKindOfClass:[NSString class]], SVSpotifyStatusOK);
     } urgent:urgent];
 }
 

@@ -27,6 +27,7 @@
 - **Artist header**: Uses the same glass background as the albums below instead of a lighter band.
 - **Spotify photos**: Artist photos from Spotify load again; album lookups follow Spotify's February 2026 limit of 10 per request.
 - **Compilation artists**: Artists you only have on a VA compilation get their Spotify photo when that compilation lists their track.
+- **Artist photos**: Spotify is now the preferred source, with a decision log (photo-log.txt), a 120/day Spotify request budget, lazy album reads and a photo-check command-line tool.
 - **Album editions**: Same-titled releases from different years no longer mix tracks; multi-disc albums play in disc order.
 - **Artist names**: Case/accent variants merge (KiLLΔTK, Greek, Cyrillic); "ft"/"feat" and [ ] groups split correctly; names no longer truncate.
 - **Artist photos**: Deezer placeholders and album covers posing as photos are rejected; same-name strangers need title or collaborator evidence; cover fallback tries several albums.

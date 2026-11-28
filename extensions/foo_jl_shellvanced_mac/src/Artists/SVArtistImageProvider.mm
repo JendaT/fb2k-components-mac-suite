@@ -2,23 +2,21 @@
 //  SVArtistImageProvider.mm
 //  foo_jl_shellvanced_mac
 //
-//  Decision rule (never show a stranger's photo):
-//    - exactly one exact-name Deezer artist with a real picture -> use it
-//    - several exact-name artists -> only one whose Deezer album titles overlap
-//      the user's album/track titles; otherwise no photo
-//    - Deezer picture that equals one of the artist's album covers (dHash) or no Deezer photo ->
-//      Spotify (optional, credentials in Keychain) with the same verification; cover-like Deezer
-//      picture is the fallback after Spotify
-//    - no photo -> newest album's cover, else initials
+//  Cache + orchestration. The photo decisions live in SVArtistPhotoResolver (SDK-free, also run by
+//  Tools/photo-check). Sources, best first:
+//    1. Spotify photo (<h>.sp.jpg), when credentials are configured
+//    2. Deezer real photo (<h>.jpg)
+//    3. Deezer cover-like picture (<h>.cl, 30 days)
+//    4. newest album's cover, else initials
+//  The best cached source is shown at once; Spotify is looked up independently and swapped in when it lands.
+//  Every decision trace is appended to photo-log.txt; the library evidence is exported to
+//  library-evidence.json for the photo-check tool.
 //
 
 #import "SVArtistImageProvider.h"
 #import "SVArtistLibrary.h"
-#import "SVDeezerClient.h"
+#import "SVArtistPhotoResolver.h"
 #import "SVSpotifyClient.h"
-#include "ImageHashCore.h"
-#include "SpotifyMatchCore.h"
-#include "DeezerMatchCore.h"
 #include "../../../../shared/ArtistNames.h"
 
 #import <CommonCrypto/CommonDigest.h>
@@ -28,7 +26,8 @@ NSNotificationName const SVArtistImagesDidChangeNotification = @"SVArtistImagesD
 static const NSTimeInterval kNegativeTTL = 30.0 * 24 * 60 * 60;
 // Bump when the matching rules change so stored negatives (Deezer and sp:) are re-checked once.
 // v4: title cleanup + co-artist evidence. v5: Spotify album lookups fixed (limit 10) + compilation track evidence.
-static const int kNegativeRuleVersion = 5;
+// v6: Spotify is a preferred, independent source (own .sp.jpg), so earlier sp: misses are re-checked.
+static const int kNegativeRuleVersion = 6;
 
 @interface SVPendingRequest : NSObject
 @property CGFloat size;
@@ -102,43 +101,12 @@ static NSImage *RoundImage(NSImage *source, NSString *name, CGFloat points) {
     return img;
 }
 
-static const CGFloat kMaxSourcePixels = 512.0;
-
-// Downscales (aspect preserved) so the long side is at most kMaxSourcePixels; returns img if already small.
-static NSImage *Downscaled(NSImage *img) {
-    NSImageRep *best = nil;
-    for (NSImageRep *r in img.representations)
-        if (!best || r.pixelsWide > best.pixelsWide) best = r;
-    CGFloat w = best ? best.pixelsWide : img.size.width, h = best ? best.pixelsHigh : img.size.height;
-    CGFloat longSide = MAX(w, h);
-    if (longSide <= kMaxSourcePixels || longSide <= 0) return img;
-    CGFloat f = kMaxSourcePixels / longSide;
-    NSInteger pw = MAX(1, (NSInteger)round(w * f)), ph = MAX(1, (NSInteger)round(h * f));
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-        pixelsWide:pw pixelsHigh:ph bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
-        colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
-    rep.size = NSMakeSize(pw, ph);
-    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:ctx];
-    ctx.imageInterpolation = NSImageInterpolationHigh;
-    [img drawInRect:NSMakeRect(0, 0, pw, ph) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1.0];
-    [NSGraphicsContext restoreGraphicsState];
-    NSImage *out = [[NSImage alloc] initWithSize:rep.size];
-    [out addRepresentation:rep];
-    return out;
-}
 
 static NSUInteger CostOf(NSImage *img) {
     NSImageRep *r = img.representations.firstObject;
     return (NSUInteger)(r ? r.pixelsWide * r.pixelsHigh : img.size.width * img.size.height) * 4;
 }
 
-static NSImage *DecodeImage(NSData *data) {
-    if (data.length == 0) return nil;
-    NSImage *img = [[NSImage alloc] initWithData:data];
-    return (img && img.size.width > 0 && img.size.height > 0) ? Downscaled(img) : nil;
-}
 
 static const NSTimeInterval kRetryDelay = 60.0;
 static const NSUInteger kMaxTransientEntries = 2000;
@@ -151,12 +119,6 @@ static const NSUInteger kMaxTransientEntries = 2000;
 @implementation SVTransientResult
 @end
 
-@interface SVDeezerPick : NSObject
-@property (strong) NSData *data;
-@property (strong) NSImage *image;
-@end
-@implementation SVDeezerPick
-@end
 
 #pragma mark - Provider
 
@@ -169,6 +131,7 @@ static const NSUInteger kMaxTransientEntries = 2000;
     NSURL *_cacheDir;
     NSMutableDictionary<NSString *, NSNumber *> *_negative;  // key -> epoch; _diskQueue only
     BOOL _negativeSavePending;                               // _diskQueue only
+    BOOL _exportPending;                            // main thread only
     NSMutableSet<NSString *> *_spotifyInFlight;     // main thread only: keys with a background Spotify lookup
     NSString *_headerKey;                           // main thread: artist page header's key (Spotify priority)
     NSMutableSet<NSString *> *_upgraded;            // main thread: keys whose Spotify photo has landed
@@ -200,6 +163,13 @@ static const NSUInteger kMaxTransientEntries = 2000;
         // A new library snapshot may know artists/albums the old one did not: forget session/transient results.
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(clearTransient)
             name:SVArtistLibraryDidChangeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(scheduleLibraryExport)
+            name:SVArtistLibraryDidChangeNotification object:nil];
+        __weak SVArtistImageProvider *weakSelf = self;
+        [SVSpotifyClient shared].rateLimitLogger = ^(NSString *line) {  // worker thread
+            NSISO8601DateFormatter *f = [[NSISO8601DateFormatter alloc] init];
+            [weakSelf appendLogText:[NSString stringWithFormat:@"%@ %@\n", [f stringFromDate:[NSDate date]], line]];
+        };
         _pending = [NSMutableDictionary dictionary];
         _workQueue = [[NSOperationQueue alloc] init];
         _workQueue.maxConcurrentOperationCount = 3;
@@ -233,29 +203,6 @@ static NSString *const kCacheFormat = @"4";
     [kCacheFormat writeToURL:marker atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
-// Classifies a decoded image on a 24x24 downscale; also rejects the known placeholder bytes.
-static BOOL IsPlaceholderPhoto(NSData *data, NSImage *img) {
-    unsigned char md[CC_SHA1_DIGEST_LENGTH];
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    CC_SHA1(data.bytes, (CC_LONG)data.length, md);
-#pragma clang diagnostic pop
-    NSString *hex = @"";
-    for (int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) hex = [hex stringByAppendingFormat:@"%02x", md[i]];
-    if ([hex isEqualToString:@"b92c0575e728b71f120618a25c1c52716007ed96"]) return YES;
-    CGImageRef cg = [img CGImageForProposedRect:NULL context:nil hints:nil];
-    if (!cg) return NO;
-    const int N = 24;
-    uint8_t buf[N * N * 4] = {0};
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(buf, N, N, 8, N * 4, cs, kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(cs);
-    if (!ctx) return NO;
-    CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
-    CGContextDrawImage(ctx, CGRectMake(0, 0, N, N), cg);
-    CGContextRelease(ctx);
-    return deezermatch::looksLikePlaceholderPhoto(buf, N, N);
-}
 
 static NSString *SHA1Hex(NSString *s) {
     const char *utf8 = s.UTF8String;
@@ -273,7 +220,12 @@ static NSString *SHA1Hex(NSString *s) {
     return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".jpg"]];
 }
 
-// Cover-like Deezer picture kept as the fallback while Spotify is unavailable/negative (30-day TTL by mtime).
+// Spotify photo (preferred source).
+- (NSURL *)spotifyPhotoURLForKey:(NSString *)key {
+    return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".sp.jpg"]];
+}
+
+// Cover-like Deezer picture kept as a weaker fallback (30-day TTL by mtime).
 - (NSURL *)coverLikeURLForKey:(NSString *)key {
     return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".cl"]];
 }
@@ -431,286 +383,139 @@ static NSString *SHA1Hex(NSString *s) {
     [_transientRounds removeAllObjects];
 }
 
+
 #pragma mark - Pipeline
 
 static NSString *const kSpotifyNegPrefix = @"sp:";
 
-// Multi-artist strings from the user's tags ("A vs B"), used to strip "<collab> - " title prefixes.
-static std::vector<std::string> CollabStrings(NSString *name) {
-    std::vector<std::string> out;
-    for (NSString *c in [[SVArtistLibrary shared] collabStringsForArtist:name]) out.push_back(c.UTF8String ?: "");
-    return out;
+typedef NS_ENUM(NSInteger, SVCachedSource) { SVCachedNone, SVCachedSpotify, SVCachedDeezer, SVCachedCoverLike };
+
+static NSImage *LoadDownscaled(NSURL *url) {
+    NSImage *img = [[NSImage alloc] initWithContentsOfURL:url];
+    return (img && img.size.width > 0 && img.size.height > 0) ? SVDownscaledImage(img) : nil;
 }
 
-// Cleaned + normalized (both sides of every comparison).
-static std::vector<std::string> NormalizedTitles(NSArray<NSString *> *titles, NSString *name) {
-    std::vector<std::string> out;
-    const std::string artist = name.UTF8String ?: "";
-    const std::vector<std::string> collabs = CollabStrings(name);
-    for (NSString *t in titles) out.push_back(deezermatch::cleanNormalizedTitle(t.UTF8String ?: "", artist, collabs));
-    return out;
+// Evidence for one artist from the library snapshot. Main thread.
+static SVArtistEvidence *EvidenceFor(NSString *name) {
+    SVArtistLibrary *lib = [SVArtistLibrary shared];
+    SVArtistEvidence *e = [[SVArtistEvidence alloc] init];
+    e.name = name;
+    e.albumTitles = [lib albumTitlesForArtist:name];
+    e.userTitles = [lib userTitlesForArtist:name];
+    e.coArtistKeys = [lib coArtistKeysForArtist:name];
+    e.collabStrings = [lib collabStringsForArtist:name];
+    return e;
 }
 
-static std::vector<std::string> NormalizedUserTitles(NSString *name) {
-    return NormalizedTitles([[SVArtistLibrary shared] userTitlesForArtist:name], name);
-}
-
-// 9x8 grayscale-ready render for the dHash.
-static BOOL DHashOfImage(NSImage *img, uint64_t *out) {
-    CGImageRef cg = [img CGImageForProposedRect:NULL context:nil hints:nil];
-    if (!cg) return NO;
-    uint8_t buf[9 * 8 * 4] = {0};
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(buf, 9, 8, 8, 9 * 4, cs, kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(cs);
-    if (!ctx) return NO;
-    CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
-    CGContextDrawImage(ctx, CGRectMake(0, 0, 9, 8), cg);
-    CGContextRelease(ctx);
-    *out = imagehash::dHash9x8(buf);
-    return YES;
-}
-
-// Step 1: disk photo, then a kept cover-like Deezer picture (< 30 days old).
+// Step 1: best cached source: Spotify photo, Deezer photo, then a kept cover-like Deezer picture (< 30 days old).
 - (void)loadForName:(NSString *)name key:(NSString *)key {
+    NSURL *sp = [self spotifyPhotoURLForKey:key];
     NSURL *photo = [self photoURLForKey:key];
     NSURL *coverLike = [self coverLikeURLForKey:key];
     [_workQueue addOperationWithBlock:^{
-        NSImage *img = [[NSImage alloc] initWithContentsOfURL:photo];
-        img = (img && img.size.width > 0 && img.size.height > 0) ? Downscaled(img) : nil;
+        SVCachedSource source = SVCachedNone;
+        NSImage *img = LoadDownscaled(sp);
+        if (img) source = SVCachedSpotify;
+        if (!img) { img = LoadDownscaled(photo); if (img) source = SVCachedDeezer; }
         if (!img) {
             NSDate *mtime = nil;
             [coverLike getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
             if (mtime && -[mtime timeIntervalSinceNow] < kNegativeTTL) {
-                NSImage *c = [[NSImage alloc] initWithContentsOfURL:coverLike];
-                img = (c && c.size.width > 0 && c.size.height > 0) ? Downscaled(c) : nil;
+                img = LoadDownscaled(coverLike);
+                if (img) source = SVCachedCoverLike;
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (img) [self finishKey:key name:name source:img cache:YES];
-            else [self checkNegativeForName:name key:key];
+            if (img) {
+                [self finishKey:key name:name source:img cache:YES];
+                if (source != SVCachedSpotify) [self maybeResolveSpotifyForName:name key:key];
+            } else {
+                [self checkNegativeForName:name key:key];
+            }
         });
     }];
 }
 
-// Step 2: negative cache. A Deezer negative still lets Spotify try (it has its own negative entry).
+// Step 2: nothing cached. A fresh Deezer miss skips the Deezer lookup (Spotify still gets its own turn).
 - (void)checkNegativeForName:(NSString *)name key:(NSString *)key {
     [self isNegativeKey:key completion:^(BOOL negative) {
-        if (negative) [self spotifyStageForName:name key:key pick:nil];
-        else [self searchDeezerForName:name key:key];
-    }];
-}
-
-// Deezer has no usable photo for this artist: remember that, then try Spotify.
-- (void)noDeezerPhotoForName:(NSString *)name key:(NSString *)key {
-    [self recordNegativeKey:key];
-    [self spotifyStageForName:name key:key pick:nil];
-}
-
-// Step 3: search.
-- (void)searchDeezerForName:(NSString *)name key:(NSString *)key {
-    [[SVDeezerClient shared] searchArtist:name completion:^(std::vector<deezermatch::Candidate> cands, BOOL ok) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!ok) { [self fallbackForName:name key:key cacheResult:NO]; return; }  // transient: retry later
-            std::vector<size_t> exact = deezermatch::narrowByExactName(
-                name.UTF8String, cands, deezermatch::exactCandidates(name.UTF8String, cands));
-            std::vector<deezermatch::Candidate> usable;
-            for (size_t i : exact)
-                if (deezermatch::hasRealPicture(cands[i].pictureUrl)) usable.push_back(cands[i]);
-
-            if (usable.empty()) {
-                [self noDeezerPhotoForName:name key:key];
-            } else if (exact.size() == 1) {
-                [self confirmLoneCandidate:usable[0] userTitles:NormalizedUserTitles(name) name:name key:key];
-            } else {
-                // Several same-name artists: only a candidate whose albums overlap the user's library.
-                [self confirmCandidates:usable index:0 remote:{} coverLists:@[]
-                             userTitles:NormalizedUserTitles(name) name:name key:key];
-            }
-        });
-    }];
-}
-
-// Step 3a: lone exact-name candidate. Accept on title overlap, else only a small discography
-// (nb_album <= 15) and a distinctive name (>= 5 chars); a big catalogue is probably someone else.
-- (void)confirmLoneCandidate:(deezermatch::Candidate)cand
-                  userTitles:(std::vector<std::string>)user
-                        name:(NSString *)name
-                         key:(NSString *)key {
-    NSString *cid = [NSString stringWithUTF8String:cand.id.c_str()];
-    [[SVDeezerClient shared] albumsForArtistId:cid completion:^(NSArray<NSString *> *titles, NSArray<NSString *> *covers) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!titles) { [self fallbackForName:name key:key cacheResult:NO]; return; }  // transient failure
-            if (deezermatch::chooseCandidate(user, {NormalizedTitles(titles, name)}) == 0) {
-                [self acceptDeezerPicture:[NSString stringWithUTF8String:cand.pictureUrl.c_str()] covers:covers name:name key:key];
-                return;
-            }
-            void (^decide)(long) = ^(long nb) {
-                if (nb < 0) { [self fallbackForName:name key:key cacheResult:NO]; return; }
-                if (deezermatch::acceptLoneWithoutOverlap(name.UTF8String ?: "", nb))
-                    [self acceptDeezerPicture:[NSString stringWithUTF8String:cand.pictureUrl.c_str()] covers:covers name:name key:key];
-                else
-                    [self noDeezerPhotoForName:name key:key];
-            };
-            if (cand.nbAlbum >= 0) { decide(cand.nbAlbum); return; }
-            [[SVDeezerClient shared] albumCountForArtistId:cid completion:^(long nb) {
-                dispatch_async(dispatch_get_main_queue(), ^{ decide(nb); });
-            }];
-        });
-    }];
-}
-
-// Step 3b: fetch every usable candidate's albums sequentially, then let the pure rule pick.
-// Zero or several acceptable candidates (ambiguous) -> no photo.
-- (void)confirmCandidates:(std::vector<deezermatch::Candidate>)cands
-                    index:(size_t)i
-                   remote:(std::vector<std::vector<std::string>>)remote
-               coverLists:(NSArray<NSArray<NSString *> *> *)coverLists
-               userTitles:(std::vector<std::string>)user
-                     name:(NSString *)name
-                      key:(NSString *)key {
-    if (i >= cands.size()) {
-        int chosen = deezermatch::chooseCandidate(user, remote);
-        if (chosen < 0) [self noDeezerPhotoForName:name key:key];
-        else [self acceptDeezerPicture:[NSString stringWithUTF8String:cands[(size_t)chosen].pictureUrl.c_str()] covers:coverLists[(NSUInteger)chosen]
-                                  name:name key:key];
-        return;
-    }
-    NSString *cid = [NSString stringWithUTF8String:cands[i].id.c_str()];
-    [[SVDeezerClient shared] albumsForArtistId:cid completion:^(NSArray<NSString *> *titles, NSArray<NSString *> *covers) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!titles) { [self fallbackForName:name key:key cacheResult:NO]; return; }  // transient failure
-            auto all = remote;
-            all.push_back(NormalizedTitles(titles, name));
-            [self confirmCandidates:cands index:i + 1 remote:std::move(all)
-                         coverLists:[coverLists arrayByAddingObject:covers]
-                         userTitles:user name:name key:key];
-        });
-    }];
-}
-
-// Step 4: download the confirmed Deezer picture. Placeholder -> no photo. A picture that is really one of
-// the artist's album covers (dHash) is only a fallback behind Spotify.
-- (void)acceptDeezerPicture:(NSString *)urlString covers:(NSArray<NSString *> *)covers
-                       name:(NSString *)name key:(NSString *)key {
-    NSURL *url = [NSURL URLWithString:urlString];
-    if (!url) { [self fallbackForName:name key:key cacheResult:NO]; return; }
-    [[SVDeezerClient shared] downloadImageAtURL:url completion:^(NSData *data) {
-        NSImage *img = DecodeImage(data);
-        if (!img) { dispatch_async(dispatch_get_main_queue(), ^{ [self fallbackForName:name key:key cacheResult:NO]; }); return; }
-        if (IsPlaceholderPhoto(data, img)) {  // Deezer's generic silhouette = no real picture
-            dispatch_async(dispatch_get_main_queue(), ^{ [self noDeezerPhotoForName:name key:key]; });
+        if (negative) {
+            [self fallbackForName:name key:key cacheResult:YES];
+            [self maybeResolveSpotifyForName:name key:key];
             return;
         }
-        uint64_t photoHash = 0;
-        // Cannot hash the photo: skip the comparison.
-        NSArray<NSString *> *toCompare = DHashOfImage(img, &photoHash) ? covers : @[];
-        [self checkCoverLikeHash:photoHash covers:toCompare index:0 done:^(BOOL coverLike) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (!coverLike) {
+        [[SVArtistPhotoResolver shared] resolveDeezer:EvidenceFor(name) completion:^(SVPhotoOutcome *o) {
+            NSString *result;
+            switch (o.kind) {
+                case SVPhotoReal: {
+                    result = @"real";
                     NSURL *dest = [self photoURLForKey:key];
+                    NSData *data = o.data;
                     dispatch_async(self->_diskQueue, ^{ [data writeToURL:dest atomically:YES]; });
-                    [self finishKey:key name:name source:img cache:YES];
-                    return;
+                    [self finishKey:key name:name source:o.image cache:YES];
+                    break;
                 }
-                SVDeezerPick *pick = [[SVDeezerPick alloc] init];
-                pick.data = data;
-                pick.image = img;
-                [self spotifyStageForName:name key:key pick:pick];
-            });
+                case SVPhotoCoverLike: {
+                    result = @"cover-like";
+                    NSURL *dest = [self coverLikeURLForKey:key];
+                    NSData *data = o.data;
+                    dispatch_async(self->_diskQueue, ^{ [data writeToURL:dest atomically:YES]; });
+                    [self finishKey:key name:name source:o.image cache:YES];
+                    break;
+                }
+                default:
+                    if (o.verifiedMiss) {
+                        result = @"miss";
+                        [self recordNegativeKey:key];
+                        [self fallbackForName:name key:key cacheResult:YES];
+                    } else {
+                        result = @"failed (transient)";
+                        [self fallbackForName:name key:key cacheResult:NO];  // retry later
+                    }
+            }
+            [self logOutcome:o artist:name service:@"deezer" result:result];
+            [self maybeResolveSpotifyForName:name key:key];
         }];
-    }];
-}
-
-// Downloads the artist's album covers one by one (<= 10, CDN, rate limited) and stops at the first
-// whose hash is close to the photo's. Failed covers are skipped. `done` runs on a background queue.
-- (void)checkCoverLikeHash:(uint64_t)photoHash covers:(NSArray<NSString *> *)covers index:(NSUInteger)i
-                      done:(void (^)(BOOL coverLike))done {
-    if (i >= covers.count || i >= 10) { done(NO); return; }
-    NSURL *u = [NSURL URLWithString:covers[i]];
-    if (!u) { [self checkCoverLikeHash:photoHash covers:covers index:i + 1 done:done]; return; }
-    [[SVDeezerClient shared] downloadImageAtURL:u completion:^(NSData *d) {
-        NSImage *im = d.length ? [[NSImage alloc] initWithData:d] : nil;
-        uint64_t h = 0;
-        if (im && DHashOfImage(im, &h) && imagehash::isCoverLike(photoHash, {h})) { done(YES); return; }
-        [self checkCoverLikeHash:photoHash covers:covers index:i + 1 done:done];
     }];
 }
 
 #pragma mark - Spotify
 
-typedef NS_ENUM(NSInteger, SVPickPersist) { SVPickPersistNone, SVPickPersistNormal, SVPickPersistShort };
-
-// Keeps the cover-like Deezer picture on disk (.cl). Normal = 30-day TTL; Short = 1 day (Spotify
-// blocked/failing), done by back-dating the file. Skipped when the credentials changed meanwhile.
-- (void)persistPick:(SVDeezerPick *)pick mode:(SVPickPersist)mode generation:(NSUInteger)gen key:(NSString *)key {
-    if (!pick || mode == SVPickPersistNone || gen != [SVSpotifyClient shared].generation) return;
-    NSURL *dest = [self coverLikeURLForKey:key];
-    NSData *data = pick.data;
-    dispatch_async(_diskQueue, ^{
-        [data writeToURL:dest atomically:YES];
-        if (mode == SVPickPersistShort)
-            [[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSinceNow:-(kNegativeTTL - 24 * 3600)]}
-                                             ofItemAtPath:dest.path error:nil];
-    });
-}
-
-// Shows the cover-like Deezer pick, or the album-art/initials fallback when there is none.
-- (void)showFallbackPick:(SVDeezerPick *)pick name:(NSString *)name key:(NSString *)key {
-    if (pick) [self finishKey:key name:name source:pick.image cache:YES];
-    else [self fallbackForName:name key:key cacheResult:YES];
-}
-
 - (BOOL)isUrgentKey:(NSString *)key {
     return [key isEqualToString:_headerKey];  // only the artist page header jumps the Spotify queue
 }
 
-// Source order: reached for a Deezer miss (pick nil) or a cover-like Deezer picture (pick). The UI is
-// never held up: the fallback is shown immediately and replaced when Spotify returns a verified photo.
-- (void)spotifyStageForName:(NSString *)name key:(NSString *)key pick:(SVDeezerPick *)pick {
+// Independent of Deezer: runs unless a Spotify photo is cached (the caller only gets here without one),
+// a fresh sp: miss exists, Spotify is unavailable, or a lookup for this artist is already running.
+// The UI is never held up: whatever is cached/fallback is shown, then replaced when the photo lands.
+- (void)maybeResolveSpotifyForName:(NSString *)name key:(NSString *)key {
     SVSpotifyClient *sp = [SVSpotifyClient shared];
-    const NSUInteger gen = sp.generation;
-    if (!spmatch::needsSpotify(pick != nil, pick != nil, sp.isAvailable)) {
-        [self showFallbackPick:pick name:name key:key];
-        [self persistPick:pick mode:sp.isTemporarilyUnavailable ? SVPickPersistShort : SVPickPersistNormal
-               generation:gen key:key];
-        return;
-    }
-    [self showFallbackPick:pick name:name key:key];
-    if ([_spotifyInFlight containsObject:key]) return;  // a lookup for this artist is already running
+    if (!sp.isAvailable) return;
+    if ([_upgraded containsObject:key]) return;
+    if ([_spotifyInFlight containsObject:key]) return;
     [_spotifyInFlight addObject:key];
+    const NSUInteger gen = sp.generation;
     NSString *spKey = [kSpotifyNegPrefix stringByAppendingString:key];
     [self isNegativeKey:spKey completion:^(BOOL negative) {
-        if (negative) {
+        if (negative) { [self->_spotifyInFlight removeObject:key]; return; }
+        [[SVArtistPhotoResolver shared] resolveSpotify:EvidenceFor(name) urgent:[self isUrgentKey:key]
+                                            completion:^(SVPhotoOutcome *o) {
             [self->_spotifyInFlight removeObject:key];
-            [self persistPick:pick mode:SVPickPersistNormal generation:gen key:key];
-            return;
-        }
-        [self spotifyLookupName:name key:key completion:^(NSString *imageUrl, SVSpotifyStatus status) {
-            void (^finish)(SVPickPersist) = ^(SVPickPersist mode) {
-                [self->_spotifyInFlight removeObject:key];
-                [self persistPick:pick mode:mode generation:gen key:key];
-            };
-            if (status == SVSpotifyStatusOK && imageUrl) {
-                NSURL *url = [NSURL URLWithString:imageUrl];
-                if (!url) { finish(SVPickPersistShort); return; }
-                [[SVSpotifyClient shared] downloadImageAtURL:url completion:^(NSData *data) {
-                    NSImage *img = DecodeImage(data);
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        if (!img) { finish(SVPickPersistShort); return; }
-                        [self->_spotifyInFlight removeObject:key];
-                        NSURL *dest = [self photoURLForKey:key];
-                        dispatch_async(self->_diskQueue, ^{ [data writeToURL:dest atomically:YES]; });
-                        [self upgradeKey:key toImage:img];
-                    });
-                }];
-            } else if (status == SVSpotifyStatusOK) {
-                if (gen == [SVSpotifyClient shared].generation) [self recordNegativeKey:spKey];  // verified "no photo"
-                finish(SVPickPersistNormal);
+            NSString *result;
+            if (o.kind == SVPhotoReal && o.image) {
+                result = @"real";
+                NSURL *dest = [self spotifyPhotoURLForKey:key];
+                NSData *data = o.data;
+                dispatch_async(self->_diskQueue, ^{ [data writeToURL:dest atomically:YES]; });
+                [self upgradeKey:key toImage:o.image];
+            } else if (o.verifiedMiss) {
+                result = @"miss";
+                if (gen == [SVSpotifyClient shared].generation) [self recordNegativeKey:spKey];
             } else {
-                // Failed / blocked / rejected: no negative entry. Blocked or failing keeps the pick for a day only.
-                finish(status == SVSpotifyStatusAuthFailed ? SVPickPersistNormal : SVPickPersistShort);
+                result = o.status == SVSpotifyStatusUnavailable ? @"skipped"
+                       : [NSString stringWithFormat:@"failed (status %ld)", (long)o.status];  // retried next session
             }
+            [self logOutcome:o artist:name service:@"spotify" result:result];
         }];
     }];
 }
@@ -726,134 +531,64 @@ typedef NS_ENUM(NSInteger, SVPickPersist) { SVPickPersistNone, SVPickPersistNorm
     [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];
 }
 
-// Main-thread completion: verified Spotify image URL, or nil with OK (no confident match) / an error status.
-- (void)spotifyLookupName:(NSString *)name key:(NSString *)key
-               completion:(void (^)(NSString *_Nullable url, SVSpotifyStatus status))completion {
-    [[SVSpotifyClient shared] searchArtist:name urgent:[self isUrgentKey:key]
-                                completion:^(std::vector<spmatch::Candidate> cands, SVSpotifyStatus st) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (st != SVSpotifyStatusOK) { completion(nil, st); return; }
-            // Ambiguity is judged on ALL exact-name candidates (image-less ones included); too many = give up.
-            std::vector<spmatch::Candidate> use;
-            for (size_t i : spmatch::exactCandidates(name.UTF8String ?: "", cands)) use.push_back(cands[i]);
-            if (use.empty() || use.size() > 4) { completion(nil, SVSpotifyStatusOK); return; }
-            BOOL anyImage = NO;
-            for (const auto &c : use) if (!c.imageUrl.empty()) anyImage = YES;
-            if (!anyImage) { completion(nil, SVSpotifyStatusOK); return; }  // nothing to show: no album fetches
-            std::vector<std::string> userAll = NormalizedUserTitles(name);
-            std::vector<std::string> userAlbums = NormalizedTitles([[SVArtistLibrary shared] albumTitlesForArtist:name], name);
-            std::vector<std::string> userCo;
-            for (NSString *k in [[SVArtistLibrary shared] coArtistKeysForArtist:name]) userCo.push_back(k.UTF8String ?: "");
-            [self spotifyConfirm:use index:0 remote:{} others:@[] name:name key:key userAlbums:userAlbums userAll:userAll
-                          userCo:userCo completion:completion];
-        });
-    }];
+#pragma mark - Decision log and library export
+
+static const unsigned long long kLogMaxBytes = 1024 * 1024;
+static const unsigned long long kLogKeepBytes = 512 * 1024;
+
+- (void)logOutcome:(SVPhotoOutcome *)o artist:(NSString *)name service:(NSString *)service result:(NSString *)result {
+    NSISO8601DateFormatter *f = [[NSISO8601DateFormatter alloc] init];
+    NSMutableString *text = [NSMutableString stringWithFormat:@"%@ %@ [%@] -> %@\n",
+                             [f stringFromDate:[NSDate date]], name, service, result];
+    for (NSString *line in o.trace) [text appendFormat:@"    %@\n", line];
+    [self appendLogText:text];
 }
 
-static NSString *SpotifyImageUrl(const std::vector<spmatch::Candidate> &cands, int chosen) {
-    return (chosen >= 0 && (size_t)chosen < cands.size() && !cands[(size_t)chosen].imageUrl.empty())
-        ? [NSString stringWithUTF8String:cands[(size_t)chosen].imageUrl.c_str()] : nil;
-}
-
-- (void)spotifyConfirm:(std::vector<spmatch::Candidate>)cands
-                 index:(size_t)i
-                remote:(std::vector<spmatch::RemoteTitles>)remote
-                others:(NSArray<NSArray<NSDictionary<NSString *, NSString *> *> *> *)others
-                  name:(NSString *)name
-                   key:(NSString *)key
-            userAlbums:(std::vector<std::string>)userAlbums
-               userAll:(std::vector<std::string>)userAll
-                userCo:(std::vector<std::string>)userCo
-            completion:(void (^)(NSString *_Nullable, SVSpotifyStatus))completion {
-    if (i >= cands.size()) {
-        size_t confirmedCount = 0;
-        for (const auto &rt : remote) if (spmatch::confirmed(userAlbums, userAll, rt, userCo)) confirmedCount++;
-        if (confirmedCount == 0) {  // titles alone prove nothing: try the compilations the user shares with a candidate
-            [self spotifyCompilationCheck:cands others:others userAlbums:userAlbums userAll:userAll name:name key:key completion:completion];
-            return;
-        }
-        const int chosen = spmatch::chooseConfirmed(userAlbums, userAll, remote, userCo);
-        completion(SpotifyImageUrl(cands, chosen), SVSpotifyStatusOK);
-        return;
-    }
-    NSString *cid = [NSString stringWithUTF8String:cands[i].id.c_str()];
-    [[SVSpotifyClient shared] albumsForArtistId:cid urgent:[self isUrgentKey:key]
-        completion:^(NSArray<NSString *> *all, NSArray<NSString *> *primary, NSArray<NSString *> *artists,
-                     NSArray<NSDictionary<NSString *, NSString *> *> *other, long total, SVSpotifyStatus st) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (st != SVSpotifyStatusOK || !all) { completion(nil, st == SVSpotifyStatusOK ? SVSpotifyStatusFailed : st); return; }
-            auto r = remote;
-            spmatch::RemoteTitles rt;
-            rt.all = NormalizedTitles(all, name);
-            rt.primary = NormalizedTitles(primary, name);
-            const std::string ownKey = artistnames::artistKey(cands[i].name);
-            for (NSString *a in artists) {  // local comparison only; nothing is sent
-                const std::string k = artistnames::artistKey(a.UTF8String ?: "");
-                if (!k.empty() && k != ownKey && std::find(rt.coArtistKeys.begin(), rt.coArtistKeys.end(), k) == rt.coArtistKeys.end())
-                    rt.coArtistKeys.push_back(k);
+// Safe from any thread.
+- (void)appendLogText:(NSString *)text {
+    NSURL *url = [_cacheDir URLByAppendingPathComponent:@"photo-log.txt"];
+    dispatch_async(_diskQueue, ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        if (![fm fileExistsAtPath:url.path]) [fm createFileAtPath:url.path contents:nil attributes:nil];
+        NSFileHandle *h = [NSFileHandle fileHandleForUpdatingURL:url error:nil];
+        if (!h) return;
+        @try {
+            unsigned long long end = 0;
+            [h seekToEndReturningOffset:&end error:nil];
+            [h writeData:[text dataUsingEncoding:NSUTF8StringEncoding] error:nil];
+            end += text.length;
+            if (end > kLogMaxBytes) {  // keep the last ~512 KB, starting at a line boundary
+                [h seekToOffset:end - kLogKeepBytes error:nil];
+                NSData *tail = [h readDataToEndOfFileAndReturnError:nil];
+                const char *b = (const char *)tail.bytes;
+                NSUInteger skip = 0;
+                while (skip < tail.length && b[skip] != '\n') skip++;
+                if (skip < tail.length) skip++;
+                NSData *kept = [tail subdataWithRange:NSMakeRange(skip, tail.length - skip)];
+                [h truncateAtOffset:0 error:nil];
+                [h seekToOffset:0 error:nil];
+                [h writeData:kept error:nil];
             }
-            r.push_back(std::move(rt));
-            [self spotifyConfirm:cands index:i + 1 remote:std::move(r) others:[others arrayByAddingObject:other ?: @[]]
-                            name:name key:key userAlbums:userAlbums userAll:userAll userCo:userCo completion:completion];
-        });
-    }];
+        } @catch (...) {}
+        [h closeAndReturnError:nil];
+    });
 }
 
-// Compilation evidence for artists the user only has on VA releases: for each candidate, the appears_on /
-// compilation entries whose title pairs with one of the user's albums (at most 2 per candidate) have their
-// track list read (only the album id is sent). A track credited to the candidate with one of the user's
-// titles confirms it. Exactly one confirmed candidate wins; none or several -> no photo.
-- (void)spotifyCompilationCheck:(std::vector<spmatch::Candidate>)cands
-                         others:(NSArray<NSArray<NSDictionary<NSString *, NSString *> *> *> *)others
-                     userAlbums:(std::vector<std::string>)userAlbums
-                        userAll:(std::vector<std::string>)userAll
-                           name:(NSString *)name
-                            key:(NSString *)key
-                     completion:(void (^)(NSString *_Nullable, SVSpotifyStatus))completion {
-    NSMutableArray<NSDictionary *> *checks = [NSMutableArray array];  // {cand: index, album: id}
-    for (NSUInteger c = 0; c < others.count && c < cands.size(); c++) {
-        NSUInteger perCandidate = 0;
-        for (NSDictionary<NSString *, NSString *> *album in others[c]) {
-            if (perCandidate >= 2) break;
-            const std::string remote = NormalizedTitles(@[album[@"name"] ?: @""], name)[0];
-            BOOL pairs = NO;
-            for (const std::string &u : userAlbums) if (spmatch::compilationTitlesPair(u, remote)) { pairs = YES; break; }
-            if (!pairs) continue;
-            [checks addObject:@{@"cand": @(c), @"album": album[@"id"]}];
-            perCandidate++;
-        }
-    }
-    [self runCompilationChecks:checks index:0 confirmed:[NSIndexSet indexSet] cands:cands userAll:userAll name:name key:key completion:completion];
-}
-
-- (void)runCompilationChecks:(NSArray<NSDictionary *> *)checks
-                       index:(NSUInteger)i
-                   confirmed:(NSIndexSet *)confirmedSet
-                       cands:(std::vector<spmatch::Candidate>)cands
-                     userAll:(std::vector<std::string>)userAll
-                        name:(NSString *)name
-                         key:(NSString *)key
-                  completion:(void (^)(NSString *_Nullable, SVSpotifyStatus))completion {
-    if (i >= checks.count) {
-        completion(confirmedSet.count == 1 ? SpotifyImageUrl(cands, (int)confirmedSet.firstIndex) : nil, SVSpotifyStatusOK);
-        return;
-    }
-    const NSUInteger c = [checks[i][@"cand"] unsignedIntegerValue];
-    if ([confirmedSet containsIndex:c]) {  // already proven by an earlier compilation
-        [self runCompilationChecks:checks index:i + 1 confirmed:confirmedSet cands:cands userAll:userAll name:name key:key completion:completion];
-        return;
-    }
-    NSString *cid = [NSString stringWithUTF8String:cands[c].id.c_str()];
-    [[SVSpotifyClient shared] tracksForAlbumId:checks[i][@"album"] creditedTo:cid urgent:[self isUrgentKey:key]
-                                    completion:^(NSArray<NSString *> *titles, SVSpotifyStatus st) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (st != SVSpotifyStatusOK || !titles) { completion(nil, st == SVSpotifyStatusOK ? SVSpotifyStatusFailed : st); return; }
-            const std::vector<std::string> credited = NormalizedTitles(titles, name);
-            NSMutableIndexSet *next = [confirmedSet mutableCopy];
-            if (spmatch::compilationTrackConfirms(userAll, credited)) [next addIndex:c];
-            [self runCompilationChecks:checks index:i + 1 confirmed:next cands:cands userAll:userAll name:name key:key completion:completion];
+// Gathers on the main thread (the library is main-thread only), serializes and writes on the disk queue.
+// Coalesced: a burst of library changes writes once.
+- (void)scheduleLibraryExport {
+    if (_exportPending) return;
+    _exportPending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        self->_exportPending = NO;
+        NSMutableArray<NSDictionary *> *artists = [NSMutableArray array];
+        for (NSString *name in [SVArtistLibrary shared].artistNames) [artists addObject:[EvidenceFor(name) dictionary]];
+        NSURL *url = [self->_cacheDir URLByAppendingPathComponent:@"library-evidence.json"];
+        dispatch_async(self->_diskQueue, ^{
+            NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"artists": artists} options:0 error:nil];
+            [data writeToURL:url atomically:YES];
         });
-    }];
+    });
 }
 
 - (void)spotifyCredentialsDidChange {
@@ -866,7 +601,7 @@ static NSString *SpotifyImageUrl(const std::vector<spmatch::Candidate> &cands, i
         [data writeToURL:[self negativeURL] atomically:YES];
         NSFileManager *fm = [NSFileManager defaultManager];
         for (NSURL *u in [fm contentsOfDirectoryAtURL:self->_cacheDir includingPropertiesForKeys:nil options:0 error:nil])
-            if ([u.pathExtension isEqualToString:@"cl"]) [fm removeItemAtURL:u error:nil];
+            if ([u.pathExtension isEqualToString:@"cl"] || [u.lastPathComponent hasSuffix:@".sp.jpg"]) [fm removeItemAtURL:u error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
             [self->_sourceCache removeAllObjects];
             [self->_roundCache removeAllObjects];
@@ -898,7 +633,7 @@ static NSString *SpotifyImageUrl(const std::vector<spmatch::Candidate> &cands, i
                 auto extractor = manager->open(items, ids, abort);
                 album_art_data_ptr art;
                 if (extractor->query(album_art_ids::cover_front, art, abort) && art.is_valid() && art->size() > 0)
-                    cover = DecodeImage([NSData dataWithBytes:art->data() length:art->size()]);
+                    cover = SVDecodeImage([NSData dataWithBytes:art->data() length:art->size()]);
             } catch (...) {}
         }
         dispatch_async(dispatch_get_main_queue(), ^{
