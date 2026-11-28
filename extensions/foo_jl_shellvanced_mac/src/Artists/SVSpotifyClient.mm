@@ -11,6 +11,11 @@ static NSString *const kTokenURL = @"https://accounts.spotify.com/api/token";
 static NSString *const kApiHost = @"api.spotify.com";
 static const NSTimeInterval kMinSpacing = 2.0;
 static const NSTimeInterval kRequestTimeout = 15.0;
+// GET /artists/{id}/albums: Development Mode maximum page size, and pages read per group
+// (own releases first: they carry the strongest title evidence).
+static const int kAlbumPageSize = 10;
+static const int kAlbumPagesPrimary = 3;
+static const int kAlbumPagesOther = 2;
 
 static NSURL *BlockFileURL(void) {
     NSURL *caches = [[NSFileManager defaultManager] URLsForDirectory:NSCachesDirectory
@@ -320,26 +325,34 @@ static std::string Str(id v) {
         return;
     }
     [self schedule:^{
+        // Development Mode caps this endpoint at limit=10 (anything larger is a 400) and no longer returns
+        // `album_group`, so own releases and guest appearances are requested as separate groups.
+        struct Group { NSString *groups; int maxPages; BOOL primary; };
+        static const Group kGroups[] = {
+            {@"album,single", kAlbumPagesPrimary, YES},
+            {@"appears_on,compilation", kAlbumPagesOther, NO},
+        };
         NSMutableArray<NSString *> *all = [NSMutableArray array], *primary = [NSMutableArray array];
         NSMutableOrderedSet<NSString *> *artistNames = [NSMutableOrderedSet orderedSet];
-        long total = -1;
-        for (int page = 0; page < 2; page++) {
-            NSDictionary *json = nil;
-            SVSpotifyStatus st = [self getPath:[NSString stringWithFormat:@"/v1/artists/%@/albums", artistId] query:@[
-                [NSURLQueryItem queryItemWithName:@"include_groups" value:@"album,single,appears_on,compilation"],
-                [NSURLQueryItem queryItemWithName:@"limit" value:@"50"],
-                [NSURLQueryItem queryItemWithName:@"offset" value:[NSString stringWithFormat:@"%d", page * 50]]]
-                                  json:&json];
-            if (st != SVSpotifyStatusOK) { completion(nil, nil, @[], -1, st); return; }
-            if (page == 0 && [json[@"total"] respondsToSelector:@selector(longValue)]) total = [json[@"total"] longValue];
-            NSArray *items = [json[@"items"] isKindOfClass:[NSArray class]] ? json[@"items"] : @[];
-            for (id item in items) {
-                if (![item isKindOfClass:[NSDictionary class]]) continue;
-                NSString *t = item[@"name"];
-                if (![t isKindOfClass:[NSString class]] || t.length == 0) continue;
-                [all addObject:t];
-                NSString *g = [item[@"album_group"] isKindOfClass:[NSString class]] ? item[@"album_group"] : @"";
-                if ([g isEqualToString:@"album"] || [g isEqualToString:@"single"]) {
+        long total = 0;
+        for (const Group &g : kGroups) {
+            for (int page = 0; page < g.maxPages; page++) {
+                NSDictionary *json = nil;
+                SVSpotifyStatus st = [self getPath:[NSString stringWithFormat:@"/v1/artists/%@/albums", artistId] query:@[
+                    [NSURLQueryItem queryItemWithName:@"include_groups" value:g.groups],
+                    [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%d", kAlbumPageSize]],
+                    [NSURLQueryItem queryItemWithName:@"offset" value:[NSString stringWithFormat:@"%d", page * kAlbumPageSize]]]
+                                      json:&json];
+                if (st != SVSpotifyStatusOK) { completion(nil, nil, @[], -1, st); return; }
+                if (page == 0) total = (total >= 0 && [json[@"total"] respondsToSelector:@selector(longValue)])
+                                           ? total + [json[@"total"] longValue] : -1;
+                NSArray *items = [json[@"items"] isKindOfClass:[NSArray class]] ? json[@"items"] : @[];
+                for (id item in items) {
+                    if (![item isKindOfClass:[NSDictionary class]]) continue;
+                    NSString *t = item[@"name"];
+                    if (![t isKindOfClass:[NSString class]] || t.length == 0) continue;
+                    [all addObject:t];
+                    if (!g.primary) continue;
                     [primary addObject:t];
                     // Co-artists only from album/single groups (not appears_on / compilation).
                     if ([item[@"artists"] isKindOfClass:[NSArray class]])
@@ -347,8 +360,8 @@ static std::string Str(id v) {
                             if ([a isKindOfClass:[NSDictionary class]] && [a[@"name"] isKindOfClass:[NSString class]] && [a[@"name"] length])
                                 [artistNames addObject:a[@"name"]];
                 }
+                if (![json[@"next"] isKindOfClass:[NSString class]]) break;
             }
-            if (![json[@"next"] isKindOfClass:[NSString class]]) break;
         }
         completion(all, primary, artistNames.array, total, SVSpotifyStatusOK);
     } urgent:urgent];

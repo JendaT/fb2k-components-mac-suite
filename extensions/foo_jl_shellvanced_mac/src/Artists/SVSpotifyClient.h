@@ -42,7 +42,8 @@ typedef NS_ENUM(NSInteger, SVSpotifyStatus) {
 - (void)searchArtist:(NSString *)name urgent:(BOOL)urgent
           completion:(void (^)(std::vector<spmatch::Candidate> candidates, SVSpotifyStatus status))completion;
 
-/// Album titles (up to 2 pages of 50): `allTitles` = every group, `primaryTitles` = album/single groups only.
+/// Album titles (album/single: up to 3 pages of 10, then appears_on/compilation: up to 2 pages of 10):
+/// `allTitles` = every group, `primaryTitles` = album/single groups only.
 /// `total` is the endpoint's total, -1 when unknown. `artistNames` = distinct credited artist names across
 /// the albums (candidate included; used locally for co-artist evidence).
 - (void)albumsForArtistId:(NSString *)artistId urgent:(BOOL)urgent

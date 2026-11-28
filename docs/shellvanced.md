@@ -66,6 +66,7 @@ Privacy and limits:
 
 - Only artist names and Deezer/Spotify ids are sent; never track or album titles.
 - Deezer: at most 8 requests per second. Spotify: a single serialized queue with at least 2 seconds between requests. Spotify stops for the session after 5 consecutive failures or on 403. On HTTP 429 the Retry-After time is saved in `spotify-block.json` and Spotify is skipped until it passes (affected artists are retried in a later session, not remembered as misses).
+- Spotify Development Mode (since February 2026): `GET /artists/{id}/albums` accepts `limit` up to 10 (larger values return 400, which counted toward the 5-failure stop and silently disabled Spotify), and `album_group` is gone from album objects. The client reads `include_groups=album,single` (up to 3 pages of 10) and `appears_on,compilation` (up to 2 pages) as separate requests to tell own releases from guest appearances. Search is also capped at `limit=10`.
 - No-photo fallback probes up to 6 tracks (newest album first, one per album) for front cover art before showing initials.
 - Cache: `~/Library/Caches/foo_jl_shellvanced/artists/`. `*.jpg` are photos, `*.cl` are cover-like Deezer pictures kept as fallback (30 days). Misses are remembered for 30 days in `negative.json` (versioned by matching rule; a rule change re-checks them once) (Spotify misses under `sp:` keys). The cache format is versioned (`format` file); a new version wipes photos once. Delete the folder to refetch.
 

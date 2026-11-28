@@ -717,3 +717,4 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Search focus**: The library search field keeps focus while typing
 - **Inactive window**: Sidebar, toolbar and pages keep their translucent glass when the window loses focus instead of turning gray
 - **Artist header**: Uses the same glass background as the albums below instead of a lighter band
+- **Spotify photos**: Artist photos from Spotify load again; album lookups follow Spotify's February 2026 limit of 10 per request

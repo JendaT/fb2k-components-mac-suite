@@ -25,6 +25,7 @@
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up).
 - **Inactive window**: Sidebar, toolbar and pages keep their translucent glass when the window loses focus instead of turning gray.
 - **Artist header**: Uses the same glass background as the albums below instead of a lighter band.
+- **Spotify photos**: Artist photos from Spotify load again; album lookups follow Spotify's February 2026 limit of 10 per request.
 - **Album editions**: Same-titled releases from different years no longer mix tracks; multi-disc albums play in disc order.
 - **Artist names**: Case/accent variants merge (KiLLΔTK, Greek, Cyrillic); "ft"/"feat" and [ ] groups split correctly; names no longer truncate.
 - **Artist photos**: Deezer placeholders and album covers posing as photos are rejected; same-name strangers need title or collaborator evidence; cover fallback tries several albums.
