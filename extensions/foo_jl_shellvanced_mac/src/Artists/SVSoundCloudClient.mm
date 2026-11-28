@@ -47,12 +47,18 @@ static scmatch::Profile ProfileFromJSON(NSDictionary *u) {
     p.bio = Str(u[@"description"]);
     p.city = Str(u[@"city"]);
     p.avatarUrl = Str(u[@"avatar_url"]);
+    // Profile banner: visuals.visuals[0].visual_url
+    NSDictionary *vis = [u[@"visuals"] isKindOfClass:[NSDictionary class]] ? u[@"visuals"] : nil;
+    NSArray *list = [vis[@"visuals"] isKindOfClass:[NSArray class]] ? vis[@"visuals"] : nil;
+    NSDictionary *first = [list.firstObject isKindOfClass:[NSDictionary class]] ? list.firstObject : nil;
+    p.bannerUrl = Str(first[@"visual_url"]);
     return p;
 }
 
 static NSDictionary *JSONFromProfile(const scmatch::Profile &p) {
     return @{@"id": @(p.id), @"permalink": NS(p.slug), @"username": NS(p.username), @"followers": @(p.followers),
-             @"verified": @(p.verified), @"avatar_url": NS(p.avatarUrl), @"description": NS(p.bio), @"city": NS(p.city)};
+             @"verified": @(p.verified), @"avatar_url": NS(p.avatarUrl), @"description": NS(p.bio), @"city": NS(p.city),
+             @"banner_url": NS(p.bannerUrl)};
 }
 
 static scmatch::Profile ProfileFromCache(NSDictionary *u) {
@@ -65,8 +71,12 @@ static scmatch::Profile ProfileFromCache(NSDictionary *u) {
     p.avatarUrl = Str(u[@"avatar_url"]);
     p.bio = Str(u[@"description"]);
     p.city = Str(u[@"city"]);
+    p.bannerUrl = Str(u[@"banner_url"]);
     return p;
 }
+
+// Followings cache format: v2 keeps the banner URL (older files are refetched).
+static const int kFollowsCacheVersion = 2;
 
 @implementation SVSoundCloudClient {
     NSURLSession *_session;
@@ -286,6 +296,18 @@ static NSURLQueryItem *Q(NSString *n, NSString *v) { return [NSURLQueryItem quer
     });
 }
 
+- (void)userWithId:(long long)userId completion:(void (^)(scmatch::Profile, SVSoundCloudStatus))completion {
+    if (userId <= 0) { completion(scmatch::Profile(), SVSoundCloudStatusFailed); return; }
+    dispatch_async(_queue, ^{
+        id json = nil;
+        SVSoundCloudStatus st = [self getPath:[NSString stringWithFormat:@"/users/%lld", userId] query:@[] fullURL:nil json:&json];
+        if (st != SVSoundCloudStatusOK) { completion(scmatch::Profile(), st); return; }
+        scmatch::Profile p = [json isKindOfClass:[NSDictionary class]] ? ProfileFromJSON(json) : scmatch::Profile();
+        if (p.id <= 0) { completion(scmatch::Profile(), SVSoundCloudStatusFailed); return; }
+        completion(std::move(p), SVSoundCloudStatusOK);
+    });
+}
+
 - (void)tracksOfUserId:(long long)userId completion:(void (^)(NSArray<NSString *> *, SVSoundCloudStatus))completion {
     if (userId <= 0) { completion(nil, SVSoundCloudStatusFailed); return; }
     dispatch_async(_queue, ^{
@@ -306,7 +328,7 @@ static NSURLQueryItem *Q(NSString *n, NSString *v) { return [NSURLQueryItem quer
     std::vector<scmatch::Profile> out;
     NSData *data = [NSData dataWithContentsOfURL:self.followsCacheURL];
     id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    if (![json isKindOfClass:[NSDictionary class]] || ![json[@"profile"] isEqual:profileURL] || ![json[@"users"] isKindOfClass:[NSArray class]]) return out;
+    if (![json isKindOfClass:[NSDictionary class]] || ![json[@"v"] isEqual:@(kFollowsCacheVersion)] || ![json[@"profile"] isEqual:profileURL] || ![json[@"users"] isKindOfClass:[NSArray class]]) return out;
     for (id u in json[@"users"]) if ([u isKindOfClass:[NSDictionary class]]) out.push_back(ProfileFromCache(u));
     return out;
 }
@@ -316,7 +338,7 @@ static NSURLQueryItem *Q(NSString *n, NSString *v) { return [NSURLQueryItem quer
     dispatch_async(_queue, ^{
         NSData *cached = [NSData dataWithContentsOfURL:self.followsCacheURL];
         id cj = cached ? [NSJSONSerialization JSONObjectWithData:cached options:0 error:nil] : nil;
-        if ([cj isKindOfClass:[NSDictionary class]] && [cj[@"profile"] isEqual:profileURL] && [cj[@"fetched"] isKindOfClass:[NSNumber class]] &&
+        if ([cj isKindOfClass:[NSDictionary class]] && [cj[@"v"] isEqual:@(kFollowsCacheVersion)] && [cj[@"profile"] isEqual:profileURL] && [cj[@"fetched"] isKindOfClass:[NSNumber class]] &&
             [NSDate date].timeIntervalSince1970 - [cj[@"fetched"] doubleValue] < kFollowsMaxAge && [cj[@"users"] isKindOfClass:[NSArray class]]) {
             completion([self cachedFollowingsForProfileURL:profileURL], NO, SVSoundCloudStatusOK);
             return;
@@ -347,7 +369,7 @@ static NSURLQueryItem *Q(NSString *n, NSString *v) { return [NSURLQueryItem quer
         }
         NSMutableArray *users = [NSMutableArray array];
         for (const auto &p : all) [users addObject:JSONFromProfile(p)];
-        NSData *out = [NSJSONSerialization dataWithJSONObject:@{@"profile": profileURL, @"userId": @(uid),
+        NSData *out = [NSJSONSerialization dataWithJSONObject:@{@"v": @(kFollowsCacheVersion), @"profile": profileURL, @"userId": @(uid),
                                                                 @"fetched": @((long long)[NSDate date].timeIntervalSince1970), @"users": users}
                                                       options:0 error:nil];
         [out writeToURL:self.followsCacheURL atomically:YES];

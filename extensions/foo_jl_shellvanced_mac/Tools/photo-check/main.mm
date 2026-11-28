@@ -36,7 +36,7 @@ static void Usage(void) {
     puts("usage: photo-check [--evidence PATH] [--out DIR] [--soundcloud-only|--spotify-only|--deezer-only]\n"
          "                   [--profile URL] [--max-requests N] [--all | NAME...]\n"
          "  --evidence PATH   library-evidence.json (default ~/Library/Caches/foo_jl_shellvanced/artists/library-evidence.json)\n"
-         "  --out DIR         where photos are saved as <name>.soundcloud.jpg / .spotify.jpg / .deezer.jpg (default Tools/photo-check/build/out)\n"
+         "  --out DIR         where photos are saved as <name>.soundcloud.jpg / .soundcloud-banner.jpg / .spotify.jpg / .deezer.jpg (default Tools/photo-check/build/out)\n"
          "  --soundcloud-only / --spotify-only / --deezer-only   run just that source (default: all three)\n"
          "  --profile URL     your SoundCloud profile (followed accounts are matched first); default: the saved preference\n"
          "                    (soundcloud-profile.txt next to the evidence file), else none\n"
@@ -164,6 +164,7 @@ int main(int argc, char **argv) {
                                       sco.kind == SVPhotoReal ? @"" : @" (no photo)"]
                     : [NSString stringWithFormat:@"failed:%@", StatusText(sco.status)];
                 if (sco.kind == SVPhotoReal) save(sco.data, @".soundcloud.jpg");
+                save(sco.bannerData, @".soundcloud-banner.jpg");
                 if (spo.kind == SVPhotoReal) save(spo.data, @".spotify.jpg");
                 void (^finish)(SVPhotoOutcome *) = ^(SVPhotoOutcome *dzo) {
                     NSString *dzText = !doDeezer ? @"-"
@@ -177,7 +178,8 @@ int main(int argc, char **argv) {
                         : dzo.kind == SVPhotoReal ? @"deezer"
                         : scReal ? @"soundcloud-probable"
                         : dzo.kind == SVPhotoCoverLike ? @"deezer-coverlike" : @"cover-fallback";
-                    printf("RESULT soundcloud=%s spotify=%s deezer=%s  chosen=%s\n", scText.UTF8String, spText.UTF8String, dzText.UTF8String, chosen.UTF8String);
+                    printf("RESULT soundcloud=%s spotify=%s deezer=%s  chosen=%s  banner=%s\n", scText.UTF8String, spText.UTF8String, dzText.UTF8String, chosen.UTF8String,
+                           sco.scBannerURL.length ? sco.scBannerURL.UTF8String : "-");
                     [rows addObject:@[ev.name, scText, spText, dzText, chosen]];
                     next();
                 };

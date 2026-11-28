@@ -47,6 +47,10 @@ typedef NS_ENUM(NSInteger, SVSoundCloudStatus) {
 - (void)searchUsers:(NSString *)name
          completion:(void (^)(std::vector<scmatch::Profile> users, SVSoundCloudStatus status))completion;
 
+/// One user object by numeric id (GET /users/{id}); only the id is sent. NotFound = the account is gone (404).
+- (void)userWithId:(long long)userId
+        completion:(void (^)(scmatch::Profile user, SVSoundCloudStatus status))completion;
+
 /// Titles of the user's latest tracks (limit 50). Only the numeric id is sent.
 - (void)tracksOfUserId:(long long)userId
             completion:(void (^)(NSArray<NSString *> *_Nullable titles, SVSoundCloudStatus status))completion;

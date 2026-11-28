@@ -709,6 +709,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Playlist page**: Spotify-style page replaces SimPlaylist: cover mosaic header, Play / Shuffle, two-line rows with thumbnails, album and rating columns; ⌘F filter; Delete, drag to reorder, drop to add, ⌘Z undo; right-click Play Next, Add to Queue, Add to Playlist, Go to Album/Artist and foobar's full menu
 - **Sidebar playlists**: Cover mosaic thumbnail and song count
 - **SoundCloud photos**: SoundCloud-first artist photos (followed accounts, then name search confirmed locally by your track titles); optional profile URL in Preferences; Spotify search is now opt-in
+- **SoundCloud id map and banners**: Artist id map moved to Application Support (survives cache purges); stored ids refresh photos via /users/{id}; profile banners downloaded for followed/confirmed/probable artists.
 
 #### Fixed
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)

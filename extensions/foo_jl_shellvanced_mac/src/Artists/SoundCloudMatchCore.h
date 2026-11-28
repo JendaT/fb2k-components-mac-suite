@@ -17,7 +17,7 @@ namespace scmatch {
 
 struct Profile {
     long long id = 0;
-    std::string slug, username, bio, city, avatarUrl;
+    std::string slug, username, bio, city, avatarUrl, bannerUrl;
     long followers = 0;
     bool verified = false;
     std::vector<std::string> tracks;  // raw remote track titles (only compared locally)
@@ -337,6 +337,16 @@ inline std::string bigAvatar(const std::string& url) {
 
 inline bool isDefaultAvatar(const std::string& url) {
     return url.empty() || url.find("default_avatar") != std::string::npos;
+}
+
+// Re-fetch through the stored id (one GET /users/{id}): the photo is missing or older than 30 days, the entry
+// predates banners (no banner key), or the last refresh attempt was long enough ago. A photo missing because the
+// account only has the default avatar is not retried within a day. Ages in seconds.
+inline bool needsIdRefresh(bool hasBannerKey, bool photoExists, double photoAgeSec, double sinceCheckedSec) {
+    static const double kMaxAge = 30.0 * 24 * 60 * 60, kRetry = 24.0 * 60 * 60;
+    if (!hasBannerKey) return true;
+    if (!photoExists) return sinceCheckedSec > kRetry;
+    return photoAgeSec > kMaxAge;
 }
 
 // First open.spotify.com/artist/<22 chars> in `text`, else "".

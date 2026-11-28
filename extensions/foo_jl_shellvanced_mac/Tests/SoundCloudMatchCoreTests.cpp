@@ -155,6 +155,14 @@ int main() {
     CHECK(stripClientId("https://x/y?limit=1&client_id=abc") == "https://x/y?limit=1", "strip client_id last");
     CHECK(stripClientId("https://x/y?client_id=abc") == "https://x/y", "strip only param");
     CHECK(stripClientId("https://x/y") == "https://x/y", "no query");
+    {
+        const double day = 24 * 60 * 60;
+        CHECK(needsIdRefresh(false, true, 0, 0), "no banner key refreshes once");
+        CHECK(!needsIdRefresh(true, true, 5 * day, 5 * day), "fresh photo and banner key: no refresh");
+        CHECK(needsIdRefresh(true, true, 31 * day, 31 * day), "photo older than 30 days");
+        CHECK(needsIdRefresh(true, false, 0, 2 * day), "missing photo");
+        CHECK(!needsIdRefresh(true, false, 0, 0.5 * day), "missing photo but just checked (default avatar)");
+    }
 
     TEST_MAIN_END();
 }

@@ -4,7 +4,8 @@
 //
 //  Round artist images: SoundCloud photo, Spotify photo, Deezer photo (strict matching), else the newest
 //  album's cover, else initials. Photos are fetched lazily on request and
-//  cached on disk under ~/Library/Caches/foo_jl_shellvanced/artists/.
+//  cached on disk under ~/Library/Caches/foo_jl_shellvanced/artists/. The permanent SoundCloud id map lives in
+//  ~/Library/Application Support/foo_jl_shellvanced/soundcloud-map.json.
 //
 
 #pragma once
@@ -13,8 +14,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Posted (main thread) when cached artist images changed (a Spotify photo arrived, or the Spotify
-/// credentials changed). Observers should re-request the images they show; nothing else is invalidated.
+/// Name: @"SVArtistImagesDidChangeNotification". Posted (main thread) when cached artist images changed (a
+/// SoundCloud/Spotify photo arrived, a SoundCloud profile banner landed or was removed, or the Spotify
+/// credentials changed). Observers should re-request the images they show (imageForArtist:..., and
+/// cachedBannerForArtistName: for the banner); nothing else is invalidated.
 extern NSNotificationName const SVArtistImagesDidChangeNotification;
 
 @interface SVArtistImageProvider : NSObject
@@ -33,6 +36,11 @@ extern NSNotificationName const SVArtistImagesDidChangeNotification;
                   size:(CGFloat)points
               priority:(BOOL)priority
             completion:(void (^)(NSImage *image))completion;
+
+/// Main thread only. The SoundCloud profile banner (wide image, long side <= 2000 px) of an artist resolved as
+/// Followed / Confirmed / Probable, or nil when there is none (yet). Memory-cached; reads the disk file at most
+/// once. When a banner lands later, SVArtistImagesDidChangeNotification is posted: ask again then.
+- (nullable NSImage *)cachedBannerForArtistName:(NSString *)name;
 
 /// Main thread. Call after the Spotify credentials changed: clears Spotify negatives and cover-like
 /// Deezer pictures, drops memory caches and posts SVArtistImagesDidChangeNotification so visible

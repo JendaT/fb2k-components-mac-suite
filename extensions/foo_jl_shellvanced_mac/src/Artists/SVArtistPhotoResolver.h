@@ -49,11 +49,19 @@ typedef NS_ENUM(NSInteger, SVPhotoKind) { SVPhotoNone, SVPhotoReal, SVPhotoCover
 @property NSUInteger scTitleHits, scCoArtistHits;
 /// A SoundCloud bio's open.spotify.com/artist/<id> (only set when the profile is Followed/Confirmed).
 @property (nullable, copy) NSString *spotifyId;
+/// SoundCloud only: the profile banner (visuals[0].visual_url) of the chosen profile ("" / nil = none), and the
+/// downloaded banner as JPEG (long side <= 2000 px, quality 0.85; nil when absent or the download failed).
+@property (nullable, copy) NSString *scBannerURL;
+@property (nullable, strong) NSData *bannerData;
+/// SoundCloud id refresh only: the account no longer exists (HTTP 404).
+@property BOOL scNotFound;
 @end
 
 /// Decodes and downscales (long side <= 512 px); nil when not an image.
 NSImage *_Nullable SVDecodeImage(NSData *_Nullable data);
 NSImage *SVDownscaledImage(NSImage *img);
+/// Banner: decodes `data`, downscales so the long side is <= 2000 px, returns JPEG (quality 0.85); nil when not an image.
+NSData *_Nullable SVBannerJPEGData(NSData *_Nullable data);
 
 @interface SVArtistPhotoResolver : NSObject
 + (instancetype)shared;
@@ -70,6 +78,11 @@ NSImage *SVDownscaledImage(NSImage *img);
 /// SoundCloud ids are sent. Needs no credentials.
 - (void)resolveSoundCloud:(SVArtistEvidence *)evidence
                completion:(void (^)(SVPhotoOutcome *outcome))completion;
+
+/// Re-fetch an already-resolved artist through its stored SoundCloud id (one GET /users/{id}, never a search):
+/// avatar (-t500x500 rules; kind SVPhotoReal when downloaded, data/image set) and banner (bannerData, scBannerURL).
+/// outcome.scNotFound = deleted account. A transient failure has status != OK and changes nothing.
+- (void)refreshSoundCloudId:(long long)userId completion:(void (^)(SVPhotoOutcome *outcome))completion;
 
 /// Artist photo from Spotify's public oEmbed endpoint (open.spotify.com, no auth, not part of the Web API
 /// budget) for a Spotify artist id taken from a confirmed SoundCloud bio. kind SVPhotoReal on success.

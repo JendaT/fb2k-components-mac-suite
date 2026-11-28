@@ -11,7 +11,10 @@
 //    4. SoundCloud photo of a Probable profile (<h>.sc.jpg)
 //    5. Deezer cover-like picture (<h>.cl, 30 days)
 //    6. newest album's cover, else initials
-//  The per-artist SoundCloud result is kept for good in soundcloud-map.json; SoundCloud misses live in
+//  The per-artist SoundCloud result is kept for good in ~/Library/Application Support/foo_jl_shellvanced/
+//  soundcloud-map.json (it is the only non-purgeable store; photos and negatives stay in Caches). A mapped
+//  artist is never searched again: a missing/old .sc.jpg or a missing banner is re-fetched through GET /users/{id}.
+//  Banners (<h>.banner.jpg) come from the same profile (Followed / Confirmed / Probable). SoundCloud misses live in
 //  negative.json under sc: keys (30 days). The best cached source is shown at once; SoundCloud and Spotify
 //  are looked up independently and swapped in when they land.
 //  Every decision trace is appended to photo-log.txt; the library evidence is exported to
@@ -144,6 +147,11 @@ static const NSUInteger kMaxTransientEntries = 2000;
     NSMutableSet<NSString *> *_spotifyInFlight;     // main thread only: keys with a background Spotify lookup
     NSMutableSet<NSString *> *_scInFlight;          // main thread only: keys with a background SoundCloud lookup
     NSMutableSet<NSString *> *_oembedInFlight;      // main thread only
+    NSCache<NSString *, NSImage *> *_bannerCache;   // main thread only: key -> banner
+    NSMutableSet<NSString *> *_bannerAbsent;        // main thread only: keys with no banner file (until one lands)
+    NSMutableArray<NSArray<NSString *> *> *_scRefreshQueue;  // main thread only: [name, key] id refreshes, run one at a time
+    BOOL _scRefreshRunning;                         // main thread only
+    NSURL *_supportDir;                             // ~/Library/Application Support/foo_jl_shellvanced
     NSMutableDictionary<NSString *, NSDictionary *> *_scMap;  // main thread only: key -> {id, slug, status, followers, spotifyId, checked}
     std::vector<scmatch::Profile> _follows;         // main thread only: the user's SoundCloud followings
     NSString *_followsProfile;                      // main thread only: profile URL _follows belongs to
@@ -172,6 +180,10 @@ static const NSUInteger kMaxTransientEntries = 2000;
         _spotifyInFlight = [NSMutableSet set];
         _scInFlight = [NSMutableSet set];
         _oembedInFlight = [NSMutableSet set];
+        _bannerCache = [[NSCache alloc] init];
+        _bannerCache.totalCostLimit = 32 * 1024 * 1024;
+        _bannerAbsent = [NSMutableSet set];
+        _scRefreshQueue = [NSMutableArray array];
         _upgraded = [NSMutableSet set];
         _transientCovers = [[NSCache alloc] init];
         _transientCovers.totalCostLimit = 16 * 1024 * 1024;
@@ -202,7 +214,13 @@ static const NSUInteger kMaxTransientEntries = 2000;
                         URLByAppendingPathComponent:@"artists" isDirectory:YES];
         [[NSFileManager defaultManager] createDirectoryAtURL:_cacheDir withIntermediateDirectories:YES
                                                   attributes:nil error:nil];
+        NSURL *support = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationSupportDirectory
+                                                                inDomains:NSUserDomainMask].firstObject;
+        _supportDir = [support URLByAppendingPathComponent:@"foo_jl_shellvanced" isDirectory:YES];
+        [[NSFileManager defaultManager] createDirectoryAtURL:_supportDir withIntermediateDirectories:YES
+                                                  attributes:nil error:nil];
         [self migrateCacheIfNeeded];
+        [self migrateSoundCloudMapIfNeeded];
         [self loadSoundCloudMap];
         [self mirrorSoundCloudProfile];
     }
@@ -253,7 +271,22 @@ static NSString *SHA1Hex(NSString *s) {
     return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".sc.jpg"]];
 }
 
-- (NSURL *)soundCloudMapURL { return [_cacheDir URLByAppendingPathComponent:@"soundcloud-map.json"]; }
+// Profile banner (long side <= 2000 px JPEG) of a Followed / Confirmed / Probable SoundCloud profile.
+- (NSURL *)bannerURLForKey:(NSString *)key {
+    return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".banner.jpg"]];
+}
+
+// Permanent: Application Support, not Caches (macOS may purge Caches).
+- (NSURL *)soundCloudMapURL { return [_supportDir URLByAppendingPathComponent:@"soundcloud-map.json"]; }
+
+// One-time: the map used to live in the artist cache folder.
+- (void)migrateSoundCloudMapIfNeeded {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *dest = [self soundCloudMapURL];
+    NSURL *old = [_cacheDir URLByAppendingPathComponent:@"soundcloud-map.json"];
+    if ([fm fileExistsAtPath:dest.path] || ![fm fileExistsAtPath:old.path]) return;
+    [fm moveItemAtURL:old toURL:dest error:nil];
+}
 
 // Cover-like Deezer picture kept as a weaker fallback (30-day TTL by mtime).
 - (NSURL *)coverLikeURLForKey:(NSString *)key {
@@ -473,6 +506,7 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
             if (img) {
                 [self finishKey:key name:name source:img cache:YES];
                 if (source != SVCachedSoundCloud) [self maybeResolveSoundCloudForName:name key:key];
+                else [self maybeRefreshSoundCloudForName:name key:key];
                 if (source != SVCachedSoundCloud && source != SVCachedSpotify) [self maybeResolveSpotifyForName:name key:key];
             } else {
                 [self checkNegativeForName:name key:key];
@@ -600,7 +634,8 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
 - (void)maybeResolveSoundCloudForName:(NSString *)name key:(NSString *)key {
     SVSoundCloudClient *client = [SVSoundCloudClient shared];
     NSDictionary *entry = _scMap[key];
-    if (entry) {  // resolved for good; only the Spotify oEmbed photo may still be missing
+    if (entry) {  // resolved for good: never searched again; refreshed through its id when stale
+        [self maybeRefreshSoundCloudForName:name key:key];
         [self maybeFetchOEmbedForName:name key:key spotifyId:entry[@"spotifyId"]];
         return;
     }
@@ -625,14 +660,24 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
         result = [NSString stringWithFormat:@"%@ real", o.scStatus];
         NSDictionary *entry = @{@"id": @(o.scId), @"slug": o.scSlug ?: @"", @"status": o.scStatus, @"followers": @(o.scFollowers),
                                 @"spotifyId": o.spotifyId ?: @"", @"checked": @((long long)[NSDate date].timeIntervalSince1970)};
+        // `banner` is recorded when the profile has none ("") or the banner was saved; a failed banner download
+        // leaves the key out so the entry is refreshed through its id later.
+        NSMutableDictionary *mutableEntry = [entry mutableCopy];
+        if (o.scBannerURL.length == 0) mutableEntry[@"banner"] = @"";
+        else if (o.bannerData) mutableEntry[@"banner"] = o.scBannerURL;
+        entry = mutableEntry;
         NSURL *dest = [self soundCloudPhotoURLForKey:key];
+        NSURL *bannerDest = [self bannerURLForKey:key];
         NSData *data = o.data;
+        NSData *banner = o.bannerData;
         dispatch_async(_diskQueue, ^{
             [data writeToURL:dest atomically:YES];
-            dispatch_async(dispatch_get_main_queue(), ^{  // the file exists before the map says it does
+            if (banner) [banner writeToURL:bannerDest atomically:YES];
+            dispatch_async(dispatch_get_main_queue(), ^{  // the files exist before the map says they do
                 self->_scMap[key] = entry;
                 [self saveSoundCloudMap];
                 [self reloadBestForName:name key:key];
+                if (banner) [self bannerDidChangeForKey:key];
                 [self maybeFetchOEmbedForName:name key:key spotifyId:entry[@"spotifyId"]];
             });
         });
@@ -649,6 +694,125 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
         result = [result stringByAppendingFormat:@" slug=%@ followers=%ld titles=%lu co-artists=%lu", o.scSlug ?: @"-", o.scFollowers,
                   (unsigned long)o.scTitleHits, (unsigned long)o.scCoArtistHits];
     [self logOutcome:o artist:name service:@"soundcloud" result:result];
+}
+
+#pragma mark - SoundCloud id refresh and banners
+
+// Main thread. A banner file landed or went away: drop the memory copy and tell observers.
+- (void)bannerDidChangeForKey:(NSString *)key {
+    [_bannerCache removeObjectForKey:key];
+    [_bannerAbsent removeObject:key];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];
+}
+
+- (NSImage *)cachedBannerForArtistName:(NSString *)name {
+    NSAssert([NSThread isMainThread], @"main thread only");
+    std::string stdName = name.UTF8String ? name.UTF8String : "";
+    NSString *key = [NSString stringWithUTF8String:artistnames::artistKey(stdName).c_str()] ?: @"";
+    if (key.length == 0) return nil;
+    NSImage *img = [_bannerCache objectForKey:key];
+    if (img) return img;
+    if ([_bannerAbsent containsObject:key]) return nil;
+    NSURL *url = [self bannerURLForKey:key];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:url.path])
+        img = [[NSImage alloc] initWithContentsOfURL:url];
+    if (img && img.size.width > 0 && img.size.height > 0) {
+        [_bannerCache setObject:img forKey:key cost:CostOf(img)];
+        return img;
+    }
+    [_bannerAbsent addObject:key];
+    return nil;
+}
+
+// A mapped artist is re-fetched through its id (never searched again) when the entry has no `banner` key yet,
+// the photo is missing or older than 30 days. Queued and run one at a time with a pause, so a library full of
+// old entries is refreshed gradually (only artists that are actually requested are queued).
+- (void)maybeRefreshSoundCloudForName:(NSString *)name key:(NSString *)key {
+    NSDictionary *entry = _scMap[key];
+    if (!entry || [_scInFlight containsObject:key] || [SVSoundCloudClient shared].isBlocked) return;
+    if ([entry[@"id"] longLongValue] <= 0) return;
+    NSURL *photo = [self soundCloudPhotoURLForKey:key];
+    NSDate *mtime = nil;
+    BOOL exists = [photo getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil] && mtime;
+    NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+    NSNumber *checked = [entry[@"checked"] isKindOfClass:[NSNumber class]] ? entry[@"checked"] : @0;
+    if (!scmatch::needsIdRefresh(entry[@"banner"] != nil, exists, exists ? -[mtime timeIntervalSinceNow] : 0,
+                                 now - checked.doubleValue)) return;
+    [_scInFlight addObject:key];
+    [_scRefreshQueue addObject:@[name, key]];
+    [self pumpSoundCloudRefresh];
+}
+
+- (void)pumpSoundCloudRefresh {
+    if (_scRefreshRunning || _scRefreshQueue.count == 0) return;
+    NSArray<NSString *> *item = _scRefreshQueue.firstObject;
+    [_scRefreshQueue removeObjectAtIndex:0];
+    NSString *name = item[0], *key = item[1];
+    NSDictionary *entry = _scMap[key];
+    if (!entry || [SVSoundCloudClient shared].isBlocked) {  // dropped; asked for again on the next request
+        [_scInFlight removeObject:key];
+        if ([SVSoundCloudClient shared].isBlocked) {
+            for (NSArray<NSString *> *q in _scRefreshQueue) [_scInFlight removeObject:q[1]];
+            [_scRefreshQueue removeAllObjects];
+        }
+        [self pumpSoundCloudRefresh];
+        return;
+    }
+    _scRefreshRunning = YES;
+    [[SVArtistPhotoResolver shared] refreshSoundCloudId:[entry[@"id"] longLongValue] completion:^(SVPhotoOutcome *o) {
+        [self handleSoundCloudRefresh:o name:name key:key];
+        [self->_scInFlight removeObject:key];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            self->_scRefreshRunning = NO;
+            [self pumpSoundCloudRefresh];
+        });
+    }];
+}
+
+- (void)handleSoundCloudRefresh:(SVPhotoOutcome *)o name:(NSString *)name key:(NSString *)key {
+    NSDictionary *old = _scMap[key];
+    NSString *result;
+    if (o.scNotFound) {
+        result = @"deleted account (404): map entry removed";
+        if (old) {
+            [_scMap removeObjectForKey:key];
+            [self saveSoundCloudMap];
+        }
+        [self recordNegativeKey:[kSoundCloudNegPrefix stringByAppendingString:key]];  // normal resolution after 30 days
+        NSURL *photo = [self soundCloudPhotoURLForKey:key], *banner = [self bannerURLForKey:key];
+        dispatch_async(_diskQueue, ^{
+            [[NSFileManager defaultManager] removeItemAtURL:photo error:nil];
+            [[NSFileManager defaultManager] removeItemAtURL:banner error:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self bannerDidChangeForKey:key]; });
+        });
+    } else if (o.status == SVSpotifyStatusOK && old) {
+        result = [NSString stringWithFormat:@"refreshed photo=%@ banner=%@", o.kind == SVPhotoReal ? @"yes" : @"kept",
+                  o.scBannerURL.length ? (o.bannerData ? @"yes" : @"download failed") : @"none"];
+        NSMutableDictionary *entry = [old mutableCopy];
+        entry[@"checked"] = @((long long)[NSDate date].timeIntervalSince1970);
+        if (o.scFollowers > 0) entry[@"followers"] = @(o.scFollowers);
+        if (o.scSlug.length) entry[@"slug"] = o.scSlug;
+        const BOOL bannerFailed = o.scBannerURL.length && !o.bannerData;
+        if (!bannerFailed) entry[@"banner"] = o.scBannerURL ?: @"";
+        NSURL *photo = [self soundCloudPhotoURLForKey:key], *bannerFile = [self bannerURLForKey:key];
+        NSData *data = o.kind == SVPhotoReal ? o.data : nil, *banner = o.bannerData;
+        const BOOL removeBanner = !bannerFailed && o.scBannerURL.length == 0;
+        dispatch_async(_diskQueue, ^{
+            if (data) [data writeToURL:photo atomically:YES];
+            if (banner) [banner writeToURL:bannerFile atomically:YES];
+            else if (removeBanner) [[NSFileManager defaultManager] removeItemAtURL:bannerFile error:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->_scMap[key] = entry;
+                [self saveSoundCloudMap];
+                if (data) [self reloadBestForName:name key:key];
+                if (banner || removeBanner) [self bannerDidChangeForKey:key];
+            });
+        });
+    } else {
+        result = o.status == SVSpotifyStatusUnavailable ? @"skipped (blocked)"
+               : o.status == SVSpotifyStatusBlocked ? @"blocked (429)" : @"failed (network): nothing changed";
+    }
+    [self logOutcome:o artist:name service:@"soundcloud-refresh" result:result];
 }
 
 // A confirmed SoundCloud bio names the Spotify artist: its public oEmbed thumbnail becomes the .sp.jpg photo.

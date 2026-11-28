@@ -87,6 +87,29 @@ NSImage *SVDownscaledImage(NSImage *img) {
     return out;
 }
 
+NSData *SVBannerJPEGData(NSData *data) {
+    if (data.length == 0) return nil;
+    NSBitmapImageRep *src = [NSBitmapImageRep imageRepWithData:data];
+    if (!src || src.pixelsWide <= 0 || src.pixelsHigh <= 0) return nil;
+    static const CGFloat kMaxBannerPixels = 2000.0;
+    const CGFloat w = src.pixelsWide, h = src.pixelsHigh;
+    const CGFloat f = MAX(w, h) > kMaxBannerPixels ? kMaxBannerPixels / MAX(w, h) : 1.0;
+    const NSInteger pw = MAX(1, (NSInteger)round(w * f)), ph = MAX(1, (NSInteger)round(h * f));
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+        pixelsWide:pw pixelsHigh:ph bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+        colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:ctx];
+    ctx.imageInterpolation = NSImageInterpolationHigh;
+    [[NSColor blackColor] setFill];
+    NSRectFill(NSMakeRect(0, 0, pw, ph));
+    [src drawInRect:NSMakeRect(0, 0, pw, ph) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver
+           fraction:1.0 respectFlipped:NO hints:nil];
+    [NSGraphicsContext restoreGraphicsState];
+    return [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.85}];
+}
+
 NSImage *SVDecodeImage(NSData *data) {
     if (data.length == 0) return nil;
     NSImage *img = [[NSImage alloc] initWithData:data];
@@ -639,6 +662,37 @@ static const int kPrimaryPages = 3, kOtherPages = 2;
 
 #pragma mark - SoundCloud
 
+// Downloads and re-encodes a banner (sndcdn.com only). `done` runs on the main queue; nil data = absent/failed.
+static void SVFetchSoundCloudBanner(NSString *urlString, SVPhotoOutcome *out, void (^done)(NSData *_Nullable jpeg)) {
+    NSURL *url = urlString.length ? [NSURL URLWithString:urlString] : nil;
+    if (!url) { dispatch_async(dispatch_get_main_queue(), ^{ done(nil); }); return; }
+    Trace(out, @"downloading banner %@", urlString);
+    [[SVSoundCloudClient shared] downloadImageAtURL:url completion:^(NSData *data) {
+        NSData *jpeg = SVBannerJPEGData(data);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            Trace(out, jpeg ? @"  banner saved (%lu bytes)" : @"  banner download/decoding failed", (unsigned long)jpeg.length);
+            done(jpeg);
+        });
+    }];
+}
+
+// Avatar download for an id refresh: fills out.data / out.image / out.kind. `done` runs on the main queue.
+static void SVFetchSoundCloudAvatar(NSString *urlString, NSString *_Nullable fallback, SVPhotoOutcome *out, void (^done)(BOOL ok)) {
+    NSURL *url = [NSURL URLWithString:urlString];
+    Trace(out, @"  downloading avatar %@", urlString);
+    [[SVSoundCloudClient shared] downloadImageAtURL:url ?: [NSURL URLWithString:@"about:blank"] completion:^(NSData *data) {
+        NSImage *img = url ? SVDecodeImage(data) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!img && fallback) { SVFetchSoundCloudAvatar(fallback, nil, out, done); return; }
+            if (!img) { Trace(out, @"  avatar download/decoding failed"); done(NO); return; }
+            out.kind = SVPhotoReal;
+            out.data = data;
+            out.image = img;
+            done(YES);
+        });
+    }];
+}
+
 @interface SVSoundCloudRun : NSObject
 - (instancetype)initWithEvidence:(SVArtistEvidence *)ev profileURL:(nullable NSString *)url completion:(void (^)(SVPhotoOutcome *))completion;
 - (void)start;
@@ -801,6 +855,7 @@ static NSString *SCStatusText(SVSoundCloudStatus st) {
     _out.scSlug = S(p.slug);
     _out.scId = p.id;
     _out.scFollowers = p.followers;
+    _out.scBannerURL = S(p.bannerUrl);
     if (idx < _evs.size()) { _out.scTitleHits = _evs[idx].titles.size(); _out.scCoArtistHits = _evs[idx].coartists.size(); }
     if (scmatch::isStrong(status)) {
         const std::string sid = scmatch::spotifyArtistId(p.bio);
@@ -832,7 +887,11 @@ static NSString *SCStatusText(SVSoundCloudStatus st) {
             self->_out.image = img;
             self->_out.status = SVSpotifyStatusOK;
             Trace(self->_out, @"result: %@ real photo (%lu bytes)", self->_out.scStatus, (unsigned long)data.length);
-            [self finish];
+            if (self->_out.scBannerURL.length == 0) { Trace(self->_out, @"no banner on this profile"); [self finish]; return; }
+            SVFetchSoundCloudBanner(self->_out.scBannerURL, self->_out, ^(NSData *jpeg) {
+                self->_out.bannerData = jpeg;
+                [self finish];
+            });
         });
     }];
 }
@@ -860,6 +919,44 @@ static NSString *SCStatusText(SVSoundCloudStatus st) {
 
 - (void)resolveSoundCloud:(SVArtistEvidence *)evidence completion:(void (^)(SVPhotoOutcome *))completion {
     [[[SVSoundCloudRun alloc] initWithEvidence:evidence profileURL:self.soundCloudProfileURL completion:completion] start];
+}
+
+- (void)refreshSoundCloudId:(long long)userId completion:(void (^)(SVPhotoOutcome *))completion {
+    SVPhotoOutcome *out = [[SVPhotoOutcome alloc] init];
+    out.source = @"soundcloud";
+    out.status = SVSpotifyStatusOK;
+    out.scId = userId;
+    void (^done)(void) = ^{ dispatch_async(dispatch_get_main_queue(), ^{ completion(out); }); };
+    SVSoundCloudClient *sc = [SVSoundCloudClient shared];
+    if (sc.isBlocked) { out.status = SVSpotifyStatusUnavailable; Trace(out, @"refresh skipped: rate-limit block active"); done(); return; }
+    Trace(out, @"refresh through stored id %lld (GET /users/{id})", userId);
+    [sc userWithId:userId completion:^(scmatch::Profile p, SVSoundCloudStatus st) {
+        if (st == SVSoundCloudStatusNotFound) {
+            out.scNotFound = YES;
+            Trace(out, @"  account no longer exists (404)");
+            done();
+            return;
+        }
+        if (st != SVSoundCloudStatusOK) {
+            out.status = MapStatus(st);
+            Trace(out, @"  refresh failed: %@", SCStatusText(st));
+            done();
+            return;
+        }
+        out.scSlug = S(p.slug);
+        out.scFollowers = p.followers;
+        out.scBannerURL = S(p.bannerUrl);
+        void (^banner)(void) = ^{
+            if (p.bannerUrl.empty()) { Trace(out, @"  no banner on this profile"); done(); return; }
+            SVFetchSoundCloudBanner(out.scBannerURL, out, ^(NSData *jpeg) { out.bannerData = jpeg; done(); });
+        };
+        if (scmatch::isDefaultAvatar(p.avatarUrl)) { Trace(out, @"  only the default avatar: photo kept as is"); banner(); return; }
+        const std::string big = scmatch::bigAvatar(p.avatarUrl);
+        SVFetchSoundCloudAvatar(S(big), big == p.avatarUrl ? nil : S(p.avatarUrl), out, ^(BOOL ok) {
+            if (!ok) { out.status = SVSpotifyStatusFailed; done(); return; }
+            banner();
+        });
+    }];
 }
 
 - (void)resolveSpotifyOEmbed:(NSString *)spotifyArtistId completion:(void (^)(SVPhotoOutcome *))completion {
