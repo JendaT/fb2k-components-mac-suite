@@ -825,10 +825,14 @@ Display P3 colors contributed by @Scannou (#55).
 
 ## Vectorscope
 
-### [Unreleased]
+### [1.1.2] - 2026-11-28
+
+#### Added
+- **Light or dark colours**: "Use" keeps the light or the dark colours, or follows foobar2000 (System).
 
 #### Fixed
 - **Correlation meter**: The horizontal meter is centred on the scope, so its zero lines up with the scope's axis (@Scannou, #61).
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s.
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ### [1.1.1] - 2026-11-09

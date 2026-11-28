@@ -2,10 +2,14 @@
 
 All notable changes to Vectorscope will be documented in this file.
 
-## [Unreleased]
+## [1.1.2] - 2026-11-28
+
+### Added
+- **Light or dark colours**: "Use" under the colour rows draws the scope with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).
 
 ### Fixed
 - **Correlation meter**: The horizontal meter is centred on the scope, so its zero lines up with the scope's axis (@Scannou, #61).
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s; the visualisation stream is kept while the panel is in a window.
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ## [1.1.1] - 2026-11-09
