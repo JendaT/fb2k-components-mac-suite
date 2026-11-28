@@ -488,7 +488,7 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     NSVisualEffectView *root = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 760, 560)];
     root.material = NSVisualEffectMaterialSidebar;           // same backdrop as the album page
     root.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    root.state = NSVisualEffectStateFollowsWindowActiveState;
+    root.state = NSVisualEffectStateActive;
     root.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.view = root;
 

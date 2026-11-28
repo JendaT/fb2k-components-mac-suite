@@ -715,3 +715,4 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Artist names**: Case/accent variants merge (KiLLΔTK, Greek, Cyrillic); "ft"/"feat" and [ ] groups split correctly; names no longer truncate
 - **Artist photos**: Deezer placeholders and album covers posing as photos are rejected; same-name strangers need title or collaborator evidence; cover fallback tries several albums
 - **Search focus**: The library search field keeps focus while typing
+- **Inactive window**: Sidebar, toolbar and pages keep their translucent glass when the window loses focus instead of turning gray

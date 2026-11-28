@@ -162,7 +162,7 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     NSVisualEffectView *root = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 680, 560)];
     root.material = NSVisualEffectMaterialSidebar;           // same backdrop as AlbumViewVanced
     root.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    root.state = NSVisualEffectStateFollowsWindowActiveState;
+    root.state = NSVisualEffectStateActive;
     root.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.view = root;
 

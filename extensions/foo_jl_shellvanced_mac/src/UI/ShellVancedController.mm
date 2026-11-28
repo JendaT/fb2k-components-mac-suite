@@ -228,7 +228,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSVisualEffectView *bar = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
     bar.material = NSVisualEffectMaterialSidebar;           // matches AlbumViewVanced's background
     bar.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    bar.state = NSVisualEffectStateFollowsWindowActiveState;
+    bar.state = NSVisualEffectStateActive;
     bar.translatesAutoresizingMaskIntoConstraints = NO;
 
     _sidebarToggle = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"sidebar.left"

@@ -191,7 +191,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
         NSVisualEffectView *backdrop = [[NSVisualEffectView alloc] initWithFrame:NSZeroRect];
         backdrop.material = NSVisualEffectMaterialSidebar;
         backdrop.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        backdrop.state = NSVisualEffectStateFollowsWindowActiveState;
+        backdrop.state = NSVisualEffectStateActive;
         backdrop.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:backdrop];
         _separator = [[NSBox alloc] initWithFrame:NSZeroRect];
@@ -621,7 +621,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     NSVisualEffectView *root = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 220, 500)];
     root.material = NSVisualEffectMaterialSidebar;
     root.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    root.state = NSVisualEffectStateFollowsWindowActiveState;
+    root.state = NSVisualEffectStateActive;
 
     _scroll = [[NSScrollView alloc] initWithFrame:root.bounds];
     _scroll.hasVerticalScroller = YES;
@@ -693,7 +693,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     _homeBackdrop = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 220, kHomeScrollHeight)];
     _homeBackdrop.material = NSVisualEffectMaterialSidebar;
     _homeBackdrop.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    _homeBackdrop.state = NSVisualEffectStateFollowsWindowActiveState;
+    _homeBackdrop.state = NSVisualEffectStateActive;
     [_homeBackdrop addSubview:_homeScroll];
     [root addSubview:_homeBackdrop];   // above the list: nothing scrolls into view between it and the sticky header
     self.view = root;
