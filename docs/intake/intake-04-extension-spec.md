@@ -1036,11 +1036,11 @@ pages); the pattern and its gotchas are in
 - **Changes in place:** a column switch moves whole cards, so a field being
   edited keeps its text; a text that changes height (path checks, the
   library mapping hint, folder problems, share-link flags, status values,
-  the result line, the income note) re-measures its card and moves the
-  cards under it. Tab order by card, 1 to 8, built once (the info button
-  first, the income table last) and kept in the Preferences window's key
-  view loop while the page is shown (the window would otherwise replace it
-  with a geometric order).
+  the result line, hidden while empty, the income note) re-measures its
+  card and moves the cards under it. Tab order by card, 1 to 8, built once
+  (the info button first, the income table last) and kept in the
+  Preferences window's key view loop while the page is shown (the window
+  would otherwise replace it with a geometric order).
 - **Code:** `src/UI/IntakePrefsPage.h` (page, scroll view),
   `src/UI/IntakePrefsCards.h` (cards, wrapping label),
   `src/Core/IntakePrefsLayout.h` (column rule and card frames).

@@ -38,8 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Delete with share links**: Rows under a link that does not point at the mounted share count as unchecked, so "Swap, then delete" deletes nothing.
 - **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, library mapping, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
 - **Preferences in cards**: Tools > Intake groups its settings in cards, in one to three columns as the window's width allows, each setting's name above its field.
-- **Preferences hints**: Wrapping hints show every line; the Library mapping hint no longer stops after "…the target paths the".
+- **Preferences hints**: Wrapping hints show every line; the Library mapping hint no longer stops after "…the target paths the"; the bun hint keeps each path on one line.
 - **Preferences Tab order**: Tab and Shift-Tab follow the cards in order, each field before its Browse…, instead of the Preferences window's on-screen order.
+- **Status card**: No empty space under Test CLI and Reload now until one of them reports.
 
 ### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.

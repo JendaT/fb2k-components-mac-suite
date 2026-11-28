@@ -19,7 +19,9 @@
 //  text change marks the page needsLayout, and its layout pass grows the
 //  card, moves only the cards under it (and card 8), grows the page, and
 //  asks for no further pass. The page has no constraints to the clip view
-//  or the scroll view. The key view loop in a window that recalculates its loop by itself (as
+//  or the scroll view. The Test CLI result line, hidden while empty, leaves
+//  no gap under the buttons, and showing or hiding it re-measures the card.
+//  The key view loop in a window that recalculates its loop by itself (as
 //  foobar2000's Preferences window, autorecalculatesKeyViewLoop): after a
 //  geometric recalculation (recalculateKeyViewLoop, the first show's) and
 //  joinWindowKeyViewLoop, at 1, 2 and 3 columns, Tab and Shift-Tab follow the
@@ -80,6 +82,8 @@ struct Page {
     IntakePrefsCardLabel *errorValue = nil;
     IntakePrefsCardLabel *libraryHint = nil;
     IntakePrefsCardLabel *incomeNote = nil;
+    IntakePrefsCardLabel *actionResult = nil;
+    NSButton *testButton = nil;
     IntakePrefsCardLabel *scanHint = nil;
     NSScrollView *incomeScroll = nil;
     NSTableView *incomeTable = nil;
@@ -160,7 +164,9 @@ Page buildPage() {
     spinner.style = NSProgressIndicatorStyleSpinning;
     spinner.controlSize = NSControlSizeSmall;
     [status addRowWithLeading:@[ test, reload, spinner ] trailing:@[] alignment:NSLayoutAttributeCenterY];
-    [status addHint:@""];
+    p.actionResult = [status addHint:@""];  // the Test CLI result: empty until a run
+    p.actionResult.hidesWhenEmpty = YES;
+    p.testButton = test;
     [keys addObjectsFromArray:@[ test, reload ]];
     [cards addObject:status];
 
@@ -301,11 +307,11 @@ CGFloat neededHeight(NSTextField *label) {
     return [label.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(label.frame), 100000)].height;
 }
 
-// Every card label on the page draws all its lines.
+// Every card label on the page draws all its lines (a hidden one draws none).
 int clippedLabels(NSView *page) {
     __block int bad = 0;
     forEachDescendant(page, ^(NSView *view) {
-        if (![view isKindOfClass:[IntakePrefsCardLabel class]]) return;
+        if (![view isKindOfClass:[IntakePrefsCardLabel class]] || view.isHidden) return;
         NSTextField *label = (NSTextField *)view;
         if (NSHeight(label.frame) + kTol < neededHeight(label)) bad++;
     });
@@ -701,6 +707,61 @@ void testNoConstraintsToTheScrollView() {
 }
 
 
+// The Test CLI result line (card 3's last view): hidden while empty, so the
+// card ends 14 pt under the buttons; a text shows it and the card grows; an
+// empty text hides it again and the card is back to its height. Hiding or
+// showing marks the page like a text change.
+void testEmptyResultLine() {
+    g_context = "empty result line";
+    Page p = buildPage();
+    setPane(p, kPanes[1]);  // 2 columns: card 6 under card 3
+    NSBox *box = p.page.cards[kStatusCard].box;
+    NSStackView *stack = p.page.cards[kStatusCard].stack;
+    NSView *row = p.testButton;
+    while (row != nil && ![stack.arrangedSubviews containsObject:row]) row = row.superview;
+    CHECK(row != nil, "the buttons' row is in the card");
+    CHECK(p.actionResult.isHidden, "hidden while empty");
+    const CGFloat hiddenHeight = NSHeight(box.frame);
+    const CGFloat colours = NSMinY(p.page.cards[kColoursCard].box.frame);
+    CHECK_FLOAT_EQ(NSMinY([box convertRect:row.frame fromView:row.superview]), kCardPad,
+                   "the card ends 14 under the buttons");
+
+    p.actionResult.stringValue = @"Running intake version…";
+    CHECK(!p.actionResult.isHidden, "a text shows it");
+    CHECK(p.page.needsLayout, "showing it marks the page");
+    layOut(p);
+    const CGFloat shownHeight = NSHeight(box.frame);
+    CHECK(shownHeight > hiddenHeight + 10, "the card grows by its line");
+    CHECK_FLOAT_EQ(NSMinY(p.page.cards[kColoursCard].box.frame), colours + shownHeight - hiddenHeight,
+                   "card 6 under it moves down as much");
+    checkPlacement(p, 2, "with the result line");
+
+    p.actionResult.stringValue = kLongError;
+    layOut(p);
+    CHECK(NSHeight(box.frame) > shownHeight + 20, "a long result grows it more");
+    checkPlacement(p, 2, "with a long result");
+
+    p.actionResult.stringValue = @"";
+    CHECK(p.actionResult.isHidden, "empty again: hidden");
+    layOut(p);
+    CHECK_FLOAT_EQ(NSHeight(box.frame), hiddenHeight, "the card back to its height");
+    CHECK_FLOAT_EQ(NSMinY(p.page.cards[kColoursCard].box.frame), colours, "card 6 back");
+    checkPlacement(p, 2, "hidden again");
+
+    // Hiding alone (no text change) is a reflow trigger too.
+    p.actionResult.stringValue = @"Reload finished.";
+    layOut(p);
+    CHECK(!p.page.needsLayout, "nothing pending");
+    p.actionResult.hidden = YES;
+    CHECK(p.page.needsLayout, "hiding a label marks the page");
+    layOut(p);
+    CHECK_FLOAT_EQ(NSHeight(box.frame), hiddenHeight, "and the card shrinks");
+    p.actionResult.hidden = NO;
+    CHECK(p.page.needsLayout, "showing it marks the page");
+    layOut(p);
+    CHECK_FLOAT_EQ(NSHeight(box.frame), shownHeight, "and the card grows");
+}
+
 #pragma mark - Key view loop in a window
 
 // A window like foobar2000's Preferences window: it recalculates its key
@@ -1006,6 +1067,7 @@ int main() {
         testLibraryHintAtEveryCount();
         testKeyViewChain();
         testNoConstraintsToTheScrollView();
+        testEmptyResultLine();
         testKeyLoopInTheWindow();
         testKeyLoopFallbacks();
     }

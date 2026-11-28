@@ -87,6 +87,18 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
 // Text, attributed text, font and wrap width changes all come through here.
 - (void)invalidateIntrinsicContentSize {
     [super invalidateIntrinsicContentSize];
+    [self tellReflowingAncestor];
+}
+
+// Hidden, the card's stack detaches the label (and its spacing): the card's
+// height changes as much as with a text change.
+- (void)setHidden:(BOOL)hidden {
+    const BOOL changed = hidden != self.isHidden;
+    [super setHidden:hidden];
+    if (changed) [self tellReflowingAncestor];
+}
+
+- (void)tellReflowingAncestor {
     for (NSView *view = self.superview; view != nil; view = view.superview) {
         if ([view conformsToProtocol:@protocol(IntakePrefsReflowing)]) {
             [(id<IntakePrefsReflowing>)view prefsCardLabelDidChange:self];
@@ -95,7 +107,42 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
     }
 }
 
+- (void)setHidesWhenEmpty:(BOOL)hides {
+    _hidesWhenEmpty = hides;
+    [self updateHiddenForText];
+}
+
+- (void)updateHiddenForText {
+    if (!_hidesWhenEmpty) return;
+    const BOOL empty = self.stringValue.length == 0;
+    if (empty != self.isHidden) self.hidden = empty;
+}
+
+// The three ways a text is set; each may bypass the others.
+- (void)setStringValue:(NSString *)value {
+    [super setStringValue:value];
+    [self updateHiddenForText];
+}
+
+- (void)setAttributedStringValue:(NSAttributedString *)value {
+    [super setAttributedStringValue:value];
+    [self updateHiddenForText];
+}
+
+- (void)setObjectValue:(id)value {
+    [super setObjectValue:value];
+    [self updateHiddenForText];
+}
+
 @end
+
+NSString *IntakePrefsUnbrokenPaths(NSString *text) {
+    return [text stringByReplacingOccurrencesOfString:@"/" withString:@"/⁠"];
+}
+
+NSString *IntakePrefsPlainText(NSString *text) {
+    return [text stringByReplacingOccurrencesOfString:@"⁠" withString:@""];
+}
 
 @implementation IntakePrefsCard {
     NSBox *_box;

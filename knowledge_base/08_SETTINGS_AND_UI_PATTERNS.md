@@ -292,6 +292,13 @@ check is pending.
   back). To check an order, Tab with real key events or
   `selectKeyViewFollowingView:` from the field; `selectNextKeyView:` while
   a field is edited starts from the field editor and does not move on.
+- **AppKit breaks lines after "/".** A fixed hint listing paths
+  ("/opt/homebrew/bin and /usr/local/bin") can end a line with "/" and
+  start the next with "usr/local/bin". A word joiner (U+2060) after each
+  "/" of the displayed text keeps each path on one line
+  (`IntakePrefsUnbrokenPaths`); set tooltips and accessibility text from
+  the plain text. Not for paths the user types: a long one must still
+  break.
 
 ---
 

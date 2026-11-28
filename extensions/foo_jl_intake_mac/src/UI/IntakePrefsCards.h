@@ -36,8 +36,20 @@
 //
 //  Reflow: a card label tells the nearest ancestor that adopts
 //  IntakePrefsReflowing whenever its intrinsic size is invalidated (text,
-//  attributed text, font and wrap width changes all do that), so the page
-//  re-measures without a list of the places that set a text.
+//  attributed text, font and wrap width changes all do that) and whenever it
+//  is hidden or shown, so the page re-measures without a list of the places
+//  that set a text. A label that is empty in normal use (the Test CLI result)
+//  sets hidesWhenEmpty: hidden, the card's stack detaches it, so it leaves no
+//  empty line under the view above it.
+//
+//  Paths in a hint: AppKit may break a line after any "/", so a path list
+//  ("~/.bun/bin, /opt/homebrew/bin and /usr/local/bin") can end a line with
+//  "/" and start the next with "usr/local/bin". IntakePrefsUnbrokenPaths
+//  puts a word joiner (U+2060, zero width, no break on either side) after
+//  each "/" of the displayed text; the line breaks at the spaces between the
+//  paths. Only for fixed texts: a long path the user typed must still be able
+//  to break. A tooltip or accessibility text set from such a label takes
+//  IntakePrefsPlainText (the joiners removed).
 //
 //  Spacing follows Waveform's y advances: a card title 10 below, a heading
 //  4, a control row 4, a checkbox 3 (then its hint), a hint 0; addRowGap
@@ -59,9 +71,9 @@ NS_ASSUME_NONNULL_BEGIN
 // The page (or any view) that re-measures its cards when a card label's size
 // may have changed.
 @protocol IntakePrefsReflowing <NSObject>
-// `label` changed its text, font or wrap width. Called for each change, so
-// the receiver coalesces (needsLayout) and ignores calls during its own
-// layout pass.
+// `label` changed its text, font or wrap width, or was hidden or shown.
+// Called for each change, so the receiver coalesces (needsLayout) and ignores
+// calls during its own layout pass.
 - (void)prefsCardLabelDidChange:(NSTextField *)label;
 @end
 
@@ -75,7 +87,16 @@ NS_ASSUME_NONNULL_BEGIN
 // The preferredMaxLayoutWidth, and the label's alignment-rect width: setting
 // either sets both. A width of 0 or less removes the width constraint.
 @property (nonatomic) CGFloat wrapWidth;
+// YES: hidden while its text is empty, shown when a text is set (checked at
+// once and on every text change). Default NO.
+@property (nonatomic) BOOL hidesWhenEmpty;
 @end
+
+// `text` with a word joiner (U+2060) after each "/", so no line breaks inside
+// a path; for the displayed text of a fixed hint (see above).
+NSString *IntakePrefsUnbrokenPaths(NSString *text);
+// `text` without word joiners: for a tooltip or accessibility text.
+NSString *IntakePrefsPlainText(NSString *text);
 
 // A card: an NSBox with one vertical stack, filled top to bottom by the add
 // methods below. The box's origin is the page's to set; its size is

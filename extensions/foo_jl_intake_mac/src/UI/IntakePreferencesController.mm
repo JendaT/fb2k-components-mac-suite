@@ -91,7 +91,10 @@
 //  width they are measured at is the width they are drawn at, so no line is
 //  cut off. A hint is a sentence, often with paths in it: cut in the middle
 //  it loses its point, so only the fields and table cells that hold a bare
-//  path truncate in the middle.
+//  path truncate in the middle. The bun hint's fixed path list keeps each
+//  path on one line (IntakePrefsUnbrokenPaths; its tooltip and the field's
+//  accessibility help are the plain text). The Test CLI result is hidden
+//  while it is empty.
 //
 
 #import "IntakePreferencesController.h"
@@ -503,9 +506,13 @@ static BOOL g_savedShowsAlpha = NO;
     [card addRowWithLeading:@[ self.testButton, self.reloadButton, self.testSpinner ]
                    trailing:@[]
                   alignment:NSLayoutAttributeCenterY];
-    self.actionResult = [card addHint:@""];
-    self.actionResult.selectable = YES;  // as before the cards: the result can be copied
-    self.actionResult.accessibilityLabel = @"Test CLI result";
+    IntakePrefsCardLabel *result = [card addHint:@""];
+    result.selectable = YES;  // as before the cards: the result can be copied
+    result.accessibilityLabel = @"Test CLI result";
+    // Empty until Test CLI or Reload now runs: hidden, it leaves no empty
+    // line under the buttons (the card is measured again when it shows).
+    result.hidesWhenEmpty = YES;
+    self.actionResult = result;
     return card;
 }
 
@@ -979,9 +986,11 @@ static BOOL g_savedShowsAlpha = NO;
 
 #pragma mark - Hints
 
+// `text` may hold word joiners (IntakePrefsUnbrokenPaths); the tooltip does
+// not.
 - (void)setHint:(NSTextField *)hint text:(NSString *)text tone:(StatusTone)tone neutralIsHelper:(BOOL)helper {
     hint.stringValue = text;
-    hint.toolTip = text;
+    hint.toolTip = IntakePrefsPlainText(text);
     hint.textColor = (tone == StatusTone::Neutral && helper) ? HintColor() : ToneColor(tone);
 }
 
@@ -1032,8 +1041,9 @@ static BOOL g_savedShowsAlpha = NO;
     self.bunField.placeholderString =
         h.autoBun.empty() ? @"Automatic: not found" : [NSString stringWithFormat:@"Automatic: %@", NSStr(h.autoBun)];
     if (h.bun == PathCheck::Empty) {
+        // Each path kept on one line (AppKit breaks after a "/" otherwise).
         [self setHint:self.bunHint
-                       text:@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin."
+                       text:IntakePrefsUnbrokenPaths(@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin.")
                        tone:StatusTone::Neutral
             neutralIsHelper:YES];
     } else if (h.bun == PathCheck::Ok) {
@@ -1064,9 +1074,9 @@ static BOOL g_savedShowsAlpha = NO;
             neutralIsHelper:NO];
     }
 
-    self.cliField.accessibilityHelp = self.cliHint.stringValue;
-    self.bunField.accessibilityHelp = self.bunHint.stringValue;
-    self.rulesField.accessibilityHelp = self.rulesHint.stringValue;
+    self.cliField.accessibilityHelp = IntakePrefsPlainText(self.cliHint.stringValue);
+    self.bunField.accessibilityHelp = IntakePrefsPlainText(self.bunHint.stringValue);
+    self.rulesField.accessibilityHelp = IntakePrefsPlainText(self.rulesHint.stringValue);
 }
 
 - (void)refreshPrefixHint {

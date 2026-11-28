@@ -20,7 +20,12 @@
 //  value beside its label and grows with it (no row squeezes a taller view
 //  to a shorter one's height). The helpers' fonts,
 //  colours, indents and gaps; the column counts at the coordinator's pane
-//  widths less a legacy scroller. Only NSApplication is started.
+//  widths less a legacy scroller. A label that hides when empty: hidden and
+//  shown with its text (each way of setting one), the card measured without
+//  it and with it, hiding and showing reaching the page. The bun hint's paths
+//  with word joiners never break inside a path at any width from 160 to
+//  330 pt (the plain text does, after a "/", at 274), and the plain text
+//  comes back without them. Only NSApplication is started.
 //
 // TEST_DEPS: src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm
 // TEST_FRAMEWORKS: AppKit
@@ -34,6 +39,7 @@
 #include <initializer_list>
 #include <string>
 #include <utility>
+#include <vector>
 
 using namespace intake::prefs_layout;
 
@@ -544,6 +550,139 @@ void testValueRow() {
     CHECK(NSHeight(browse.superview.frame) + kTol >= NSHeight(browse.frame), "its row as tall as it");
 }
 
+
+// hidesWhenEmpty: hidden while the text is empty, whichever way it is set;
+// the card is measured without the label and with it; hiding and showing
+// reach the page (a direct hidden change too).
+void testHidesWhenEmpty() {
+    g_context = "hides when empty";
+    CardsTestPage *page = [[CardsTestPage alloc] initWithFrame:NSMakeRect(0, 0, 660, 600)];
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [card addTitle:@"Status"];
+    [card addView:fixedView(22) indent:0 fullWidth:NO gap:4];  // the buttons' row
+    IntakePrefsCardLabel *result = [card addHint:@""];
+    IntakePrefsCardLabel *plain = [card addHint:@""];  // hidesWhenEmpty off
+    [page addSubview:card.box];
+    const CGFloat withEmpty = measureAndLayOut(card);
+    CHECK(!result.isHidden && !plain.isHidden, "off by default: an empty label shows");
+
+    result.hidesWhenEmpty = YES;
+    CHECK(result.isHidden, "set on an empty label: hidden at once");
+    const CGFloat without = measureAndLayOut(card);
+    CHECK(without < withEmpty - 8, "the card measured without its line");
+    page.calls = 0;
+
+    result.stringValue = @"Running intake version…";
+    CHECK(!result.isHidden, "a text shows it");
+    CHECK(page.calls >= 1, "showing reaches the page");
+    const CGFloat with = measureAndLayOut(card);
+    CHECK_FLOAT_EQ(with, withEmpty, "the card measured with its line");
+    CHECK_EQ(clippedLabels(card), 0, "drawn whole");
+
+    int calls = page.calls;
+    result.stringValue = @"";
+    CHECK(result.isHidden, "an empty text hides it");
+    CHECK(page.calls > calls, "hiding reaches the page");
+    CHECK_FLOAT_EQ(measureAndLayOut(card), without, "measured without it again");
+
+    result.attributedStringValue = [[NSAttributedString alloc] initWithString:@"Reload finished."];
+    CHECK(!result.isHidden, "an attributed text shows it");
+    result.attributedStringValue = [[NSAttributedString alloc] initWithString:@""];
+    CHECK(result.isHidden, "an empty attributed text hides it");
+    result.objectValue = @"Not running.";
+    CHECK(!result.isHidden, "an object value shows it");
+    result.objectValue = @"";
+    CHECK(result.isHidden, "an empty one hides it");
+
+    plain.stringValue = @"";
+    CHECK(!plain.isHidden, "a label without hidesWhenEmpty stays");
+
+    // A direct change reaches the page too; the same value does not.
+    plain.stringValue = @"Shown.";
+    measureAndLayOut(card);
+    calls = page.calls;
+    plain.hidden = YES;
+    CHECK(page.calls == calls + 1, "hiding a label reaches the page once");
+    plain.hidden = YES;
+    CHECK(page.calls == calls + 1, "hiding it again does not");
+    plain.hidden = NO;
+    CHECK(page.calls == calls + 2, "showing it does");
+
+    result.hidesWhenEmpty = NO;
+    result.stringValue = @"";
+    CHECK(result.isHidden, "turned off: left as it is");
+}
+
+// Where `text` breaks into lines at `width` (11 pt, as a hint): each line's
+// end, as a character index.
+std::vector<NSUInteger> lineEnds(NSString *text, CGFloat width) {
+    NSTextStorage *storage =
+        [[NSTextStorage alloc] initWithString:text attributes:@{NSFontAttributeName : [NSFont systemFontOfSize:11]}];
+    NSLayoutManager *layout = [[NSLayoutManager alloc] init];
+    [storage addLayoutManager:layout];
+    NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSMakeSize(width, 100000)];
+    container.lineFragmentPadding = 0;
+    [layout addTextContainer:container];
+    [layout ensureLayoutForTextContainer:container];
+    std::vector<NSUInteger> out;
+    NSUInteger glyph = 0;
+    while (glyph < layout.numberOfGlyphs) {
+        NSRange line;
+        [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:&line];
+        out.push_back(NSMaxRange([layout characterRangeForGlyphRange:line actualGlyphRange:nullptr]));
+        glyph = NSMaxRange(line);
+    }
+    return out;
+}
+
+// The number of line breaks inside one of `paths` in `text` at `width`.
+int breaksInsidePaths(NSString *text, NSArray<NSString *> *paths, CGFloat width) {
+    int bad = 0;
+    for (NSUInteger end : lineEnds(text, width)) {
+        for (NSString *path in paths) {
+            const NSRange r = [text rangeOfString:path];
+            if (r.location != NSNotFound && end > r.location && end < NSMaxRange(r)) bad++;
+        }
+    }
+    return bad;
+}
+
+void testUnbrokenPaths() {
+    g_context = "unbroken paths";
+    NSString *const hint = @"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin.";
+    NSArray<NSString *> *paths = @[ @"~/.bun/bin", @"/opt/homebrew/bin", @"/usr/local/bin" ];
+    NSString *shown = IntakePrefsUnbrokenPaths(hint);
+    NSMutableArray<NSString *> *shownPaths = [NSMutableArray array];
+    for (NSString *path in paths) [shownPaths addObject:IntakePrefsUnbrokenPaths(path)];
+
+    CHECK([shown isEqualToString:@"Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and "
+                                 @"/⁠usr/⁠local/⁠bin."],
+          "a word joiner after each /");
+    CHECK([IntakePrefsPlainText(shown) isEqualToString:hint], "the plain text back");
+    CHECK([IntakePrefsPlainText(hint) isEqualToString:hint], "plain text unchanged");
+    CHECK([IntakePrefsUnbrokenPaths(@"no paths here") isEqualToString:@"no paths here"], "no / no change");
+
+    // The reported wrap: "...bin and /" then "usr/local/bin." at the hint's
+    // 274 pt.
+    CHECK(breaksInsidePaths(hint, paths, kInnerWidth) > 0, "the plain text breaks inside a path at 274");
+    int bad = 0, swept = 0;
+    std::string first;
+    for (CGFloat width = 160; width <= 330; width += 1, swept++) {
+        const int n = breaksInsidePaths(shown, shownPaths, width);
+        if (n > 0 && bad == 0) first = " (first at " + std::to_string((int)width) + " pt)";
+        bad += n;
+    }
+    CHECK(swept > 150, "swept");
+    CHECK_EQ(bad, 0, ("with the joiners, no break inside a path" + first).c_str());
+
+    // The label at its real wrap width: two lines, drawn whole.
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    IntakePrefsCardLabel *label = [card addHint:shown];
+    measureAndLayOut(card);
+    CHECK(NSHeight(label.frame) > 20 && NSHeight(label.frame) < 40, "two lines at 274");
+    CHECK_EQ(clippedLabels(card), 0, "drawn whole");
+}
+
 void testColumnsAtCoordinatorPanes() {
     g_context = "coordinator panes";
     const CGFloat scroller = IntakePrefsLegacyScrollerWidth();
@@ -571,6 +710,8 @@ int main() {
         testHelperStyles();
         testValueRow();
         testColumnsAtCoordinatorPanes();
+        testHidesWhenEmpty();
+        testUnbrokenPaths();
     }
     TEST_MAIN_END();
 }
