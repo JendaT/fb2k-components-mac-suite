@@ -430,7 +430,7 @@ inline void setSharedConfigGuid(const char* key, const GUID& value) {
 }
 
 // Default group presets JSON. The first two are P8's, unchanged (P9-D9); the third shows the album artist and groups by
-// album and its ALBUMARTIST tag, or its folder without one (D356, P11-2, D359; Core/GroupPreset.h's
+// album and its album artist tag, or its folder without one (D356, P11-2, D359, D368; Core/GroupPreset.h's
 // GroupPresetAlbumArtistName), and goes into stored lists once.
 inline const char* getDefaultGroupPresetsJSON() {
     return R"JSON({
@@ -478,7 +478,7 @@ inline const char* getDefaultGroupPresetsJSON() {
         "pattern": "[%album artist% - ][%album%]",
         "display": "text"
       },
-      "grouping_pattern": "[%album%]|$if2(%albumartist%,$directory_path(%path%))",
+      "grouping_pattern": "[%album%]|$if2($meta(album artist),$directory_path(%path%))",
       "grouping_pattern_enabled": true,
       "group_column": {
         "pattern": "[%album%]",

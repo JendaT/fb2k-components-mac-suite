@@ -13,7 +13,8 @@ static const NSInteger kGroupPresetSchema = 1;
 
 NSString *const GroupPresetDefaultGroupingPattern = @"['['%date%']' ][%album%]";
 NSString *const GroupPresetAlbumArtistName = @"Album artist - album / cover";
-NSString *const GroupPresetAlbumFolderGroupingPattern = @"[%album%]|$if2(%albumartist%,$directory_path(%path%))";
+NSString *const GroupPresetAlbumFolderGroupingPattern =
+    @"[%album%]|$if2($meta(album artist),$directory_path(%path%))";
 
 // A stored object with the known fields put over it.
 static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary *known) {

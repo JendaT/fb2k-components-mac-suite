@@ -613,9 +613,9 @@ int main(void) {
         NSString *defaults = defaultPresetsJSONText();
         CHECK(defaults != nil, "found in ConfigHelper.h");
         if (defaults) {
-            // The literal's bytes, so any edit to it is seen here: before P11-2 they hashed to 0xa219e68b8fa42706, and
-            // before D359's group pattern to 0x709853fbc947ed3c.
-            CHECK(fnv1a(defaults) == 0x0ef7b5184893e1e8ULL, "byte for byte");
+            // The literal's bytes, so any edit to it is seen here: before P11-2 they hashed to 0xa219e68b8fa42706,
+            // before D359's group pattern to 0x709853fbc947ed3c, and before D368's to 0x0ef7b5184893e1e8.
+            CHECK(fnv1a(defaults) == 0x091ac27dce09580cULL, "byte for byte");
             // P8's two presets as P8 wrote them, frozen here: P9-D9 keeps them as they are.
             NSString *p8 = @"[{\"name\": \"Artist - album / cover\", \"sorting_pattern\": \"%path_sort%\", "
                            @"\"header\": {\"pattern\": \"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]\", "
