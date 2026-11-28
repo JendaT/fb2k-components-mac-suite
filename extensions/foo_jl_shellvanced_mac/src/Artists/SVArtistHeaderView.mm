@@ -4,6 +4,7 @@
 //
 
 #import "SVArtistHeaderView.h"
+#import <QuartzCore/QuartzCore.h>
 #import "SVArtistImageProvider.h"
 #import "SVArtistLibrary.h"
 #import "../../../../shared/UIStyles.h"
@@ -18,6 +19,13 @@ static const CGFloat kPad = 24.0;
     NSButton *_playButton;
     NSButton *_shuffleButton;
     NSUInteger _loadToken;
+    NSView *_bannerHost;          // layer-backed; holds the banner, scrim and bottom fade mask
+    CALayer *_bannerLayer;
+    CAGradientLayer *_scrimSide;  // darker toward the left where the text sits
+    CAGradientLayer *_scrimBottom;
+    CAGradientLayer *_fadeMask;   // banner dissolves into the glass at the bottom edge
+    CGSize _bannerPixelSize;
+    BOOL _hasBanner;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -32,6 +40,40 @@ static const CGFloat kPad = 24.0;
         backdrop.state = NSVisualEffectStateActive;
         backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [self addSubview:backdrop];
+
+        // Banner sits between the glass and the content. Hidden until a banner exists, so the
+        // no-banner look is untouched.
+        _bannerHost = [[NSView alloc] initWithFrame:self.bounds];
+        _bannerHost.wantsLayer = YES;
+        _bannerHost.hidden = YES;
+        _bannerHost.layer.masksToBounds = YES;
+        _bannerLayer = [CALayer layer];
+        _bannerLayer.contentsGravity = kCAGravityResize;   // crop is done via contentsRect (see -layout)
+        _bannerLayer.magnificationFilter = kCAFilterLinear;
+        _bannerLayer.minificationFilter = kCAFilterTrilinear;
+        _scrimSide = [CAGradientLayer layer];
+        _scrimSide.startPoint = CGPointMake(0, 0.5);
+        _scrimSide.endPoint = CGPointMake(1, 0.5);
+        _scrimSide.colors = @[(id)[NSColor colorWithWhite:0 alpha:0.72].CGColor,
+                              (id)[NSColor colorWithWhite:0 alpha:0.50].CGColor,
+                              (id)[NSColor colorWithWhite:0 alpha:0.12].CGColor];
+        _scrimSide.locations = @[@0, @0.45, @1];
+        _scrimBottom = [CAGradientLayer layer];
+        _scrimBottom.startPoint = CGPointMake(0.5, 0);   // layer is unflipped: y 0 = bottom
+        _scrimBottom.endPoint = CGPointMake(0.5, 1);
+        _scrimBottom.colors = @[(id)[NSColor colorWithWhite:0 alpha:0.55].CGColor,
+                                (id)[NSColor colorWithWhite:0 alpha:0.0].CGColor];
+        _fadeMask = [CAGradientLayer layer];
+        _fadeMask.startPoint = CGPointMake(0.5, 0);
+        _fadeMask.endPoint = CGPointMake(0.5, 1);
+        _fadeMask.colors = @[(id)[NSColor colorWithWhite:1 alpha:0].CGColor,
+                             (id)[NSColor colorWithWhite:1 alpha:1].CGColor,
+                             (id)[NSColor colorWithWhite:1 alpha:1].CGColor];
+        [_bannerHost.layer addSublayer:_bannerLayer];
+        [_bannerHost.layer addSublayer:_scrimSide];
+        [_bannerHost.layer addSublayer:_scrimBottom];
+        _bannerHost.layer.mask = _fadeMask;
+        [self addSubview:_bannerHost];
 
         _photo = [[NSImageView alloc] initWithFrame:NSZeroRect];
         _photo.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -91,6 +133,80 @@ static const CGFloat kPad = 24.0;
     return NSMakeSize(NSViewNoIntrinsicMetric, kPhotoSize + 2 * kPad);
 }
 
+// Aspect-fill crop anchored above centre (faces/crowds survive), recomputed on every resize.
+- (void)layout {
+    [super layout];
+    const CGRect b = self.bounds;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _bannerHost.frame = b;
+    for (CALayer *l in @[_bannerLayer, _scrimSide, _scrimBottom, _fadeMask]) l.frame = _bannerHost.bounds;
+    // Fade only across the bottom padding strip so the buttons stay on the scrimmed banner.
+    const CGFloat fade = b.size.height > 0 ? MIN(0.5, kPad / b.size.height) : 0.15;
+    _fadeMask.locations = @[@0, @(fade), @1];
+    _scrimBottom.frame = CGRectMake(0, 0, b.size.width, b.size.height * 0.6);
+    if (_hasBanner && _bannerPixelSize.width > 0 && _bannerPixelSize.height > 0 &&
+        b.size.width > 0 && b.size.height > 0) {
+        const CGFloat imgAspect = _bannerPixelSize.width / _bannerPixelSize.height;
+        const CGFloat viewAspect = b.size.width / b.size.height;
+        CGRect r = CGRectMake(0, 0, 1, 1);
+        if (viewAspect < imgAspect) {            // narrow window: crop the sides, centred
+            r.size.width = viewAspect / imgAspect;
+            r.origin.x = (1 - r.size.width) / 2;
+        } else {                                 // wide: crop top/bottom, keep focus at ~40% from top
+            r.size.height = imgAspect / viewAspect;
+            const CGFloat topCut = (1 - r.size.height) * 0.40;
+            r.origin.y = 1 - r.size.height - topCut;   // contentsRect y is from the bottom
+        }
+        _bannerLayer.contentsRect = r;
+    }
+    [CATransaction commit];
+}
+
+- (void)applyBanner:(nullable NSImage *)banner animated:(BOOL)animated {
+    const BOOL had = _hasBanner;
+    if (!banner) {
+        if (!had) return;
+        _hasBanner = NO;
+        _bannerLayer.contents = nil;
+        _bannerHost.hidden = YES;
+        _nameLabel.textColor = fb2k_ui::textColor();
+        _countLabel.textColor = fb2k_ui::secondaryTextColor();
+        return;
+    }
+    // Reuse the provider's already-decoded bitmap; no re-decode, no private copy.
+    NSRect rect = NSMakeRect(0, 0, banner.size.width, banner.size.height);
+    CGImageRef cg = [banner CGImageForProposedRect:&rect context:nil hints:nil];
+    if (!cg) return;
+    _bannerPixelSize = CGSizeMake(CGImageGetWidth(cg), CGImageGetHeight(cg));
+    _hasBanner = YES;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _bannerLayer.contents = (__bridge id)cg;
+    _bannerLayer.contentsScale = self.window.backingScaleFactor ?: 2.0;
+    _bannerHost.hidden = NO;
+    [CATransaction commit];
+    // The banner is always dark-scrimmed, so text is white in light and dark appearance.
+    _nameLabel.textColor = NSColor.whiteColor;
+    _countLabel.textColor = [NSColor colorWithWhite:1 alpha:0.82];
+    [self setNeedsLayout:YES];
+    [self layoutSubtreeIfNeeded];
+    if (animated && !had) {
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @0;
+        fade.toValue = @1;
+        fade.duration = 0.25;
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        [_bannerHost.layer addAnimation:fade forKey:@"bannerFade"];
+    }
+}
+
+- (void)refreshBannerAnimated:(BOOL)animated {
+    // Synchronous, memory-cached lookup keyed by the current name: a stale artist can't win.
+    NSImage *banner = _artistName.length ? [[SVArtistImageProvider shared] cachedBannerForArtistName:_artistName] : nil;
+    [self applyBanner:banner animated:animated];
+}
+
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
@@ -102,6 +218,7 @@ static const CGFloat kPad = 24.0;
         [nc addObserver:self selector:@selector(libraryChanged:)
                    name:SVArtistLibraryDidChangeNotification object:nil];
         [self updateCounts];
+        [self refreshBannerAnimated:NO];
     }
 }
 
@@ -116,6 +233,7 @@ static const CGFloat kPad = 24.0;
 // A Spotify photo arrived / credentials changed: re-request just the photo.
 - (void)imagesChanged:(NSNotification *)note {
     if (_artistName.length == 0) return;
+    [self refreshBannerAnimated:YES];
     const NSUInteger token = ++_loadToken;
     [[SVArtistImageProvider shared] imageForArtist:_artistName size:kPhotoSize priority:YES
                                         completion:^(NSImage *image) {
@@ -128,6 +246,7 @@ static const CGFloat kPad = 24.0;
     _nameLabel.stringValue = artistName ?: @"";
     [self updateCounts];
 
+    [self refreshBannerAnimated:NO];   // never leave the previous artist's banner up
     const NSUInteger token = ++_loadToken;
     if (artistName.length == 0) { _photo.image = nil; return; }
     _photo.image = nil;
