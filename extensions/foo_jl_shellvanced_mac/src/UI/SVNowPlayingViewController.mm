@@ -6,6 +6,7 @@
 #import "SVNowPlayingViewController.h"
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
+#include <atomic>
 #include <cmath>
 #include <vector>
 #include "../fb2k_sdk.h"
@@ -161,7 +162,7 @@ static CGImageRef SVCreateDecodedCover(NSData *data, CGFloat maxPixels) {
 
 namespace {
 
-bool g_nowPlayingShutDown = false;
+std::atomic<bool> g_nowPlayingShutDown{false};   // also read by the background art loads
 NSHashTable<SVNowPlayingViewController *> *g_livePages = nil;   // weak; for on_quit
 
 class SVNowPlayingObserver : public play_callback_impl_base {
@@ -177,7 +178,7 @@ private:
 class sv_now_playing_initquit : public initquit {
 public:
     void on_quit() override {
-        g_nowPlayingShutDown = true;
+        g_nowPlayingShutDown.store(true);
         for (SVNowPlayingViewController *page in g_livePages.allObjects) [page sv_dropObserver];
     }
 };
@@ -200,6 +201,7 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
     NSUInteger _token;
     NSData *_artData;                 // art currently shown (same bytes: no reload / no fade)
     id _artImage;                     // CGImageRef currently in the art layer
+    size_t _artPixels;                // its smaller pixel dimension (caps the upscale); 0 without art
     NSString *_title;
     RGB _tint;
 }
@@ -210,7 +212,7 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
         _dirty = YES;
         if (!g_livePages) g_livePages = [NSHashTable weakObjectsHashTable];
         [g_livePages addObject:self];
-        if (!g_nowPlayingShutDown) {
+        if (!g_nowPlayingShutDown.load()) {
             try {
                 _observer = new SVNowPlayingObserver(self);
                 metadb_handle_ptr now;
@@ -258,7 +260,7 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
     [root addSubview:_titleLabel];
     [root addSubview:_emptyNote];
     self.view = root;
-    [self applyNothingPlaying];
+    [self layoutPage];   // empty until the first show decides between a track and the note
 }
 
 - (NSView *)buildEmptyNote {
@@ -293,7 +295,12 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
     const CGFloat areaH = h - areaTop - kCoverMarginBottom;
     CGFloat side = std::floor(MIN(MIN(w - 2 * kCoverMarginX, areaH), kMaxCoverSide));
     BOOL fits = side >= kMinCoverSide;
-    _cover.hidden = !fits || (_artImage == nil && _title == nil);   // nil title: nothing played yet
+    // Never blow small art up past 2x its size (the no-art tile keeps the full size).
+    if (_artImage && _artPixels > 0) {
+        CGFloat scale = self.view.window.backingScaleFactor ?: 2.0;
+        side = MIN(side, std::floor(2.0 * (CGFloat)_artPixels / scale));
+    }
+    _cover.hidden = !fits || !_hasContent;   // no content yet: nothing played, or the first art still loading
     if (fits) {
         _cover.frame = fromTop(std::round((w - side) / 2), std::round(areaTop + (areaH - side) / 2), side, side);
     }
@@ -311,7 +318,7 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
     [self view];
     if (_dirty) {
         _dirty = NO;
-        [self reloadAnimated:NO];
+        [self reloadAnimated:_hasContent];   // a track changed while hidden: cross-fade from the old one
     }
 }
 
@@ -344,10 +351,19 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
         return;
     }
     NSString *title = [self titleForTrack:track];
+    // Title right away (no "Nothing playing yet" flash, no stale album name while the art loads).
+    _emptyNote.hidden = YES;
+    if (![title isEqualToString:_title]) {
+        if (animated && _hasContent) [_titleLabel.layer addAnimation:[self fadeTransition] forKey:@"fade"];
+        _titleLabel.stringValue = title;
+        _titleLabel.toolTip = title.length ? title : nil;
+        _title = [title copy];
+    }
     CGFloat scale = self.view.window.backingScaleFactor ?: NSScreen.mainScreen.backingScaleFactor ?: 2.0;
     const CGFloat maxPixels = kMaxCoverSide * MAX(scale, 1.0);   // ~2x the largest display size on retina
     __weak SVNowPlayingViewController *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (g_nowPlayingShutDown.load()) return;   // after on_quit: never touch foobar
         NSData *data = nil;
         id image = nil;
         RGB tint = kDefaultTint;
@@ -375,7 +391,7 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             SVNowPlayingViewController *s = weakSelf;
-            if (!s || token != s->_token) return;
+            if (!s || token != s->_token || g_nowPlayingShutDown.load()) return;
             [s applyTitle:title artData:data image:image tint:tint animated:animated];
         });
     });
@@ -387,6 +403,7 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
     [self view];
     _artData = nil;
     _artImage = nil;
+    _artPixels = 0;
     _title = nil;
     _hasContent = NO;
     _titleLabel.stringValue = @"";
@@ -424,6 +441,8 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
         _cover.noteIcon.hidden = image != nil;
         _artData = data;
         _artImage = image;
+        CGImageRef cg = (__bridge CGImageRef)image;
+        _artPixels = cg ? MIN(CGImageGetWidth(cg), CGImageGetHeight(cg)) : 0;
     }
     _hasContent = YES;
     [self layoutPage];

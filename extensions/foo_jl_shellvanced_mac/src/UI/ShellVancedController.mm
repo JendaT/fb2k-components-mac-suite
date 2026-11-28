@@ -20,7 +20,8 @@ using shellcore::Destination;
 static const CGFloat kNavBarHeight = 38.0;
 // Cross-component: PlayVanced's Now Playing button posts the toggle and tints itself from the change.
 static NSString *const kToggleNowPlayingNotification = @"fb2k.toggleNowPlayingView";
-static NSString *const kNowPlayingDidChangeNotification = @"fb2k.nowPlayingViewDidChange";
+static NSString *const kNowPlayingDidChangeNotification = @"fb2k.nowPlayingViewDidChange";   // {visible, available}
+static NSString *const kNowPlayingQueryNotification = @"fb2k.nowPlayingViewQuery";          // answered with a didChange
 static const unsigned short kKeyCodeEscape = 53;
 
 static const CGFloat kArtistHeaderHeight = 176.0;   // 128 pt photo + 2 x 24 pt padding (SVArtistHeaderView)
@@ -173,10 +174,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (_escapeMonitor) [NSEvent removeMonitor:_escapeMonitor];
-    if (_nowPlayingVisible) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
-                                                            object:nil userInfo:@{@"visible": @NO}];
-    }
+    // The shell is leaving the layout: PlayVanced hides its button.
+    [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
+                                                        object:nil userInfo:@{@"visible": @NO, @"available": @NO}];
     if (_callbacksRetained) SVPlaylistCallbacksRelease();
 }
 
@@ -235,11 +235,15 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:SVArtistLibraryDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingRequested:)
                name:kToggleNowPlayingNotification object:nil];
+    [nc addObserver:self selector:@selector(nowPlayingQueried:)
+               name:kNowPlayingQueryNotification object:nil];
     _nowPlayingPage = [[SVNowPlayingViewController alloc] init];
     SVPlaylistCallbacksRetain();
     _callbacksRetained = YES;
 
     [self restoreLastDestination];
+    // Announce the page to a PlayVanced that loaded first (later ones ask with the query).
+    if (!_nowPlayingVisible) [self postNowPlayingState];
 }
 
 - (NSView *)buildContentView {
@@ -798,12 +802,21 @@ static NSView *SVMakePlaceholder(NSString *text) {
         [NSEvent removeMonitor:_escapeMonitor];
         _escapeMonitor = nil;
     }
+    [self postNowPlayingState];
+}
+
+- (void)postNowPlayingState {
     [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
-                                                        object:nil userInfo:@{@"visible": @(visible)}];
+                                                        object:nil userInfo:@{@"visible": @(_nowPlayingVisible), @"available": @YES}];
+}
+
+- (void)nowPlayingQueried:(NSNotification *)note {
+    if (!self.isViewLoaded) return;   // not in the layout yet; loadView announces itself
+    [self postNowPlayingState];
 }
 
 - (BOOL)handleNowPlayingEscape:(NSEvent *)event {
-    if (event.keyCode != kKeyCodeEscape || !_nowPlayingVisible) return NO;
+    if (event.keyCode != kKeyCodeEscape || !_nowPlayingVisible || self.view.isHiddenOrHasHiddenAncestor) return NO;
     NSWindow *window = self.view.window;
     if (!window || event.window != window || !window.isKeyWindow || window.attachedSheet) return NO;
     NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |

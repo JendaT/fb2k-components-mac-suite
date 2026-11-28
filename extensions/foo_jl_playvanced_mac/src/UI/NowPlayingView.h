@@ -37,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) NSInteger playbackOrder;
 // Highlights the Up Next button while its popover is shown.
 @property (nonatomic, assign) BOOL upNextActive;
+// ShellVanced is in the layout: the Now Playing view button is offered (hidden otherwise).
+@property (nonatomic, assign) BOOL artViewAvailable;
 // Highlights the Now Playing view button while that page is shown.
 @property (nonatomic, assign) BOOL artViewActive;
 // The Up Next button when visible, else nil (popover falls back to the bar).

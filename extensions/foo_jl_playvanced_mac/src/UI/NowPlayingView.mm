@@ -342,15 +342,16 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 
     // Up Next sits left of shuffle, the Now Playing view button left of Up Next.
     // Priority when space runs out: rating goes first, then the art-view
-    // button, then Up Next (the progress bar keeps at least 120pt).
+    // button, then Up Next (the progress bar keeps at least 120pt). Without
+    // ShellVanced the art-view button is absent and takes no space.
     CGFloat upNextX = rightX - kButtonSpacing * 3 - kSmallButtonSize;
     CGFloat upNextControlsX = upNextX - kPadding;
     CGFloat artX = upNextX - kButtonSpacing * 3 - kSmallButtonSize;
-    CGFloat artControlsX = artX - kPadding;
+    CGFloat artControlsX = _artViewAvailable ? artX - kPadding : upNextControlsX;
     CGFloat ratingX = artControlsX - kPadding - kRatingWidth;
     BOOL showRating = (ratingX - x) >= 120.0;
-    BOOL showArt = showRating || (artControlsX - x) >= 120.0;
-    BOOL showUpNext = showArt || (upNextControlsX - x) >= 120.0;
+    BOOL showArt = _artViewAvailable && (showRating || (artControlsX - x) >= 120.0);
+    BOOL showUpNext = showArt || showRating || (upNextControlsX - x) >= 120.0;
 
     _upNextButton.hidden = !showUpNext;
     _upNextButton.frame = NSMakeRect(upNextX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
@@ -653,6 +654,12 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 - (void)setUpNextActive:(BOOL)upNextActive {
     _upNextActive = upNextActive;
     _upNextButton.contentTintColor = upNextActive ? [NSColor controlAccentColor] : fb2k_ui::textColor();
+}
+
+- (void)setArtViewAvailable:(BOOL)artViewAvailable {
+    if (_artViewAvailable == artViewAvailable) return;
+    _artViewAvailable = artViewAvailable;
+    self.needsLayout = YES;
 }
 
 - (void)setArtViewActive:(BOOL)artViewActive {

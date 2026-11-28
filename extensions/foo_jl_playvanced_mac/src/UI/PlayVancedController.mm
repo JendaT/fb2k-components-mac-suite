@@ -94,9 +94,17 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
                                              selector:@selector(nowPlayingViewVisibilityChanged:)
                                                  name:@"fb2k.nowPlayingViewDidChange"
                                                object:nil];
+    // ShellVanced (if loaded) answers with a didChange: the button appears only then.
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.nowPlayingViewQuery" object:nil];
 }
 
 - (void)nowPlayingViewVisibilityChanged:(NSNotification *)note {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self nowPlayingViewVisibilityChanged:note]; });
+        return;
+    }
+    id available = note.userInfo[@"available"];
+    _barView.artViewAvailable = available ? [available boolValue] : YES;   // older senders: assume present
     _barView.artViewActive = [note.userInfo[@"visible"] boolValue];
 }
 
