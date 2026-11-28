@@ -24,6 +24,15 @@ static const CGFloat kPad = 24.0;
     if ((self = [super initWithFrame:frame])) {
         self.wantsLayer = YES;
 
+        // Same glass as the hosted AlbumViewVanced grid below, so the page reads as one surface
+        // instead of the plain window color showing through above the albums.
+        NSVisualEffectView *backdrop = [[NSVisualEffectView alloc] initWithFrame:self.bounds];
+        backdrop.material = NSVisualEffectMaterialSidebar;
+        backdrop.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        backdrop.state = NSVisualEffectStateActive;
+        backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [self addSubview:backdrop];
+
         _photo = [[NSImageView alloc] initWithFrame:NSZeroRect];
         _photo.imageScaling = NSImageScaleProportionallyUpOrDown;
         _photo.translatesAutoresizingMaskIntoConstraints = NO;
