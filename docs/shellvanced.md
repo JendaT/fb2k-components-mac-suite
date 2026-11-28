@@ -10,6 +10,7 @@ A Spotify-style shell element: a sidebar with "Your Library" (playlists and arti
 | Album | Album page (tracks of one edition: artist + title + year) | Opened from a card; restores after relaunch by scanning the library |
 | Playlist | Playlist page (one playlist, by name) | See below. Selecting a playlist still makes it foobar's active playlist |
 | Artist | AlbumViewVanced with `setArtistFilter:` + artist header | Header: artist photo (Deezer, optionally Spotify; or round album-cover fallback), counts, Play / Shuffle |
+| Now Playing | Now Playing page (current track's cover) | Opened by PlayVanced's button (`fb2k.toggleNowPlayingView`); pressing it again, Back or Esc closes it. Posts `fb2k.nowPlayingViewDidChange` (`visible`) on every show/hide. Background tinted from the cover (saturation-weighted average, darkened to luminance ≤ 0.20). Keeps the last track after stop. Never restored at launch |
 
 Missing components show a placeholder instead of the page.
 
@@ -35,6 +36,7 @@ The **Albums** item is pinned above the scrolling library list. 🔍 in the "You
 | ⌘1 | Albums |
 | ⌘N | New playlist (inline rename) |
 | ⌃⌘S | Toggle sidebar |
+| Esc | Close the Now Playing page |
 | Space, ⌘←/→, ⌘↑/↓, ⌘S, ⌘R, ⌥⌘U | Playback shortcuts (PlayVanced) |
 
 ## Recommended layout

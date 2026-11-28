@@ -12,11 +12,17 @@
 #import "../Artists/SVArtistHeaderView.h"
 #import "SVAlbumPageViewController.h"
 #import "SVPlaylistPageViewController.h"
+#import "SVNowPlayingViewController.h"
 
 using shellcore::DestKind;
 using shellcore::Destination;
 
 static const CGFloat kNavBarHeight = 38.0;
+// Cross-component: PlayVanced's Now Playing button posts the toggle and tints itself from the change.
+static NSString *const kToggleNowPlayingNotification = @"fb2k.toggleNowPlayingView";
+static NSString *const kNowPlayingDidChangeNotification = @"fb2k.nowPlayingViewDidChange";
+static const unsigned short kKeyCodeEscape = 53;
+
 static const CGFloat kArtistHeaderHeight = 176.0;   // 128 pt photo + 2 x 24 pt padding (SVArtistHeaderView)
 
 #pragma mark - Root view
@@ -145,6 +151,13 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSView *_playlistPageView;
     BOOL _keepFocusOnPlaylistShow;   // activePlaylistDidChange: while the user types elsewhere
 
+    // Now Playing page. Created with the shell so it tracks the last played track from the
+    // start; its view is embedded on first visit.
+    SVNowPlayingViewController *_nowPlayingPage;
+    NSView *_nowPlayingView;
+    BOOL _nowPlayingVisible;
+    id _escapeMonitor;               // local key monitor, installed only while Now Playing is up
+
     shellcore::NavHistory _history;
 
     BOOL _layoutRestored;
@@ -159,6 +172,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (_escapeMonitor) [NSEvent removeMonitor:_escapeMonitor];
+    if (_nowPlayingVisible) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
+                                                            object:nil userInfo:@{@"visible": @NO}];
+    }
     if (_callbacksRetained) SVPlaylistCallbacksRelease();
 }
 
@@ -215,6 +233,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:SVActivePlaylistDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(artistLibraryDidChange:)
                name:SVArtistLibraryDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(toggleNowPlayingRequested:)
+               name:kToggleNowPlayingNotification object:nil];
+    _nowPlayingPage = [[SVNowPlayingViewController alloc] init];
     SVPlaylistCallbacksRetain();
     _callbacksRetained = YES;
 
@@ -414,6 +435,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
         _playlistPageView = [self embedHosted:_playlistPage placeholder:@""];
     }
     return _playlistPage;
+}
+
+- (NSView *)nowPlayingHostView {
+    if (!_nowPlayingView) _nowPlayingView = [self embedHosted:_nowPlayingPage placeholder:@""];
+    return _nowPlayingView;
 }
 
 - (void)revealSidebarForPlaylistAction {
@@ -697,11 +723,17 @@ static NSView *SVMakePlaceholder(NSString *text) {
             [self showHostView:[self albumsHostView]];
             [self applyArtistPage:nil];
             break;
+        case DestKind::NowPlaying:
+            [self showHostView:[self nowPlayingHostView]];
+            [self applyArtistPage:nil];
+            _artistHeader.hidden = YES;
+            break;
     }
 
     [self updateChrome];
     [_sidebar reflectDestination:d];
     [self persistDestination:d];
+    [self setNowPlayingVisible:d.kind == DestKind::NowPlaying];
 }
 
 - (void)updateChrome {
@@ -710,6 +742,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *title = @"Albums";
     NSString *subtitle = @"";
     if (d.kind == DestKind::Album) title = SVToNS(shellcore::albumKeyTitle(d.name));
+    else if (d.kind == DestKind::NowPlaying) title = @"Now Playing";   // the album name is on the page itself
     else if (d.kind != DestKind::Albums) title = SVToNS(d.name);
     if (d.kind == DestKind::Playlist) {
         t_size idx = SVFindPlaylistExact(d.name);
@@ -727,6 +760,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)persistDestination:(const Destination &)d {
     if (_suppressPersist || _pendingArtistRestore || _pendingAlbumRestore) return;
+    if (d.kind == DestKind::NowPlaying) return;   // launch never reopens Now Playing
     shell_config::setInt(shell_config::kLastDestKind, (int64_t)d.kind);
     shell_config::setString(shell_config::kLastDestName, d.name.c_str());
 }
@@ -734,6 +768,53 @@ static NSView *SVMakePlaceholder(NSString *text) {
 - (void)navSegmentClicked:(NSSegmentedControl *)sender {
     if (sender.selectedSegment == 0) [self goBack];
     else if (sender.selectedSegment == 1) [self goForward];
+}
+
+#pragma mark Now Playing
+
+- (void)toggleNowPlayingRequested:(NSNotification *)note {
+    auto cur = _history.current();
+    if (cur && cur->kind == DestKind::NowPlaying) [self closeNowPlaying];
+    else [self navigateTo:Destination{DestKind::NowPlaying, ""}];
+}
+
+// Back to where the user came from; Albums when Now Playing is the only entry.
+- (void)closeNowPlaying {
+    if (_history.canGoBack()) [self goBack];
+    else [self navigateTo:Destination{DestKind::Albums, ""}];
+}
+
+- (void)setNowPlayingVisible:(BOOL)visible {
+    if (visible == _nowPlayingVisible) return;
+    _nowPlayingVisible = visible;
+    [_nowPlayingPage setShown:visible];
+    if (visible && !_escapeMonitor) {
+        // Esc has no key equivalent path through the root view, so watch key-downs while the page is up.
+        __weak ShellVancedController *weakSelf = self;
+        _escapeMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+            return [weakSelf handleNowPlayingEscape:event] ? nil : event;
+        }];
+    } else if (!visible && _escapeMonitor) {
+        [NSEvent removeMonitor:_escapeMonitor];
+        _escapeMonitor = nil;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
+                                                        object:nil userInfo:@{@"visible": @(visible)}];
+}
+
+- (BOOL)handleNowPlayingEscape:(NSEvent *)event {
+    if (event.keyCode != kKeyCodeEscape || !_nowPlayingVisible) return NO;
+    NSWindow *window = self.view.window;
+    if (!window || event.window != window || !window.isKeyWindow || window.attachedSheet) return NO;
+    NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |
+                                                      NSEventModifierFlagControl | NSEventModifierFlagShift);
+    if (mods != 0) return NO;
+    NSResponder *fr = window.firstResponder;
+    BOOL typing = [fr isKindOfClass:[NSTextView class]] &&
+        (((NSTextView *)fr).isFieldEditor || ((NSTextView *)fr).isEditable);
+    if (typing) return NO;   // Esc belongs to the field (sidebar filter, rename)
+    [self closeNowPlaying];
+    return YES;
 }
 
 #pragma mark ShellSidebarDelegate

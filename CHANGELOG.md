@@ -711,6 +711,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **SoundCloud photos**: SoundCloud-first artist photos (followed accounts, then name search confirmed locally by your track titles); optional profile URL in Preferences; Spotify search is now opt-in
 - **SoundCloud id map and banners**: Artist id map moved to Application Support (survives cache purges); stored ids refresh photos via /users/{id}; profile banners downloaded for followed/confirmed/probable artists.
 - **Artist header**: Shows the artist's SoundCloud banner behind the photo with a readability scrim and a fade into the glass; cross-fades in when it arrives.
+- **Now Playing view**: Big rounded cover on a background tinted from the art, album name top left; follows playback with a cross-fade; opened from PlayVanced, closed by the button again, Back or Esc.
 
 #### Fixed
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)

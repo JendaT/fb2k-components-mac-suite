@@ -1040,7 +1040,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                 if (item.kind == SVRowKindArtist && SVToStd(item.title) == d.name) return (NSInteger)i;
                 break;
             case DestKind::Album:
-                break;   // album pages have no sidebar row
+            case DestKind::NowPlaying:
+                break;   // album and Now Playing pages have no sidebar row
         }
     }
     return -1;
