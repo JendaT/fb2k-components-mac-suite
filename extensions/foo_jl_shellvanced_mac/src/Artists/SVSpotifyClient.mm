@@ -317,11 +317,16 @@ static std::string Str(id v) {
     } urgent:urgent];
 }
 
-- (void)albumsForArtistId:(NSString *)artistId urgent:(BOOL)urgent
-               completion:(void (^)(NSArray<NSString *> *, NSArray<NSString *> *, NSArray<NSString *> *, long, SVSpotifyStatus))completion {
+static BOOL IsSpotifyId(NSString *s) {
     NSCharacterSet *bad = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
-    if (artistId.length == 0 || artistId.length > 40 || [artistId rangeOfCharacterFromSet:bad].location != NSNotFound) {
-        completion(nil, nil, @[], -1, SVSpotifyStatusFailed);
+    return s.length > 0 && s.length <= 40 && [s rangeOfCharacterFromSet:bad].location == NSNotFound;
+}
+
+- (void)albumsForArtistId:(NSString *)artistId urgent:(BOOL)urgent
+               completion:(void (^)(NSArray<NSString *> *, NSArray<NSString *> *, NSArray<NSString *> *,
+                                    NSArray<NSDictionary<NSString *, NSString *> *> *, long, SVSpotifyStatus))completion {
+    if (!IsSpotifyId(artistId)) {
+        completion(nil, nil, @[], @[], -1, SVSpotifyStatusFailed);
         return;
     }
     [self schedule:^{
@@ -334,6 +339,7 @@ static std::string Str(id v) {
         };
         NSMutableArray<NSString *> *all = [NSMutableArray array], *primary = [NSMutableArray array];
         NSMutableOrderedSet<NSString *> *artistNames = [NSMutableOrderedSet orderedSet];
+        NSMutableArray<NSDictionary<NSString *, NSString *> *> *other = [NSMutableArray array];
         long total = 0;
         for (const Group &g : kGroups) {
             for (int page = 0; page < g.maxPages; page++) {
@@ -343,7 +349,7 @@ static std::string Str(id v) {
                     [NSURLQueryItem queryItemWithName:@"limit" value:[NSString stringWithFormat:@"%d", kAlbumPageSize]],
                     [NSURLQueryItem queryItemWithName:@"offset" value:[NSString stringWithFormat:@"%d", page * kAlbumPageSize]]]
                                       json:&json];
-                if (st != SVSpotifyStatusOK) { completion(nil, nil, @[], -1, st); return; }
+                if (st != SVSpotifyStatusOK) { completion(nil, nil, @[], @[], -1, st); return; }
                 if (page == 0) total = (total >= 0 && [json[@"total"] respondsToSelector:@selector(longValue)])
                                            ? total + [json[@"total"] longValue] : -1;
                 NSArray *items = [json[@"items"] isKindOfClass:[NSArray class]] ? json[@"items"] : @[];
@@ -352,7 +358,11 @@ static std::string Str(id v) {
                     NSString *t = item[@"name"];
                     if (![t isKindOfClass:[NSString class]] || t.length == 0) continue;
                     [all addObject:t];
-                    if (!g.primary) continue;
+                    if (!g.primary) {
+                        NSString *aid = item[@"id"];
+                        if ([aid isKindOfClass:[NSString class]] && IsSpotifyId(aid)) [other addObject:@{@"id": aid, @"name": t}];
+                        continue;
+                    }
                     [primary addObject:t];
                     // Co-artists only from album/single groups (not appears_on / compilation).
                     if ([item[@"artists"] isKindOfClass:[NSArray class]])
@@ -363,7 +373,34 @@ static std::string Str(id v) {
                 if (![json[@"next"] isKindOfClass:[NSString class]]) break;
             }
         }
-        completion(all, primary, artistNames.array, total, SVSpotifyStatusOK);
+        completion(all, primary, artistNames.array, other, total, SVSpotifyStatusOK);
+    } urgent:urgent];
+}
+
+- (void)tracksForAlbumId:(NSString *)albumId creditedTo:(NSString *)artistId urgent:(BOOL)urgent
+              completion:(void (^)(NSArray<NSString *> *, SVSpotifyStatus))completion {
+    if (!IsSpotifyId(albumId) || !IsSpotifyId(artistId)) { completion(nil, SVSpotifyStatusFailed); return; }
+    [self schedule:^{
+        NSMutableArray<NSString *> *titles = [NSMutableArray array];
+        for (int page = 0; page < 2; page++) {
+            NSDictionary *json = nil;
+            SVSpotifyStatus st = [self getPath:[NSString stringWithFormat:@"/v1/albums/%@/tracks", albumId] query:@[
+                [NSURLQueryItem queryItemWithName:@"limit" value:@"50"],
+                [NSURLQueryItem queryItemWithName:@"offset" value:[NSString stringWithFormat:@"%d", page * 50]]]
+                                  json:&json];
+            if (st != SVSpotifyStatusOK) { completion(nil, st); return; }
+            NSArray *items = [json[@"items"] isKindOfClass:[NSArray class]] ? json[@"items"] : @[];
+            for (id item in items) {
+                if (![item isKindOfClass:[NSDictionary class]]) continue;
+                NSString *t = item[@"name"];
+                if (![t isKindOfClass:[NSString class]] || t.length == 0 || ![item[@"artists"] isKindOfClass:[NSArray class]]) continue;
+                for (id a in item[@"artists"])
+                    if ([a isKindOfClass:[NSDictionary class]] && [a[@"id"] isKindOfClass:[NSString class]] &&
+                        [a[@"id"] isEqualToString:artistId]) { [titles addObject:t]; break; }
+            }
+            if (![json[@"next"] isKindOfClass:[NSString class]]) break;
+        }
+        completion(titles, SVSpotifyStatusOK);
     } urgent:urgent];
 }
 

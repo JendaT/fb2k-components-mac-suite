@@ -27,8 +27,8 @@ NSNotificationName const SVArtistImagesDidChangeNotification = @"SVArtistImagesD
 
 static const NSTimeInterval kNegativeTTL = 30.0 * 24 * 60 * 60;
 // Bump when the matching rules change so stored negatives (Deezer and sp:) are re-checked once.
-// v4: title cleanup + co-artist evidence.
-static const int kNegativeRuleVersion = 4;
+// v4: title cleanup + co-artist evidence. v5: Spotify album lookups fixed (limit 10) + compilation track evidence.
+static const int kNegativeRuleVersion = 5;
 
 @interface SVPendingRequest : NSObject
 @property CGFloat size;
@@ -744,15 +744,21 @@ typedef NS_ENUM(NSInteger, SVPickPersist) { SVPickPersistNone, SVPickPersistNorm
             std::vector<std::string> userAlbums = NormalizedTitles([[SVArtistLibrary shared] albumTitlesForArtist:name], name);
             std::vector<std::string> userCo;
             for (NSString *k in [[SVArtistLibrary shared] coArtistKeysForArtist:name]) userCo.push_back(k.UTF8String ?: "");
-            [self spotifyConfirm:use index:0 remote:{} name:name key:key userAlbums:userAlbums userAll:userAll
+            [self spotifyConfirm:use index:0 remote:{} others:@[] name:name key:key userAlbums:userAlbums userAll:userAll
                           userCo:userCo completion:completion];
         });
     }];
 }
 
+static NSString *SpotifyImageUrl(const std::vector<spmatch::Candidate> &cands, int chosen) {
+    return (chosen >= 0 && (size_t)chosen < cands.size() && !cands[(size_t)chosen].imageUrl.empty())
+        ? [NSString stringWithUTF8String:cands[(size_t)chosen].imageUrl.c_str()] : nil;
+}
+
 - (void)spotifyConfirm:(std::vector<spmatch::Candidate>)cands
                  index:(size_t)i
                 remote:(std::vector<spmatch::RemoteTitles>)remote
+                others:(NSArray<NSArray<NSDictionary<NSString *, NSString *> *> *> *)others
                   name:(NSString *)name
                    key:(NSString *)key
             userAlbums:(std::vector<std::string>)userAlbums
@@ -760,15 +766,20 @@ typedef NS_ENUM(NSInteger, SVPickPersist) { SVPickPersistNone, SVPickPersistNorm
                 userCo:(std::vector<std::string>)userCo
             completion:(void (^)(NSString *_Nullable, SVSpotifyStatus))completion {
     if (i >= cands.size()) {
+        size_t confirmedCount = 0;
+        for (const auto &rt : remote) if (spmatch::confirmed(userAlbums, userAll, rt, userCo)) confirmedCount++;
+        if (confirmedCount == 0) {  // titles alone prove nothing: try the compilations the user shares with a candidate
+            [self spotifyCompilationCheck:cands others:others userAlbums:userAlbums userAll:userAll name:name key:key completion:completion];
+            return;
+        }
         const int chosen = spmatch::chooseConfirmed(userAlbums, userAll, remote, userCo);
-        NSString *url = (chosen >= 0 && !cands[(size_t)chosen].imageUrl.empty())
-            ? [NSString stringWithUTF8String:cands[(size_t)chosen].imageUrl.c_str()] : nil;
-        completion(url, SVSpotifyStatusOK);
+        completion(SpotifyImageUrl(cands, chosen), SVSpotifyStatusOK);
         return;
     }
     NSString *cid = [NSString stringWithUTF8String:cands[i].id.c_str()];
     [[SVSpotifyClient shared] albumsForArtistId:cid urgent:[self isUrgentKey:key]
-        completion:^(NSArray<NSString *> *all, NSArray<NSString *> *primary, NSArray<NSString *> *artists, long total, SVSpotifyStatus st) {
+        completion:^(NSArray<NSString *> *all, NSArray<NSString *> *primary, NSArray<NSString *> *artists,
+                     NSArray<NSDictionary<NSString *, NSString *> *> *other, long total, SVSpotifyStatus st) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (st != SVSpotifyStatusOK || !all) { completion(nil, st == SVSpotifyStatusOK ? SVSpotifyStatusFailed : st); return; }
             auto r = remote;
@@ -782,8 +793,65 @@ typedef NS_ENUM(NSInteger, SVPickPersist) { SVPickPersistNone, SVPickPersistNorm
                     rt.coArtistKeys.push_back(k);
             }
             r.push_back(std::move(rt));
-            [self spotifyConfirm:cands index:i + 1 remote:std::move(r) name:name key:key
-                      userAlbums:userAlbums userAll:userAll userCo:userCo completion:completion];
+            [self spotifyConfirm:cands index:i + 1 remote:std::move(r) others:[others arrayByAddingObject:other ?: @[]]
+                            name:name key:key userAlbums:userAlbums userAll:userAll userCo:userCo completion:completion];
+        });
+    }];
+}
+
+// Compilation evidence for artists the user only has on VA releases: for each candidate, the appears_on /
+// compilation entries whose title pairs with one of the user's albums (at most 2 per candidate) have their
+// track list read (only the album id is sent). A track credited to the candidate with one of the user's
+// titles confirms it. Exactly one confirmed candidate wins; none or several -> no photo.
+- (void)spotifyCompilationCheck:(std::vector<spmatch::Candidate>)cands
+                         others:(NSArray<NSArray<NSDictionary<NSString *, NSString *> *> *> *)others
+                     userAlbums:(std::vector<std::string>)userAlbums
+                        userAll:(std::vector<std::string>)userAll
+                           name:(NSString *)name
+                            key:(NSString *)key
+                     completion:(void (^)(NSString *_Nullable, SVSpotifyStatus))completion {
+    NSMutableArray<NSDictionary *> *checks = [NSMutableArray array];  // {cand: index, album: id}
+    for (NSUInteger c = 0; c < others.count && c < cands.size(); c++) {
+        NSUInteger perCandidate = 0;
+        for (NSDictionary<NSString *, NSString *> *album in others[c]) {
+            if (perCandidate >= 2) break;
+            const std::string remote = NormalizedTitles(@[album[@"name"] ?: @""], name)[0];
+            BOOL pairs = NO;
+            for (const std::string &u : userAlbums) if (spmatch::compilationTitlesPair(u, remote)) { pairs = YES; break; }
+            if (!pairs) continue;
+            [checks addObject:@{@"cand": @(c), @"album": album[@"id"]}];
+            perCandidate++;
+        }
+    }
+    [self runCompilationChecks:checks index:0 confirmed:[NSIndexSet indexSet] cands:cands userAll:userAll name:name key:key completion:completion];
+}
+
+- (void)runCompilationChecks:(NSArray<NSDictionary *> *)checks
+                       index:(NSUInteger)i
+                   confirmed:(NSIndexSet *)confirmedSet
+                       cands:(std::vector<spmatch::Candidate>)cands
+                     userAll:(std::vector<std::string>)userAll
+                        name:(NSString *)name
+                         key:(NSString *)key
+                  completion:(void (^)(NSString *_Nullable, SVSpotifyStatus))completion {
+    if (i >= checks.count) {
+        completion(confirmedSet.count == 1 ? SpotifyImageUrl(cands, (int)confirmedSet.firstIndex) : nil, SVSpotifyStatusOK);
+        return;
+    }
+    const NSUInteger c = [checks[i][@"cand"] unsignedIntegerValue];
+    if ([confirmedSet containsIndex:c]) {  // already proven by an earlier compilation
+        [self runCompilationChecks:checks index:i + 1 confirmed:confirmedSet cands:cands userAll:userAll name:name key:key completion:completion];
+        return;
+    }
+    NSString *cid = [NSString stringWithUTF8String:cands[c].id.c_str()];
+    [[SVSpotifyClient shared] tracksForAlbumId:checks[i][@"album"] creditedTo:cid urgent:[self isUrgentKey:key]
+                                    completion:^(NSArray<NSString *> *titles, SVSpotifyStatus st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (st != SVSpotifyStatusOK || !titles) { completion(nil, st == SVSpotifyStatusOK ? SVSpotifyStatusFailed : st); return; }
+            const std::vector<std::string> credited = NormalizedTitles(titles, name);
+            NSMutableIndexSet *next = [confirmedSet mutableCopy];
+            if (spmatch::compilationTrackConfirms(userAll, credited)) [next addIndex:c];
+            [self runCompilationChecks:checks index:i + 1 confirmed:next cands:cands userAll:userAll name:name key:key completion:completion];
         });
     }];
 }

@@ -120,6 +120,43 @@ inline bool confirmed(const std::vector<std::string>& rawAlbums, const std::vect
     return false;
 }
 
+// Compilation evidence, step 1: does a Spotify appears_on/compilation title name the same release as one of
+// the user's albums? Both sides cleaned+normalized. Tag spellings drift ("VA - Atmik Ritual - III - The Healing"
+// vs "VA Atmik Ritual The Healing"), so the smaller token set must sit inside the larger one, with at least two
+// tokens and 8 characters of shared words. This only picks which track list to read; the proof is step 2.
+inline bool compilationTitlesPair(const std::string& user, const std::string& remote) {
+    auto tokens = [](const std::string& t) {
+        std::vector<std::string> out;
+        std::string cur;
+        for (size_t i = 0; i <= t.size(); i++) {
+            if (i == t.size() || t[i] == ' ') {
+                if (!cur.empty() && cur != "various" && cur != "artists" &&
+                    std::find(out.begin(), out.end(), cur) == out.end()) out.push_back(cur);
+                cur.clear();
+            } else cur.push_back(t[i]);
+        }
+        return out;
+    };
+    if (genericTitle(user) || genericTitle(remote)) return false;
+    std::vector<std::string> a = tokens(user), b = tokens(remote);
+    if (a.size() > b.size()) std::swap(a, b);
+    if (a.size() < 2) return false;
+    size_t chars = 0;
+    for (const std::string& t : a) {
+        if (std::find(b.begin(), b.end(), t) == b.end()) return false;
+        chars += t.size();
+    }
+    return chars >= 8;
+}
+
+// Compilation evidence, step 2: one of the user's titles for this artist equals a track on that compilation
+// credited (by Spotify artist id) to the candidate. Generic titles never count.
+inline bool compilationTrackConfirms(const std::vector<std::string>& userAll, const std::vector<std::string>& creditedTracks) {
+    for (const std::string& u : usableTitles(userAll))
+        if (std::find(creditedTracks.begin(), creditedTracks.end(), u) != creditedTracks.end()) return true;
+    return false;
+}
+
 // Index of the single confirmed candidate; none or several confirmed (ambiguous) -> -1.
 inline int chooseConfirmed(const std::vector<std::string>& userAlbums, const std::vector<std::string>& userAll,
                            const std::vector<RemoteTitles>& remote, const std::vector<std::string>& userCo = {}) {

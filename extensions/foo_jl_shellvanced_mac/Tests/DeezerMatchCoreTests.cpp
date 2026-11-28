@@ -216,6 +216,21 @@ int main() {
         // ambiguity still applies
         CHECK_EQ(spmatch::chooseConfirmed(V{}, V{"lentas"}, {RT{V{}, V{"lentas"}, V{"maramba"}}, RT{V{}, V{"lentas"}, V{"maramba"}}}, V{"maramba"}), -1, "two confirmed: ambiguous");
         CHECK_EQ(spmatch::chooseConfirmed(V{}, V{"lentas"}, {RT{V{}, V{"lentas"}, V{"maramba"}}, RT{V{}, V{"q"}, V{}}}, V{"maramba"}), 0, "one confirmed via co-artist");
+        // compilation evidence: title pairing tolerates drift, the credited track is the proof
+        using deezermatch::cleanNormalizedTitle;
+        const std::string userComp = cleanNormalizedTitle("VA - Atmik Ritual - III - The Healing", "Alpscore", {});
+        const std::string spComp = cleanNormalizedTitle("VA Atmik Ritual The Healing", "Alpscore", {});
+        CHECK(spmatch::compilationTitlesPair(userComp, spComp), "Atmik Ritual: III and dashes ignored");
+        CHECK(spmatch::compilationTitlesPair(spComp, userComp), "pairing is symmetric");
+        CHECK(!spmatch::compilationTitlesPair(userComp, cleanNormalizedTitle("VA Atmik Ritual II", "Alpscore", {})), "other volume title rejected");
+        CHECK(!spmatch::compilationTitlesPair("goa", "goa trance vol 1"), "single token rejected");
+        CHECK(!spmatch::compilationTitlesPair("the one", "the one and only"), "too few characters rejected");
+        CHECK(!spmatch::compilationTitlesPair("intro", "intro"), "generic rejected");
+        CHECK(!spmatch::compilationTitlesPair("various artists psy", "psy"), "VA words do not count");
+        CHECK(spmatch::compilationTrackConfirms(V{"mother nature", "memento"}, V{"memento"}), "credited track confirms");
+        CHECK(!spmatch::compilationTrackConfirms(V{"mother nature"}, V{"memento"}), "no credited title: rejected");
+        CHECK(!spmatch::compilationTrackConfirms(V{"intro"}, V{"intro"}), "generic track rejected");
+        CHECK(!spmatch::compilationTrackConfirms(V{"memento"}, V{}), "no credited tracks: rejected");
     }
     TEST_MAIN_END();
 }

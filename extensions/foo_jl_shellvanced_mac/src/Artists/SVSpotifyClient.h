@@ -45,12 +45,19 @@ typedef NS_ENUM(NSInteger, SVSpotifyStatus) {
 /// Album titles (album/single: up to 3 pages of 10, then appears_on/compilation: up to 2 pages of 10):
 /// `allTitles` = every group, `primaryTitles` = album/single groups only.
 /// `total` is the endpoint's total, -1 when unknown. `artistNames` = distinct credited artist names across
-/// the albums (candidate included; used locally for co-artist evidence).
+/// the albums (candidate included; used locally for co-artist evidence). `otherAlbums` = the
+/// appears_on/compilation entries as {"id", "name"} (for the compilation track check).
 - (void)albumsForArtistId:(NSString *)artistId urgent:(BOOL)urgent
                completion:(void (^)(NSArray<NSString *> *_Nullable allTitles,
                                     NSArray<NSString *> *_Nullable primaryTitles,
                                     NSArray<NSString *> *artistNames,
+                                    NSArray<NSDictionary<NSString *, NSString *> *> *otherAlbums,
                                     long total, SVSpotifyStatus status))completion;
+
+/// Titles of the tracks on album `albumId` credited to `artistId` (matched by Spotify id; up to 2 pages
+/// of 50). Only the album id is sent.
+- (void)tracksForAlbumId:(NSString *)albumId creditedTo:(NSString *)artistId urgent:(BOOL)urgent
+              completion:(void (^)(NSArray<NSString *> *_Nullable titles, SVSpotifyStatus status))completion;
 
 /// Spotify image CDN (https, *.scdn.co only, redirects re-checked; no token, not on the API queue).
 - (void)downloadImageAtURL:(NSURL *)url completion:(void (^)(NSData *_Nullable data))completion;

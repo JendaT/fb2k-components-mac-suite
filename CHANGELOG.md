@@ -718,3 +718,4 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Inactive window**: Sidebar, toolbar and pages keep their translucent glass when the window loses focus instead of turning gray
 - **Artist header**: Uses the same glass background as the albums below instead of a lighter band
 - **Spotify photos**: Artist photos from Spotify load again; album lookups follow Spotify's February 2026 limit of 10 per request
+- **Compilation artists**: Artists you only have on a VA compilation get their Spotify photo when that compilation lists their track
