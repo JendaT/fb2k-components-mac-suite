@@ -874,6 +874,15 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     else [self openSearch];
 }
 
+- (void)focusLibrarySearch {
+    if (!_searchOpen) { [self openSearch]; return; }
+    [self scrollSidebarToTop];   // the field lives in the header row
+    SVLibraryHeaderView *header = [self libraryHeaderView];
+    if (!header) return;
+    [self.view.window makeFirstResponder:header.searchField];
+    [header.searchField selectText:nil];
+}
+
 - (void)openSearch {
     SVLibraryHeaderView *header = [self libraryHeaderView];
     if (!header) return;

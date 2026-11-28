@@ -29,6 +29,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Creates "New Playlist" (auto-numbered), opens it and starts inline rename.
 - (void)createPlaylistAndBeginRename;
 
+// Opens "Search in Your Library" and focuses it; if already open, focuses it and selects the query.
+- (void)focusLibrarySearch;
+
 // Page menu actions: inline rename / delete confirmation for the named playlist.
 // Clears the library search / filter if they hide the row; does nothing if the row is missing.
 - (void)beginRenamePlaylistNamed:(NSString *)name;

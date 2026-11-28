@@ -32,6 +32,7 @@ The **Albums** item is pinned above the scrolling library list. 🔍 in the "You
 | Key | Action |
 |-----|--------|
 | ⌘F / ⌘L | Focus Albums search; on a playlist page, open its filter |
+| ⌘⇧F | Open "Search in Your Library" in the sidebar (shows the sidebar if hidden) |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘1 | Albums |
 | ⌘N | New playlist (inline rename) |

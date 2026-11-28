@@ -905,6 +905,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
             [_sidebar createPlaylistAndBeginRename];
             return YES;
         }
+    } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [key isEqualToString:@"f"]) {
+        // ⌘⇧F: "Search in Your Library" (sidebar), from any page; ⌘F stays page-local.
+        if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
+        [_sidebar focusLibrarySearch];
+        return YES;
     } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagControl) && [key isEqualToString:@"s"]) {
         [self toggleSidebar:nil];
         return YES;
