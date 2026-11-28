@@ -318,12 +318,16 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
 // The one release path: the held window's recalculation turned on again and
 // the window forgotten. Only a window this view turned off is ever turned on,
 // and only once, whichever of the paths below run and in whatever order.
-// Returns whether there was a hold to give back.
+// The loop is recalculated too: views added while the hold was on (a host
+// that adds the next page before it hides this one) did not mark it, and a
+// hide adds or removes nothing that would. Returns whether there was a hold
+// to give back.
 - (BOOL)releaseKeyViewLoopHold {
     NSWindow *held = _heldWindow;
     _heldWindow = nil;
     if (held == nil) return NO;
     held.autorecalculatesKeyViewLoop = YES;
+    [held recalculateKeyViewLoop];
     return YES;
 }
 

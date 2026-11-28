@@ -78,13 +78,13 @@
 //  the setting is given back once, and only to a window the scroll view
 //  turned off. Each of these, in a window, writes one debug line ("prefs:
 //  page left the window; ...", "prefs: page hidden; ...", "prefs: page shown
-//  again; key view loop joined"). A gap the window leaves: views added while
-//  the hold is on are not marked for its recalculation, so a page added
-//  before this one is hidden (not after) gets the host's loop only at the
-//  next view added or removed. Tested offscreen by
+//  again; key view loop joined"). Views added while the hold is on are not
+//  marked for the window's recalculation (a page the host adds before it
+//  hides this one), and a hide adds or removes nothing, so giving the hold
+//  back also recalculates the loop. Tested offscreen by
 //  Tests/IntakePrefsPageTests.mm (testKeyLoopInTheWindow and the testKeyLoop
 //  tests after it: hidden, leaving, both, moved out of a hidden view, a join
-//  while hidden).
+//  while hidden, a page added before the hide).
 //
 //  No SDK: AppKit, and Core/IntakeLog.h for the debug lines. Tested
 //  offscreen by Tests/IntakePrefsPageTests.mm.

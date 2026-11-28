@@ -310,9 +310,11 @@ check is pending.
   skip a join there and join in `viewDidMoveToWindow` when the view ends up
   shown in a window (`viewDidMoveToSuperview` comes before
   `viewWillMoveToWindow:`, with the old window still set);
-  `recalculateKeyViewLoop` links hidden views too; views added while the flag is NO are not marked
-  for recalculation, so a page added before the held page is hidden enters
-  the loop only after the next view added or removed. To check an order,
+  `recalculateKeyViewLoop` links hidden views too (Tab skips them); views
+  added while the flag is NO are not marked for recalculation, and a hide
+  marks nothing, so call `recalculateKeyViewLoop` when giving the flag back
+  (else a page added before the held page is hidden stays out of the loop
+  until the next view is added or removed). To check an order,
   Tab with real key events or
   `selectKeyViewFollowingView:` from the field; `selectNextKeyView:` while
   a field is edited starts from the field editor and does not move on.

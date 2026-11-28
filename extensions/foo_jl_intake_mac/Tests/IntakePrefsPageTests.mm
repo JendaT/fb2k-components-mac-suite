@@ -1472,6 +1472,46 @@ void testKeyLoopHiddenInOwnLoopWindow() {
 
 // A join while hidden: no hold, no recalculation, no link changed; shown,
 // joined (one recalculation, one hold).
+// Another page added while the hold is on, then the Intake page hidden (a
+// host that adds the next page before it hides this one): views added during
+// the hold do not mark the window's loop, so giving the hold back
+// recalculates it, and Tab reaches that page.
+void testKeyLoopAddedBeforeHide() {
+    g_context = "hold: another page added, then the page hidden";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true, false, true);
+    showPage(p, h);
+    checkLoop(p, h, "joined");
+    NSView *other = [[NSView alloc] initWithFrame:h.container.frame];
+    NSTextField *otherField = hostField(@"other page", 400);
+    [other addSubview:otherField];
+    [h.window.contentView addSubview:other];
+    [h.window resetCounts];
+    h.container.hidden = YES;
+    CHECK(h.window.autorecalculatesKeyViewLoop, "hidden: given back");
+    CHECK_EQ(h.window.setsOn, 1, "given back once");
+    CHECK_EQ(h.window.recalculations, 1, "the loop recalculated when the hold is given back");
+    checkLog({kHiddenGaveBack}, "hidden");
+    [h.window makeFirstResponder:h.top];
+    bool reached = false, intoPage = false;
+    for (int i = 0; i < 6; i++) {
+        NSView *got = tab(h.window, true);
+        reached = reached || got == otherField;
+        intoPage = intoPage || (got != nil && [got isDescendantOf:p.scroll]);
+    }
+    CHECK(reached, "Tab reaches the page added while the hold was on");
+    CHECK(!intoPage, "and never the hidden page");
+    [h.window makeFirstResponder:nil];
+    [other removeFromSuperview];
+    h.container.hidden = NO;
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "shown again: held again");
+    checkLog({kHiddenGaveBack, kShownAgain}, "shown again");
+    checkLoop(p, h, "shown again");
+    [h.container removeFromSuperview];
+    [h.window close];
+}
+
 void testKeyLoopJoinWhileHidden() {
     g_context = "hold: join while hidden";
     LogCapture log;
@@ -1520,6 +1560,7 @@ int main() {
         testKeyLoopUnhiddenOutsideWindow();
         testKeyLoopHiddenInOwnLoopWindow();
         testKeyLoopJoinWhileHidden();
+        testKeyLoopAddedBeforeHide();
     }
     TEST_MAIN_END();
 }

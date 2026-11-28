@@ -1041,8 +1041,9 @@ pages); the pattern and its gotchas are in
   (the info button first, the income table last) and kept in the
   Preferences window's key view loop while the page is shown (the window
   would otherwise replace it with a geometric order). The window's own
-  recalculation is given back when the page leaves the window or is hidden
-  (foobar2000 may do either when another page is chosen), and the order is
+  recalculation is given back, and the loop recalculated, when the page
+  leaves the window or is hidden (foobar2000 may do either when another
+  page is chosen, and may add that page first), and the order is
   joined again when the page is shown after a hide (unhidden, or moved out
   of a hidden view); each step writes a
   debug line ("prefs: page ...").
