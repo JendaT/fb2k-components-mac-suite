@@ -2,8 +2,7 @@
 //  SVArtistImageProvider.h
 //  foo_jl_shellvanced_mac
 //
-//  Round artist images: Deezer photo (strict matching; a picture that is really an album cover
-//  yields to Spotify when credentials are configured), else the newest
+//  Round artist images: SoundCloud photo, Spotify photo, Deezer photo (strict matching), else the newest
 //  album's cover, else initials. Photos are fetched lazily on request and
 //  cached on disk under ~/Library/Caches/foo_jl_shellvanced/artists/.
 //
@@ -39,6 +38,10 @@ extern NSNotificationName const SVArtistImagesDidChangeNotification;
 /// Deezer pictures, drops memory caches and posts SVArtistImagesDidChangeNotification so visible
 /// artist images are requested again.
 - (void)spotifyCredentialsDidChange;
+
+/// Main thread. Call after the SoundCloud profile URL changed: forgets the followings and SoundCloud
+/// misses (sc: negatives) so artists are resolved again, and posts SVArtistImagesDidChangeNotification.
+- (void)soundCloudSettingsDidChange;
 
 @end
 

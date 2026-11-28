@@ -2,12 +2,12 @@
 //  SVSpotifyPreferences.h
 //  foo_jl_shellvanced_mac
 //
-//  Preferences page "ShellVanced": Spotify Client ID / Secret for the optional artist-photo source.
+//  Preferences page "ShellVanced": SoundCloud profile, Spotify Client ID / Secret and search toggle for the artist-photo sources.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
 
-@interface SVSpotifyPreferences : NSViewController
+@interface SVSpotifyPreferences : NSViewController <NSTextFieldDelegate>
 @end

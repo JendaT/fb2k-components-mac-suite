@@ -13,7 +13,9 @@
 #import "SVArtistPhotoResolver.h"
 #import "SVDeezerClient.h"
 #import "SVSpotifyClient.h"
+#import "SVSoundCloudClient.h"
 #include "ImageHashCore.h"
+#include "SoundCloudMatchCore.h"
 #include "SpotifyMatchCore.h"
 #include "DeezerMatchCore.h"
 #include "../../../../shared/ArtistNames.h"
@@ -52,7 +54,7 @@ static NSArray<NSString *> *Strings(id v) {
 
 @implementation SVPhotoOutcome
 - (instancetype)init {
-    if ((self = [super init])) _trace = [NSMutableArray array];
+    if ((self = [super init])) { _trace = [NSMutableArray array]; _source = @""; }
     return self;
 }
 @end
@@ -204,6 +206,7 @@ static void Trace(SVPhotoOutcome *o, NSString *fmt, ...) {
         _completion = [completion copy];
         _out = [[SVPhotoOutcome alloc] init];
         _out.status = SVSpotifyStatusOK;
+        _out.source = @"spotify";
         _artist = ev.name.UTF8String ?: "";
         _collabs = CollabsOf(ev);
         _userAll = NormalizedTitles(ev.userTitles, _artist, _collabs);
@@ -468,6 +471,7 @@ static const int kPrimaryPages = 3, kOtherPages = 2;
         _completion = [completion copy];
         _out = [[SVPhotoOutcome alloc] init];
         _out.status = SVSpotifyStatusOK;
+        _out.source = @"deezer";
         _artist = ev.name.UTF8String ?: "";
         _collabs = CollabsOf(ev);
         _user = NormalizedTitles(ev.userTitles, _artist, _collabs);
@@ -633,6 +637,208 @@ static const int kPrimaryPages = 3, kOtherPages = 2;
 
 @end
 
+#pragma mark - SoundCloud
+
+@interface SVSoundCloudRun : NSObject
+- (instancetype)initWithEvidence:(SVArtistEvidence *)ev profileURL:(nullable NSString *)url completion:(void (^)(SVPhotoOutcome *))completion;
+- (void)start;
+@end
+
+@implementation SVSoundCloudRun {
+    SVArtistEvidence *_ev;
+    NSString *_profileURL;
+    void (^_completion)(SVPhotoOutcome *);
+    SVPhotoOutcome *_out;
+    std::string _artist;
+    std::vector<std::string> _userTitles, _coKeys;
+    std::vector<scmatch::Profile> _cands;
+    std::vector<scmatch::Evidence> _evs;
+}
+
+- (instancetype)initWithEvidence:(SVArtistEvidence *)ev profileURL:(NSString *)url completion:(void (^)(SVPhotoOutcome *))completion {
+    if ((self = [super init])) {
+        _ev = ev;
+        _profileURL = [url stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+        _completion = [completion copy];
+        _out = [[SVPhotoOutcome alloc] init];
+        _out.status = SVSpotifyStatusOK;
+        _out.source = @"soundcloud";
+        _artist = ev.name.UTF8String ?: "";
+        for (NSString *t in ev.userTitles) _userTitles.push_back(t.UTF8String ?: "");
+        for (NSString *k in ev.coArtistKeys) _coKeys.push_back(k.UTF8String ?: "");
+    }
+    return self;
+}
+
+- (void)finish {
+    void (^c)(SVPhotoOutcome *) = _completion;
+    _completion = nil;
+    SVPhotoOutcome *o = _out;
+    dispatch_async(dispatch_get_main_queue(), ^{ c(o); });
+}
+
+static SVSpotifyStatus MapStatus(SVSoundCloudStatus st) {
+    switch (st) {
+        case SVSoundCloudStatusOK: return SVSpotifyStatusOK;
+        case SVSoundCloudStatusBlocked: return SVSpotifyStatusBlocked;
+        default: return SVSpotifyStatusFailed;
+    }
+}
+
+static NSString *SCStatusText(SVSoundCloudStatus st) {
+    switch (st) {
+        case SVSoundCloudStatusOK: return @"ok";
+        case SVSoundCloudStatusBlocked: return @"blocked (rate limit)";
+        case SVSoundCloudStatusNotFound: return @"not found";
+        case SVSoundCloudStatusFailed: return @"failed (network/server/parse/client_id)";
+    }
+    return @"?";
+}
+
+// No photo and no verdict: transient/blocked. Nothing may be cached.
+- (void)failWith:(SVSoundCloudStatus)st note:(NSString *)note {
+    _out.status = MapStatus(st);
+    _out.verifiedMiss = NO;
+    _out.scStatus = nil;
+    Trace(_out, @"result: no photo, not cached (%@: %@)", note, SCStatusText(st));
+    [self finish];
+}
+
+- (void)missWithStatus:(scmatch::Status)s why:(NSString *)why {
+    _out.scStatus = S(scmatch::statusName(s));
+    _out.verifiedMiss = YES;
+    Trace(_out, @"result: %@, verified miss (%@)", _out.scStatus, why);
+    [self finish];
+}
+
+- (void)start {
+    SVSoundCloudClient *sc = [SVSoundCloudClient shared];
+    if (sc.isBlocked) {
+        _out.status = SVSpotifyStatusUnavailable;
+        Trace(_out, @"soundcloud skipped: rate-limit block active");
+        [self finish];
+        return;
+    }
+    Trace(_out, @"user evidence: %lu titles, %lu co-artists", (unsigned long)_ev.userTitles.count, (unsigned long)_ev.coArtistKeys.count);
+    if (_profileURL.length == 0) {
+        Trace(_out, @"no SoundCloud profile set: followed-accounts step skipped");
+        [self search];
+        return;
+    }
+    [sc followingsForProfileURL:_profileURL completion:^(std::vector<scmatch::Profile> follows, BOOL refreshed, SVSoundCloudStatus st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (st != SVSoundCloudStatusOK) { [self failWith:st note:@"followings"]; return; }
+            Trace(self->_out, @"followings: %zu accounts (%@)", follows.size(), refreshed ? @"fetched" : @"cached");
+            const int idx = scmatch::pickFollowed(self->_artist, follows);
+            if (idx < 0) { [self search]; return; }
+            self->_cands = {follows[(size_t)idx]};
+            const scmatch::Profile &f = self->_cands[0];
+            Trace(self->_out, @"followed account \"%@\" slug=%@ id=%lld followers=%ld", S(f.username), S(f.slug), f.id, f.followers);
+            [self readTracksAndDecide:YES];
+        });
+    }];
+}
+
+- (void)search {
+    Trace(_out, @"soundcloud search \"%@\"", _ev.name);
+    [[SVSoundCloudClient shared] searchUsers:_ev.name completion:^(std::vector<scmatch::Profile> users, SVSoundCloudStatus st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (st != SVSoundCloudStatusOK) { [self failWith:st note:@"search"]; return; }
+            Trace(self->_out, @"search returned %zu users", users.size());
+            for (const auto &u : users)
+                Trace(self->_out, @"  user \"%@\" slug=%@ id=%lld followers=%ld verified=%@ name-match=%@", S(u.username), S(u.slug), u.id, u.followers,
+                      u.verified ? @"yes" : @"no", scmatch::nameMatches(self->_artist, u.username, u.slug) ? @"yes" : @"no");
+            self->_cands = scmatch::searchCandidates(self->_artist, users);
+            if (self->_cands.empty()) { [self missWithStatus:scmatch::Status::None why:@"no name-matching profile"]; return; }
+            [self readTracksAndDecide:NO];
+        });
+    }];
+}
+
+// Reads the track titles of the first min(3, n) candidates (one request each; ids only), computes the evidence
+// locally, then decides. `followed`: the single followed account, no decision needed.
+- (void)readTracksAndDecide:(BOOL)followed {
+    [self readTracksFrom:0 followed:followed];
+}
+
+- (void)readTracksFrom:(size_t)i followed:(BOOL)followed {
+    const size_t n = MIN((size_t)3, _cands.size());
+    if (i >= n) {
+        if (followed) { [self choose:0 status:scmatch::Status::Followed why:@"followed account with a matching name"]; return; }
+        const scmatch::Decision d = scmatch::decide(_artist, _cands, _evs);
+        Trace(_out, @"decision: %s (%s)", scmatch::statusName(d.status), d.why.c_str());
+        if (d.pick < 0) { [self missWithStatus:d.status why:S(d.why)]; return; }
+        [self choose:(size_t)d.pick status:d.status why:S(d.why)];
+        return;
+    }
+    Trace(_out, @"reading tracks of \"%@\" id=%lld", S(_cands[i].username), _cands[i].id);
+    [[SVSoundCloudClient shared] tracksOfUserId:_cands[i].id completion:^(NSArray<NSString *> *titles, SVSoundCloudStatus st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!titles) {
+                if (followed && st != SVSoundCloudStatusBlocked) {  // the identity is already known: evidence is only for the log
+                    Trace(self->_out, @"  tracks unavailable (%@); followed account needs no evidence", SCStatusText(st));
+                    self->_evs.push_back(scmatch::Evidence());
+                    [self readTracksFrom:i + 1 followed:followed];
+                    return;
+                }
+                [self failWith:st note:@"tracks"];
+                return;
+            }
+            for (NSString *t in titles) self->_cands[i].tracks.push_back(t.UTF8String ?: "");
+            const scmatch::Evidence ev = scmatch::evidence(self->_artist, self->_userTitles, self->_coKeys, self->_cands[i]);
+            self->_evs.push_back(ev);
+            std::vector<std::string> co = ev.coartists;
+            Trace(self->_out, @"  %lu tracks; your titles matched: %zu %@; co-artists: %zu %@", (unsigned long)titles.count, ev.titles.size(),
+                  Sample(ev.titles), co.size(), Sample(co));
+            [self readTracksFrom:i + 1 followed:followed];
+        });
+    }];
+}
+
+- (void)choose:(size_t)idx status:(scmatch::Status)status why:(NSString *)why {
+    const scmatch::Profile &p = _cands[idx];
+    _out.scStatus = S(scmatch::statusName(status));
+    _out.scSlug = S(p.slug);
+    _out.scId = p.id;
+    _out.scFollowers = p.followers;
+    if (idx < _evs.size()) { _out.scTitleHits = _evs[idx].titles.size(); _out.scCoArtistHits = _evs[idx].coartists.size(); }
+    if (scmatch::isStrong(status)) {
+        const std::string sid = scmatch::spotifyArtistId(p.bio);
+        if (!sid.empty()) { _out.spotifyId = S(sid); Trace(_out, @"bio links Spotify artist %@", _out.spotifyId); }
+    }
+    Trace(_out, @"%@: \"%@\" slug=%@ id=%lld followers=%ld titles=%lu co-artists=%lu", _out.scStatus, S(p.username), S(p.slug), p.id,
+          p.followers, (unsigned long)_out.scTitleHits, (unsigned long)_out.scCoArtistHits);
+    if (scmatch::isDefaultAvatar(p.avatarUrl)) {
+        [self missWithStatus:status why:@"profile found but it only has the default avatar"];
+        return;
+    }
+    const std::string big = scmatch::bigAvatar(p.avatarUrl);
+    [self downloadAvatar:S(big) fallback:big == p.avatarUrl ? nil : S(p.avatarUrl)];
+}
+
+- (void)downloadAvatar:(NSString *)urlString fallback:(NSString *)fallback {
+    NSURL *url = [NSURL URLWithString:urlString];
+    Trace(_out, @"downloading avatar %@", urlString);
+    [[SVSoundCloudClient shared] downloadImageAtURL:url ?: [NSURL URLWithString:@"about:blank"] completion:^(NSData *data) {
+        NSImage *img = url ? SVDecodeImage(data) : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!img) {
+                if (fallback) { Trace(self->_out, @"  500x500 avatar unavailable, trying the original size"); [self downloadAvatar:fallback fallback:nil]; return; }
+                [self failWith:SVSoundCloudStatusFailed note:@"avatar download/decoding"];
+                return;
+            }
+            self->_out.kind = SVPhotoReal;
+            self->_out.data = data;
+            self->_out.image = img;
+            self->_out.status = SVSpotifyStatusOK;
+            Trace(self->_out, @"result: %@ real photo (%lu bytes)", self->_out.scStatus, (unsigned long)data.length);
+            [self finish];
+        });
+    }];
+}
+
+@end
+
 #pragma mark - Resolver
 
 @implementation SVArtistPhotoResolver
@@ -650,6 +856,59 @@ static const int kPrimaryPages = 3, kOtherPages = 2;
 
 - (void)resolveDeezer:(SVArtistEvidence *)evidence completion:(void (^)(SVPhotoOutcome *))completion {
     [[[SVDeezerRun alloc] initWithEvidence:evidence completion:completion] start];
+}
+
+- (void)resolveSoundCloud:(SVArtistEvidence *)evidence completion:(void (^)(SVPhotoOutcome *))completion {
+    [[[SVSoundCloudRun alloc] initWithEvidence:evidence profileURL:self.soundCloudProfileURL completion:completion] start];
+}
+
+- (void)resolveSpotifyOEmbed:(NSString *)spotifyArtistId completion:(void (^)(SVPhotoOutcome *))completion {
+    SVPhotoOutcome *out = [[SVPhotoOutcome alloc] init];
+    out.source = @"spotify";
+    out.status = SVSpotifyStatusOK;
+    void (^done)(void) = ^{ dispatch_async(dispatch_get_main_queue(), ^{ completion(out); }); };
+    NSCharacterSet *bad = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
+    if (spotifyArtistId.length != 22 || [spotifyArtistId rangeOfCharacterFromSet:bad].location != NSNotFound) {
+        out.status = SVSpotifyStatusFailed;
+        Trace(out, @"oembed: not a Spotify artist id");
+        done();
+        return;
+    }
+    NSURLComponents *c = [NSURLComponents componentsWithString:@"https://open.spotify.com/oembed"];
+    c.queryItems = @[[NSURLQueryItem queryItemWithName:@"url"
+                                                 value:[@"https://open.spotify.com/artist/" stringByAppendingString:spotifyArtistId]]];
+    Trace(out, @"spotify oembed for artist id %@ (public endpoint, no auth, not counted in the Web API budget)", spotifyArtistId);
+    static NSURLSession *session;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        cfg.timeoutIntervalForRequest = 15;
+        cfg.HTTPAdditionalHeaders = @{@"User-Agent": @"foobar2000-component"};
+        session = [NSURLSession sessionWithConfiguration:cfg];
+    });
+    [[session dataTaskWithURL:c.URL completionHandler:^(NSData *data, NSURLResponse *r, NSError *error) {
+        const NSInteger code = [r isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)r).statusCode : 0;
+        id json = (!error && code == 200 && data) ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSString *thumb = [json isKindOfClass:[NSDictionary class]] && [json[@"thumbnail_url"] isKindOfClass:[NSString class]] ? json[@"thumbnail_url"] : nil;
+        NSURL *turl = thumb ? [NSURL URLWithString:thumb] : nil;
+        if (!turl) {
+            out.status = SVSpotifyStatusFailed;
+            out.verifiedMiss = code == 404;
+            Trace(out, @"  oembed: no thumbnail (HTTP %ld)", (long)code);
+            done();
+            return;
+        }
+        Trace(out, @"  downloading thumbnail %@", thumb);
+        [[SVSpotifyClient shared] downloadImageAtURL:turl completion:^(NSData *img) {
+            NSImage *image = SVDecodeImage(img);
+            if (!image) { out.status = SVSpotifyStatusFailed; Trace(out, @"  thumbnail download/decoding failed"); done(); return; }
+            out.kind = SVPhotoReal;
+            out.data = img;
+            out.image = image;
+            Trace(out, @"result: real photo via oembed (%lu bytes)", (unsigned long)img.length);
+            done();
+        }];
+    }] resume];
 }
 
 @end

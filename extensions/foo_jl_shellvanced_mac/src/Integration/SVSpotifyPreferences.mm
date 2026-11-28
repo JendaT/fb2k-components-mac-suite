@@ -9,6 +9,7 @@
 #import "../Artists/SVSpotifyCredentials.h"
 #import "../Artists/SVArtistImageProvider.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "ShellConfig.h"
 
 @interface SVPrefsFlippedView : NSView
 @end
@@ -21,6 +22,9 @@
     NSSecureTextField *_secretField;
     NSTextField *_status;
     NSButton *_testButton;
+    NSTextField *_scField;
+    NSTextField *_scStatus;
+    NSButton *_webSearchCheck;
 }
 
 - (instancetype)init {
@@ -30,7 +34,7 @@
 - (NSString *)preferencesTitle { return @"ShellVanced"; }
 
 - (void)loadView {
-    self.view = [[SVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 230)];
+    self.view = [[SVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 350)];
     [self buildUI];
 }
 
@@ -41,6 +45,35 @@
     title.frame = NSMakeRect(x, y, 400, 20);
     [self.view addSubview:title];
     y += 28;
+
+    NSTextField *scHeader = JLCreateSectionHeader(@"SoundCloud artist photos");
+    scHeader.frame = NSMakeRect(x, y, 300, 17);
+    [self.view addSubview:scHeader];
+    y += 24;
+
+    NSTextField *scLabel = JLCreateLabel(@"SoundCloud profile:");
+    scLabel.frame = NSMakeRect(x + JLPrefsIndent, y + 3, JLPrefsLabelWidth - JLPrefsIndent, 16);
+    [self.view addSubview:scLabel];
+    _scField = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, y, 280, 22)];
+    _scField.placeholderString = @"https://soundcloud.com/your-name";
+    _scField.stringValue = [NSString stringWithUTF8String:shell_config::getString(shell_config::kSoundCloudProfile, "").c_str()] ?: @"";
+    _scField.delegate = self;
+    _scField.target = self;
+    _scField.action = @selector(saveSoundCloudProfile:);
+    [self.view addSubview:_scField];
+    y += 28;
+    _scStatus = JLCreateHelperText(@"");
+    _scStatus.frame = NSMakeRect(fieldX, y, 280, 14);
+    [self.view addSubview:_scStatus];
+    y += 18;
+
+    NSTextField *scHelp = [NSTextField wrappingLabelWithString:
+        @"Artists you follow on SoundCloud get their photo from that account. Others are matched by name and your track titles. Only artist names, this URL and SoundCloud ids are sent."];
+    scHelp.font = [NSFont systemFontOfSize:10];
+    scHelp.textColor = [NSColor tertiaryLabelColor];
+    scHelp.frame = NSMakeRect(x + JLPrefsIndent, y, 400, 42);
+    [self.view addSubview:scHelp];
+    y += 50;
 
     NSTextField *header = JLCreateSectionHeader(@"Spotify artist photos (optional)");
     header.frame = NSMakeRect(x, y, 300, 17);
@@ -83,6 +116,49 @@
     help.textColor = [NSColor tertiaryLabelColor];
     help.frame = NSMakeRect(x + JLPrefsIndent, y, 400, 42);
     [self.view addSubview:help];
+    y += 44;
+
+    _webSearchCheck = [NSButton checkboxWithTitle:@"Also use Spotify search (rate-limited)" target:self action:@selector(toggleWebSearch:)];
+    _webSearchCheck.frame = NSMakeRect(x + JLPrefsIndent, y, 360, 18);
+    _webSearchCheck.state = shell_config::getBool(shell_config::kSpotifyWebSearch, false) ? NSControlStateValueOn : NSControlStateValueOff;
+    [self.view addSubview:_webSearchCheck];
+}
+
+#pragma mark - SoundCloud / search settings
+
+// "soundcloud.com/name" is accepted without the scheme. Empty clears. Returns nil for anything else.
+static NSString *NormalizedProfileURL(NSString *raw, BOOL *valid) {
+    NSString *t = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    *valid = YES;
+    if (t.length == 0) return @"";
+    if (![t.lowercaseString hasPrefix:@"http://"] && ![t.lowercaseString hasPrefix:@"https://"]) t = [@"https://" stringByAppendingString:t];
+    NSURL *u = [NSURL URLWithString:t];
+    NSString *host = u.host.lowercaseString;
+    if (!u || !([host isEqualToString:@"soundcloud.com"] || [host isEqualToString:@"www.soundcloud.com"]) || u.pathComponents.count < 2) {
+        *valid = NO;
+        return nil;
+    }
+    return [NSString stringWithFormat:@"https://soundcloud.com/%@", u.pathComponents[1]];
+}
+
+- (void)saveSoundCloudProfile:(id)sender {
+    BOOL valid;
+    NSString *url = NormalizedProfileURL(_scField.stringValue, &valid);
+    if (!valid) { _scStatus.stringValue = @"Enter a soundcloud.com profile URL"; return; }
+    NSString *old = [NSString stringWithUTF8String:shell_config::getString(shell_config::kSoundCloudProfile, "").c_str()] ?: @"";
+    _scField.stringValue = url;
+    if ([url isEqualToString:old]) { _scStatus.stringValue = @""; return; }
+    shell_config::setString(shell_config::kSoundCloudProfile, url.UTF8String);
+    _scStatus.stringValue = url.length ? @"Saved" : @"Cleared";
+    [[SVArtistImageProvider shared] soundCloudSettingsDidChange];
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)note {
+    if (note.object == _scField) [self saveSoundCloudProfile:nil];
+}
+
+- (void)toggleWebSearch:(id)sender {
+    shell_config::setBool(shell_config::kSpotifyWebSearch, _webSearchCheck.state == NSControlStateValueOn);
 }
 
 // Field values, falling back to the stored secret when the secret field was left empty.

@@ -708,6 +708,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Spotify photos**: Optional fallback for artists without a real Deezer photo; Client ID/Secret in Preferences → Display → ShellVanced (Keychain), paced and rate-limit aware
 - **Playlist page**: Spotify-style page replaces SimPlaylist: cover mosaic header, Play / Shuffle, two-line rows with thumbnails, album and rating columns; ⌘F filter; Delete, drag to reorder, drop to add, ⌘Z undo; right-click Play Next, Add to Queue, Add to Playlist, Go to Album/Artist and foobar's full menu
 - **Sidebar playlists**: Cover mosaic thumbnail and song count
+- **SoundCloud photos**: SoundCloud-first artist photos (followed accounts, then name search confirmed locally by your track titles); optional profile URL in Preferences; Spotify search is now opt-in
 
 #### Fixed
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)

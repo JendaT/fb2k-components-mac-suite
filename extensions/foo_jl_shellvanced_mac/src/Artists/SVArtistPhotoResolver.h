@@ -2,7 +2,7 @@
 //  SVArtistPhotoResolver.h
 //  foo_jl_shellvanced_mac
 //
-//  SDK-free artist photo decisions (Spotify and Deezer), shared by the plug-in and the
+//  SDK-free artist photo decisions (SoundCloud, Spotify and Deezer), shared by the plug-in and the
 //  Tools/photo-check command-line tool. Takes the library evidence as plain data, talks to the clients,
 //  and returns an outcome with a human-readable decision trace. Never import fb2k_sdk.h here.
 //  Objective-C++ header: import from .mm only.
@@ -38,6 +38,17 @@ typedef NS_ENUM(NSInteger, SVPhotoKind) { SVPhotoNone, SVPhotoReal, SVPhotoCover
 @property SVSpotifyStatus status;
 /// One human-readable line per decision step. Never contains credentials.
 @property (strong) NSMutableArray<NSString *> *trace;
+/// Which service produced (or tried to produce) this outcome: "soundcloud", "spotify" or "deezer".
+@property (copy) NSString *source;
+/// SoundCloud only: Followed / Confirmed / Probable / Ambiguous / Unconfirmed / None (nil = no verdict, e.g. a
+/// network failure). A profile can be found while the photo is a miss (default avatar).
+@property (nullable, copy) NSString *scStatus;
+@property (nullable, copy) NSString *scSlug;
+@property long long scId;
+@property long scFollowers;
+@property NSUInteger scTitleHits, scCoArtistHits;
+/// A SoundCloud bio's open.spotify.com/artist/<id> (only set when the profile is Followed/Confirmed).
+@property (nullable, copy) NSString *spotifyId;
 @end
 
 /// Decodes and downscales (long side <= 512 px); nil when not an image.
@@ -52,6 +63,18 @@ NSImage *SVDownscaledImage(NSImage *img);
             completion:(void (^)(SVPhotoOutcome *outcome))completion;
 - (void)resolveDeezer:(SVArtistEvidence *)evidence
            completion:(void (^)(SVPhotoOutcome *outcome))completion;
+
+/// The user's SoundCloud profile URL ("" / nil = none: the followed-accounts step is skipped). Set before resolving.
+@property (nullable, copy) NSString *soundCloudProfileURL;
+/// SoundCloud-first decision (see SoundCloudMatchCore.h). Only artist names, the profile URL and numeric
+/// SoundCloud ids are sent. Needs no credentials.
+- (void)resolveSoundCloud:(SVArtistEvidence *)evidence
+               completion:(void (^)(SVPhotoOutcome *outcome))completion;
+
+/// Artist photo from Spotify's public oEmbed endpoint (open.spotify.com, no auth, not part of the Web API
+/// budget) for a Spotify artist id taken from a confirmed SoundCloud bio. kind SVPhotoReal on success.
+- (void)resolveSpotifyOEmbed:(NSString *)spotifyArtistId
+                  completion:(void (^)(SVPhotoOutcome *outcome))completion;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -20,6 +20,8 @@ static const char* const kSidebarCollapsed = "sidebar_collapsed";  // bool
 static const char* const kLibraryFilter    = "library_filter";     // shellcore::LibraryFilter as int
 static const char* const kLastDestKind     = "last_dest_kind";     // shellcore::DestKind as int
 static const char* const kLastDestName     = "last_dest_name";     // string
+static const char* const kSoundCloudProfile = "soundcloud_profile"; // string, "" = none
+static const char* const kSpotifyWebSearch  = "spotify_web_search"; // bool, default off
 
 static const int64_t kDefaultSidebarWidth = 220;
 static const int64_t kMinSidebarWidth     = 180;

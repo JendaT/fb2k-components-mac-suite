@@ -4,11 +4,16 @@
 //
 //  Cache + orchestration. The photo decisions live in SVArtistPhotoResolver (SDK-free, also run by
 //  Tools/photo-check). Sources, best first:
-//    1. Spotify photo (<h>.sp.jpg), when credentials are configured
-//    2. Deezer real photo (<h>.jpg)
-//    3. Deezer cover-like picture (<h>.cl, 30 days)
-//    4. newest album's cover, else initials
-//  The best cached source is shown at once; Spotify is looked up independently and swapped in when it lands.
+//    1. SoundCloud photo (<h>.sc.jpg) of a Followed / Confirmed profile
+//    2. Spotify photo (<h>.sp.jpg): the Web API search (optional setting) or the oEmbed thumbnail of the
+//       Spotify id found in a confirmed SoundCloud bio
+//    3. Deezer real photo (<h>.jpg)
+//    4. SoundCloud photo of a Probable profile (<h>.sc.jpg)
+//    5. Deezer cover-like picture (<h>.cl, 30 days)
+//    6. newest album's cover, else initials
+//  The per-artist SoundCloud result is kept for good in soundcloud-map.json; SoundCloud misses live in
+//  negative.json under sc: keys (30 days). The best cached source is shown at once; SoundCloud and Spotify
+//  are looked up independently and swapped in when they land.
 //  Every decision trace is appended to photo-log.txt; the library evidence is exported to
 //  library-evidence.json for the photo-check tool.
 //
@@ -17,6 +22,9 @@
 #import "SVArtistLibrary.h"
 #import "SVArtistPhotoResolver.h"
 #import "SVSpotifyClient.h"
+#import "SVSoundCloudClient.h"
+#include "SoundCloudMatchCore.h"
+#include "../Integration/ShellConfig.h"
 #include "../../../../shared/ArtistNames.h"
 
 #import <CommonCrypto/CommonDigest.h>
@@ -27,7 +35,8 @@ static const NSTimeInterval kNegativeTTL = 30.0 * 24 * 60 * 60;
 // Bump when the matching rules change so stored negatives (Deezer and sp:) are re-checked once.
 // v4: title cleanup + co-artist evidence. v5: Spotify album lookups fixed (limit 10) + compilation track evidence.
 // v6: Spotify is a preferred, independent source (own .sp.jpg), so earlier sp: misses are re-checked.
-static const int kNegativeRuleVersion = 6;
+// v7: SoundCloud-first (sc: keys); Spotify Web API search is off by default.
+static const int kNegativeRuleVersion = 7;
 
 @interface SVPendingRequest : NSObject
 @property CGFloat size;
@@ -133,8 +142,14 @@ static const NSUInteger kMaxTransientEntries = 2000;
     BOOL _negativeSavePending;                               // _diskQueue only
     BOOL _exportPending;                            // main thread only
     NSMutableSet<NSString *> *_spotifyInFlight;     // main thread only: keys with a background Spotify lookup
+    NSMutableSet<NSString *> *_scInFlight;          // main thread only: keys with a background SoundCloud lookup
+    NSMutableSet<NSString *> *_oembedInFlight;      // main thread only
+    NSMutableDictionary<NSString *, NSDictionary *> *_scMap;  // main thread only: key -> {id, slug, status, followers, spotifyId, checked}
+    std::vector<scmatch::Profile> _follows;         // main thread only: the user's SoundCloud followings
+    NSString *_followsProfile;                      // main thread only: profile URL _follows belongs to
+    BOOL _followsChecked;                           // main thread only: refresh attempted this session
     NSString *_headerKey;                           // main thread: artist page header's key (Spotify priority)
-    NSMutableSet<NSString *> *_upgraded;            // main thread: keys whose Spotify photo has landed
+    NSMutableSet<NSString *> *_upgraded;            // main thread: keys whose better photo landed after the first fallback
     NSMutableDictionary<NSString *, SVTransientResult *> *_transient;  // main thread only; no images
     NSCache<NSString *, NSImage *> *_transientCovers;   // 60 s covers, cost-limited
     NSCache<NSString *, NSImage *> *_transientRounds;   // rounded images for transient hits, cost-limited
@@ -155,6 +170,8 @@ static const NSUInteger kMaxTransientEntries = 2000;
         _roundCache.totalCostLimit = 32 * 1024 * 1024;
         _transient = [NSMutableDictionary dictionary];
         _spotifyInFlight = [NSMutableSet set];
+        _scInFlight = [NSMutableSet set];
+        _oembedInFlight = [NSMutableSet set];
         _upgraded = [NSMutableSet set];
         _transientCovers = [[NSCache alloc] init];
         _transientCovers.totalCostLimit = 16 * 1024 * 1024;
@@ -170,6 +187,10 @@ static const NSUInteger kMaxTransientEntries = 2000;
             NSISO8601DateFormatter *f = [[NSISO8601DateFormatter alloc] init];
             [weakSelf appendLogText:[NSString stringWithFormat:@"%@ %@\n", [f stringFromDate:[NSDate date]], line]];
         };
+        [SVSoundCloudClient shared].logger = ^(NSString *line) {  // worker thread
+            NSISO8601DateFormatter *f = [[NSISO8601DateFormatter alloc] init];
+            [weakSelf appendLogText:[NSString stringWithFormat:@"%@ %@\n", [f stringFromDate:[NSDate date]], line]];
+        };
         _pending = [NSMutableDictionary dictionary];
         _workQueue = [[NSOperationQueue alloc] init];
         _workQueue.maxConcurrentOperationCount = 3;
@@ -182,6 +203,8 @@ static const NSUInteger kMaxTransientEntries = 2000;
         [[NSFileManager defaultManager] createDirectoryAtURL:_cacheDir withIntermediateDirectories:YES
                                                   attributes:nil error:nil];
         [self migrateCacheIfNeeded];
+        [self loadSoundCloudMap];
+        [self mirrorSoundCloudProfile];
     }
     return self;
 }
@@ -224,6 +247,13 @@ static NSString *SHA1Hex(NSString *s) {
 - (NSURL *)spotifyPhotoURLForKey:(NSString *)key {
     return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".sp.jpg"]];
 }
+
+// SoundCloud avatar (Followed / Confirmed / Probable per soundcloud-map.json).
+- (NSURL *)soundCloudPhotoURLForKey:(NSString *)key {
+    return [_cacheDir URLByAppendingPathComponent:[SHA1Hex(key) stringByAppendingString:@".sc.jpg"]];
+}
+
+- (NSURL *)soundCloudMapURL { return [_cacheDir URLByAppendingPathComponent:@"soundcloud-map.json"]; }
 
 // Cover-like Deezer picture kept as a weaker fallback (30-day TTL by mtime).
 - (NSURL *)coverLikeURLForKey:(NSString *)key {
@@ -335,7 +365,7 @@ static NSString *SHA1Hex(NSString *s) {
 // With cache NO the result is remembered for kRetryDelay only (transient failure); with cache YES
 // and no image (no photo, no cover) it is remembered for the session.
 - (void)finishKey:(NSString *)key name:(NSString *)name source:(NSImage *)source cache:(BOOL)cache {
-    if ([_upgraded containsObject:key]) {  // a later fallback must not overwrite the landed Spotify photo
+    if ([_upgraded containsObject:key]) {  // a later fallback must not overwrite the landed photo
         NSImage *up = [_sourceCache objectForKey:key];
         if (up) { source = up; cache = YES; }
     }
@@ -387,8 +417,9 @@ static NSString *SHA1Hex(NSString *s) {
 #pragma mark - Pipeline
 
 static NSString *const kSpotifyNegPrefix = @"sp:";
+static NSString *const kSoundCloudNegPrefix = @"sc:";
 
-typedef NS_ENUM(NSInteger, SVCachedSource) { SVCachedNone, SVCachedSpotify, SVCachedDeezer, SVCachedCoverLike };
+typedef NS_ENUM(NSInteger, SVCachedSource) { SVCachedNone, SVCachedSoundCloud, SVCachedSpotify, SVCachedDeezer, SVCachedSoundCloudProbable, SVCachedCoverLike };
 
 static NSImage *LoadDownscaled(NSURL *url) {
     NSImage *img = [[NSImage alloc] initWithContentsOfURL:url];
@@ -407,28 +438,42 @@ static SVArtistEvidence *EvidenceFor(NSString *name) {
     return e;
 }
 
-// Step 1: best cached source: Spotify photo, Deezer photo, then a kept cover-like Deezer picture (< 30 days old).
+static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Followed"] || [s isEqualToString:@"Confirmed"]; }
+
+// Best cached source, in display order: SoundCloud (Followed/Confirmed), Spotify, Deezer, SoundCloud (Probable),
+// kept cover-like Deezer picture (< 30 days old). Runs on the work queue; `scStatus` is the map status (or nil).
+- (NSImage *)loadBestForKey:(NSString *)key scStatus:(NSString *)scStatus source:(SVCachedSource *)outSource {
+    NSURL *sc = [self soundCloudPhotoURLForKey:key];
+    NSImage *img = nil;
+    SVCachedSource source = SVCachedNone;
+    if (IsStrongStatusName(scStatus)) { img = LoadDownscaled(sc); if (img) source = SVCachedSoundCloud; }
+    if (!img) { img = LoadDownscaled([self spotifyPhotoURLForKey:key]); if (img) source = SVCachedSpotify; }
+    if (!img) { img = LoadDownscaled([self photoURLForKey:key]); if (img) source = SVCachedDeezer; }
+    if (!img && [scStatus isEqualToString:@"Probable"]) { img = LoadDownscaled(sc); if (img) source = SVCachedSoundCloudProbable; }
+    if (!img) {
+        NSURL *coverLike = [self coverLikeURLForKey:key];
+        NSDate *mtime = nil;
+        [coverLike getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
+        if (mtime && -[mtime timeIntervalSinceNow] < kNegativeTTL) {
+            img = LoadDownscaled(coverLike);
+            if (img) source = SVCachedCoverLike;
+        }
+    }
+    *outSource = source;
+    return img;
+}
+
+// Step 1: best cached source.
 - (void)loadForName:(NSString *)name key:(NSString *)key {
-    NSURL *sp = [self spotifyPhotoURLForKey:key];
-    NSURL *photo = [self photoURLForKey:key];
-    NSURL *coverLike = [self coverLikeURLForKey:key];
+    NSString *scStatus = _scMap[key][@"status"];
     [_workQueue addOperationWithBlock:^{
         SVCachedSource source = SVCachedNone;
-        NSImage *img = LoadDownscaled(sp);
-        if (img) source = SVCachedSpotify;
-        if (!img) { img = LoadDownscaled(photo); if (img) source = SVCachedDeezer; }
-        if (!img) {
-            NSDate *mtime = nil;
-            [coverLike getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
-            if (mtime && -[mtime timeIntervalSinceNow] < kNegativeTTL) {
-                img = LoadDownscaled(coverLike);
-                if (img) source = SVCachedCoverLike;
-            }
-        }
+        NSImage *img = [self loadBestForKey:key scStatus:scStatus source:&source];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (img) {
                 [self finishKey:key name:name source:img cache:YES];
-                if (source != SVCachedSpotify) [self maybeResolveSpotifyForName:name key:key];
+                if (source != SVCachedSoundCloud) [self maybeResolveSoundCloudForName:name key:key];
+                if (source != SVCachedSoundCloud && source != SVCachedSpotify) [self maybeResolveSpotifyForName:name key:key];
             } else {
                 [self checkNegativeForName:name key:key];
             }
@@ -436,8 +481,20 @@ static SVArtistEvidence *EvidenceFor(NSString *name) {
     }];
 }
 
-// Step 2: nothing cached. A fresh Deezer miss skips the Deezer lookup (Spotify still gets its own turn).
+// A new file landed for `key`: show the best source again (never a worse one than what is cached).
+- (void)reloadBestForName:(NSString *)name key:(NSString *)key {
+    NSString *scStatus = _scMap[key][@"status"];
+    [_workQueue addOperationWithBlock:^{
+        SVCachedSource source = SVCachedNone;
+        NSImage *img = [self loadBestForKey:key scStatus:scStatus source:&source];
+        if (!img) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self upgradeKey:key toImage:img]; });
+    }];
+}
+
+// Step 2: nothing cached. SoundCloud and Spotify get their own turn; a fresh Deezer miss skips the Deezer lookup.
 - (void)checkNegativeForName:(NSString *)name key:(NSString *)key {
+    [self maybeResolveSoundCloudForName:name key:key];
     [self isNegativeKey:key completion:^(BOOL negative) {
         if (negative) {
             [self fallbackForName:name key:key cacheResult:YES];
@@ -479,19 +536,178 @@ static SVArtistEvidence *EvidenceFor(NSString *name) {
     }];
 }
 
+#pragma mark - SoundCloud
+
+- (NSString *)soundCloudProfileURL {
+    NSString *s = [NSString stringWithUTF8String:shell_config::getString(shell_config::kSoundCloudProfile, "").c_str()] ?: @"";
+    return [s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+// The profile URL is mirrored to a small file so Tools/photo-check can use the saved preference.
+- (void)mirrorSoundCloudProfile {
+    NSURL *url = [_cacheDir URLByAppendingPathComponent:@"soundcloud-profile.txt"];
+    NSString *profile = [self soundCloudProfileURL];
+    dispatch_async(_diskQueue, ^{ [profile writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]; });
+}
+
+- (void)loadSoundCloudMap {
+    _scMap = [NSMutableDictionary dictionary];
+    NSData *data = [NSData dataWithContentsOfURL:[self soundCloudMapURL]];
+    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    NSDictionary *entries = [json isKindOfClass:[NSDictionary class]] ? json[@"entries"] : nil;
+    if ([entries isKindOfClass:[NSDictionary class]])
+        [entries enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
+            if ([k isKindOfClass:[NSString class]] && [v isKindOfClass:[NSDictionary class]] && [v[@"status"] isKindOfClass:[NSString class]])
+                self->_scMap[k] = v;
+        }];
+}
+
+- (void)saveSoundCloudMap {
+    NSDictionary *snapshot = [_scMap copy];
+    NSURL *url = [self soundCloudMapURL];
+    dispatch_async(_diskQueue, ^{
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"entries": snapshot} options:0 error:nil];
+        [data writeToURL:url atomically:YES];
+    });
+}
+
+// The followings are fetched at most once per 7 days (the client enforces that); a refresh re-opens the
+// artists whose earlier miss may now be a followed account (see the negative check below).
+- (void)ensureSoundCloudFollows {
+    NSString *profile = [self soundCloudProfileURL];
+    if (![profile isEqualToString:_followsProfile ?: @""]) {
+        _followsProfile = profile;
+        _followsChecked = NO;
+        _follows = profile.length ? [[SVSoundCloudClient shared] cachedFollowingsForProfileURL:profile] : std::vector<scmatch::Profile>();
+    }
+    if (_followsChecked || profile.length == 0) return;
+    _followsChecked = YES;
+    [[SVSoundCloudClient shared] followingsForProfileURL:profile completion:^(std::vector<scmatch::Profile> users, BOOL refreshed, SVSoundCloudStatus st) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (st != SVSoundCloudStatusOK || ![profile isEqualToString:self->_followsProfile ?: @""]) return;
+            self->_follows = users;
+            if (refreshed) {
+                [self clearTransient];
+                [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];
+            }
+        });
+    }];
+}
+
+// Independent of Deezer/Spotify. Skipped when the artist is resolved for good (soundcloud-map.json), a fresh
+// sc: miss exists (unless a followed account now matches the name: a local check, no request), SoundCloud is
+// blocked, or a lookup is already running. The UI is never held up.
+- (void)maybeResolveSoundCloudForName:(NSString *)name key:(NSString *)key {
+    SVSoundCloudClient *client = [SVSoundCloudClient shared];
+    NSDictionary *entry = _scMap[key];
+    if (entry) {  // resolved for good; only the Spotify oEmbed photo may still be missing
+        [self maybeFetchOEmbedForName:name key:key spotifyId:entry[@"spotifyId"]];
+        return;
+    }
+    if (client.isBlocked || [_scInFlight containsObject:key]) return;
+    [_scInFlight addObject:key];
+    [self ensureSoundCloudFollows];
+    NSString *scKey = [kSoundCloudNegPrefix stringByAppendingString:key];
+    [self isNegativeKey:scKey completion:^(BOOL negative) {
+        if (negative && scmatch::pickFollowed(name.UTF8String ?: "", self->_follows) < 0) { [self->_scInFlight removeObject:key]; return; }
+        SVArtistPhotoResolver *resolver = [SVArtistPhotoResolver shared];
+        resolver.soundCloudProfileURL = [self soundCloudProfileURL];
+        [resolver resolveSoundCloud:EvidenceFor(name) completion:^(SVPhotoOutcome *o) {
+            [self->_scInFlight removeObject:key];
+            [self handleSoundCloudOutcome:o name:name key:key negativeKey:scKey];
+        }];
+    }];
+}
+
+- (void)handleSoundCloudOutcome:(SVPhotoOutcome *)o name:(NSString *)name key:(NSString *)key negativeKey:(NSString *)scKey {
+    NSString *result;
+    if (o.kind == SVPhotoReal && o.image && o.scStatus.length) {
+        result = [NSString stringWithFormat:@"%@ real", o.scStatus];
+        NSDictionary *entry = @{@"id": @(o.scId), @"slug": o.scSlug ?: @"", @"status": o.scStatus, @"followers": @(o.scFollowers),
+                                @"spotifyId": o.spotifyId ?: @"", @"checked": @((long long)[NSDate date].timeIntervalSince1970)};
+        NSURL *dest = [self soundCloudPhotoURLForKey:key];
+        NSData *data = o.data;
+        dispatch_async(_diskQueue, ^{
+            [data writeToURL:dest atomically:YES];
+            dispatch_async(dispatch_get_main_queue(), ^{  // the file exists before the map says it does
+                self->_scMap[key] = entry;
+                [self saveSoundCloudMap];
+                [self reloadBestForName:name key:key];
+                [self maybeFetchOEmbedForName:name key:key spotifyId:entry[@"spotifyId"]];
+            });
+        });
+    } else if (o.verifiedMiss) {
+        result = [NSString stringWithFormat:@"%@ miss", o.scStatus ?: @"?"];
+        [self recordNegativeKey:scKey];  // retried after 30 days (or at once when a followed account matches)
+        if (o.spotifyId.length) [self maybeFetchOEmbedForName:name key:key spotifyId:o.spotifyId];
+    } else {
+        result = o.status == SVSpotifyStatusUnavailable ? @"skipped"
+               : o.status == SVSpotifyStatusBlocked ? @"blocked (429)"
+               : @"failed (network)";  // nothing recorded: retried next session
+    }
+    if (o.scStatus.length)
+        result = [result stringByAppendingFormat:@" slug=%@ followers=%ld titles=%lu co-artists=%lu", o.scSlug ?: @"-", o.scFollowers,
+                  (unsigned long)o.scTitleHits, (unsigned long)o.scCoArtistHits];
+    [self logOutcome:o artist:name service:@"soundcloud" result:result];
+}
+
+// A confirmed SoundCloud bio names the Spotify artist: its public oEmbed thumbnail becomes the .sp.jpg photo.
+// No auth, not counted in the Spotify Web API budget.
+- (void)maybeFetchOEmbedForName:(NSString *)name key:(NSString *)key spotifyId:(NSString *)spotifyId {
+    if (![spotifyId isKindOfClass:[NSString class]] || spotifyId.length != 22) return;
+    if ([_oembedInFlight containsObject:key]) return;
+    NSURL *dest = [self spotifyPhotoURLForKey:key];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:dest.path]) return;
+    [_oembedInFlight addObject:key];
+    [[SVArtistPhotoResolver shared] resolveSpotifyOEmbed:spotifyId completion:^(SVPhotoOutcome *o) {
+        [self->_oembedInFlight removeObject:key];
+        NSString *result = o.kind == SVPhotoReal ? @"real" : o.verifiedMiss ? @"miss" : @"failed";
+        if (o.kind == SVPhotoReal && o.data) {
+            NSData *data = o.data;
+            dispatch_async(self->_diskQueue, ^{
+                [data writeToURL:dest atomically:YES];
+                dispatch_async(dispatch_get_main_queue(), ^{ [self reloadBestForName:name key:key]; });
+            });
+        }
+        [self logOutcome:o artist:name service:@"spotify-oembed" result:result];
+    }];
+}
+
+- (void)soundCloudSettingsDidChange {
+    NSAssert([NSThread isMainThread], @"main thread only");
+    [self mirrorSoundCloudProfile];
+    _follows.clear();
+    _followsProfile = nil;
+    _followsChecked = NO;
+    dispatch_async(_diskQueue, ^{
+        NSMutableDictionary *store = [self negativeStoreLocked];
+        for (NSString *k in [store allKeys])
+            if ([k hasPrefix:kSoundCloudNegPrefix]) [store removeObjectForKey:k];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"v": @(kNegativeRuleVersion), @"e": store} options:0 error:nil];
+        [data writeToURL:[self negativeURL] atomically:YES];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self->_scInFlight removeAllObjects];
+            [self clearTransient];
+            [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];
+        });
+    });
+}
+
 #pragma mark - Spotify
 
 - (BOOL)isUrgentKey:(NSString *)key {
     return [key isEqualToString:_headerKey];  // only the artist page header jumps the Spotify queue
 }
 
-// Independent of Deezer: runs unless a Spotify photo is cached (the caller only gets here without one),
+// The Web API search is an opt-in (rate-limited) setting, off by default. Independent of Deezer/SoundCloud:
+// runs unless a Spotify or strong SoundCloud photo is cached (the callers only get here without one),
 // a fresh sp: miss exists, Spotify is unavailable, or a lookup for this artist is already running.
 // The UI is never held up: whatever is cached/fallback is shown, then replaced when the photo lands.
 - (void)maybeResolveSpotifyForName:(NSString *)name key:(NSString *)key {
+    if (!shell_config::getBool(shell_config::kSpotifyWebSearch, false)) return;
     SVSpotifyClient *sp = [SVSpotifyClient shared];
     if (!sp.isAvailable) return;
-    if ([_upgraded containsObject:key]) return;
+    if (IsStrongStatusName(_scMap[key][@"status"])) return;
     if ([_spotifyInFlight containsObject:key]) return;
     [_spotifyInFlight addObject:key];
     const NSUInteger gen = sp.generation;
@@ -506,8 +722,10 @@ static SVArtistEvidence *EvidenceFor(NSString *name) {
                 result = @"real";
                 NSURL *dest = [self spotifyPhotoURLForKey:key];
                 NSData *data = o.data;
-                dispatch_async(self->_diskQueue, ^{ [data writeToURL:dest atomically:YES]; });
-                [self upgradeKey:key toImage:o.image];
+                dispatch_async(self->_diskQueue, ^{
+                    [data writeToURL:dest atomically:YES];
+                    dispatch_async(dispatch_get_main_queue(), ^{ [self reloadBestForName:name key:key]; });
+                });
             } else if (o.verifiedMiss) {
                 result = @"miss";
                 if (gen == [SVSpotifyClient shared].generation) [self recordNegativeKey:spKey];
@@ -520,7 +738,7 @@ static SVArtistEvidence *EvidenceFor(NSString *name) {
     }];
 }
 
-// A verified Spotify photo arrived after the fallback was shown: swap it in and tell observers.
+// A better photo arrived after the fallback was shown: swap it in and tell observers.
 - (void)upgradeKey:(NSString *)key toImage:(NSImage *)img {
     [_upgraded addObject:key];
     [_sourceCache setObject:img forKey:key cost:CostOf(img)];
@@ -556,7 +774,7 @@ static const unsigned long long kLogKeepBytes = 512 * 1024;
             unsigned long long end = 0;
             [h seekToEndReturningOffset:&end error:nil];
             [h writeData:[text dataUsingEncoding:NSUTF8StringEncoding] error:nil];
-            end += text.length;
+            end += [text lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
             if (end > kLogMaxBytes) {  // keep the last ~512 KB, starting at a line boundary
                 [h seekToOffset:end - kLogKeepBytes error:nil];
                 NSData *tail = [h readDataToEndOfFileAndReturnError:nil];

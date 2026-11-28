@@ -448,7 +448,7 @@ static BOOL IsSpotifyId(NSString *s) {
     static SVRedirectGuard *guard;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        hosts = @[@"scdn.co"];
+        hosts = @[@"scdn.co", @"spotifycdn.com"];  // spotifycdn.com: oEmbed thumbnails
         guard = [SVRedirectGuard guardWithHosts:hosts];
     });
     if (![SVRedirectGuard url:url isAllowedForHosts:hosts]) { completion(nil); return; }
