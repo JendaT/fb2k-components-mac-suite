@@ -233,6 +233,10 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
     // turned off (the hold); releaseKeyViewLoopHold turns it on again when
     // the scroll view leaves that window or is hidden.
     __weak NSWindow *_heldWindow;
+    // AppKit's unhide came while the scroll view was being moved out of a
+    // hidden view (see viewDidUnhide); viewDidMoveToWindow, at the end of
+    // that move, joins if the view is then shown in a window.
+    BOOL _unhiddenDuringMove;
 }
 
 - (instancetype)initWithPage:(IntakePrefsPageView *)page {
@@ -344,14 +348,34 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
     intake::logDebug([self releaseKeyViewLoopHold] ? kLogHiddenGaveBack : kLogHiddenNoHold);
 }
 
-// Shown again: viewWillAppear and viewDidAppear do not run for an unhide, so
-// the join is made here. Taken out of a hidden view, AppKit sends this while
-// the view is still in the window and its superview still hidden, just
-// before viewWillMoveToWindow:; that is not a showing.
+// Shown again: the join is made here. In a window on screen the controller's
+// viewWillAppear and viewDidAppear do run for an unhide, but before this,
+// while the scroll view still reads as hidden, so their joins do nothing
+// (and in a window never ordered in they do not run at all). Moved out of a
+// hidden view, AppKit sends this while the view is still in the window and
+// its superview still hidden, before the move's viewWillMoveToWindow:; where
+// the view ends up is known only at viewDidMoveToWindow, which joins then.
 - (void)viewDidUnhide {
     [super viewDidUnhide];
     if (self.window == nil || self.isHiddenOrHasHiddenAncestor) return;
-    if (self.superview != nil && self.superview.isHiddenOrHasHiddenAncestor) return;
+    if (self.superview != nil && self.superview.isHiddenOrHasHiddenAncestor) {
+        _unhiddenDuringMove = YES;
+        return;
+    }
+    [self joinWindowKeyViewLoop];
+    intake::logDebug(kLogShownAgain);
+}
+
+// The end of a move (into another view of the same window too): after an
+// unhide during the move, shown again when the view is now in a window and
+// not hidden. Not viewDidMoveToSuperview: AppKit sends it before
+// viewWillMoveToWindow:, with the old window still set (removed, or moved to
+// another window).
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    const BOOL unhidden = _unhiddenDuringMove;
+    _unhiddenDuringMove = NO;
+    if (!unhidden || self.window == nil || self.isHiddenOrHasHiddenAncestor) return;
     [self joinWindowKeyViewLoop];
     intake::logDebug(kLogShownAgain);
 }

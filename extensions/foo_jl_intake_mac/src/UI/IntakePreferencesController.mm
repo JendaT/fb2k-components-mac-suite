@@ -86,8 +86,14 @@
 //  no longer shows or only hides it is not known, so the scroll view gives
 //  the window's setting back either way (leaving the window, or hidden
 //  itself or through a view around it), and joins again when it is shown
-//  after a hide (viewDidUnhide: an unhide runs neither viewWillAppear nor
-//  viewDidAppear). Each of these writes one debug line ("prefs: page ...").
+//  after a hide (viewDidUnhide, or viewDidMoveToWindow after a move out of a
+//  hidden view). In a window on screen a hide also runs viewWillDisappear and
+//  viewDidDisappear (fields saved, colour wells let go, the status observer
+//  removed) and an unhide viewWillAppear and viewDidAppear (observer and
+//  refreshes back), but before the scroll view sees the change, so their
+//  joins on an unhide do nothing while it still reads as hidden; the scroll
+//  view's own join is the one that counts. Each of these writes one debug
+//  line ("prefs: page ...").
 //  Every control has an accessibility label.
 //
 //  Wrapping labels (hints, status values, the Test CLI result, the folder

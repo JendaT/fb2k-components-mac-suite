@@ -1043,7 +1043,8 @@ pages); the pattern and its gotchas are in
   would otherwise replace it with a geometric order). The window's own
   recalculation is given back when the page leaves the window or is hidden
   (foobar2000 may do either when another page is chosen), and the order is
-  joined again when the page is shown after a hide; each step writes a
+  joined again when the page is shown after a hide (unhidden, or moved out
+  of a hidden view); each step writes a
   debug line ("prefs: page ...").
 - **Code:** `src/UI/IntakePrefsPage.h` (page, scroll view),
   `src/UI/IntakePrefsCards.h` (cards, wrapping label),

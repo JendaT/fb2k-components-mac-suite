@@ -40,7 +40,7 @@
 //  scroll view's joinWindowKeyViewLoop puts that order into the window's
 //  loop, and keeps it there while the page is shown: until the scroll view
 //  leaves the window or is hidden (itself or a view around it), and again
-//  when it is shown after a hide.
+//  when it is shown after a hide (unhidden, or moved out of a hidden view).
 //
 //  Why it needs keeping: foobar2000's Preferences window computes its key
 //  view loop itself. Its nib (FB2KPreferencesDialog.nib) sets
@@ -65,17 +65,26 @@
 //  (the window's own setting put back, so other pages get the host's
 //  behaviour) either way: when the scroll view leaves the window
 //  (viewWillMoveToWindow:) and when it is hidden, itself or through a view
-//  around it (viewDidHide). An unhide runs neither viewWillAppear nor
-//  viewDidAppear, so viewDidUnhide joins again. One release path, so the
-//  setting is given back once, and only to a window the scroll view turned
-//  off. Each of these, in a window, writes one debug line ("prefs: page left
-//  the window; ...", "prefs: page hidden; ...", "prefs: page shown again;
-//  key view loop joined"). A gap the window leaves: views added while the
-//  hold is on are not marked for its recalculation, so a page added before
-//  this one is hidden (not after) gets the host's loop only at the next
-//  view added or removed. Tested offscreen by
+//  around it (viewDidHide). viewDidUnhide joins again. In a window on
+//  screen, the controller's viewWillDisappear and viewDidDisappear run on a
+//  hide and its viewWillAppear and viewDidAppear on an unhide, but those
+//  come before the scroll view's viewDidHide or viewDidUnhide, while it
+//  still reads as shown or hidden as before; so their joins on an unhide do
+//  nothing, and the join that counts is viewDidUnhide's (in a window never
+//  ordered in, as in the tests, the controller's callbacks do not run).
+//  Moved out of a hidden view into a shown one (in the same window or
+//  another), AppKit sends viewDidUnhide early, still inside the hidden view;
+//  viewDidMoveToWindow joins at the end of that move. One release path, so
+//  the setting is given back once, and only to a window the scroll view
+//  turned off. Each of these, in a window, writes one debug line ("prefs:
+//  page left the window; ...", "prefs: page hidden; ...", "prefs: page shown
+//  again; key view loop joined"). A gap the window leaves: views added while
+//  the hold is on are not marked for its recalculation, so a page added
+//  before this one is hidden (not after) gets the host's loop only at the
+//  next view added or removed. Tested offscreen by
 //  Tests/IntakePrefsPageTests.mm (testKeyLoopInTheWindow and the testKeyLoop
-//  tests after it: hidden, leaving, both, a join while hidden).
+//  tests after it: hidden, leaving, both, moved out of a hidden view, a join
+//  while hidden).
 //
 //  No SDK: AppKit, and Core/IntakeLog.h for the debug lines. Tested
 //  offscreen by Tests/IntakePrefsPageTests.mm.
@@ -150,7 +159,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Puts the page's keyOrder into the window's key view loop (see above), for
 // the controller's viewWillAppear and viewDidAppear and the scroll view's
-// viewDidUnhide; any number of calls, with the same result:
+// viewDidUnhide (or viewDidMoveToWindow after a move out of a hidden view);
+// any number of calls, with the same result:
 //  0. While the scroll view is hidden or has a hidden ancestor, nothing: no
 //     hold is taken for a page that is not shown (viewDidUnhide joins later).
 //  1. A window that recalculates its loop by itself

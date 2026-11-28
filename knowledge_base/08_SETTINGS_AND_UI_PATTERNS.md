@@ -292,15 +292,25 @@ check is pending.
   leaves the window (`viewWillMoveToWindow:`) and when it is hidden, itself
   or through an ancestor (`viewDidHide`): a host may hide the page it no
   longer shows instead of removing it, and a hold left on freezes the other
-  pages' loop. Join again in `viewDidUnhide` (an unhide runs neither
-  `viewWillAppear` nor `viewDidAppear`) and never join while
-  `isHiddenOrHasHiddenAncestor`. One release path (a weak held window,
-  forgotten when given back), so the setting is given back once and only to
-  a window that had it on. AppKit details: hide notifications go parent
-  first; a view taken out of a hidden superview gets `viewDidUnhide` while
-  still in the window (superview still hidden), before
-  `viewWillMoveToWindow:`, so skip a join there; `recalculateKeyViewLoop`
-  links hidden views too; views added while the flag is NO are not marked
+  pages' loop. Join again in `viewDidUnhide` and never join while
+  `isHiddenOrHasHiddenAncestor`. In a window on screen an
+  `NSViewController` gets `viewWillDisappear`/`viewDidDisappear` on a hide
+  and `viewWillAppear`/`viewDidAppear` on an unhide (in a window never
+  ordered in, none of them), but before the view's own `viewDidHide` or
+  `viewDidUnhide`, while `isHiddenOrHasHiddenAncestor` still gives the old
+  value: a join from `viewWillAppear`/`viewDidAppear` on an unhide does
+  nothing, so `viewDidUnhide` is the join that counts (and the
+  disappear/appear work, e.g. saving fields, runs on every hide and
+  unhide). One release path (a weak held window, forgotten when given
+  back), so the setting is given back once and only to a window that had
+  it on. AppKit details: hide notifications go parent first; a view moved
+  out of a hidden superview (removed, or added to a shown view in the same
+  window or another) gets `viewDidUnhide` while still in its window
+  (superview still hidden), before the move's `viewWillMoveToWindow:`, so
+  skip a join there and join in `viewDidMoveToWindow` when the view ends up
+  shown in a window (`viewDidMoveToSuperview` comes before
+  `viewWillMoveToWindow:`, with the old window still set);
+  `recalculateKeyViewLoop` links hidden views too; views added while the flag is NO are not marked
   for recalculation, so a page added before the held page is hidden enters
   the loop only after the next view added or removed. To check an order,
   Tab with real key events or

@@ -1346,6 +1346,79 @@ void testKeyLoopHiddenThenLeaving() {
     [h.window close];
 }
 
+// Moved out of a hidden view into a shown one (a host keeping the pages it
+// does not show in a hidden holder): AppKit's unhide comes while the view is
+// still inside the hidden one, so the join is made at the end of the move.
+// Into another hidden view: nothing until that one is shown. Into a shown
+// view of another window: joined there, the first window's setting as given
+// back at the hide.
+void testKeyLoopMovedOutOfHiddenView() {
+    g_context = "hold: moved out of a hidden view";
+    LogCapture log;
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true, false, true);
+    showPage(p, h);
+    checkLoop(p, h, "joined");
+    const NSRect inContent = NSMakeRect(200, 0, kPanes[1], 800);  // where the container shows it
+
+    h.container.hidden = YES;
+    CHECK(h.window.autorecalculatesKeyViewLoop, "hidden: given back");
+    [p.scroll setFrame:inContent];  // placed first, so the join sees it where it is shown
+    [h.window resetCounts];
+    [h.window.contentView addSubview:p.scroll];
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "moved into the content view: joined");
+    CHECK_EQ(h.window.recalculations, 1, "recalculated once, with the page in place");
+    CHECK_EQ(h.window.setsOff, 1, "held once");
+    CHECK_EQ(h.window.setsOn, 0, "nothing given back on the way");
+    checkLog({kHiddenGaveBack, kShownAgain}, "shown again");
+    checkLoop(p, h, "moved into the content view");
+
+    // Into another hidden view, then that view shown.
+    g_context = "hold: moved between hidden views";
+    g_logLines.clear();
+    h.container.hidden = NO;  // empty: nothing for the page
+    [p.scroll setFrame:NSMakeRect(0, 0, kPanes[1], 800)];
+    [h.container addSubview:p.scroll];  // back into the container, shown
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "back into the shown container: still held");
+    checkLog({}, "back into the shown container: no line");
+    h.container.hidden = YES;
+    NSView *holder = [[NSView alloc] initWithFrame:h.container.frame];
+    holder.hidden = YES;
+    [h.window.contentView addSubview:holder];
+    [h.window resetCounts];
+    g_logLines.clear();
+    [holder addSubview:p.scroll];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "into a hidden view: not joined");
+    CHECK_EQ(h.window.recalculations + h.window.setsOff + h.window.setsOn, 0, "the window untouched");
+    checkLog({}, "into a hidden view: no line");
+    holder.hidden = NO;
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "that view shown: joined");
+    checkLog({kShownAgain}, "that view shown");
+    checkLoop(p, h, "that view shown");
+
+    // Into a shown view of another window.
+    g_context = "hold: moved out of a hidden view into another window";
+    holder.hidden = YES;
+    Page q = buildPage();
+    Host second = hostWindow(q, kPanes[1], true);
+    [q.scroll removeFromSuperview];
+    [p.scroll setFrame:inContent];
+    [h.window resetCounts];
+    [second.window resetCounts];
+    g_logLines.clear();
+    [second.window.contentView addSubview:p.scroll];
+    CHECK(h.window.autorecalculatesKeyViewLoop, "the first window: as given back at the hide");
+    CHECK_EQ(h.window.setsOn + h.window.setsOff, 0, "the first window untouched");
+    CHECK(!second.window.autorecalculatesKeyViewLoop, "joined in the second window");
+    CHECK_EQ(second.window.setsOff, 1, "held once there");
+    checkLog({kLeftNoHold, kShownAgain}, "left the first, shown in the second");
+    checkLoop(p, second, "shown in the second window");
+    [p.scroll removeFromSuperview];
+    CHECK(second.window.autorecalculatesKeyViewLoop, "removed: the second's setting back");
+    [second.window close];
+    [h.window close];
+}
+
 // Unhidden outside a window: no join, the window untouched, no line.
 void testKeyLoopUnhiddenOutsideWindow() {
     g_context = "hold: unhidden outside a window";
@@ -1443,6 +1516,7 @@ int main() {
         testKeyLoopHiddenScrollView();
         testKeyLoopLeavingWindow();
         testKeyLoopHiddenThenLeaving();
+        testKeyLoopMovedOutOfHiddenView();
         testKeyLoopUnhiddenOutsideWindow();
         testKeyLoopHiddenInOwnLoopWindow();
         testKeyLoopJoinWhileHidden();
