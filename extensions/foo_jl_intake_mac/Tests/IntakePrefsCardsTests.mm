@@ -655,8 +655,8 @@ void testUnbrokenPaths() {
     NSMutableArray<NSString *> *shownPaths = [NSMutableArray array];
     for (NSString *path in paths) [shownPaths addObject:IntakePrefsUnbrokenPaths(path)];
 
-    CHECK([shown isEqualToString:@"Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and "
-                                 @"/⁠usr/⁠local/⁠bin."],
+    CHECK([shown isEqualToString:@"Empty: looks in ~/\u2060.bun/\u2060bin, /\u2060opt/\u2060homebrew/\u2060bin and "
+                                 @"/\u2060usr/\u2060local/\u2060bin."],
           "a word joiner after each /");
     CHECK([IntakePrefsPlainText(shown) isEqualToString:hint], "the plain text back");
     CHECK([IntakePrefsPlainText(hint) isEqualToString:hint], "plain text unchanged");

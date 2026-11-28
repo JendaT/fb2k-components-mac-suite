@@ -137,11 +137,11 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
 @end
 
 NSString *IntakePrefsUnbrokenPaths(NSString *text) {
-    return [text stringByReplacingOccurrencesOfString:@"/" withString:@"/⁠"];
+    return [text stringByReplacingOccurrencesOfString:@"/" withString:@"/\u2060"];
 }
 
 NSString *IntakePrefsPlainText(NSString *text) {
-    return [text stringByReplacingOccurrencesOfString:@"⁠" withString:@""];
+    return [text stringByReplacingOccurrencesOfString:@"\u2060" withString:@""];
 }
 
 @implementation IntakePrefsCard {
