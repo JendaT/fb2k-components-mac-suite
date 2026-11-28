@@ -19,7 +19,16 @@
 //  text change marks the page needsLayout, and its layout pass grows the
 //  card, moves only the cards under it (and card 8), grows the page, and
 //  asks for no further pass. The page has no constraints to the clip view
-//  or the scroll view.
+//  or the scroll view. The key view loop in a window that recalculates its loop by itself (as
+//  foobar2000's Preferences window, autorecalculatesKeyViewLoop): after a
+//  geometric recalculation (recalculateKeyViewLoop, the first show's) and
+//  joinWindowKeyViewLoop, at 1, 2 and 3 columns, Tab and Shift-Tab follow the
+//  page's order, leave it after the last view and before the first for the
+//  host's views and come back; views added and removed and table reloads
+//  (which mark the loop for recalculation) and a column switch leave it
+//  alone; leaving the window puts the window's setting back. With no host
+//  loop, no window, or a host loop that never comes back, the loop stays
+//  closed inside the page; no walk runs forever.
 //
 // TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm
 // TEST_FRAMEWORKS: AppKit
@@ -34,6 +43,19 @@
 #include <string>
 
 using namespace intake::prefs_layout;
+
+// Three rows for the income table: a reload adds row views to the window.
+@interface PageTestRows : NSObject <NSTableViewDataSource, NSTableViewDelegate>
+@end
+
+@implementation PageTestRows
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return 3;
+}
+- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+    return [NSTextField labelWithString:@"/synthetic/income"];
+}
+@end
 
 namespace {
 
@@ -678,6 +700,299 @@ void testNoConstraintsToTheScrollView() {
     CHECK_EQ(p.scroll.autoresizingMask, NSViewWidthSizable | NSViewHeightSizable, "fills the host's area");
 }
 
+
+#pragma mark - Key view loop in a window
+
+// A window like foobar2000's Preferences window: it recalculates its key
+// view loop by itself. With host fields, one left of the page at the top and
+// one at the bottom (text fields: key views whatever Full Keyboard Access
+// says).
+struct Host {
+    NSWindow *window = nil;
+    NSTextField *top = nil;
+    NSTextField *bottom = nil;
+};
+
+NSTextField *hostField(NSString *label, CGFloat y) {
+    NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(10, y, 160, 22)];
+    f.accessibilityLabel = label;
+    return f;
+}
+
+Host hostWindow(Page &p, CGFloat pane, bool hostFields, bool loopComputedBefore = false) {
+    Host h;
+    h.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, pane + 200, 800)
+                                           styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                                             backing:NSBackingStoreBuffered
+                                               defer:YES];
+    h.window.releasedWhenClosed = NO;
+    h.window.autorecalculatesKeyViewLoop = YES;
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, pane + 200, 800)];
+    h.window.contentView = content;
+    if (hostFields) {
+        h.top = hostField(@"host top", 760);
+        h.bottom = hostField(@"host bottom", 20);
+        [content addSubview:h.top];
+        [content addSubview:h.bottom];
+    }
+    // The page shown in a window whose loop was computed before it came
+    // (the host switching pages): the page's addition only marks the loop.
+    if (loopComputedBefore) [h.window recalculateKeyViewLoop];
+    [content addSubview:p.scroll];
+    [p.scroll setFrame:NSMakeRect(200, 0, pane, 800)];
+    [h.window layoutIfNeeded];
+    return h;
+}
+
+// The view with the focus: a field's, not its field editor's.
+NSView *focusedView(NSWindow *window) {
+    NSResponder *responder = window.firstResponder;
+    if ([responder isKindOfClass:[NSText class]] && ((NSText *)responder).isFieldEditor) {
+        id delegate = ((NSText *)responder).delegate;
+        if ([delegate isKindOfClass:[NSView class]]) return (NSView *)delegate;
+    }
+    return [responder isKindOfClass:[NSView class]] ? (NSView *)responder : nil;
+}
+
+// One Tab or Shift-Tab as AppKit makes it: from the focused view (a field's
+// Tab ends its editing and selects the view after the field), through the
+// window, which first recalculates a loop marked for it.
+NSView *tab(NSWindow *window, bool forward) {
+    NSView *from = focusedView(window);
+    if (forward) {
+        [window selectKeyViewFollowingView:from];
+    } else {
+        [window selectKeyViewPrecedingView:from];
+    }
+    return focusedView(window);
+}
+
+NSString *nameOf(NSView *view) {
+    if (view == nil) return @"nothing";
+    NSString *label = view.accessibilityLabel;
+    if (label.length == 0 && [view isKindOfClass:[NSButton class]]) label = ((NSButton *)view).title;
+    if (label.length == 0 && [view isKindOfClass:[NSTextField class]]) label = ((NSTextField *)view).placeholderString;
+    return [NSString stringWithFormat:@"%@ \"%@\"", NSStringFromClass(view.class), label ?: @""];
+}
+
+bool chainIntact(NSArray<NSView *> *order) {
+    for (NSUInteger i = 0; i + 1 < order.count; i++) {
+        if (order[i].nextKeyView != order[i + 1]) return false;
+    }
+    return true;
+}
+
+// The page's order as Tab visits it: the views that can take the focus now
+// (Full Keyboard Access off skips buttons, checkboxes, pop-ups and wells).
+NSArray<NSView *> *validOrder(Page &p) {
+    NSMutableArray<NSView *> *out = [NSMutableArray array];
+    for (NSView *view in p.keyOrder) {
+        if (view.canBecomeKeyView) [out addObject:view];
+    }
+    return out;
+}
+
+// Tab and Shift-Tab follow the page's order; from its last view Tab leaves
+// for the host's fields (when there are any) and comes back at its first
+// view, Shift-Tab the other way round. Every walk is bounded.
+void checkLoop(Page &p, Host &h, const std::string &what) {
+    NSWindow *window = h.window;
+    NSArray<NSView *> *order = p.keyOrder;
+    NSArray<NSView *> *valid = validOrder(p);
+    CHECK(chainIntact(order), (what + ": the page's order links each view to the next").c_str());
+    CHECK(!window.autorecalculatesKeyViewLoop, (what + ": the window's recalculation held off").c_str());
+    CHECK(valid.count >= 10, (what + ": the fields, text boxes and table at least").c_str());
+    if (valid.count < 2) return;
+
+    // Forward through the page.
+    CHECK([window makeFirstResponder:valid.firstObject], (what + ": the first view takes the focus").c_str());
+    int wrong = 0;
+    std::string first;
+    for (NSUInteger i = 1; i < valid.count; i++) {
+        NSView *got = tab(window, true);
+        if (got != valid[i]) {
+            if (wrong++ == 0) {
+                first = std::string(" (") + std::to_string(i) + ": " + nameOf(got).UTF8String + " instead of " +
+                        nameOf(valid[i]).UTF8String + ")";
+            }
+            [window makeFirstResponder:valid[i]];
+        }
+    }
+    CHECK_EQ(wrong, 0, (what + ": Tab follows the page's order" + first).c_str());
+
+    // Out after the last view, through the host, back in at the first.
+    auto roundTrip = [&](bool forward, NSView *start, NSView *expectedBack, const char *name) {
+        [window makeFirstResponder:start];
+        int outside = 0;
+        bool sawTop = false, sawBottom = false;
+        NSView *got = nil;
+        for (int steps = 0; steps < 10; steps++) {
+            got = tab(window, forward);
+            if (got != nil && [got isDescendantOf:p.scroll]) break;
+            outside++;
+            sawTop = sawTop || got == h.top;
+            sawBottom = sawBottom || got == h.bottom;
+        }
+        const std::string label = what + ": " + name;
+        CHECK(got == expectedBack,
+              (label + ": comes back at " + nameOf(expectedBack).UTF8String + " (got " + nameOf(got).UTF8String + ")")
+                  .c_str());
+        if (h.top != nil) {
+            CHECK_EQ(outside, 2, (label + ": through the host's two fields").c_str());
+            CHECK(sawTop && sawBottom, (label + ": both of them").c_str());
+        } else {
+            CHECK_EQ(outside, 0, (label + ": no host field: straight round").c_str());
+        }
+    };
+    roundTrip(true, valid.lastObject, valid.firstObject, "Tab after the last view");
+
+    // Backward through the page.
+    [window makeFirstResponder:valid.lastObject];
+    wrong = 0;
+    first.clear();
+    for (NSUInteger i = valid.count - 1; i-- > 0;) {
+        NSView *got = tab(window, false);
+        if (got != valid[i]) {
+            if (wrong++ == 0) {
+                first = std::string(" (") + std::to_string(i) + ": " + nameOf(got).UTF8String + " instead of " +
+                        nameOf(valid[i]).UTF8String + ")";
+            }
+            [window makeFirstResponder:valid[i]];
+        }
+    }
+    CHECK_EQ(wrong, 0, (what + ": Shift-Tab follows it backwards" + first).c_str());
+    roundTrip(false, valid.firstObject, valid.lastObject, "Shift-Tab before the first view");
+
+    // The host's fields lead into the page at its ends.
+    if (h.top != nil) {
+        [window makeFirstResponder:valid.lastObject];
+        NSView *out = tab(window, true);
+        CHECK(out == h.top || out == h.bottom, (what + ": Tab after the last view goes to a host field").c_str());
+        [window makeFirstResponder:valid.firstObject];
+        NSView *back = tab(window, false);
+        CHECK(back == h.top || back == h.bottom, (what + ": Shift-Tab before the first goes to a host field").c_str());
+    }
+    [window makeFirstResponder:nil];
+}
+
+// After a geometric recalculation (the window's first show) the page's
+// order holds at 1, 2 and 3 columns; then views added and removed and a
+// table reload (each marks the loop for recalculation at the next Tab), and
+// a column switch; leaving the window puts its setting back.
+void testKeyLoopInTheWindow() {
+    for (bool computedBefore : {false, true}) {
+        for (size_t k = 0; k < 3; k++) {
+            const std::string what = std::string(computedBefore ? "page switch" : "first show") + ", " +
+                                     std::to_string(kPaneColumns[k]) + " column(s)";
+            g_context = "key view loop: " + what;
+            Page p = buildPage();
+            Host h = hostWindow(p, kPanes[k], true, computedBefore);
+            CHECK_EQ(p.page.columns, kPaneColumns[k], "columns");
+            NSArray<NSView *> *order = p.keyOrder;
+
+            [p.scroll joinWindowKeyViewLoop];  // viewWillAppear
+            if (!computedBefore) {
+                // The first show's recalculation, between viewWillAppear and
+                // viewDidAppear: geometric, so the info button's next is no
+                // longer the CLI field (Browse sits on the row above it).
+                [h.window recalculateKeyViewLoop];
+                CHECK(order[0].nextKeyView != order[1], "the geometric loop replaced the page's order");
+                CHECK(!chainIntact(order), "anywhere in it");
+            }
+            [p.scroll joinWindowKeyViewLoop];  // viewDidAppear
+            checkLoop(p, h, "joined");
+
+            // Each of these marks a recalculating window's loop.
+            NSView *extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 4, 4)];
+            [p.page.cards[kStatusCard].box.contentView addSubview:extra];
+            checkLoop(p, h, "a view added in a card");
+            [extra removeFromSuperview];
+            checkLoop(p, h, "a view removed");
+            PageTestRows *rows = [[PageTestRows alloc] init];
+            p.incomeTable.dataSource = rows;
+            p.incomeTable.delegate = rows;
+            [p.incomeTable reloadData];
+            [h.window layoutIfNeeded];
+            CHECK(p.incomeTable.numberOfRows == 3, "the table has rows");
+            checkLoop(p, h, "the table reloaded");
+            [h.window.contentView addSubview:[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 4, 4)]];
+            checkLoop(p, h, "a host view added");
+
+            // A column switch moves the cards and leaves the loop alone.
+            [p.scroll setFrame:NSMakeRect(200, 0, kPanes[(k + 1) % 3], 800)];
+            [h.window layoutIfNeeded];
+            CHECK_EQ(p.page.columns, kPaneColumns[(k + 1) % 3], "switched");
+            checkLoop(p, h, "after a column switch");
+            [p.scroll joinWindowKeyViewLoop];  // another viewDidAppear: the same
+            checkLoop(p, h, "joined twice");
+
+            // Leaving the window: the window recalculates by itself again.
+            [p.scroll removeFromSuperview];
+            CHECK(h.window.autorecalculatesKeyViewLoop, "leaving the window puts its setting back");
+            p.incomeTable.dataSource = nil;
+            p.incomeTable.delegate = nil;
+            [h.window close];
+        }
+    }
+
+    // A window that does not recalculate by itself keeps that setting.
+    g_context = "key view loop: a window that keeps its own loop";
+    Page p = buildPage();
+    Host h = hostWindow(p, kPanes[1], true);
+    h.window.autorecalculatesKeyViewLoop = NO;
+    [h.window recalculateKeyViewLoop];  // the host's own loop, computed once
+    [p.scroll joinWindowKeyViewLoop];
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "still off");
+    checkLoop(p, h, "own loop");
+    [p.scroll removeFromSuperview];
+    CHECK(!h.window.autorecalculatesKeyViewLoop, "not turned on when the page leaves");
+    [h.window close];
+}
+
+// No host loop: closed inside the page. In a window with no other key
+// view, Tab after the last view comes straight back to the first (and
+// Shift-Tab the other way); with no window, and with a host loop that never
+// comes back to the page, the last view's next is the first.
+void testKeyLoopFallbacks() {
+    g_context = "key view loop: only the page in the window";
+    {
+        Page p = buildPage();
+        Host h = hostWindow(p, kPanes[2], false);
+        [p.scroll joinWindowKeyViewLoop];
+        [h.window recalculateKeyViewLoop];
+        [p.scroll joinWindowKeyViewLoop];
+        checkLoop(p, h, "no host field");
+        [p.scroll removeFromSuperview];
+        [h.window close];
+    }
+
+    g_context = "key view loop: no window";
+    {
+        Page p = buildPage();
+        NSArray<NSView *> *order = p.keyOrder;
+        [p.scroll joinWindowKeyViewLoop];
+        CHECK(chainIntact(order), "the order");
+        CHECK(order.lastObject.nextKeyView == order.firstObject, "closed inside the page");
+        CHECK(p.scroll.nextValidKeyView == order.firstObject || !order.firstObject.canBecomeKeyView,
+              "the scroll view enters it at the first view");
+    }
+
+    g_context = "key view loop: a host loop that never comes back";
+    {
+        Page p = buildPage();
+        NSArray<NSView *> *order = p.keyOrder;
+        NSView *one = [[NSView alloc] initWithFrame:NSZeroRect];
+        NSView *two = [[NSView alloc] initWithFrame:NSZeroRect];
+        one.nextKeyView = two;
+        two.nextKeyView = one;
+        order.lastObject.nextKeyView = one;  // a stale join into a cycle of its own
+        [p.scroll joinWindowKeyViewLoop];
+        CHECK(chainIntact(order), "the order");
+        CHECK(order.lastObject.nextKeyView == order.firstObject, "closed inside the page");
+        CHECK(one.nextKeyView == two && two.nextKeyView == one, "the host's cycle untouched");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -691,6 +1006,8 @@ int main() {
         testLibraryHintAtEveryCount();
         testKeyViewChain();
         testNoConstraintsToTheScrollView();
+        testKeyLoopInTheWindow();
+        testKeyLoopFallbacks();
     }
     TEST_MAIN_END();
 }

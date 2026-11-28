@@ -69,10 +69,21 @@
 //
 //  Keyboard: the key view order runs through every control by card, 1 to 8
 //  (Tab in the watched folders and share links fields moves on instead of
-//  inserting a tab). It is built once and does not change with the columns;
-//  it joins the host's key view loop when there is one after the page's
-//  root view, else it closes inside the page (joinHostKeyViewLoop). Every
-//  control has an accessibility label.
+//  inserting a tab). It is built once and does not change with the columns.
+//  foobar2000's Preferences window recalculates its key view loop by itself
+//  (its nib sets autorecalculatesKeyViewLoop and no initialFirstResponder):
+//  a geometric order that replaced the page's at the first show, and again at
+//  the next Tab after any view was added or removed (the income table's rows
+//  on every status refresh). On the old one-column page that order happened
+//  to be the intended one; on the cards it is not (the first Tab went from
+//  the info button to the CLI's Browse, not its field). So viewWillAppear
+//  and viewDidAppear (after the first show's recalculation) call the scroll
+//  view's joinWindowKeyViewLoop (UI/IntakePrefsPage.h): the window computes
+//  its loop with the page in place, the page's order is linked between the
+//  host's views before and after the page found in that loop (or closed
+//  inside the page when there are none), and the window's recalculation is
+//  held off until the page leaves the window. Every control has an
+//  accessibility label.
 //
 //  Wrapping labels (hints, status values, the Test CLI result, the folder
 //  problems, the share link flags, the income note) are card labels
@@ -711,9 +722,9 @@ static BOOL g_savedShowsAlpha = NO;
     return scroll;
 }
 
-// By card, 1 to 8: the info button first and the income table last, as
-// joinHostKeyViewLoop expects. Built once; a column switch moves the cards
-// and leaves this alone.
+// By card, 1 to 8: the info button first and the income table last, where
+// joinWindowKeyViewLoop joins the host's loop. Built once; a column switch
+// moves the cards and leaves this alone.
 - (void)buildKeyViewLoop {
     NSMutableArray<NSView *> *order = [NSMutableArray arrayWithArray:@[
         self.infoButton,
@@ -756,23 +767,27 @@ static BOOL g_savedShowsAlpha = NO;
                                                    object:nil];
         self.observingStatus = YES;
     }
-    [self joinHostKeyViewLoop];
+    [self joinWindowKeyViewLoop];
     [self refreshStatus];
     [self refreshPathHints];
     // B11: the mount agent may have re-pointed a link meanwhile.
     [self refreshShareLinkFlags];
 }
 
-// When the host's key view loop goes on after the page's root view, the
-// page's controls join it there, so Tab leaves the page after the last one;
-// otherwise the loop stays closed inside the page (buildKeyViewLoop), which
-// keeps Tab working with no chain from the host.
-- (void)joinHostKeyViewLoop {
-    NSView *root = self.view;
-    NSView *hostNext = root.nextKeyView;
-    if (hostNext == nil || hostNext == root || [hostNext isDescendantOf:root]) return;  // none, or joined
-    root.nextKeyView = self.infoButton;
-    self.incomeTable.nextKeyView = hostNext;
+// Again after the window's first-show recalculation, which runs between
+// viewWillAppear and viewDidAppear (when the host shows the page in a window
+// already on screen, viewDidAppear comes a run loop pass later).
+- (void)viewDidAppear {
+    [super viewDidAppear];
+    [self joinWindowKeyViewLoop];
+}
+
+// The page's order in the window's key view loop, kept there while the page
+// is shown (see the Keyboard paragraph at the top): Tab leaves after the
+// income table and Shift-Tab before the info button when the host's loop
+// goes on around the page, else the loop stays closed inside it.
+- (void)joinWindowKeyViewLoop {
+    [(IntakePrefsScrollView *)self.view joinWindowKeyViewLoop];
 }
 
 - (void)viewWillDisappear {

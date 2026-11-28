@@ -36,8 +36,31 @@
 //  layout pass never asks for another.
 //
 //  Tab order: chainKeyViews: links the given views once, in the given order,
-//  and closes the loop; nothing here rebuilds it (a rebuild would undo the
-//  controller's join to the host's key view loop).
+//  and closes the loop; a column switch or a reflow never touches it. The
+//  scroll view's joinWindowKeyViewLoop puts that order into the window's
+//  loop, and keeps it there.
+//
+//  Why it needs keeping: foobar2000's Preferences window computes its key
+//  view loop itself. Its nib (FB2KPreferencesDialog.nib) sets
+//  autorecalculatesKeyViewLoop (NSWTFlags bit 0x800, checked against XIBs
+//  compiled both ways) and no initialFirstResponder, and its code never
+//  touches the loop (the binary's only key view selector is
+//  makeFirstResponder:). So AppKit replaces every nextKeyView in the window
+//  with a geometric order: once when the window is first shown (between
+//  viewWillAppear and viewDidAppear), and, after any view is added to or
+//  removed from the window (the page itself when the host shows it, the
+//  income table's rows on every reload, ...), again at the next Tab
+//  (selectNextKeyView:, selectKeyViewFollowingView:). The old one-column
+//  page's geometric order was its intended one (each field left of its
+//  Browse); the cards' is not (Browse sits on the heading row above its
+//  field, columns are read across), so the first Tab went from the info
+//  button to the CLI's Browse instead of the CLI field.
+//  joinWindowKeyViewLoop therefore lets the window compute its loop with the
+//  page in place, finds the host's views around the page in it, links the
+//  page's order between them, and turns the window's recalculation off until
+//  the page leaves the window (then the window's own setting is put back, so
+//  other pages get the host's behaviour). Tested offscreen by
+//  Tests/IntakePrefsPageTests.mm (testKeyLoopInTheWindow).
 //
 //  No SDK: AppKit only. Tested offscreen by Tests/IntakePrefsPageTests.mm.
 //
@@ -85,9 +108,13 @@ NS_ASSUME_NONNULL_BEGIN
 // The layout pass runs it; frames change only when they differ.
 - (void)placeCards;
 
-// Links `order` (each view's nextKeyView the next one, the last's the first).
-// Called once, after the page is built.
+// Links `order` (each view's nextKeyView the next one, the last's the first)
+// and keeps it as keyOrder. Called once, after the page is built; the scroll
+// view's joinWindowKeyViewLoop links it again.
 - (void)chainKeyViews:(NSArray<NSView *> *)order;
+
+// The order chainKeyViews: was given (empty before).
+@property (nonatomic, readonly, copy) NSArray<NSView *> *keyOrder;
 
 // The index of the card whose box holds `view` (card number - 1), or -1.
 - (NSInteger)cardIndexOfView:(NSView *)view;
@@ -104,6 +131,28 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Fits the page's columns to the frame's width less a legacy scroller.
 - (void)fitPage;
+
+// Puts the page's keyOrder into the window's key view loop (see above), for
+// the controller's viewWillAppear and viewDidAppear; any number of calls:
+//  1. A window that recalculates its loop by itself
+//     (autorecalculatesKeyViewLoop) recalculates it now, with the page in
+//     place, so the host's views link to the page as the window would link
+//     them at the next Tab; then its recalculation is held off
+//     (autorecalculatesKeyViewLoop NO) until the scroll view leaves that
+//     window, which puts YES back. A window that does not is left alone.
+//  2. From the window's loop as it is: the host's view after the page (the
+//     first view outside the scroll view reached from it) and before it (the
+//     last view outside it, walking on from that one, before the loop comes
+//     back in). Both walks are bounded and stop at a view seen before.
+//  3. The page's order linked again (closed), the scroll view entering it at
+//     the first view; with a host view after and before the page, the last
+//     view's next is the one after, and the one before's next is the first
+//     view (set last, so it is also the first view's previous): Tab leaves
+//     after the last view and comes back at the first, Shift-Tab leaves
+//     before the first and comes back at the last. Otherwise (no window, no
+//     host loop, or one that never comes back to the page) the loop stays
+//     closed inside the page.
+- (void)joinWindowKeyViewLoop;
 
 @end
 

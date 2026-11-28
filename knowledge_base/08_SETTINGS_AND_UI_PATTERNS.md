@@ -238,9 +238,9 @@ check is pending.
    scroller, so a scroller appearing never changes it.
 5. **Column switch moves, never rebuilds.** Only the boxes' origins change
    (and a wide card's width), so a field being edited keeps its text and
-   its field editor. The Tab order is chained once, by card; rebuilding it
-   would close the loop again and undo the join to the host's key view
-   loop.
+   its field editor. The Tab order is chained once, by card, and put into
+   the window's loop by `joinWindowKeyViewLoop` (see the gotcha below); a
+   column switch touches neither.
 6. **One reflow trigger.** The wrapping label subclass overrides
    `invalidateIntrinsicContentSize` (text, attributed text, font and wrap
    width changes all call it) and tells the nearest ancestor adopting a
@@ -275,6 +275,23 @@ check is pending.
   taller view to the shortest one's height: a two-line value was cut to one
   line, and a Browse… button squeezed to its heading's height. Rows hug at
   249; wrapping labels resist vertical compression at 999.
+- **The Preferences window replaces a page's Tab order.** Its nib
+  (`FB2KPreferencesDialog.nib`) sets `autorecalculatesKeyViewLoop` and no
+  `initialFirstResponder`, and foobar2000 never touches the loop in code.
+  AppKit then overwrites every `nextKeyView` in the window with a geometric
+  order at the first show (between `viewWillAppear` and `viewDidAppear`)
+  and, after any view is added or removed (a table reload adds rows), again
+  at the next Tab. A chain set once survives only where the geometric order
+  happens to match it (a single column, each field left of its Browse…);
+  on the cards the first Tab went from the info button to the CLI's
+  Browse…. Intake's fix (`IntakePrefsScrollView joinWindowKeyViewLoop`,
+  from `viewWillAppear` and `viewDidAppear`): recalculate once with the
+  page in place, find the host's views before and after the page in that
+  loop, link the chain between them, and set `autorecalculatesKeyViewLoop`
+  NO until the page leaves the window (`viewWillMoveToWindow:` puts it
+  back). To check an order, Tab with real key events or
+  `selectKeyViewFollowingView:` from the field; `selectNextKeyView:` while
+  a field is edited starts from the field editor and does not move on.
 
 ---
 

@@ -19,6 +19,44 @@ namespace {
 constexpr CGFloat kTitleY = kMargin;     // as SimPlaylist's and foobar2000's own pages
 constexpr CGFloat kIntroGap = 4;         // the title's bottom to the intro's top
 constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first cards
+// A walk along nextKeyView stops after this many views even without a repeat.
+constexpr NSUInteger kMaxKeyViewWalk = 100000;
+
+BOOL InsideRoot(NSView *view, NSView *root) {
+    return view == root || [view isDescendantOf:root];
+}
+
+// The host's view after the page: the first view outside `root` reached from
+// it along nextKeyView; nil when the walk stays inside (or ends, or repeats).
+NSView *HostViewAfter(NSView *root) {
+    NSHashTable<NSView *> *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality |
+                                                                    NSPointerFunctionsStrongMemory];
+    NSView *view = root.nextKeyView;
+    for (NSUInteger steps = 0; view != nil && steps < kMaxKeyViewWalk && ![seen containsObject:view]; steps++) {
+        if (!InsideRoot(view, root)) return view;
+        [seen addObject:view];
+        view = view.nextKeyView;
+    }
+    return nil;
+}
+
+// The host's view before the page: walking on from `after` (outside root),
+// the last view outside root before the loop comes back into it; nil when it
+// does not come back.
+NSView *HostViewBefore(NSView *root, NSView *after) {
+    NSHashTable<NSView *> *seen = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality |
+                                                                    NSPointerFunctionsStrongMemory];
+    NSView *previous = after;
+    [seen addObject:after];
+    NSView *view = after.nextKeyView;
+    for (NSUInteger steps = 0; view != nil && steps < kMaxKeyViewWalk && ![seen containsObject:view]; steps++) {
+        if (InsideRoot(view, root)) return previous;
+        [seen addObject:view];
+        previous = view;
+        view = view.nextKeyView;
+    }
+    return nil;
+}
 
 }  // namespace
 
@@ -27,6 +65,7 @@ constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first ca
     IntakePrefsCardLabel *_intro;
     NSButton *_infoButton;
     NSArray<IntakePrefsCard *> *_cards;
+    NSArray<NSView *> *_keyOrder;
     int _columns;
     BOOL _placing;   // inside placeCards: its own label changes are already measured
     BOOL _inLayout;  // inside -layout
@@ -160,8 +199,13 @@ constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first ca
 #pragma mark - Keyboard
 
 - (void)chainKeyViews:(NSArray<NSView *> *)order {
+    _keyOrder = [order copy];
     const NSUInteger count = order.count;
     for (NSUInteger i = 0; i < count; i++) order[i].nextKeyView = order[(i + 1) % count];
+}
+
+- (NSArray<NSView *> *)keyOrder {
+    return _keyOrder ?: @[];
 }
 
 - (NSInteger)cardIndexOfView:(NSView *)view {
@@ -174,7 +218,11 @@ constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first ca
 
 @end
 
-@implementation IntakePrefsScrollView
+@implementation IntakePrefsScrollView {
+    // The window whose key view loop recalculation joinWindowKeyViewLoop
+    // turned off; it is turned on again when the scroll view leaves it.
+    __weak NSWindow *_heldWindow;
+}
 
 - (instancetype)initWithPage:(IntakePrefsPageView *)page {
     // Two columns at the first fit, until the host sets the frame.
@@ -207,6 +255,56 @@ constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first ca
 - (void)fitPage {
     if (![self.documentView isKindOfClass:[IntakePrefsPageView class]]) return;
     [(IntakePrefsPageView *)self.documentView fitToUsableWidth:NSWidth(self.frame) - IntakePrefsLegacyScrollerWidth()];
+}
+
+#pragma mark - Keyboard
+
+- (void)joinWindowKeyViewLoop {
+    if (![self.documentView isKindOfClass:[IntakePrefsPageView class]]) return;
+    IntakePrefsPageView *page = self.documentView;
+    NSArray<NSView *> *order = page.keyOrder;
+    if (order.count == 0) return;
+
+    // 1. The window's own recalculation, now, then held off while the page
+    // is in it. Without the hold, the next view added anywhere in the window
+    // (a table reload adds rows) replaces the order again at the next Tab.
+    NSWindow *window = self.window;
+    if (window != nil && window.autorecalculatesKeyViewLoop) {
+        [window recalculateKeyViewLoop];
+        window.autorecalculatesKeyViewLoop = NO;
+        _heldWindow = window;
+    }
+
+    // 2. The host's views around the page, from the window's loop as it is
+    // (geometric after a recalculation, the earlier join otherwise).
+    NSView *after = HostViewAfter(self);
+    NSView *before = after != nil ? HostViewBefore(self, after) : nil;
+    if (before == nil) after = nil;  // a host loop that never comes back: stay closed
+
+    // 3. The order, then the join. The order of the links matters: the last
+    // link to a view sets its previousKeyView (Shift-Tab). The scroll view's
+    // own link (NSScrollView links itself, its clip view, the page, then the
+    // first view) comes first, so the closed chain makes the last view the
+    // first view's previous, and the host's view before the page replaces it
+    // when there is one.
+    self.nextKeyView = order.firstObject;
+    [page chainKeyViews:order];
+    if (after != nil) {
+        order.lastObject.nextKeyView = after;
+        before.nextKeyView = order.firstObject;
+    }
+}
+
+// Leaving the window: its own key view loop setting back, so the next page
+// (and the window after this one) gets the host's behaviour. Removing the
+// page from a window that recalculates marks its loop for recalculation.
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+    NSWindow *held = _heldWindow;
+    if (held != nil && held != newWindow) {
+        held.autorecalculatesKeyViewLoop = YES;
+        _heldWindow = nil;
+    }
+    [super viewWillMoveToWindow:newWindow];
 }
 
 @end
