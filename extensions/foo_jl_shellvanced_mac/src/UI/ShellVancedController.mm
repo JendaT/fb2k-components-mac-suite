@@ -143,6 +143,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     BOOL _focusExitPending;          // page left mid-animation: exit as soon as it ends
     BOOL _focusWasCollapsed;
     BOOL _focusEnteredFullScreen;    // we toggled full screen, so we toggle it back
+    BOOL _focusSawWillNotification;  // the window answered our last toggle (will-enter / will-exit)
+    NSUInteger _focusToggleSeq;
     __weak NSWindow *_focusWindow;
 
     // Hosted elements (instantiated on first visit, then kept alive)
@@ -190,8 +192,12 @@ static NSView *SVMakePlaceholder(NSString *text) {
 }
 
 - (void)dealloc {
-    [self abandonFocusMode];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    // Not abandonFocusMode: it forms weak references to self, which is fatal in dealloc. The view is
+    // going away anyway; only the window needs putting back.
+    NSWindow *fsWindow = _focusWindow;
+    if (_focusMode && _focusEnteredFullScreen && (fsWindow.styleMask & NSWindowStyleMaskFullScreen))
+        [fsWindow toggleFullScreen:nil];
     if (_escapeMonitor) [NSEvent removeMonitor:_escapeMonitor];
     // The shell is leaving the layout: PlayVanced hides its button.
     [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
@@ -875,10 +881,28 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _sidebarItem.collapsed = YES;
     [self setNavChromeHidden:YES];
     [_nowPlayingPage setFullScreenActive:YES];
-    if (_focusEnteredFullScreen) {
-        _focusTransition = YES;   // cleared by didEnter; willEnter may not fire if the toggle is refused
-        [window toggleFullScreen:nil];
-    }
+    if (_focusEnteredFullScreen) [self toggleFullScreenOfWindow:window];   // transition cleared by didEnter
+}
+
+// Our toggleFullScreen: with a watchdog: a window that refuses sends no will-enter/exit, and without
+// one the transition flag would never clear (button and Esc ignored for good).
+- (void)toggleFullScreenOfWindow:(NSWindow *)window {
+    NSUInteger seq = ++_focusToggleSeq;
+    _focusSawWillNotification = NO;
+    _focusTransition = YES;
+    [window toggleFullScreen:nil];
+    __weak ShellVancedController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ShellVancedController *s = weakSelf;
+        if (!s || seq != s->_focusToggleSeq || !s->_focusTransition || s->_focusSawWillNotification) return;
+        s->_focusTransition = NO;   // refused: no animation is coming
+        if (s->_focusMode) {
+            s->_focusEnteredFullScreen = NO;   // focus mode stays, without full screen
+            if (s->_focusExitPending) [s endFocusModeLeavingFullScreen:NO];
+        } else {
+            [s settleFocus];
+        }
+    });
 }
 
 // force: leaving the page / tearing down, which must not be lost to an animation in flight.
@@ -904,8 +928,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     BOOL toggleBack = leave && _focusEnteredFullScreen && window && (window.styleMask & NSWindowStyleMaskFullScreen);
     _focusEnteredFullScreen = NO;
     if (toggleBack) {
-        _focusTransition = YES;   // cleared by didExit; the settle flag is cleared there too
-        [window toggleFullScreen:nil];
+        [self toggleFullScreenOfWindow:window];   // transition and settle flag cleared by didExit
     } else if (!_focusTransition) {
         [self settleFocus];
     }
@@ -923,7 +946,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     [self endFocusModeLeavingFullScreen:YES];
 }
 
-- (void)windowWillEnterFullScreen:(NSNotification *)note { _focusTransition = YES; }
+- (void)windowWillEnterFullScreen:(NSNotification *)note { _focusTransition = YES; _focusSawWillNotification = YES; }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)note {
     _focusTransition = NO;
@@ -932,6 +955,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)windowWillExitFullScreen:(NSNotification *)note {
     _focusTransition = YES;
+    _focusSawWillNotification = YES;
     // The user left full screen (green button, menu, ⌃⌘F): restore, no second toggle.
     if (_focusMode) {
         _focusEnteredFullScreen = NO;
