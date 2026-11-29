@@ -752,15 +752,24 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     NSInteger displayRating = (_hoveredRatingValue > 0) ? _hoveredRatingValue : rating;
     NSMutableAttributedString *stars = [[NSMutableAttributedString alloc] init];
     NSFont *font = [NSFont systemFontOfSize:12 weight:NSFontWeightRegular];
-    for (NSInteger i = 1; i <= 5; i++) {
-        BOOL filled = i <= displayRating;
-        NSColor *color = filled ? [[NSColor controlAccentColor] colorWithAlphaComponent:(_hoveredRatingValue > 0 ? 0.75 : 1.0)]
-                                : [fb2k_ui::secondaryTextColor() colorWithAlphaComponent:0.55];
-        [stars appendAttributedString:[[NSAttributedString alloc] initWithString:(filled ? @"★" : @"☆")
-                                                                      attributes:@{NSFontAttributeName: font,
-                                                                                   NSForegroundColorAttributeName: color}]];
-    }
+    // colorWithAlphaComponent: freezes a system colour to the appearance current when it runs,
+    // and this runs outside drawing: resolve against our own appearance, rebuild when it changes.
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        for (NSInteger i = 1; i <= 5; i++) {
+            BOOL filled = i <= displayRating;
+            NSColor *color = filled ? [[NSColor controlAccentColor] colorWithAlphaComponent:(self->_hoveredRatingValue > 0 ? 0.75 : 1.0)]
+                                    : [fb2k_ui::secondaryTextColor() colorWithAlphaComponent:0.55];
+            [stars appendAttributedString:[[NSAttributedString alloc] initWithString:(filled ? @"★" : @"☆")
+                                                                          attributes:@{NSFontAttributeName: font,
+                                                                                       NSForegroundColorAttributeName: color}]];
+        }
+    }];
     _ratingLabel.attributedStringValue = stars;
+}
+
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self updateRatingDisplayWithRating:[self ratingFromString:self.trackInfo.rating]];
 }
 
 - (NSInteger)ratingValueAtPoint:(NSPoint)point {

@@ -14,6 +14,9 @@
 - **Stop button**: Removed from the bar (Pause covers it; Stop stays in the Playback menu).
 - **Play keeps the queue**: Playing a track from Up Next no longer flushes queued items.
 
+### Fixed
+- **Rating stars after a light/dark switch**: Empty stars no longer keep the old mode's colour (white on a light bar).
+
 ## [1.0.0] - 2026-03-20
 
 ### Added
