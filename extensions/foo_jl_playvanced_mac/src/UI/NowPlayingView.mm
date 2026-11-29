@@ -166,13 +166,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [_upNextButton setAccessibilityLabel:@"Up Next"];
     [self addSubview:_upNextButton];
 
-    _artViewButton = [self makeTransportButton:@"photo.artframe" size:kSmallButtonSize action:@selector(artViewPressed:)];
-    if (!_artViewButton.image) {
-        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration
-            configurationWithPointSize:12 weight:NSFontWeightMedium scale:NSImageSymbolScaleMedium];
-        _artViewButton.image = [[NSImage imageWithSystemSymbolName:@"rectangle.inset.filled"
-                                          accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
-    }
+    _artViewButton = [self makeTransportButton:@"play.rectangle" size:kSmallButtonSize action:@selector(artViewPressed:)];
     _artViewButton.toolTip = @"Now Playing View";
     _artViewButton.image.accessibilityDescription = @"Now Playing View";
     [_artViewButton setAccessibilityLabel:@"Now Playing View"];
