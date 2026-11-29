@@ -320,8 +320,17 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     btnX += kSmallButtonSize;
     x = btnX + kPadding * 2;
 
-    // Right-side controls: [UpNext]  [Shuffle][Repeat]  [Mute][===volume===]
+    // Right-side controls: [UpNext]  [Shuffle][Repeat]  [Mute][===volume===]  [NowPlayingView]
+    // The Now Playing view button closes the bar at the right end (Spotify keeps its view
+    // buttons there); without ShellVanced it is absent and takes no space.
     CGFloat rightX = w - kPadding;
+    BOOL showArt = _artViewAvailable && showSecondary;
+    _artViewButton.hidden = !showArt;
+    if (showArt) {
+        rightX -= kSmallButtonSize;
+        _artViewButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
+        rightX -= kButtonSpacing * 3;
+    }
     rightX -= kVolumeWidth;
     _volumeSlider.frame = NSMakeRect(rightX, midY - 10, kVolumeWidth, 20);
     rightX -= kButtonSpacing + kSmallButtonSize;
@@ -334,32 +343,25 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     }
     CGFloat baseControlsX = showSecondary ? rightX - kPadding : rightX;
 
-    // Up Next sits left of shuffle, the Now Playing view button left of Up Next.
-    // Priority when space runs out: rating goes first, then the art-view
-    // button, then Up Next (the progress bar keeps at least 120pt). Without
-    // ShellVanced the art-view button is absent and takes no space.
+    // Up Next sits left of shuffle. Priority when space runs out: rating goes
+    // first, then Up Next (the progress bar keeps at least 120pt).
     CGFloat upNextX = rightX - kButtonSpacing * 3 - kSmallButtonSize;
     CGFloat upNextControlsX = upNextX - kPadding;
-    CGFloat artX = upNextX - kButtonSpacing * 3 - kSmallButtonSize;
-    CGFloat artControlsX = _artViewAvailable ? artX - kPadding : upNextControlsX;
-    CGFloat ratingX = artControlsX - kPadding - kRatingWidth;
+    CGFloat ratingX = upNextControlsX - kPadding - kRatingWidth;
     BOOL showRating = (ratingX - x) >= 120.0;
-    BOOL showArt = _artViewAvailable && (showRating || (artControlsX - x) >= 120.0);
-    BOOL showUpNext = showArt || showRating || (upNextControlsX - x) >= 120.0;
+    BOOL showUpNext = showRating || (upNextControlsX - x) >= 120.0;
 
     _upNextButton.hidden = !showUpNext;
     _upNextButton.frame = NSMakeRect(upNextX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-    _artViewButton.hidden = !showArt;
-    _artViewButton.frame = NSMakeRect(artX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
     {
-        // Toast ends just left of the art-view button, Up Next, or the right-side controls.
-        CGFloat toastAnchor = showArt ? artX : (showUpNext ? upNextX : controlsXForToast(showSecondary, rightX, baseControlsX));
+        // Toast ends just left of Up Next, or of the right-side controls.
+        CGFloat toastAnchor = showUpNext ? upNextX : controlsXForToast(showSecondary, rightX, baseControlsX);
         CGFloat toastRight = toastAnchor - kButtonSpacing * 2;
         CGFloat toastWidth = 170.0;
         _upNextToastLabel.frame = NSMakeRect(MAX(x, toastRight - toastWidth), midY - 8,
                                              MIN(toastWidth, MAX(0.0, toastRight - x)), 16);
     }
-    CGFloat controlsX = showArt ? artControlsX : (showUpNext ? upNextControlsX : baseControlsX);
+    CGFloat controlsX = showUpNext ? upNextControlsX : baseControlsX;
 
     // Rating sits after the track bar and before the right-side controls.
     _ratingLabel.hidden = !showRating;

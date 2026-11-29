@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- **Now Playing view button**: Button next to Up Next opens or closes the Now Playing view; lit while it is shown; hidden when ShellVanced isn't in the layout.
+- **Now Playing view button**: Button at the right end of the bar opens or closes the Now Playing view; lit while it is shown; hidden when ShellVanced isn't in the layout.
 - **Up Next popover**: List button in the bar shows Now playing, Queued and "Next from" sections; reorder, remove, clear.
 - **Keyboard shortcuts**: Space play/pause, ⌘←/→ prev/next, ⌘↑/↓ volume, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next.
 - **Queue feedback**: Adding to the queue pulses Up Next and shows "Added N tracks to queue".

@@ -26,7 +26,7 @@ art only, via the same album-art path the album page uses).
 
 **Decided**
 - New destination `DestKind::NowPlaying` in `src/Core/ShellCore.h`; it goes into NavHistory like other pages.
-- PlayVanced gets a button next to Up Next (SF Symbol in the bar's style). Pressing it posts
+- PlayVanced gets a button at the right end of the bar, after volume (SF Symbol in the bar's style). Pressing it posts
   `fb2k.toggleNowPlayingView`. ShellVanced shows the page; pressing again while it is shown goes Back.
 - ShellVanced posts `fb2k.nowPlayingViewDidChange` (`userInfo: @{@"visible": @YES/@NO}`) so the
   button shows as active (accent tint) while the page is up.
