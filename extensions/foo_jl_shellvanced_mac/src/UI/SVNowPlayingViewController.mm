@@ -17,11 +17,12 @@ using nowplaying::RGB;
 
 static const CGFloat kPad = 24.0;                 // header padding (matches the album / playlist pages)
 static const CGFloat kTitleHeight = 30.0;
-static const CGFloat kExpandReserve = 48.0;       // kept free at the header's top right (future expand button)
+static const CGFloat kExpandReserve = 56.0;       // kept free at the header's top right (full screen button)
+static const CGFloat kExpandButtonSide = 28.0;
 static const CGFloat kCoverMarginX = 48.0;
 static const CGFloat kCoverMarginBottom = 48.0;
 static const CGFloat kCoverGapBelowHeader = 12.0;
-static const CGFloat kMaxCoverSide = 880.0;       // big screens: the cover stops growing here
+static const CGFloat kMaxCoverSide = 1200.0;      // big screens / full screen: the cover stops growing here
 static const CGFloat kMinCoverSide = 72.0;        // smaller than this: cover hidden, title only
 static const CGFloat kCoverRadius = 10.0;
 static const CFTimeInterval kFade = 0.32;
@@ -194,6 +195,8 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
     NSTextField *_titleLabel;
     SVNowPlayingCoverView *_cover;
     NSView *_emptyNote;               // "Nothing playing yet"
+    NSButton *_fullScreenButton;
+    BOOL _fullScreenActive;
 
     BOOL _shown;
     BOOL _dirty;                      // track changed while hidden
@@ -254,13 +257,38 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
 
     _cover = [[SVNowPlayingCoverView alloc] initWithFrame:NSZeroRect];
 
+    _fullScreenButton = [NSButton buttonWithImage:[NSImage new] target:self action:@selector(fullScreenClicked:)];
+    _fullScreenButton.bordered = NO;
+    _fullScreenButton.imageScaling = NSImageScaleNone;
+    _fullScreenButton.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:15 weight:NSFontWeightMedium];
+    _fullScreenButton.contentTintColor = [NSColor colorWithWhite:1.0 alpha:0.85];
+    [self applyFullScreenButtonState];
+
     _emptyNote = [self buildEmptyNote];
 
     [root addSubview:_cover];
     [root addSubview:_titleLabel];
     [root addSubview:_emptyNote];
+    [root addSubview:_fullScreenButton];
     self.view = root;
     [self layoutPage];   // empty until the first show decides between a track and the note
+}
+
+- (void)fullScreenClicked:(id)sender {
+    if (_onToggleFullScreen) _onToggleFullScreen();
+}
+
+- (void)setFullScreenActive:(BOOL)active {
+    _fullScreenActive = active;
+    if (_fullScreenButton) [self applyFullScreenButtonState];
+}
+
+- (void)applyFullScreenButtonState {
+    NSString *label = _fullScreenActive ? @"Exit Full Screen" : @"Full Screen";
+    NSString *symbol = _fullScreenActive ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right";
+    _fullScreenButton.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label];
+    _fullScreenButton.toolTip = label;
+    _fullScreenButton.accessibilityLabel = label;
 }
 
 - (NSView *)buildEmptyNote {
@@ -289,6 +317,8 @@ FB2K_SERVICE_FACTORY(sv_now_playing_initquit);
 
     CGFloat titleW = MAX(0, w - kPad - MAX(kPad, kExpandReserve));
     _titleLabel.frame = fromTop(kPad, kPad, titleW, kTitleHeight);
+    _fullScreenButton.frame = fromTop(w - kPad - kExpandButtonSide, kPad + (kTitleHeight - kExpandButtonSide) / 2,
+                                      kExpandButtonSide, kExpandButtonSide);
 
     // Cover: square, centred in the area under the header, margins on all sides.
     const CGFloat areaTop = kPad + kTitleHeight + kCoverGapBelowHeader;

@@ -31,12 +31,17 @@ static const CGFloat kArtistHeaderHeight = 176.0;   // 128 pt photo + 2 x 24 pt 
 // Gets key equivalents before the hosted elements and foobar's main menu.
 @interface SVShellRootView : NSView
 @property (nonatomic, copy, nullable) BOOL (^keyEquivalentHandler)(NSEvent *event);
+@property (nonatomic, copy, nullable) void (^willLeaveWindow)(void);
 @end
 
 @implementation SVShellRootView
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     if (self.keyEquivalentHandler && self.keyEquivalentHandler(event)) return YES;
     return [super performKeyEquivalent:event];
+}
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+    if (!newWindow && self.window && self.willLeaveWindow) self.willLeaveWindow();
+    [super viewWillMoveToWindow:newWindow];
 }
 @end
 
@@ -126,6 +131,19 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSSegmentedControl *_navButtons;
     NSTextField *_titleLabel;
     NSTextField *_subtitleLabel;
+    NSView *_navBar;
+    NSView *_navHairline;
+    NSLayoutConstraint *_navBarHeight;
+    NSLayoutConstraint *_navHairlineHeight;
+
+    // Now Playing focus mode (full screen button): sidebar and top strip hidden, window full screen.
+    BOOL _focusMode;
+    BOOL _focusTransition;           // full screen animation in flight: toggles are ignored
+    BOOL _focusSettling;             // sidebar just restored: its resize must not be persisted
+    BOOL _focusExitPending;          // page left mid-animation: exit as soon as it ends
+    BOOL _focusWasCollapsed;
+    BOOL _focusEnteredFullScreen;    // we toggled full screen, so we toggle it back
+    __weak NSWindow *_focusWindow;
 
     // Hosted elements (instantiated on first visit, then kept alive)
     NSView *_hostContainer;
@@ -172,6 +190,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 }
 
 - (void)dealloc {
+    [self abandonFocusMode];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     if (_escapeMonitor) [NSEvent removeMonitor:_escapeMonitor];
     // The shell is leaving the layout: PlayVanced hides its button.
@@ -189,6 +208,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     root.keyEquivalentHandler = ^BOOL(NSEvent *event) {
         return [weakSelf handleKeyEquivalent:event];
     };
+    root.willLeaveWindow = ^{ [weakSelf abandonFocusMode]; };
     self.view = root;
 
     _savedWidth = shell_config::getInt(shell_config::kSidebarWidth, shell_config::kDefaultSidebarWidth);
@@ -238,6 +258,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     [nc addObserver:self selector:@selector(nowPlayingQueried:)
                name:kNowPlayingQueryNotification object:nil];
     _nowPlayingPage = [[SVNowPlayingViewController alloc] init];
+    _nowPlayingPage.onToggleFullScreen = ^{ [weakSelf toggleFocusMode]; };
     SVPlaylistCallbacksRetain();
     _callbacksRetained = YES;
 
@@ -298,6 +319,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _hostContainer = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 680, 560)];
     _hostContainer.translatesAutoresizingMaskIntoConstraints = NO;
 
+    _navBar = bar;
+    _navHairline = hairline;
+    _navBarHeight = [bar.heightAnchor constraintEqualToConstant:kNavBarHeight];
+    _navHairlineHeight = [hairline.heightAnchor constraintEqualToConstant:1];
+
     [bar addSubview:_sidebarToggle];
     [bar addSubview:_navButtons];
     [bar addSubview:_titleLabel];
@@ -310,7 +336,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
         [bar.topAnchor constraintEqualToAnchor:content.topAnchor],
         [bar.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [bar.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [bar.heightAnchor constraintEqualToConstant:kNavBarHeight],
+        _navBarHeight,
 
         [_sidebarToggle.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor constant:10],
         [_sidebarToggle.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
@@ -329,7 +355,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
         [hairline.topAnchor constraintEqualToAnchor:bar.bottomAnchor],
         [hairline.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
         [hairline.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-        [hairline.heightAnchor constraintEqualToConstant:1],
+        _navHairlineHeight,
 
         [_hostContainer.topAnchor constraintEqualToAnchor:hairline.bottomAnchor],
         [_hostContainer.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
@@ -351,6 +377,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)splitViewDidResize:(NSNotification *)note {
     if (!_layoutRestored) return;
+    if (_focusMode || _focusTransition || _focusSettling) return;   // focus mode must never reach the saved layout
     BOOL collapsed = _sidebarItem.isCollapsed;
     if (collapsed != _savedCollapsed) {
         _savedCollapsed = collapsed;
@@ -366,6 +393,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 }
 
 - (void)toggleSidebar:(id)sender {
+    if (_focusMode) { [self exitFocusModeForced:YES]; return; }
     _sidebarItem.animator.collapsed = !_sidebarItem.isCollapsed;
 }
 
@@ -447,6 +475,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 }
 
 - (void)revealSidebarForPlaylistAction {
+    [self exitFocusModeForced:YES];
     if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
 }
 
@@ -791,6 +820,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 - (void)setNowPlayingVisible:(BOOL)visible {
     if (visible == _nowPlayingVisible) return;
     _nowPlayingVisible = visible;
+    if (!visible) [self exitFocusModeForced:YES];
     [_nowPlayingPage setShown:visible];
     if (visible && !_escapeMonitor) {
         // Esc has no key equivalent path through the root view, so watch key-downs while the page is up.
@@ -803,6 +833,115 @@ static NSView *SVMakePlaceholder(NSString *text) {
         _escapeMonitor = nil;
     }
     [self postNowPlayingState];
+}
+
+#pragma mark Now Playing focus mode
+
+- (void)toggleFocusMode {
+    if (_focusMode) [self exitFocusModeForced:NO];
+    else [self enterFocusMode];
+}
+
+- (void)setNavChromeHidden:(BOOL)hidden {
+    _navBar.hidden = hidden;
+    _navHairline.hidden = hidden;
+    _navBarHeight.constant = hidden ? 0 : kNavBarHeight;
+    _navHairlineHeight.constant = hidden ? 0 : 1;
+}
+
+- (void)observeFullScreenOfWindow:(NSWindow *)window {
+    if (_focusWindow == window) return;
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    if (_focusWindow) {
+        for (NSNotificationName n in @[NSWindowWillEnterFullScreenNotification, NSWindowDidEnterFullScreenNotification,
+                                       NSWindowWillExitFullScreenNotification, NSWindowDidExitFullScreenNotification])
+            [nc removeObserver:self name:n object:_focusWindow];
+    }
+    _focusWindow = window;
+    [nc addObserver:self selector:@selector(windowWillEnterFullScreen:) name:NSWindowWillEnterFullScreenNotification object:window];
+    [nc addObserver:self selector:@selector(windowDidEnterFullScreen:) name:NSWindowDidEnterFullScreenNotification object:window];
+    [nc addObserver:self selector:@selector(windowWillExitFullScreen:) name:NSWindowWillExitFullScreenNotification object:window];
+    [nc addObserver:self selector:@selector(windowDidExitFullScreen:) name:NSWindowDidExitFullScreenNotification object:window];
+}
+
+- (void)enterFocusMode {
+    NSWindow *window = self.view.window;
+    if (_focusMode || _focusTransition || !_nowPlayingVisible || !window) return;
+    [self observeFullScreenOfWindow:window];
+    _focusMode = YES;
+    _focusExitPending = NO;
+    _focusWasCollapsed = _sidebarItem.isCollapsed;
+    _focusEnteredFullScreen = !(window.styleMask & NSWindowStyleMaskFullScreen);
+    _sidebarItem.collapsed = YES;
+    [self setNavChromeHidden:YES];
+    [_nowPlayingPage setFullScreenActive:YES];
+    if (_focusEnteredFullScreen) {
+        _focusTransition = YES;   // cleared by didEnter; willEnter may not fire if the toggle is refused
+        [window toggleFullScreen:nil];
+    }
+}
+
+// force: leaving the page / tearing down, which must not be lost to an animation in flight.
+- (void)exitFocusModeForced:(BOOL)force {
+    if (!_focusMode) return;
+    if (_focusTransition) {
+        if (force) _focusExitPending = YES;
+        return;
+    }
+    [self endFocusModeLeavingFullScreen:YES];
+}
+
+// Puts back the sidebar, the top strip and (if we entered it) the window state.
+- (void)endFocusModeLeavingFullScreen:(BOOL)leave {
+    if (!_focusMode) return;
+    _focusMode = NO;
+    _focusExitPending = NO;
+    _focusSettling = YES;
+    _sidebarItem.collapsed = _focusWasCollapsed;
+    [self setNavChromeHidden:NO];
+    [_nowPlayingPage setFullScreenActive:NO];
+    NSWindow *window = _focusWindow;
+    BOOL toggleBack = leave && _focusEnteredFullScreen && window && (window.styleMask & NSWindowStyleMaskFullScreen);
+    _focusEnteredFullScreen = NO;
+    if (toggleBack) {
+        _focusTransition = YES;   // cleared by didExit; the settle flag is cleared there too
+        [window toggleFullScreen:nil];
+    } else if (!_focusTransition) {
+        [self settleFocus];
+    }
+}
+
+- (void)settleFocus {
+    __weak ShellVancedController *weakSelf = self;   // may run from dealloc: never retain self
+    dispatch_async(dispatch_get_main_queue(), ^{ ShellVancedController *s = weakSelf; if (s) s->_focusSettling = NO; });
+}
+
+// The shell is leaving the window / going away: restore everything without animation guards.
+- (void)abandonFocusMode {
+    if (!_focusMode) return;
+    _focusTransition = NO;
+    [self endFocusModeLeavingFullScreen:YES];
+}
+
+- (void)windowWillEnterFullScreen:(NSNotification *)note { _focusTransition = YES; }
+
+- (void)windowDidEnterFullScreen:(NSNotification *)note {
+    _focusTransition = NO;
+    if (_focusMode && _focusExitPending) [self endFocusModeLeavingFullScreen:YES];
+}
+
+- (void)windowWillExitFullScreen:(NSNotification *)note {
+    _focusTransition = YES;
+    // The user left full screen (green button, menu, ⌃⌘F): restore, no second toggle.
+    if (_focusMode) {
+        _focusEnteredFullScreen = NO;
+        [self endFocusModeLeavingFullScreen:NO];
+    }
+}
+
+- (void)windowDidExitFullScreen:(NSNotification *)note {
+    _focusTransition = NO;
+    [self settleFocus];
 }
 
 - (void)postNowPlayingState {
@@ -826,6 +965,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
     BOOL typing = [fr isKindOfClass:[NSTextView class]] &&
         (((NSTextView *)fr).isFieldEditor || ((NSTextView *)fr).isEditable);
     if (typing) return NO;   // Esc belongs to the field (sidebar filter, rename)
+    if (_focusMode) {
+        [self exitFocusModeForced:NO];   // first Esc leaves focus mode (ignored mid-animation); the next closes the page
+        return YES;
+    }
     [self closeNowPlaying];
     return YES;
 }
@@ -914,12 +1057,17 @@ static NSView *SVMakePlaceholder(NSString *text) {
         if ([key isEqualToString:@"]"]) { [self goForward]; return YES; }
         if ([key isEqualToString:@"1"]) { [self navigateTo:Destination{DestKind::Albums, ""}]; return YES; }
         if ([key isEqualToString:@"n"]) {
+            [self exitFocusModeForced:YES];
             if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
             [_sidebar createPlaylistAndBeginRename];
             return YES;
         }
     } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [key isEqualToString:@"f"]) {
         // ⌘⇧F: "Search in Your Library" (sidebar), from any page; ⌘F stays page-local.
+        if (_focusMode) {
+            if (_focusTransition) return YES;   // mid-animation: ignore
+            [self exitFocusModeForced:NO];
+        }
         if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
         [_sidebar focusLibrarySearch];
         return YES;

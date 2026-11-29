@@ -11,8 +11,8 @@ looking at the artwork while a set plays.
 - Follows playback: cover, tint and title change when the track changes (cross-fade).
 
 **Non-goals.** No Credits card, no Next-in-queue card (the existing Up Next popup covers the
-queue). No lyrics. True full screen is left for later (approach 3 below), but the layout leaves room
-for an expand button in the header's top right.
+queue). No lyrics. Full screen (approach 3 below) is now built: an expand button in the header's top right
+puts the window into macOS full screen with the sidebar and top strip hidden; the button again or Esc restores them.
 
 **Anti-goals.** Hiding the sidebar or player bar; breaking Back/Forward; extra network requests (local
 art only, via the same album-art path the album page uses).

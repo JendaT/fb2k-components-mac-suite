@@ -717,6 +717,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Artist header**: Shows the artist's SoundCloud banner behind the photo with a readability scrim and a fade into the glass; cross-fades in when it arrives.
 - **Now Playing view**: Big rounded cover on a background tinted from the art, album name top left; follows playback with a cross-fade; opened from PlayVanced, closed by the button again, Back or Esc.
 - **Library search shortcut**: ⌘⇧F opens and focuses "Search in Your Library" from any page (shows the sidebar if hidden); ⌘F stays page search.
+- **Now Playing full screen**: Top-right button hides the sidebar and enters full screen; button again, Esc or leaving the page restores it.
 
 #### Fixed
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)
