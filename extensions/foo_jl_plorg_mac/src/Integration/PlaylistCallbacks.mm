@@ -5,6 +5,9 @@
 
 #include "PlaylistCallbacks.h"
 #import "../Core/TreeModel.h"
+// [plorg activate selftest] begin (temporary, revert before merge)
+#include "ActivateSelfTest.h"
+// [plorg activate selftest] end
 
 #include <map>
 #include <string>
@@ -129,6 +132,9 @@ public:
     // stale, so the tree reads the active playlist itself.
     void on_playlist_activate(t_size p_old, t_size p_new) override {
         (void)p_old;
+        // [plorg activate selftest] begin (temporary, revert before merge)
+        PlorgActivateSelfTestCallback(p_old, p_new);
+        // [plorg activate selftest] end
         if (p_new == pfc_infinite) return;
         @try {
             dispatch_async(dispatch_get_main_queue(), ^{
