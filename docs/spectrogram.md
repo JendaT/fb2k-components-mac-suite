@@ -183,9 +183,9 @@ splitter horizontal style=thin
 - Tile layers are added and removed with implicit animations off; the default fade on sublayer changes would otherwise blur the picture every time a tile starts
 - Nothing moves while playback is paused or stopped
 - After a resize the existing tiles stretch to the new length of the frequency axis (the height in the vertical orientation, the width in the horizontal one); new columns switch to the new pixel count once the size has held for 0.25 s
-- While the view is hidden or its window fully covered, the timer is not stopped and each tick returns early; the stream is kept
-- Stream released in `viewDidDisappear` (which also stops the timer) and at quit; recreated lazily on the next tick that draws
+- While the window is fully covered, the timer is not stopped and each tick returns early
+- Hidden (tab or page switch, a folded pane, the window minimised or ordered out): the timer stops and the picture stays; the visualisation stream is kept for as long as the view is in a window. A stream created during playback returns no audio for the current time at first (the SDK's vis.h: "shortly after visualisation_stream creation data for currently played audio might not be available yet"), presumably until the audio already queued for output has played, about one output buffer (about 3 s was seen in Spectrum with an output buffer of 3391 ms). Releasing it on every hide, as up to 0.1.1, held the picture still that long each time the panel was shown again. The stream is created when the view enters a window, hidden or not, and released when it leaves one. The display clock starts over on each show, so the new columns join the kept picture with a visible seam. The cost is that the core keeps the visualisation backend running while a hidden Spectrogram is in a window
 
 ### Lifecycle
 
-- An `initquit` service stops every live view's timer and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts
+- An `initquit` service stops every live view's timer and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts. After that no path creates a stream again (window changes and ticks check the shutdown flag first)

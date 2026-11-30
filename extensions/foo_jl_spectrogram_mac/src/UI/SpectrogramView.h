@@ -22,6 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)spectrogramViewDidMoveToWindow:(SpectrogramView *)view;
 // Sent on a double-click.
 - (void)spectrogramViewRequestsFullScreenToggle:(SpectrogramView *)view;
+// Sent when the view or an ancestor is unhidden.
+- (void)spectrogramViewDidUnhide:(SpectrogramView *)view;
 @end
 
 @interface SpectrogramView : NSView

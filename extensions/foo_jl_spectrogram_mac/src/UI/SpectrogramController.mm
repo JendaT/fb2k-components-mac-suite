@@ -190,10 +190,16 @@ namespace {
     [self startTimer];
 }
 
+// Hidden (a page or tab switch, a folded pane) or the window ordered out:
+// stop drawing but keep the stream and the picture. A new stream has no audio
+// for the first seconds of playback (SpectrogramSource.h), which was the delay
+// before the picture moved each time the panel was shown again. The clock
+// starts over, so the columns drawn after the next show join the kept picture
+// with a visible seam.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    [self suspendSource];
+    _clock.reset();
 }
 
 - (void)shutdownForQuit {
@@ -201,6 +207,7 @@ namespace {
     [self suspendSource];
 }
 
+// Releases the stream: the view left its window, or quit.
 - (void)suspendSource {
     if (_source) _source->suspend();
     _clock.reset();
@@ -355,9 +362,27 @@ static bool playbackRunning() {
 #pragma mark - SpectrogramViewDelegate
 
 - (void)spectrogramViewDidMoveToWindow:(SpectrogramView *)view {
-    // A display link is tied to its window's screen: make a new one.
-    if (view.window) [self startTimer];
-    else [self stopTimer];
+    // At quit on_quit has released the streams; creating one now would throw
+    // exception_service_not_found when the core tears down.
+    if (g_shutdown.load()) { [self stopTimer]; return; }
+    if (view.window) {
+        // Hidden or not: by the time a hidden page or folded pane is shown,
+        // the stream has its audio. A display link is tied to its window's
+        // screen: make a new one, once the view is visible.
+        _source->ensureStream();
+        if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
+    } else {
+        [self stopTimer];
+        [self suspendSource];
+    }
+}
+
+// viewDidAppear starts the timer too; this covers a panel that was hidden
+// when it entered the window, should the host not send appearance callbacks.
+- (void)spectrogramViewDidUnhide:(SpectrogramView *)view {
+    if (g_shutdown.load() || _displayLink || _timer) return;
+    if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
+    [self startTimer];
 }
 
 - (void)spectrogramViewRequestsContextMenu:(SpectrogramView *)view atPoint:(NSPoint)point {

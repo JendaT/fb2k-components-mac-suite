@@ -16,14 +16,20 @@ namespace {
 
 bool SpectrogramSource::ensureStream() {
     if (_stream.is_valid()) return true;
-    auto vm = visualisation_manager::get();
-    if (!vm.is_valid()) return false;
-    vm->create_stream(_stream, 0);
-    if (!_stream.is_valid()) return false;
-    _stream->set_channel_mode(visualisation_stream_v2::channel_mode_default);
-    _stream->request_backlog(kBacklog);
-    _lookahead = true;
-    return true;
+    try {
+        auto vm = visualisation_manager::get();
+        if (!vm.is_valid()) return false;
+        vm->create_stream(_stream, 0);
+        if (!_stream.is_valid()) return false;
+        _stream->set_channel_mode(visualisation_stream_v2::channel_mode_default);
+        _stream->request_backlog(kBacklog);
+        _lookahead = true;
+        return true;
+    } catch (...) {
+        // No visualisation manager or no v2 stream: no audio this time;
+        // now() and read() call this again.
+        return false;
+    }
 }
 
 bool SpectrogramSource::now(double& time) {

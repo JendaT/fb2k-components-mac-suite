@@ -431,6 +431,13 @@ namespace {
     }
 }
 
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if ([self.delegate respondsToSelector:@selector(spectrogramViewDidUnhide:)]) {
+        [self.delegate spectrogramViewDidUnhide:self];
+    }
+}
+
 - (void)viewDidChangeBackingProperties {
     [super viewDidChangeBackingProperties];
     // Tiles hold device pixels; another scale factor means another density.
