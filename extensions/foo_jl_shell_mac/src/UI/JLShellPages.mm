@@ -38,6 +38,15 @@ static NSString* JLShellPageTitle(NSString* element) {
     return titles[element] ?: JLShellElementDisplayName(element) ?: element;
 }
 
+NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSString*>* titles) {
+    NSMutableArray<NSString*>* resolved = [NSMutableArray array];
+    for (NSUInteger i = 0; i < elements.count; ++i) {
+        NSString* given = i < titles.count ? titles[i] : nil;
+        [resolved addObject:given.length ? given : JLShellPageTitle(elements[i])];
+    }
+    return [resolved copy];
+}
+
 /// The header's empty space shows the shell menu.
 @interface JLShellPagesHeaderView : NSView
 @end
@@ -88,12 +97,7 @@ static NSString* JLShellPageTitle(NSString* element) {
         _slot = [slot copy] ?: @"page";
         _lazy = lazy;
         _diagnostics = diagnostics;
-        NSMutableArray<NSString*>* resolved = [NSMutableArray array];
-        for (NSUInteger i = 0; i < elements.count; ++i) {
-            NSString* given = i < titles.count ? titles[i] : nil;
-            [resolved addObject:given.length ? given : JLShellPageTitle(elements[i])];
-        }
-        _titles = [resolved copy];
+        _titles = JLShellPageTitles(_elements, titles);
         _pages = [NSMutableArray array];
         _selected = -1;
     }

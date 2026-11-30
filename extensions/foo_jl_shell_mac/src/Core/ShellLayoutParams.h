@@ -14,6 +14,8 @@
 //    label);
 //  - an empty value means none in window mode. In tabs mode it means "not
 //    given", as in 0.2.0, so the 0.2.0 default applies;
+//  - sidebar_drawer= and inspector_drawer= (P12) are lists like pages=;
+//    empty or `none` means no drawer in window mode; tabs mode ignores them;
 //  - mode=tabs (any case) is tabs mode; meter=1 turns the meter on;
 //  - chrome= is retired: only whether it was given is kept, for a log line.
 //
@@ -31,12 +33,13 @@ struct LayoutParams {
     bool tabs = false, meter = false, chromeGiven = false;
     std::optional<std::string> sidebar, inspector, controls, seekbar;  // "" = none
     std::optional<std::vector<std::string>> pages, titles;
+    std::optional<std::vector<std::string>> sidebarDrawer, inspectorDrawer;  // empty = no drawer
 };
 
 LayoutParams parseLayoutParams(const std::map<std::string, std::string>& params);
 
 /// True when the line sets any region: sidebar=, pages=, titles=,
-/// inspector=, controls= or seekbar=.
+/// inspector=, controls=, seekbar=, sidebar_drawer= or inspector_drawer=.
 bool hasRegionKeys(const LayoutParams& params);
 
 }  // namespace jlshell

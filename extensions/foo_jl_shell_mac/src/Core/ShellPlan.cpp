@@ -99,6 +99,29 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         else plan.leftOut.push_back(name);
     }
 
+    // Drawers: one instance of each element, so a tab never repeats a side's
+    // element, a page or (for the inspector) a sidebar tab.
+    std::vector<std::string> shown;
+    if (plan.sidebar) shown.push_back(plan.sidebar->element);
+    if (plan.inspector) shown.push_back(plan.inspector->element);
+    for (const Region& page : plan.pages) shown.push_back(page.element);
+    const auto drawer = [&](const std::optional<Region>& side, const std::optional<std::vector<std::string>>& given,
+                            const std::vector<std::string>& stored) {
+        std::vector<std::string> tabs;
+        if (!side) return tabs;
+        for (const std::string& name : (fromLine && given) ? *given : stored) {
+            if (!resolves(name) || std::find(shown.begin(), shown.end(), name) != shown.end()) {
+                plan.leftOut.push_back(name);
+                continue;
+            }
+            tabs.push_back(name);
+            shown.push_back(name);
+        }
+        return tabs;
+    };
+    plan.sidebarDrawer = drawer(plan.sidebar, params.sidebarDrawer, settings.sidebarDrawer);
+    plan.inspectorDrawer = drawer(plan.inspector, params.inspectorDrawer, settings.inspectorDrawer);
+
     plan.look = settings.look;
     plan.fullBleed = settings.fullBleed;
     return plan;
@@ -127,6 +150,8 @@ unsigned diff(const ShellPlan& built, const ShellPlan& target) {
         changes |= Band;
     }
     if (built.pane != target.pane) changes |= Pane;
+    if (built.sidebarDrawer != target.sidebarDrawer) changes |= SidebarDrawer;
+    if (built.inspectorDrawer != target.inspectorDrawer) changes |= InspectorDrawer;
     return changes;
 }
 
@@ -141,6 +166,8 @@ std::string describeChanges(unsigned changes) {
         {SidebarElement, "sidebar-element"},
         {InspectorShown, "inspector-shown"},
         {InspectorElement, "inspector-element"},
+        {SidebarDrawer, "sidebar-drawer"},
+        {InspectorDrawer, "inspector-drawer"},
         {Pages, "pages"},
         {Band, "band"},
         {Pane, "pane"},

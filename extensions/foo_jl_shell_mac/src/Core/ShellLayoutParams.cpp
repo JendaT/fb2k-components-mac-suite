@@ -58,13 +58,18 @@ LayoutParams parseLayoutParams(const std::map<std::string, std::string>& params)
     out.controls = single("controls");
     out.seekbar = single("seekbar");
 
-    if (const auto pages = given("pages")) {
+    const auto list = [&](const char* key) -> std::optional<std::vector<std::string>> {
+        const auto v = given(key);
+        if (!v) return std::nullopt;
         std::vector<std::string> names;
-        for (const std::string& item : splitTrimmed(*pages)) {
+        for (const std::string& item : splitTrimmed(*v)) {
             if (!isNone(item)) names.push_back(item);
         }
-        out.pages = names;
-    }
+        return names;
+    };
+    out.pages = list("pages");
+    out.sidebarDrawer = list("sidebar_drawer");
+    out.inspectorDrawer = list("inspector_drawer");
 
     if (const auto titles = given("titles")) {
         // Window mode: none or empty means the built-in labels. Tabs mode
@@ -81,7 +86,7 @@ LayoutParams parseLayoutParams(const std::map<std::string, std::string>& params)
 
 bool hasRegionKeys(const LayoutParams& params) {
     return params.sidebar || params.inspector || params.controls || params.seekbar ||
-           params.pages || params.titles;
+           params.pages || params.titles || params.sidebarDrawer || params.inspectorDrawer;
 }
 
 }  // namespace jlshell

@@ -16,13 +16,16 @@
 //  Window mode's content column holds the pages over a foldable
 //  visualisation pane (UI/JLShellColumn.h): a toggle at the top right of the
 //  pages, or the shell menu, folds it open at half the column; the gap above
-//  it drags; open state and height are remembered.
+//  it drags; open state and height are remembered. The sidebar and the
+//  inspector each hold their element over a foldable drawer with tabs
+//  (UI/JLShellSide.h), with the same rules and a toggle at their top right.
 //
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
-//    preset, the sides, the look, full-bleed and the visualisations; the layout line's
-//    region parameters count only under "From the layout line". Changes
-//    apply live; only the parts that changed are rebuilt.
+//    preset, the sides, the look, full-bleed, the visualisations and the
+//    drawers' tabs; the layout line's region parameters count only under
+//    "From the layout line". Changes apply live; only the parts that
+//    changed are rebuilt.
 //  - mode=tabs: the shell as a tab manager inside a classic layout; reads
 //    the line as 0.2.0 did and no Preferences.
 //
@@ -34,6 +37,8 @@
 //    inspector=<element|none>    default biography (tabs: none)
 //    controls=<element|none>     default playback_controls (tabs: none)
 //    seekbar=<element|none>      default waveform-seekbar (tabs: none)
+//    sidebar_drawer=<element,...|none>    default the Preferences list (tabs: ignored)
+//    inspector_drawer=<element,...|none>  default the Preferences list (tabs: ignored)
 //    meter=1|0                   default 0; 1 turns on the diagnostics (frame
 //                                meter, page CPU, census, log file)
 //    chrome=                     retired: ignored, full-bleed is in Preferences

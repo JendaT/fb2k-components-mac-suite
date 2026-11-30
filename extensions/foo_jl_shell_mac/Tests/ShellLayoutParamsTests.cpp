@@ -32,6 +32,7 @@ static void testEmpty() {
     CHECK(!p.chromeGiven);
     CHECK(!p.sidebar && !p.inspector && !p.controls && !p.seekbar);
     CHECK(!p.pages && !p.titles);
+    CHECK(!p.sidebarDrawer && !p.inspectorDrawer);
     CHECK(!hasRegionKeys(p));
 }
 
@@ -111,8 +112,34 @@ static void testTitles() {
     CHECK((*parseLayoutParams({{"titles", "A,none"}}).titles == Names{"A", "none"}));
 }
 
+static void testDrawers() {
+    // Lists like pages=: items trimmed, empty and "none" items dropped, any element name.
+    const LayoutParams p = parseLayoutParams({{"sidebar_drawer", " queue_manager , ,albumlist "},
+                                              {"inspector_drawer", "cloud_browser,NONE,spectrum,lastfm_scrobbler,x"}});
+    CHECK(p.sidebarDrawer && (*p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+    CHECK(p.inspectorDrawer && (*p.inspectorDrawer == Names{"cloud_browser", "spectrum", "lastfm_scrobbler", "x"}));
+    CHECK(hasRegionKeys(p));
+    // No cap and no candidate filter in the line.
+    CHECK(parseLayoutParams({{"sidebar_drawer", "a,b,c,d,e"}}).sidebarDrawer->size() == 5);
+    // none, any case, or empty: no drawer in window mode.
+    CHECK(parseLayoutParams({{"sidebar_drawer", "none"}}).sidebarDrawer->empty());
+    CHECK(parseLayoutParams({{"inspector_drawer", " None "}}).inspectorDrawer->empty());
+    CHECK(parseLayoutParams({{"sidebar_drawer", ""}}).sidebarDrawer->empty());
+    CHECK(parseLayoutParams({{"inspector_drawer", " \t"}}).inspectorDrawer->empty());
+    // One key never sets the other.
+    CHECK(!parseLayoutParams({{"sidebar_drawer", "albumlist"}}).inspectorDrawer);
+    CHECK(!parseLayoutParams({{"inspector_drawer", "albumlist"}}).sidebarDrawer);
+    // Tabs mode parses them (the plan ignores them); empty is "not given" there, as in 0.2.0.
+    const LayoutParams t = parseLayoutParams({{"mode", "tabs"}, {"sidebar_drawer", "queue_manager"},
+                                              {"inspector_drawer", ""}});
+    CHECK(t.sidebarDrawer && (*t.sidebarDrawer == Names{"queue_manager"}));
+    CHECK(!t.inspectorDrawer);
+    CHECK(parseLayoutParams({{"mode", "tabs"}, {"sidebar_drawer", "none"}}).sidebarDrawer->empty());
+}
+
 static void testRegionKeysEach() {
-    for (const char* key : {"sidebar", "pages", "titles", "inspector", "controls", "seekbar"}) {
+    for (const char* key : {"sidebar", "pages", "titles", "inspector", "controls", "seekbar", "sidebar_drawer",
+                            "inspector_drawer"}) {
         CHECK(hasRegionKeys(parseLayoutParams({{key, "x"}})));
     }
     CHECK(!hasRegionKeys(parseLayoutParams({{"mode", "window"}, {"meter", "1"}, {"jl_host", "shell"}})));
@@ -127,6 +154,7 @@ int main() {
     testEmptyValues();
     testLists();
     testTitles();
+    testDrawers();
     testRegionKeysEach();
     std::printf("ShellLayoutParams: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

@@ -1,0 +1,152 @@
+//
+//  JLShellSide.mm
+//  foo_jl_shell
+//
+
+#import "JLShellSide.h"
+#import "JLShellPages.h"
+#import "JLShellPanel.h"
+#import "JLShellSlot.h"
+
+#include <string>
+#include <vector>
+
+/// The drawer candidates' tab titles; "" for any other element, which the
+/// pages then label themselves.
+static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
+    NSMutableArray<NSString*>* titles = [NSMutableArray array];
+    for (NSString* element in tabs) {
+        [titles addObject:@(jlshell::drawerTitle(std::string(element.UTF8String ?: "")))];
+    }
+    return titles;
+}
+
+@implementation JLShellSideViewController {
+    BOOL _inspector;
+    NSArray<NSString*>* _drawerElements;
+    JLShellPagesViewController* _topPages;     // the side's element, one page
+    JLShellPanelViewController* _topPanel;
+    JLShellPanelViewController* _drawerPanel;  // only while the drawer has tabs
+    JLShellPagesViewController* _drawerPages;
+}
+
+- (instancetype)initWithElementName:(NSString*)element
+                               slot:(NSString*)slot
+                     drawerElements:(NSArray<NSString*>*)tabs
+                          inspector:(BOOL)inspector
+                               look:(jlshell::Look)look {
+    self = [super initWithOpenKey:inspector ? jlshell::keys::kInspectorDrawerOpen : jlshell::keys::kSidebarDrawerOpen
+                        heightKey:inspector ? jlshell::keys::kInspectorDrawerHeight : jlshell::keys::kSidebarDrawerHeight
+                          logName:inspector ? @"inspector drawer" : @"sidebar drawer"];
+    if (self) {
+        _inspector = inspector;
+        _look = look;
+        _drawerElements = [tabs copy] ?: @[];
+        _topPages = [[JLShellPagesViewController alloc] initWithPageElements:@[ element ]
+                                                                      titles:@[]
+                                                                        slot:slot
+                                                                        lazy:NO
+                                                                 diagnostics:NO];
+        [self refreshDrawerChrome];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    [_topPanel showChild:_topPages];  // instantiates the side's element
+    if (_drawerElements.count) [self addDrawer];
+}
+
+#pragma mark - JLShellFoldViewController
+
+- (NSViewController*)topController {
+    _topPanel = [[JLShellPanelViewController alloc] initWithLook:_look];
+    return _topPanel;
+}
+
+/// Opening (a click, or launch with the drawer left open) creates the
+/// selected tab's element, and later each tab's on its first selection.
+- (void)foldWillOpen {
+    _drawerPages.active = YES;
+}
+
+#pragma mark - Drawer
+
+- (BOOL)hasDrawer {
+    return _drawerElements.count > 0;
+}
+
+- (JLShellSlotViewController*)sideSlot {
+    return [_topPages slotAtIndex:0];
+}
+
+- (JLShellPagesViewController*)makeDrawerPages:(NSArray<NSString*>*)tabs {
+    JLShellPagesViewController* pages = [[JLShellPagesViewController alloc] initWithPageElements:tabs
+                                                                                          titles:JLShellDrawerTabTitles(tabs)
+                                                                                            slot:@"drawer"
+                                                                                            lazy:YES
+                                                                                     diagnostics:NO];
+    pages.selectionKey = @(_inspector ? jlshell::keys::kInspectorDrawerTab : jlshell::keys::kSidebarDrawerTab);
+    pages.elementPinning = JLShellSlotPinningOverflow;
+    return pages;
+}
+
+/// The drawer panel with empty lazy pages: no tab's element is created here.
+- (void)addDrawer {
+    _drawerPages = [self makeDrawerPages:_drawerElements];
+    _drawerPanel = [[JLShellPanelViewController alloc] initWithLook:_look];
+    [_drawerPanel showChild:_drawerPages];
+    [self setBottomController:_drawerPanel];  // prepared now if the window point has passed
+}
+
+- (void)setDrawerElements:(NSArray<NSString*>*)tabs {
+    NSArray<NSString*>* list = [tabs copy] ?: @[];
+    if ([list isEqualToArray:_drawerElements]) return;
+    _drawerElements = list;
+    if (self.isViewLoaded) {
+        if (list.count == 0) {
+            [_drawerPages tearDown];  // each tab leaves the window first, while still a child
+            [self setBottomController:nil];
+            _drawerPanel = nil;
+            _drawerPages = nil;
+        } else if (_drawerPanel) {
+            // New tabs in the same drawer: the old ones go first.
+            [_drawerPages tearDown];
+            _drawerPages = [self makeDrawerPages:list];
+            [_drawerPanel showChild:_drawerPages];
+            _drawerPages.active = self.open;
+        } else {
+            [self addDrawer];
+        }
+    }
+    [self refreshDrawerChrome];
+}
+
+/// The toggle's label and tips, and whether it sits in the element's header.
+- (void)refreshDrawerChrome {
+    std::vector<std::string> titles;
+    for (NSString* title in JLShellPageTitles(_drawerElements, JLShellDrawerTabTitles(_drawerElements))) {
+        titles.emplace_back(title.UTF8String ?: "");
+    }
+    _drawerTitles = @(jlshell::joinedTitles(titles).c_str());
+    self.toggle.accessibilityLabel = _drawerTitles;
+    self.showTip = [@"Show " stringByAppendingString:_drawerTitles];
+    self.hideTip = [@"Hide " stringByAppendingString:_drawerTitles];
+    _topPages.trailingAccessory = self.hasDrawer ? self.toggle : nil;
+}
+
+#pragma mark - Look and teardown
+
+- (void)setLook:(jlshell::Look)look {
+    _look = look;
+    _topPanel.look = look;
+    _drawerPanel.look = look;
+}
+
+- (void)tearDown {
+    [_topPages tearDown];
+    [_drawerPages tearDown];
+}
+
+@end

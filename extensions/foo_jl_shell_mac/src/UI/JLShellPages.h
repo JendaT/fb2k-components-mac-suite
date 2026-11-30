@@ -21,6 +21,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// The labels pages show for `elements`: each non-empty given title, or a
+/// short built-in label, then the element's own name, then the layout name.
+NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSString*>* titles);
+
 @interface JLShellPagesViewController : NSViewController
 /// Content pages: slot "page", eager.
 - (instancetype)initWithPageElements:(NSArray<NSString*>*)elements

@@ -90,6 +90,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     BOOL _minimumsLowered;       // open in a column too short for the usual minimums
     BOOL _minimumsRestorePending;
     CGFloat _knownHeight;        // the open bottom's height before a drag
+    NSUInteger _toggleCount;     // which toggle an animation's completion belongs to
 }
 
 - (instancetype)initWithOpenKey:(const char*)openKey heightKey:(const char*)heightKey logName:(NSString*)logName {
@@ -281,6 +282,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     [self syncToggle];
 
     NSSplitViewItem* item = _bottomItem;
+    const NSUInteger toggle = ++_toggleCount;
     const BOOL animate = self.view.window && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     if (open) {
         // The height comes from the column as it is now, before anything
@@ -288,18 +290,33 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         const CGFloat height = [self wantedHeight];
         if (animate) {
             [self fitFoldedAt:height];
+            // Animated under constraints too, like unfoldAt:. AppKit's own
+            // animated unfold (PreferResizingSiblingsWithFixedSplitView)
+            // judges the fit against the tallest minimum anywhere in the
+            // window, not this column's: with another column's fold open
+            // (its minimum 160 + 8 + 120), it grows the window by the whole
+            // height plus the gap even when this column holds it (found
+            // offscreen, P12: sidebar drawer open, pane opened in a 600 pt
+            // window: +242 pt). The constraint animation never moves the
+            // window and still animates.
+            item.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
             __weak JLShellFoldViewController* weakSelf = self;
             [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
                 context.duration = kFoldAnimation;
                 item.animator.collapsed = NO;
             } completionHandler:^{
-                [weakSelf foldDidEnd:YES];
+                JLShellFoldViewController* strongSelf = weakSelf;
+                if (!strongSelf || strongSelf->_toggleCount != toggle) return;  // toggled again meanwhile
+                item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+                [strongSelf foldDidEnd:YES];
             }];
         } else {
             [self unfoldAt:height];
             [self foldDidEnd:YES];
         }
     } else if (animate) {
+        // A fold may start before an animated open's completion has run.
+        item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
         __weak JLShellFoldViewController* weakSelf = self;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
             context.duration = kFoldAnimation;
@@ -308,6 +325,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
             [weakSelf foldDidEnd:NO];
         }];
     } else {
+        item.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
         item.collapsed = YES;
         [_split.splitView layoutSubtreeIfNeeded];
         [self foldDidEnd:NO];
@@ -362,7 +380,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 /// folded at, which a window resize, a preset switch or leaving full screen
 /// may have left too tall for the column. So the folded bottom is set to
 /// `height` first, unfolded and folded again with nothing drawn, and keeps
-/// the minimums for it; the animated unfold then restores a height that fits.
+/// the minimums for it; the animated unfold then restores this height.
 - (void)fitFoldedAt:(CGFloat)height {
     [self unfoldAt:height];
     _bottomItem.collapsed = YES;

@@ -5,6 +5,7 @@
 
 #include "ShellSettings.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace jlshell {
@@ -28,6 +29,18 @@ bool readBool(const std::map<std::string, std::string>& stored, const char* key,
 char lowerAscii(char c) {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
+
+bool isDrawerCandidate(const std::string& name) {
+    for (const DrawerCandidate& candidate : drawerCandidates()) {
+        if (name == candidate.element) return true;
+    }
+    return false;
+}
+
+/// A stored drawer list (parseSettings' rule); `fallback` when absent or
+/// when no candidate is left.
+std::vector<std::string> readDrawer(const std::map<std::string, std::string>& stored, const char* key,
+                                    const std::vector<std::string>& fallback);
 
 }  // namespace
 
@@ -56,8 +69,38 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kFullBleed, true},
         {keys::kAppearance, false},
         {keys::kVisElements, false},
+        {keys::kSidebarDrawer, false},
+        {keys::kInspectorDrawer, false},
     };
     return table;
+}
+
+const std::vector<DrawerCandidate>& drawerCandidates() {
+    static const std::vector<DrawerCandidate> table{
+        {"queue_manager", "Queue"},
+        {"albumlist", "Library"},
+        {"lastfm_scrobbler", "Last.fm"},
+        {"tidal-browser", "Tidal"},
+        {"cloud_browser", "Cloud"},
+    };
+    return table;
+}
+
+const char* drawerTitle(const std::string& element) {
+    for (const DrawerCandidate& candidate : drawerCandidates()) {
+        if (element == candidate.element) return candidate.title;
+    }
+    return "";
+}
+
+const std::vector<std::string>& defaultSidebarDrawer() {
+    static const std::vector<std::string> list{"queue_manager", "albumlist"};
+    return list;
+}
+
+const std::vector<std::string>& defaultInspectorDrawer() {
+    static const std::vector<std::string> list{"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
+    return list;
 }
 
 const std::vector<VisCandidate>& visCandidates() {
@@ -86,6 +129,15 @@ const char* presetToStored(Preset preset) {
 
 const char* lookToStored(Look look) {
     return look == Look::Solid ? "solid" : "glass";
+}
+
+std::string joinedTitles(const std::vector<std::string>& titles) {
+    std::string out;
+    for (size_t i = 0; i < titles.size(); ++i) {
+        if (i > 0) out += (i + 1 == titles.size()) ? " and " : ", ";
+        out += titles[i];
+    }
+    return out;
 }
 
 std::string visToStored(const std::vector<std::string>& vis) {
@@ -148,7 +200,32 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
         }
     }
 
+    settings.sidebarDrawer = readDrawer(stored, keys::kSidebarDrawer, settings.sidebarDrawer);
+    settings.inspectorDrawer = readDrawer(stored, keys::kInspectorDrawer, settings.inspectorDrawer);
+
     return settings;
 }
+
+namespace {
+
+std::vector<std::string> readDrawer(const std::map<std::string, std::string>& stored, const char* key,
+                                    const std::vector<std::string>& fallback) {
+    const std::string* value = findValue(stored, key);
+    if (!value) return fallback;
+    const std::string text = trimmed(*value);
+    if (equalsIgnoringCase(text, "none")) return {};
+    std::vector<std::string> list;
+    size_t start = 0;
+    while (start <= text.size() && list.size() < kDrawerTabsMax) {
+        size_t comma = text.find(',', start);
+        if (comma == std::string::npos) comma = text.size();
+        const std::string name = trimmed(text.substr(start, comma - start));
+        if (isDrawerCandidate(name) && std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+        start = comma + 1;
+    }
+    return list.empty() ? fallback : list;
+}
+
+}  // namespace
 
 }  // namespace jlshell

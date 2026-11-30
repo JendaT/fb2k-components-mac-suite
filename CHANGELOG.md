@@ -1101,12 +1101,13 @@ First release, contributed by @Scannou (#56).
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls) or "Waveform on top" (full-width waveform with its ruler), switched live; sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid, switched live; rounded panels, Liquid Glass on the player bar (macOS 26 and later).
 - **Visualisation pane**: a button above the playlist folds Spectrum and Vectorscope open below it; resizable, remembered, never changes the window's size when it opens, chosen in Preferences.
+- **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs (Queue and Library on the left, Last.fm, Tidal and Cloud on the right); remembered, never changes the window's size when it opens.
 
 #### Changed
 - **Layout line**: Region keys count only under "From the layout line"; `chrome=` is ignored; tabs mode reads the line as before.
 - **Default pages**: Playlist and Now Playing; Spectrum moved into the visualisation pane.
 - **Missing components**: A default component that isn't installed is left out instead of showing a placeholder.
-- **Slot names**: `jl_slot` is `bar`, `top`, `pane`, `page`, `sidebar` or `inspector`; `transport` is gone.
+- **Slot names**: `jl_slot` is `bar`, `top`, `pane`, `page`, `sidebar`, `inspector` or `drawer`; `transport` is gone.
 - **Diagnostics**: Only with `meter=1`, now off by default.
 
 #### Removed

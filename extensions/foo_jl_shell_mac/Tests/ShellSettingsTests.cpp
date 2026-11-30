@@ -30,7 +30,8 @@ using Names = std::vector<std::string>;
 
 static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
     return a.preset == b.preset && a.look == b.look && a.sidebar == b.sidebar &&
-           a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis;
+           a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis &&
+           a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer;
 }
 
 static void testDefaults() {
@@ -41,6 +42,8 @@ static void testDefaults() {
     CHECK(s.inspector);
     CHECK(s.fullBleed);
     CHECK((s.vis == Names{"spectrum", "vectorscope"}));
+    CHECK((s.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+    CHECK((s.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
 }
 
 static void testKnownValues() {
@@ -67,6 +70,8 @@ static void testUnknownValues() {
         {keys::kShowInspector, ""},
         {keys::kFullBleed, "yes"},
         {keys::kVisElements, ""},
+        {keys::kSidebarDrawer, ""},
+        {keys::kInspectorDrawer, " , "},
         {"unrelated", "1"},
     });
     CHECK(sameSettings(s, ShellSettings()));
@@ -123,6 +128,8 @@ static void testRoundTrip() {
     s.inspector = true;
     s.fullBleed = false;
     s.vis = {"vectorscope"};
+    s.sidebarDrawer = {"albumlist"};
+    s.inspectorDrawer = {};
     const Stored stored{
         {keys::kLayoutPreset, presetToStored(s.preset)},
         {keys::kAppearance, lookToStored(s.look)},
@@ -130,13 +137,15 @@ static void testRoundTrip() {
         {keys::kShowInspector, s.inspector ? "1" : "0"},
         {keys::kFullBleed, s.fullBleed ? "1" : "0"},
         {keys::kVisElements, visToStored(s.vis)},
+        {keys::kSidebarDrawer, visToStored(s.sidebarDrawer)},
+        {keys::kInspectorDrawer, visToStored(s.inspectorDrawer)},
     };
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
 static void testKeyTable() {
     const auto& table = settingKeys();
-    CHECK(table.size() == 6);
+    CHECK(table.size() == 8);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
@@ -168,9 +177,110 @@ static void testStateKeysAreNotSettings() {
         CHECK(std::strcmp(key.name, keys::kPaneHeight) != 0);
         CHECK(std::strcmp(key.name, keys::kSidebarWidth) != 0);
         CHECK(std::strcmp(key.name, keys::kInspectorWidth) != 0);
+        for (const char* state : {keys::kSidebarDrawerOpen, keys::kSidebarDrawerHeight, keys::kSidebarDrawerTab,
+                                  keys::kInspectorDrawerOpen, keys::kInspectorDrawerHeight, keys::kInspectorDrawerTab}) {
+            CHECK(std::strcmp(key.name, state) != 0);
+        }
     }
     CHECK(std::strcmp(keys::kPaneOpen, "pane_open") == 0);
     CHECK(std::strcmp(keys::kPaneHeight, "pane_height") == 0);
+    CHECK(std::strcmp(keys::kSidebarDrawerOpen, "sidebar_drawer_open") == 0);
+    CHECK(std::strcmp(keys::kSidebarDrawerHeight, "sidebar_drawer_height") == 0);
+    CHECK(std::strcmp(keys::kSidebarDrawerTab, "sidebar_drawer_tab") == 0);
+    CHECK(std::strcmp(keys::kInspectorDrawerOpen, "inspector_drawer_open") == 0);
+    CHECK(std::strcmp(keys::kInspectorDrawerHeight, "inspector_drawer_height") == 0);
+    CHECK(std::strcmp(keys::kInspectorDrawerTab, "inspector_drawer_tab") == 0);
+}
+
+// --- drawers (P12) ---------------------------------------------------------
+
+static const Names kSidebarDefault{"queue_manager", "albumlist"};
+static const Names kInspectorDefault{"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
+
+static void testDrawerKeys() {
+    CHECK(std::strcmp(keys::kSidebarDrawer, "sidebar_drawer") == 0);
+    CHECK(std::strcmp(keys::kInspectorDrawer, "inspector_drawer") == 0);
+    bool sidebar = false, inspector = false;
+    for (const SettingKey& key : settingKeys()) {
+        if (std::strcmp(key.name, keys::kSidebarDrawer) == 0) sidebar = !key.isInt;
+        if (std::strcmp(key.name, keys::kInspectorDrawer) == 0) inspector = !key.isInt;
+    }
+    CHECK(sidebar && inspector);  // both settings, stored as strings
+}
+
+static void testDrawerCandidates() {
+    const auto& c = drawerCandidates();
+    CHECK(c.size() == 5);
+    const char* const elements[] = {"queue_manager", "albumlist", "lastfm_scrobbler", "tidal-browser", "cloud_browser"};
+    const char* const titles[] = {"Queue", "Library", "Last.fm", "Tidal", "Cloud"};
+    for (size_t i = 0; i < c.size() && i < 5; ++i) {
+        CHECK(std::strcmp(c[i].element, elements[i]) == 0);
+        CHECK(std::strcmp(c[i].title, titles[i]) == 0);
+        CHECK(std::strcmp(drawerTitle(elements[i]), titles[i]) == 0);
+    }
+    CHECK(std::strcmp(drawerTitle("plorg"), "") == 0);
+    CHECK(std::strcmp(drawerTitle("Queue_Manager"), "") == 0);  // layout names match exactly
+    CHECK(std::strcmp(drawerTitle(""), "") == 0);
+    CHECK(kDrawerTabsMax == 3);
+    CHECK(defaultSidebarDrawer() == kSidebarDefault);
+    CHECK(defaultInspectorDrawer() == kInspectorDefault);
+}
+
+static void testDrawerParse() {
+    const auto sidebar = [](const char* value) { return parseSettings({{keys::kSidebarDrawer, value}}).sidebarDrawer; };
+    const auto inspector = [](const char* value) {
+        return parseSettings({{keys::kInspectorDrawer, value}}).inspectorDrawer;
+    };
+    // Absent: the default.
+    CHECK(parseSettings({}).sidebarDrawer == kSidebarDefault);
+    CHECK(parseSettings({}).inspectorDrawer == kInspectorDefault);
+    // "none", any case, trimmed: empty.
+    CHECK(sidebar("none").empty());
+    CHECK(sidebar(" NONE\t").empty());
+    CHECK(inspector("None").empty());
+    // The stored order is kept, any candidate in either drawer.
+    CHECK((sidebar("albumlist,queue_manager") == Names{"albumlist", "queue_manager"}));
+    CHECK((inspector("cloud_browser,lastfm_scrobbler") == Names{"cloud_browser", "lastfm_scrobbler"}));
+    CHECK((sidebar("tidal-browser") == Names{"tidal-browser"}));
+    // Duplicates are dropped.
+    CHECK((sidebar("albumlist,albumlist,queue_manager") == Names{"albumlist", "queue_manager"}));
+    // At most three, after filtering and deduplication.
+    CHECK((inspector("cloud_browser,tidal-browser,lastfm_scrobbler,queue_manager") ==
+           Names{"cloud_browser", "tidal-browser", "lastfm_scrobbler"}));
+    CHECK((inspector("plorg,cloud_browser,cloud_browser,tidal-browser,albumlist,queue_manager") ==
+           Names{"cloud_browser", "tidal-browser", "albumlist"}));
+    // Unknown names and wrong-case names are dropped.
+    CHECK((sidebar("plorg,queue_manager,spectrum") == Names{"queue_manager"}));
+    CHECK((sidebar("Queue_Manager,albumlist") == Names{"albumlist"}));
+    // No candidate left: the default.
+    CHECK(sidebar("plorg") == kSidebarDefault);
+    CHECK(sidebar("ALBUMLIST") == kSidebarDefault);
+    CHECK(sidebar("") == kSidebarDefault);
+    CHECK(inspector(",,") == kInspectorDefault);
+    // A "none" item inside a list is an unknown name.
+    CHECK((sidebar("none,albumlist") == Names{"albumlist"}));
+    // Whitespace around items and the value.
+    CHECK((sidebar("  albumlist , \tqueue_manager  ") == Names{"albumlist", "queue_manager"}));
+    // One key never moves the other.
+    const ShellSettings s = parseSettings({{keys::kSidebarDrawer, "none"}});
+    CHECK(s.sidebarDrawer.empty() && s.inspectorDrawer == kInspectorDefault);
+}
+
+static void testDrawerRoundTrip() {
+    for (const Names& list : {Names{}, Names{"albumlist"}, Names{"queue_manager", "albumlist"},
+                              Names{"cloud_browser", "queue_manager", "lastfm_scrobbler"}, kInspectorDefault}) {
+        CHECK(parseSettings({{keys::kSidebarDrawer, visToStored(list)}}).sidebarDrawer == list);
+        CHECK(parseSettings({{keys::kInspectorDrawer, visToStored(list)}}).inspectorDrawer == list);
+    }
+    CHECK(visToStored(kInspectorDefault) == "lastfm_scrobbler,tidal-browser,cloud_browser");
+}
+
+static void testJoinedTitles() {
+    CHECK(joinedTitles({}) == "");
+    CHECK(joinedTitles({"Queue"}) == "Queue");
+    CHECK(joinedTitles({"Queue", "Library"}) == "Queue and Library");
+    CHECK(joinedTitles({"Last.fm", "Tidal", "Cloud"}) == "Last.fm, Tidal and Cloud");
+    CHECK(joinedTitles({"A", "B", "C", "D"}) == "A, B, C and D");
 }
 
 static void testHelpers() {
@@ -191,6 +301,11 @@ int main() {
     testKeyTable();
     testCandidates();
     testStateKeysAreNotSettings();
+    testDrawerKeys();
+    testDrawerCandidates();
+    testDrawerParse();
+    testDrawerRoundTrip();
+    testJoinedTitles();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

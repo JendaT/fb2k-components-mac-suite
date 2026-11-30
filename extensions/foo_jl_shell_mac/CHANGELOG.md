@@ -10,12 +10,13 @@ All notable changes to JL Shell will be documented in this file.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls, slim waveform) or "Waveform on top" (full-width waveform with its ruler, controls in the bar below), switched live; panels sit 8 pt apart and sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid in Preferences, switched live; regions are rounded panels on a blurred window background, Liquid Glass only on the player bar and waveform band (macOS 26 and later); Reduce Transparency uses Solid.
 - **Visualisation pane**: the button at the top right of the playlist folds Spectrum and Vectorscope open below it, at half the column; drag the gap to resize; open state and height are remembered; opening it never changes the window's size, the height is fitted to the column; Preferences picks which visualisations it shows.
+- **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs: Queue and Library (Album List) on the left, Last.fm, Tidal and Cloud on the right; a tab starts only when first shown; open state, height and tab are remembered; opening never changes the window's size; `sidebar_drawer=` and `inspector_drawer=` set the tabs under "From the layout line".
 
 ### Changed
 - **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and no Preferences.
 - **Default pages**: Playlist and Now Playing; Spectrum moved into the visualisation pane (tabs mode keeps `simplaylist,albumart_ext,spectrum`).
 - **Missing components**: A default component that isn't installed is left out, with one console line, instead of showing a placeholder; a name typed in the layout line still shows one.
-- **Slot names**: Hosted components get `jl_slot` `bar`, `top`, `pane`, `page`, `sidebar` or `inspector`; the prototype's `transport` is gone.
+- **Slot names**: Hosted components get `jl_slot` `bar`, `top`, `pane`, `page`, `sidebar`, `inspector` or `drawer`; the prototype's `transport` is gone.
 - **Diagnostics**: Frame meter, page CPU, census and the log file only with `meter=1`, now off by default in both modes.
 
 ### Removed

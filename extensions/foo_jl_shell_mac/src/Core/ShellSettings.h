@@ -26,11 +26,19 @@ inline constexpr const char* kShowInspector = "show_inspector"; // int 0/1
 inline constexpr const char* kFullBleed = "full_bleed";         // int 0/1
 inline constexpr const char* kAppearance = "appearance";        // string: glass, solid
 inline constexpr const char* kVisElements = "vis_elements";     // string: comma list, or "none"
+inline constexpr const char* kSidebarDrawer = "sidebar_drawer";     // string: drawer candidates in tab order, or "none"
+inline constexpr const char* kInspectorDrawer = "inspector_drawer"; // string: the same
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
 inline constexpr const char* kPaneOpen = "pane_open";             // int 0/1: the visualisation pane is open
 inline constexpr const char* kPaneHeight = "pane_height";         // int pt, 0 = half the column
+inline constexpr const char* kSidebarDrawerOpen = "sidebar_drawer_open";         // int 0/1
+inline constexpr const char* kSidebarDrawerHeight = "sidebar_drawer_height";     // int pt, 0 = half the column
+inline constexpr const char* kSidebarDrawerTab = "sidebar_drawer_tab";           // string: element name, "" = first tab
+inline constexpr const char* kInspectorDrawerOpen = "inspector_drawer_open";     // int 0/1
+inline constexpr const char* kInspectorDrawerHeight = "inspector_drawer_height"; // int pt, 0 = half the column
+inline constexpr const char* kInspectorDrawerTab = "inspector_drawer_tab";       // string: element name, "" = first tab
 }
 
 struct SettingKey {
@@ -58,24 +66,53 @@ const std::vector<VisCandidate>& visCandidates();
 /// for a name that isn't a candidate.
 PaneKind paneKindOf(const std::string& element);
 
+/// What a side's bottom drawer may show (P12), in Preferences menu order.
+struct DrawerCandidate {
+    const char* element;  // layout name
+    const char* title;    // tab title
+};
+
+const std::vector<DrawerCandidate>& drawerCandidates();
+
+/// The candidate's tab title, or "" for a name that isn't a candidate.
+const char* drawerTitle(const std::string& element);
+
+/// Most tabs a stored drawer list keeps (the layout line has no cap).
+inline constexpr size_t kDrawerTabsMax = 3;
+
+/// The stored lists' defaults.
+const std::vector<std::string>& defaultSidebarDrawer();
+const std::vector<std::string>& defaultInspectorDrawer();
+
 struct ShellSettings {
     Preset preset = Preset::BarBottom;
     Look look = Look::Glass;
     bool sidebar = true, inspector = true, fullBleed = true;
     std::vector<std::string> vis{"spectrum", "vectorscope"};  // candidate order, no duplicates
+    /// Drawer candidates in tab order: no duplicates, at most kDrawerTabsMax.
+    std::vector<std::string> sidebarDrawer = defaultSidebarDrawer();
+    std::vector<std::string> inspectorDrawer = defaultInspectorDrawer();
 };
 
 /// `stored` maps a key name to its stored value as text (ints as decimal);
 /// an absent key is not in the map. Absent or unknown values read as the
-/// default. vis_elements: "none" means empty; otherwise the names that are
-/// candidates, in candidate order; a list with no candidate reads as the
-/// default.
+/// default; enum values are trimmed and compared exactly. vis_elements:
+/// "none" (any case) means empty; otherwise the names that are candidates,
+/// in candidate order; a list with no candidate reads as the default.
+/// sidebar_drawer and inspector_drawer: "none" (any case) means empty;
+/// otherwise the names that exactly match a drawer candidate, in the stored
+/// order, without duplicates, at most kDrawerTabsMax; a list with no
+/// candidate reads as the default.
 ShellSettings parseSettings(const std::map<std::string, std::string>& stored);
 
 const char* presetToStored(Preset preset);
 const char* lookToStored(Look look);
-/// "none" when empty, otherwise the names joined with commas.
+/// "none" when empty, otherwise the names joined with commas (also the
+/// drawer lists' stored form).
 std::string visToStored(const std::vector<std::string>& vis);
+
+/// Titles joined for a sentence: "A", "A and B", "A, B and C"; "" for none.
+std::string joinedTitles(const std::vector<std::string>& titles);
 
 /// ASCII whitespace (space, tab) trimmed from both ends.
 std::string trimmed(const std::string& text);

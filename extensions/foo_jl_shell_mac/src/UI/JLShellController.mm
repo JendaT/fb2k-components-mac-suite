@@ -11,6 +11,7 @@
 #import "JLShellMenu.h"
 #import "JLShellPages.h"
 #import "JLShellPanel.h"
+#import "JLShellSide.h"
 #import "JLShellSlot.h"
 #import "JLShellTheme.h"
 #import "JLShellTransport.h"
@@ -60,6 +61,11 @@ static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const std::string& name : names) [out addObject:JLShellString(name)];
     return out;
+}
+
+/// "a,b" or "none".
+static NSString* JLShellListText(const std::vector<std::string>& names) {
+    return names.empty() ? @"none" : [JLShellNames(names) componentsJoinedByString:@","];
 }
 
 static NSString* JLShellRegionText(const std::optional<jlshell::Region>& region) {
@@ -320,14 +326,14 @@ static void JLShellShowPreferences(void) {
     NSString* mode = _plan.tabs ? @"tabs mode"
                                 : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
                                    jlshell::presetToStored(_preset), JLShellLookText(_plan.look, _look)];
-    NSString* pane = _plan.pane.empty() ? @"none" : [JLShellNames(_plan.pane) componentsJoinedByString:@","];
-    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ full-bleed=%@ meter=%@",
+    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ drawers sidebar=%@ inspector=%@ full-bleed=%@ meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
                 JLShellRegionText(_plan.inspector), (_plan.inspector && !_plan.inspectorShown) ? @" (hidden)" : @"",
                 JLShellBandRegionText(_plan.controls, _plan.controlsEdge),
-                JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), pane,
+                JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
+                JLShellListText(_plan.sidebarDrawer), JLShellListText(_plan.inspectorDrawer),
                 _plan.fullBleed ? @"on" : @"off", _plan.meter ? @"on" : @"off"]);
 
     if (_plan.meter) {
@@ -354,7 +360,8 @@ static void JLShellShowPreferences(void) {
     if (!_plan.leftOut.empty()) {
         NSMutableArray<NSString*>* names = [NSMutableArray array];
         for (const std::string& name : _plan.leftOut) [names addObject:JLShellString(name)];
-        JLShellLog([NSString stringWithFormat:@"left out (not installed): %@", [names componentsJoinedByString:@", "]]);
+        JLShellLog([NSString stringWithFormat:@"left out (not installed, or a drawer tab shown elsewhere): %@",
+                    [names componentsJoinedByString:@", "]]);
     }
 }
 
@@ -374,7 +381,7 @@ static void JLShellShowPreferences(void) {
     (void)_split.view;
 
     if (_plan.sidebar) {
-        _sidebarItem = [self sideItemFor:*_plan.sidebar inspector:NO shown:_plan.sidebarShown];
+        _sidebarItem = [self sideItemFor:*_plan.sidebar inspector:NO shown:_plan.sidebarShown drawer:_plan.sidebarDrawer];
         [_split addSplitViewItem:_sidebarItem];
     }
 
@@ -404,7 +411,10 @@ static void JLShellShowPreferences(void) {
     [_split addSplitViewItem:contentItem];
 
     if (_plan.inspector) {
-        _inspectorItem = [self sideItemFor:*_plan.inspector inspector:YES shown:_plan.inspectorShown];
+        _inspectorItem = [self sideItemFor:*_plan.inspector
+                                 inspector:YES
+                                     shown:_plan.inspectorShown
+                                    drawer:_plan.inspectorDrawer];
         [_split addSplitViewItem:_inspectorItem];
     }
 
@@ -422,13 +432,22 @@ static void JLShellShowPreferences(void) {
     [NSLayoutConstraint activateConstraints:edges];
 }
 
-- (NSSplitViewItem*)sideItemFor:(const jlshell::Region&)region inspector:(BOOL)inspector shown:(BOOL)shown {
+/// `tabs`: the drawer list of the plan the item is built for (window mode).
+- (NSSplitViewItem*)sideItemFor:(const jlshell::Region&)region
+                      inspector:(BOOL)inspector
+                          shown:(BOOL)shown
+                         drawer:(const std::vector<std::string>&)tabs {
     NSString* element = JLShellString(region.element);
     NSString* slotName = inspector ? @"inspector" : @"sidebar";
-    // Window mode: a panel around the slot. Tabs mode: the slot alone, as in 0.2.0.
+    // Window mode: the element in a panel over its drawer. Tabs mode: the
+    // slot alone, as in 0.2.0.
     NSViewController* controller =
         _plan.tabs ? [[JLShellSlotViewController alloc] initWithElementName:element slot:slotName]
-                   : [[JLShellPanelViewController alloc] initWithElementName:element slot:slotName look:_look.look];
+                   : [[JLShellSideViewController alloc] initWithElementName:element
+                                                                       slot:slotName
+                                                             drawerElements:JLShellNames(tabs)
+                                                                  inspector:inspector
+                                                                       look:_look.look];
     NSSplitViewItem* item = nil;
     if (_plan.tabs) {
         // 0.2.0's items (D347): the system sidebar and inspector, which a
@@ -546,7 +565,7 @@ static void JLShellShowPreferences(void) {
     const jlshell::ShellPlan target = jlshell::makePlan(settings, _layout, JLShellResolver());
     const unsigned changes = jlshell::diff(_plan, target);
 
-    // Apply order: Chrome, Restyle, Sidebar, Inspector, Pages, Band, Pane.
+    // Apply order: Chrome, Restyle, Sidebar, Inspector, drawers, Pages, Band, Pane.
     if (changes & jlshell::Chrome) [self applyFullBleed:target.fullBleed];
     if (changes & jlshell::Restyle) [self applyLook:target.look];
     if (changes & (jlshell::SidebarShown | jlshell::SidebarElement)) {
@@ -554,6 +573,11 @@ static void JLShellShowPreferences(void) {
     }
     if (changes & (jlshell::InspectorShown | jlshell::InspectorElement)) {
         [self applySide:YES target:target elementChanged:(changes & jlshell::InspectorElement) != 0];
+    }
+    // A side rebuilt above already has the target's list, so this is a no-op there.
+    if (changes & jlshell::SidebarDrawer) [[self sideOfItem:_sidebarItem] setDrawerElements:JLShellNames(target.sidebarDrawer)];
+    if (changes & jlshell::InspectorDrawer) {
+        [[self sideOfItem:_inspectorItem] setDrawerElements:JLShellNames(target.inspectorDrawer)];
     }
     if (changes & jlshell::Pages) [_column showPages:[self pagesForPlan:target]];
     // Elements or edges: Playback Controls and the seekbar come back in their
@@ -599,6 +623,7 @@ static void JLShellShowPreferences(void) {
         if ([item.viewController isKindOfClass:[JLShellPanelViewController class]]) {
             ((JLShellPanelViewController*)item.viewController).look = look.look;
         }
+        [self sideOfItem:item].look = look.look;  // both panels, loaded or not
     }
     _column.look = look.look;  // the pages panel and the pane's panels, folded or not
     if (_split.isViewLoaded) JLShellRestylePanels(_split.view, look.look);
@@ -637,13 +662,24 @@ static void JLShellShowPreferences(void) {
     CGFloat width = [self wantedWidthForInspector:inspector];
     if (item) {
         if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
-        [[self slotControllerOfItem:item] tearDown];
+        JLShellSideViewController* side = [self sideOfItem:item];
+        if (side) {
+            [side tearDown];  // the element and every created drawer tab
+        } else {
+            [[self slotControllerOfItem:item] tearDown];
+        }
         [_split removeSplitViewItem:item];
         item = nil;
     }
     if (region) {
-        item = [self sideItemFor:*region inspector:inspector shown:shown];
+        // The target's drawer list: the drawer step after this one finds it
+        // already there (the drawer's own state survives in its keys).
+        item = [self sideItemFor:*region
+                       inspector:inspector
+                           shown:shown
+                          drawer:inspector ? target.inspectorDrawer : target.sidebarDrawer];
         [_split insertSplitViewItem:item atIndex:inspector ? (NSInteger)_split.splitViewItems.count : 0];
+        if (_windowTurnPassed) [[self sideOfItem:item] prepareFold];
         if (shown) {
             // One turn later, once the split has laid the new item out.
             __weak JLShellController* weakSelf = self;
@@ -683,14 +719,21 @@ static void JLShellShowPreferences(void) {
 }
 
 /// The slot a side item hosts: the item's controller in tabs mode, the
-/// panel's slot in window mode.
+/// side container's element slot in window mode.
 - (nullable JLShellSlotViewController*)slotControllerOfItem:(NSSplitViewItem*)item {
     NSViewController* controller = item.viewController;
     if ([controller isKindOfClass:[JLShellSlotViewController class]]) return (JLShellSlotViewController*)controller;
+    if (JLShellSideViewController* side = [self sideOfItem:item]) return side.sideSlot;
     if ([controller isKindOfClass:[JLShellPanelViewController class]]) {
         return ((JLShellPanelViewController*)controller).slotController;
     }
     return nil;
+}
+
+/// A window-mode side item's container (element over drawer); nil otherwise.
+- (nullable JLShellSideViewController*)sideOfItem:(nullable NSSplitViewItem*)item {
+    NSViewController* controller = item.viewController;
+    return [controller isKindOfClass:[JLShellSideViewController class]] ? (JLShellSideViewController*)controller : nil;
 }
 
 #pragma mark - Side widths
@@ -793,8 +836,11 @@ static void JLShellShowPreferences(void) {
         if (!strongSelf || strongSelf->_windowTurnPassed) return;
         strongSelf->_windowTurnPassed = YES;
         [strongSelf applyInitialWidths];
-        // Independently of whether the widths fit yet.
+        // Independently of whether the widths fit yet. A hidden side isn't
+        // loaded by this; it finishes on its first show.
         [strongSelf->_column preparePane];
+        [[strongSelf sideOfItem:strongSelf->_sidebarItem] prepareFold];
+        [[strongSelf sideOfItem:strongSelf->_inspectorItem] prepareFold];
     });
 }
 
@@ -834,17 +880,47 @@ static void JLShellShowPreferences(void) {
     // In tabs mode the shell is one element among others, and no Preferences apply to it.
     if (_layout.tabs) return nil;
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
+    // Groups, with a separator only between groups that have items.
+    NSMutableArray<NSMutableArray<NSMenuItem*>*>* groups = [NSMutableArray array];
+
+    // Visualisations.
+    NSMutableArray<NSMenuItem*>* vis = [NSMutableArray array];
     if (_column.hasPane) {
-        NSMenuItem* pane = [menu addItemWithTitle:_column.paneOpen ? @"Hide Visualisations" : @"Show Visualisations"
-                                           action:@selector(togglePane:)
-                                    keyEquivalent:@""];
+        NSMenuItem* pane = [[NSMenuItem alloc] initWithTitle:_column.paneOpen ? @"Hide Visualisations" : @"Show Visualisations"
+                                                      action:@selector(togglePane:)
+                                               keyEquivalent:@""];
         pane.target = _column;
-        [menu addItem:[NSMenuItem separatorItem]];
+        [vis addObject:pane];
     }
-    NSMenuItem* item = [menu addItemWithTitle:@"JL Shell Preferences…"
-                                       action:@selector(showShellPreferences:)
-                                keyEquivalent:@""];
-    item.target = self;
+    [groups addObject:vis];
+
+    // Drawers, sidebar first: each side shown whose drawer has tabs.
+    NSMutableArray<NSMenuItem*>* drawers = [NSMutableArray array];
+    const struct {
+        NSSplitViewItem* item;
+        bool shown;
+    } sides[] = {{_sidebarItem, _plan.sidebarShown}, {_inspectorItem, _plan.inspectorShown}};
+    for (const auto& entry : sides) {
+        JLShellSideViewController* side = entry.shown ? [self sideOfItem:entry.item] : nil;
+        if (!side.hasDrawer) continue;
+        NSString* title = [(side.open ? @"Hide " : @"Show ") stringByAppendingString:side.drawerTitles];
+        NSMenuItem* drawer = [[NSMenuItem alloc] initWithTitle:title action:@selector(toggleFold:) keyEquivalent:@""];
+        drawer.target = side;
+        [drawers addObject:drawer];
+    }
+    [groups addObject:drawers];
+
+    NSMenuItem* prefs = [[NSMenuItem alloc] initWithTitle:@"JL Shell Preferences…"
+                                                   action:@selector(showShellPreferences:)
+                                            keyEquivalent:@""];
+    prefs.target = self;
+    [groups addObject:[NSMutableArray arrayWithObject:prefs]];
+
+    for (NSArray<NSMenuItem*>* group in groups) {
+        if (!group.count) continue;
+        if (menu.numberOfItems) [menu addItem:[NSMenuItem separatorItem]];
+        for (NSMenuItem* item in group) [menu addItem:item];
+    }
     return menu;
 }
 

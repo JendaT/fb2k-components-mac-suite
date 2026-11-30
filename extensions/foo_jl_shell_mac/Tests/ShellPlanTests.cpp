@@ -65,6 +65,8 @@ static void testBarBottomDefaults() {
     CHECK((p.pane == Names{"spectrum", "vectorscope"}));
     CHECK(p.look == Look::Glass);
     CHECK(p.fullBleed);
+    CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+    CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
     CHECK(p.leftOut.empty());
 }
 
@@ -211,6 +213,7 @@ static void testTabsModeAsIn020() {
     CHECK(p.pages.size() == 3 && p.pages[2].placeholder);  // 0.2.0 showed a placeholder
     CHECK(p.titles.empty());
     CHECK(p.pane.empty());
+    CHECK(p.sidebarDrawer.empty() && p.inspectorDrawer.empty());
     CHECK(!p.fullBleed);
     CHECK(p.look == Look::Glass);
     CHECK(p.leftOut.empty());
@@ -222,6 +225,141 @@ static void testTabsModeAsIn020() {
     CHECK(isRegion(q.controls, "foo", true));
     CHECK(q.controlsEdge == Edge::Bottom && q.seekbarEdge == Edge::Bottom);
     CHECK((q.titles == Names{"A", "B"}));
+
+    // Tabs mode has no drawers, whatever the line or Preferences say.
+    const ShellPlan d = makePlan(ShellSettings(), parseLayoutParams({{"mode", "tabs"}, {"sidebar", "plorg"},
+                                                                     {"inspector", "biography"},
+                                                                     {"sidebar_drawer", "queue_manager"},
+                                                                     {"inspector_drawer", "cloud_browser"}}),
+                                 resolverMissing());
+    CHECK(d.sidebar && d.inspector);
+    CHECK(d.sidebarDrawer.empty() && d.inspectorDrawer.empty());
+}
+
+// --- drawers (P12) ---------------------------------------------------------
+
+static void testDrawerDefaultsResolve() {
+    // Album List missing: Library is left out, Queue stays.
+    const ShellPlan p = makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing({"albumlist"}));
+    CHECK((p.sidebarDrawer == Names{"queue_manager"}));
+    CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK((p.leftOut == Names{"albumlist"}));
+
+    // None of a drawer's tabs resolves: an empty drawer, all left out.
+    const ShellPlan q = makePlan(ShellSettings(), parseLayoutParams({}),
+                                 resolverMissing({"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK(q.inspectorDrawer.empty());
+    CHECK((q.leftOut == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+
+    // The stored lists, in their order.
+    ShellSettings s;
+    s.sidebarDrawer = {"albumlist", "queue_manager"};
+    s.inspectorDrawer = {"cloud_browser"};
+    const ShellPlan r = makePlan(s, parseLayoutParams({}), resolverMissing());
+    CHECK((r.sidebarDrawer == Names{"albumlist", "queue_manager"}));
+    CHECK((r.inspectorDrawer == Names{"cloud_browser"}));
+    s.sidebarDrawer.clear();
+    CHECK(makePlan(s, parseLayoutParams({}), resolverMissing()).sidebarDrawer.empty());
+}
+
+static void testDrawerNeedsItsSide() {
+    // No sidebar region (its default doesn't resolve): no sidebar drawer, and
+    // its tabs aren't even looked at.
+    const ShellPlan p = makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing({"plorg"}));
+    CHECK(!p.sidebar && p.sidebarDrawer.empty());
+    CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK((p.leftOut == Names{"plorg"}));
+
+    // sidebar=none / inspector= in the line: no drawers there.
+    const ShellPlan q = makePlan(withPreset(Preset::LayoutLine),
+                                 parseLayoutParams({{"sidebar", "none"}, {"inspector", ""},
+                                                    {"sidebar_drawer", "queue_manager"}}),
+                                 resolverMissing());
+    CHECK(!q.sidebar && q.sidebarDrawer.empty());
+    CHECK(!q.inspector && q.inspectorDrawer.empty());
+
+    // A hidden side keeps its list (its drawer comes back with it).
+    ShellSettings hidden;
+    hidden.sidebar = false;
+    hidden.inspector = false;
+    const ShellPlan r = makePlan(hidden, parseLayoutParams({}), resolverMissing());
+    CHECK(!r.sidebarShown && !r.inspectorShown);
+    CHECK((r.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+    CHECK((r.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+
+    // A placeholder side (typed in the line, not installed) still has its drawer.
+    const ShellPlan t = makePlan(withPreset(Preset::LayoutLine), parseLayoutParams({{"sidebar", "foo"}}),
+                                 resolverMissing({"foo"}));
+    CHECK(isRegion(t.sidebar, "foo", true));
+    CHECK((t.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+}
+
+static void testDrawerLineKeys() {
+    ShellSettings stored;
+    stored.sidebarDrawer = {"albumlist"};
+    stored.inspectorDrawer = {"cloud_browser", "tidal-browser"};
+    const LayoutParams line = parseLayoutParams({{"sidebar_drawer", "queue_manager,playlist-picker,spectrum,x"}});
+
+    // Under a preset the line's keys don't count.
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
+        ShellSettings s = stored;
+        s.preset = preset;
+        const ShellPlan p = makePlan(s, line, resolverMissing());
+        CHECK((p.sidebarDrawer == Names{"albumlist"}));
+        CHECK((p.inspectorDrawer == Names{"cloud_browser", "tidal-browser"}));
+    }
+
+    // Under "From the layout line" a key the line sets wins, uncapped and
+    // with any element; a key it leaves out gets the stored list.
+    ShellSettings s = stored;
+    s.preset = Preset::LayoutLine;
+    const ShellPlan p = makePlan(s, line, resolverMissing({"x"}));
+    CHECK((p.sidebarDrawer == Names{"queue_manager", "playlist-picker", "spectrum"}));
+    CHECK((p.inspectorDrawer == Names{"cloud_browser", "tidal-browser"}));
+    // An unresolved line name is left out, not a placeholder.
+    CHECK((p.leftOut == Names{"x"}));
+
+    // sidebar_drawer=none: no drawer, under the line only.
+    const LayoutParams none = parseLayoutParams({{"sidebar_drawer", "none"}, {"inspector_drawer", ""}});
+    const ShellPlan q = makePlan(s, none, resolverMissing());
+    CHECK(q.sidebarDrawer.empty() && q.inspectorDrawer.empty());
+    CHECK((makePlan(stored, none, resolverMissing()).sidebarDrawer == Names{"albumlist"}));
+}
+
+static void testDrawerOneInstanceEach() {
+    ShellSettings s = withPreset(Preset::LayoutLine);
+    s.sidebarDrawer = {"queue_manager", "albumlist"};
+    s.inspectorDrawer = {"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
+
+    // A side's element: queue_manager in the sidebar drops it from the sidebar
+    // drawer; cloud_browser in the inspector drops it from the inspector drawer.
+    const ShellPlan p = makePlan(s, parseLayoutParams({{"sidebar", "queue_manager"}, {"inspector", "cloud_browser"}}),
+                                 resolverMissing());
+    CHECK((p.sidebarDrawer == Names{"albumlist"}));
+    CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser"}));
+    CHECK((p.leftOut == Names{"queue_manager", "cloud_browser"}));
+
+    // The other side's element counts too.
+    const ShellPlan q = makePlan(s, parseLayoutParams({{"inspector", "albumlist"}}), resolverMissing());
+    CHECK((q.sidebarDrawer == Names{"queue_manager"}));
+    CHECK((q.leftOut == Names{"albumlist"}));
+
+    // A page.
+    const ShellPlan r = makePlan(s, parseLayoutParams({{"pages", "simplaylist,tidal-browser"}}), resolverMissing());
+    CHECK((r.inspectorDrawer == Names{"lastfm_scrobbler", "cloud_browser"}));
+    CHECK((r.leftOut == Names{"tidal-browser"}));
+
+    // A sidebar tab is not repeated in the inspector drawer.
+    const ShellPlan t = makePlan(s, parseLayoutParams({{"sidebar_drawer", "queue_manager,cloud_browser"}}),
+                                 resolverMissing());
+    CHECK((t.sidebarDrawer == Names{"queue_manager", "cloud_browser"}));
+    CHECK((t.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser"}));
+    CHECK((t.leftOut == Names{"cloud_browser"}));
+
+    // Nor in its own drawer (the line isn't deduplicated by the parser).
+    const ShellPlan u = makePlan(s, parseLayoutParams({{"sidebar_drawer", "albumlist,albumlist"}}), resolverMissing());
+    CHECK((u.sidebarDrawer == Names{"albumlist"}));
+    CHECK((u.leftOut == Names{"albumlist"}));
 }
 
 static void testSlotFor() {
@@ -275,7 +413,20 @@ static void testDiffFromSettings() {
     // A line that names other elements makes them change only under "From the layout line".
     const LayoutParams other = parseLayoutParams({{"sidebar", "queue_manager"}, {"pages", "simplaylist"}});
     CHECK(diff(base, makePlan(ShellSettings(), other, all)) == 0);
-    CHECK(diff(base, makePlan(withPreset(Preset::LayoutLine), other, all)) == (SidebarElement | Pages));
+    // The new sidebar element also leaves the sidebar drawer (one instance each).
+    CHECK(diff(base, makePlan(withPreset(Preset::LayoutLine), other, all)) == (SidebarElement | Pages | SidebarDrawer));
+
+    // Preferences' drawer lists.
+    ShellSettings drawers;
+    drawers.sidebarDrawer = {"albumlist"};
+    CHECK(diff(base, makePlan(drawers, none, all)) == SidebarDrawer);
+    drawers = ShellSettings();
+    drawers.inspectorDrawer = {"cloud_browser", "lastfm_scrobbler"};
+    CHECK(diff(base, makePlan(drawers, none, all)) == InspectorDrawer);
+    // A hidden side keeps its drawer, so hiding it changes only its shown state.
+    ShellSettings hiddenSide;
+    hiddenSide.inspector = false;
+    CHECK(diff(base, makePlan(hiddenSide, none, all)) == InspectorShown);
 
     // leftOut is diagnostics only.
     ShellPlan noted = base;
@@ -304,6 +455,11 @@ static void testDiffEachFlagAlone() {
     p = base; p.seekbar.reset(); p.seekbarEdge = Edge::None; CHECK(diff(base, p) == Band);
     p = base; p.pane = {"vectorscope", "spectrum"};       CHECK(diff(base, p) == Pane);
     p = base; p.pane.clear();                             CHECK(diff(base, p) == Pane);
+    p = base; p.sidebarDrawer = {"albumlist"};            CHECK(diff(base, p) == SidebarDrawer);
+    p = base; p.sidebarDrawer.clear();                    CHECK(diff(base, p) == SidebarDrawer);
+    p = base; p.inspectorDrawer = {"cloud_browser"};      CHECK(diff(base, p) == InspectorDrawer);
+    p = base; std::swap(p.inspectorDrawer[0], p.inspectorDrawer[1]); CHECK(diff(base, p) == InspectorDrawer);
+    CHECK(SidebarDrawer == 512 && InspectorDrawer == 1024);
 }
 
 static void testDescribeChanges() {
@@ -312,6 +468,11 @@ static void testDescribeChanges() {
     CHECK(describeChanges(Band | Restyle) == "restyle,band");
     CHECK(describeChanges(Chrome | SidebarShown | SidebarElement | InspectorShown | InspectorElement | Pages | Pane) ==
           "chrome,sidebar-shown,sidebar-element,inspector-shown,inspector-element,pages,pane");
+    CHECK(describeChanges(InspectorDrawer | SidebarDrawer) == "sidebar-drawer,inspector-drawer");
+    CHECK(describeChanges(Chrome | Restyle | SidebarShown | SidebarElement | InspectorShown | InspectorElement |
+                          SidebarDrawer | InspectorDrawer | Pages | Band | Pane) ==
+          "chrome,restyle,sidebar-shown,sidebar-element,inspector-shown,inspector-element,sidebar-drawer,"
+          "inspector-drawer,pages,band,pane");
 }
 
 int main() {
@@ -327,6 +488,10 @@ int main() {
     testPreferencesApplyInEveryWindowPreset();
     testMeterFromLine();
     testTabsModeAsIn020();
+    testDrawerDefaultsResolve();
+    testDrawerNeedsItsSide();
+    testDrawerLineKeys();
+    testDrawerOneInstanceEach();
     testSlotFor();
     testDiffFromSettings();
     testDiffEachFlagAlone();

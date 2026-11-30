@@ -15,7 +15,13 @@
 //    empty: none; a name that doesn't resolve: placeholder), a key it leaves
 //    out gets the default if that resolves, and the checkboxes don't apply;
 //  - look, full-bleed and the pane come from Preferences in every preset.
-//  Tabs mode reads the line as 0.2.0 did and no Preferences.
+//  - each side with a region has a bottom drawer (P12): its tabs are the
+//    line's sidebar_drawer= / inspector_drawer= under "From the layout
+//    line" when given, otherwise the Preferences list; names that don't
+//    resolve are left out, and so is a name shown elsewhere (either side's
+//    element, a page, or for the inspector a sidebar tab): one instance of
+//    each. A hidden side keeps its list.
+//  Tabs mode reads the line as 0.2.0 did and no Preferences, and has no drawers.
 //
 
 #pragma once
@@ -57,10 +63,12 @@ struct ShellPlan {
     std::optional<Region> controls, seekbar;
     Edge controlsEdge = Edge::None, seekbarEdge = Edge::None;  // None exactly when the region is absent
     std::vector<std::string> pane;  // enabled, resolving, candidate order
+    std::vector<std::string> sidebarDrawer, inspectorDrawer;  // tab order; empty: no drawer
     Look look = Look::Glass;
     bool fullBleed = false;
-    /// Diagnostics only (not compared by diff): default elements and pane
-    /// candidates left out because they don't resolve.
+    /// Diagnostics only (not compared by diff): default elements, pane
+    /// candidates and drawer tabs left out because they don't resolve, and
+    /// drawer tabs left out because they are shown elsewhere.
     std::vector<std::string> leftOut;
 };
 
@@ -80,6 +88,8 @@ enum Change : unsigned {
     Pages = 64,
     Band = 128,
     Pane = 256,
+    SidebarDrawer = 512,
+    InspectorDrawer = 1024,
 };
 
 /// The parts of `target` that differ from `built`. Band: either element or
