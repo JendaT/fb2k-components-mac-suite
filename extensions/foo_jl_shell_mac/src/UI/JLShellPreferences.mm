@@ -71,10 +71,11 @@ const PresetChoice kPresetChoices[] = {
 const char* const kDrawerKeys[] = {jlshell::keys::kSidebarDrawer, jlshell::keys::kInspectorDrawer};
 NSString* const kDrawerRowNames[] = {@"Sidebar", @"Inspector"};
 
-NSString* const kSidebarTitle = @"Sidebar: Playlist Organizer";
+NSString* const kSidebarTitlePrefix = @"Sidebar: ";  // then the sidebar's element (sidebarElementChoices)
 NSString* const kInspectorTitle = @"Inspector: Biography";
 NSString* const kNotInstalled = @" (not installed)";
 NSString* const kNoTab = @"None";
+NSString* const kChoicesHelp = @"Under From the layout line, the line's sidebar= and pages= come first.";
 NSString* const kDrawersHelp =
     @"Tabs from left to right; the button at the top right of the sidebar or inspector opens its drawer. "
     @"Library is foobar2000's Album List. Under From the layout line, the line's sidebar_drawer= and "
@@ -85,6 +86,24 @@ NSString* const kPaneHelp =
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
 NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
 NSString* const kIncreaseContrastNote = @"Increase contrast is on in System Settings, so Frosted is used.";
+
+/// The title of the choice whose element is `element`; the first choice's
+/// for any other name (parseSettings never gives one).
+NSString* choiceTitle(const std::vector<jlshell::ElementChoice>& choices, const std::string& element) {
+    for (const jlshell::ElementChoice& choice : choices) {
+        if (element == choice.element) return @(choice.title);
+    }
+    return choices.empty() ? @"" : @(choices.front().title);
+}
+
+/// The pop-up item tag for a choice: its index in `choices`, 0 (the default)
+/// for any other name.
+NSInteger choiceTagOfElement(const std::vector<jlshell::ElementChoice>& choices, const std::string& element) {
+    for (size_t i = 0; i < choices.size(); ++i) {
+        if (element == choices[i].element) return (NSInteger)i;
+    }
+    return 0;
+}
 
 /// The element a drawer pop-up item stands for: "" for None.
 std::string drawerElementOfTag(NSInteger tag) {
@@ -106,6 +125,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
 @implementation JLShellPreferences {
     NSPopUpButton* _layoutPopup;
     NSTextField* _layoutHelper;
+    NSPopUpButton* _sidebarElementPopup;   // items tagged with their sidebarElementChoices() index
+    NSPopUpButton* _playlistElementPopup;  // items tagged with their playlistElementChoices() index
     NSButton* _sidebarCheckbox;
     NSButton* _inspectorCheckbox;
     NSTextField* _panelsHelper;
@@ -172,9 +193,21 @@ NSInteger drawerTagOfElement(const std::string& element) {
     [self addLabel:@"Layout:" beside:_layoutPopup];
     _layoutHelper = [self addHelperBelow:_layoutPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:helps maxLines:3];
 
+    // The sidebar's and the Playlist page's elements (P12-9, D388). Enabled
+    // in every preset and with the sidebar off: they are stored defaults,
+    // and under From the layout line they fill in what the line leaves out.
+    _y += kPopupRowGap;
+    _sidebarElementPopup = [self addChoicePopup:@"Sidebar"
+                                        choices:jlshell::sidebarElementChoices()
+                                         action:@selector(sidebarElementChanged:)];
+    _playlistElementPopup = [self addChoicePopup:@"Playlist page"
+                                         choices:jlshell::playlistElementChoices()
+                                          action:@selector(playlistElementChanged:)];
+    [self addHelperBelow:_playlistElementPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kChoicesHelp] maxLines:2];
+
     // --- Panels -------------------------------------------------------------
     [self addSectionHeader:@"Panels"];
-    _sidebarCheckbox = [self addCheckbox:kSidebarTitle action:@selector(sidebarChanged:)];
+    _sidebarCheckbox = [self addCheckbox:kSidebarTitlePrefix action:@selector(sidebarChanged:)];
     _inspectorCheckbox = [self addCheckbox:kInspectorTitle action:@selector(inspectorChanged:)];
     _panelsHelper = [self addHelperBelow:_inspectorCheckbox x:kControlX width:kControlHelperWidth
                                    texts:@[@"Set by the layout line."] maxLines:1];
@@ -259,6 +292,28 @@ NSInteger drawerTagOfElement(const std::string& element) {
     const CGFloat baseline = NSMinY(control.frame) + control.firstBaselineOffsetFromTop;
     [label setFrameOrigin:NSMakePoint(JLPrefsLeftMargin, round(baseline - label.firstBaselineOffsetFromTop))];
     [self.view addSubview:label];
+}
+
+/// A labelled pop-up row (`label` plus a colon beside it) with one item per
+/// choice, tagged with its index. Titles and enabled items are set by
+/// loadSettings.
+- (NSPopUpButton*)addChoicePopup:(NSString*)label
+                         choices:(const std::vector<jlshell::ElementChoice>&)choices
+                          action:(SEL)action {
+    const CGFloat top = [self takeRow];
+    NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, top, kPopupWidth, 25) pullsDown:NO];
+    popup.autoenablesItems = NO;
+    for (size_t i = 0; i < choices.size(); ++i) {
+        [popup addItemWithTitle:@(choices[i].title)];
+        popup.lastItem.tag = (NSInteger)i;
+    }
+    popup.target = self;
+    popup.action = action;
+    popup.accessibilityLabel = label;
+    [self.view addSubview:popup];
+    [self addLabel:[label stringByAppendingString:@":"] beside:popup];
+    _y += kPopupRowGap;
+    return popup;
 }
 
 /// A labelled row of kDrawerTabsMax pop-ups, tab positions left to right:
@@ -353,7 +408,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
 - (void)loadSettings {
     const jlshell::ShellSettings s = jlshell_config::loadSettings();
-    _sidebarInstalled = JLShellElementResolves(@(jlshell::kDefaultSidebar));
+    _sidebarInstalled = JLShellElementResolves(@(s.sidebarElement.c_str()));
     _inspectorInstalled = JLShellElementResolves(@(jlshell::kDefaultInspector));
 
     [_layoutPopup selectItemWithTag:(NSInteger)s.preset];
@@ -368,7 +423,12 @@ NSInteger drawerTagOfElement(const std::string& element) {
     [self updateGlassRowForLook:s.look];
     _standardCornersRadio.state = s.corners == jlshell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
     _largeCornersRadio.state = s.corners == jlshell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
-    _sidebarCheckbox.title = _sidebarInstalled ? kSidebarTitle : [kSidebarTitle stringByAppendingString:kNotInstalled];
+    [self updateChoicePopup:_sidebarElementPopup choices:jlshell::sidebarElementChoices() selected:s.sidebarElement];
+    [self updateChoicePopup:_playlistElementPopup choices:jlshell::playlistElementChoices() selected:s.playlistElement];
+    // The checkbox names the sidebar's element chosen above.
+    NSString* sidebarTitle =
+        [kSidebarTitlePrefix stringByAppendingString:choiceTitle(jlshell::sidebarElementChoices(), s.sidebarElement)];
+    _sidebarCheckbox.title = _sidebarInstalled ? sidebarTitle : [sidebarTitle stringByAppendingString:kNotInstalled];
     _inspectorCheckbox.title =
         _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
     [self updateForPreset:s.preset];
@@ -388,6 +448,22 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
     _drawerRows = {jlshell::drawerRowFromList(s.sidebarDrawer), jlshell::drawerRowFromList(s.inspectorDrawer)};
     [self updateDrawerRows];
+}
+
+/// Selects `selected` in a choice pop-up. A choice that isn't installed is
+/// disabled and marked, as in the drawer rows, but a stored choice of it
+/// still shows selected.
+- (void)updateChoicePopup:(NSPopUpButton*)popup
+                  choices:(const std::vector<jlshell::ElementChoice>&)choices
+                 selected:(const std::string&)selected {
+    for (NSMenuItem* item in popup.itemArray) {
+        if (item.tag < 0 || (size_t)item.tag >= choices.size()) continue;
+        const jlshell::ElementChoice& choice = choices[(size_t)item.tag];
+        const BOOL installed = JLShellElementResolves(@(choice.element));
+        item.title = installed ? @(choice.title) : [@(choice.title) stringByAppendingString:kNotInstalled];
+        item.enabled = installed;
+    }
+    [popup selectItemWithTag:choiceTagOfElement(choices, selected)];
 }
 
 /// Fills the drawer pop-ups from _drawerRows. A candidate that isn't
@@ -487,6 +563,35 @@ NSInteger drawerTagOfElement(const std::string& element) {
 - (void)inspectorChanged:(id)sender {
     jlshell_config::saveBool(jlshell::keys::kShowInspector, _inspectorCheckbox.state == NSControlStateValueOn);
     jlshell_config::postSettingsChanged();
+}
+
+- (void)sidebarElementChanged:(NSPopUpButton*)sender {
+    [self storeChoiceOf:sender
+                    key:jlshell::keys::kSidebarElement
+                choices:jlshell::sidebarElementChoices()
+                 stored:jlshell_config::loadSettings().sidebarElement];
+}
+
+- (void)playlistElementChanged:(NSPopUpButton*)sender {
+    [self storeChoiceOf:sender
+                    key:jlshell::keys::kPlaylistElement
+                choices:jlshell::playlistElementChoices()
+                 stored:jlshell_config::loadSettings().playlistElement];
+}
+
+/// A choice pop-up changed: the chosen element is stored and posted once,
+/// unless it is the one in effect (`stored`), which writes nothing. The page
+/// then reloads, so the sidebar checkbox names the new element.
+- (void)storeChoiceOf:(NSPopUpButton*)popup
+                  key:(const char*)key
+              choices:(const std::vector<jlshell::ElementChoice>&)choices
+               stored:(const std::string&)stored {
+    const NSInteger tag = popup.selectedTag;
+    if (tag >= 0 && (size_t)tag < choices.size() && stored != choices[(size_t)tag].element) {
+        jlshell_config::saveString(key, choices[(size_t)tag].element);
+        jlshell_config::postSettingsChanged();
+    }
+    [self loadSettings];
 }
 
 - (void)visChanged:(id)sender {

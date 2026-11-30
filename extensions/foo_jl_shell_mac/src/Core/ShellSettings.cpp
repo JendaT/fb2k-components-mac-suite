@@ -37,6 +37,19 @@ bool isDrawerCandidate(const std::string& name) {
     return false;
 }
 
+/// A stored element choice (parseSettings' rule): the trimmed value when it
+/// is exactly one of `choices`' elements, otherwise `fallback`.
+std::string readChoice(const std::map<std::string, std::string>& stored, const char* key,
+                       const std::vector<ElementChoice>& choices, const std::string& fallback) {
+    const std::string* value = findValue(stored, key);
+    if (!value) return fallback;
+    const std::string text = trimmed(*value);
+    for (const ElementChoice& choice : choices) {
+        if (text == choice.element) return text;
+    }
+    return fallback;
+}
+
 /// A stored drawer list (parseSettings' rule); `fallback` when absent or
 /// when no candidate is left.
 std::vector<std::string> readDrawer(const std::map<std::string, std::string>& stored, const char* key,
@@ -74,6 +87,24 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kPaneMode, false},
         {keys::kCornerRadius, false},
         {keys::kGlass, false},
+        {keys::kSidebarElement, false},
+        {keys::kPlaylistElement, false},
+    };
+    return table;
+}
+
+const std::vector<ElementChoice>& sidebarElementChoices() {
+    static const std::vector<ElementChoice> table{
+        {"plorg", "Playlist Organizer"},
+        {"playlist-picker", "Playlists (foobar2000)"},
+    };
+    return table;
+}
+
+const std::vector<ElementChoice>& playlistElementChoices() {
+    static const std::vector<ElementChoice> table{
+        {"simplaylist", "SimPlaylist"},
+        {"playlist", "Playlist (foobar2000)"},
     };
     return table;
 }
@@ -230,6 +261,10 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
         if (text == "frosted") settings.glass = GlassStyle::Frosted;
         else if (text == "clear") settings.glass = GlassStyle::Clear;
     }
+
+    settings.sidebarElement = readChoice(stored, keys::kSidebarElement, sidebarElementChoices(), settings.sidebarElement);
+    settings.playlistElement =
+        readChoice(stored, keys::kPlaylistElement, playlistElementChoices(), settings.playlistElement);
 
     settings.sidebar = readBool(stored, keys::kShowSidebar, settings.sidebar);
     settings.inspector = readBool(stored, keys::kShowInspector, settings.inspector);

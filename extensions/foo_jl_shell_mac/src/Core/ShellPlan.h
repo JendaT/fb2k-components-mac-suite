@@ -14,6 +14,10 @@
 //  - under "From the layout line" a region key in the line counts (none or
 //    empty: none; a name that doesn't resolve: placeholder), a key it leaves
 //    out gets the default if that resolves, and the checkboxes don't apply;
+//  - the sidebar's element and the first (Playlist) page's element are the
+//    Preferences choices (P12-9, D388) in place of plorg and simplaylist, in
+//    every preset; a line's sidebar= or pages= still wins under "From the
+//    layout line". The page keeps its built-in title, Playlist;
 //  - look, full-bleed and the pane come from Preferences in every preset,
 //    and so do the look variants (corner radius, glass style; P12-6).
 //  - each side with a region has a bottom drawer (P12): its tabs are the
@@ -28,8 +32,10 @@
 //    in their place; or Spectrogram over the pages, with Spectrum and
 //    Vectorscope in the pane. Without Spectrogram the mode reads as the
 //    first, and "spectrogram" is left out.
-//  Tabs mode reads the line as 0.2.0 did and no Preferences, and has no
-//  drawers and no pane; its look is Standard corners and Frosted glass.
+//  Tabs mode reads the line as 0.2.0 did and, of the Preferences, only the
+//  Playlist page's element, which stands in for simplaylist in the default
+//  pages (no pages= in the line). It has no drawers and no pane; its look is
+//  Standard corners and Frosted glass.
 //
 
 #pragma once
@@ -45,15 +51,18 @@
 namespace jlshell {
 
 /// Defaults under the presets (and for keys the layout line leaves out).
+/// The sidebar's is the first of sidebarElementChoices(); Preferences may
+/// choose another (P12-9).
 inline constexpr const char* kDefaultSidebar = "plorg";
 inline constexpr const char* kDefaultInspector = "biography";
 inline constexpr const char* kDefaultControls = "playback_controls";
 inline constexpr const char* kDefaultSeekbar = "waveform-seekbar";
 /// The element the Spectrogram pane modes show.
 inline constexpr const char* kSpectrogramElement = "spectrogram";
-/// Window-mode pages; titles are the built-in labels.
+/// Window-mode pages; titles are the built-in labels. The first is the
+/// Playlist page, whose element Preferences may choose (P12-9).
 const std::vector<std::string>& defaultPages();
-/// Tabs mode's pages default, as in 0.2.0.
+/// Tabs mode's pages default, as in 0.2.0; the first is the Playlist page too.
 const std::vector<std::string>& defaultTabsPages();
 
 enum class Edge { None, Bottom, Top };

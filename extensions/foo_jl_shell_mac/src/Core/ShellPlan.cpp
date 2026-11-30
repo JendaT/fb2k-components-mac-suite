@@ -21,7 +21,15 @@ const std::vector<std::string>& defaultTabsPages() {
 
 namespace {
 
-ShellPlan makeTabsPlan(const LayoutParams& params, const std::function<bool(const std::string&)>& resolves) {
+/// `defaults` with the Playlist page's element chosen in Preferences in place
+/// of the first (P12-9); the page keeps its title.
+std::vector<std::string> withPlaylistElement(std::vector<std::string> defaults, const std::string& playlistElement) {
+    if (!defaults.empty() && !playlistElement.empty()) defaults.front() = playlistElement;
+    return defaults;
+}
+
+ShellPlan makeTabsPlan(const ShellSettings& settings, const LayoutParams& params,
+                       const std::function<bool(const std::string&)>& resolves) {
     ShellPlan plan;
     plan.tabs = true;
     plan.meter = params.meter;
@@ -36,7 +44,10 @@ ShellPlan makeTabsPlan(const LayoutParams& params, const std::function<bool(cons
     plan.sidebarShown = plan.sidebar.has_value();
     plan.inspectorShown = plan.inspector.has_value();
 
-    for (const std::string& name : params.pages ? *params.pages : defaultTabsPages()) {
+    // Of the Preferences, only the Playlist page's element (P12-9), and only
+    // when the line has no pages=.
+    for (const std::string& name :
+         params.pages ? *params.pages : withPlaylistElement(defaultTabsPages(), settings.playlistElement)) {
         plan.pages.push_back(Region{name, !resolves(name)});
     }
     if (params.titles) plan.titles = *params.titles;
@@ -52,7 +63,7 @@ ShellPlan makeTabsPlan(const LayoutParams& params, const std::function<bool(cons
 
 ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
                    const std::function<bool(const std::string&)>& resolves, const ElementIdentity& identity) {
-    if (params.tabs) return makeTabsPlan(params, resolves);
+    if (params.tabs) return makeTabsPlan(settings, params, resolves);
 
     ShellPlan plan;
     plan.meter = params.meter;
@@ -63,7 +74,8 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         plan.leftOut.push_back(name);
         return std::nullopt;
     };
-    const auto region = [&](const std::optional<std::string>& given, const char* fallback) -> std::optional<Region> {
+    const auto region = [&](const std::optional<std::string>& given,
+                            const std::string& fallback) -> std::optional<Region> {
         if (fromLine && given) {
             if (given->empty()) return std::nullopt;
             return Region{*given, !resolves(*given)};
@@ -71,7 +83,10 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         return byDefault(fallback);
     };
 
-    plan.sidebar = region(params.sidebar, kDefaultSidebar);
+    // The sidebar's and the Playlist page's elements are Preferences choices
+    // (P12-9): they stand in for the defaults, so a line's sidebar= or pages=
+    // still wins.
+    plan.sidebar = region(params.sidebar, settings.sidebarElement);
     plan.inspector = region(params.inspector, kDefaultInspector);
     plan.sidebarShown = plan.sidebar.has_value() && (fromLine || settings.sidebar);
     plan.inspectorShown = plan.inspector.has_value() && (fromLine || settings.inspector);
@@ -79,7 +94,7 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
     if (fromLine && params.pages) {
         for (const std::string& name : *params.pages) plan.pages.push_back(Region{name, !resolves(name)});
     } else {
-        for (const std::string& name : defaultPages()) {
+        for (const std::string& name : withPlaylistElement(defaultPages(), settings.playlistElement)) {
             if (auto page = byDefault(name)) plan.pages.push_back(*page);
         }
     }

@@ -209,7 +209,8 @@ static void testMeterFromLine() {
 }
 
 static void testTabsModeAsIn020() {
-    // Settings must not matter in tabs mode.
+    // Settings must not matter in tabs mode (the Playlist page's element
+    // aside, testPlaylistChoicesInTabsMode).
     ShellSettings s = withPreset(Preset::WaveTop);
     s.look = Look::Solid;
     s.sidebar = false;
@@ -517,6 +518,226 @@ static void testSlotFor() {
     CHECK(std::strcmp(slotFor(Edge::None), "") == 0);
 }
 
+// --- element choices (P12-9) -------------------------------------------------
+
+static ShellSettings withChoices(Preset preset, const char* sidebar, const char* playlist) {
+    ShellSettings s = withPreset(preset);
+    s.sidebarElement = sidebar;
+    s.playlistElement = playlist;
+    return s;
+}
+
+static void testChoiceDefaultsMatchPlanDefaults() {
+    // The first choices are the elements the presets showed before P12-9.
+    CHECK(std::strcmp(sidebarElementChoices().front().element, kDefaultSidebar) == 0);
+    CHECK(playlistElementChoices().front().element == defaultPages().front());
+    CHECK(playlistElementChoices().front().element == defaultTabsPages().front());
+}
+
+static void testPlaylistChoicesUnderPresets() {
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
+        const ShellPlan p =
+            makePlan(withChoices(preset, "playlist-picker", "playlist"), parseLayoutParams({}), resolverMissing());
+        CHECK(isRegion(p.sidebar, "playlist-picker") && p.sidebarShown);
+        CHECK((elements(p.pages) == Names{"playlist", "albumart_ext"}));
+        CHECK(p.titles.empty());  // built-in labels: the first page stays "Playlist"
+        CHECK(isRegion(p.inspector, "biography"));
+        CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+        CHECK(p.leftOut.empty());
+
+        // Each alone.
+        const ShellPlan q = makePlan(withChoices(preset, "playlist-picker", "simplaylist"), parseLayoutParams({}),
+                                     resolverMissing());
+        CHECK(isRegion(q.sidebar, "playlist-picker"));
+        CHECK((elements(q.pages) == Names{"simplaylist", "albumart_ext"}));
+        const ShellPlan r =
+            makePlan(withChoices(preset, "plorg", "playlist"), parseLayoutParams({}), resolverMissing());
+        CHECK(isRegion(r.sidebar, "plorg"));
+        CHECK((elements(r.pages) == Names{"playlist", "albumart_ext"}));
+
+        // The sidebar checkbox still hides the chosen element; its region stays.
+        ShellSettings hidden = withChoices(preset, "playlist-picker", "playlist");
+        hidden.sidebar = false;
+        const ShellPlan t = makePlan(hidden, parseLayoutParams({}), resolverMissing());
+        CHECK(isRegion(t.sidebar, "playlist-picker") && !t.sidebarShown);
+
+        // A chosen element that doesn't resolve is left out like a default;
+        // the default it replaced doesn't come back.
+        const ShellPlan u = makePlan(withChoices(preset, "playlist-picker", "playlist"), parseLayoutParams({}),
+                                     resolverMissing({"playlist-picker", "playlist"}));
+        CHECK(!u.sidebar && !u.sidebarShown && u.sidebarDrawer.empty());
+        CHECK((elements(u.pages) == Names{"albumart_ext"}));
+        CHECK((u.leftOut == Names{"playlist-picker", "playlist"}));
+
+        // The line's keys still don't count under a preset.
+        const ShellPlan v = makePlan(withChoices(preset, "playlist-picker", "playlist"),
+                                     parseLayoutParams({{"sidebar", "plorg"}, {"pages", "simplaylist"}}),
+                                     resolverMissing());
+        CHECK(isRegion(v.sidebar, "playlist-picker"));
+        CHECK((elements(v.pages) == Names{"playlist", "albumart_ext"}));
+    }
+}
+
+static void testPlaylistChoicesUnderLayoutLine() {
+    const ShellSettings s = withChoices(Preset::LayoutLine, "playlist-picker", "playlist");
+
+    // Keys the line leaves out: the choices fill in.
+    const ShellPlan p = makePlan(s, parseLayoutParams({}), resolverMissing());
+    CHECK(isRegion(p.sidebar, "playlist-picker"));
+    CHECK((elements(p.pages) == Names{"playlist", "albumart_ext"}));
+    const ShellPlan q = makePlan(s, parseLayoutParams({{"inspector", "queue_manager"}, {"titles", "List,Art"}}),
+                                 resolverMissing());
+    CHECK(isRegion(q.sidebar, "playlist-picker"));
+    CHECK((elements(q.pages) == Names{"playlist", "albumart_ext"}));
+    CHECK((q.titles == Names{"List", "Art"}));
+
+    // An explicit sidebar= or pages= wins, even when it names the default.
+    const ShellPlan r = makePlan(s, parseLayoutParams({{"sidebar", "plorg"}, {"pages", "simplaylist,albumart_ext"}}),
+                                 resolverMissing());
+    CHECK(isRegion(r.sidebar, "plorg"));
+    CHECK((elements(r.pages) == Names{"simplaylist", "albumart_ext"}));
+    const ShellPlan t = makePlan(s, parseLayoutParams({{"pages", "albumart_ext,spectrum"}}), resolverMissing());
+    CHECK(isRegion(t.sidebar, "playlist-picker"));
+    CHECK((elements(t.pages) == Names{"albumart_ext", "spectrum"}));
+    const ShellPlan u = makePlan(s, parseLayoutParams({{"sidebar", "none"}, {"pages", "none"}}), resolverMissing());
+    CHECK(!u.sidebar && u.pages.empty());
+
+    // Not installed: left out (no placeholder), as a default would be.
+    const ShellPlan v = makePlan(s, parseLayoutParams({}), resolverMissing({"playlist-picker"}));
+    CHECK(!v.sidebar);
+    CHECK((v.leftOut == Names{"playlist-picker"}));
+}
+
+static void testPlaylistChoicesInTabsMode() {
+    const ShellSettings s = withChoices(Preset::BarBottom, "playlist-picker", "playlist");
+
+    // The Playlist page's element replaces simplaylist in tabs mode's default
+    // pages; the sidebar has no default there, so its choice changes nothing.
+    const ShellPlan p = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), resolverMissing());
+    CHECK(p.tabs);
+    CHECK((elements(p.pages) == Names{"playlist", "albumart_ext", "spectrum"}));
+    CHECK(p.titles.empty());
+    CHECK(!p.sidebar && !p.sidebarShown);
+
+    // pages= and sidebar= in the line win, in every preset.
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        ShellSettings t = s;
+        t.preset = preset;
+        const ShellPlan q = makePlan(t, parseLayoutParams({{"mode", "tabs"}, {"pages", "simplaylist,plorg"},
+                                                           {"sidebar", "plorg"}}),
+                                     resolverMissing());
+        CHECK((elements(q.pages) == Names{"simplaylist", "plorg"}));
+        CHECK(isRegion(q.sidebar, "plorg"));
+    }
+
+    // A chosen element that doesn't resolve gets a placeholder, as 0.2.0's
+    // tabs-mode pages do.
+    const ShellPlan r = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), resolverMissing({"playlist"}));
+    CHECK(r.pages.size() == 3 && r.pages[0].element == "playlist" && r.pages[0].placeholder);
+    CHECK(r.leftOut.empty());
+}
+
+// A hypothetical alias of foobar2000's playlist list and of its playlist
+// view, as the UI layer's identity (the element's GUID) would report them.
+static ElementIdentity coreAliasIdentity() {
+    return [](const std::string& name) -> std::string {
+        static const std::map<std::string, std::string> ids{
+            {"playlist-picker", "{PP}"}, {"playlist-list-alias", "{PP}"},
+            {"playlist", "{PV}"},        {"playlist-view-alias", "{PV}"},
+            {"plorg", "{P}"},
+        };
+        const auto it = ids.find(name);
+        return it == ids.end() ? std::string() : it->second;
+    };
+}
+
+static void testPlaylistChoicesOneInstanceEach() {
+    ShellSettings s = withChoices(Preset::LayoutLine, "playlist-picker", "playlist");
+
+    // The chosen sidebar element and the chosen Playlist page are shown, so a
+    // drawer that lists them leaves them out.
+    const LayoutParams line = parseLayoutParams({{"sidebar_drawer", "playlist-picker,queue_manager"},
+                                                 {"inspector_drawer", "playlist,cloud_browser"}});
+    const ShellPlan p = makePlan(s, line, resolverMissing());
+    CHECK(isRegion(p.sidebar, "playlist-picker"));
+    CHECK((p.sidebarDrawer == Names{"queue_manager"}));
+    CHECK((p.inspectorDrawer == Names{"cloud_browser"}));
+    CHECK((p.leftOut == Names{"playlist-picker", "playlist"}));
+
+    // Compared by identity: an alias of either counts as shown.
+    const LayoutParams aliases = parseLayoutParams({{"sidebar_drawer", "playlist-list-alias,queue_manager"},
+                                                    {"inspector_drawer", "playlist-view-alias,cloud_browser"}});
+    const ShellPlan q = makePlan(s, aliases, resolverMissing(), coreAliasIdentity());
+    CHECK((q.sidebarDrawer == Names{"queue_manager"}));
+    CHECK((q.inspectorDrawer == Names{"cloud_browser"}));
+    CHECK((q.leftOut == Names{"playlist-list-alias", "playlist-view-alias"}));
+
+    // Choosing the playlist list frees Playlist Organizer for a drawer tab.
+    const ShellPlan r = makePlan(s, parseLayoutParams({{"sidebar_drawer", "plorg,queue_manager"}}), resolverMissing(),
+                                 coreAliasIdentity());
+    CHECK((r.sidebarDrawer == Names{"plorg", "queue_manager"}));
+    CHECK(r.leftOut.empty());
+    // With the default choice it stays out, as before.
+    const ShellPlan t = makePlan(withPreset(Preset::LayoutLine), parseLayoutParams({{"sidebar_drawer", "plorg,queue_manager"}}),
+                                 resolverMissing(), coreAliasIdentity());
+    CHECK((t.sidebarDrawer == Names{"queue_manager"}));
+    CHECK((t.leftOut == Names{"plorg"}));
+
+    // A line that names its own sidebar and pages: the choices aren't shown,
+    // so a drawer may list them.
+    const ShellPlan u = makePlan(s, parseLayoutParams({{"sidebar", "plorg"}, {"pages", "simplaylist"},
+                                                       {"sidebar_drawer", "playlist-picker"},
+                                                       {"inspector_drawer", "playlist"}}),
+                                 resolverMissing(), coreAliasIdentity());
+    CHECK((u.sidebarDrawer == Names{"playlist-picker"}));
+    CHECK((u.inspectorDrawer == Names{"playlist"}));
+    CHECK(u.leftOut.empty());
+
+    // The stored drawer lists hold only drawer candidates, so under a preset
+    // the choices never remove a stored tab.
+    s.preset = Preset::BarBottom;
+    const ShellPlan v = makePlan(s, parseLayoutParams({}), resolverMissing(), coreAliasIdentity());
+    CHECK((v.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+    CHECK((v.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+}
+
+static void testPlaylistChoicesDiff() {
+    const LayoutParams none = parseLayoutParams({});
+    const auto all = resolverMissing();
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        const ShellPlan base = makePlan(withPreset(preset), none, all);
+        // The sidebar choice rebuilds the side (its drawer list is unchanged);
+        // the playlist choice rebuilds the pages.
+        CHECK(diff(base, makePlan(withChoices(preset, "playlist-picker", "simplaylist"), none, all)) == SidebarElement);
+        CHECK(diff(base, makePlan(withChoices(preset, "plorg", "playlist"), none, all)) == Pages);
+        CHECK(diff(base, makePlan(withChoices(preset, "playlist-picker", "playlist"), none, all)) ==
+              (SidebarElement | Pages));
+        // And back.
+        CHECK(diff(makePlan(withChoices(preset, "playlist-picker", "playlist"), none, all), base) ==
+              (SidebarElement | Pages));
+    }
+    // A hidden sidebar still changes its element (rebuilt, still hidden).
+    ShellSettings hidden;
+    hidden.sidebar = false;
+    ShellSettings hiddenPicker = hidden;
+    hiddenPicker.sidebarElement = "playlist-picker";
+    CHECK(diff(makePlan(hidden, none, all), makePlan(hiddenPicker, none, all)) == SidebarElement);
+
+    // Under "From the layout line", where the line names both, the choices change nothing.
+    const LayoutParams both = parseLayoutParams({{"sidebar", "plorg"}, {"pages", "simplaylist,albumart_ext"}});
+    CHECK(diff(makePlan(withPreset(Preset::LayoutLine), both, all),
+               makePlan(withChoices(Preset::LayoutLine, "playlist-picker", "playlist"), both, all)) == 0);
+
+    // Tabs mode: the playlist choice rebuilds the pages, the sidebar choice nothing.
+    const LayoutParams tabs = parseLayoutParams({{"mode", "tabs"}});
+    const ShellPlan tabsBase = makePlan(ShellSettings(), tabs, all);
+    CHECK(diff(tabsBase, makePlan(withChoices(Preset::BarBottom, "plorg", "playlist"), tabs, all)) == Pages);
+    CHECK(diff(tabsBase, makePlan(withChoices(Preset::BarBottom, "playlist-picker", "simplaylist"), tabs, all)) == 0);
+    const LayoutParams tabsPages = parseLayoutParams({{"mode", "tabs"}, {"pages", "albumart_ext"}});
+    CHECK(diff(makePlan(ShellSettings(), tabsPages, all),
+               makePlan(withChoices(Preset::BarBottom, "plorg", "playlist"), tabsPages, all)) == 0);
+}
+
 // --- diff ------------------------------------------------------------------
 
 static void testDiffFromSettings() {
@@ -540,7 +761,8 @@ static void testDiffFromSettings() {
     ShellSettings solidClear = solid;
     solidClear.glass = GlassStyle::Clear;
     CHECK(diff(makePlan(solid, none, all), makePlan(solidClear, none, all)) == Restyle);
-    // Tabs mode reads no Preferences, so the variants change nothing there.
+    // Tabs mode reads no Preferences but the Playlist page's element, so the
+    // variants change nothing there.
     const LayoutParams tabs = parseLayoutParams({{"mode", "tabs"}});
     ShellSettings variants;
     variants.corners = Corners::Large;
@@ -685,6 +907,12 @@ int main() {
     testDrawerOneInstanceByIdentity();
     testPaneModes();
     testPaneModeInEveryWindowPreset();
+    testChoiceDefaultsMatchPlanDefaults();
+    testPlaylistChoicesUnderPresets();
+    testPlaylistChoicesUnderLayoutLine();
+    testPlaylistChoicesInTabsMode();
+    testPlaylistChoicesOneInstanceEach();
+    testPlaylistChoicesDiff();
     testSlotFor();
     testDiffFromSettings();
     testDiffEachFlagAlone();

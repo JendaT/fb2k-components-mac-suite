@@ -22,17 +22,19 @@
 //
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
-//    preset, the sides, the look, full-bleed, the visualisations and the
-//    drawers' tabs; the layout line's region parameters count only under
-//    "From the layout line". Changes apply live; only the parts that
-//    changed are rebuilt.
+//    preset, the sides, the sidebar's and the Playlist page's elements, the
+//    look, full-bleed, the visualisations and the drawers' tabs; the layout
+//    line's region parameters count only under "From the layout line".
+//    Changes apply live; only the parts that changed are rebuilt.
 //  - mode=tabs: the shell as a tab manager inside a classic layout; reads
-//    the line as 0.2.0 did and no Preferences.
+//    the line as 0.2.0 did and, of the Preferences, only the Playlist page's
+//    element (live too).
 //
 //  Layout parameters (all optional):
 //    mode=window|tabs            default window
-//    sidebar=<element|none>      default plorg (tabs: none)
-//    pages=<element,element,...> default simplaylist,albumart_ext (tabs: simplaylist,albumart_ext,spectrum)
+//    sidebar=<element|none>      default plorg or the Preferences choice (tabs: none)
+//    pages=<element,element,...> default simplaylist,albumart_ext (tabs: simplaylist,albumart_ext,spectrum),
+//                                with the Preferences choice for the first page in place of simplaylist
 //    titles=<label,label,...>    default built-in labels
 //    inspector=<element|none>    default biography (tabs: none)
 //    controls=<element|none>     default playback_controls (tabs: none)

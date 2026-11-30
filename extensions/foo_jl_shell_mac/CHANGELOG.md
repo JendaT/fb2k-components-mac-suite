@@ -13,9 +13,10 @@ All notable changes to JL Shell will be documented in this file.
 - **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs: Queue and Library (Album List) on the left, Last.fm, Tidal and Cloud on the right; tabs chosen and ordered in Preferences; a tab starts only when first shown, never while its side is off; open state, height and tab are remembered; opening it or turning its side back on never changes the window's size, and a tab never resizes the drawer or its side (a larger one is clipped); `sidebar_drawer=` and `inspector_drawer=` set the tabs under "From the layout line".
 - **Visualisation modes**: Spectrum and Vectorscope, Spectrogram in the pane, or Spectrogram over the playlist with Spectrum and Vectorscope below; right-click the pane button or a gap between the panels to switch; the mode is remembered, a page switcher click over the Spectrogram folds the pane, and the Spectrogram modes need Spectrogram installed.
 - **Look variants**: Large corners and Clear glass in Preferences, switched live; Clear makes the panels and the player bar more see-through, not the window's blurred background; Increase Contrast keeps Frosted.
+- **Playlist choices**: Preferences can put foobar2000's own playlist in the Playlist page and its playlist list in the sidebar.
 
 ### Changed
-- **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and no Preferences.
+- **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and, of the Preferences, only the Playlist page.
 - **Default pages**: Playlist and Now Playing; Spectrum moved into the visualisation pane (tabs mode keeps `simplaylist,albumart_ext,spectrum`).
 - **Missing components**: A default component that isn't installed is left out, with one console line, instead of showing a placeholder; a name typed in the layout line still shows one.
 - **Slot names**: Hosted components get `jl_slot` `bar`, `top`, `pane`, `page`, `sidebar`, `inspector` or `drawer`; the prototype's `transport` is gone.

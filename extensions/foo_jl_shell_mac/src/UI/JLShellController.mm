@@ -267,6 +267,7 @@ static void JLShellShowPreferences(void) {
     NSSplitViewItem* _inspectorItem;
     JLShellColumnViewController* _column;  // window mode: the pages panel over the visualisation pane
     JLShellPanelViewController* _content;  // tabs mode: the bare pages
+    JLShellPagesViewController* _tabsPages; // tabs mode: the pages _content shows
     NSMutableArray<JLShellBandViewController*>* _bands;
     NSArray<NSLayoutConstraint*>* _rowConstraints;  // the split's top and bottom, rebuilt with the bands
     JLShellFrameMeter* _meter;
@@ -301,8 +302,7 @@ static void JLShellShowPreferences(void) {
     [super viewDidLoad];
     JLShellRootView* root = (JLShellRootView*)self.view;
 
-    // Tabs mode reads no Preferences (D347).
-    const jlshell::ShellSettings settings = _layout.tabs ? jlshell::ShellSettings() : jlshell_config::loadSettings();
+    const jlshell::ShellSettings settings = [self settingsForPlan];
     _preset = settings.preset;
     _paneMode = settings.paneMode;
     _plan = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
@@ -337,17 +337,29 @@ static void JLShellShowPreferences(void) {
                                                name:NSSplitViewDidResizeSubviewsNotification
                                              object:_split.splitView];
 
+    // Tabs mode too: its Playlist page's element is a setting (P12-9).
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(settingsChanged:)
+                                               name:JLShellSettingsChangedNotification
+                                             object:nil];
     if (!_plan.tabs) {
-        [NSNotificationCenter.defaultCenter addObserver:self
-                                               selector:@selector(settingsChanged:)
-                                                   name:JLShellSettingsChangedNotification
-                                                 object:nil];
         // Reduce Transparency switches the look; Increase Contrast the hairline.
         [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
                                                            selector:@selector(accessibilityDisplayOptionsChanged:)
                                                                name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
                                                              object:nil];
     }
+}
+
+/// The settings the plan is made from. Tabs mode reads no Preferences (D347)
+/// but the Playlist page's element (P12-9, D388): the rest stay at their
+/// defaults, so the log lines show no stored pane mode there.
+- (jlshell::ShellSettings)settingsForPlan {
+    const jlshell::ShellSettings stored = jlshell_config::loadSettings();
+    if (!_layout.tabs) return stored;
+    jlshell::ShellSettings settings;
+    settings.playlistElement = stored.playlistElement;
+    return settings;
 }
 
 - (void)logStart {
@@ -416,7 +428,8 @@ static void JLShellShowPreferences(void) {
     NSViewController* content = nil;
     if (_plan.tabs) {
         _content = [[JLShellBareContentViewController alloc] initWithLook:jlshell::EffectiveLook()];
-        [_content showChild:[self pagesForPlan:_plan]];
+        _tabsPages = [self pagesForPlan:_plan];
+        [_content showChild:_tabsPages];
         content = _content;
     } else {
         _column = [[JLShellColumnViewController alloc] initWithLook:_look
@@ -591,11 +604,15 @@ static void JLShellShowPreferences(void) {
 
 - (void)applySettings {
     _applyPending = NO;
-    if (_plan.tabs || !_split) return;
+    if (!_split) return;
 
-    const jlshell::ShellSettings settings = jlshell_config::loadSettings();
+    const jlshell::ShellSettings settings = [self settingsForPlan];
     const jlshell::ShellPlan target = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     const unsigned changes = jlshell::diff(_plan, target);
+    if (_plan.tabs) {
+        [self applyTabsPlan:target changes:changes];
+        return;
+    }
     const BOOL leftOutChanged = target.leftOut != _plan.leftOut;  // diagnostics only, not in diff
 
     // Apply order: Chrome, Restyle, Sidebar, Inspector, drawers, Pages, Band, Pane.
@@ -640,6 +657,26 @@ static void JLShellShowPreferences(void) {
                 [self paneStateText]]);
     // As on the start line, whenever the list changes ("none" once it empties).
     if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
+}
+
+/// Tabs mode's live apply: only the pages can change (the Playlist page's
+/// element, P12-9). The old pages' elements leave the window first, as in
+/// window mode's showPages:. A change to a setting tabs mode doesn't read
+/// rebuilds nothing and logs nothing.
+- (void)applyTabsPlan:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
+    if (changes & jlshell::Pages) {
+        JLShellPagesViewController* old = _tabsPages;
+        _tabsPages = [self pagesForPlan:target];
+        [old tearDown];
+        [_content showChild:_tabsPages];
+    }
+    _plan = target;
+    if (changes) {
+        NSMutableArray<NSString*>* pages = [NSMutableArray array];
+        for (const jlshell::Region& page : target.pages) [pages addObject:JLShellString(page.element)];
+        JLShellLog([NSString stringWithFormat:@"apply: %s (tabs mode, pages=%@)", jlshell::describeChanges(changes).c_str(),
+                    pages.count ? [pages componentsJoinedByString:@","] : @"none"]);
+    }
 }
 
 /// For log lines: the stored pane mode, and what is shown when Spectrogram
@@ -729,13 +766,19 @@ static void JLShellShowPreferences(void) {
         return;
     }
 
-    // Another element (only between a preset and the layout line): a new item
-    // in the same place, collapsed per `shown`, at the old width.
+    // Another element (between a preset and the layout line, or the sidebar's
+    // element chosen in Preferences): a new item in the same place, collapsed
+    // per `shown`, at the old width.
     CGFloat width = [self wantedWidthForInspector:inspector];
     if (item) {
         if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
         JLShellSideViewController* side = [self sideOfItem:item];
-        if (side) {
+        if (!item.viewController.viewLoaded) {
+            // Never shown, so nothing was created. removeSplitViewItem: would
+            // load the view, creating the old element only to drop it (and
+            // after its teardown); a bare view stands in, and no viewDidLoad runs.
+            item.viewController.view = [[NSView alloc] initWithFrame:NSZeroRect];
+        } else if (side) {
             [side tearDown];  // the element and every created drawer tab
         } else {
             [[self slotControllerOfItem:item] tearDown];
@@ -1035,7 +1078,8 @@ static void JLShellShowPreferences(void) {
 }
 
 - (NSMenu*)shellMenu {
-    // In tabs mode the shell is one element among others, and no Preferences apply to it.
+    // In tabs mode the shell is one element among others, and of the
+    // Preferences only the Playlist page's element applies to it.
     if (_layout.tabs) return nil;
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
     menu.autoenablesItems = NO;  // the pane modes that can't show stay disabled

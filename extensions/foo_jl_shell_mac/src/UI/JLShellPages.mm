@@ -28,6 +28,7 @@ static double JLShellProcessCPUSeconds(void) {
 static NSString* JLShellPageTitle(NSString* element) {
     static NSDictionary<NSString*, NSString*>* titles = @{
         @"simplaylist": @"Playlist",
+        @"playlist": @"Playlist",  // foobar2000's playlist view, a Preferences choice for the Playlist page
         @"albumart_ext": @"Now Playing",
         @"spectrum": @"Spectrum",
         @"vectorscope": @"Vectorscope",

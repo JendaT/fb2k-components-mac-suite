@@ -32,7 +32,8 @@ static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
     return a.preset == b.preset && a.look == b.look && a.sidebar == b.sidebar &&
            a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis &&
            a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode &&
-           a.corners == b.corners && a.glass == b.glass;
+           a.corners == b.corners && a.glass == b.glass && a.sidebarElement == b.sidebarElement &&
+           a.playlistElement == b.playlistElement;
 }
 
 static void testDefaults() {
@@ -49,6 +50,9 @@ static void testDefaults() {
     // Existing installs keep today's look.
     CHECK(s.corners == Corners::Standard);
     CHECK(s.glass == GlassStyle::Frosted);
+    // Existing installs keep Playlist Organizer and SimPlaylist (D388).
+    CHECK(s.sidebarElement == "plorg");
+    CHECK(s.playlistElement == "simplaylist");
 }
 
 static void testKnownValues() {
@@ -80,6 +84,8 @@ static void testUnknownValues() {
         {keys::kPaneMode, "Spectrogram"},  // values are exact
         {keys::kCornerRadius, "Large"},    // values are exact
         {keys::kGlass, "CLEAR"},           // values are exact
+        {keys::kSidebarElement, "Playlist-Picker"},  // values are exact
+        {keys::kPlaylistElement, "Playlist"},        // values are exact
         {"unrelated", "1"},
     });
     CHECK(sameSettings(s, ShellSettings()));
@@ -141,6 +147,8 @@ static void testRoundTrip() {
     s.paneMode = PaneMode::SpectrogramOverPages;
     s.corners = Corners::Large;
     s.glass = GlassStyle::Clear;
+    s.sidebarElement = "playlist-picker";
+    s.playlistElement = "playlist";
     const Stored stored{
         {keys::kLayoutPreset, presetToStored(s.preset)},
         {keys::kAppearance, lookToStored(s.look)},
@@ -153,13 +161,15 @@ static void testRoundTrip() {
         {keys::kPaneMode, paneModeToStored(s.paneMode)},
         {keys::kCornerRadius, cornersToStored(s.corners)},
         {keys::kGlass, glassStyleToStored(s.glass)},
+        {keys::kSidebarElement, s.sidebarElement},
+        {keys::kPlaylistElement, s.playlistElement},
     };
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
 static void testKeyTable() {
     const auto& table = settingKeys();
-    CHECK(table.size() == 11);
+    CHECK(table.size() == 13);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
@@ -448,6 +458,65 @@ static void testLookVariantRoundTrip() {
     CHECK(std::strcmp(glassStyleToStored(GlassStyle::Clear), "clear") == 0);
 }
 
+// --- element choices (P12-9) -------------------------------------------------
+
+static void testElementChoiceKeys() {
+    CHECK(std::strcmp(keys::kSidebarElement, "sidebar_element") == 0);
+    CHECK(std::strcmp(keys::kPlaylistElement, "playlist_element") == 0);
+    // Settings written by Preferences, stored as strings.
+    int found = 0;
+    for (const SettingKey& key : settingKeys()) {
+        if (std::strcmp(key.name, keys::kSidebarElement) == 0 || std::strcmp(key.name, keys::kPlaylistElement) == 0) {
+            CHECK(!key.isInt);
+            ++found;
+        }
+    }
+    CHECK(found == 2);
+}
+
+static void testElementChoices() {
+    const auto& sidebar = sidebarElementChoices();
+    CHECK(sidebar.size() == 2);
+    CHECK(sidebar.size() == 2 && std::strcmp(sidebar[0].element, "plorg") == 0 &&
+          std::strcmp(sidebar[0].title, "Playlist Organizer") == 0);
+    CHECK(sidebar.size() == 2 && std::strcmp(sidebar[1].element, "playlist-picker") == 0 &&
+          std::strcmp(sidebar[1].title, "Playlists (foobar2000)") == 0);
+    const auto& playlist = playlistElementChoices();
+    CHECK(playlist.size() == 2);
+    CHECK(playlist.size() == 2 && std::strcmp(playlist[0].element, "simplaylist") == 0 &&
+          std::strcmp(playlist[0].title, "SimPlaylist") == 0);
+    CHECK(playlist.size() == 2 && std::strcmp(playlist[1].element, "playlist") == 0 &&
+          std::strcmp(playlist[1].title, "Playlist (foobar2000)") == 0);
+    // The defaults are the first choices.
+    CHECK(ShellSettings().sidebarElement == sidebar[0].element);
+    CHECK(ShellSettings().playlistElement == playlist[0].element);
+}
+
+static void testElementChoiceParse() {
+    CHECK(parseSettings({{keys::kSidebarElement, "plorg"}}).sidebarElement == "plorg");
+    CHECK(parseSettings({{keys::kSidebarElement, "playlist-picker"}}).sidebarElement == "playlist-picker");
+    CHECK(parseSettings({{keys::kSidebarElement, " playlist-picker\t"}}).sidebarElement == "playlist-picker");  // trimmed
+    CHECK(parseSettings({{keys::kPlaylistElement, "simplaylist"}}).playlistElement == "simplaylist");
+    CHECK(parseSettings({{keys::kPlaylistElement, "playlist"}}).playlistElement == "playlist");
+    CHECK(parseSettings({{keys::kPlaylistElement, "\tplaylist "}}).playlistElement == "playlist");  // trimmed
+    // Absent, unknown, empty and wrong-case values read as the default; so do
+    // hostable names that aren't choices, and the other key's choices.
+    for (const char* value : {"", "Playlist-Picker", "PLORG", "playlist_picker", "playlist-picker,plorg", "queue_manager",
+                              "playlist", "simplaylist", "none"}) {
+        CHECK(parseSettings({{keys::kSidebarElement, value}}).sidebarElement == "plorg");
+    }
+    for (const char* value : {"", "Playlist", "SimPlaylist", "playlist-picker", "plorg", "albumlist", "playlist,simplaylist",
+                              "none"}) {
+        CHECK(parseSettings({{keys::kPlaylistElement, value}}).playlistElement == "simplaylist");
+    }
+    // The two keys are independent, and neither moves another setting.
+    const ShellSettings s = parseSettings({{keys::kSidebarElement, "playlist-picker"}});
+    CHECK(s.playlistElement == "simplaylist" && s.sidebar && s.preset == Preset::BarBottom);
+    CHECK((s.sidebarDrawer == Names{"queue_manager", "albumlist"}));
+    const ShellSettings t = parseSettings({{keys::kPlaylistElement, "playlist"}, {keys::kShowSidebar, "0"}});
+    CHECK(t.sidebarElement == "plorg" && t.playlistElement == "playlist" && !t.sidebar);
+}
+
 static void testJoinedTitles() {
     CHECK(joinedTitles({}) == "");
     CHECK(joinedTitles({"Queue"}) == "Queue");
@@ -489,6 +558,9 @@ int main() {
     testCornersParse();
     testGlassParse();
     testLookVariantRoundTrip();
+    testElementChoiceKeys();
+    testElementChoices();
+    testElementChoiceParse();
     testJoinedTitles();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);

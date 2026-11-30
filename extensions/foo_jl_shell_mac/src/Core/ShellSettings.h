@@ -40,6 +40,8 @@ inline constexpr const char* kInspectorDrawer = "inspector_drawer"; // string: t
 inline constexpr const char* kPaneMode = "pane_mode";               // string: vis, spectrogram, spectrogram_over_pages
 inline constexpr const char* kCornerRadius = "corner_radius";       // string: standard, large
 inline constexpr const char* kGlass = "glass";                      // string: frosted, clear
+inline constexpr const char* kSidebarElement = "sidebar_element";   // string: plorg, playlist-picker
+inline constexpr const char* kPlaylistElement = "playlist_element"; // string: simplaylist, playlist
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
@@ -113,6 +115,19 @@ DrawerRow drawerRowFromList(const std::vector<std::string>& list);
 /// right, skipping None. A position past the row changes nothing.
 std::vector<std::string> drawerListAfterChoice(const DrawerRow& row, size_t position, const std::string& choice);
 
+/// An element Preferences can put in a region (P12-9, D388).
+struct ElementChoice {
+    const char* element;  // layout name, also the stored value
+    const char* title;    // Preferences pop-up title
+};
+
+/// The sidebar's element, in Preferences menu order, the default first:
+/// Playlist Organizer, then foobar2000's playlist list.
+const std::vector<ElementChoice>& sidebarElementChoices();
+/// The Playlist page's element, in Preferences menu order, the default
+/// first: SimPlaylist, then foobar2000's playlist view.
+const std::vector<ElementChoice>& playlistElementChoices();
+
 struct ShellSettings {
     Preset preset = Preset::BarBottom;
     Look look = Look::Glass;
@@ -124,6 +139,9 @@ struct ShellSettings {
     PaneMode paneMode = PaneMode::Vis;
     Corners corners = Corners::Standard;
     GlassStyle glass = GlassStyle::Frosted;
+    /// One of sidebarElementChoices() / playlistElementChoices() (P12-9).
+    std::string sidebarElement = sidebarElementChoices().front().element;
+    std::string playlistElement = playlistElementChoices().front().element;
 };
 
 /// `stored` maps a key name to its stored value as text (ints as decimal);
@@ -134,7 +152,8 @@ struct ShellSettings {
 /// sidebar_drawer and inspector_drawer: "none" (any case) means empty;
 /// otherwise the names that exactly match a drawer candidate, in the stored
 /// order, without duplicates, at most kDrawerTabsMax; a list with no
-/// candidate reads as the default.
+/// candidate reads as the default. sidebar_element and playlist_element are
+/// enum values too, each one of its choices' elements.
 ShellSettings parseSettings(const std::map<std::string, std::string>& stored);
 
 const char* presetToStored(Preset preset);
