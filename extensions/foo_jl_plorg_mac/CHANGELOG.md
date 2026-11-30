@@ -15,6 +15,7 @@ All notable changes to Playlist Organizer will be documented in this file.
 ### Fixed
 - **New playlist / folder name**: The new item opens with its name selected for typing; Return or a click elsewhere keeps what was typed, an untouched name stays "New Playlist".
 - **First drag from SimPlaylist**: The first track drag onto a playlist after launch no longer fails; it used to work only from the second drag on.
+- **Metadb repair**: only one quit-time repair runs at a time, so two foobar2000 instances quitting close together can no longer swap in a half-written copy.
 
 ## [1.5.2] - 2026-11-15
 
