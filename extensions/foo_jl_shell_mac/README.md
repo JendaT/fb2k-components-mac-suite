@@ -6,21 +6,23 @@
 
 ---
 
-JL Shell is one layout element, `jl_shell`, that takes the whole window and places the other JL components in fixed regions: a sidebar, pages, an inspector, a player bar, and a visualisation pane that folds open below the pages. The regions keep their shape while the window or a divider moves. The shell's own Preferences page picks the layout and the look.
+JL Shell is one layout element, `jl_shell`, that takes the whole window and places the other JL components in fixed regions: a sidebar, pages, an inspector, a player bar, a visualisation pane that folds open below the pages, and a drawer with tabs that folds open below the sidebar and below the inspector. The regions keep their shape while the window or a divider moves. The shell's own Preferences page picks the layout, the drawers' tabs and the look.
 
 This is a preview: the layout comes from presets and cannot be edited freely yet.
 
 ```
-┌ Sidebar ──────┐ ┌ Playlist | Now Playing ──────── (vis) ┐ ┌ Inspector ────┐
-│ Playlist      │ │ SimPlaylist, or Album Art             │ │ Biography     │
-│ Organizer     │ │                                       │ │               │
-│               │ ├───────────────────────┬───────────────┤ │               │
-│               │ │ Spectrum              │ Vectorscope   │ │               │
-└───────────────┘ └───────────────────────┴───────────────┘ └───────────────┘
-┌ track name ......................  │                                         ┐
-│ |< [] > >|  1:23 / 4:56  volume    │ waveform .............................. │
-└──────────────────────────────────────────────────────────────────────────────┘
-  Player bar at the bottom; the pane below the pages is folded open
+┌ Sidebar ─────── [_] ┐ ┌ Playlist | Now Playing ── [_] ┐ ┌ Inspector ───── [_] ┐
+│ Playlist Organizer  │ │ SimPlaylist, or Album Art     │ │ Biography           │
+│                     │ │                               │ │                     │
+├── Queue | Library ──┤ ├───────────────┬───────────────┤ ├ Last.fm|Tidal|Cloud ┤
+│ Queue Manager,      │ │ Spectrum      │ Vectorscope   │ │ Last.fm Scrobbler,  │
+│ or Album List       │ │               │               │ │ Tidal or Cloud      │
+└─────────────────────┘ └───────────────┴───────────────┘ └─────────────────────┘
+┌ track name ......................  │                                          ┐
+│ |< [] > >|  1:23 / 4:56  volume    │ waveform ............................... │
+└───────────────────────────────────────────────────────────────────────────────┘
+  Player bar at the bottom; [_] folds open the part below it: the visualisation
+  pane under the pages, a drawer with tabs under the sidebar and the inspector
 ```
 
 ## Try it
@@ -43,30 +45,39 @@ Back out: Try JL Shell › Back to My Layout, or restore your saved layout text.
 | **Waveform on top** | A 136 pt band across the top holds a large waveform with its time ruler. Playback Controls spans the bar at the bottom, so the track name gets the window's width. The middle column is 144 pt shorter than in the default preset. |
 | **From the layout line** | The `jl_shell` line sets the regions (see [Parameters](#parameters)). The bar is at the bottom. |
 
-Switching between the first two presets rebuilds only the bars; the pages, sidebar, inspector and pane stay as they are. Switching to or from "From the layout line" also rebuilds each region the line sets differently, and the sidebar and inspector follow the line instead of their checkboxes, or the other way round.
+Switching between the first two presets rebuilds only the bars; the pages, sidebar, inspector, drawers and pane stay as they are. Switching to or from "From the layout line" also rebuilds each region the line sets differently, and the sidebar and inspector follow the line instead of their checkboxes, or the other way round.
 
 The regions under the first two presets:
 
 | Region | Component | Layout name |
 |---|---|---|
 | Sidebar | Playlist Organizer | `plorg` |
+| Sidebar drawer | Queue Manager, Album List | `queue_manager`, `albumlist` |
 | Pages | Playlist, Now Playing | `simplaylist`, `albumart_ext` |
 | Inspector | Biography | `biography` |
+| Inspector drawer | Last.fm Scrobbler, Tidal, Cloud Streamer | `lastfm_scrobbler`, `tidal-browser`, `cloud_browser` |
 | Player bar, controls | Playback Controls | `playback_controls` |
 | Player bar or top band, seekbar | Waveform Seekbar | `waveform-seekbar` |
-| Visualisation pane | Spectrum, Vectorscope | `spectrum`, `vectorscope` |
+| Visualisation pane | Spectrum, Vectorscope; Spectrogram in the other [modes](#visualisation-modes) | `spectrum`, `vectorscope`, `spectrogram` |
 
-A component that isn't installed is left out, and one console line names it.
+The drawers' tabs are the defaults; Preferences change them in every preset. A component that isn't installed is left out, and one console line names it.
 
 ## Preferences
 
 Display › JL Shell. A change applies at once to every open shell (tabs mode reads none of them), and only the part that changed is rebuilt.
 
 - **Layout**: the preset.
-- **Panels**: the sidebar (Playlist Organizer) and the inspector (Biography), each on or off. Off folds the panel away; the component inside keeps its state. Under "From the layout line" the line decides and both checkboxes are disabled. A component that isn't installed gets a disabled checkbox marked "(not installed)".
-- **Visualisation pane**: Spectrum and Vectorscope, each on or off. With neither, the pane and its button go.
+- **Panels**: the sidebar (Playlist Organizer) and the inspector (Biography), each on or off. Off folds the panel away, its drawer with it; the components inside keep their state. Under "From the layout line" the line decides and both checkboxes are disabled. A component that isn't installed gets a disabled checkbox marked "(not installed)".
+- **Drawers**: each drawer's tabs from left to right, in three pop-ups per row: None, Queue, Library, Last.fm, Tidal or Cloud.
+  - Picking a tab that is already in the row swaps the two, which is how the order changes; a None moves to the end.
+  - A tab used by the other drawer is disabled, and one that isn't installed is disabled and marked "(not installed)".
+  - None in all three means no drawer and no button.
+  - The rows stay enabled in every preset and with a side off, so the tabs can be set ahead. Under "From the layout line" the line's `sidebar_drawer=` and `inspector_drawer=` come first.
+- **Visualisation pane**: Spectrum and Vectorscope, each on or off. With neither, the first mode has no pane and no button; the shell menu still switches to a Spectrogram mode when Spectrogram is installed.
 - **Appearance**:
   - **Style**: Glass (default) or Solid.
+  - **Glass**: Frosted (default) or Clear, see [Look variants](#look-variants). Disabled under Solid and while Reduce Transparency is on. With Increase Contrast on, Frosted is used, and a note says so.
+  - **Corners**: Standard (default, 12 pt) or Large (18 pt).
   - **Full-bleed titlebar** (default on): the shell's background runs up under the titlebar, so the window buttons sit on it, and the window title is hidden. The panels start just below the titlebar.
 
 The sidebar and inspector widths are remembered after you drag a divider (sidebar 200 to 320 pt, inspector 220 to 380 pt). Resizing the window changes the middle column only.
@@ -77,14 +88,45 @@ The sidebar and inspector widths are remembered after you drag a divider (sideba
 - **Solid**: an opaque background with opaque panels and bars.
 - **System settings**: light and dark follow the system, and the shell never forces an appearance on itself or on a component. Reduce Transparency switches to Solid whatever the style says, Increase Contrast draws stronger panel outlines, and Reduce Motion turns off the fold animations.
 
+### Look variants
+
+- **Clear glass**: the panels' fill goes from 62 % to 40 % opacity and their outlines get a little firmer; on macOS 26 and later the player bar and the top band use Liquid Glass's Clear style, and before macOS 26 they get the lighter panel fill. The window's blurred background is the same as in Frosted: macOS offers no less blurred background, so the gaps between the panels look the same in both. Solid ignores the choice, and Increase Contrast keeps Frosted.
+- **Large corners**: 18 pt instead of 12 pt on every panel and bar, in Glass and in Solid.
+- Both apply at once to every open shell. Tabs mode keeps Standard corners and Frosted glass.
+
 ## Visualisation pane
 
-The button at the top right of the pages panel, or Show Visualisations in the shell's right-click menu, folds a pane open below the pages.
+The button at the top right of the pages panel, or Show Visualisations in the shell menu (right-click a gap between the panels), folds a pane open below the pages.
 
 - It opens at half the column's height. Drag the gap above it to resize. The open state and the height are remembered.
 - Opening it never changes the window's size: a remembered height too tall for the column is fitted to it.
-- Spectrum and Vectorscope sit side by side: Spectrum first, taking the spare width, Vectorscope square.
-- The visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum that supports the shell (below) the pane moves as soon as it opens.
+- Spectrum and Vectorscope sit side by side: Spectrum first, taking the spare width, Vectorscope square. Spectrogram takes the full width.
+- The current mode's visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum or Spectrogram that supports the shell (below) the pane moves as soon as it opens.
+
+## Visualisation modes
+
+| Mode (menu title) | In the pane | Over the pages |
+|---|---|---|
+| **Spectrum and Vectorscope** (default) | Spectrum and Vectorscope | |
+| **Spectrogram** | Spectrogram | |
+| **Spectrogram over the Playlist** | Spectrum and Vectorscope | Spectrogram |
+
+- **Choosing**: right-click the pane's button (or use VoiceOver's show menu on it), or open the shell menu, where the modes sit below Show or Hide Visualisations. The current mode is checked. Choosing a mode opens the pane in it; a click on the button opens or closes the pane in the remembered mode. The mode is remembered and applies to every open shell.
+- **Over the playlist**: while the pane is open, the Spectrogram covers the page area below the page switcher, whichever page is selected, and no page is selected meanwhile. Clicking a page in the switcher folds the pane and shows that page; the button brings the Spectrogram back. With neither Spectrum nor Vectorscope on, the button shows and hides the Spectrogram alone.
+- **Spectrogram missing**: the Spectrogram modes need Spectrogram (`spectrogram`). Without it they are disabled and marked "(not installed)", and a stored Spectrogram mode shows the first mode. With neither Spectrum nor Vectorscope on, the first mode reads "Spectrum and Vectorscope (none available)" and is disabled.
+- **Kept loaded**: once created, a mode's visualisations stay loaded, hidden and paused, until the shell closes, so switching back to a mode is instant. The first switch to a mode whose visualisation isn't loaded yet waits about 3 s before it moves (see [Known limits](#known-limits)).
+
+## Drawers
+
+The sidebar and the inspector each have a drawer with tabs that folds open below their component.
+
+- **Button**: at the top right of the side, in a 36 pt header above its component, with the same symbol as the pane's button: the button at a column's top right opens that column's bottom part. Show or Hide with the tab names ("Show Queue and Library") in the shell menu does the same. The header and the button are there only while the drawer has a tab that is installed.
+- **Tabs**: switched with a control at the top of the drawer, as the pages are; with one tab there is no control. Defaults: Queue (Queue Manager) and Library (foobar2000's Album List) in the sidebar; Last.fm (Last.fm Scrobbler), Tidal and Cloud (Cloud Streamer) in the inspector. Preferences pick up to 3 per drawer from these five; under "From the layout line" the line can list any hostable elements, with no cap (see [Parameters](#parameters)).
+- **One of each**: a tab is left out when its component is already shown as a side's component, a page, or (in the inspector's drawer) a sidebar tab. A tab that isn't installed is left out too. The console names both.
+- **Created when first shown**: a tab's component is created only when the drawer is open and that tab is selected, so Tidal and Cloud start their saved search, and Last.fm its fetch, only once their tab shows. A created tab stays loaded, hidden, while the drawer is folded, another tab is selected or the side is off. Changing the drawer's tabs or the side's component, or closing the shell, removes them.
+- **Remembered**: the open state, the height and the selected tab, per drawer.
+- **Size**: it opens at half the column, or at its dragged height fitted to the column; drag the gap above it to resize. Opening never changes the window's size, as with the pane. A tab never resizes the drawer, the side or the window: one bigger than the drawer is clipped at its right and bottom, and one that keeps a smaller size of its own sits at the drawer's top left.
+- A side with no component (`sidebar=none` under "From the layout line") has no drawer.
 
 ## Components and the versions they need
 
@@ -100,6 +142,9 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Player bar or top band | Waveform Seekbar | the release after 2.1.1 | its classic look, with its own background |
 | Pane | Spectrum | the release after 1.1.2 | starts moving about 3 s after the pane opens; draws its own background |
 | Pane | Vectorscope | no shell support yet | starts moving about 3 s after the pane opens; draws its own background |
+| Pane, or over the pages | Spectrogram | the release after 0.1.1 | starts moving about 3 s after each show; draws its own background and rounded corners |
+| Drawers | Queue Manager, Last.fm Scrobbler, Tidal, Cloud Streamer | any | (their own backgrounds, see [Known limits](#known-limits)) |
+| Drawers | Album List (foobar2000's own) | any | (its own background, see [Known limits](#known-limits)) |
 
 Also needed: foobar2000 v2 for Mac and macOS 12 or later. Liquid Glass needs macOS 26 or later.
 
@@ -117,12 +162,18 @@ Most setups need none: Preferences pick the layout. The layout line still takes 
 | `inspector` | `biography` | inspector element, or `none` |
 | `controls` | `playback_controls` | left part of the bar, or `none` |
 | `seekbar` | `waveform-seekbar` | rest of the bar, or `none` |
+| `sidebar_drawer` | the Preferences tabs | sidebar drawer tabs, comma-separated in tab order, or `none` |
+| `inspector_drawer` | the Preferences tabs | inspector drawer tabs, comma-separated in tab order, or `none` |
 
-- **Region keys** (`sidebar`, `pages`, `titles`, `inspector`, `controls`, `seekbar`) count only under the preset "From the layout line". Under the other two they are ignored, and the console says so once.
-- **Under "From the layout line"**: a key the line leaves out gets its default if that component is installed; `none` or an empty value means no region; a name that isn't installed shows a placeholder that names it.
+- **Region keys** (`sidebar`, `pages`, `titles`, `inspector`, `controls`, `seekbar`, `sidebar_drawer`, `inspector_drawer`) count only under the preset "From the layout line". Under the other two they are ignored, and the console says so once.
+- **Under "From the layout line"**: a key the line leaves out gets its default if that component is installed (a drawer key: the tabs chosen in Preferences); `none` or an empty value means no region or no drawer; a name that isn't installed shows a placeholder that names it.
+- **Drawer lists** differ in two ways: a name that isn't installed, or that is shown elsewhere, is left out instead of getting a placeholder; and there is no cap on the number of tabs. A tab's label is its Preferences title (Queue, Library, Last.fm, Tidal, Cloud), otherwise the page label rules.
 - **`chrome=`** from the prototype is ignored: full-bleed is in Preferences.
 
-Example, with "From the layout line": `jl_shell inspector=queue_manager pages=simplaylist,albumlist titles=Playlist,Library`
+Examples, with "From the layout line":
+
+- `jl_shell inspector=queue_manager pages=simplaylist,albumlist titles=Playlist,Library`: Queue Manager and Album List are now shown elsewhere, so the default sidebar drawer has no tab left and no button.
+- `jl_shell sidebar_drawer=queue_manager,playlist-picker inspector_drawer=none`
 
 Any element the census lists as hostable works (`meter=1`, below), foobar2000's own panes included: playlist, albumlist, playlist-picker, selection-properties, console, audiounit, albumart. Containers (`splitter`, `tabs`) are not elements.
 
@@ -131,7 +182,7 @@ Any element the census lists as hostable works (`meter=1`, below), foobar2000's 
 `jl_shell mode=tabs` is the shell as a tab manager inside a classic layout. It reads the layout line as the 0.1 prototype did and reads no Preferences:
 
 - pages default to `simplaylist,albumart_ext,spectrum`; sidebar, inspector, controls and seekbar to none; `meter` to 0;
-- no background, panels or pane, and it never changes the window;
+- no background, panels, pane, drawers, pane modes or look variants, and it never changes the window; `sidebar_drawer=` and `inspector_drawer=` are ignored;
 - a bar along its bottom when `controls=` or `seekbar=` is given.
 
 Example: `jl_shell mode=tabs pages=albumlist,playlist-picker,plorg titles=Library,Playlists,Organizer`
@@ -144,10 +195,11 @@ The shell creates each hosted component with an `NSDictionary` of exactly two la
 |---|---|
 | `bar` | the controls and seekbar in the bottom bar, and tabs mode's bar |
 | `top` | the waveform in the top band ("Waveform on top") |
-| `pane` | each visualisation in the pane |
-| `page` | each page |
+| `pane` | each visualisation in the pane, Spectrogram included |
+| `page` | each page, and the Spectrogram over the playlist |
 | `sidebar` | the sidebar |
 | `inspector` | the inspector |
+| `drawer` | each drawer tab |
 
 Reading them:
 
@@ -160,10 +212,12 @@ In any shell slot a component:
 - draws no background, blur or rounded corners of its own and sets no appearance, so it follows the window's light or dark;
 - puts no required minimum or fixed size on its root view, ignores stored size locks, and hides menu items that would change them;
 - never saves these overrides, and knows its slot from creation, before its view loads;
-- pauses while hidden, but keeps what it needs to move again at once (Spectrum keeps its visualisation stream while it is in a window);
+- pauses while hidden, but keeps what it needs to move again at once (Spectrum and Spectrogram keep their visualisation stream while they are in a window);
 - stays as it was in a classic layout.
 
 Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compact in `bar` and large in `top`.
+
+A `drawer` tab is pinned at its top and leading edges; its trailing and bottom edges are held at priority 259 across and 250.5 down, just below what holds the side and the drawer. Default hugging fills the drawer; content that resists compression above those priorities extends past the right and bottom edges and is clipped, and content that hugs above them keeps its own size at the top left. Every other slot pins all four edges at 999.
 
 ## Diagnostics (`meter=1`)
 
@@ -173,20 +227,55 @@ Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compac
 - **Startup**: the layout parameters the core passed, and the content's safe-area insets.
 - **Log file**: every `[JL Shell]` line also goes to `~/Library/Logs/foobar2000/jl_shell.log`, started afresh above 1 MB.
 
-Without `meter=1` the console still gets the start line, one line per hosted slot, one `apply:` line per Preferences change and the pane lines.
+Without `meter=1` the console still gets the start line (with the pane mode and the drawers' tabs), one line per hosted slot, one `apply:` line per Preferences change, and the pane, pane mode and drawer lines.
+
+## Stored settings
+
+Stored in foobar2000's configuration under `foo_jl_shell.`. Settings, written by Preferences (and `pane_mode` by the mode menus), apply to every open shell:
+
+| Key | Values | Default |
+|---|---|---|
+| `layout_preset` | `bar_bottom`, `wave_top`, `layout_line` | `bar_bottom` |
+| `show_sidebar`, `show_inspector` | `0` or `1` | `1` |
+| `sidebar_drawer` | up to 3 of `queue_manager`, `albumlist`, `lastfm_scrobbler`, `tidal-browser`, `cloud_browser`, comma-separated in tab order, or `none` | `queue_manager,albumlist` |
+| `inspector_drawer` | the same | `lastfm_scrobbler,tidal-browser,cloud_browser` |
+| `vis_elements` | `spectrum`, `vectorscope`, comma-separated, or `none` | `spectrum,vectorscope` |
+| `pane_mode` | `vis`, `spectrogram`, `spectrogram_over_pages` | `vis` |
+| `appearance` | `glass`, `solid` | `glass` |
+| `glass` | `frosted`, `clear` | `frosted` |
+| `corner_radius` | `standard`, `large` | `standard` |
+| `full_bleed` | `0` or `1` | `1` |
+
+A value is trimmed and must match exactly; anything else reads as the default. In a list, names that aren't candidates are dropped, `none` may be in any case, and a list with no candidate left reads as the default.
+
+State the shell writes itself, with no notification:
+
+| Key | Meaning |
+|---|---|
+| `sidebar_width`, `inspector_width` | width in pt after a divider drag; `0` = the initial width |
+| `pane_open`, `pane_height` | the pane is open (`0` or `1`); its dragged height in pt, `0` = half the column |
+| `sidebar_drawer_open`, `sidebar_drawer_height` | the same for the sidebar drawer |
+| `sidebar_drawer_tab` | the element of the tab last clicked; empty = the first tab |
+| `inspector_drawer_open`, `inspector_drawer_height`, `inspector_drawer_tab` | the same for the inspector drawer |
 
 ## Known limits
 
-- **Opaque panels**: Album Art draws its own background, so in Glass the Now Playing page is a solid card. So is Playlist Organizer with its Transparent Background option off (it is on by default).
+- **Opaque panels**: Album Art draws its own background, so in Glass the Now Playing page is a solid card. So is Playlist Organizer with its Transparent Background option off (it is on by default). In the drawers, Queue Manager and Album List draw their own frosted surface, Last.fm and Cloud are opaque, and Tidal's table is opaque, with a bezel. Spectrogram's plot is opaque (its colour map's lowest colour); only the margins around it show the panel.
+- **Clipped tabs**: Album List needs 250 pt of width, so about 10 pt of it is clipped in a 240 pt sidebar. A tab whose labels resist compression is clipped at the edge rather than truncated. Tidal shows rows from about 180 pt of drawer height.
+- **Album List and Biography**: Album List passes its selection to foobar2000, so a Biography set to follow the selection follows clicks in the Library tab.
+- **Mode switch wait**: the first switch to a pane mode whose visualisation isn't loaded yet waits about 3 s before it moves (a new visualisation stream gets no audio for one output buffer); later switches are instant. When the pages are rebuilt (switching to or from "From the layout line", or another `pages=` or `titles=`), the Spectrogram over the playlist waits again on its next show.
+- **Kept visualisations**: once created, each keeps its stream, hidden, until the shell closes: up to four (Spectrum, Vectorscope, the pane's Spectrogram and the one over the playlist). Their CPU cost hasn't been measured.
+- **Spectrogram over the playlist** answers a right-click with its own menu; the page switcher's header and the gaps still give the shell menu.
 - **Vectorscope** has no shell support yet: an opaque tile beside a transparent Spectrum, blank for about 3 s each time the pane opens.
 - **Biography** turned on mid-track shows no track until the next one starts.
+- **Side headers**: while a drawer has tabs, its side's component is 36 pt shorter, for the header that holds the button.
 - **Narrow window**: turning the sidebar or inspector on can make the window wider when the other regions are already at their minimum widths (AppKit's rule).
-- **Very short window**: with the middle column under 288 pt, the pane opens at half of it and the pages get the rest, both under their usual minimum heights (160 and 120 pt).
+- **Very short window**: in a column under 288 pt, the pane or a drawer opens at half of it and the part above gets the rest, both under their usual minimum heights (160 and 120 pt).
+- **A fold already open**: with the pane or a drawer open, a preset switch, a full-bleed toggle or leaving full screen may still grow a short window (not checked).
+- **Corners**: panels have no inset, so their rounded corners cut into the hosted component's corners, about 5 pt deep with Large corners (3.5 pt with Standard).
 - **Full-bleed** hides the window title. In full screen the panels start 8 pt from the top.
 - **Before macOS 26**: Glass has no Liquid Glass. Nothing before macOS 26 has been tested.
-- **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page, a resizable top band, a menu command or shortcut for the pane, cover art in the bar.
-
-Preferences, the remembered widths and the pane's state are stored in foobar2000's configuration under `foo_jl_shell.*`.
+- **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page (drawer tabs are remembered), more than 3 tabs per drawer in Preferences, a resizable top band, a main-menu command or shortcut for the pane or the drawers, cover art in the bar.
 
 ## Building
 

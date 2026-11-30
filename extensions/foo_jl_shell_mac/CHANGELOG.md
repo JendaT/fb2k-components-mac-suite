@@ -11,7 +11,7 @@ All notable changes to JL Shell will be documented in this file.
 - **Look**: Glass (default) or Solid in Preferences, switched live; regions are rounded panels on a blurred window background, Liquid Glass only on the player bar and waveform band (macOS 26 and later); Reduce Transparency uses Solid.
 - **Visualisation pane**: the button at the top right of the playlist folds Spectrum and Vectorscope open below it, at half the column; drag the gap to resize; open state and height are remembered; opening it never changes the window's size, the height is fitted to the column; Preferences picks which visualisations it shows.
 - **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs: Queue and Library (Album List) on the left, Last.fm, Tidal and Cloud on the right; tabs chosen and ordered in Preferences; a tab starts only when first shown; open state, height and tab are remembered; opening never changes the window's size, and a tab never resizes the drawer or its side (a larger one is clipped); `sidebar_drawer=` and `inspector_drawer=` set the tabs under "From the layout line".
-- **Visualisation modes**: Spectrum and Vectorscope, Spectrogram in the pane, or Spectrogram over the playlist with Spectrum and Vectorscope below; right-click the pane button or the window to switch; the mode is remembered, a page switcher click over the Spectrogram folds the pane, and the Spectrogram modes need Spectrogram installed.
+- **Visualisation modes**: Spectrum and Vectorscope, Spectrogram in the pane, or Spectrogram over the playlist with Spectrum and Vectorscope below; right-click the pane button or a gap between the panels to switch; the mode is remembered, a page switcher click over the Spectrogram folds the pane, and the Spectrogram modes need Spectrogram installed.
 - **Look variants**: Large corners and Clear glass in Preferences, switched live; Clear makes the panels and the player bar more see-through, not the window's blurred background; Increase Contrast keeps Frosted.
 
 ### Changed
@@ -25,7 +25,7 @@ All notable changes to JL Shell will be documented in this file.
 - **Playlist identity probe**: 0.1.3's census check is gone.
 
 ### Notes
-- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0 (stacked bar layout), Waveform Seekbar 2.1.1 (compact and large waveform), Spectrum 1.1.2 (starts at once, transparent) and SimPlaylist 1.6.1 (transparent list); older versions are hosted with their classic look.
+- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0 (stacked bar layout), Waveform Seekbar 2.1.1 (compact and large waveform), Spectrum 1.1.2 (starts at once, transparent), Spectrogram 0.1.1 (starts at once, no frame of its own) and SimPlaylist 1.6.1 (transparent list); older versions are hosted with their classic look.
 - **Vectorscope**: No shell support yet; in the pane it is an opaque tile that starts moving about 3 s after the pane opens.
 - **Requirements**: macOS 12 or later; Liquid Glass on the bars needs macOS 26 or later.
 
