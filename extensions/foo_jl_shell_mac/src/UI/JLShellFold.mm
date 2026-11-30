@@ -219,7 +219,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     // The item goes in uncollapsed, so its view loads, then folds at once,
     // with nothing drawn in between; prepareFold sizes it. Loading creates
     // what the bottom creates up front: the pane's visualisers (so its first
-    // open is instant), but no drawer tab (lazy pages wait for foldWillOpen).
+    // open is instant with versions that keep their stream while hidden), but
+    // no drawer tab (lazy pages wait for foldWillOpen).
     _bottom = bottom;
     NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:bottom];
     item.minimumThickness = jlshell::kPaneMinHeight;

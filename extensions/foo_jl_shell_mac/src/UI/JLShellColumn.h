@@ -9,15 +9,18 @@
 //
 //  The toggle sits in the pages header (top right). The pane and its toggle
 //  are there only while the pane mode has something to show. Folded, the
-//  visualisers stay in the window, hidden, so they pause and keep their
-//  streams.
+//  visualisers stay in the window, hidden, so they pause. Whether one keeps
+//  its stream while hidden is the component's: versions recent enough for
+//  the shell (README, versions table) do; an older one drops it at each
+//  hide and waits about 3 s on its next show.
 //
 //  Pane modes (P12-5, Core/ShellPlan.h): the pane shows Spectrum and
 //  Vectorscope or Spectrogram; in the third mode an overlay (the
 //  Spectrogram, jl_slot=page) covers the pages exactly while the pane is
 //  open, and a click on the page switcher folds the pane and shows the page
 //  clicked. Visualisers a mode switch takes out of the pane are parked in
-//  it, hidden, so only each one's first show waits for its stream. That
+//  it, hidden, so only each one's first show waits for its stream (one
+//  that keeps it while hidden; an older one waits on every show). That
 //  lasts while the pane has elements: a mode that leaves it empty (with
 //  neither Spectrum nor Vectorscope enabled: Spectrogram over the pages, or
 //  the first mode) removes the pane item, parked visualisers included, so

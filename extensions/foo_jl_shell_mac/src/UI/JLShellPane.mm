@@ -153,7 +153,8 @@
     }
 
     // What is left is in _keep and out of the pane: hidden, in the window,
-    // out of the frame layout, so its visualiser pauses and keeps its stream.
+    // out of the frame layout, so its visualiser pauses and keeps its stream
+    // (a recent enough version; an older one drops it at each hide).
     NSMutableArray<JLShellPanelViewController*>* parked = [NSMutableArray array];
     for (NSString* element in _keep) {
         JLShellPanelViewController* panel = existing[element];

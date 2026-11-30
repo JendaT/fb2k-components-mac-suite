@@ -14,7 +14,8 @@
 //  on. Folded means collapsed, not destroyed: what the bottom has created
 //  stays in the window, hidden, so it pauses and keeps its state. The
 //  subclass decides when its contents are created: the pane creates its
-//  visualisers with the bottom, so its first open is instant; a drawer's
+//  visualisers with the bottom, so its first open is instant (with versions
+//  that keep their stream while hidden); a drawer's
 //  lazy pages create the selected tab's element on open (foldWillOpen) and
 //  each other tab's on its first selection. The bottom opens at half the
 //  column unless its height was dragged; open state and height are

@@ -134,7 +134,8 @@
 }
 
 /// Records the overlay element. The first name creates the overlay slot;
-/// leaving the mode keeps it, hidden, so coming back is instant.
+/// leaving the mode keeps it, hidden, so coming back is instant (with a
+/// Spectrogram that keeps its stream while hidden, see the header).
 - (void)takeOverlayName:(NSString*)overlay {
     _overlayName = [overlay copy] ?: @"";
     if (!_overlayName.length || [_overlay.elementName isEqualToString:_overlayName]) return;

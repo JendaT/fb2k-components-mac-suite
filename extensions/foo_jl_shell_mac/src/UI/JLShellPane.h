@@ -11,12 +11,12 @@
 //
 //  Folding the pane is the column's job (UI/JLShellColumn.h); the panels
 //  stay in the window while folded, hidden, so the visualisers pause and
-//  keep their streams.
+//  (versions recent enough for the shell) keep their streams.
 //
 //  Pane modes (P12-5): a panel whose element a mode switch takes out of the
 //  pane is parked when it is in the kept list: hidden, still a child and in
-//  the window, out of the frame layout, so it pauses, keeps its stream, and
-//  comes back at once when the mode returns. That lasts while the pane is
+//  the window, out of the frame layout, so it pauses and, if its version
+//  keeps its stream while hidden, comes back at once when the mode returns. That lasts while the pane is
 //  there: the column removes it, parked panels included, when a mode leaves
 //  it no element (UI/JLShellColumn.h).
 //

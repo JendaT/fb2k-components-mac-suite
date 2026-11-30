@@ -99,8 +99,9 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         else plan.leftOut.push_back(name);
     }
     // Pane modes: Spectrogram only where it resolves; the visualisers of a
-    // mode left behind are kept (paneKeep), so switching back is instant,
-    // as long as the pane stays: a mode with nothing in the pane removes
+    // mode left behind are kept (paneKeep), so switching back is instant
+    // (with versions that keep their stream while hidden), as long as the
+    // pane stays: a mode with nothing in the pane removes
     // it, kept ones included (UI/JLShellColumn.h).
     plan.spectrogramAvailable = resolves(kSpectrogramElement);
     plan.paneMode = settings.paneMode;
