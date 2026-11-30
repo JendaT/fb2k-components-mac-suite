@@ -68,7 +68,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
 
 - **Layout**:
   - **Layout**: the preset.
-  - **Sidebar**: Playlist Organizer (default) or Playlists (foobar2000), foobar2000's own playlist list (`playlist-picker`). A change rebuilds the sidebar at its width. Its drawer keeps its tabs, open state, height and selected tab, but each tab's component is created again when it next shows. The pop-up stays enabled with the sidebar off, so it can be set ahead.
+  - **Sidebar**: Playlist Organizer (default) or Playlists (foobar2000), foobar2000's own playlist list (`playlist-picker`). A change rebuilds the sidebar at its width. Its drawer keeps its tabs (less one that is now the sidebar's component, see One of each), open state, height and selected tab, but each tab's component is created again when it next shows. The pop-up stays enabled with the sidebar off, so it can be set ahead.
   - **Playlist page**: SimPlaylist (default) or Playlist (foobar2000), foobar2000's own playlist view (`playlist`), as the first page; the page is still titled Playlist. A change rebuilds the pages.
   - Both count in both presets. Under "From the layout line" the line's `sidebar=` and `pages=` come first, and a choice fills in only what the line leaves out. A component that isn't installed is disabled and marked "(not installed)".
   - foobar2000's own playlist view and playlist list are hosted as the core elements the census lists as hostable (`meter=1`, see [Diagnostics](#diagnostics-meter1)), with foobar2000's own look. They haven't been tried in the app yet.
@@ -145,10 +145,10 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Sidebar | Playlist Organizer | any | |
 | Inspector | Biography | any | |
 | Player bar | Playback Controls | the release after 0.1.0 | its classic layout, the track name beside the buttons |
-| Player bar or top band | Waveform Seekbar | the release after 2.1.1 | its classic look, with its own background |
-| Pane | Spectrum | the release after 1.1.2 | starts moving about 3 s after the pane opens; draws its own background |
+| Player bar or top band | Waveform Seekbar | the release after 2.1.0 | its classic look, with its own background |
+| Pane | Spectrum | the release after 1.1.1 | starts moving about 3 s after the pane opens; draws its own background |
 | Pane | Vectorscope | the release after 1.1.1 moves at once; no version has slot support yet, so it always draws its own background | starts moving about 3 s after the pane opens |
-| Pane, or over the pages | Spectrogram | the release after 0.1.1 | starts moving about 3 s after each show; draws its own background and rounded corners |
+| Pane, or over the pages | Spectrogram | the release after 0.1.0 | starts moving about 3 s after each show; draws its own background and rounded corners |
 | Drawers | Queue Manager, Last.fm Scrobbler, Tidal, Cloud Streamer | any | (their own backgrounds, see [Known limits](#known-limits)) |
 | Drawers | Album List (foobar2000's own) | any | (its own background, see [Known limits](#known-limits)) |
 

@@ -26,7 +26,7 @@ All notable changes to JL Shell will be documented in this file.
 - **Playlist identity probe**: 0.1.3's census check is gone.
 
 ### Notes
-- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0 (stacked bar layout), Waveform Seekbar 2.1.1 (compact and large waveform), Spectrum 1.1.2 (starts at once, transparent), Spectrogram 0.1.1 (starts at once, no frame of its own) and SimPlaylist 1.6.1 (transparent list); older versions are hosted with their classic look.
+- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0 (stacked bar layout), Waveform Seekbar 2.1.0 (compact and large waveform), Spectrum 1.1.1 (starts at once, transparent), Spectrogram 0.1.0 (starts at once, no frame of its own) and SimPlaylist 1.6.1 (transparent list); older versions are hosted with their classic look.
 - **Vectorscope**: No shell support yet; in the pane it is an opaque tile that starts moving about 3 s after the pane opens.
 - **Requirements**: macOS 12 or later; Liquid Glass on the bars needs macOS 26 or later.
 
