@@ -2,7 +2,8 @@
 //  JLShellPreferences.h
 //  foo_jl_shell
 //
-//  Preferences > Display > JL Shell: layout preset, panels and appearance.
+//  Preferences > Display > JL Shell: layout preset, panels, drawer tabs and
+//  appearance.
 //  Each change writes one key and posts JLShellSettingsChangedNotification,
 //  so open shells apply it live. Opening the page writes nothing.
 //

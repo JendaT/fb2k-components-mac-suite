@@ -103,6 +103,32 @@ const std::vector<std::string>& defaultInspectorDrawer() {
     return list;
 }
 
+DrawerRow drawerRowFromList(const std::vector<std::string>& list) {
+    DrawerRow row;
+    for (size_t i = 0; i < row.size() && i < list.size(); ++i) row[i] = list[i];
+    return row;
+}
+
+std::vector<std::string> drawerListAfterChoice(const DrawerRow& row, size_t position, const std::string& choice) {
+    DrawerRow next = row;
+    if (position < next.size()) {
+        if (!choice.empty()) {
+            for (size_t i = 0; i < next.size(); ++i) {
+                if (i != position && next[i] == choice) {
+                    next[i] = row[position];
+                    break;
+                }
+            }
+        }
+        next[position] = choice;
+    }
+    std::vector<std::string> list;
+    for (const std::string& name : next) {
+        if (!name.empty()) list.push_back(name);
+    }
+    return list;
+}
+
 const std::vector<VisCandidate>& visCandidates() {
     static const std::vector<VisCandidate> table{
         {"spectrum", "Spectrum", PaneKind::Flexible},

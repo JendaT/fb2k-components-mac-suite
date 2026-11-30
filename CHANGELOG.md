@@ -1097,11 +1097,11 @@ First release, contributed by @Scannou (#56).
 
 #### Added
 - **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
-- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, visualisation pane, Glass or Solid, full-bleed titlebar; applied live to open shells.
+- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, drawer tabs, visualisation pane, Glass or Solid, full-bleed titlebar; applied live to open shells.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls) or "Waveform on top" (full-width waveform with its ruler), switched live; sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid, switched live; rounded panels, Liquid Glass on the player bar (macOS 26 and later).
 - **Visualisation pane**: a button above the playlist folds Spectrum and Vectorscope open below it; resizable, remembered, never changes the window's size when it opens, chosen in Preferences.
-- **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs (Queue and Library on the left, Last.fm, Tidal and Cloud on the right); remembered, never changes the window's size when it opens; a tab never resizes the drawer or its side.
+- **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs (Queue and Library on the left, Last.fm, Tidal and Cloud on the right); tabs chosen and ordered in Preferences; remembered, never changes the window's size when it opens; a tab never resizes the drawer or its side.
 
 #### Changed
 - **Layout line**: Region keys count only under "From the layout line"; `chrome=` is ignored; tabs mode reads the line as before.

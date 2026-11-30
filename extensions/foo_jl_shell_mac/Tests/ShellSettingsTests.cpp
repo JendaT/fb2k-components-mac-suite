@@ -275,6 +275,66 @@ static void testDrawerRoundTrip() {
     CHECK(visToStored(kInspectorDefault) == "lastfm_scrobbler,tidal-browser,cloud_browser");
 }
 
+// --- Preferences' drawer rows (P12-4) --------------------------------------
+
+static void testDrawerRowFromList() {
+    CHECK((drawerRowFromList({}) == DrawerRow{"", "", ""}));
+    CHECK((drawerRowFromList({"albumlist"}) == DrawerRow{"albumlist", "", ""}));
+    CHECK((drawerRowFromList(kSidebarDefault) == DrawerRow{"queue_manager", "albumlist", ""}));
+    CHECK((drawerRowFromList(kInspectorDefault) == DrawerRow{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    // A longer list (the layout line has no cap) shows its first three.
+    CHECK((drawerRowFromList({"queue_manager", "albumlist", "lastfm_scrobbler", "tidal-browser"}) ==
+           DrawerRow{"queue_manager", "albumlist", "lastfm_scrobbler"}));
+}
+
+static void testDrawerChoice() {
+    const DrawerRow sidebar{"queue_manager", "albumlist", ""};
+    const DrawerRow inspector{"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
+    // A candidate not in the row fills a None position or replaces a tab.
+    CHECK((drawerListAfterChoice(sidebar, 2, "lastfm_scrobbler") ==
+           Names{"queue_manager", "albumlist", "lastfm_scrobbler"}));
+    CHECK((drawerListAfterChoice(sidebar, 0, "tidal-browser") == Names{"tidal-browser", "albumlist"}));
+    // A candidate already in the row swaps with the changed position.
+    CHECK((drawerListAfterChoice(sidebar, 0, "albumlist") == Names{"albumlist", "queue_manager"}));
+    CHECK((drawerListAfterChoice(sidebar, 1, "queue_manager") == Names{"albumlist", "queue_manager"}));
+    CHECK((drawerListAfterChoice(inspector, 2, "lastfm_scrobbler") ==
+           Names{"cloud_browser", "tidal-browser", "lastfm_scrobbler"}));
+    CHECK((drawerListAfterChoice(inspector, 0, "tidal-browser") ==
+           Names{"tidal-browser", "lastfm_scrobbler", "cloud_browser"}));
+    // Swapping with None moves the tab to the end once compacted.
+    CHECK((drawerListAfterChoice(sidebar, 2, "queue_manager") == Names{"albumlist", "queue_manager"}));
+    CHECK((drawerListAfterChoice(DrawerRow{"queue_manager", "", ""}, 1, "queue_manager") ==
+           Names{"queue_manager"}));
+    // None is not a candidate: it never swaps, and the row compacts.
+    CHECK((drawerListAfterChoice(inspector, 1, "") == Names{"lastfm_scrobbler", "cloud_browser"}));
+    CHECK((drawerListAfterChoice(sidebar, 0, "") == Names{"albumlist"}));
+    CHECK((drawerListAfterChoice(sidebar, 2, "") == Names{"queue_manager", "albumlist"}));
+    CHECK(drawerListAfterChoice(DrawerRow{"albumlist", "", ""}, 0, "").empty());
+    // A gap left of the choice closes.
+    CHECK((drawerListAfterChoice(DrawerRow{"queue_manager", "", ""}, 2, "albumlist") ==
+           Names{"queue_manager", "albumlist"}));
+    // The same value, or a position past the row, changes nothing.
+    CHECK((drawerListAfterChoice(sidebar, 1, "albumlist") == Names{"queue_manager", "albumlist"}));
+    CHECK((drawerListAfterChoice(sidebar, 3, "cloud_browser") == Names{"queue_manager", "albumlist"}));
+}
+
+static void testDrawerChoiceStores() {
+    // What Preferences writes reads back as the list it chose, compacted;
+    // an emptied row stores "none", which reads as no drawer, not the default.
+    const auto storedRow = [](const Names& list) {
+        return drawerRowFromList(parseSettings({{keys::kSidebarDrawer, visToStored(list)}}).sidebarDrawer);
+    };
+    const DrawerRow sidebar{"queue_manager", "albumlist", ""};
+    CHECK((storedRow(drawerListAfterChoice(sidebar, 2, "queue_manager")) ==
+           DrawerRow{"albumlist", "queue_manager", ""}));
+    CHECK((storedRow(drawerListAfterChoice(sidebar, 0, "")) == DrawerRow{"albumlist", "", ""}));
+    const Names emptied = drawerListAfterChoice(DrawerRow{"albumlist", "", ""}, 0, "");
+    CHECK(visToStored(emptied) == "none");
+    CHECK((storedRow(emptied) == DrawerRow{"", "", ""}));
+    CHECK(visToStored(drawerListAfterChoice(DrawerRow{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}, 1,
+                                            "queue_manager")) == "lastfm_scrobbler,queue_manager,cloud_browser");
+}
+
 static void testJoinedTitles() {
     CHECK(joinedTitles({}) == "");
     CHECK(joinedTitles({"Queue"}) == "Queue");
@@ -305,6 +365,9 @@ int main() {
     testDrawerCandidates();
     testDrawerParse();
     testDrawerRoundTrip();
+    testDrawerRowFromList();
+    testDrawerChoice();
+    testDrawerChoiceStores();
     testJoinedTitles();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);

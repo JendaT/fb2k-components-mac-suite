@@ -16,6 +16,7 @@
 #import "../../../../shared/PreferencesCommon.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,10 @@ constexpr CGFloat kBottomMargin = 20;
 constexpr CGFloat kPopupWidth = 260;
 constexpr CGFloat kSolidRadioX = 224;
 constexpr CGFloat kRadioWidth = 72;
+constexpr CGFloat kTabPopupWidth = 106;
+constexpr CGFloat kTabPopupGap = 9;   // three pop-ups end at the page's right margin (480)
+constexpr CGFloat kPopupRowGap = 4;   // between stacked pop-up rows
+constexpr NSInteger kNoTabTag = -1;   // the None item; candidates are tagged with their drawerCandidates() index
 const CGFloat kWideHelperWidth = kPageWidth - 2 * JLPrefsLeftMargin;              // 460
 const CGFloat kControlHelperWidth = kPageWidth - kControlX - JLPrefsLeftMargin;   // under a control
 
@@ -55,16 +60,41 @@ const PresetChoice kPresetChoices[] = {
      @"A large waveform with its time ruler across the top. The playback controls stay in a bar along the bottom."},
     {jlshell::Preset::LayoutLine, @"From the layout line",
      @"The jl_shell line in the layout editor sets the regions: sidebar=, pages=, titles=, inspector=, controls=, "
-     @"seekbar=. A region it leaves out gets the default."},
+     @"seekbar=, sidebar_drawer=, inspector_drawer=. A region it leaves out gets the default; a drawer it leaves out "
+     @"gets the tabs chosen under Drawers."},
 };
+
+// The drawer rows, sidebar first; the index is the row's place in _drawerPopups.
+const char* const kDrawerKeys[] = {jlshell::keys::kSidebarDrawer, jlshell::keys::kInspectorDrawer};
+NSString* const kDrawerRowNames[] = {@"Sidebar", @"Inspector"};
 
 NSString* const kSidebarTitle = @"Sidebar: Playlist Organizer";
 NSString* const kInspectorTitle = @"Inspector: Biography";
 NSString* const kNotInstalled = @" (not installed)";
+NSString* const kNoTab = @"None";
+NSString* const kDrawersHelp =
+    @"Tabs from left to right; the button at the top right of the sidebar or inspector opens its drawer. "
+    @"Library is foobar2000's Album List. Under From the layout line, the line's sidebar_drawer= and "
+    @"inspector_drawer= come first.";
 NSString* const kPaneHelp =
     @"Open or close it with the button at the top right of the playlist. Drag the gap above it to resize.";
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
 NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
+
+/// The element a drawer pop-up item stands for: "" for None.
+std::string drawerElementOfTag(NSInteger tag) {
+    const auto& candidates = jlshell::drawerCandidates();
+    return tag >= 0 && (size_t)tag < candidates.size() ? candidates[(size_t)tag].element : "";
+}
+
+/// The pop-up item tag for a drawer row entry: its candidate index, kNoTabTag for "".
+NSInteger drawerTagOfElement(const std::string& element) {
+    const auto& candidates = jlshell::drawerCandidates();
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        if (element == candidates[i].element) return (NSInteger)i;
+    }
+    return kNoTabTag;
+}
 
 }  // namespace
 
@@ -74,6 +104,10 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     NSButton* _sidebarCheckbox;
     NSButton* _inspectorCheckbox;
     NSTextField* _panelsHelper;
+    NSArray<NSArray<NSPopUpButton*>*>* _drawerPopups;  // sidebar row, inspector row; tab positions left to right
+    // Each row as last loaded. A pop-up reports only its new selection, so
+    // this is the previous value a swap hands to the other pop-up.
+    std::array<jlshell::DrawerRow, 2> _drawerRows;
     NSMutableArray<NSButton*>* _visCheckboxes;  // in visCandidates() order
     NSButton* _glassRadio;
     NSButton* _solidRadio;
@@ -135,6 +169,16 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     _panelsHelper = [self addHelperBelow:_inspectorCheckbox x:kControlX width:kControlHelperWidth
                                    texts:@[@"Set by the layout line."] maxLines:1];
 
+    // --- Drawers ------------------------------------------------------------
+    // Enabled in every preset and with a side off, so the stored tabs are
+    // kept and can be set ahead.
+    [self addSectionHeader:@"Drawers"];
+    NSArray<NSPopUpButton*>* sidebarRow = [self addDrawerRow:0];
+    NSArray<NSPopUpButton*>* inspectorRow = [self addDrawerRow:1];
+    _drawerPopups = @[sidebarRow, inspectorRow];
+    [self addHelperBelow:inspectorRow.firstObject x:JLPrefsLeftMargin width:kWideHelperWidth
+                   texts:@[kDrawersHelp] maxLines:3];
+
     // --- Visualisation pane ------------------------------------------------
     [self addSectionHeader:@"Visualisation pane"];
     _visCheckboxes = [NSMutableArray array];
@@ -187,6 +231,36 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     const CGFloat baseline = NSMinY(control.frame) + control.firstBaselineOffsetFromTop;
     [label setFrameOrigin:NSMakePoint(JLPrefsLeftMargin, round(baseline - label.firstBaselineOffsetFromTop))];
     [self.view addSubview:label];
+}
+
+/// A labelled row of kDrawerTabsMax pop-ups, tab positions left to right:
+/// None, then every drawer candidate. Titles and enabled items are set by
+/// loadSettings.
+- (NSArray<NSPopUpButton*>*)addDrawerRow:(NSUInteger)row {
+    const CGFloat top = [self takeRow];
+    const auto& candidates = jlshell::drawerCandidates();
+    NSMutableArray<NSPopUpButton*>* popups = [NSMutableArray array];
+    for (size_t position = 0; position < jlshell::kDrawerTabsMax; ++position) {
+        const CGFloat x = kControlX + position * (kTabPopupWidth + kTabPopupGap);
+        NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x, top, kTabPopupWidth, 25)
+                                                          pullsDown:NO];
+        popup.autoenablesItems = NO;
+        [popup addItemWithTitle:kNoTab];
+        popup.lastItem.tag = kNoTabTag;
+        for (size_t i = 0; i < candidates.size(); ++i) {
+            [popup addItemWithTitle:@(candidates[i].title)];
+            popup.lastItem.tag = (NSInteger)i;
+        }
+        popup.target = self;
+        popup.action = @selector(drawerChanged:);
+        popup.accessibilityLabel =
+            [NSString stringWithFormat:@"%@ drawer, tab %zu", kDrawerRowNames[row], position + 1];
+        [self.view addSubview:popup];
+        [popups addObject:popup];
+    }
+    [self addLabel:[kDrawerRowNames[row] stringByAppendingString:@":"] beside:popups.firstObject];
+    _y += kPopupRowGap;
+    return popups;
 }
 
 - (NSButton*)addCheckbox:(NSString*)title action:(SEL)action {
@@ -262,6 +336,38 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
         checkbox.title = installed ? @(candidate.title) : [@(candidate.title) stringByAppendingString:kNotInstalled];
         checkbox.enabled = installed;
     }
+
+    _drawerRows = {jlshell::drawerRowFromList(s.sidebarDrawer), jlshell::drawerRowFromList(s.inspectorDrawer)};
+    [self updateDrawerRows];
+}
+
+/// Fills the drawer pop-ups from _drawerRows. A candidate that isn't
+/// installed is disabled and marked, but a stored choice of it still shows
+/// selected; a candidate in the other row is disabled (one instance each).
+- (void)updateDrawerRows {
+    const auto& candidates = jlshell::drawerCandidates();
+    std::vector<BOOL> installed;
+    for (const jlshell::DrawerCandidate& candidate : candidates) {
+        installed.push_back(JLShellElementResolves(@(candidate.element)));
+    }
+    for (NSUInteger row = 0; row < _drawerPopups.count && row < _drawerRows.size(); ++row) {
+        const jlshell::DrawerRow& other = _drawerRows[1 - row];
+        NSArray<NSPopUpButton*>* popups = _drawerPopups[row];
+        for (NSUInteger position = 0; position < popups.count && position < jlshell::kDrawerTabsMax; ++position) {
+            NSPopUpButton* popup = popups[position];
+            for (NSMenuItem* item in popup.itemArray) {
+                if (item.tag < 0 || (size_t)item.tag >= candidates.size()) continue;
+                const jlshell::DrawerCandidate& candidate = candidates[(size_t)item.tag];
+                const BOOL elsewhere = std::find(other.begin(), other.end(), candidate.element) != other.end();
+                item.title = installed[(size_t)item.tag] ? @(candidate.title)
+                                                         : [@(candidate.title) stringByAppendingString:kNotInstalled];
+                item.enabled = installed[(size_t)item.tag] && !elsewhere;
+            }
+            [popup selectItemWithTag:drawerTagOfElement(_drawerRows[row][position])];
+            // 106 pt cuts titles like "Last.fm (not installed)".
+            popup.toolTip = popup.selectedItem.title;
+        }
+    }
 }
 
 /// The helper follows the preset; the panel checkboxes count only under the presets.
@@ -329,6 +435,29 @@ NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System 
     }
     jlshell_config::saveString(jlshell::keys::kVisElements, jlshell::visToStored(vis).c_str());
     jlshell_config::postSettingsChanged();
+}
+
+/// A tab pop-up changed: a candidate already elsewhere in the row swaps
+/// with this pop-up's previous value; the row is stored left to right
+/// without None, then reloaded, which compacts it.
+- (void)drawerChanged:(NSPopUpButton*)sender {
+    for (NSUInteger row = 0; row < _drawerPopups.count && row < _drawerRows.size(); ++row) {
+        const NSUInteger position = [_drawerPopups[row] indexOfObjectIdenticalTo:sender];
+        if (position == NSNotFound) continue;
+        const jlshell::DrawerRow& before = _drawerRows[row];
+        const std::vector<std::string> list =
+            jlshell::drawerListAfterChoice(before, position, drawerElementOfTag(sender.selectedTag));
+        std::vector<std::string> current;
+        for (const std::string& name : before) {
+            if (!name.empty()) current.push_back(name);
+        }
+        if (list != current) {  // picking the shown value writes nothing
+            jlshell_config::saveString(kDrawerKeys[row], jlshell::visToStored(list).c_str());
+            jlshell_config::postSettingsChanged();
+        }
+        [self loadSettings];
+        return;
+    }
 }
 
 - (void)styleChanged:(NSButton*)sender {

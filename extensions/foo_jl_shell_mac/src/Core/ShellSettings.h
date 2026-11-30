@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -83,6 +84,21 @@ inline constexpr size_t kDrawerTabsMax = 3;
 /// The stored lists' defaults.
 const std::vector<std::string>& defaultSidebarDrawer();
 const std::vector<std::string>& defaultInspectorDrawer();
+
+/// One drawer's row of tab pop-ups in Preferences (P12-4): position i holds
+/// a candidate's element name, or "" for None.
+using DrawerRow = std::array<std::string, kDrawerTabsMax>;
+
+/// A stored list as Preferences shows it: its names from the left, None
+/// after them (at most kDrawerTabsMax names).
+DrawerRow drawerRowFromList(const std::vector<std::string>& list);
+
+/// The list Preferences stores after the pop-up at `position` of `row` (the
+/// row as last loaded) picks `choice` ("" for None). A candidate already at
+/// another position takes the changed position's previous value: a swap,
+/// which is how the tab order changes. The row is then read from left to
+/// right, skipping None. A position past the row changes nothing.
+std::vector<std::string> drawerListAfterChoice(const DrawerRow& row, size_t position, const std::string& choice);
 
 struct ShellSettings {
     Preset preset = Preset::BarBottom;
