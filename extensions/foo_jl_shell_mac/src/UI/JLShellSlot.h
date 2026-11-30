@@ -14,13 +14,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// How a hosted view is pinned into its slot.
 /// - Fit: all four edges == at 999; the slot decides the view's size.
-/// - Overflow (drawer tabs): leading and top == at 999; trailing and bottom
-///   >= at 999, plus == at kOverflowPinPriority (249). The view is always at
-///   least the slot's size, and its own size never moves a split or the
-///   window: anything bigger extends past the slot's right and bottom edges,
-///   where a clipping ancestor (the pages' page area) cuts it off. A view
-///   whose subviews resist compression above 249 overflows rather than
-///   truncating.
+/// - Overflow (drawer tabs): leading and top == at 999; trailing == at
+///   kOverflowPinWidthPriority (259) and bottom == at
+///   kOverflowPinHeightPriority (250.5), just below the side column's
+///   holding priorities (Core/ShellGeometry.h), so the view's own size never
+///   moves a split or the window. The view is the slot's size unless its
+///   subviews ask otherwise above those priorities: content that resists
+///   compression overflows rather than truncating, extending past the slot's
+///   right and bottom edges, where a clipping ancestor (the pages' page area)
+///   cuts it off; content that hugs (a label tied to the top and bottom,
+///   750 down) keeps its own size at the slot's top left. Default hugging
+///   (250, a label's 251 across) still fills.
 typedef NS_ENUM(NSInteger, JLShellSlotPinning) {
     JLShellSlotPinningFit,
     JLShellSlotPinningOverflow,

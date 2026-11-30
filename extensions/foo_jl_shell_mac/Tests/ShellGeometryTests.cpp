@@ -333,6 +333,19 @@ static void testPaneFitsTheWorkedExample() {
     CHECK(column - kGap - pane >= kPagesMinHeight + kHeaderHeight);
 }
 
+static void testOverflowPinPriorities() {
+    // A drawer tab's pins must lose to the side column's holding priorities,
+    // or the tab's own hugging moves that split (P12-3: drawer 384 -> 120 pt,
+    // sidebar 240 -> 200 pt with a pin above them).
+    CHECK(kOverflowPinWidthPriority < kSidebarMetrics.holding);
+    CHECK(kOverflowPinWidthPriority < kInspectorMetrics.holding);
+    CHECK(kOverflowPinHeightPriority < kPaneHolding);
+    // And win over default hugging, so ordinary content fills the slot:
+    // NSTextField labels hug at 251 across, NSStackView at 250 (measured).
+    CHECK(kOverflowPinWidthPriority > 251);
+    CHECK(kOverflowPinHeightPriority > 250);
+}
+
 int main() {
     testBandHeights();
     testWhatFits();
@@ -351,6 +364,7 @@ int main() {
     testPaneHeightFromStored();
     testPaneItemFrames();
     testPaneFitsTheWorkedExample();
+    testOverflowPinPriorities();
     std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

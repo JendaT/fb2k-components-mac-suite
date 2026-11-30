@@ -61,10 +61,17 @@ inline constexpr double kPaneItemGap = 8;
 // pages' part (kPagesMinHeight, kPagesHolding) and the drawer plays the
 // pane's (kPaneMinHeight, kPaneHolding), with the same 288 threshold.
 
-/// Below every holding priority (pages and content 250, pane 251, sides
-/// 260), so a hosted element's own size never moves a split or the window
-/// (drawer tabs, JLShellSlotPinningOverflow).
-inline constexpr float kOverflowPinPriority = 249;
+/// The overflow pins' priorities (drawer tabs, JLShellSlotPinningOverflow),
+/// the only link from a tab's size to its slot. Each is just below the side
+/// column's holding priority on its axis, so nothing inside a tab moves a
+/// split or the window, and above default hugging, so ordinary content still
+/// fills the slot. A pin above a holding priority passes the tab's own
+/// hugging on to that split (found offscreen, P12-3: a 750 hug pulled the
+/// drawer from 384 to its 120 pt minimum, and the sidebar from 240 to 200).
+/// - Across: below the sides' 260; above a label's default hugging, 251.
+/// - Down: below the drawer's 251; above 250, NSStackView's own hugging.
+inline constexpr float kOverflowPinWidthPriority = 259;
+inline constexpr float kOverflowPinHeightPriority = 250.5f;
 
 /// Band height for the regions on `edge`: Bottom 76, Top 136, None 0.
 double bandHeight(Edge edge);

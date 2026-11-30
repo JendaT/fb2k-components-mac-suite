@@ -45,20 +45,16 @@
         [view.topAnchor constraintEqualToAnchor:safe.topAnchor],
     ]];
     if (pinning == JLShellSlotPinningOverflow) {
-        // At least the slot's size, and exactly it when nothing inside asks
-        // for more; below every holding priority, so the view's own size
-        // never moves a split or the window (see the header).
-        [edges addObjectsFromArray:@[
-            [view.trailingAnchor constraintGreaterThanOrEqualToAnchor:safe.trailingAnchor],
-            [view.bottomAnchor constraintGreaterThanOrEqualToAnchor:safe.bottomAnchor],
-        ]];
+        // The slot's size when nothing inside asks otherwise; below the
+        // side's holding priorities, so the view's own size never moves a
+        // split or the window (see the header). No >= pin: at any priority
+        // above those, a hugging subview would shrink the slot through it.
         for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
-        NSArray<NSLayoutConstraint*>* preferred = @[
-            [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-            [view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-        ];
-        for (NSLayoutConstraint* constraint in preferred) constraint.priority = jlshell::kOverflowPinPriority;
-        [edges addObjectsFromArray:preferred];
+        NSLayoutConstraint* trailing = [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor];
+        trailing.priority = jlshell::kOverflowPinWidthPriority;
+        NSLayoutConstraint* bottom = [view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
+        bottom.priority = jlshell::kOverflowPinHeightPriority;
+        [edges addObjectsFromArray:@[ trailing, bottom ]];
     } else {
         [edges addObjectsFromArray:@[
             [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
