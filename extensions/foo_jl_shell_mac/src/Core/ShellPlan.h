@@ -14,7 +14,8 @@
 //  - under "From the layout line" a region key in the line counts (none or
 //    empty: none; a name that doesn't resolve: placeholder), a key it leaves
 //    out gets the default if that resolves, and the checkboxes don't apply;
-//  - look, full-bleed and the pane come from Preferences in every preset.
+//  - look, full-bleed and the pane come from Preferences in every preset,
+//    and so do the look variants (corner radius, glass style; P12-6).
 //  - each side with a region has a bottom drawer (P12): its tabs are the
 //    line's sidebar_drawer= / inspector_drawer= under "From the layout
 //    line" when given, otherwise the Preferences list; names that don't
@@ -27,7 +28,7 @@
 //    Vectorscope in the pane. Without Spectrogram the mode reads as the
 //    first, and "spectrogram" is left out.
 //  Tabs mode reads the line as 0.2.0 did and no Preferences, and has no
-//  drawers and no pane.
+//  drawers and no pane; its look is Standard corners and Frosted glass.
 //
 
 #pragma once
@@ -80,6 +81,8 @@ struct ShellPlan {
     bool spectrogramAvailable = false;  // Spectrogram resolves
     std::vector<std::string> sidebarDrawer, inspectorDrawer;  // tab order; empty: no drawer
     Look look = Look::Glass;
+    Corners corners = Corners::Standard;  // window mode; tabs mode keeps Standard
+    GlassStyle glass = GlassStyle::Frosted;  // window mode; tabs mode keeps Frosted
     bool fullBleed = false;
     /// Diagnostics only (not compared by diff): default elements, pane
     /// candidates and drawer tabs left out because they don't resolve, and
@@ -107,8 +110,9 @@ enum Change : unsigned {
     InspectorDrawer = 1024,
 };
 
-/// The parts of `target` that differ from `built`. Band: either element or
-/// either edge changed. Pane: the pane, the overlay, paneKeep or the mode.
+/// The parts of `target` that differ from `built`. Restyle: the look, the
+/// corners or the glass style. Band: either element or either edge changed.
+/// Pane: the pane, the overlay, paneKeep or the mode.
 unsigned diff(const ShellPlan& built, const ShellPlan& target);
 
 /// Comma-separated change names in apply order, "none" for 0.

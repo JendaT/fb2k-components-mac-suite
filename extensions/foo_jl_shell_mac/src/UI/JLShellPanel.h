@@ -5,7 +5,8 @@
 //  The window-mode look (P11): a canvas behind everything and the regions as
 //  rounded panels on it, kGap apart. Glass: a behind-window blur canvas and
 //  translucent panels. Solid: an opaque canvas and opaque panels. Tabs mode
-//  uses neither.
+//  uses neither. The look variants (P12-6) set the panels' radius and, for
+//  Clear glass, a lighter fill and hairline; the canvas is the same.
 //
 //  A panel has no inset: the hosted slot fills it and takes its rounded
 //  corners, so opaque components (Album Art; Plorg with its transparent
@@ -16,7 +17,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/ShellSettings.h"
+#include "../Core/ShellLook.h"
 
 @class JLShellSlotViewController;
 
@@ -33,24 +34,27 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) jlshell::Look look;
 @end
 
-/// A rounded panel: radius 12 with continuous corners, clipping, the panel
-/// fill of its look and a one-device-pixel hairline inside its edge.
+/// A rounded panel: the look's radius (12, or 18 with Large corners) with
+/// continuous corners, clipping, the panel fill of its look and a
+/// one-device-pixel hairline inside its edge.
 @interface JLShellPanelView : NSView
-@property (nonatomic) jlshell::Look look;
+@property (nonatomic) jlshell::EffectiveLook look;
 @end
 
 /// Sets `look` on every JLShellPanelView in `view`'s tree, `view` included.
 /// Stops at JLShellSlotView, so it never descends into hosted components.
-void JLShellRestylePanels(NSView* view, jlshell::Look look);
+void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look);
 
 /// A panel holding one child controller that fills it.
 @interface JLShellPanelViewController : NSViewController
-- (instancetype)initWithLook:(jlshell::Look)look;
+- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look;
 /// A panel hosting the element named `elementName` with jl_slot=`slot`.
-- (instancetype)initWithElementName:(NSString*)elementName slot:(NSString*)slot look:(jlshell::Look)look;
+- (instancetype)initWithElementName:(NSString*)elementName
+                               slot:(NSString*)slot
+                               look:(const jlshell::EffectiveLook&)look;
 /// Applied to the view when it is loaded, and kept for when it loads (a
 /// side that is off at launch loads only when first shown).
-@property (nonatomic) jlshell::Look look;
+@property (nonatomic) jlshell::EffectiveLook look;
 /// Replaces the child: the old one leaves the window first, so it gets its
 /// disappear callbacks while still a child.
 - (void)showChild:(nullable NSViewController*)child;

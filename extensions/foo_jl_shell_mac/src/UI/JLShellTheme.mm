@@ -8,8 +8,11 @@
 namespace {
 
 constexpr CGFloat kGlassPanelAlpha = 0.62;
+constexpr CGFloat kClearPanelAlpha = 0.40;  // Clear glass (P12-6): more of the blur shows through
 constexpr CGFloat kHairlineLight = 0.07;
 constexpr CGFloat kHairlineDark = 0.08;
+constexpr CGFloat kClearHairlineLight = 0.10;  // the lighter fill needs a firmer edge
+constexpr CGFloat kClearHairlineDark = 0.12;
 constexpr CGFloat kHairlineContrast = 0.25;
 
 struct AppearanceKind {
@@ -47,9 +50,14 @@ BOOL JLShellHasLiquidGlass(void) {
     return NO;
 }
 
-jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored) {
+BOOL JLShellIncreaseContrast(void) {
+    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+}
+
+jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners corners, jlshell::GlassStyle glass) {
     const bool reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
-    return jlshell::effectiveLook(stored, reduceTransparency, JLShellHasLiquidGlass());
+    return jlshell::effectiveLook(stored, corners, glass, reduceTransparency, JLShellIncreaseContrast(),
+                                  JLShellHasLiquidGlass());
 }
 
 NSColor* JLShellCanvasColor(void) {
@@ -60,24 +68,34 @@ NSColor* JLShellCanvasColor(void) {
     return color;
 }
 
-NSColor* JLShellPanelFillColor(jlshell::Look look) {
+NSColor* JLShellPanelFillColor(const jlshell::EffectiveLook& look) {
     // controlBackgroundColor is itself dynamic; it resolves under the current
     // drawing appearance, which is why callers resolve inside
     // performAsCurrentDrawingAppearance.
-    if (look == jlshell::Look::Solid) return NSColor.controlBackgroundColor;
+    if (look.look == jlshell::Look::Solid) return NSColor.controlBackgroundColor;
     static NSColor* glass = [NSColor colorWithName:@"JLShellPanelGlass"
                                    dynamicProvider:^NSColor*(NSAppearance* appearance) {
         return [NSColor.controlBackgroundColor colorWithAlphaComponent:kGlassPanelAlpha];
     }];
-    return glass;
+    static NSColor* clear = [NSColor colorWithName:@"JLShellPanelClear"
+                                   dynamicProvider:^NSColor*(NSAppearance* appearance) {
+        return [NSColor.controlBackgroundColor colorWithAlphaComponent:kClearPanelAlpha];
+    }];
+    return look.clear ? clear : glass;
 }
 
-NSColor* JLShellHairlineColor(void) {
-    static NSColor* color = [NSColor colorWithName:@"JLShellHairline"
-                                   dynamicProvider:^NSColor*(NSAppearance* appearance) {
+NSColor* JLShellHairlineColor(BOOL clear) {
+    static NSColor* frosted = [NSColor colorWithName:@"JLShellHairline"
+                                     dynamicProvider:^NSColor*(NSAppearance* appearance) {
         const AppearanceKind kind = JLShellAppearanceKind(appearance);
         const CGFloat alpha = kind.highContrast ? kHairlineContrast : kind.dark ? kHairlineDark : kHairlineLight;
         return kind.dark ? [NSColor colorWithWhite:1 alpha:alpha] : [NSColor colorWithWhite:0 alpha:alpha];
     }];
-    return color;
+    static NSColor* clearColor = [NSColor colorWithName:@"JLShellHairlineClear"
+                                        dynamicProvider:^NSColor*(NSAppearance* appearance) {
+        const AppearanceKind kind = JLShellAppearanceKind(appearance);
+        const CGFloat alpha = kind.highContrast ? kHairlineContrast : kind.dark ? kClearHairlineDark : kClearHairlineLight;
+        return kind.dark ? [NSColor colorWithWhite:1 alpha:alpha] : [NSColor colorWithWhite:0 alpha:alpha];
+    }];
+    return clear ? clearColor : frosted;
 }

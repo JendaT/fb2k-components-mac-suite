@@ -37,8 +37,11 @@ constexpr CGFloat kHelperGap = 4;     // control bottom to its helper
 constexpr CGFloat kHelperLine = 13;
 constexpr CGFloat kBottomMargin = 20;
 constexpr CGFloat kPopupWidth = 260;
-constexpr CGFloat kSolidRadioX = 224;
+// The second radio of the Style, Glass and Corners rows (Solid, Clear, Large):
+// "Standard" needs all of its 78 pt, so this leaves it a 14 pt gap.
+constexpr CGFloat kSecondRadioX = 236;
 constexpr CGFloat kRadioWidth = 72;
+constexpr CGFloat kVariantRadioWidth = 78;  // Frosted, Clear, Standard, Large
 constexpr CGFloat kTabPopupWidth = 106;
 constexpr CGFloat kTabPopupGap = 9;   // three pop-ups end at the page's right margin (480)
 constexpr CGFloat kPopupRowGap = 4;   // between stacked pop-up rows
@@ -81,6 +84,7 @@ NSString* const kPaneHelp =
     @"Spectrogram in it or over the playlist. Drag the gap above it to resize.";
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
 NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
+NSString* const kIncreaseContrastNote = @"Increase contrast is on in System Settings, so Frosted is used.";
 
 /// The element a drawer pop-up item stands for: "" for None.
 std::string drawerElementOfTag(NSInteger tag) {
@@ -113,6 +117,11 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSButton* _glassRadio;
     NSButton* _solidRadio;
     NSTextField* _styleHelper;
+    NSButton* _frostedRadio;
+    NSButton* _clearRadio;
+    NSTextField* _glassHelper;
+    NSButton* _standardCornersRadio;
+    NSButton* _largeCornersRadio;
     NSButton* _fullBleedCheckbox;
     BOOL _sidebarInstalled;
     BOOL _inspectorInstalled;
@@ -195,7 +204,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _glassRadio.frame = NSMakeRect(kControlX, styleRow + 2, kRadioWidth, 18);
     [page addSubview:_glassRadio];
     _solidRadio = [NSButton radioButtonWithTitle:@"Solid" target:self action:@selector(styleChanged:)];
-    _solidRadio.frame = NSMakeRect(kSolidRadioX, styleRow + 2, kRadioWidth, 18);
+    _solidRadio.frame = NSMakeRect(kSecondRadioX, styleRow + 2, kRadioWidth, 18);
     [page addSubview:_solidRadio];
     [self addLabel:@"Style:" beside:_glassRadio];
     // Shown only when something overrides or limits Glass. The space for the
@@ -205,6 +214,24 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSArray<NSString*>* styleNotes = JLShellHasLiquidGlass() ? @[kReduceTransparencyNote]
                                                              : @[kNoLiquidGlassNote, kReduceTransparencyNote];
     _styleHelper = [self addHelperBelow:_glassRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
+
+    // The look variants (P12-6): each radio writes one key and applies live.
+    // Clear changes the panels and the bar's glass; the window's blurred
+    // background is the same in both.
+    NSArray<NSButton*>* glassRadios = [self addRadioRow:@"Glass:"
+                                                 titles:@[@"Frosted", @"Clear"]
+                                                 action:@selector(glassChanged:)];
+    _frostedRadio = glassRadios[0];
+    _clearRadio = glassRadios[1];
+    // One line, its space kept so the rows below never move.
+    _glassHelper = [self addHelperBelow:_frostedRadio x:kControlX width:kControlHelperWidth
+                                  texts:@[kIncreaseContrastNote] maxLines:1];
+    NSArray<NSButton*>* cornerRadios = [self addRadioRow:@"Corners:"
+                                                  titles:@[@"Standard", @"Large"]
+                                                  action:@selector(cornersChanged:)];
+    _standardCornersRadio = cornerRadios[0];
+    _largeCornersRadio = cornerRadios[1];
+
     _fullBleedCheckbox = [self addCheckbox:@"Full-bleed titlebar" action:@selector(fullBleedChanged:)];
     [self addHelperBelow:_fullBleedCheckbox x:kControlX width:kControlHelperWidth
                    texts:@[@"The background runs under the titlebar; the window title is hidden."] maxLines:2];
@@ -264,6 +291,22 @@ NSInteger drawerTagOfElement(const std::string& element) {
     return popups;
 }
 
+/// A labelled row of two radios at the Glass and Solid positions, kVariantRadioWidth
+/// wide. The radios of one row share `action`, which groups them.
+- (NSArray<NSButton*>*)addRadioRow:(NSString*)label titles:(NSArray<NSString*>*)titles action:(SEL)action {
+    const CGFloat row = [self takeRow];
+    const CGFloat xs[] = {kControlX, kSecondRadioX};
+    NSMutableArray<NSButton*>* radios = [NSMutableArray array];
+    for (NSUInteger i = 0; i < titles.count && i < 2; ++i) {
+        NSButton* radio = [NSButton radioButtonWithTitle:titles[i] target:self action:action];
+        radio.frame = NSMakeRect(xs[i], row + 2, kVariantRadioWidth, 18);
+        [self.view addSubview:radio];
+        [radios addObject:radio];
+    }
+    [self addLabel:label beside:radios.firstObject];
+    return radios;
+}
+
 - (NSButton*)addCheckbox:(NSString*)title action:(SEL)action {
     const CGFloat row = [self takeRow];
     NSButton* checkbox = [NSButton checkboxWithTitle:title target:self action:action];
@@ -320,6 +363,11 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _glassRadio.state = s.look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
     _solidRadio.state = s.look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
     [self updateStyleHelper];
+    _frostedRadio.state = s.glass == jlshell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
+    _clearRadio.state = s.glass == jlshell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
+    [self updateGlassRowForLook:s.look];
+    _standardCornersRadio.state = s.corners == jlshell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
+    _largeCornersRadio.state = s.corners == jlshell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
     _sidebarCheckbox.title = _sidebarInstalled ? kSidebarTitle : [kSidebarTitle stringByAppendingString:kNotInstalled];
     _inspectorCheckbox.title =
         _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
@@ -396,9 +444,22 @@ NSInteger drawerTagOfElement(const std::string& element) {
             _styleHelper.hidden = NO;
             break;
         case jlshell::LookNote::None:
+        case jlshell::LookNote::IncreaseContrast:  // the Glass row's note (glassNote), never lookNote's
             _styleHelper.hidden = YES;
             break;
     }
+}
+
+/// The glass choice counts only when Glass is drawn: disabled under Solid or
+/// Reduce Transparency (the stored choice is kept). Its note says when
+/// Increase Contrast keeps Frosted.
+- (void)updateGlassRowForLook:(jlshell::Look)look {
+    const bool reduceTransparency = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceTransparency;
+    const BOOL enabled = look == jlshell::Look::Glass && !reduceTransparency;
+    _frostedRadio.enabled = enabled;
+    _clearRadio.enabled = enabled;
+    _glassHelper.hidden =
+        jlshell::glassNote(look, reduceTransparency, JLShellIncreaseContrast()) != jlshell::LookNote::IncreaseContrast;
 }
 
 - (jlshell::Preset)selectedPreset {
@@ -466,6 +527,23 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _glassRadio.state = look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
     _solidRadio.state = look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
     jlshell_config::saveString(jlshell::keys::kAppearance, jlshell::lookToStored(look));
+    [self updateGlassRowForLook:look];
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)glassChanged:(NSButton*)sender {
+    const jlshell::GlassStyle glass = sender == _clearRadio ? jlshell::GlassStyle::Clear : jlshell::GlassStyle::Frosted;
+    _frostedRadio.state = glass == jlshell::GlassStyle::Frosted ? NSControlStateValueOn : NSControlStateValueOff;
+    _clearRadio.state = glass == jlshell::GlassStyle::Clear ? NSControlStateValueOn : NSControlStateValueOff;
+    jlshell_config::saveString(jlshell::keys::kGlass, jlshell::glassStyleToStored(glass));
+    jlshell_config::postSettingsChanged();
+}
+
+- (void)cornersChanged:(NSButton*)sender {
+    const jlshell::Corners corners = sender == _largeCornersRadio ? jlshell::Corners::Large : jlshell::Corners::Standard;
+    _standardCornersRadio.state = corners == jlshell::Corners::Standard ? NSControlStateValueOn : NSControlStateValueOff;
+    _largeCornersRadio.state = corners == jlshell::Corners::Large ? NSControlStateValueOn : NSControlStateValueOff;
+    jlshell_config::saveString(jlshell::keys::kCornerRadius, jlshell::cornersToStored(corners));
     jlshell_config::postSettingsChanged();
 }
 

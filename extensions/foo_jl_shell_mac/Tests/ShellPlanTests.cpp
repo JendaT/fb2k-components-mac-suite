@@ -64,6 +64,7 @@ static void testBarBottomDefaults() {
     CHECK(p.seekbarEdge == Edge::Bottom);
     CHECK((p.pane == Names{"spectrum", "vectorscope"}));
     CHECK(p.look == Look::Glass);
+    CHECK(p.corners == Corners::Standard && p.glass == GlassStyle::Frosted);
     CHECK(p.fullBleed);
     CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
     CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
@@ -185,10 +186,13 @@ static void testPreferencesApplyInEveryWindowPreset() {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
         ShellSettings s = withPreset(preset);
         s.look = Look::Solid;
+        s.corners = Corners::Large;
+        s.glass = GlassStyle::Clear;
         s.fullBleed = false;
         s.vis = {"vectorscope"};
         const ShellPlan p = makePlan(s, parseLayoutParams({{"chrome", "fullbleed"}}), resolverMissing());
         CHECK(p.look == Look::Solid);
+        CHECK(p.corners == Corners::Large && p.glass == GlassStyle::Clear);
         CHECK(!p.fullBleed);
         CHECK((p.pane == Names{"vectorscope"}));
     }
@@ -208,6 +212,8 @@ static void testTabsModeAsIn020() {
     ShellSettings s = withPreset(Preset::WaveTop);
     s.look = Look::Solid;
     s.sidebar = false;
+    s.corners = Corners::Large;
+    s.glass = GlassStyle::Clear;
 
     const ShellPlan p = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), resolverMissing({"spectrum"}));
     CHECK(p.tabs);
@@ -223,6 +229,7 @@ static void testTabsModeAsIn020() {
     CHECK(p.sidebarDrawer.empty() && p.inspectorDrawer.empty());
     CHECK(!p.fullBleed);
     CHECK(p.look == Look::Glass);
+    CHECK(p.corners == Corners::Standard && p.glass == GlassStyle::Frosted);  // the look variants are window mode's (D371)
     CHECK(p.leftOut.empty());
 
     const ShellPlan q = makePlan(s, parseLayoutParams({{"mode", "tabs"}, {"sidebar", "plorg"}, {"controls", "foo"},
@@ -462,6 +469,23 @@ static void testDiffFromSettings() {
     solid.look = Look::Solid;
     CHECK(diff(base, makePlan(solid, none, all)) == Restyle);
 
+    // The look variants restyle, each alone, and in Solid too.
+    ShellSettings large;
+    large.corners = Corners::Large;
+    CHECK(diff(base, makePlan(large, none, all)) == Restyle);
+    ShellSettings clear;
+    clear.glass = GlassStyle::Clear;
+    CHECK(diff(base, makePlan(clear, none, all)) == Restyle);
+    ShellSettings solidClear = solid;
+    solidClear.glass = GlassStyle::Clear;
+    CHECK(diff(makePlan(solid, none, all), makePlan(solidClear, none, all)) == Restyle);
+    // Tabs mode reads no Preferences, so the variants change nothing there.
+    const LayoutParams tabs = parseLayoutParams({{"mode", "tabs"}});
+    ShellSettings variants;
+    variants.corners = Corners::Large;
+    variants.glass = GlassStyle::Clear;
+    CHECK(diff(makePlan(ShellSettings(), tabs, all), makePlan(variants, tabs, all)) == 0);
+
     CHECK(diff(base, makePlan(withPreset(Preset::WaveTop), none, all)) == Band);
     CHECK(diff(makePlan(withPreset(Preset::WaveTop), none, all), base) == Band);
 
@@ -540,6 +564,8 @@ static void testDiffEachFlagAlone() {
 
     p = base; p.fullBleed = !p.fullBleed;                 CHECK(diff(base, p) == Chrome);
     p = base; p.look = Look::Solid;                       CHECK(diff(base, p) == Restyle);
+    p = base; p.corners = Corners::Large;                 CHECK(diff(base, p) == Restyle);
+    p = base; p.glass = GlassStyle::Clear;                CHECK(diff(base, p) == Restyle);
     p = base; p.sidebarShown = false;                     CHECK(diff(base, p) == SidebarShown);
     p = base; p.sidebar->element = "queue_manager";       CHECK(diff(base, p) == SidebarElement);
     p = base; p.sidebar->placeholder = true;              CHECK(diff(base, p) == SidebarElement);

@@ -22,6 +22,10 @@ enum class Look { Glass, Solid };
 /// Spectrogram in their place; or Spectrogram over the pages, with Spectrum
 /// and Vectorscope in the pane below.
 enum class PaneMode { Vis, Spectrogram, SpectrogramOverPages };
+/// The look variants (P12-6, D374): the panels' and bands' corner radius,
+/// and how see-through Glass is. Solid ignores the glass style.
+enum class Corners { Standard, Large };
+enum class GlassStyle { Frosted, Clear };
 
 /// Stored setting names, without the "foo_jl_shell." prefix ShellConfig adds.
 namespace keys {
@@ -34,6 +38,8 @@ inline constexpr const char* kVisElements = "vis_elements";     // string: comma
 inline constexpr const char* kSidebarDrawer = "sidebar_drawer";     // string: drawer candidates in tab order, or "none"
 inline constexpr const char* kInspectorDrawer = "inspector_drawer"; // string: the same
 inline constexpr const char* kPaneMode = "pane_mode";               // string: vis, spectrogram, spectrogram_over_pages
+inline constexpr const char* kCornerRadius = "corner_radius";       // string: standard, large
+inline constexpr const char* kGlass = "glass";                      // string: frosted, clear
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
@@ -116,6 +122,8 @@ struct ShellSettings {
     std::vector<std::string> sidebarDrawer = defaultSidebarDrawer();
     std::vector<std::string> inspectorDrawer = defaultInspectorDrawer();
     PaneMode paneMode = PaneMode::Vis;
+    Corners corners = Corners::Standard;
+    GlassStyle glass = GlassStyle::Frosted;
 };
 
 /// `stored` maps a key name to its stored value as text (ints as decimal);
@@ -132,6 +140,8 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored);
 const char* presetToStored(Preset preset);
 const char* lookToStored(Look look);
 const char* paneModeToStored(PaneMode mode);
+const char* cornersToStored(Corners corners);
+const char* glassStyleToStored(GlassStyle glass);
 /// "none" when empty, otherwise the names joined with commas (also the
 /// drawer lists' stored form).
 std::string visToStored(const std::vector<std::string>& vis);

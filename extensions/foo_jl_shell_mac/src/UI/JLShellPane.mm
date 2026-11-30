@@ -78,7 +78,7 @@
 
 - (instancetype)initWithElements:(NSArray<NSString*>*)elements
                             keep:(NSArray<NSString*>*)keep
-                            look:(jlshell::Look)look {
+                            look:(const jlshell::EffectiveLook&)look {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _elements = [elements copy] ?: @[];
         _keep = [keep copy] ?: @[];
@@ -110,7 +110,7 @@
     if (self.isViewLoaded) [self rebuildPanels];
 }
 
-- (void)setLook:(jlshell::Look)look {
+- (void)setLook:(jlshell::EffectiveLook)look {
     _look = look;
     for (JLShellPanelViewController* panel in _panels) panel.look = look;
     for (JLShellPanelViewController* panel in _parked) panel.look = look;

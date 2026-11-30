@@ -23,7 +23,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/ShellSettings.h"
+#include "../Core/ShellLook.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -32,7 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// whose panels are parked rather than torn down when they leave the pane.
 - (instancetype)initWithElements:(NSArray<NSString*>*)elements
                             keep:(NSArray<NSString*>*)keep
-                            look:(jlshell::Look)look;
+                            look:(const jlshell::EffectiveLook&)look;
 @property (nonatomic, readonly, copy) NSArray<NSString*>* elements;
 @property (nonatomic, readonly, copy) NSArray<NSString*>* keep;
 /// Another list reuses the panels of the elements that stay or come back
@@ -41,7 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// ones included).
 - (void)setElements:(NSArray<NSString*>*)elements keep:(NSArray<NSString*>*)keep;
 /// Applied to every panel, and kept for panels added later.
-@property (nonatomic) jlshell::Look look;
+@property (nonatomic) jlshell::EffectiveLook look;
 /// The first visualiser's own view (its panel when it couldn't be hosted),
 /// for the first-build check; nil before the view loads or with no element.
 @property (nonatomic, readonly, nullable) NSView* firstVisualiserView;

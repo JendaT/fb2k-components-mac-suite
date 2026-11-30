@@ -78,12 +78,23 @@ static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& reg
                                       : JLShellString(region->element);
 }
 
-/// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)".
-static NSString* JLShellLookText(jlshell::Look stored, const jlshell::EffectiveLook& look) {
+/// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)";
+/// then the variants when set: ", clear", ", frosted (increase contrast)",
+/// ", large corners".
+static NSString* JLShellLookText(const jlshell::ShellPlan& plan, const jlshell::EffectiveLook& look) {
+    NSMutableString* text = [NSMutableString string];
     if (look.look == jlshell::Look::Solid) {
-        return stored == jlshell::Look::Glass ? @"solid (reduce transparency)" : @"solid";
+        [text appendString:plan.look == jlshell::Look::Glass ? @"solid (reduce transparency)" : @"solid"];
+    } else {
+        [text appendString:look.liquidGlass ? @"glass" : @"glass (no Liquid Glass)"];
+        if (look.clear) {
+            [text appendString:@", clear"];
+        } else if (plan.glass == jlshell::GlassStyle::Clear) {
+            [text appendString:@", frosted (increase contrast)"];
+        }
     }
-    return look.liquidGlass ? @"glass" : @"glass (no Liquid Glass)";
+    if (plan.corners == jlshell::Corners::Large) [text appendString:@", large corners"];
+    return text;
 }
 
 static void JLShellShowPreferences(void) {
@@ -216,7 +227,7 @@ static void JLShellShowPreferences(void) {
     self.view = [[JLShellSlotView alloc] initWithFrame:NSMakeRect(0, 0, 480, 400)];
 }
 
-- (void)setLook:(jlshell::Look)look {
+- (void)setLook:(jlshell::EffectiveLook)look {
     // No panel, no look.
 }
 
@@ -233,7 +244,7 @@ static void JLShellShowPreferences(void) {
     jlshell::ShellPlan _plan;     // what is built
     jlshell::Preset _preset;      // for log lines; the plan holds the result
     jlshell::PaneMode _paneMode;  // the stored pane mode, for log lines; the plan holds the effective one
-    jlshell::EffectiveLook _look; // what is drawn for _plan.look (window mode)
+    jlshell::EffectiveLook _look; // what is drawn for _plan's look and variants (window mode)
     JLShellCanvasView* _canvas;   // window mode: the root's first subview
     NSSplitViewController* _split;
     NSSplitViewItem* _sidebarItem;
@@ -279,7 +290,7 @@ static void JLShellShowPreferences(void) {
     _preset = settings.preset;
     _paneMode = settings.paneMode;
     _plan = jlshell::makePlan(settings, _layout, JLShellResolver());
-    _look = JLShellCurrentLook(_plan.look);
+    _look = [self currentLookFor:_plan];
     root.fullBleed = _plan.fullBleed;
 
     if (_plan.meter) {
@@ -328,7 +339,7 @@ static void JLShellShowPreferences(void) {
     for (const jlshell::Region& page : _plan.pages) [pages addObject:JLShellString(page.element)];
     NSString* mode = _plan.tabs ? @"tabs mode"
                                 : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
-                                   jlshell::presetToStored(_preset), JLShellLookText(_plan.look, _look)];
+                                   jlshell::presetToStored(_preset), JLShellLookText(_plan, _look)];
     JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ pane mode=%@ drawers sidebar=%@ inspector=%@ full-bleed=%@ meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
@@ -393,11 +404,11 @@ static void JLShellShowPreferences(void) {
     // Tabs mode: the pages bare, as in 0.2.0.
     NSViewController* content = nil;
     if (_plan.tabs) {
-        _content = [[JLShellBareContentViewController alloc] initWithLook:_look.look];
+        _content = [[JLShellBareContentViewController alloc] initWithLook:jlshell::EffectiveLook()];
         [_content showChild:[self pagesForPlan:_plan]];
         content = _content;
     } else {
-        _column = [[JLShellColumnViewController alloc] initWithLook:_look.look
+        _column = [[JLShellColumnViewController alloc] initWithLook:_look
                                                        paneElements:JLShellNames(_plan.pane)
                                                                keep:JLShellNames(_plan.paneKeep)
                                                             overlay:JLShellString(_plan.overlay)];
@@ -454,7 +465,7 @@ static void JLShellShowPreferences(void) {
                                                                        slot:slotName
                                                              drawerElements:JLShellNames(tabs)
                                                                   inspector:inspector
-                                                                       look:_look.look];
+                                                                       look:_look];
     NSSplitViewItem* item = nil;
     if (_plan.tabs) {
         // 0.2.0's items (D347): the system sidebar and inspector, which a
@@ -540,12 +551,10 @@ static void JLShellShowPreferences(void) {
     NSString* controls = (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
     NSString* seekbar = (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
     if (!controls && !seekbar) return nil;
-    const jlshell::BandSurface surface =
-        plan.tabs ? jlshell::tabsBandSurface(JLShellHasLiquidGlass()) : jlshell::bandSurface(_look);
     JLShellBandViewController* band = [[JLShellBandViewController alloc] initWithControls:controls
                                                                                   seekbar:seekbar
                                                                                      edge:edge
-                                                                                  surface:surface];
+                                                                                    style:[self bandStyleFor:plan]];
     [self addChildViewController:band];
     [band placeInView:self.view];
     [_bands addObject:band];
@@ -574,7 +583,7 @@ static void JLShellShowPreferences(void) {
 
     // Apply order: Chrome, Restyle, Sidebar, Inspector, drawers, Pages, Band, Pane.
     if (changes & jlshell::Chrome) [self applyFullBleed:target.fullBleed];
-    if (changes & jlshell::Restyle) [self applyLook:target.look];
+    if (changes & jlshell::Restyle) [self applyLook:target];
     if (changes & (jlshell::SidebarShown | jlshell::SidebarElement)) {
         [self applySide:NO target:target elementChanged:(changes & jlshell::SidebarElement) != 0];
     }
@@ -610,7 +619,7 @@ static void JLShellShowPreferences(void) {
     }
     JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ pane mode=%@ pane=%@)",
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                JLShellLookText(target.look, _look), target.fullBleed ? @"on" : @"off", [self paneModeText],
+                JLShellLookText(target, _look), target.fullBleed ? @"on" : @"off", [self paneModeText],
                 [self paneStateText]]);
 }
 
@@ -628,16 +637,32 @@ static void JLShellShowPreferences(void) {
     return _column.paneOpen ? @"open" : @"closed";
 }
 
-/// Draws `stored` as this system allows (Core/ShellLook.h). When the drawn
-/// look changes: a new canvas in place of the old one, and each band's
-/// surface swapped. Always: every panel restyled and redrawn, including the
-/// sides that haven't loaded yet. Hosted views never leave the window.
-/// Returns whether the drawn look changed.
-- (BOOL)applyLook:(jlshell::Look)stored {
-    const jlshell::EffectiveLook look = JLShellCurrentLook(stored);
+/// What `plan`'s look and variants draw on this system right now. Tabs mode
+/// has no panels and keeps today's variants (the plan's defaults there).
+- (jlshell::EffectiveLook)currentLookFor:(const jlshell::ShellPlan&)plan {
+    return JLShellCurrentLook(plan.look, plan.corners, plan.glass);
+}
+
+/// A band's style for `plan`: tabs mode keeps 0.2.0's bar, at 12 and never
+/// Clear; window mode follows the drawn look.
+- (jlshell::BandStyle)bandStyleFor:(const jlshell::ShellPlan&)plan {
+    return plan.tabs ? jlshell::tabsBandStyle(JLShellHasLiquidGlass()) : jlshell::bandStyle(_look);
+}
+
+/// Draws `plan`'s look and variants as this system allows (Core/ShellLook.h).
+/// When the drawn Glass or Solid changes: a new canvas in place of the old
+/// one (Large corners and Clear glass keep the canvas). Each band's style
+/// follows, which swaps its surface when the style differs. Always: every
+/// panel restyled and redrawn, including the sides that haven't loaded yet.
+/// Hosted views never leave the window. `plan` is the target during an
+/// apply (the built plan is replaced after it). Returns whether anything
+/// drawn changed.
+- (BOOL)applyLook:(const jlshell::ShellPlan&)plan {
+    const jlshell::EffectiveLook look = [self currentLookFor:plan];
     const BOOL changed = !(look == _look);
+    const BOOL canvasChanged = look.look != _look.look;
     _look = look;
-    if (changed) {
+    if (canvasChanged) {
         JLShellCanvasView* canvas = [[JLShellCanvasView alloc] initWithFrame:self.view.bounds look:look.look];
         if (_canvas) {
             [self.view replaceSubview:_canvas with:canvas];
@@ -645,23 +670,23 @@ static void JLShellShowPreferences(void) {
             [self.view addSubview:canvas positioned:NSWindowBelow relativeTo:nil];
         }
         _canvas = canvas;
-        for (JLShellBandViewController* band in _bands) band.surface = jlshell::bandSurface(look);
     }
+    for (JLShellBandViewController* band in _bands) band.style = [self bandStyleFor:plan];
     for (NSSplitViewItem* item in _split.splitViewItems) {
         if ([item.viewController isKindOfClass:[JLShellPanelViewController class]]) {
-            ((JLShellPanelViewController*)item.viewController).look = look.look;
+            ((JLShellPanelViewController*)item.viewController).look = look;
         }
-        [self sideOfItem:item].look = look.look;  // both panels, loaded or not
+        [self sideOfItem:item].look = look;  // both panels, loaded or not
     }
-    _column.look = look.look;  // the pages panel and the pane's panels, folded or not
-    if (_split.isViewLoaded) JLShellRestylePanels(_split.view, look.look);
+    _column.look = look;  // the pages panel and the pane's panels, folded or not
+    if (_split.isViewLoaded) JLShellRestylePanels(_split.view, look);
     return changed;
 }
 
 - (void)accessibilityDisplayOptionsChanged:(NSNotification*)notification {
     if (_plan.tabs || !_split) return;
-    if ([self applyLook:_plan.look]) {
-        JLShellLog([NSString stringWithFormat:@"accessibility: look=%@", JLShellLookText(_plan.look, _look)]);
+    if ([self applyLook:_plan]) {
+        JLShellLog([NSString stringWithFormat:@"accessibility: look=%@", JLShellLookText(_plan, _look)]);
     }
 }
 

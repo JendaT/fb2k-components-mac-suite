@@ -25,7 +25,7 @@
 
 #import "JLShellFold.h"
 
-#include "../Core/ShellSettings.h"
+#include "../Core/ShellLook.h"
 
 @class JLShellPagesViewController;
 
@@ -36,12 +36,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// elements kept, hidden, when they leave the pane); `overlay`: the plan's
 /// overlay element, nil or empty for none. No pane elements and no overlay
 /// means no pane and no toggle.
-- (instancetype)initWithLook:(jlshell::Look)look
+- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look
                 paneElements:(NSArray<NSString*>*)paneElements
                         keep:(NSArray<NSString*>*)keep
                      overlay:(nullable NSString*)overlay;
 /// The content panel and the pane's panels; kept for panels added later.
-@property (nonatomic) jlshell::Look look;
+@property (nonatomic) jlshell::EffectiveLook look;
 /// Shows `pages` in the content panel, replacing the previous pages; the
 /// toggle and the overlay move to the new pages.
 - (void)showPages:(JLShellPagesViewController*)pages;

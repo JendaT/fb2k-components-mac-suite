@@ -10,8 +10,8 @@
 //  The band's view is a plain container: subview 0 is the surface (Liquid
 //  Glass, the panel fill of the look, or tabs mode's vibrancy before macOS
 //  26; Core/ShellLook.h), subview 1 the content holding the slots. A look
-//  change replaces the surface only, so the hosted views never leave the
-//  window.
+//  change (including Large corners or Clear glass, P12-6) replaces the
+//  surface only, so the hosted views never leave the window.
 //
 
 #pragma once
@@ -36,10 +36,11 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 - (instancetype)initWithControls:(nullable NSString*)controls
                          seekbar:(nullable NSString*)seekbar
                             edge:(jlshell::Edge)edge
-                         surface:(jlshell::BandSurface)surface;
+                           style:(const jlshell::BandStyle&)style;
 @property (nonatomic, readonly) jlshell::Edge edge;
-/// Setting another surface replaces subview 0 only.
-@property (nonatomic) jlshell::BandSurface surface;
+/// The surface, its radius and Clear flag. Setting another style replaces
+/// subview 0 only.
+@property (nonatomic) jlshell::BandStyle style;
 /// Adds the band's view to `root`, kGap from its leading and trailing edges,
 /// with the edge's height, kGap above the bottom (Bottom) or placed by the
 /// top-offset rule (Top). The band owns these constraints.

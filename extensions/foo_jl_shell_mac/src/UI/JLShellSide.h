@@ -25,7 +25,7 @@
 
 #import "JLShellFold.h"
 
-#include "../Core/ShellSettings.h"
+#include "../Core/ShellLook.h"
 
 @class JLShellSlotViewController;
 
@@ -39,9 +39,9 @@ NS_ASSUME_NONNULL_BEGIN
                                slot:(NSString*)slot
                      drawerElements:(NSArray<NSString*>*)tabs
                           inspector:(BOOL)inspector
-                               look:(jlshell::Look)look;
+                               look:(const jlshell::EffectiveLook&)look;
 /// Both panels; kept for a side that hasn't loaded yet.
-@property (nonatomic) jlshell::Look look;
+@property (nonatomic) jlshell::EffectiveLook look;
 /// The drawer has tabs, so the toggle is shown.
 @property (nonatomic, readonly) BOOL hasDrawer;
 /// The tab titles joined for a sentence ("Queue and Library"); the toggle's

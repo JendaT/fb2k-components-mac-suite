@@ -94,12 +94,12 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 - (instancetype)initWithControls:(NSString*)controls
                          seekbar:(NSString*)seekbar
                             edge:(jlshell::Edge)edge
-                         surface:(jlshell::BandSurface)surface {
+                           style:(const jlshell::BandStyle&)style {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _controls = [controls copy];
         _seekbar = [seekbar copy];
         _edge = edge;
-        _surface = surface;
+        _style = style;
     }
     return self;
 }
@@ -112,26 +112,31 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     return _edge == jlshell::Edge::Top ? @"top band" : @"bottom bar";
 }
 
-/// The surface for `surface`, filling the band. Liquid Glass gets no content
+/// The surface for `style`, filling the band. Liquid Glass gets no content
 /// view: the content is an ordinary sibling above it (NSGlassEffectView.h
 /// defines a z-order only for the glass's own content view), so swapping the
 /// surface never moves the hosted views.
-- (NSView*)makeSurfaceView:(jlshell::BandSurface)surface {
+- (NSView*)makeSurfaceView:(const jlshell::BandStyle&)style {
+    const jlshell::BandSurface surface = style.surface;
     const NSRect bounds = self.view.bounds;
     NSView* view = nil;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
     if (surface == jlshell::BandSurface::LiquidGlass) {
         if (@available(macOS 26.0, *)) {
             NSGlassEffectView* glass = [[NSGlassEffectView alloc] initWithFrame:bounds];
-            glass.style = NSGlassEffectViewStyleRegular;
-            glass.cornerRadius = jlshell::kRadius;
+            glass.style = style.clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
+            glass.cornerRadius = style.radius;
             view = glass;
         }
     }
 #endif
     if (!view && (surface == jlshell::BandSurface::GlassFill || surface == jlshell::BandSurface::SolidFill)) {
         JLShellPanelView* fill = [[JLShellPanelView alloc] initWithFrame:bounds];
-        fill.look = surface == jlshell::BandSurface::SolidFill ? jlshell::Look::Solid : jlshell::Look::Glass;
+        jlshell::EffectiveLook look;
+        look.look = surface == jlshell::BandSurface::SolidFill ? jlshell::Look::Solid : jlshell::Look::Glass;
+        look.radius = style.radius;
+        look.clear = style.clear;
+        fill.look = look;
         view = fill;
     }
     if (!view) {
@@ -149,14 +154,22 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     return view;
 }
 
-- (void)setSurface:(jlshell::BandSurface)surface {
-    if (surface == _surface) return;
-    _surface = surface;
+/// For log lines: "liquid glass", "liquid glass, clear, radius 18".
+static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
+    NSMutableString* text = [NSMutableString stringWithUTF8String:jlshell::surfaceName(style.surface)];
+    if (style.clear) [text appendString:@", clear"];
+    if (style.radius != jlshell::kRadius) [text appendFormat:@", radius %.0f", style.radius];
+    return text;
+}
+
+- (void)setStyle:(jlshell::BandStyle)style {
+    if (style == _style) return;
+    _style = style;
     if (!self.isViewLoaded || !_surfaceView) return;
-    NSView* replacement = [self makeSurfaceView:surface];
+    NSView* replacement = [self makeSurfaceView:style];
     [self.view replaceSubview:_surfaceView with:replacement];  // keeps index 0
     _surfaceView = replacement;
-    JLShellLog([NSString stringWithFormat:@"band: %@ surface %s", [self edgeName], jlshell::surfaceName(surface)]);
+    JLShellLog([NSString stringWithFormat:@"band: %@ surface %@", [self edgeName], JLShellBandStyleText(style)]);
 }
 
 - (nullable NSView*)addSlotForElement:(NSString*)element toContent:(NSView*)content {
@@ -174,7 +187,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     [super viewDidLoad];
     NSView* band = self.view;
 
-    _surfaceView = [self makeSurfaceView:_surface];
+    _surfaceView = [self makeSurfaceView:_style];
     [band addSubview:_surfaceView];  // subview 0
 
     JLShellBandContentView* content = [[JLShellBandContentView alloc] initWithFrame:band.bounds];
@@ -188,8 +201,8 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     NSMutableArray<NSString*>* regions = [NSMutableArray array];
     if (_controls.length) [regions addObject:_controls];
     if (_seekbar.length) [regions addObject:_seekbar];
-    JLShellLog([NSString stringWithFormat:@"band: %@ (%@), %s surface", [self edgeName],
-                [regions componentsJoinedByString:@", "], jlshell::surfaceName(_surface)]);
+    JLShellLog([NSString stringWithFormat:@"band: %@ (%@), %@ surface", [self edgeName],
+                [regions componentsJoinedByString:@", "], JLShellBandStyleText(_style)]);
 }
 
 - (void)placeInView:(NSView*)root {

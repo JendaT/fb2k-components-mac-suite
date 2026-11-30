@@ -72,6 +72,8 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kSidebarDrawer, false},
         {keys::kInspectorDrawer, false},
         {keys::kPaneMode, false},
+        {keys::kCornerRadius, false},
+        {keys::kGlass, false},
     };
     return table;
 }
@@ -167,6 +169,14 @@ const char* paneModeToStored(PaneMode mode) {
     return "vis";
 }
 
+const char* cornersToStored(Corners corners) {
+    return corners == Corners::Large ? "large" : "standard";
+}
+
+const char* glassStyleToStored(GlassStyle glass) {
+    return glass == GlassStyle::Clear ? "clear" : "frosted";
+}
+
 std::string joinedTitles(const std::vector<std::string>& titles) {
     std::string out;
     for (size_t i = 0; i < titles.size(); ++i) {
@@ -207,6 +217,18 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
         if (text == "vis") settings.paneMode = PaneMode::Vis;
         else if (text == "spectrogram") settings.paneMode = PaneMode::Spectrogram;
         else if (text == "spectrogram_over_pages") settings.paneMode = PaneMode::SpectrogramOverPages;
+    }
+
+    if (const std::string* value = findValue(stored, keys::kCornerRadius)) {
+        const std::string text = trimmed(*value);
+        if (text == "standard") settings.corners = Corners::Standard;
+        else if (text == "large") settings.corners = Corners::Large;
+    }
+
+    if (const std::string* value = findValue(stored, keys::kGlass)) {
+        const std::string text = trimmed(*value);
+        if (text == "frosted") settings.glass = GlassStyle::Frosted;
+        else if (text == "clear") settings.glass = GlassStyle::Clear;
     }
 
     settings.sidebar = readBool(stored, keys::kShowSidebar, settings.sidebar);

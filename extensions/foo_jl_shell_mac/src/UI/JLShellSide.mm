@@ -34,7 +34,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
                                slot:(NSString*)slot
                      drawerElements:(NSArray<NSString*>*)tabs
                           inspector:(BOOL)inspector
-                               look:(jlshell::Look)look {
+                               look:(const jlshell::EffectiveLook&)look {
     self = [super initWithOpenKey:inspector ? jlshell::keys::kInspectorDrawerOpen : jlshell::keys::kSidebarDrawerOpen
                         heightKey:inspector ? jlshell::keys::kInspectorDrawerHeight : jlshell::keys::kSidebarDrawerHeight
                           logName:inspector ? @"inspector drawer" : @"sidebar drawer"];
@@ -138,7 +138,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 
 #pragma mark - Look and teardown
 
-- (void)setLook:(jlshell::Look)look {
+- (void)setLook:(jlshell::EffectiveLook)look {
     _look = look;
     _topPanel.look = look;
     _drawerPanel.look = look;

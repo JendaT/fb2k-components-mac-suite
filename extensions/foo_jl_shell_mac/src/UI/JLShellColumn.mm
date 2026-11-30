@@ -20,7 +20,7 @@
     JLShellPaneViewController* _pane;
 }
 
-- (instancetype)initWithLook:(jlshell::Look)look
+- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look
                 paneElements:(NSArray<NSString*>*)paneElements
                         keep:(NSArray<NSString*>*)keep
                      overlay:(NSString*)overlay {
@@ -98,7 +98,7 @@
     if (self.isViewLoaded) [_contentPanel showChild:pages];
 }
 
-- (void)setLook:(jlshell::Look)look {
+- (void)setLook:(jlshell::EffectiveLook)look {
     _look = look;
     _contentPanel.look = look;
     _pane.look = look;

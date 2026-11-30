@@ -7,10 +7,13 @@
 
 namespace jlshell {
 
-EffectiveLook effectiveLook(Look stored, bool reduceTransparency, bool hasLiquidGlass) {
+EffectiveLook effectiveLook(Look stored, Corners corners, GlassStyle glass, bool reduceTransparency,
+                            bool increaseContrast, bool hasLiquidGlass) {
     EffectiveLook look;
     look.look = reduceTransparency ? Look::Solid : stored;
     look.liquidGlass = look.look == Look::Glass && hasLiquidGlass;
+    look.radius = corners == Corners::Large ? kRadiusLarge : kRadius;
+    look.clear = look.look == Look::Glass && glass == GlassStyle::Clear && !increaseContrast;
     return look;
 }
 
@@ -21,6 +24,14 @@ BandSurface bandSurface(const EffectiveLook& look) {
 
 BandSurface tabsBandSurface(bool hasLiquidGlass) {
     return hasLiquidGlass ? BandSurface::LiquidGlass : BandSurface::Vibrancy;
+}
+
+BandStyle bandStyle(const EffectiveLook& look) {
+    return BandStyle{bandSurface(look), look.radius, look.clear};
+}
+
+BandStyle tabsBandStyle(bool hasLiquidGlass) {
+    return BandStyle{tabsBandSurface(hasLiquidGlass), kRadius, false};
 }
 
 const char* surfaceName(BandSurface surface) {
@@ -37,6 +48,11 @@ LookNote lookNote(bool reduceTransparency, bool hasLiquidGlass) {
     if (reduceTransparency) return LookNote::ReduceTransparency;
     if (!hasLiquidGlass) return LookNote::NoLiquidGlass;
     return LookNote::None;
+}
+
+LookNote glassNote(Look stored, bool reduceTransparency, bool increaseContrast) {
+    if (stored != Look::Glass || reduceTransparency) return LookNote::None;  // Solid is drawn: the glass choice is off
+    return increaseContrast ? LookNote::IncreaseContrast : LookNote::None;
 }
 
 }  // namespace jlshell

@@ -31,7 +31,8 @@ using Names = std::vector<std::string>;
 static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
     return a.preset == b.preset && a.look == b.look && a.sidebar == b.sidebar &&
            a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis &&
-           a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode;
+           a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode &&
+           a.corners == b.corners && a.glass == b.glass;
 }
 
 static void testDefaults() {
@@ -45,6 +46,9 @@ static void testDefaults() {
     CHECK((s.sidebarDrawer == Names{"queue_manager", "albumlist"}));
     CHECK((s.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
     CHECK(s.paneMode == PaneMode::Vis);
+    // Existing installs keep today's look.
+    CHECK(s.corners == Corners::Standard);
+    CHECK(s.glass == GlassStyle::Frosted);
 }
 
 static void testKnownValues() {
@@ -74,6 +78,8 @@ static void testUnknownValues() {
         {keys::kSidebarDrawer, ""},
         {keys::kInspectorDrawer, " , "},
         {keys::kPaneMode, "Spectrogram"},  // values are exact
+        {keys::kCornerRadius, "Large"},    // values are exact
+        {keys::kGlass, "CLEAR"},           // values are exact
         {"unrelated", "1"},
     });
     CHECK(sameSettings(s, ShellSettings()));
@@ -133,6 +139,8 @@ static void testRoundTrip() {
     s.sidebarDrawer = {"albumlist"};
     s.inspectorDrawer = {};
     s.paneMode = PaneMode::SpectrogramOverPages;
+    s.corners = Corners::Large;
+    s.glass = GlassStyle::Clear;
     const Stored stored{
         {keys::kLayoutPreset, presetToStored(s.preset)},
         {keys::kAppearance, lookToStored(s.look)},
@@ -143,13 +151,15 @@ static void testRoundTrip() {
         {keys::kSidebarDrawer, visToStored(s.sidebarDrawer)},
         {keys::kInspectorDrawer, visToStored(s.inspectorDrawer)},
         {keys::kPaneMode, paneModeToStored(s.paneMode)},
+        {keys::kCornerRadius, cornersToStored(s.corners)},
+        {keys::kGlass, glassStyleToStored(s.glass)},
     };
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
 static void testKeyTable() {
     const auto& table = settingKeys();
-    CHECK(table.size() == 9);
+    CHECK(table.size() == 11);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
@@ -381,6 +391,63 @@ static void testSpectrogramIsNoCandidate() {
     CHECK(paneKindOf("spectrogram") == PaneKind::Flexible);  // the full pane width
 }
 
+// --- look variants (P12-6) --------------------------------------------------
+
+static void testLookVariantKeys() {
+    CHECK(std::strcmp(keys::kCornerRadius, "corner_radius") == 0);
+    CHECK(std::strcmp(keys::kGlass, "glass") == 0);
+    // Settings written by Preferences, stored as strings.
+    int found = 0;
+    for (const SettingKey& key : settingKeys()) {
+        if (std::strcmp(key.name, keys::kCornerRadius) == 0 || std::strcmp(key.name, keys::kGlass) == 0) {
+            CHECK(!key.isInt);
+            ++found;
+        }
+    }
+    CHECK(found == 2);
+}
+
+static void testCornersParse() {
+    CHECK(parseSettings({{keys::kCornerRadius, "standard"}}).corners == Corners::Standard);
+    CHECK(parseSettings({{keys::kCornerRadius, "large"}}).corners == Corners::Large);
+    CHECK(parseSettings({{keys::kCornerRadius, " large\t"}}).corners == Corners::Large);  // trimmed
+    // Absent, unknown, empty and wrong-case values read as standard.
+    CHECK(parseSettings({}).corners == Corners::Standard);
+    for (const char* value : {"", "Large", "LARGE", "Standard", "big", "18", "large,standard"}) {
+        CHECK(parseSettings({{keys::kCornerRadius, value}}).corners == Corners::Standard);
+    }
+    // One key never moves another.
+    const ShellSettings s = parseSettings({{keys::kCornerRadius, "large"}});
+    CHECK(s.glass == GlassStyle::Frosted && s.look == Look::Glass);
+}
+
+static void testGlassParse() {
+    CHECK(parseSettings({{keys::kGlass, "frosted"}}).glass == GlassStyle::Frosted);
+    CHECK(parseSettings({{keys::kGlass, "clear"}}).glass == GlassStyle::Clear);
+    CHECK(parseSettings({{keys::kGlass, "\tclear "}}).glass == GlassStyle::Clear);  // trimmed
+    // Absent, unknown, empty and wrong-case values read as frosted.
+    CHECK(parseSettings({}).glass == GlassStyle::Frosted);
+    for (const char* value : {"", "Clear", "CLEAR", "Frosted", "glass", "solid", "clear,frosted"}) {
+        CHECK(parseSettings({{keys::kGlass, value}}).glass == GlassStyle::Frosted);
+    }
+    // Stored independently of the look: Solid keeps a stored Clear for later.
+    const ShellSettings s = parseSettings({{keys::kGlass, "clear"}, {keys::kAppearance, "solid"}});
+    CHECK(s.glass == GlassStyle::Clear && s.look == Look::Solid && s.corners == Corners::Standard);
+}
+
+static void testLookVariantRoundTrip() {
+    for (Corners c : {Corners::Standard, Corners::Large}) {
+        CHECK(parseSettings({{keys::kCornerRadius, cornersToStored(c)}}).corners == c);
+    }
+    for (GlassStyle g : {GlassStyle::Frosted, GlassStyle::Clear}) {
+        CHECK(parseSettings({{keys::kGlass, glassStyleToStored(g)}}).glass == g);
+    }
+    CHECK(std::strcmp(cornersToStored(Corners::Standard), "standard") == 0);
+    CHECK(std::strcmp(cornersToStored(Corners::Large), "large") == 0);
+    CHECK(std::strcmp(glassStyleToStored(GlassStyle::Frosted), "frosted") == 0);
+    CHECK(std::strcmp(glassStyleToStored(GlassStyle::Clear), "clear") == 0);
+}
+
 static void testJoinedTitles() {
     CHECK(joinedTitles({}) == "");
     CHECK(joinedTitles({"Queue"}) == "Queue");
@@ -418,6 +485,10 @@ int main() {
     testPaneModeParse();
     testPaneModeRoundTrip();
     testSpectrogramIsNoCandidate();
+    testLookVariantKeys();
+    testCornersParse();
+    testGlassParse();
+    testLookVariantRoundTrip();
     testJoinedTitles();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);

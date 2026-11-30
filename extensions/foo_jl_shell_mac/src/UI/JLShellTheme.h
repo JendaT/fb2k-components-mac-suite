@@ -20,19 +20,23 @@ NS_ASSUME_NONNULL_BEGIN
 /// True on macOS 26 and later, when this build knows NSGlassEffectView.
 BOOL JLShellHasLiquidGlass(void);
 
-/// The look to draw for `stored` on this system right now (Reduce
-/// Transparency, Liquid Glass).
-jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored);
+/// Increase Contrast is on in System Settings.
+BOOL JLShellIncreaseContrast(void);
+
+/// The look to draw for the stored one and its variants on this system
+/// right now (Reduce Transparency, Increase Contrast, Liquid Glass).
+jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners corners, jlshell::GlassStyle glass);
 
 /// Solid canvas: #E5E5EA light, #0B0B0C dark.
 NSColor* JLShellCanvasColor(void);
 
 /// Panel fill: controlBackgroundColor (Album Art's own fill, so its page is
-/// seamless in Solid); at alpha 0.62 for Glass.
-NSColor* JLShellPanelFillColor(jlshell::Look look);
+/// seamless in Solid); at alpha 0.62 for Glass, 0.40 for Clear glass.
+NSColor* JLShellPanelFillColor(const jlshell::EffectiveLook& look);
 
 /// The hairline inside a panel's edge: black 0.07 light, white 0.08 dark;
-/// 0.25 under Increase Contrast.
-NSColor* JLShellHairlineColor(void);
+/// with Clear glass black 0.10 light, white 0.12 dark; 0.25 under Increase
+/// Contrast (which never draws Clear).
+NSColor* JLShellHairlineColor(BOOL clear);
 
 NS_ASSUME_NONNULL_END

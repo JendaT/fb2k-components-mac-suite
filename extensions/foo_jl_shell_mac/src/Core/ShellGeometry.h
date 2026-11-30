@@ -33,6 +33,7 @@ namespace jlshell {
 
 inline constexpr double kGap = 8;             // window edge to panels, between panels, every divider
 inline constexpr double kRadius = 12;         // panels and bands
+inline constexpr double kRadiusLarge = 18;    // the same, with Large corners (P12-6)
 inline constexpr double kHeaderHeight = 36;   // content panel header (P11-9)
 
 inline constexpr double kBottomBarHeight = 76;

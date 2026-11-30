@@ -145,6 +145,8 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
     plan.inspectorDrawer = drawer(plan.inspector, params.inspectorDrawer, settings.inspectorDrawer);
 
     plan.look = settings.look;
+    plan.corners = settings.corners;
+    plan.glass = settings.glass;
     plan.fullBleed = settings.fullBleed;
     return plan;
 }
@@ -161,7 +163,9 @@ const char* slotFor(Edge e) {
 unsigned diff(const ShellPlan& built, const ShellPlan& target) {
     unsigned changes = 0;
     if (built.fullBleed != target.fullBleed) changes |= Chrome;
-    if (built.look != target.look) changes |= Restyle;
+    if (built.look != target.look || built.corners != target.corners || built.glass != target.glass) {
+        changes |= Restyle;
+    }
     if (built.sidebarShown != target.sidebarShown) changes |= SidebarShown;
     if (built.sidebar != target.sidebar) changes |= SidebarElement;
     if (built.inspectorShown != target.inspectorShown) changes |= InspectorShown;

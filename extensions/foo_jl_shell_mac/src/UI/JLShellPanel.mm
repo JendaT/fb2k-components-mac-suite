@@ -73,7 +73,7 @@
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     if ((self = [super initWithFrame:frameRect])) {
-        _look = jlshell::Look::Glass;
+        _look = jlshell::EffectiveLook();
         self.wantsLayer = YES;
         self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
         JLShellMakeFlexible(self);
@@ -89,7 +89,7 @@
     return YES;
 }
 
-- (void)setLook:(jlshell::Look)look {
+- (void)setLook:(jlshell::EffectiveLook)look {
     if (_look == look) return;
     _look = look;
     self.needsDisplay = YES;
@@ -97,15 +97,15 @@
 
 - (void)updateLayer {
     CALayer* layer = self.layer;
-    layer.cornerRadius = jlshell::kRadius;
+    layer.cornerRadius = _look.radius;
     layer.cornerCurve = kCACornerCurveContinuous;
     layer.masksToBounds = YES;  // the hosted slot takes the rounded corners
     const CGFloat scale = self.window.backingScaleFactor > 0 ? self.window.backingScaleFactor : 2;
     layer.borderWidth = 1.0 / scale;  // one device pixel, drawn inside, above the content
-    const jlshell::Look look = _look;
+    const jlshell::EffectiveLook look = _look;
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
         layer.backgroundColor = JLShellPanelFillColor(look).CGColor;
-        layer.borderColor = JLShellHairlineColor().CGColor;
+        layer.borderColor = JLShellHairlineColor(look.clear).CGColor;
     }];
 }
 
@@ -121,7 +121,7 @@
 
 @end
 
-void JLShellRestylePanels(NSView* view, jlshell::Look look) {
+void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look) {
     if ([view isKindOfClass:[JLShellSlotView class]]) return;
     if ([view isKindOfClass:[JLShellPanelView class]]) {
         JLShellPanelView* panel = (JLShellPanelView*)view;
@@ -138,14 +138,16 @@ void JLShellRestylePanels(NSView* view, jlshell::Look look) {
     NSViewController* _child;
 }
 
-- (instancetype)initWithLook:(jlshell::Look)look {
+- (instancetype)initWithLook:(const jlshell::EffectiveLook&)look {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _look = look;
     }
     return self;
 }
 
-- (instancetype)initWithElementName:(NSString*)elementName slot:(NSString*)slot look:(jlshell::Look)look {
+- (instancetype)initWithElementName:(NSString*)elementName
+                               slot:(NSString*)slot
+                               look:(const jlshell::EffectiveLook&)look {
     if ((self = [self initWithLook:look])) {
         _slotController = [[JLShellSlotViewController alloc] initWithElementName:elementName slot:slot];
     }
@@ -163,7 +165,7 @@ void JLShellRestylePanels(NSView* view, jlshell::Look look) {
     if (_slotController) [self showChild:_slotController];  // instantiates the element
 }
 
-- (void)setLook:(jlshell::Look)look {
+- (void)setLook:(jlshell::EffectiveLook)look {
     _look = look;
     if (self.viewLoaded) ((JLShellPanelView*)self.view).look = look;
 }
