@@ -17,10 +17,17 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol JLShellMenuProvider <NSObject>
 /// The menu for this shell, or nil when it has none (tabs mode).
 - (nullable NSMenu*)shellMenu;
+@optional
+/// The visualisation pane's own menu (its toggle's right-click), or nil.
+- (nullable NSMenu*)paneMenu;
 @end
 
 /// Asks the first JLShellMenuProvider up the responder chain from
 /// `responder` (included) for its menu. Nil outside a shell.
 NSMenu* _Nullable JLShellMenuFor(NSResponder* responder);
+
+/// The same walk, asking for paneMenu. Nil outside a shell, or when the
+/// provider has no pane menu.
+NSMenu* _Nullable JLShellPaneMenuFor(NSResponder* responder);
 
 NS_ASSUME_NONNULL_END
