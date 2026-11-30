@@ -8,21 +8,32 @@
 #import "JLShellPages.h"
 #import "JLShellPane.h"
 #import "JLShellPanel.h"
+#import "JLShellSlot.h"
 
 @implementation JLShellColumnViewController {
     NSArray<NSString*>* _paneElements;
+    NSArray<NSString*>* _paneKeep;
+    NSString* _overlayName;                // "" for none
+    JLShellSlotViewController* _overlay;   // created with the first overlay name, kept until the column goes
     JLShellPanelViewController* _contentPanel;
     JLShellPagesViewController* _pages;
     JLShellPaneViewController* _pane;
 }
 
-- (instancetype)initWithLook:(jlshell::Look)look paneElements:(NSArray<NSString*>*)paneElements {
+- (instancetype)initWithLook:(jlshell::Look)look
+                paneElements:(NSArray<NSString*>*)paneElements
+                        keep:(NSArray<NSString*>*)keep
+                     overlay:(NSString*)overlay {
     if ((self = [super initWithOpenKey:jlshell::keys::kPaneOpen heightKey:jlshell::keys::kPaneHeight logName:@"pane"])) {
         _look = look;
         _paneElements = [paneElements copy] ?: @[];
+        _paneKeep = [keep copy] ?: @[];
+        _overlayName = @"";
+        [self takeOverlayName:overlay];
         self.toggle.accessibilityLabel = @"Visualisations";
-        self.showTip = @"Show Visualisations";
-        self.hideTip = @"Hide Visualisations";
+        self.toggle.offersPaneMenu = YES;
+        self.showTip = @"Show Visualisations (right-click for modes)";
+        self.hideTip = @"Hide Visualisations (right-click for modes)";
     }
     return self;
 }
@@ -38,6 +49,15 @@
 - (NSViewController*)topController {
     _contentPanel = [[JLShellPanelViewController alloc] initWithLook:_look];
     return _contentPanel;
+}
+
+/// The overlay shows with the pane, at once; the pane keeps its animation.
+- (void)foldWillOpen {
+    _pages.overlayShown = _overlayName.length > 0;
+}
+
+- (void)foldDidChange {
+    [self syncOverlay];
 }
 
 - (NSString*)foldLogDetail {
@@ -60,8 +80,21 @@
     if (old && old != pages) {
         old.trailingAccessory = nil;  // the toggle leaves the old header
         [old tearDown];               // each element leaves the window first, as the pane's do
+        // Then the overlay moves to the new pages (after the teardown, so no
+        // old page is shown again on its way out): it leaves the window here
+        // and comes back with them, so its next show waits for a new stream.
+        old.overlay = nil;
+        old.overlayDismissHandler = nil;
     }
     pages.trailingAccessory = self.hasPane ? self.toggle : nil;
+    __weak JLShellColumnViewController* weakSelf = self;
+    pages.overlayDismissHandler = ^{
+        // A page clicked over the overlay: the pane folds, which hides it.
+        JLShellColumnViewController* strongSelf = weakSelf;
+        if (strongSelf.open) [strongSelf toggleFold:nil];
+    };
+    pages.overlay = _overlay;
+    [self syncOverlay];
     if (self.isViewLoaded) [_contentPanel showChild:pages];
 }
 
@@ -74,34 +107,60 @@
 #pragma mark - Pane
 
 - (BOOL)hasPane {
-    return _paneElements.count > 0;
+    return _paneElements.count > 0 || _overlayName.length > 0;
 }
 
-- (void)setPaneElements:(NSArray<NSString*>*)paneElements {
+- (void)setPaneElements:(NSArray<NSString*>*)paneElements keep:(NSArray<NSString*>*)keep overlay:(NSString*)overlay {
     NSArray<NSString*>* elements = [paneElements copy] ?: @[];
-    if ([elements isEqualToArray:_paneElements]) return;
+    NSArray<NSString*>* kept = [keep copy] ?: @[];
+    const BOOL paneChanged = ![elements isEqualToArray:_paneElements] || ![kept isEqualToArray:_paneKeep];
+    const BOOL overlayChanged = ![(overlay ?: @"") isEqualToString:_overlayName];
+    if (!paneChanged && !overlayChanged) return;
     _paneElements = elements;
-    if (self.isViewLoaded) {
+    _paneKeep = kept;
+    if (overlayChanged) [self takeOverlayName:overlay];
+    if (paneChanged && self.isViewLoaded) {
         if (elements.count == 0) {
             [self removePane];
         } else if (_pane) {
-            _pane.elements = elements;
+            [_pane setElements:elements keep:kept];
         } else {
             [self addPane];
         }
     }
     _pages.trailingAccessory = self.hasPane ? self.toggle : nil;
+    [self syncOverlay];
     [self syncToggle];
 }
 
+/// Records the overlay element. The first name creates the overlay slot;
+/// leaving the mode keeps it, hidden, so coming back is instant.
+- (void)takeOverlayName:(NSString*)overlay {
+    _overlayName = [overlay copy] ?: @"";
+    if (!_overlayName.length || [_overlay.elementName isEqualToString:_overlayName]) return;
+    if (_overlay) {
+        // Another element (no mode asks for one today): the old one goes,
+        // its element leaving the window first while still a child.
+        [_overlay tearDown];
+        _pages.overlay = nil;
+    }
+    _overlay = [[JLShellSlotViewController alloc] initWithElementName:_overlayName slot:@"page"];
+    _pages.overlay = _overlay;  // pinned now, or when the pages load
+}
+
+/// The overlay covers the pages exactly while the pane is open in its mode.
+- (void)syncOverlay {
+    _pages.overlayShown = self.open && _overlayName.length > 0;
+}
+
 - (void)addPane {
-    _pane = [[JLShellPaneViewController alloc] initWithElements:_paneElements look:_look];
+    _pane = [[JLShellPaneViewController alloc] initWithElements:_paneElements keep:_paneKeep look:_look];
     [self setBottomController:_pane];
 }
 
 - (void)removePane {
     if (!_pane) return;
-    [_pane tearDown];  // each visualiser leaves the window first, while still a child
+    [_pane tearDown];  // each visualiser, parked ones too, leaves the window first, while still a child
     [self setBottomController:nil];
     _pane = nil;
 }
@@ -116,6 +175,16 @@
 
 - (IBAction)togglePane:(id)sender {
     [self toggleFold:sender];
+}
+
+/// With nothing to show (no pane elements, no overlay) nothing flips: the
+/// base's no-bottom flip is for the overlay alone.
+- (IBAction)toggleFold:(id)sender {
+    if (!self.hasPane) {
+        [self syncToggle];
+        return;
+    }
+    [super toggleFold:sender];
 }
 
 @end

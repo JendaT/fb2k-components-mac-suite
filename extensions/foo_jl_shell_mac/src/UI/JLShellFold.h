@@ -71,7 +71,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// loads the view: a column that hasn't loaded finishes when it does.
 - (void)prepareFold;
 
-/// Folds the bottom open or shut. With no bottom item it only syncs the toggle.
+/// Folds the bottom open or shut. With no bottom item it flips the wanted
+/// state (foldWillOpen, the open key, the toggle, foldDidChange) and folds
+/// nothing: the column's overlay with no pane elements (P12-5).
 - (IBAction)toggleFold:(nullable id)sender;
 
 /// Refreshes the toggle's state, tint and tooltip.

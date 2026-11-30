@@ -95,9 +95,31 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
     for (const VisCandidate& candidate : visCandidates()) {
         const std::string name = candidate.element;
         if (std::find(settings.vis.begin(), settings.vis.end(), name) == settings.vis.end()) continue;
-        if (resolves(name)) plan.pane.push_back(name);
+        if (resolves(name)) plan.paneVis.push_back(name);
         else plan.leftOut.push_back(name);
     }
+    // Pane modes: Spectrogram only where it resolves; the visualisers of a
+    // mode left behind are kept (paneKeep), so switching back is instant.
+    plan.spectrogramAvailable = resolves(kSpectrogramElement);
+    plan.paneMode = settings.paneMode;
+    if (plan.paneMode != PaneMode::Vis && !plan.spectrogramAvailable) {
+        plan.paneMode = PaneMode::Vis;
+        plan.leftOut.push_back(kSpectrogramElement);
+    }
+    switch (plan.paneMode) {
+        case PaneMode::Spectrogram:
+            plan.pane = {kSpectrogramElement};
+            break;
+        case PaneMode::SpectrogramOverPages:
+            plan.pane = plan.paneVis;
+            plan.overlay = kSpectrogramElement;
+            break;
+        case PaneMode::Vis:
+            plan.pane = plan.paneVis;
+            break;
+    }
+    plan.paneKeep = plan.paneVis;
+    if (plan.spectrogramAvailable) plan.paneKeep.push_back(kSpectrogramElement);
 
     // Drawers: one instance of each element, so a tab never repeats a side's
     // element, a page or (for the inspector) a sidebar tab.
@@ -149,7 +171,10 @@ unsigned diff(const ShellPlan& built, const ShellPlan& target) {
         built.controlsEdge != target.controlsEdge || built.seekbarEdge != target.seekbarEdge) {
         changes |= Band;
     }
-    if (built.pane != target.pane) changes |= Pane;
+    if (built.pane != target.pane || built.overlay != target.overlay || built.paneKeep != target.paneKeep ||
+        built.paneMode != target.paneMode) {
+        changes |= Pane;
+    }
     if (built.sidebarDrawer != target.sidebarDrawer) changes |= SidebarDrawer;
     if (built.inspectorDrawer != target.inspectorDrawer) changes |= InspectorDrawer;
     return changes;

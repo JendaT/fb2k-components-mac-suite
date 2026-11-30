@@ -73,13 +73,18 @@
 
 @implementation JLShellPaneViewController {
     NSMutableArray<JLShellPanelViewController*>* _panels;  // in _elements order
+    NSMutableArray<JLShellPanelViewController*>* _parked;  // hidden, in _keep order
 }
 
-- (instancetype)initWithElements:(NSArray<NSString*>*)elements look:(jlshell::Look)look {
+- (instancetype)initWithElements:(NSArray<NSString*>*)elements
+                            keep:(NSArray<NSString*>*)keep
+                            look:(jlshell::Look)look {
     if ((self = [super initWithNibName:nil bundle:nil])) {
-        _elements = [elements copy];
+        _elements = [elements copy] ?: @[];
+        _keep = [keep copy] ?: @[];
         _look = look;
         _panels = [NSMutableArray array];
+        _parked = [NSMutableArray array];
     }
     return self;
 }
@@ -96,15 +101,19 @@
     [self rebuildPanels];
 }
 
-- (void)setElements:(NSArray<NSString*>*)elements {
-    if ([elements isEqualToArray:_elements]) return;
-    _elements = [elements copy];
+- (void)setElements:(NSArray<NSString*>*)elements keep:(NSArray<NSString*>*)keep {
+    NSArray<NSString*>* nextElements = [elements copy] ?: @[];
+    NSArray<NSString*>* nextKeep = [keep copy] ?: @[];
+    if ([nextElements isEqualToArray:_elements] && [nextKeep isEqualToArray:_keep]) return;
+    _elements = nextElements;
+    _keep = nextKeep;
     if (self.isViewLoaded) [self rebuildPanels];
 }
 
 - (void)setLook:(jlshell::Look)look {
     _look = look;
     for (JLShellPanelViewController* panel in _panels) panel.look = look;
+    for (JLShellPanelViewController* panel in _parked) panel.look = look;
 }
 
 - (NSView*)firstVisualiserView {
@@ -114,13 +123,14 @@
 }
 
 /// Keeps the panels of elements that stay (their visualisers keep running
-/// state and streams), removes the rest, adds what is new.
+/// state and streams), unparks those that come back, adds what is new,
+/// parks what leaves but is kept, and removes the rest.
 - (void)rebuildPanels {
-    NSMutableDictionary<NSString*, JLShellPanelViewController*>* kept = [NSMutableDictionary dictionary];
-    for (JLShellPanelViewController* panel in _panels) {
+    NSMutableDictionary<NSString*, JLShellPanelViewController*>* existing = [NSMutableDictionary dictionary];
+    for (JLShellPanelViewController* panel in [_panels arrayByAddingObjectsFromArray:_parked]) {
         NSString* element = panel.slotController.elementName;
-        if (element && !kept[element] && [_elements containsObject:element]) {
-            kept[element] = panel;
+        if (element && !existing[element] && ([_elements containsObject:element] || [_keep containsObject:element])) {
+            existing[element] = panel;
         } else {
             [self removePanel:panel];
         }
@@ -130,9 +140,10 @@
     NSMutableArray<NSView*>* views = [NSMutableArray array];
     std::vector<jlshell::PaneKind> kinds;
     for (NSString* element in _elements) {
-        JLShellPanelViewController* panel = kept[element];
+        JLShellPanelViewController* panel = existing[element];
         if (panel) {
-            [kept removeObjectForKey:element];
+            [existing removeObjectForKey:element];
+            panel.view.hidden = NO;  // back from parking: its visualiser resumes
         } else {
             panel = [self addPanelForElement:element];
         }
@@ -140,7 +151,19 @@
         [views addObject:panel.view];
         kinds.push_back(jlshell::paneKindOf(std::string(element.UTF8String ?: "")));
     }
+
+    // What is left is in _keep and out of the pane: hidden, in the window,
+    // out of the frame layout, so its visualiser pauses and keeps its stream.
+    NSMutableArray<JLShellPanelViewController*>* parked = [NSMutableArray array];
+    for (NSString* element in _keep) {
+        JLShellPanelViewController* panel = existing[element];
+        if (!panel) continue;
+        [existing removeObjectForKey:element];
+        panel.view.hidden = YES;
+        [parked addObject:panel];
+    }
     _panels = panels;
+    _parked = parked;
     [(JLShellPaneView*)self.view setItems:views kinds:kinds];
 }
 
@@ -164,8 +187,11 @@
 
 - (void)tearDown {
     for (JLShellPanelViewController* panel in _panels) [self removePanel:panel];
+    for (JLShellPanelViewController* panel in _parked) [self removePanel:panel];
     [_panels removeAllObjects];
+    [_parked removeAllObjects];
     _elements = @[];
+    _keep = @[];
     if (self.isViewLoaded) [(JLShellPaneView*)self.view setItems:@[] kinds:{}];
 }
 

@@ -71,6 +71,7 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kVisElements, false},
         {keys::kSidebarDrawer, false},
         {keys::kInspectorDrawer, false},
+        {keys::kPaneMode, false},
     };
     return table;
 }
@@ -157,6 +158,15 @@ const char* lookToStored(Look look) {
     return look == Look::Solid ? "solid" : "glass";
 }
 
+const char* paneModeToStored(PaneMode mode) {
+    switch (mode) {
+        case PaneMode::Spectrogram: return "spectrogram";
+        case PaneMode::SpectrogramOverPages: return "spectrogram_over_pages";
+        case PaneMode::Vis: break;
+    }
+    return "vis";
+}
+
 std::string joinedTitles(const std::vector<std::string>& titles) {
     std::string out;
     for (size_t i = 0; i < titles.size(); ++i) {
@@ -190,6 +200,13 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
         const std::string text = trimmed(*value);
         if (text == "glass") settings.look = Look::Glass;
         else if (text == "solid") settings.look = Look::Solid;
+    }
+
+    if (const std::string* value = findValue(stored, keys::kPaneMode)) {
+        const std::string text = trimmed(*value);
+        if (text == "vis") settings.paneMode = PaneMode::Vis;
+        else if (text == "spectrogram") settings.paneMode = PaneMode::Spectrogram;
+        else if (text == "spectrogram_over_pages") settings.paneMode = PaneMode::SpectrogramOverPages;
     }
 
     settings.sidebar = readBool(stored, keys::kShowSidebar, settings.sidebar);

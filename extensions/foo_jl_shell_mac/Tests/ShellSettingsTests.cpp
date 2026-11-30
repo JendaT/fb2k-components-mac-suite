@@ -31,7 +31,7 @@ using Names = std::vector<std::string>;
 static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
     return a.preset == b.preset && a.look == b.look && a.sidebar == b.sidebar &&
            a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis &&
-           a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer;
+           a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode;
 }
 
 static void testDefaults() {
@@ -44,6 +44,7 @@ static void testDefaults() {
     CHECK((s.vis == Names{"spectrum", "vectorscope"}));
     CHECK((s.sidebarDrawer == Names{"queue_manager", "albumlist"}));
     CHECK((s.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK(s.paneMode == PaneMode::Vis);
 }
 
 static void testKnownValues() {
@@ -72,6 +73,7 @@ static void testUnknownValues() {
         {keys::kVisElements, ""},
         {keys::kSidebarDrawer, ""},
         {keys::kInspectorDrawer, " , "},
+        {keys::kPaneMode, "Spectrogram"},  // values are exact
         {"unrelated", "1"},
     });
     CHECK(sameSettings(s, ShellSettings()));
@@ -130,6 +132,7 @@ static void testRoundTrip() {
     s.vis = {"vectorscope"};
     s.sidebarDrawer = {"albumlist"};
     s.inspectorDrawer = {};
+    s.paneMode = PaneMode::SpectrogramOverPages;
     const Stored stored{
         {keys::kLayoutPreset, presetToStored(s.preset)},
         {keys::kAppearance, lookToStored(s.look)},
@@ -139,13 +142,14 @@ static void testRoundTrip() {
         {keys::kVisElements, visToStored(s.vis)},
         {keys::kSidebarDrawer, visToStored(s.sidebarDrawer)},
         {keys::kInspectorDrawer, visToStored(s.inspectorDrawer)},
+        {keys::kPaneMode, paneModeToStored(s.paneMode)},
     };
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
 static void testKeyTable() {
     const auto& table = settingKeys();
-    CHECK(table.size() == 8);
+    CHECK(table.size() == 9);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
@@ -335,6 +339,48 @@ static void testDrawerChoiceStores() {
                                             "queue_manager")) == "lastfm_scrobbler,queue_manager,cloud_browser");
 }
 
+// --- pane modes (P12-5) -----------------------------------------------------
+
+static void testPaneModeKey() {
+    CHECK(std::strcmp(keys::kPaneMode, "pane_mode") == 0);
+    bool found = false;
+    for (const SettingKey& key : settingKeys()) {
+        if (std::strcmp(key.name, keys::kPaneMode) == 0) found = !key.isInt;
+    }
+    CHECK(found);  // a setting (the menus post the notification), stored as a string
+}
+
+static void testPaneModeParse() {
+    CHECK(parseSettings({{keys::kPaneMode, "vis"}}).paneMode == PaneMode::Vis);
+    CHECK(parseSettings({{keys::kPaneMode, "spectrogram"}}).paneMode == PaneMode::Spectrogram);
+    CHECK(parseSettings({{keys::kPaneMode, "spectrogram_over_pages"}}).paneMode == PaneMode::SpectrogramOverPages);
+    CHECK(parseSettings({{keys::kPaneMode, " spectrogram\t"}}).paneMode == PaneMode::Spectrogram);  // trimmed
+    // Unknown, empty and wrong-case values read as vis.
+    for (const char* value : {"", "none", "Spectrogram", "SPECTROGRAM_OVER_PAGES", "Vis", "spectrogram,vis", "over"}) {
+        CHECK(parseSettings({{keys::kPaneMode, value}}).paneMode == PaneMode::Vis);
+    }
+    // The mode never moves the visualisation list, and the other way round.
+    const ShellSettings s = parseSettings({{keys::kPaneMode, "spectrogram"}, {keys::kVisElements, "none"}});
+    CHECK(s.paneMode == PaneMode::Spectrogram && s.vis.empty());
+    CHECK((parseSettings({{keys::kPaneMode, "spectrogram"}}).vis == Names{"spectrum", "vectorscope"}));
+}
+
+static void testPaneModeRoundTrip() {
+    for (PaneMode m : {PaneMode::Vis, PaneMode::Spectrogram, PaneMode::SpectrogramOverPages}) {
+        CHECK(parseSettings({{keys::kPaneMode, paneModeToStored(m)}}).paneMode == m);
+    }
+    CHECK(std::strcmp(paneModeToStored(PaneMode::Vis), "vis") == 0);
+    CHECK(std::strcmp(paneModeToStored(PaneMode::Spectrogram), "spectrogram") == 0);
+    CHECK(std::strcmp(paneModeToStored(PaneMode::SpectrogramOverPages), "spectrogram_over_pages") == 0);
+}
+
+static void testSpectrogramIsNoCandidate() {
+    // No checkbox for it and no vis_elements change: it is the modes' alone.
+    for (const VisCandidate& candidate : visCandidates()) CHECK(std::strcmp(candidate.element, "spectrogram") != 0);
+    CHECK((parseSettings({{keys::kVisElements, "spectrogram"}}).vis == Names{"spectrum", "vectorscope"}));
+    CHECK(paneKindOf("spectrogram") == PaneKind::Flexible);  // the full pane width
+}
+
 static void testJoinedTitles() {
     CHECK(joinedTitles({}) == "");
     CHECK(joinedTitles({"Queue"}) == "Queue");
@@ -368,6 +414,10 @@ int main() {
     testDrawerRowFromList();
     testDrawerChoice();
     testDrawerChoiceStores();
+    testPaneModeKey();
+    testPaneModeParse();
+    testPaneModeRoundTrip();
+    testSpectrogramIsNoCandidate();
     testJoinedTitles();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);

@@ -12,6 +12,10 @@
 //  otherwise the page fills the view. Right-clicking its empty space shows
 //  the shell menu.
 //
+//  An overlay (P12-5: the Spectrogram over the playlist) is one more slot
+//  that covers the page area, below the header, while it is shown; the
+//  selected page is hidden meanwhile and no segment is selected.
+//
 
 #pragma once
 
@@ -63,6 +67,19 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic, readonly) NSArray<NSString*>* titles;
 /// The slot created for page `index`, or nil (before the view loads, or out of range).
 - (nullable JLShellSlotViewController*)slotAtIndex:(NSUInteger)index;
+/// A slot covering the page area, above every page and below the header.
+/// Setting one adds it as a child; its view (which instantiates its element)
+/// is pinned into the page area at once, or as the last step when the view
+/// loads, hidden unless overlayShown. nil removes it as a child and takes
+/// its view out; it is not torn down, which is the owner's job.
+@property (nonatomic, strong, nullable) JLShellSlotViewController* overlay;
+/// YES shows the overlay and hides the selected page, with no segment
+/// selected; NO hides the overlay and shows the selected page again. Kept
+/// for when the view loads or an overlay is set.
+@property (nonatomic) BOOL overlayShown;
+/// Called when the switcher is clicked while the overlay is shown, before
+/// the clicked page is selected; the owner hides the overlay (overlayShown NO).
+@property (nonatomic, copy, nullable) void (^overlayDismissHandler)(void);
 /// Removes every instantiated element, each view leaving the window first.
 /// Call before the pages themselves are removed.
 - (void)tearDown;

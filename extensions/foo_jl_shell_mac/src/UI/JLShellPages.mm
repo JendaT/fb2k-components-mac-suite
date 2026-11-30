@@ -73,6 +73,8 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     NSLayoutConstraint* _headerHeight;
     NSSegmentedControl* _switcher;
     NSInteger _selected;
+    BOOL _overlayPinned;    // the overlay's view is in the page area
+    BOOL _overlayVisible;   // what applyOverlayShown last did, for the log line
     BOOL _diagnostics;
     BOOL _loggedSafeArea;
     NSTimer* _cpuTimer;
@@ -173,16 +175,18 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 
     if (_elements.count == 0) {
         [pageArea showPlaceholder:@"No pages configured"];
-        return;
-    }
-    for (NSString* element in _elements) {
-        JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:_slot];
-        page.pinning = _elementPinning;
-        [_pages addObject:page];
-        if (!_lazy) [self loadPageAtIndex:(NSInteger)_pages.count - 1];  // instantiates the component
+    } else {
+        for (NSString* element in _elements) {
+            JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:_slot];
+            page.pinning = _elementPinning;
+            [_pages addObject:page];
+            if (!_lazy) [self loadPageAtIndex:(NSInteger)_pages.count - 1];  // instantiates the component
+        }
+        [self selectPage:[self initialSelection]];
     }
 
-    [self selectPage:[self initialSelection]];
+    // Last, over the pages or the placeholder: an overlay set before the view loaded.
+    if (_overlay) [self pinOverlay];
 }
 
 /// The remembered page, or the first.
@@ -205,6 +209,9 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     JLShellSlotViewController* page = _pages[(NSUInteger)index];
     [self addChildViewController:page];
     page.view.hidden = YES;  // loads the view and instantiates the component
+    // Below an overlay, should a page load after it (content pages are eager,
+    // so today none does).
+    if (_overlayPinned) [_pageArea addSubview:page.view positioned:NSWindowBelow relativeTo:_overlay.view];
     JLShellPinView(page.view, _pageArea);
 }
 
@@ -213,7 +220,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     _active = active;
     if (!active || !_lazy || !self.isViewLoaded || _selected < 0) return;
     [self loadPageAtIndex:_selected];
-    _pages[(NSUInteger)_selected].view.hidden = NO;
+    _pages[(NSUInteger)_selected].view.hidden = [self overlayCovers];
 }
 
 - (JLShellSlotViewController*)slotAtIndex:(NSUInteger)index {
@@ -271,9 +278,81 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     });
 }
 
-/// A click on the switcher: the only selection that is remembered.
+#pragma mark - Overlay
+
+- (void)setOverlay:(JLShellSlotViewController*)overlay {
+    if (overlay == _overlay) return;
+    JLShellSlotViewController* old = _overlay;
+    if (old) {
+        if (old.viewLoaded) [old.view removeFromSuperview];
+        [old removeFromParentViewController];
+    }
+    _overlay = overlay;
+    _overlayPinned = NO;
+    if (overlay) {
+        [self addChildViewController:overlay];
+        if (self.isViewLoaded) [self pinOverlay];
+    }
+    if (self.isViewLoaded) [self applyOverlayShown];
+}
+
+/// Pins the overlay over every page, hidden until applyOverlayShown shows it.
+- (void)pinOverlay {
+    NSView* view = _overlay.view;  // loads the slot, which instantiates its element
+    view.hidden = YES;
+    [_pageArea addSubview:view];   // last: above the pages and the placeholder
+    JLShellPinView(view, _pageArea);
+    _overlayPinned = YES;
+    [self applyOverlayShown];
+}
+
+- (void)setOverlayShown:(BOOL)overlayShown {
+    _overlayShown = overlayShown;
+    if (self.isViewLoaded) [self applyOverlayShown];
+}
+
+/// The overlay is wanted and in the page area.
+- (BOOL)overlayCovers {
+    return _overlayShown && _overlay && _overlayPinned;
+}
+
+/// The overlay over the page area, or the selected page with its segment.
+- (void)applyOverlayShown {
+    const BOOL covers = [self overlayCovers];
+    if (_overlayPinned) _overlay.view.hidden = !covers;
+    if ([self isPageLoaded:_selected]) _pages[(NSUInteger)_selected].view.hidden = covers;
+    [self syncSegment];
+    if (covers != _overlayVisible) {
+        _overlayVisible = covers;
+        // Hidden, not removed (a removed overlay is moving to other pages).
+        if (covers) {
+            JLShellLog([NSString stringWithFormat:@"%@: %@ over the pages", _slot, _overlay.elementName]);
+        } else if (_overlay && _selected >= 0) {
+            JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)_selected]]);
+        }
+    }
+}
+
+/// The selected page's segment; none while the overlay covers the pages.
+- (void)syncSegment {
+    if (!_switcher) return;
+    const NSInteger segment = [self overlayCovers] ? -1 : _selected;
+    _switcher.selectedSegment = segment;
+    // -1 may not take on every system's control: deselect explicitly too.
+    if (segment < 0) {
+        for (NSInteger i = 0; i < _switcher.segmentCount; ++i) [_switcher setSelected:NO forSegment:i];
+    }
+}
+
+#pragma mark - Switching
+
+/// A click on the switcher: the only selection that is remembered. While
+/// the overlay is shown, the owner hides it first (the playlist is one
+/// click away), then the clicked page is selected, even the one that was.
 - (void)switchPage:(NSSegmentedControl*)sender {
-    [self selectPage:sender.selectedSegment];
+    const NSInteger index = sender.selectedSegment;
+    if ([self overlayCovers] && _overlayDismissHandler) _overlayDismissHandler();
+    [self selectPage:index];
     if (_selectionKey.length && _selected >= 0) {
         jlshell_config::saveString(_selectionKey.UTF8String, _elements[(NSUInteger)_selected].UTF8String);
     }
@@ -282,11 +361,12 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 - (void)selectPage:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)_pages.count || index == _selected) return;
     if (_lazy && _active) [self loadPageAtIndex:index];  // its first selection while active
+    const BOOL covered = [self overlayCovers];
     for (NSInteger i = 0; i < (NSInteger)_pages.count; ++i) {
-        if ([self isPageLoaded:i]) _pages[(NSUInteger)i].view.hidden = (i != index);
+        if ([self isPageLoaded:i]) _pages[(NSUInteger)i].view.hidden = (i != index) || covered;
     }
     _selected = index;
-    _switcher.selectedSegment = index;
+    [self syncSegment];
     // Content pages, and tabs with a switcher; a side's single page needs no line.
     if (_switcher || [_slot isEqualToString:@"page"]) {
         JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)index]]);

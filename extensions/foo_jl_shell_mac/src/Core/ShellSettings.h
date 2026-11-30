@@ -18,6 +18,10 @@ namespace jlshell {
 
 enum class Preset { BarBottom, WaveTop, LayoutLine };
 enum class Look { Glass, Solid };
+/// What the visualisation pane shows (P12-5): Spectrum and Vectorscope;
+/// Spectrogram in their place; or Spectrogram over the pages, with Spectrum
+/// and Vectorscope in the pane below.
+enum class PaneMode { Vis, Spectrogram, SpectrogramOverPages };
 
 /// Stored setting names, without the "foo_jl_shell." prefix ShellConfig adds.
 namespace keys {
@@ -29,6 +33,7 @@ inline constexpr const char* kAppearance = "appearance";        // string: glass
 inline constexpr const char* kVisElements = "vis_elements";     // string: comma list, or "none"
 inline constexpr const char* kSidebarDrawer = "sidebar_drawer";     // string: drawer candidates in tab order, or "none"
 inline constexpr const char* kInspectorDrawer = "inspector_drawer"; // string: the same
+inline constexpr const char* kPaneMode = "pane_mode";               // string: vis, spectrogram, spectrogram_over_pages
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
@@ -48,7 +53,8 @@ struct SettingKey {
 };
 
 /// Every settings key. State the shell writes itself (widths, pane state)
-/// is not a setting and is not listed.
+/// is not a setting and is not listed. pane_mode is a setting the shell's
+/// menus write (not the Preferences page).
 const std::vector<SettingKey>& settingKeys();
 
 /// How a visualisation shares the pane's width (P11-10).
@@ -64,7 +70,8 @@ struct VisCandidate {
 const std::vector<VisCandidate>& visCandidates();
 
 /// How `element` shares the pane's width: its candidate's kind; Flexible
-/// for a name that isn't a candidate.
+/// for a name that isn't a candidate (Spectrogram, which takes the full
+/// pane width).
 PaneKind paneKindOf(const std::string& element);
 
 /// What a side's bottom drawer may show (P12), in Preferences menu order.
@@ -108,6 +115,7 @@ struct ShellSettings {
     /// Drawer candidates in tab order: no duplicates, at most kDrawerTabsMax.
     std::vector<std::string> sidebarDrawer = defaultSidebarDrawer();
     std::vector<std::string> inspectorDrawer = defaultInspectorDrawer();
+    PaneMode paneMode = PaneMode::Vis;
 };
 
 /// `stored` maps a key name to its stored value as text (ints as decimal);
@@ -123,6 +131,7 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored);
 
 const char* presetToStored(Preset preset);
 const char* lookToStored(Look look);
+const char* paneModeToStored(PaneMode mode);
 /// "none" when empty, otherwise the names joined with commas (also the
 /// drawer lists' stored form).
 std::string visToStored(const std::vector<std::string>& vis);

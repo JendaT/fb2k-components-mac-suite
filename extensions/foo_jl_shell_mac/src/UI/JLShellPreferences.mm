@@ -77,7 +77,8 @@ NSString* const kDrawersHelp =
     @"Library is foobar2000's Album List. Under From the layout line, the line's sidebar_drawer= and "
     @"inspector_drawer= come first.";
 NSString* const kPaneHelp =
-    @"Open or close it with the button at the top right of the playlist. Drag the gap above it to resize.";
+    @"Open or close it with the button at the top right of the playlist; right-click the button to show "
+    @"Spectrogram in it or over the playlist. Drag the gap above it to resize.";
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
 NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
 

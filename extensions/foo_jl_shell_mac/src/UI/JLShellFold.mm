@@ -272,7 +272,15 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 
 - (IBAction)toggleFold:(id)sender {
     if (!_bottomItem) {
+        // Nothing to unfold (the column's overlay with no pane elements):
+        // the wanted state flips, and the subclass shows what it means.
+        const BOOL open = !_open;
+        if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
+        _open = open;
+        jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
         [self syncToggle];
+        JLShellLog([NSString stringWithFormat:@"%@: %@", _logName, open ? @"open" : @"folded"]);
+        [self notifyDidChange];
         return;
     }
     if (!_prepared) [self prepareFold];

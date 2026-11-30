@@ -8,9 +8,17 @@
 //  (UI/JLShellFold.h), under pane_open and pane_height.
 //
 //  The toggle sits in the pages header (top right). The pane and its toggle
-//  are there only while some visualisation is enabled and installed. Folded,
-//  the visualisers stay in the window, hidden, so they pause and keep their
+//  are there only while the pane mode has something to show. Folded, the
+//  visualisers stay in the window, hidden, so they pause and keep their
 //  streams.
+//
+//  Pane modes (P12-5, Core/ShellPlan.h): the pane shows Spectrum and
+//  Vectorscope or Spectrogram; in the third mode an overlay (the
+//  Spectrogram, jl_slot=page) covers the pages exactly while the pane is
+//  open, and a click on the page switcher folds the pane and shows the page
+//  clicked. Visualisers a mode switch takes out of the pane are kept,
+//  hidden, and so is the overlay after its mode is left, until the shell
+//  closes: only each one's first show waits for its stream.
 //
 
 #pragma once
@@ -24,24 +32,34 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface JLShellColumnViewController : JLShellFoldViewController
-/// `paneElements`: the plan's pane (enabled, resolving, candidate order);
-/// empty means no pane and no toggle.
-- (instancetype)initWithLook:(jlshell::Look)look paneElements:(NSArray<NSString*>*)paneElements;
+/// `paneElements`: the plan's pane; `keep`: the plan's paneKeep (pane
+/// elements kept, hidden, when they leave the pane); `overlay`: the plan's
+/// overlay element, nil or empty for none. No pane elements and no overlay
+/// means no pane and no toggle.
+- (instancetype)initWithLook:(jlshell::Look)look
+                paneElements:(NSArray<NSString*>*)paneElements
+                        keep:(NSArray<NSString*>*)keep
+                     overlay:(nullable NSString*)overlay;
 /// The content panel and the pane's panels; kept for panels added later.
 @property (nonatomic) jlshell::Look look;
 /// Shows `pages` in the content panel, replacing the previous pages; the
-/// toggle moves to the new pages' header.
+/// toggle and the overlay move to the new pages.
 - (void)showPages:(JLShellPagesViewController*)pages;
-/// Another list rebuilds the pane's panels; empty removes the pane and its
-/// toggle; from none to some the pane is created folded, then sized as
-/// preparePane says (at once if the shell's window point has passed), and
-/// it comes back open if it was left open (pane_open is kept meanwhile).
-- (void)setPaneElements:(NSArray<NSString*>*)paneElements;
+/// Another list rebuilds the pane's panels (kept ones parked or reused);
+/// no elements removes the pane item; from none to some the pane is created
+/// folded, then sized as preparePane says (at once if the shell's window
+/// point has passed), and it comes back open if it was left open (pane_open
+/// is kept meanwhile). An overlay name creates the overlay the first time;
+/// none hides it, kept for the next time.
+- (void)setPaneElements:(NSArray<NSString*>*)paneElements
+                   keep:(NSArray<NSString*>*)keep
+                overlay:(nullable NSString*)overlay;
 /// Call once the shell has been in its window for a run loop turn: sizes the
 /// pane to its remembered height (or half the column), fitted to the column,
 /// and leaves it open if it was left open, folded otherwise. Waits for the
 /// column's first layout with a height if there is none yet.
 - (void)preparePane;
+/// The toggle is there: pane elements or an overlay.
 @property (nonatomic, readonly) BOOL hasPane;
 @property (nonatomic, readonly, getter=isPaneOpen) BOOL paneOpen;
 /// Folds the pane open or shut (the toggle and the shell menu).

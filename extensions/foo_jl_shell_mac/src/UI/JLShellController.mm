@@ -232,6 +232,7 @@ static void JLShellShowPreferences(void) {
     jlshell::LayoutParams _layout;
     jlshell::ShellPlan _plan;     // what is built
     jlshell::Preset _preset;      // for log lines; the plan holds the result
+    jlshell::PaneMode _paneMode;  // the stored pane mode, for log lines; the plan holds the effective one
     jlshell::EffectiveLook _look; // what is drawn for _plan.look (window mode)
     JLShellCanvasView* _canvas;   // window mode: the root's first subview
     NSSplitViewController* _split;
@@ -246,6 +247,7 @@ static void JLShellShowPreferences(void) {
     BOOL _widthsSettled;      // initial widths applied, or the user dragged a divider first
     BOOL _widthRetryPending;
     BOOL _applyPending;
+    BOOL _openPaneAfterApply; // a pane mode chosen from a menu opens the pane once applied
 }
 
 - (instancetype)initWithParameters:(NSDictionary<NSString*, NSString*>*)parameters {
@@ -275,6 +277,7 @@ static void JLShellShowPreferences(void) {
     // Tabs mode reads no Preferences (D347).
     const jlshell::ShellSettings settings = _layout.tabs ? jlshell::ShellSettings() : jlshell_config::loadSettings();
     _preset = settings.preset;
+    _paneMode = settings.paneMode;
     _plan = jlshell::makePlan(settings, _layout, JLShellResolver());
     _look = JLShellCurrentLook(_plan.look);
     root.fullBleed = _plan.fullBleed;
@@ -326,13 +329,14 @@ static void JLShellShowPreferences(void) {
     NSString* mode = _plan.tabs ? @"tabs mode"
                                 : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
                                    jlshell::presetToStored(_preset), JLShellLookText(_plan.look, _look)];
-    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ drawers sidebar=%@ inspector=%@ full-bleed=%@ meter=%@",
+    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ pane mode=%@ drawers sidebar=%@ inspector=%@ full-bleed=%@ meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
                 JLShellRegionText(_plan.inspector), (_plan.inspector && !_plan.inspectorShown) ? @" (hidden)" : @"",
                 JLShellBandRegionText(_plan.controls, _plan.controlsEdge),
                 JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
+                [self paneModeText],
                 JLShellListText(_plan.sidebarDrawer), JLShellListText(_plan.inspectorDrawer),
                 _plan.fullBleed ? @"on" : @"off", _plan.meter ? @"on" : @"off"]);
 
@@ -393,7 +397,10 @@ static void JLShellShowPreferences(void) {
         [_content showChild:[self pagesForPlan:_plan]];
         content = _content;
     } else {
-        _column = [[JLShellColumnViewController alloc] initWithLook:_look.look paneElements:JLShellNames(_plan.pane)];
+        _column = [[JLShellColumnViewController alloc] initWithLook:_look.look
+                                                       paneElements:JLShellNames(_plan.pane)
+                                                               keep:JLShellNames(_plan.paneKeep)
+                                                            overlay:JLShellString(_plan.overlay)];
         [_column showPages:[self pagesForPlan:_plan]];
         content = _column;
     }
@@ -583,15 +590,36 @@ static void JLShellShowPreferences(void) {
     // Elements or edges: Playback Controls and the seekbar come back in their
     // new slots; the pages and sides are untouched.
     if (changes & jlshell::Band) [self buildBandsForPlan:target];
-    // The pane's panels: kept where the element stays, the pane and its
-    // toggle gone with an empty list, created folded from none.
-    if (changes & jlshell::Pane) [_column setPaneElements:JLShellNames(target.pane)];
+    // The pane's panels: kept where the element stays, parked when a mode
+    // switch takes a kept one out, the pane item gone with an empty list,
+    // created folded from none; the overlay created, shown or hidden.
+    if (changes & jlshell::Pane) {
+        [_column setPaneElements:JLShellNames(target.pane)
+                            keep:JLShellNames(target.paneKeep)
+                         overlay:JLShellString(target.overlay)];
+    }
 
     _plan = target;
     _preset = settings.preset;
-    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ pane=%@)",
+    _paneMode = settings.paneMode;
+    // A mode chosen from a menu: the pane opens in it (choosing the current
+    // mode just opens it).
+    if (_openPaneAfterApply) {
+        _openPaneAfterApply = NO;
+        if (_column.hasPane && !_column.paneOpen) [_column togglePane:nil];
+    }
+    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ pane mode=%@ pane=%@)",
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                JLShellLookText(target.look, _look), target.fullBleed ? @"on" : @"off", [self paneStateText]]);
+                JLShellLookText(target.look, _look), target.fullBleed ? @"on" : @"off", [self paneModeText],
+                [self paneStateText]]);
+}
+
+/// For log lines: the stored pane mode, and what is shown when Spectrogram
+/// is missing ("spectrogram (not installed: vis)").
+- (NSString*)paneModeText {
+    NSString* stored = @(jlshell::paneModeToStored(_paneMode));
+    if (_paneMode == _plan.paneMode) return stored;
+    return [NSString stringWithFormat:@"%@ (not installed: %s)", stored, jlshell::paneModeToStored(_plan.paneMode)];
 }
 
 /// For log lines: "open", "closed" or "none".
@@ -876,22 +904,93 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - JLShellMenuProvider
 
+/// "Show Visualisations" / "Hide Visualisations", while the pane toggle is there.
+- (nullable NSMenuItem*)paneToggleItem {
+    if (!_column.hasPane) return nil;
+    NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:_column.paneOpen ? @"Hide Visualisations" : @"Show Visualisations"
+                                                  action:@selector(togglePane:)
+                                           keyEquivalent:@""];
+    item.target = _column;
+    return item;
+}
+
+/// The three pane modes, the current one checked; none when neither
+/// Spectrum/Vectorscope nor Spectrogram is there. A mode that can't show is
+/// disabled with the reason.
+- (NSArray<NSMenuItem*>*)paneModeItemsIndented:(BOOL)indented {
+    if (_plan.paneVis.empty() && !_plan.spectrogramAvailable) return @[];
+    std::vector<std::string> visTitles;
+    for (const std::string& name : _plan.paneVis) {
+        for (const jlshell::VisCandidate& candidate : jlshell::visCandidates()) {
+            if (name == candidate.element) visTitles.emplace_back(candidate.title);
+        }
+    }
+    NSString* const notInstalled = @" (not installed)";
+    const struct {
+        jlshell::PaneMode mode;
+        NSString* title;
+        BOOL enabled;
+    } modes[] = {
+        {jlshell::PaneMode::Vis,
+         visTitles.empty() ? @"Spectrum and Vectorscope (none available)" : JLShellString(jlshell::joinedTitles(visTitles)),
+         !visTitles.empty()},
+        {jlshell::PaneMode::Spectrogram,
+         _plan.spectrogramAvailable ? @"Spectrogram" : [@"Spectrogram" stringByAppendingString:notInstalled],
+         _plan.spectrogramAvailable},
+        {jlshell::PaneMode::SpectrogramOverPages,
+         _plan.spectrogramAvailable ? @"Spectrogram over the Playlist"
+                                    : [@"Spectrogram over the Playlist" stringByAppendingString:notInstalled],
+         _plan.spectrogramAvailable},
+    };
+    NSMutableArray<NSMenuItem*>* items = [NSMutableArray array];
+    for (const auto& entry : modes) {
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:entry.title action:@selector(choosePaneMode:) keyEquivalent:@""];
+        item.target = self;
+        item.tag = (NSInteger)entry.mode;
+        item.state = entry.mode == _plan.paneMode ? NSControlStateValueOn : NSControlStateValueOff;
+        item.enabled = entry.enabled;
+        item.indentationLevel = indented ? 1 : 0;
+        [items addObject:item];
+    }
+    return items;
+}
+
+/// The pane toggle's right-click: show or hide, then the modes.
+- (NSMenu*)paneMenu {
+    if (_layout.tabs) return nil;
+    NSMenu* menu = [[NSMenu alloc] initWithTitle:@"Visualisations"];
+    menu.autoenablesItems = NO;  // the modes that can't show stay disabled
+    if (NSMenuItem* toggle = [self paneToggleItem]) [menu addItem:toggle];
+    NSArray<NSMenuItem*>* modes = [self paneModeItemsIndented:NO];
+    if (modes.count && menu.numberOfItems) [menu addItem:[NSMenuItem separatorItem]];
+    for (NSMenuItem* item in modes) [menu addItem:item];
+    return menu.numberOfItems ? menu : nil;
+}
+
+/// A pane mode from either menu: stored like a setting (D372: the menus are
+/// its only writer), applied by every open shell, and this one opens its pane.
+- (void)choosePaneMode:(NSMenuItem*)sender {
+    const NSInteger tag = sender.tag;
+    if (tag < (NSInteger)jlshell::PaneMode::Vis || tag > (NSInteger)jlshell::PaneMode::SpectrogramOverPages) return;
+    const jlshell::PaneMode mode = (jlshell::PaneMode)tag;
+    JLShellLog([NSString stringWithFormat:@"pane mode chosen: %s", jlshell::paneModeToStored(mode)]);
+    jlshell_config::saveString(jlshell::keys::kPaneMode, jlshell::paneModeToStored(mode));
+    _openPaneAfterApply = YES;
+    jlshell_config::postSettingsChanged();
+}
+
 - (NSMenu*)shellMenu {
     // In tabs mode the shell is one element among others, and no Preferences apply to it.
     if (_layout.tabs) return nil;
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"JL Shell"];
+    menu.autoenablesItems = NO;  // the pane modes that can't show stay disabled
     // Groups, with a separator only between groups that have items.
     NSMutableArray<NSMutableArray<NSMenuItem*>*>* groups = [NSMutableArray array];
 
-    // Visualisations.
+    // Visualisations: show or hide, then the modes, indented under it.
     NSMutableArray<NSMenuItem*>* vis = [NSMutableArray array];
-    if (_column.hasPane) {
-        NSMenuItem* pane = [[NSMenuItem alloc] initWithTitle:_column.paneOpen ? @"Hide Visualisations" : @"Show Visualisations"
-                                                      action:@selector(togglePane:)
-                                               keyEquivalent:@""];
-        pane.target = _column;
-        [vis addObject:pane];
-    }
+    if (NSMenuItem* toggle = [self paneToggleItem]) [vis addObject:toggle];
+    [vis addObjectsFromArray:[self paneModeItemsIndented:YES]];
     [groups addObject:vis];
 
     // Drawers, sidebar first: each side shown whose drawer has tabs.

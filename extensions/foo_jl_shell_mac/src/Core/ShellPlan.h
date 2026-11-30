@@ -21,7 +21,13 @@
 //    resolve are left out, and so is a name shown elsewhere (either side's
 //    element, a page, or for the inspector a sidebar tab): one instance of
 //    each. A hidden side keeps its list.
-//  Tabs mode reads the line as 0.2.0 did and no Preferences, and has no drawers.
+//  - the pane mode (P12-5, the shell's menus) picks what the pane shows:
+//    Spectrum and Vectorscope (the enabled ones that resolve); Spectrogram
+//    in their place; or Spectrogram over the pages, with Spectrum and
+//    Vectorscope in the pane. Without Spectrogram the mode reads as the
+//    first, and "spectrogram" is left out.
+//  Tabs mode reads the line as 0.2.0 did and no Preferences, and has no
+//  drawers and no pane.
 //
 
 #pragma once
@@ -41,6 +47,8 @@ inline constexpr const char* kDefaultSidebar = "plorg";
 inline constexpr const char* kDefaultInspector = "biography";
 inline constexpr const char* kDefaultControls = "playback_controls";
 inline constexpr const char* kDefaultSeekbar = "waveform-seekbar";
+/// The element the Spectrogram pane modes show.
+inline constexpr const char* kSpectrogramElement = "spectrogram";
 /// Window-mode pages; titles are the built-in labels.
 const std::vector<std::string>& defaultPages();
 /// Tabs mode's pages default, as in 0.2.0.
@@ -62,7 +70,14 @@ struct ShellPlan {
     std::vector<std::string> titles;  // empty titles: built-in labels
     std::optional<Region> controls, seekbar;
     Edge controlsEdge = Edge::None, seekbarEdge = Edge::None;  // None exactly when the region is absent
-    std::vector<std::string> pane;  // enabled, resolving, candidate order
+    std::vector<std::string> pane;  // what the pane shows in paneMode; empty: no pane item
+    PaneMode paneMode = PaneMode::Vis;  // effective: Vis when Spectrogram doesn't resolve
+    std::vector<std::string> paneVis;   // Spectrum and Vectorscope: enabled, resolving, candidate order
+    std::string overlay;                // shown over the pages while the pane is open; "" for none
+    /// Pane elements whose panels a mode switch keeps, hidden, when it takes
+    /// them out of the pane: paneVis, and Spectrogram when it resolves.
+    std::vector<std::string> paneKeep;
+    bool spectrogramAvailable = false;  // Spectrogram resolves
     std::vector<std::string> sidebarDrawer, inspectorDrawer;  // tab order; empty: no drawer
     Look look = Look::Glass;
     bool fullBleed = false;
@@ -93,7 +108,7 @@ enum Change : unsigned {
 };
 
 /// The parts of `target` that differ from `built`. Band: either element or
-/// either edge changed.
+/// either edge changed. Pane: the pane, the overlay, paneKeep or the mode.
 unsigned diff(const ShellPlan& built, const ShellPlan& target);
 
 /// Comma-separated change names in apply order, "none" for 0.

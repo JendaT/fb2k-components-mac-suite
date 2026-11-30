@@ -67,6 +67,11 @@ static void testBarBottomDefaults() {
     CHECK(p.fullBleed);
     CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
     CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK(p.paneMode == PaneMode::Vis);
+    CHECK((p.paneVis == Names{"spectrum", "vectorscope"}));
+    CHECK(p.overlay.empty());
+    CHECK((p.paneKeep == Names{"spectrum", "vectorscope", "spectrogram"}));
+    CHECK(p.spectrogramAvailable);
     CHECK(p.leftOut.empty());
 }
 
@@ -213,6 +218,8 @@ static void testTabsModeAsIn020() {
     CHECK(p.pages.size() == 3 && p.pages[2].placeholder);  // 0.2.0 showed a placeholder
     CHECK(p.titles.empty());
     CHECK(p.pane.empty());
+    CHECK(p.paneMode == PaneMode::Vis && p.paneVis.empty() && p.overlay.empty() && p.paneKeep.empty());
+    CHECK(!p.spectrogramAvailable);
     CHECK(p.sidebarDrawer.empty() && p.inspectorDrawer.empty());
     CHECK(!p.fullBleed);
     CHECK(p.look == Look::Glass);
@@ -362,6 +369,80 @@ static void testDrawerOneInstanceEach() {
     CHECK((u.leftOut == Names{"albumlist"}));
 }
 
+// --- pane modes (P12-5) -----------------------------------------------------
+
+static ShellPlan modePlan(PaneMode mode, Names vis, std::set<std::string> missing = {}) {
+    ShellSettings s;
+    s.paneMode = mode;
+    s.vis = vis;
+    return makePlan(s, parseLayoutParams({}), resolverMissing(missing));
+}
+
+static void testPaneModes() {
+    const Names both{"spectrum", "vectorscope"};
+    const Names keepAll{"spectrum", "vectorscope", "spectrogram"};
+    const std::set<std::string> noSpectrogram{"spectrogram"};
+
+    // (a) Spectrum and Vectorscope.
+    ShellPlan p = modePlan(PaneMode::Vis, both);
+    CHECK(p.paneMode == PaneMode::Vis && p.pane == both && p.overlay.empty() && p.paneKeep == keepAll);
+    p = modePlan(PaneMode::Vis, both, noSpectrogram);
+    CHECK(p.paneMode == PaneMode::Vis && p.pane == both && p.overlay.empty() && p.paneKeep == both);
+    CHECK(!p.spectrogramAvailable && p.leftOut.empty());  // not asked for, so not left out
+    p = modePlan(PaneMode::Vis, {});
+    CHECK(p.pane.empty() && p.overlay.empty() && (p.paneKeep == Names{"spectrogram"}));
+    p = modePlan(PaneMode::Vis, {}, noSpectrogram);
+    CHECK(p.pane.empty() && p.overlay.empty() && p.paneKeep.empty() && p.paneVis.empty());
+
+    // (b) Spectrogram in the pane; Spectrum and Vectorscope kept.
+    p = modePlan(PaneMode::Spectrogram, both);
+    CHECK(p.paneMode == PaneMode::Spectrogram && (p.pane == Names{"spectrogram"}) && p.overlay.empty());
+    CHECK(p.paneVis == both && p.paneKeep == keepAll && p.leftOut.empty());
+    p = modePlan(PaneMode::Spectrogram, {});
+    CHECK((p.pane == Names{"spectrogram"}) && (p.paneKeep == Names{"spectrogram"}) && p.paneVis.empty());
+    p = modePlan(PaneMode::Spectrogram, both, noSpectrogram);
+    CHECK(p.paneMode == PaneMode::Vis && p.pane == both && p.overlay.empty() && p.paneKeep == both);
+    CHECK((p.leftOut == Names{"spectrogram"}));
+    p = modePlan(PaneMode::Spectrogram, {}, noSpectrogram);
+    CHECK(p.paneMode == PaneMode::Vis && p.pane.empty() && p.paneKeep.empty() && (p.leftOut == Names{"spectrogram"}));
+
+    // (c) Spectrogram over the pages, (a) in the pane.
+    p = modePlan(PaneMode::SpectrogramOverPages, both);
+    CHECK(p.paneMode == PaneMode::SpectrogramOverPages && p.pane == both && p.overlay == "spectrogram");
+    CHECK(p.paneKeep == keepAll && p.leftOut.empty());
+    p = modePlan(PaneMode::SpectrogramOverPages, {});  // vis none: no pane item, the overlay alone
+    CHECK(p.pane.empty() && p.overlay == "spectrogram" && (p.paneKeep == Names{"spectrogram"}));
+    p = modePlan(PaneMode::SpectrogramOverPages, both, noSpectrogram);
+    CHECK(p.paneMode == PaneMode::Vis && p.pane == both && p.overlay.empty() && (p.leftOut == Names{"spectrogram"}));
+    p = modePlan(PaneMode::SpectrogramOverPages, {}, noSpectrogram);
+    CHECK(p.paneMode == PaneMode::Vis && p.pane.empty() && p.overlay.empty() && (p.leftOut == Names{"spectrogram"}));
+
+    // One of the pair: the kept list follows what is enabled and resolves.
+    p = modePlan(PaneMode::Spectrogram, {"vectorscope"});
+    CHECK((p.paneVis == Names{"vectorscope"}) && (p.paneKeep == Names{"vectorscope", "spectrogram"}));
+    p = modePlan(PaneMode::SpectrogramOverPages, both, {"vectorscope"});
+    CHECK((p.pane == Names{"spectrum"}) && (p.paneKeep == Names{"spectrum", "spectrogram"}));
+    CHECK((p.leftOut == Names{"vectorscope"}));
+    // Both missing: the visualisers first, then Spectrogram.
+    p = modePlan(PaneMode::Spectrogram, both, {"vectorscope", "spectrogram"});
+    CHECK(p.paneMode == PaneMode::Vis && (p.pane == Names{"spectrum"}));
+    CHECK((p.leftOut == Names{"vectorscope", "spectrogram"}));
+}
+
+static void testPaneModeInEveryWindowPreset() {
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        ShellSettings s = withPreset(preset);
+        s.paneMode = PaneMode::SpectrogramOverPages;
+        const ShellPlan p = makePlan(s, parseLayoutParams({{"pages", "simplaylist"}}), resolverMissing());
+        CHECK(p.paneMode == PaneMode::SpectrogramOverPages && p.overlay == "spectrogram");
+    }
+    // Tabs mode: no pane, whatever is stored.
+    ShellSettings s;
+    s.paneMode = PaneMode::Spectrogram;
+    const ShellPlan t = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), resolverMissing());
+    CHECK(t.paneMode == PaneMode::Vis && t.pane.empty() && t.overlay.empty() && t.paneKeep.empty());
+}
+
 static void testSlotFor() {
     CHECK(std::strcmp(slotFor(Edge::Top), "top") == 0);
     CHECK(std::strcmp(slotFor(Edge::Bottom), "bar") == 0);
@@ -395,6 +476,25 @@ static void testDiffFromSettings() {
     ShellSettings vis;
     vis.vis = {"spectrum"};
     CHECK(diff(base, makePlan(vis, none, all)) == Pane);
+
+    // Pane modes: (b) changes the pane, (c) only the overlay and the mode.
+    ShellSettings modeB;
+    modeB.paneMode = PaneMode::Spectrogram;
+    CHECK(diff(base, makePlan(modeB, none, all)) == Pane);
+    ShellSettings modeC;
+    modeC.paneMode = PaneMode::SpectrogramOverPages;
+    CHECK(diff(base, makePlan(modeC, none, all)) == Pane);
+    CHECK(diff(makePlan(modeB, none, all), makePlan(modeC, none, all)) == Pane);
+    // A stored Spectrogram mode without Spectrogram is the same plan as (a).
+    const auto noSpectrogram = resolverMissing({"spectrogram"});
+    CHECK(diff(makePlan(ShellSettings(), none, noSpectrogram), makePlan(modeB, none, noSpectrogram)) == 0);
+    // Unchecking Vectorscope in (b): the pane stays, the kept list changes.
+    ShellSettings modeBScope = modeB;
+    modeBScope.vis = {"spectrum"};
+    const ShellPlan b = makePlan(modeB, none, all);
+    const ShellPlan bScope = makePlan(modeBScope, none, all);
+    CHECK(b.pane == bScope.pane && b.paneKeep != bScope.paneKeep);
+    CHECK(diff(b, bScope) == Pane);
 
     ShellSettings bleed;
     bleed.fullBleed = false;
@@ -455,6 +555,9 @@ static void testDiffEachFlagAlone() {
     p = base; p.seekbar.reset(); p.seekbarEdge = Edge::None; CHECK(diff(base, p) == Band);
     p = base; p.pane = {"vectorscope", "spectrum"};       CHECK(diff(base, p) == Pane);
     p = base; p.pane.clear();                             CHECK(diff(base, p) == Pane);
+    p = base; p.overlay = "spectrogram";                  CHECK(diff(base, p) == Pane);
+    p = base; p.paneMode = PaneMode::SpectrogramOverPages; CHECK(diff(base, p) == Pane);
+    p = base; p.paneKeep.pop_back();                      CHECK(diff(base, p) == Pane);
     p = base; p.sidebarDrawer = {"albumlist"};            CHECK(diff(base, p) == SidebarDrawer);
     p = base; p.sidebarDrawer.clear();                    CHECK(diff(base, p) == SidebarDrawer);
     p = base; p.inspectorDrawer = {"cloud_browser"};      CHECK(diff(base, p) == InspectorDrawer);
@@ -492,6 +595,8 @@ int main() {
     testDrawerNeedsItsSide();
     testDrawerLineKeys();
     testDrawerOneInstanceEach();
+    testPaneModes();
+    testPaneModeInEveryWindowPreset();
     testSlotFor();
     testDiffFromSettings();
     testDiffEachFlagAlone();
