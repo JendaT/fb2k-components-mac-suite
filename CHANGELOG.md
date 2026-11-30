@@ -326,6 +326,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 ### [Unreleased]
 
 #### Added
+- **Active playlist**: the tree selects and reveals the active playlist whenever it changes (for example from Playback Controls' title click), like foobar2000's own playlist list
 - **Shadow link migration tool**: moves a profile from volume-ID paths to a fixed link path, with backup and rollback
 - **Mirror status field**: `%plorg_mirror_status%` shows whether a track is on a mirror SSD; off until turned on in the preferences
 

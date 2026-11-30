@@ -117,9 +117,29 @@ FB2K_SERVICE_FACTORY(plorg_play_callback);
 class plorg_playlist_callback : public playlist_callback_static {
 public:
     unsigned get_flags() override {
-        return flag_on_playlist_created |
+        return flag_on_playlist_activate |
+               flag_on_playlist_created |
                flag_on_playlist_renamed |
                flag_on_playlists_removed;
+    }
+
+    // Any activation, whatever its source (foobar2000's playlist list, Playback
+    // Controls, this tree): the tree selects and reveals the active playlist.
+    // The index is only informational; by the time the block runs it can be
+    // stale, so the tree reads the active playlist itself.
+    void on_playlist_activate(t_size p_old, t_size p_new) override {
+        (void)p_old;
+        if (p_new == pfc_infinite) return;
+        @try {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [[NSNotificationCenter defaultCenter]
+                    postNotificationName:@"PlorgActivePlaylistChanged"
+                                  object:nil
+                                userInfo:@{@"index": @(p_new)}];
+            });
+        } @catch (...) {
+            FB2K_console_formatter() << "[Plorg] Exception in on_playlist_activate";
+        }
     }
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {
@@ -194,7 +214,6 @@ public:
     }
 
     // Unused callbacks - required by interface
-    void on_playlist_activate(t_size, t_size) override {}
     void on_items_added(t_size, t_size, const pfc::list_base_const_t<metadb_handle_ptr>&, const pfc::bit_array&) override {}
     void on_items_reordered(t_size, const t_size*, t_size) override {}
     void on_items_removing(t_size, const pfc::bit_array&, t_size, t_size) override {}

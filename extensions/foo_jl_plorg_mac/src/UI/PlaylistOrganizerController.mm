@@ -459,7 +459,10 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 - (void)reloadTree;
 - (void)expandAll;
 - (void)collapseAll;
-- (void)revealPlaylist:(NSString *)playlistName;
+- (void)revealNode:(TreeNode *)node;
+- (void)selectActivePlaylist;
+- (BOOL)isRenamingInTree;
+- (BOOL)isDragInProgress;
 
 // Context menu actions
 - (IBAction)createFolder:(id)sender;
@@ -491,6 +494,11 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 
     // Save selection before drag to restore after drag ends
     NSIndexSet *_preDragSelection;
+
+    // YES while the tree selects a node because foobar2000's active playlist changed.
+    // outlineViewSelectionDidChange: then must not activate it back: that resolves by
+    // name, so with two playlists of the same name it would switch to the other one.
+    BOOL _followingActivePlaylist;
 }
 
 #pragma mark - Helpers
@@ -625,6 +633,12 @@ static NSString *leafNameForNode(TreeNode *node) {
                                                  name:@"PlorgPlayingPlaylistChanged"
                                                object:nil];
 
+    // Follow foobar2000's active playlist, whoever activated it
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(activePlaylistDidChange:)
+                                                 name:@"PlorgActivePlaylistChanged"
+                                               object:nil];
+
     // Register for corruption check requests from preferences
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleCheckCorruptedRequest:)
@@ -665,9 +679,53 @@ static NSString *leafNameForNode(TreeNode *node) {
     });
 }
 
+- (void)activePlaylistDidChange:(NSNotification *)notification {
+    [self refreshActivePlaylist];
+    [self selectActivePlaylist];
+}
+
+/// Selects and reveals the node of foobar2000's active playlist, like foobar2000's
+/// own playlist list. Starts from the active index (refreshActivePlaylist) and never
+/// calls set_active_playlist, so a duplicate name cannot switch to another playlist.
+/// Leaves first responder and window focus alone.
 - (void)selectActivePlaylist {
-    if (!self.activePlaylistName) return;
-    [self revealPlaylist:self.activePlaylistName];
+    NSString *activeName = self.activePlaylistName;
+    if (activeName.length == 0) return;
+
+    // Selecting another row would end a rename (committing it) or fight a drag,
+    // whose hover activates playlists on purpose; the tree is rebuilt during imports
+    if (self.isImporting || [self isRenamingInTree] || [self isDragInProgress]) return;
+
+    TreeNode *node = [self.treeModel findPlaylistForFoobarName:activeName];
+
+    // A selected row that already stands for this playlist stays: keeps a
+    // multi-selection, and of two nodes with the same foobar2000 name, the one picked
+    __block BOOL alreadySelected = NO;
+    [self.outlineView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
+        TreeNode *item = [self.outlineView itemAtRow:(NSInteger)row];
+        if (!item || item.isFolder) return;
+        if (item == node || [[self.treeModel foobarNameForNode:item] isEqualToString:activeName]) {
+            alreadySelected = YES;
+            *stop = YES;
+        }
+    }];
+    if (alreadySelected || !node) return;
+
+    [self revealNode:node];
+}
+
+- (BOOL)isRenamingInTree {
+    if (self.outlineView.editedRow >= 0) return YES;
+    NSResponder *responder = self.outlineView.window.firstResponder;
+    if (![responder isKindOfClass:[NSText class]] || !((NSText *)responder).isFieldEditor) return NO;
+    // The field editor sits inside the text field it edits, and has it as delegate
+    if ([(NSView *)responder isDescendantOf:self.outlineView]) return YES;
+    id delegate = ((NSText *)responder).delegate;
+    return [delegate isKindOfClass:[NSView class]] && [(NSView *)delegate isDescendantOf:self.outlineView];
+}
+
+- (BOOL)isDragInProgress {
+    return _hasDragSource || _dragHoveredNode != nil || _hoverTimer != nil;
 }
 
 - (void)refreshActivePlaylist {
@@ -840,24 +898,26 @@ static NSString *leafNameForNode(TreeNode *node) {
     [self.outlineView collapseItem:nil collapseChildren:YES];
 }
 
-- (void)revealPlaylist:(NSString *)playlistName {
-    TreeNode *node = [self.treeModel findPlaylistForFoobarName:playlistName];
-    if (!node) return;
-
-    // Expand all parent folders
-    TreeNode *parent = node.parent;
-    while (parent) {
+// Selects the node of the active playlist without activating it again
+- (void)revealNode:(TreeNode *)node {
+    // Expand the parent folders, outermost first: a folder inside a collapsed one has no row
+    NSMutableArray<TreeNode *> *ancestors = [NSMutableArray array];
+    for (TreeNode *parent = node.parent; parent; parent = parent.parent) {
+        [ancestors insertObject:parent atIndex:0];
+    }
+    for (TreeNode *parent in ancestors) {
         parent.isExpanded = YES;
         [self.outlineView expandItem:parent];
-        parent = parent.parent;
     }
 
     // Select and scroll to the playlist
     NSInteger row = [self.outlineView rowForItem:node];
-    if (row >= 0) {
-        [self.outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-        [self.outlineView scrollRowToVisible:row];
-    }
+    if (row < 0) return;
+    BOOL wasFollowing = _followingActivePlaylist;
+    _followingActivePlaylist = YES;
+    [self.outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    _followingActivePlaylist = wasFollowing;
+    [self.outlineView scrollRowToVisible:row];
 }
 
 #pragma mark - Context Menu Actions
@@ -1494,6 +1554,9 @@ static NSString *leafNameForNode(TreeNode *node) {
 }
 
 - (void)outlineViewSelectionDidChange:(NSNotification *)notification {
+    // The tree is following foobar2000's active playlist (revealNode:)
+    if (_followingActivePlaylist) return;
+
     // If selection changed during a drag operation, revert to pre-drag selection
     if (_hasDragSource && _preDragSelection) {
         // Use dispatch_async to avoid recursion since we're in a selection change notification

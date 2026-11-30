@@ -5,6 +5,7 @@ All notable changes to Playlist Organizer will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Active playlist**: The tree selects and reveals the active playlist whenever it changes (for example from Playback Controls' title click), like foobar2000's own playlist list.
 - **Shadow link migration tool**: `Scripts/shadow_link_migrate.py` moves playlists, track cache, play statistics, BPM grids and the Media Library root from volume-ID paths to a fixed link path, with dry run, backup, drift check and rollback.
 - **Mirror status field**: `%plorg_mirror_status%` shows per track whether its file is on a mirror SSD (`on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`); turn it on and set it up under Preferences > Mirror SSD, rescans on connect, every 15 min and on "Rescan now".
 
