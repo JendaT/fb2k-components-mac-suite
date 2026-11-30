@@ -57,7 +57,10 @@
 - (void)showPages:(JLShellPagesViewController*)pages {
     JLShellPagesViewController* old = _pages;
     _pages = pages;
-    if (old && old != pages) old.trailingAccessory = nil;  // the toggle leaves the old header
+    if (old && old != pages) {
+        old.trailingAccessory = nil;  // the toggle leaves the old header
+        [old tearDown];               // each element leaves the window first, as the pane's do
+    }
     pages.trailingAccessory = self.hasPane ? self.toggle : nil;
     if (self.isViewLoaded) [_contentPanel showChild:pages];
 }

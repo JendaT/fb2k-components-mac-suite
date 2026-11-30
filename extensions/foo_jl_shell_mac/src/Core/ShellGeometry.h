@@ -57,6 +57,14 @@ inline constexpr float kPagesHolding = 250;
 inline constexpr double kPaneMinHeight = 120;
 inline constexpr float kPaneHolding = 251;     // window height changes go to the pages
 inline constexpr double kPaneItemGap = 8;
+// The side drawers (P12) reuse these: in a side column the element plays the
+// pages' part (kPagesMinHeight, kPagesHolding) and the drawer plays the
+// pane's (kPaneMinHeight, kPaneHolding), with the same 288 threshold.
+
+/// Below every holding priority (pages and content 250, pane 251, sides
+/// 260), so a hosted element's own size never moves a split or the window
+/// (drawer tabs, JLShellSlotPinningOverflow).
+inline constexpr float kOverflowPinPriority = 249;
 
 /// Band height for the regions on `edge`: Bottom 76, Top 136, None 0.
 double bandHeight(Edge edge);

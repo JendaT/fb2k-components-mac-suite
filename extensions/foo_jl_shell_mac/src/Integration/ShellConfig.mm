@@ -66,6 +66,15 @@ int64_t loadInt(const char* key, int64_t fallback) {
     return fallback;
 }
 
+std::string loadString(const char* key, const char* fallback) {
+    try {
+        fb2k::stringRef value = fb2k::configStore::get()->getConfigString(fullKey(key).c_str(), nullptr);
+        if (value.is_valid() && value->c_str()) return value->c_str();
+    } catch (...) {
+    }
+    return fallback ? fallback : "";
+}
+
 void saveInt(const char* key, int64_t value) {
     try {
         fb2k::configStore::get()->setConfigInt(fullKey(key).c_str(), value);

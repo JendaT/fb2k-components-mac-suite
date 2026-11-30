@@ -42,6 +42,10 @@ void saveBool(const char* key, bool value);
 int64_t loadInt(const char* key, int64_t fallback);
 void saveInt(const char* key, int64_t value);
 
+/// Shell state as text (a drawer's selected tab): `fallback` when never
+/// written or unreadable. Write it with saveString; no notification.
+std::string loadString(const char* key, const char* fallback);
+
 /// Posts JLShellSettingsChangedNotification. Call on the main thread.
 void postSettingsChanged();
 

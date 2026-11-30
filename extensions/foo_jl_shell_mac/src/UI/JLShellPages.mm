@@ -9,6 +9,7 @@
 #import "JLShellSlot.h"
 
 #include "../Core/ShellGeometry.h"
+#include "../Integration/ShellConfig.h"
 
 #include <sys/resource.h>
 
@@ -55,9 +56,11 @@ static NSString* JLShellPageTitle(NSString* element) {
 
 @implementation JLShellPagesViewController {
     NSArray<NSString*>* _elements;
-    NSArray<NSString*>* _titles;
-    NSMutableArray<JLShellSlotViewController*>* _pages;
+    NSString* _slot;
+    BOOL _lazy;
+    NSMutableArray<JLShellSlotViewController*>* _pages;  // one per element once the view loads
     JLShellPagesHeaderView* _header;
+    JLShellSlotView* _pageArea;
     NSLayoutConstraint* _headerHeight;
     NSSegmentedControl* _switcher;
     NSInteger _selected;
@@ -72,15 +75,25 @@ static NSString* JLShellPageTitle(NSString* element) {
 - (instancetype)initWithPageElements:(NSArray<NSString*>*)elements
                               titles:(NSArray<NSString*>*)titles
                          diagnostics:(BOOL)diagnostics {
+    return [self initWithPageElements:elements titles:titles slot:@"page" lazy:NO diagnostics:diagnostics];
+}
+
+- (instancetype)initWithPageElements:(NSArray<NSString*>*)elements
+                              titles:(NSArray<NSString*>*)titles
+                                slot:(NSString*)slot
+                                lazy:(BOOL)lazy
+                         diagnostics:(BOOL)diagnostics {
     if ((self = [super initWithNibName:nil bundle:nil])) {
-        _elements = [elements copy];
+        _elements = [elements copy] ?: @[];
+        _slot = [slot copy] ?: @"page";
+        _lazy = lazy;
         _diagnostics = diagnostics;
         NSMutableArray<NSString*>* resolved = [NSMutableArray array];
         for (NSUInteger i = 0; i < elements.count; ++i) {
             NSString* given = i < titles.count ? titles[i] : nil;
             [resolved addObject:given.length ? given : JLShellPageTitle(elements[i])];
         }
-        _titles = resolved;
+        _titles = [resolved copy];
         _pages = [NSMutableArray array];
         _selected = -1;
     }
@@ -111,6 +124,7 @@ static NSString* JLShellPageTitle(NSString* element) {
     pageArea.translatesAutoresizingMaskIntoConstraints = NO;
     pageArea.clipsToBounds = YES;
     [root addSubview:pageArea positioned:NSWindowBelow relativeTo:_header];
+    _pageArea = pageArea;
 
     // Pages and the header stay inside the safe area: when the content
     // extends beneath a full-bleed titlebar, hosted components would
@@ -158,14 +172,54 @@ static NSString* JLShellPageTitle(NSString* element) {
         return;
     }
     for (NSString* element in _elements) {
-        JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:@"page"];
-        [self addChildViewController:page];
-        page.view.hidden = YES;              // loads the view and instantiates the component
-        JLShellPinView(page.view, pageArea);
+        JLShellSlotViewController* page = [[JLShellSlotViewController alloc] initWithElementName:element slot:_slot];
+        page.pinning = _elementPinning;
         [_pages addObject:page];
+        if (!_lazy) [self loadPageAtIndex:(NSInteger)_pages.count - 1];  // instantiates the component
     }
 
-    [self selectPage:0];
+    [self selectPage:[self initialSelection]];
+}
+
+/// The remembered page, or the first.
+- (NSInteger)initialSelection {
+    if (!_selectionKey.length) return 0;
+    const std::string saved = jlshell_config::loadString(_selectionKey.UTF8String, "");
+    if (saved.empty()) return 0;
+    const NSUInteger index = [_elements indexOfObject:[NSString stringWithUTF8String:saved.c_str()] ?: @""];
+    return index == NSNotFound ? 0 : (NSInteger)index;
+}
+
+- (BOOL)isPageLoaded:(NSInteger)index {
+    return index >= 0 && index < (NSInteger)_pages.count && _pages[(NSUInteger)index].parentViewController == self;
+}
+
+/// Adds page `index` as a child, hidden, and pins it into the page area:
+/// loading its view instantiates the element.
+- (void)loadPageAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)_pages.count || [self isPageLoaded:index]) return;
+    JLShellSlotViewController* page = _pages[(NSUInteger)index];
+    [self addChildViewController:page];
+    page.view.hidden = YES;  // loads the view and instantiates the component
+    JLShellPinView(page.view, _pageArea);
+}
+
+- (void)setActive:(BOOL)active {
+    if (_active == active) return;
+    _active = active;
+    if (!active || !_lazy || !self.isViewLoaded || _selected < 0) return;
+    [self loadPageAtIndex:_selected];
+    _pages[(NSUInteger)_selected].view.hidden = NO;
+}
+
+- (JLShellSlotViewController*)slotAtIndex:(NSUInteger)index {
+    return index < _pages.count ? _pages[index] : nil;
+}
+
+- (void)tearDown {
+    for (NSInteger i = 0; i < (NSInteger)_pages.count; ++i) {
+        if ([self isPageLoaded:i]) [_pages[(NSUInteger)i] tearDown];
+    }
 }
 
 - (void)setTrailingAccessory:(NSView*)accessory {
@@ -213,18 +267,26 @@ static NSString* JLShellPageTitle(NSString* element) {
     });
 }
 
+/// A click on the switcher: the only selection that is remembered.
 - (void)switchPage:(NSSegmentedControl*)sender {
     [self selectPage:sender.selectedSegment];
+    if (_selectionKey.length && _selected >= 0) {
+        jlshell_config::saveString(_selectionKey.UTF8String, _elements[(NSUInteger)_selected].UTF8String);
+    }
 }
 
 - (void)selectPage:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)_pages.count || index == _selected) return;
+    if (_lazy && _active) [self loadPageAtIndex:index];  // its first selection while active
     for (NSInteger i = 0; i < (NSInteger)_pages.count; ++i) {
-        _pages[(NSUInteger)i].view.hidden = (i != index);
+        if ([self isPageLoaded:i]) _pages[(NSUInteger)i].view.hidden = (i != index);
     }
     _selected = index;
     _switcher.selectedSegment = index;
-    JLShellLog([NSString stringWithFormat:@"page: %@", _titles[(NSUInteger)index]]);
+    // Content pages, and tabs with a switcher; a side's single page needs no line.
+    if (_switcher || [_slot isEqualToString:@"page"]) {
+        JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)index]]);
+    }
     if (_diagnostics) [self startCPUSampling];
 }
 

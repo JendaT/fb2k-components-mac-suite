@@ -6,6 +6,8 @@
 #import "JLShellSlot.h"
 #import "JLShellHost.h"
 
+#include "../Core/ShellGeometry.h"
+
 @implementation JLShellSlotView
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -26,6 +28,10 @@
 }
 
 - (void)hostView:(NSView*)view {
+    [self hostView:view pinning:JLShellSlotPinningFit];
+}
+
+- (void)hostView:(NSView*)view pinning:(JLShellSlotPinning)pinning {
     [self removeContent];
     // Shell policy: whatever the component prefers, the slot decides its size.
     JLShellMakeFlexible(view);
@@ -34,13 +40,32 @@
     // The safe area keeps components clear of window chrome: a full-bleed
     // titlebar above the sidebar, or glass the content extends beneath.
     NSLayoutGuide* safe = self.safeAreaLayoutGuide;
-    NSArray<NSLayoutConstraint*>* edges = @[
+    NSMutableArray<NSLayoutConstraint*>* edges = [NSMutableArray arrayWithArray:@[
         [view.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [view.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-    ];
-    for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
+    ]];
+    if (pinning == JLShellSlotPinningOverflow) {
+        // At least the slot's size, and exactly it when nothing inside asks
+        // for more; below every holding priority, so the view's own size
+        // never moves a split or the window (see the header).
+        [edges addObjectsFromArray:@[
+            [view.trailingAnchor constraintGreaterThanOrEqualToAnchor:safe.trailingAnchor],
+            [view.bottomAnchor constraintGreaterThanOrEqualToAnchor:safe.bottomAnchor],
+        ]];
+        for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
+        NSArray<NSLayoutConstraint*>* preferred = @[
+            [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+            [view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        ];
+        for (NSLayoutConstraint* constraint in preferred) constraint.priority = jlshell::kOverflowPinPriority;
+        [edges addObjectsFromArray:preferred];
+    } else {
+        [edges addObjectsFromArray:@[
+            [view.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+            [view.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        ]];
+        for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
+    }
     [NSLayoutConstraint activateConstraints:edges];
 }
 
@@ -91,7 +116,7 @@
     if (controller) {
         _hostedController = controller;
         [self addChildViewController:controller];
-        [slotView hostView:controller.view];
+        [slotView hostView:controller.view pinning:_pinning];
         JLShellLog([NSString stringWithFormat:@"%@: hosted %@", _slot, _elementName]);
     } else {
         NSString* reason = error ?: @"unavailable";

@@ -2,9 +2,10 @@
 //  JLShellPages.h
 //  foo_jl_shell
 //
-//  The content area: one hosted component per page, a segmented control to
-//  switch. Pages are hidden, never destroyed, so they keep their state and
-//  well-behaved components pause while hidden (readiness contract, section 3).
+//  One hosted component per page, a segmented control to switch: the
+//  content area, a side's element (one page) and a drawer's tabs. Pages are
+//  hidden, never destroyed, so they keep their state and well-behaved
+//  components pause while hidden (readiness contract, section 3).
 //
 //  A 36 pt header holds the switcher, centred, and an optional trailing
 //  accessory. It is there when there are two or more pages or an accessory;
@@ -16,19 +17,51 @@
 
 #import <Cocoa/Cocoa.h>
 
+#import "JLShellSlot.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface JLShellPagesViewController : NSViewController
-/// `titles` are optional page labels in page order; a missing or empty one
-/// falls back to a short built-in label, then the element's own name.
-/// `diagnostics` (meter=1) adds the page CPU sampler and the safe-area line.
+/// Content pages: slot "page", eager.
 - (instancetype)initWithPageElements:(NSArray<NSString*>*)elements
                               titles:(NSArray<NSString*>*)titles
                          diagnostics:(BOOL)diagnostics;
+/// `titles` are optional page labels in page order; a missing or empty one
+/// falls back to a short built-in label, then the element's own name.
+/// `slot` is the jl_slot each page's element gets. Eager pages instantiate
+/// every element when the view loads; lazy pages (drawer tabs) create a
+/// slot per page then, and instantiate a page's element only once the pages
+/// are active and that page is selected. `diagnostics` (meter=1) adds the
+/// page CPU sampler and the safe-area line.
+- (instancetype)initWithPageElements:(NSArray<NSString*>*)elements
+                              titles:(NSArray<NSString*>*)titles
+                                slot:(NSString*)slot
+                                lazy:(BOOL)lazy
+                         diagnostics:(BOOL)diagnostics NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithNibName:(nullable NSNibName)nibNameOrNil bundle:(nullable NSBundle*)nibBundleOrNil NS_UNAVAILABLE;
+- (nullable instancetype)initWithCoder:(NSCoder*)coder NS_UNAVAILABLE;
+
 /// A view at the header's trailing edge, 8 pt in, centred vertically; it
 /// keeps its own size. Setting one brings the header in, nil takes it out
 /// again with a single page.
 @property (nonatomic, strong, nullable) NSView* trailingAccessory;
+/// Lazy pages only (eager pages ignore it): YES instantiates the selected
+/// page's element, now or when the view loads, and from then on each page's
+/// on its first selection. Loaded pages are kept, hidden, until tearDown.
+@property (nonatomic, getter=isActive) BOOL active;
+/// A state key holding the selected page's element name: the first
+/// selection is that page (the first when absent), and a click on the
+/// switcher saves it. Set before the view loads; nil for content pages.
+@property (nonatomic, copy, nullable) NSString* selectionKey;
+/// How each page's element is pinned; set before the view loads. Default Fit.
+@property (nonatomic) JLShellSlotPinning elementPinning;
+/// The resolved labels, in page order.
+@property (nonatomic, readonly) NSArray<NSString*>* titles;
+/// The slot created for page `index`, or nil (before the view loads, or out of range).
+- (nullable JLShellSlotViewController*)slotAtIndex:(NSUInteger)index;
+/// Removes every instantiated element, each view leaving the window first.
+/// Call before the pages themselves are removed.
+- (void)tearDown;
 @end
 
 NS_ASSUME_NONNULL_END
