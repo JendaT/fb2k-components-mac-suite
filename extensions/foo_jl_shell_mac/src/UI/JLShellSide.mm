@@ -66,9 +66,16 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 }
 
 /// Opening (a click, or launch with the drawer left open) creates the
-/// selected tab's element, and later each tab's on its first selection.
+/// selected tab's element, and later each tab's on its first selection;
+/// on a hidden side that waits for the side to be shown.
 - (void)foldWillOpen {
-    _drawerPages.active = YES;
+    if (_sideShown) _drawerPages.active = YES;
+}
+
+- (void)setSideShown:(BOOL)sideShown {
+    if (_sideShown == sideShown) return;
+    _sideShown = sideShown;
+    if (sideShown && self.open) _drawerPages.active = YES;
 }
 
 #pragma mark - Drawer
@@ -115,7 +122,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
             [_drawerPages tearDown];
             _drawerPages = [self makeDrawerPages:list];
             [_drawerPanel showChild:_drawerPages];
-            _drawerPages.active = self.open;
+            _drawerPages.active = self.open && _sideShown;
         } else {
             [self addDrawer];
         }

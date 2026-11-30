@@ -51,7 +51,7 @@ ShellPlan makeTabsPlan(const LayoutParams& params, const std::function<bool(cons
 }  // namespace
 
 ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
-                   const std::function<bool(const std::string&)>& resolves) {
+                   const std::function<bool(const std::string&)>& resolves, const ElementIdentity& identity) {
     if (params.tabs) return makeTabsPlan(params, resolves);
 
     ShellPlan plan;
@@ -99,7 +99,9 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         else plan.leftOut.push_back(name);
     }
     // Pane modes: Spectrogram only where it resolves; the visualisers of a
-    // mode left behind are kept (paneKeep), so switching back is instant.
+    // mode left behind are kept (paneKeep), so switching back is instant,
+    // as long as the pane stays: a mode with nothing in the pane removes
+    // it, kept ones included (UI/JLShellColumn.h).
     plan.spectrogramAvailable = resolves(kSpectrogramElement);
     plan.paneMode = settings.paneMode;
     if (plan.paneMode != PaneMode::Vis && !plan.spectrogramAvailable) {
@@ -122,22 +124,32 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
     if (plan.spectrogramAvailable) plan.paneKeep.push_back(kSpectrogramElement);
 
     // Drawers: one instance of each element, so a tab never repeats a side's
-    // element, a page or (for the inspector) a sidebar tab.
-    std::vector<std::string> shown;
-    if (plan.sidebar) shown.push_back(plan.sidebar->element);
-    if (plan.inspector) shown.push_back(plan.inspector->element);
-    for (const Region& page : plan.pages) shown.push_back(page.element);
+    // element, a page or (for the inspector) a sidebar tab. Compared by what
+    // each name instantiates, so an alias of a shown element is shown too.
+    const auto identityOf = [&](const std::string& name) {
+        std::string id = identity ? identity(name) : std::string();
+        return id.empty() ? name : id;
+    };
+    std::vector<std::string> shown;  // identities
+    if (plan.sidebar) shown.push_back(identityOf(plan.sidebar->element));
+    if (plan.inspector) shown.push_back(identityOf(plan.inspector->element));
+    for (const Region& page : plan.pages) shown.push_back(identityOf(page.element));
     const auto drawer = [&](const std::optional<Region>& side, const std::optional<std::vector<std::string>>& given,
                             const std::vector<std::string>& stored) {
         std::vector<std::string> tabs;
         if (!side) return tabs;
         for (const std::string& name : (fromLine && given) ? *given : stored) {
-            if (!resolves(name) || std::find(shown.begin(), shown.end(), name) != shown.end()) {
+            if (!resolves(name)) {
+                plan.leftOut.push_back(name);
+                continue;
+            }
+            const std::string id = identityOf(name);
+            if (std::find(shown.begin(), shown.end(), id) != shown.end()) {
                 plan.leftOut.push_back(name);
                 continue;
             }
             tabs.push_back(name);
-            shown.push_back(name);
+            shown.push_back(id);
         }
         return tabs;
     };

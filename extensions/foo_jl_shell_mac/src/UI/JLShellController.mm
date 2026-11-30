@@ -57,10 +57,26 @@ static std::function<bool(const std::string&)> JLShellResolver(void) {
     };
 }
 
+/// The element a name instantiates (its GUID), so the plan's one-of-each
+/// rule sees a component's aliases as one element.
+static jlshell::ElementIdentity JLShellIdentity(void) {
+    return [](const std::string& name) -> std::string {
+        NSString* text = [NSString stringWithUTF8String:name.c_str()];
+        NSString* identity = text ? JLShellElementIdentity(text) : nil;
+        return identity.UTF8String ?: "";
+    };
+}
+
 static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const std::string& name : names) [out addObject:JLShellString(name)];
     return out;
+}
+
+/// The plan's left-out names, "none" for an empty list.
+static void JLShellLogLeftOut(const std::vector<std::string>& names) {
+    JLShellLog([NSString stringWithFormat:@"left out (not installed, or a drawer tab shown elsewhere): %@",
+                names.empty() ? @"none" : [JLShellNames(names) componentsJoinedByString:@", "]]);
 }
 
 /// "a,b" or "none".
@@ -289,7 +305,7 @@ static void JLShellShowPreferences(void) {
     const jlshell::ShellSettings settings = _layout.tabs ? jlshell::ShellSettings() : jlshell_config::loadSettings();
     _preset = settings.preset;
     _paneMode = settings.paneMode;
-    _plan = jlshell::makePlan(settings, _layout, JLShellResolver());
+    _plan = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     _look = [self currentLookFor:_plan];
     root.fullBleed = _plan.fullBleed;
 
@@ -372,12 +388,7 @@ static void JLShellShowPreferences(void) {
         }
     }
 
-    if (!_plan.leftOut.empty()) {
-        NSMutableArray<NSString*>* names = [NSMutableArray array];
-        for (const std::string& name : _plan.leftOut) [names addObject:JLShellString(name)];
-        JLShellLog([NSString stringWithFormat:@"left out (not installed, or a drawer tab shown elsewhere): %@",
-                    [names componentsJoinedByString:@", "]]);
-    }
+    if (!_plan.leftOut.empty()) JLShellLogLeftOut(_plan.leftOut);
 }
 
 #pragma mark - Building
@@ -459,13 +470,18 @@ static void JLShellShowPreferences(void) {
     NSString* slotName = inspector ? @"inspector" : @"sidebar";
     // Window mode: the element in a panel over its drawer. Tabs mode: the
     // slot alone, as in 0.2.0.
-    NSViewController* controller =
-        _plan.tabs ? [[JLShellSlotViewController alloc] initWithElementName:element slot:slotName]
-                   : [[JLShellSideViewController alloc] initWithElementName:element
-                                                                       slot:slotName
-                                                             drawerElements:JLShellNames(tabs)
-                                                                  inspector:inspector
-                                                                       look:_look];
+    NSViewController* controller = nil;
+    if (_plan.tabs) {
+        controller = [[JLShellSlotViewController alloc] initWithElementName:element slot:slotName];
+    } else {
+        JLShellSideViewController* side = [[JLShellSideViewController alloc] initWithElementName:element
+                                                                                            slot:slotName
+                                                                                  drawerElements:JLShellNames(tabs)
+                                                                                       inspector:inspector
+                                                                                            look:_look];
+        side.sideShown = shown;  // its drawer creates a tab only while shown
+        controller = side;
+    }
     NSSplitViewItem* item = nil;
     if (_plan.tabs) {
         // 0.2.0's items (D347): the system sidebar and inspector, which a
@@ -578,8 +594,9 @@ static void JLShellShowPreferences(void) {
     if (_plan.tabs || !_split) return;
 
     const jlshell::ShellSettings settings = jlshell_config::loadSettings();
-    const jlshell::ShellPlan target = jlshell::makePlan(settings, _layout, JLShellResolver());
+    const jlshell::ShellPlan target = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     const unsigned changes = jlshell::diff(_plan, target);
+    const BOOL leftOutChanged = target.leftOut != _plan.leftOut;  // diagnostics only, not in diff
 
     // Apply order: Chrome, Restyle, Sidebar, Inspector, drawers, Pages, Band, Pane.
     if (changes & jlshell::Chrome) [self applyFullBleed:target.fullBleed];
@@ -621,6 +638,8 @@ static void JLShellShowPreferences(void) {
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
                 JLShellLookText(target, _look), target.fullBleed ? @"on" : @"off", [self paneModeText],
                 [self paneStateText]]);
+    // As on the start line, whenever the list changes ("none" once it empties).
+    if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
 }
 
 /// For log lines: the stored pane mode, and what is shown when Spectrogram
@@ -752,23 +771,34 @@ static void JLShellShowPreferences(void) {
 /// Collapses or uncollapses a side, animated unless Reduce Motion is on.
 /// A side that was off at launch has never loaded: its first enable is not
 /// animated and sets its remembered width in the same turn, before anything
-/// draws. Later, AppKit restores the last width on uncollapse.
+/// draws. Later, AppKit restores the last width on uncollapse. The side's
+/// drawer learns whether it is shown (it creates a tab only then), and one
+/// left open is fitted to the column before the side comes back, so the
+/// window keeps its height.
 - (void)setSideItem:(NSSplitViewItem*)item shown:(BOOL)shown inspector:(BOOL)inspector {
     if (!item || item.collapsed == !shown) return;
+    JLShellSideViewController* side = [self sideOfItem:item];
     if (shown && !item.viewController.viewLoaded) {
+        side.sideShown = YES;  // before the load: its drawer prepares on first show
         item.collapsed = NO;
         [_split.view layoutSubtreeIfNeeded];
         [self setWidth:[self wantedWidthForInspector:inspector] ofSideItem:item];
         return;
     }
+    if (shown) {
+        [side fitOpenFoldToColumn:NSHeight(_split.splitView.bounds)];  // every column is the split's height
+    } else {
+        side.sideShown = NO;
+    }
     if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
         item.collapsed = !shown;
-        return;
+    } else {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
+            context.duration = kSideAnimation;
+            item.animator.collapsed = !shown;
+        } completionHandler:nil];
     }
-    [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
-        context.duration = kSideAnimation;
-        item.animator.collapsed = !shown;
-    } completionHandler:nil];
+    if (shown) side.sideShown = YES;  // an open drawer creates its selected tab now
 }
 
 /// The slot a side item hosts: the item's controller in tabs mode, the

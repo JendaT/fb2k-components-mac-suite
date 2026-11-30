@@ -16,7 +16,9 @@
 //  Pane modes (P12-5): a panel whose element a mode switch takes out of the
 //  pane is parked when it is in the kept list: hidden, still a child and in
 //  the window, out of the frame layout, so it pauses, keeps its stream, and
-//  comes back at once when the mode returns.
+//  comes back at once when the mode returns. That lasts while the pane is
+//  there: the column removes it, parked panels included, when a mode leaves
+//  it no element (UI/JLShellColumn.h).
 //
 
 #pragma once

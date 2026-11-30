@@ -16,9 +16,14 @@
 //  Vectorscope or Spectrogram; in the third mode an overlay (the
 //  Spectrogram, jl_slot=page) covers the pages exactly while the pane is
 //  open, and a click on the page switcher folds the pane and shows the page
-//  clicked. Visualisers a mode switch takes out of the pane are kept,
-//  hidden, and so is the overlay after its mode is left, until the shell
-//  closes: only each one's first show waits for its stream.
+//  clicked. Visualisers a mode switch takes out of the pane are parked in
+//  it, hidden, so only each one's first show waits for its stream. That
+//  lasts while the pane has elements: a mode that leaves it empty (with
+//  neither Spectrum nor Vectorscope enabled: Spectrogram over the pages, or
+//  the first mode) removes the pane item, parked visualisers included, so
+//  the pane's Spectrogram is created again on the next switch back to it.
+//  The overlay is kept, hidden, after its mode is left, until the shell
+//  closes; new pages take it out of the window and back (showPages:).
 //
 
 #pragma once
@@ -46,11 +51,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// toggle and the overlay move to the new pages.
 - (void)showPages:(JLShellPagesViewController*)pages;
 /// Another list rebuilds the pane's panels (kept ones parked or reused);
-/// no elements removes the pane item; from none to some the pane is created
-/// folded, then sized as preparePane says (at once if the shell's window
-/// point has passed), and it comes back open if it was left open (pane_open
-/// is kept meanwhile). An overlay name creates the overlay the first time;
-/// none hides it, kept for the next time.
+/// no elements removes the pane item, parked panels too; from none to some
+/// the pane is created folded, then sized as preparePane says (at once if
+/// the shell's window point has passed), and it comes back open if it was
+/// left open (pane_open is kept meanwhile). An overlay name creates the
+/// overlay the first time; none hides it, kept for the next time.
 - (void)setPaneElements:(NSArray<NSString*>*)paneElements
                    keep:(NSArray<NSString*>*)keep
                 overlay:(nullable NSString*)overlay;

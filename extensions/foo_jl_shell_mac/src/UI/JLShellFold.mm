@@ -216,9 +216,10 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     }
     if (_bottomItem) return;  // replacing isn't supported (see the header)
 
-    // Created so that the first open is instant: the item goes in
-    // uncollapsed, so its view loads and what it hosts is instantiated, then
-    // folds at once, with nothing drawn in between. prepareFold sizes it.
+    // The item goes in uncollapsed, so its view loads, then folds at once,
+    // with nothing drawn in between; prepareFold sizes it. Loading creates
+    // what the bottom creates up front: the pane's visualisers (so its first
+    // open is instant), but no drawer tab (lazy pages wait for foldWillOpen).
     _bottom = bottom;
     NSSplitViewItem* item = [NSSplitViewItem splitViewItemWithViewController:bottom];
     item.minimumThickness = jlshell::kPaneMinHeight;
@@ -367,6 +368,19 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         _bottomItem.collapsed = NO;
         return;
     }
+    [self setOpenMinimumsForHeight:height column:column];
+    _bottomItem.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
+    _bottomItem.collapsed = NO;
+    [splitView layoutSubtreeIfNeeded];
+    _bottomItem.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
+    [self setBottomHeight:height];
+    [splitView layoutSubtreeIfNeeded];
+}
+
+/// The minimums for a bottom open `height` tall in a column `column` tall
+/// (openPaneMinimums): the usual ones when they fit, otherwise lowered until
+/// it folds or the window grows enough for them.
+- (void)setOpenMinimumsForHeight:(CGFloat)height column:(CGFloat)column {
     const jlshell::PaneMinimums minimums = jlshell::openPaneMinimums(height, column);
     _topItem.minimumThickness = minimums.pages;
     _bottomItem.minimumThickness = minimums.pane;
@@ -376,12 +390,13 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
                                               @"while open",
                     _logName, column, minimums.pages, minimums.pane]);
     }
-    _bottomItem.collapseBehavior = NSSplitViewItemCollapseBehaviorUseConstraints;
-    _bottomItem.collapsed = NO;
-    [splitView layoutSubtreeIfNeeded];
-    _bottomItem.collapseBehavior = NSSplitViewItemCollapseBehaviorPreferResizingSiblingsWithFixedSplitView;
-    [self setBottomHeight:height];
-    [splitView layoutSubtreeIfNeeded];
+}
+
+- (void)fitOpenFoldToColumn:(CGFloat)column {
+    // The split itself still has the height it had when the column was
+    // hidden, so the column comes from the caller.
+    if (!_bottomItem || !_prepared || !_open || _bottomItem.collapsed || column <= 0) return;
+    [self setOpenMinimumsForHeight:jlshell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), column) column:column];
 }
 
 /// Before the animated open: AppKit animates to the height the bottom

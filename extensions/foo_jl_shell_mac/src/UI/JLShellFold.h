@@ -11,10 +11,14 @@
 //  height changes go to the top).
 //
 //  A toggle folds the bottom open or shut, animated unless Reduce Motion is
-//  on. Folded means collapsed, not destroyed: what the bottom hosts stays in
-//  the window, hidden, so it pauses and keeps its state, and the first open
-//  is instant. The bottom opens at half the column unless its height was
-//  dragged; open state and height are remembered under the subclass's keys.
+//  on. Folded means collapsed, not destroyed: what the bottom has created
+//  stays in the window, hidden, so it pauses and keeps its state. The
+//  subclass decides when its contents are created: the pane creates its
+//  visualisers with the bottom, so its first open is instant; a drawer's
+//  lazy pages create the selected tab's element on open (foldWillOpen) and
+//  each other tab's on its first selection. The bottom opens at half the
+//  column unless its height was dragged; open state and height are
+//  remembered under the subclass's keys.
 //
 //  Opening never changes the window's size (D358): the height is fitted to
 //  the column first, and in a column too short for both minimums (under
@@ -70,6 +74,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// for the column's first layout with a height if there is none yet. Never
 /// loads the view: a column that hasn't loaded finishes when it does.
 - (void)prepareFold;
+
+/// Before a hidden column is shown again (a side uncollapsed): an open
+/// bottom gets the minimums an open would give it in a column `column`
+/// tall (lowered under 288, as above), so showing it never grows the
+/// window; AppKit then shares the column out as on a window resize. A
+/// folded or not yet prepared bottom needs nothing (prepareFold sizes it).
+- (void)fitOpenFoldToColumn:(CGFloat)column;
 
 /// Folds the bottom open or shut. With no bottom item it flips the wanted
 /// state (foldWillOpen, the open key, the toggle, foldDidChange) and folds

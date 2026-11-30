@@ -40,6 +40,11 @@ void JLShellLogElementCensus(void);
 /// `name`, i.e. a slot asking for it would host something.
 BOOL JLShellElementResolves(NSString* name);
 
+/// What `name` instantiates, so that a component's aliases count as one
+/// element: the GUID, as text, of the ui_element_mac that
+/// JLShellElementResolves finds for `name`; nil when none answers to it.
+NSString* _Nullable JLShellElementIdentity(NSString* name);
+
 /// The user-readable name (get_name) of the element that answers to `name`,
 /// or nil when nothing matches or the element has no name.
 NSString* _Nullable JLShellElementDisplayName(NSString* name);

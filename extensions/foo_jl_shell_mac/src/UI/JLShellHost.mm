@@ -132,6 +132,22 @@ BOOL JLShellElementResolves(NSString* name) {
     return NO;
 }
 
+NSString* JLShellElementIdentity(NSString* name) {
+    if (name.length == 0) return nil;
+    const char* cname = name.UTF8String;
+    if (!cname) return nil;
+    try {
+        for (auto element : ui_element_mac::enumerate()) {
+            if (!element->match_name(cname)) continue;
+            const GUID guid = element->get_guid();
+            if (guid == g_guid_jl_shell_element) continue;
+            return [NSString stringWithUTF8String:pfc::print_guid(guid).c_str()];
+        }
+    } catch (...) {
+    }
+    return nil;
+}
+
 NSString* JLShellElementDisplayName(NSString* name) {
     if (name.length == 0) return nil;
     const char* cname = name.UTF8String;

@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 
 static int g_checks = 0;
@@ -376,6 +377,66 @@ static void testDrawerOneInstanceEach() {
     CHECK((u.leftOut == Names{"albumlist"}));
 }
 
+// What the UI layer's identity does: a component's aliases give the same
+// text (its GUID); a name nothing answers to gives "".
+static ElementIdentity aliasIdentity() {
+    return [](const std::string& name) -> std::string {
+        static const std::map<std::string, std::string> ids{
+            {"plorg", "{P}"},         {"playlist_organizer", "{P}"}, {"Playlist Organizer", "{P}"},
+            {"queue_manager", "{Q}"}, {"Queue Manager", "{Q}"},      {"QueueManager", "{Q}"},
+            {"albumlist", "{A}"},     {"album-list", "{A}"},         {"cloud_browser", "{C}"},
+            {"lastfm_scrobbler", "{L}"},
+        };
+        const auto it = ids.find(name);
+        return it == ids.end() ? std::string() : it->second;
+    };
+}
+
+static void testDrawerOneInstanceByIdentity() {
+    ShellSettings s = withPreset(Preset::LayoutLine);
+    s.sidebarDrawer = {"queue_manager", "albumlist"};
+    s.inspectorDrawer = {"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
+
+    // An alias of the sidebar's element, a tab named twice under two names,
+    // and the other drawer naming a sidebar tab by an alias.
+    const LayoutParams line = parseLayoutParams({{"sidebar_drawer", "playlist_organizer,Queue Manager,queue_manager"},
+                                                 {"inspector_drawer", "QueueManager,lastfm_scrobbler"}});
+    const ShellPlan p = makePlan(s, line, resolverMissing(), aliasIdentity());
+    CHECK((p.sidebarDrawer == Names{"Queue Manager"}));
+    CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler"}));
+    CHECK((p.leftOut == Names{"playlist_organizer", "queue_manager", "QueueManager"}));
+
+    // Without an identity every name is its own element (the strings differ).
+    const ShellPlan q = makePlan(s, line, resolverMissing());
+    CHECK((q.sidebarDrawer == Names{"playlist_organizer", "Queue Manager", "queue_manager"}));
+    CHECK((q.inspectorDrawer == Names{"QueueManager", "lastfm_scrobbler"}));
+    CHECK(q.leftOut.empty());
+
+    // A page and a side named by an alias drop the stored tabs they show.
+    const ShellPlan r = makePlan(s, parseLayoutParams({{"pages", "simplaylist,album-list"}, {"inspector", "Playlist Organizer"}}),
+                                 resolverMissing(), aliasIdentity());
+    CHECK((r.sidebarDrawer == Names{"queue_manager"}));
+    CHECK((r.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK((r.leftOut == Names{"albumlist"}));
+    const ShellPlan t = makePlan(s, parseLayoutParams({{"inspector_drawer", "plorg,cloud_browser"}}), resolverMissing(),
+                                 aliasIdentity());
+    CHECK((t.inspectorDrawer == Names{"cloud_browser"}));
+    CHECK((t.leftOut == Names{"plorg"}));
+
+    // A name the identity doesn't know ("") is compared as itself.
+    const ShellPlan u = makePlan(s, parseLayoutParams({{"sidebar_drawer", "x-panel,x-panel,tidal-browser"}}), resolverMissing(),
+                                 aliasIdentity());
+    CHECK((u.sidebarDrawer == Names{"x-panel", "tidal-browser"}));
+    CHECK((u.inspectorDrawer == Names{"lastfm_scrobbler", "cloud_browser"}));
+    CHECK((u.leftOut == Names{"x-panel", "tidal-browser"}));
+
+    // An unresolved name is left out before its identity is asked for.
+    const ShellPlan v = makePlan(s, parseLayoutParams({{"sidebar_drawer", "Queue Manager"}}), resolverMissing({"Queue Manager"}),
+                                 aliasIdentity());
+    CHECK(v.sidebarDrawer.empty());
+    CHECK((v.leftOut == Names{"Queue Manager"}));
+}
+
 // --- pane modes (P12-5) -----------------------------------------------------
 
 static ShellPlan modePlan(PaneMode mode, Names vis, std::set<std::string> missing = {}) {
@@ -621,6 +682,7 @@ int main() {
     testDrawerNeedsItsSide();
     testDrawerLineKeys();
     testDrawerOneInstanceEach();
+    testDrawerOneInstanceByIdentity();
     testPaneModes();
     testPaneModeInEveryWindowPreset();
     testSlotFor();

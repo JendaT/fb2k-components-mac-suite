@@ -101,7 +101,7 @@ The button at the top right of the pages panel, or Show Visualisations in the sh
 - It opens at half the column's height. Drag the gap above it to resize. The open state and the height are remembered.
 - Opening it never changes the window's size: a remembered height too tall for the column is fitted to it.
 - Spectrum and Vectorscope sit side by side: Spectrum first, taking the spare width, Vectorscope square. Spectrogram takes the full width.
-- The current mode's visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum or Spectrogram that supports the shell (below) the pane moves as soon as it opens.
+- The current mode's visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum, Vectorscope or Spectrogram recent enough (below) the pane moves as soon as it opens.
 
 ## Visualisation modes
 
@@ -114,7 +114,7 @@ The button at the top right of the pages panel, or Show Visualisations in the sh
 - **Choosing**: right-click the pane's button (or use VoiceOver's show menu on it), or open the shell menu, where the modes sit below Show or Hide Visualisations. The current mode is checked. Choosing a mode opens the pane in it; a click on the button opens or closes the pane in the remembered mode. The mode is remembered and applies to every open shell.
 - **Over the playlist**: while the pane is open, the Spectrogram covers the page area below the page switcher, whichever page is selected, and no page is selected meanwhile. Clicking a page in the switcher folds the pane and shows that page; the button brings the Spectrogram back. With neither Spectrum nor Vectorscope on, the button shows and hides the Spectrogram alone.
 - **Spectrogram missing**: the Spectrogram modes need Spectrogram (`spectrogram`). Without it they are disabled and marked "(not installed)", and a stored Spectrogram mode shows the first mode. With neither Spectrum nor Vectorscope on, the first mode reads "Spectrum and Vectorscope (none available)" and is disabled.
-- **Kept loaded**: once created, a mode's visualisations stay loaded, hidden and paused, until the shell closes, so switching back to a mode is instant. The first switch to a mode whose visualisation isn't loaded yet waits about 3 s before it moves (see [Known limits](#known-limits)).
+- **Kept loaded**: once created, a mode's visualisations stay loaded, hidden and paused, until the shell closes, so switching back to a mode is instant. One exception: with neither Spectrum nor Vectorscope on, a mode that puts nothing in the pane removes the pane, and the pane's Spectrogram with it, so each switch back to Spectrogram in the pane creates it again. The first switch to a mode whose visualisation isn't loaded yet waits about 3 s before it moves (see [Known limits](#known-limits)).
 
 ## Drawers
 
@@ -122,10 +122,10 @@ The sidebar and the inspector each have a drawer with tabs that folds open below
 
 - **Button**: at the top right of the side, in a 36 pt header above its component, with the same symbol as the pane's button: the button at a column's top right opens that column's bottom part. Show or Hide with the tab names ("Show Queue and Library") in the shell menu does the same. The header and the button are there only while the drawer has a tab that is installed.
 - **Tabs**: switched with a control at the top of the drawer, as the pages are; with one tab there is no control. Defaults: Queue (Queue Manager) and Library (foobar2000's Album List) in the sidebar; Last.fm (Last.fm Scrobbler), Tidal and Cloud (Cloud Streamer) in the inspector. Preferences pick up to 3 per drawer from these five; under "From the layout line" the line can list any hostable elements, with no cap (see [Parameters](#parameters)).
-- **One of each**: a tab is left out when its component is already shown as a side's component, a page, or (in the inspector's drawer) a sidebar tab. A tab that isn't installed is left out too. The console names both.
-- **Created when first shown**: a tab's component is created only when the drawer is open and that tab is selected, so Tidal and Cloud start their saved search, and Last.fm its fetch, only once their tab shows. A created tab stays loaded, hidden, while the drawer is folded, another tab is selected or the side is off. Changing the drawer's tabs or the side's component, or closing the shell, removes them.
+- **One of each**: a tab is left out when its component is already shown as a side's component, a page, or (in the inspector's drawer) a sidebar tab, under any name the component answers to. A tab that isn't installed is left out too. The console names both, at start and whenever a Preferences change alters the list.
+- **Created when first shown**: a tab's component is created only when the drawer is open, that tab is selected and the side is on, so Tidal and Cloud start their saved search, and Last.fm its fetch, only once their tab shows. A created tab stays loaded, hidden, while the drawer is folded, another tab is selected or the side is off. Changing the drawer's tabs or the side's component, or closing the shell, removes them.
 - **Remembered**: the open state, the height and the selected tab, per drawer.
-- **Size**: it opens at half the column, or at its dragged height fitted to the column; drag the gap above it to resize. Opening never changes the window's size, as with the pane. A tab never resizes the drawer, the side or the window: one bigger than the drawer is clipped at its right and bottom, and one that keeps a smaller size of its own sits at the drawer's top left.
+- **Size**: it opens at half the column, or at its dragged height fitted to the column; drag the gap above it to resize. Opening never changes the window's size, as with the pane, and neither does turning a side back on with its drawer left open. A tab never resizes the drawer, the side or the window: one bigger than the drawer is clipped at its right and bottom, and one that keeps a smaller size of its own sits at the drawer's top left.
 - A side with no component (`sidebar=none` under "From the layout line") has no drawer.
 
 ## Components and the versions they need
@@ -141,7 +141,7 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Player bar | Playback Controls | the release after 0.1.0 | its classic layout, the track name beside the buttons |
 | Player bar or top band | Waveform Seekbar | the release after 2.1.1 | its classic look, with its own background |
 | Pane | Spectrum | the release after 1.1.2 | starts moving about 3 s after the pane opens; draws its own background |
-| Pane | Vectorscope | no shell support yet | starts moving about 3 s after the pane opens; draws its own background |
+| Pane | Vectorscope | the release after 1.1.1 moves at once; no version has slot support yet, so it always draws its own background | starts moving about 3 s after the pane opens |
 | Pane, or over the pages | Spectrogram | the release after 0.1.1 | starts moving about 3 s after each show; draws its own background and rounded corners |
 | Drawers | Queue Manager, Last.fm Scrobbler, Tidal, Cloud Streamer | any | (their own backgrounds, see [Known limits](#known-limits)) |
 | Drawers | Album List (foobar2000's own) | any | (its own background, see [Known limits](#known-limits)) |
@@ -212,7 +212,7 @@ In any shell slot a component:
 - draws no background, blur or rounded corners of its own and sets no appearance, so it follows the window's light or dark;
 - puts no required minimum or fixed size on its root view, ignores stored size locks, and hides menu items that would change them;
 - never saves these overrides, and knows its slot from creation, before its view loads;
-- pauses while hidden, but keeps what it needs to move again at once (Spectrum and Spectrogram keep their visualisation stream while they are in a window);
+- pauses while hidden, but keeps what it needs to move again at once (Spectrum, Spectrogram and, from the release after 1.1.1, Vectorscope keep their visualisation stream while they are in a window);
 - stays as it was in a classic layout.
 
 Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compact in `bar` and large in `top`.
@@ -227,7 +227,7 @@ A `drawer` tab is pinned at its top and leading edges; its trailing and bottom e
 - **Startup**: the layout parameters the core passed, and the content's safe-area insets.
 - **Log file**: every `[JL Shell]` line also goes to `~/Library/Logs/foobar2000/jl_shell.log`, started afresh above 1 MB.
 
-Without `meter=1` the console still gets the start line (with the pane mode and the drawers' tabs), one line per hosted slot, one `apply:` line per Preferences change, and the pane, pane mode and drawer lines.
+Without `meter=1` the console still gets the start line (with the pane mode and the drawers' tabs), one line per hosted slot, one `apply:` line per Preferences change, and the left-out, pane, pane mode and drawer lines.
 
 ## Stored settings
 
@@ -263,14 +263,14 @@ State the shell writes itself, with no notification:
 - **Opaque panels**: Album Art draws its own background, so in Glass the Now Playing page is a solid card. So is Playlist Organizer with its Transparent Background option off (it is on by default). In the drawers, Queue Manager and Album List draw their own frosted surface, Last.fm and Cloud are opaque, and Tidal's table is opaque, with a bezel. Spectrogram's plot is opaque (its colour map's lowest colour); only the margins around it show the panel.
 - **Clipped tabs**: Album List needs 250 pt of width, so about 10 pt of it is clipped in a 240 pt sidebar. A tab whose labels resist compression is clipped at the edge rather than truncated. Tidal shows rows from about 180 pt of drawer height.
 - **Album List and Biography**: Album List passes its selection to foobar2000, so a Biography set to follow the selection follows clicks in the Library tab.
-- **Mode switch wait**: the first switch to a pane mode whose visualisation isn't loaded yet waits about 3 s before it moves (a new visualisation stream gets no audio for one output buffer); later switches are instant. When the pages are rebuilt (switching to or from "From the layout line", or another `pages=` or `titles=`), the Spectrogram over the playlist waits again on its next show.
-- **Kept visualisations**: once created, each keeps its stream, hidden, until the shell closes: up to four (Spectrum, Vectorscope, the pane's Spectrogram and the one over the playlist). Their CPU cost hasn't been measured.
+- **Mode switch wait**: the first switch to a pane mode whose visualisation isn't loaded yet waits about 3 s before it moves (a new visualisation stream gets no audio for one output buffer); later switches are instant, except each switch back to Spectrogram in the pane with neither Spectrum nor Vectorscope on, which creates it again (see [Kept loaded](#visualisation-modes)). When the pages are rebuilt (switching to or from "From the layout line", or another `pages=` or `titles=`), the Spectrogram over the playlist waits again on its next show.
+- **Kept visualisations**: once created, each stays loaded, hidden, until the shell closes (the pane's Spectrogram only while the pane has something in it, see [Kept loaded](#visualisation-modes)): up to four (Spectrum, Vectorscope, the pane's Spectrogram and the one over the playlist). Those recent enough for the [table above](#components-and-the-versions-they-need) keep their stream meanwhile; an older one drops it at each hide and waits about 3 s on its next show. The CPU cost of the kept streams hasn't been measured.
 - **Spectrogram over the playlist** answers a right-click with its own menu; the page switcher's header and the gaps still give the shell menu.
-- **Vectorscope** has no shell support yet: an opaque tile beside a transparent Spectrum, blank for about 3 s each time the pane opens.
+- **Vectorscope** has no slot support yet: it draws its own background, an opaque tile beside a transparent Spectrum. Before the release after 1.1.1 it is also blank for about 3 s each time the pane opens.
 - **Biography** turned on mid-track shows no track until the next one starts.
 - **Side headers**: while a drawer has tabs, its side's component is 36 pt shorter, for the header that holds the button.
 - **Narrow window**: turning the sidebar or inspector on can make the window wider when the other regions are already at their minimum widths (AppKit's rule).
-- **Very short window**: in a column under 288 pt, the pane or a drawer opens at half of it and the part above gets the rest, both under their usual minimum heights (160 and 120 pt).
+- **Very short window**: in a column under 288 pt, the pane or a drawer opens at half of it and the part above gets the rest, both under their usual minimum heights (160 and 120 pt); so does a drawer left open when its side is turned back on.
 - **A fold already open**: with the pane or a drawer open, a preset switch, a full-bleed toggle or leaving full screen may still grow a short window (not checked).
 - **Corners**: panels have no inset, so their rounded corners cut into the hosted component's corners, about 5 pt deep with Large corners (3.5 pt with Standard).
 - **Full-bleed** hides the window title. In full screen the panels start 8 pt from the top.

@@ -12,9 +12,10 @@
 //    top right while the drawer has tabs; with none, the element fills the
 //    panel and there is no toggle.
 //  - The drawer's tabs are lazy pages (UI/JLShellPages.h, slot "drawer"): a
-//    tab's element is created only when the drawer is open and that tab is
-//    selected, and kept, hidden, until the list changes or the side goes.
-//    The selected tab is remembered (<side>_drawer_tab).
+//    tab's element is created only when the drawer is open, that tab is
+//    selected and the side is shown (sideShown), and kept, hidden, until the
+//    list changes or the side goes. The selected tab is remembered
+//    (<side>_drawer_tab).
 //  - Tabs use overflow pins: one bigger than the drawer is clipped at its
 //    right and bottom, and never moves a split or the window.
 //
@@ -49,6 +50,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, copy) NSString* drawerTitles;
 /// The slot hosting the side's element, once loaded.
 @property (nonatomic, readonly, nullable) JLShellSlotViewController* sideSlot;
+/// The side's split item is uncollapsed; the controller, which shows and
+/// hides sides, keeps it current. A collapsed side stays loaded and in the
+/// window, so the drawer creates a tab only while this is YES; turning it
+/// on with the drawer open creates the selected tab then.
+@property (nonatomic, getter=isSideShown) BOOL sideShown;
 /// Another list rebuilds the drawer's tabs (every created tab is torn down
 /// first); empty removes the drawer and its toggle; from none to some the
 /// drawer is created folded and comes back open if it was left open.

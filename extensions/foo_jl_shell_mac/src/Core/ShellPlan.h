@@ -21,7 +21,8 @@
 //    line" when given, otherwise the Preferences list; names that don't
 //    resolve are left out, and so is a name shown elsewhere (either side's
 //    element, a page, or for the inspector a sidebar tab): one instance of
-//    each. A hidden side keeps its list.
+//    each, compared by the element a name instantiates (`identity`), so an
+//    alias of a shown element counts as shown. A hidden side keeps its list.
 //  - the pane mode (P12-5, the shell's menus) picks what the pane shows:
 //    Spectrum and Vectorscope (the enabled ones that resolve); Spectrogram
 //    in their place; or Spectrogram over the pages, with Spectrum and
@@ -76,7 +77,8 @@ struct ShellPlan {
     std::vector<std::string> paneVis;   // Spectrum and Vectorscope: enabled, resolving, candidate order
     std::string overlay;                // shown over the pages while the pane is open; "" for none
     /// Pane elements whose panels a mode switch keeps, hidden, when it takes
-    /// them out of the pane: paneVis, and Spectrogram when it resolves.
+    /// them out of the pane: paneVis, and Spectrogram when it resolves. An
+    /// empty `pane` removes the pane item, kept panels included.
     std::vector<std::string> paneKeep;
     bool spectrogramAvailable = false;  // Spectrogram resolves
     std::vector<std::string> sidebarDrawer, inspectorDrawer;  // tab order; empty: no drawer
@@ -90,8 +92,15 @@ struct ShellPlan {
     std::vector<std::string> leftOut;
 };
 
+/// What a layout name instantiates: the same text for every name that
+/// answers to one element (a component's aliases), "" for a name nothing
+/// answers to. The UI layer passes the element's GUID. Without one (an
+/// empty function), and for "", each name is its own element.
+using ElementIdentity = std::function<std::string(const std::string&)>;
+
 ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
-                   const std::function<bool(const std::string&)>& resolves);
+                   const std::function<bool(const std::string&)>& resolves,
+                   const ElementIdentity& identity = {});
 
 /// The jl_slot a band region gets: Top -> "top", Bottom -> "bar", None -> "".
 const char* slotFor(Edge e);
