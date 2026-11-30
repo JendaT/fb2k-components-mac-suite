@@ -189,3 +189,4 @@ splitter horizontal style=thin
 ### Lifecycle
 
 - An `initquit` service stops every live view's timer and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts. After that no path creates a stream again (window changes and ticks check the shutdown flag first)
+- Hosted by JL Shell (`jl_host=shell`, any `jl_slot`), the panel draws no background around the plot, clips no corners, ignores Use (it follows foobar2000's appearance) and sets no minimum size, so the shell's panel shows through and sizes it. The plot itself stays opaque. These overrides are never saved; in other layouts nothing changes. Parsed in `src/Core/ShellHostParams.h`

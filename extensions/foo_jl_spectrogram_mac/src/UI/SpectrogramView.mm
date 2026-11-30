@@ -246,8 +246,10 @@ namespace {
     _gridColorLight = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
     _gridColorDark  = (uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark);
     _colorMode      = (int)getConfigInt(kKeyColorMode, kDefaultColorMode);
-    // Light or Dark pins the appearance too, so system colours match the pair
-    NSAppearanceName appearance = _colorMode == ColorModeLight ? NSAppearanceNameAqua
+    // Light or Dark pins the appearance too, so system colours match the pair.
+    // In a JL Shell slot the panel follows the shell's appearance.
+    NSAppearanceName appearance = _ignoresColourMode           ? nil
+                                : _colorMode == ColorModeLight ? NSAppearanceNameAqua
                                 : _colorMode == ColorModeDark  ? NSAppearanceNameDarkAqua : nil;
     if (!(appearance ? [self.appearance.name isEqualToString:appearance] : !self.appearance)) {
         self.appearance = appearance ? [NSAppearance appearanceNamed:appearance] : nil;
@@ -277,11 +279,12 @@ namespace {
 }
 
 // The margins around the plot take the panel background, not the colormap's
-// floor: some colormaps start at a strong color (Viridis: purple).
+// floor: some colormaps start at a strong color (Viridis: purple). In a JL
+// Shell slot they take none, and the shell's panel shows through.
 - (BOOL)wantsUpdateLayer { return YES; }
 
 - (void)updateLayer {
-    self.layer.backgroundColor = [self bgColor].CGColor;
+    self.layer.backgroundColor = _hostTransparent ? nil : [self bgColor].CGColor;
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -290,9 +293,11 @@ namespace {
     [_overlayView setNeedsDisplay:YES];
 }
 
-// The dark pair with Dark, the light one with Light, else foobar2000's
+// The dark pair with Dark, the light one with Light, else foobar2000's (System,
+// and always in a JL Shell slot)
 - (BOOL)usesDarkColours {
     using namespace spectrogram_config;
+    if (_ignoresColourMode) return fb2k_ui::isDarkMode();
     if (_colorMode == ColorModeLight) return NO;
     if (_colorMode == ColorModeDark) return YES;
     return fb2k_ui::isDarkMode();

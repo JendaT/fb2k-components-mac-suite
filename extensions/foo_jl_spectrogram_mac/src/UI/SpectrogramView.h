@@ -34,6 +34,14 @@ NS_ASSUME_NONNULL_BEGIN
 // setting instead of the panel's. Set before the view is shown.
 @property (nonatomic) BOOL fullScreen;
 
+// Set by the controller for a JL Shell slot before the first draw; a settings
+// reload never changes them. hostTransparent: no panel background around the
+// plot, so the shell's panel shows through (the plot stays opaque).
+// ignoresColourMode: the colour pair and the appearance follow foobar2000's
+// whatever Use says. Call reloadSettings after setting ignoresColourMode.
+@property (nonatomic) BOOL hostTransparent;
+@property (nonatomic) BOOL ignoresColourMode;
+
 // Re-read display settings (colormap, axis, scale) from config.
 - (void)reloadSettings;
 

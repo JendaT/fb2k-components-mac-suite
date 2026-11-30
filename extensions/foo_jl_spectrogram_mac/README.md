@@ -74,7 +74,8 @@ foo_jl_spectrogram_mac/
 │   │   ├── SpectrogramColormaps.h      # Color ramps and lookup tables (pure C++)
 │   │   ├── SpectrogramClock.h          # Columns due per frame from the stream time (pure C++)
 │   │   ├── SpectrogramConfig.h         # Config keys, enums, defaults, configStore accessors
-│   │   └── SpectrogramThemes.h         # Applies a colormap preset to the stored colors
+│   │   ├── SpectrogramThemes.h         # Applies a colormap preset to the stored colors
+│   │   └── ShellHostParams.h           # JL Shell's jl_host / jl_slot parameters (SDK-free)
 │   ├── UI/
 │   │   ├── SpectrogramView.h/mm        # Tile layers, frequency axis, dB scale, probe
 │   │   ├── SpectrogramController.h/mm  # View controller, display link, column rendering, quit handling

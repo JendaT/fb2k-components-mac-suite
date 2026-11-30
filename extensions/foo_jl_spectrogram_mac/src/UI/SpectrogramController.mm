@@ -5,6 +5,7 @@
 
 #import "SpectrogramController.h"
 #include "../../../../shared/PixelSnap.h"
+#include "../Core/ShellHostParams.h"
 #include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramClock.h"
 #include "../Core/SpectrogramEngine.h"
@@ -36,6 +37,9 @@ namespace {
     int    _scrollSpeed;     // points per second
     bool   _frozen;
     SpectrogramClock _clock;
+    // From the host's parameters at init; never saved, never changed by a
+    // settings reload. Classic unless JL Shell hosts the panel.
+    spectrogram_host::SlotPresentation _presentation;
 }
 @property (nonatomic, readwrite) SpectrogramView *spectrogramView;
 - (void)shutdownForQuit;
@@ -132,23 +136,33 @@ namespace {
 
 @implementation SpectrogramController
 
-- (instancetype)init {
+- (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _engine = std::make_unique<SpectrogramEngine>();
         _source = std::make_unique<SpectrogramSource>();
+        _presentation = spectrogram_host::presentationFor(spectrogram_host::fromParameters(parameters));
     }
     return self;
+}
+
+- (instancetype)init {
+    return [self initWithParameters:nil];
 }
 
 - (void)loadView {
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 200)];
     container.wantsLayer = YES;
-    container.layer.cornerRadius = 6.0;
-    container.layer.masksToBounds = YES;
+    // In a JL Shell slot the shell's panel rounds and clips.
+    container.layer.cornerRadius = _presentation.containerRadius;
+    container.layer.masksToBounds = _presentation.containerRadius > 0;
 
     SpectrogramView *view = [[SpectrogramView alloc] initWithFrame:container.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Before the first draw; viewDidLoad's applySettings reloads the view's
+    // settings, which replaces the appearance its init pinned from Use.
+    view.hostTransparent = _presentation.transparent;
+    view.ignoresColourMode = !_presentation.honourColourPin;
     view.delegate = self;
     self.spectrogramView = view;
 
@@ -166,10 +180,13 @@ namespace {
     [super viewDidLoad];
 
     self.view.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:80],
-        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
-    ]];
+    // The shell sizes its slots itself.
+    if (_presentation.requiredMinSize) {
+        [NSLayoutConstraint activateConstraints:@[
+            [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:80],
+            [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
+        ]];
+    }
 
     [self applySettings];
 
