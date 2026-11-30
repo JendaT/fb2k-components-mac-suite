@@ -2,17 +2,13 @@
 
 All notable changes to Spectrogram will be documented in this file.
 
-## [Unreleased]
-
-### Fixed
-- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s; the visualisation stream is kept while the panel is in a window.
-
 ## [0.1.1] - 2026-11-27
 
 ### Added
 - **Light or dark colours**: "Use" under Panel draws with the light or the dark panel colours whatever foobar2000's appearance, or follows it (System, the default).
 
 ### Fixed
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s; the visualisation stream is kept while the panel is in a window.
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ## [0.1.0] - 2026-11-09
