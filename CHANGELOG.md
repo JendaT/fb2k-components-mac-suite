@@ -825,6 +825,11 @@ Display P3 colors contributed by @Scannou (#55).
 
 ## Vectorscope
 
+### [Unreleased]
+
+#### Fixed
+- **Correlation meter**: The horizontal meter is centred on the scope, so its zero lines up with the scope's axis (@Scannou, #61).
+
 ### [1.1.1] - 2026-11-09
 
 Contributed by @Scannou (#58, #59).
@@ -979,6 +984,12 @@ First release, contributed by @Scannou (#45).
 - **Readout**: Click and hold for frequency and nearest note.
 
 ## Level Meter
+
+### [Unreleased]
+
+#### Fixed
+- **Non-finite samples**: A NaN or infinite sample is read as silence instead of freezing the readouts until restart (@Scannou, #63).
+- **Clip light at full scale**: Samples at exactly 0 dBFS light the clip light (@Scannou, #63).
 
 ### [0.1.0] - 2026-11-17
 
