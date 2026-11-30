@@ -249,6 +249,9 @@ public:
 @property (nonatomic, copy, nullable) NSString *lastSearchQuery;
 @property (nonatomic, strong, nullable) NSTimer *searchDebounceTimer;
 @property (nonatomic, assign) NSUInteger searchGeneration;
+// Set while focus moves from the search field to an opened link's track, so
+// the end of that editing session does not run the query again.
+@property (nonatomic, assign) BOOL movingFocusFromSearchField;
 
 // Pagination
 @property (nonatomic, assign) NSInteger currentOffset;
@@ -1264,6 +1267,14 @@ public:
     [defaults setObject:query forKey:kDefaultsKeyLastSearch];
     [defaults setInteger:self.searchType forKey:kDefaultsKeySearchType];
 
+    // A pasted TIDAL link opens what it points to instead of searching for
+    // the URL's text.
+    JLTidalPastedLink *link = [JLTidalBrowserLogic pastedLinkForQuery:query];
+    if (link) {
+        [self openPastedLink:link];
+        return;
+    }
+
     [self.loadingSpinner setHidden:NO];
     [self.loadingSpinner startAnimation:nil];
     self.statusLabel.stringValue = [NSString stringWithFormat:@"Searching for \"%@\"...", query];
@@ -1503,9 +1514,120 @@ public:
     [self updateStatusLabel];
 }
 
+#pragma mark - Pasted Links
+
+// A TIDAL link in the search field opens its album, with the linked track
+// selected. searchWithQuery: has already reset the search state, persisted
+// the query and bumped searchGeneration.
+- (void)openPastedLink:(JLTidalPastedLink *)link {
+    // The root lists are emptied, so Back from the album lands on a blank
+    // search level rather than the results of an earlier search.
+    [self.trackResults removeAllObjects];
+    [self.albumResults removeAllObjects];
+    [self.artistResults removeAllObjects];
+    self.isLoadingMore = NO;
+    [self.tableView reloadData];
+
+    if (link.kind == JLTidalPastedLinkKindUnsupported) {
+        [self finishLoading];
+        self.statusLabel.stringValue = @"Only track and album links can be opened here";
+        return;
+    }
+
+    [self.loadingSpinner setHidden:NO];
+    [self.loadingSpinner startAnimation:nil];
+    self.statusLabel.stringValue = @"Opening TIDAL link...";
+
+    NSUInteger generation = self.searchGeneration;
+    NSString *trackID = link.trackID;
+    tidal::logDebug([[NSString stringWithFormat:@"Opening pasted link: track=%@ album=%@",
+                      trackID ?: @"-", link.albumID ?: @"-"] UTF8String]);
+
+    if (link.albumID.length > 0) {
+        [self openPastedLinkAlbumID:link.albumID highlightTrackID:trackID generation:generation];
+        return;
+    }
+
+    // A plain track link does not name its album: the track's metadata does.
+    [[JLTidalAPI shared] getTrackMetadataForTrackID:trackID
+                                         completion:^(NSDictionary *json, NSError *error) {
+        JLTidalTrack *track = json ? [[JLTidalTrack alloc] initWithDictionary:json] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.searchGeneration) return;  // Stale result
+            if (error || track.albumID.length == 0) {
+                [self finishLoading];
+                [self showPastedLinkError:error ? error.localizedDescription : @"the track has no album"];
+                return;
+            }
+            [self openPastedLinkAlbumID:track.albumID highlightTrackID:trackID generation:generation];
+        });
+    }];
+}
+
+// The album is fetched on its own because a track's album object carries no
+// artist, and the drill-down title needs it.
+- (void)openPastedLinkAlbumID:(NSString *)albumID
+             highlightTrackID:(nullable NSString *)trackID
+                   generation:(NSUInteger)generation {
+    [[JLTidalAPI shared] getAlbumForAlbumID:albumID
+                                 completion:^(JLTidalAlbum *album, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (generation != self.searchGeneration) return;  // Stale result
+            [self finishLoading];
+            if (!album) {
+                [self showPastedLinkError:error ? error.localizedDescription : @"the album was not found"];
+                return;
+            }
+
+            // Back returns to the empty search level, not the loading message.
+            JLTidalBrowserReturnPoint *rp = [self snapshotCurrentLevel];
+            rp.status = @"";
+            rp.selection = [NSIndexSet indexSet];
+            [self.backStack addObject:rp];
+
+            // No artist level above this album: it was reached from a link.
+            self.currentArtist = nil;
+            [self drillIntoAlbum:album highlightTrackID:trackID];
+        });
+    }];
+}
+
+- (void)showPastedLinkError:(NSString *)errorMessage {
+    NSString *message = [NSString stringWithFormat:@"Failed to open TIDAL link: %@", errorMessage];
+    tidal::logError([message UTF8String]);
+    self.statusLabel.stringValue = message;
+}
+
+// Selects and reveals the track's row once an album's tracks are on screen.
+// Focus follows only when the user is still in the search field, so the
+// query restored at launch never takes focus from elsewhere.
+- (void)highlightTrackWithID:(NSString *)trackID {
+    NSUInteger row = [self.trackResults indexOfObjectPassingTest:
+                      ^BOOL(JLTidalTrack *track, NSUInteger idx, BOOL *stop) {
+        return [track.trackID isEqualToString:trackID];
+    }];
+    if (row == NSNotFound) return;  // Not on this album: the album alone is shown.
+
+    [self.tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    [self.tableView scrollRowToVisible:(NSInteger)row];
+
+    NSWindow *window = self.view.window;
+    NSText *editor = self.searchField.currentEditor;
+    if (window && editor && window.firstResponder == editor) {
+        self.movingFocusFromSearchField = YES;
+        [window makeFirstResponder:self.tableView];
+        self.movingFocusFromSearchField = NO;
+    }
+}
+
 #pragma mark - Drill-Down
 
 - (void)drillIntoAlbum:(JLTidalAlbum *)album {
+    [self drillIntoAlbum:album highlightTrackID:nil];
+}
+
+// `highlightTrackID`: the track to select once the album's tracks are loaded.
+- (void)drillIntoAlbum:(JLTidalAlbum *)album highlightTrackID:(nullable NSString *)highlightTrackID {
     self.currentAlbum = album;
     // Nested under an artist: the artist becomes a clickable parent segment.
     // Opened straight from a search there is no level above, so the artist is
@@ -1552,6 +1674,7 @@ public:
             self.statusLabel.stringValue = [self statusForCount:self.trackResults.count
                                                            noun:@"track"
                                                         hasMore:NO];
+            if (highlightTrackID.length > 0) [self highlightTrackWithID:highlightTrackID];
         });
     }];
 }
@@ -1805,6 +1928,8 @@ public:
     // Also search on Enter (immediate, no debounce)
     NSSearchField *field = notification.object;
     if (field != self.searchField) return;
+    // Focus moved to a pasted link's track: the link is already open.
+    if (self.movingFocusFromSearchField) return;
 
     [self.searchDebounceTimer invalidate];
     self.searchDebounceTimer = nil;

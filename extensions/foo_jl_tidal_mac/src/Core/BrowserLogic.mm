@@ -4,8 +4,99 @@
 //
 
 #import "BrowserLogic.h"
+#import "URLUtils.h"
+
+@interface JLTidalPastedLink ()
+- (instancetype)initWithKind:(JLTidalPastedLinkKind)kind
+                     trackID:(nullable NSString *)trackID
+                     albumID:(nullable NSString *)albumID;
+@end
+
+@implementation JLTidalPastedLink
+
+- (instancetype)initWithKind:(JLTidalPastedLinkKind)kind
+                     trackID:(NSString *)trackID
+                     albumID:(NSString *)albumID {
+    self = [super init];
+    if (self) {
+        _kind = kind;
+        _trackID = [trackID copy];
+        _albumID = [albumID copy];
+    }
+    return self;
+}
+
+@end
+
+// Only tidal:// and https:// text can be a link. Checking first keeps
+// ordinary search text away from the URL parser, which logs (at debug level)
+// every string it cannot read.
+static BOOL hasLinkScheme(NSString *text) {
+    NSRange head = NSMakeRange(0, MIN(text.length, (NSUInteger)8));
+    return [text rangeOfString:@"tidal:" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:head].location != NSNotFound ||
+           [text rangeOfString:@"https:" options:NSCaseInsensitiveSearch | NSAnchoredSearch range:head].location != NSNotFound;
+}
+
+// "https://listen.tidal.com/album/<A>/track/<T>": tidal::parseURL stops at
+// the album, so the track segment right after the album ID is read here. It
+// goes through the parser as tidal://track/<T>, which applies the same ID
+// validation as every other link. nil when there is no valid track segment.
+static NSString *trackIDAfterAlbumInLink(NSString *text) {
+    NSURL *url = [NSURL URLWithString:text];
+    NSArray<NSString *> *parts = [url.path componentsSeparatedByString:@"/"];
+    for (NSUInteger i = 0; i + 3 < parts.count; i++) {
+        if (![[parts[i] lowercaseString] isEqualToString:@"album"]) continue;
+        if (![[parts[i + 2] lowercaseString] isEqualToString:@"track"]) return nil;
+        NSString *candidate = [@"tidal://track/" stringByAppendingString:parts[i + 3]];
+        auto parsed = tidal::parseURL(std::string(candidate.UTF8String ?: ""));
+        if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) return nil;
+        return [NSString stringWithUTF8String:parsed->id.c_str()];
+    }
+    return nil;
+}
 
 @implementation JLTidalBrowserLogic
+
+#pragma mark - Pasted links
+
++ (JLTidalPastedLink *)pastedLinkForQuery:(NSString *)query {
+    NSString *text = [query stringByTrimmingCharactersInSet:
+                      [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (text.length == 0 || !hasLinkScheme(text)) return nil;
+
+    std::string url(text.UTF8String ?: "");
+    auto parsed = tidal::parseURL(url);
+    if (parsed.has_value()) {
+        NSString *contentID = [NSString stringWithUTF8String:parsed->id.c_str()];
+        switch (parsed->type) {
+            case tidal::TidalContentType::Track:
+                return [[JLTidalPastedLink alloc] initWithKind:JLTidalPastedLinkKindTrack
+                                                       trackID:contentID
+                                                       albumID:nil];
+            case tidal::TidalContentType::Album: {
+                NSString *trackID = trackIDAfterAlbumInLink(text);
+                return [[JLTidalPastedLink alloc] initWithKind:trackID ? JLTidalPastedLinkKindTrack
+                                                                       : JLTidalPastedLinkKindAlbum
+                                                       trackID:trackID
+                                                       albumID:contentID];
+            }
+            default:
+                break;
+        }
+        return [[JLTidalPastedLink alloc] initWithKind:JLTidalPastedLinkKindUnsupported
+                                               trackID:nil
+                                               albumID:nil];
+    }
+
+    // A TIDAL address the parser cannot read (a mix, a video, a malformed ID)
+    // is still a link: searching for its text finds nothing.
+    if (tidal::isTidalURL(url.c_str())) {
+        return [[JLTidalPastedLink alloc] initWithKind:JLTidalPastedLinkKindUnsupported
+                                               trackID:nil
+                                               albumID:nil];
+    }
+    return nil;
+}
 
 #pragma mark - Active-list selection
 

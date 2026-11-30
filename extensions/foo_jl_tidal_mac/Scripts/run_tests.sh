@@ -82,6 +82,9 @@ echo "==> Compiling unit tests (BrowserLogic)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BrowserLogicTests.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/browser_logic_tests"
 

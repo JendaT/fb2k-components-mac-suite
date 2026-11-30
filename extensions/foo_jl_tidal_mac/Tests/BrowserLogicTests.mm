@@ -3,8 +3,8 @@
 //  foo_jl_tidal_mac
 //
 //  Unit tests for browser panel decisions: the active-list matrix,
-//  pagination gate and math, back-button routing, and mode-change
-//  no-op rules.
+//  pagination gate and math, back-button routing, mode-change
+//  no-op rules, and pasted-link recognition.
 //
 
 #import <Foundation/Foundation.h>
@@ -228,8 +228,80 @@ static void testQualityBadgeFromTags(void) {
     CHECK_STREQ(q, @"HIGH", "an empty tag list does not invent a quality");
 }
 
+static void checkLink(NSString *query, JLTidalPastedLinkKind kind,
+                      NSString *trackID, NSString *albumID) {
+    JLTidalPastedLink *link = [Logic pastedLinkForQuery:query];
+    CHECK(link != nil, "link recognised: %s", query.UTF8String);
+    if (!link) return;
+    CHECK_EQ(link.kind, kind, "kind for %s (got %ld)", query.UTF8String, (long)link.kind);
+    CHECK_STREQ(link.trackID, trackID, "trackID for %s (got %s)",
+                query.UTF8String, link.trackID.UTF8String ?: "nil");
+    CHECK_STREQ(link.albumID, albumID, "albumID for %s (got %s)",
+                query.UTF8String, link.albumID.UTF8String ?: "nil");
+}
+
+static void testPastedLinkOrdinaryText(void) {
+    NSArray<NSString *> *texts = @[
+        @"", @"   ", @"\n\t", @"daft punk", @"tidal", @"track/123",
+        @"https://example.com/track/123", @"http://tidal.com/track/123",
+        @"see https://tidal.com/browse/track/123",
+    ];
+    for (NSString *text in texts) {
+        CHECK([Logic pastedLinkForQuery:text] == nil, "ordinary text is not a link: '%s'", text.UTF8String);
+    }
+    CHECK([Logic pastedLinkForQuery:nil] == nil, "nil query is not a link");
+}
+
+static void testPastedTrackAndAlbumLinks(void) {
+    typedef JLTidalPastedLinkKind K;
+    const K track = JLTidalPastedLinkKindTrack;
+    const K album = JLTidalPastedLinkKindAlbum;
+
+    checkLink(@"tidal://track/123", track, @"123", nil);
+    checkLink(@"  tidal://track/123\n", track, @"123", nil);
+    checkLink(@"tidal://track/123?q=LOSSLESS", track, @"123", nil);
+    checkLink(@"tidal://album/456", album, nil, @"456");
+
+    // Share links end in "?u" or "/u"
+    checkLink(@"https://tidal.com/browse/track/123", track, @"123", nil);
+    checkLink(@"https://tidal.com/browse/track/123?u", track, @"123", nil);
+    checkLink(@"https://tidal.com/browse/track/123/u", track, @"123", nil);
+    checkLink(@"https://listen.tidal.com/track/123", track, @"123", nil);
+    checkLink(@"https://www.tidal.com/album/456", album, nil, @"456");
+    checkLink(@"https://tidal.com/browse/album/456/u", album, nil, @"456");
+
+    // Album + track: a track link with both IDs known
+    checkLink(@"https://listen.tidal.com/album/456/track/123", track, @"123", @"456");
+    checkLink(@"https://tidal.com/browse/album/456/track/123?u", track, @"123", @"456");
+    checkLink(@"https://tidal.com/browse/album/456/track/123/u", track, @"123", @"456");
+
+    // A malformed track segment costs the link its track, not its album
+    checkLink(@"https://listen.tidal.com/album/456/track/12x", album, nil, @"456");
+    checkLink(@"https://listen.tidal.com/album/456/track/", album, nil, @"456");
+}
+
+static void testPastedUnsupportedLinks(void) {
+    const JLTidalPastedLinkKind unsupported = JLTidalPastedLinkKindUnsupported;
+    checkLink(@"https://tidal.com/browse/playlist/0d5165ae-81e3-4864-ab7c-2cd0b03f3d4d",
+              unsupported, nil, nil);
+    checkLink(@"tidal://playlist/0d5165ae-81e3", unsupported, nil, nil);
+    checkLink(@"https://tidal.com/browse/artist/789", unsupported, nil, nil);
+    checkLink(@"https://listen.tidal.com/artist/789/u", unsupported, nil, nil);
+
+    // TIDAL addresses the parser does not read are links all the same
+    checkLink(@"https://tidal.com/browse/mix/0123abcdef", unsupported, nil, nil);
+    checkLink(@"https://tidal.com/browse/track/abc", unsupported, nil, nil);
+    checkLink(@"https://tidal.com/", unsupported, nil, nil);
+
+    // An ID smuggling a path never yields an ID to request
+    checkLink(@"tidal://track/1%2F..%2Fusers", unsupported, nil, nil);
+}
+
 int main(void) {
     @autoreleasepool {
+        testPastedLinkOrdinaryText();
+        testPastedTrackAndAlbumLinks();
+        testPastedUnsupportedLinks();
         testActiveListMatrix();
         testDrillDownAndRoot();
         testLoadMoreGate();
