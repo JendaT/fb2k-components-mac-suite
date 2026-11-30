@@ -770,6 +770,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 - **JL Shell**: stacked layout in the shell's player bar, track name above the controls
 
 #### Changed
+- **Title click**: makes the playing playlist active before showing the playing track
 - **Requires macOS 12**: built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01
 
 ### [0.1.0] - 2025-12-30

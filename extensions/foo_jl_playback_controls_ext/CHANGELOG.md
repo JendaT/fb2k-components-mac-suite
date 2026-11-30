@@ -8,6 +8,7 @@ All notable changes to Playback Controls will be documented in this file.
 - **JL Shell**: Stacked layout in the shell's player bar, track name above the controls.
 
 ### Changed
+- **Title click**: Makes the playing playlist active before showing the playing track, so playlist lists that follow the active playlist (Playlist Organizer) switch to it.
 - **Requires macOS 12**: Built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01.
 
 ### Technical

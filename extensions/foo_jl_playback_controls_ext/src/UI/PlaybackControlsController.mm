@@ -328,6 +328,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
             t_size playlistIdx, itemIdx;
             if (pm->get_playing_item_location(&playlistIdx, &itemIdx)) {
+                // Activate first, as foobar2000's Show now playing does: playlist
+                // views and lists that follow the active playlist switch to it.
+                pm->set_active_playlist(playlistIdx);
                 pm->playlist_ensure_visible(playlistIdx, itemIdx);
                 pm->playlist_set_focus_item(playlistIdx, itemIdx);
             }
