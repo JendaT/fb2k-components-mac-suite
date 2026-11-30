@@ -100,9 +100,17 @@ static NSString* JLShellPageTitle(NSString* element) {
     JLShellMakeFlexible(_header);
     [root addSubview:_header];
 
+    // A hosted view may paint past its bounds: from macOS 14 a view doesn't
+    // clip unless told, and AppKit gives a drawing view a content layer wider
+    // than the view, so one that fills its dirtyRect (Album Art, Last.fm)
+    // paints outside its edges (docs/TROUBLESHOOTING.md, "Stale Pixels", on
+    // dev/simplaylist). The header has no background of its own: the page
+    // area clips, and sits below the header, so the switcher and the
+    // accessory stay visible on every page.
     JLShellSlotView* pageArea = [[JLShellSlotView alloc] initWithFrame:root.bounds];
     pageArea.translatesAutoresizingMaskIntoConstraints = NO;
-    [root addSubview:pageArea];
+    pageArea.clipsToBounds = YES;
+    [root addSubview:pageArea positioned:NSWindowBelow relativeTo:_header];
 
     // Pages and the header stay inside the safe area: when the content
     // extends beneath a full-bleed titlebar, hosted components would
