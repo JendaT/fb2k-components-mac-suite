@@ -9,6 +9,7 @@
 
 #include "../fb2k_sdk.h"
 #include "AlbumArtConfig.h"
+#include "HeroSettings.h"
 #include "ShutdownGate.h"
 #include <memory>
 #include <vector>
@@ -18,10 +19,8 @@
 @class AlbumArtController;
 #endif
 
-// Which track a panel shows. SelectionFirst: the active playlist's first
-// selected item, else the playing track. PlayingFirst: the playing track, else
-// the selection.
-enum class TrackSource { SelectionFirst, PlayingFirst };
+// TrackSource (which track a panel shows) is in HeroSettings.h, beside the
+// rule that picks it.
 
 // Callback manager for album art controllers. Every callback arrives on main.
 // It keeps the playing track, and tells the panels on main that the track to
@@ -56,6 +55,14 @@ public:
     // on_quit, on main, after the gate closed: the playing track goes, and every
     // panel releases its tracks.
     void shutdownForQuit();
+
+    // The playing track's title or tags changed (radio stream titles, a tag
+    // edit): Hero panels format their text again. Main thread.
+    void onPlayingTrackInfoChanged();
+
+    // metadb_io_callback, main thread: Hero panels showing one of these tracks
+    // format their text again.
+    void onTracksChanged(metadb_handle_list_cref items);
 
 private:
     AlbumArtCallbackManager() = default;
@@ -107,6 +114,23 @@ void albumArtAbortFetchesForQuit();
 // Called on a background thread, inside a place in the shutdown gate
 + (NSArray<NSNumber*>*)availableTypesForTrack:(const metadb_handle_ptr&)track
                                         abort:(abort_callback&)abort;
+
+// The Hero view's fetch: one extractor session for all five types. It checks
+// which the track has, then queries the start type (the layout's type if the
+// track has it, else Front, else the first) and calls onImage with first YES;
+// a start type whose query fails is dropped and the next one tried. A track
+// with no art gets one call with nil bytes and no types. With includeOthers,
+// it then queries the other types in slideshow order (enum order from the
+// start, wrapping), one onImage each, nil bytes for one that failed.
+// available lists the types still believed present, in enum order. onImage
+// runs on the calling thread. Called on a background thread, inside a place in
+// the shutdown gate; abort.check() runs before every host call.
++ (void)fetchHeroDataForTrack:(const metadb_handle_ptr&)track
+                    startType:(albumart_config::ArtworkType)layoutType
+                includeOthers:(BOOL)includeOthers
+                        abort:(abort_callback&)abort
+                      onImage:(void (^)(NSArray<NSNumber*>* available, albumart_config::ArtworkType type,
+                                        NSData* bytes, BOOL first))onImage;  // bytes nil: none
 
 // Convert album_art_data to NSImage
 + (NSImage*)imageFromAlbumArtData:(const album_art_data_ptr&)data;

@@ -9,6 +9,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import "AlbumArtView.h"
+#import "AlbumArtHeroView.h"
 #import "ArtworkLightboxController.h"
 #import "../Core/RemoteArtworkSearchController.h"
 #import "../Core/ArtworkSaveController.h"
@@ -20,7 +21,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface AlbumArtController : NSViewController <AlbumArtViewDelegate, RemoteArtworkSearchDelegate, ArtworkLightboxDelegate, ArtworkSaveDelegate>
+// Posted on main after Album Art writes a setting (a view choice, Slideshow or
+// its interval). Every panel reads its settings again.
+extern NSNotificationName const JLAlbumArtSettingsChangedNotification;
+
+@interface AlbumArtController : NSViewController <AlbumArtViewDelegate, AlbumArtHeroViewDelegate, RemoteArtworkSearchDelegate, ArtworkLightboxDelegate, ArtworkSaveDelegate>
 
 // Initialize with layout parameters
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params NS_DESIGNATED_INITIALIZER;
@@ -39,7 +44,17 @@ NS_ASSUME_NONNULL_BEGIN
 // let go of every track handle this panel holds.
 - (void)releaseTracksForQuit;
 
+// From AlbumArtCallbackManager, on main: the playing track's title or tags may
+// have changed. A Hero panel formats its text again (no refetch).
+- (void)playingTrackInfoChanged;
+
 #ifdef __cplusplus
+// From AlbumArtCallbackManager (metadb_io_callback), on main: these tracks
+// changed. A Hero panel showing one of them formats its text again.
+- (void)tracksDidChange:(metadb_handle_list_cref)items;
+
+// Shows a track. Classic fetches as it always has; Hero refetches, keeping the
+// shown image type if the track still has it (refresh, saves).
 - (void)handleNewTrack:(metadb_handle_ptr)track;
 #endif
 - (void)handlePlaybackStop;

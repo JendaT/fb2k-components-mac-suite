@@ -4,6 +4,20 @@
 //
 //  Main controller implementation
 //
+//  Two views share this controller and AlbumArtView, its root:
+//  - Classic, the panel as it has always been: the image fitted to the panel,
+//    hover arrows that change this panel's artwork type, one fetch per call.
+//  - Hero (the default, HeroSettings.h says which a panel shows): an
+//    AlbumArtHeroView over AlbumArtView's art area. One extractor session per
+//    track fetches every image the track has; the start image is decoded off
+//    main with its palette and backdrops; the others are decoded on demand,
+//    at most two kept. Steps (arrows, dots, keys, swipe, type items, the
+//    slideshow) only change which image is shown: they never write a setting
+//    or refetch. A track change while the view is hidden waits until it is
+//    shown. The same track again returns early.
+//  Remote search, the lightbox and save/embed work the same in both; in Hero
+//  AlbumArtView's footer opens under the hero, which lays out into the rest.
+//
 
 #import "AlbumArtController.h"
 #import "../Core/AlbumArtFetcher.h"
@@ -14,14 +28,73 @@
 #import "../Core/ArtworkEmbedController.h"
 #import "../Core/RemoteArtworkTypes.h"
 #import "../../../../shared/NetworkReachability.h"
+#include "../Core/ArtPalette.h"
+#include "../Core/HeroArtSet.h"
+#include "../Core/HeroBackdrop.h"
+#include "../Core/HeroImage.h"
+#include "../Core/HeroSettings.h"
 #include "../Core/ShellHostParams.h"
 #include "../Core/ShutdownGate.h"
 
+#include <atomic>
+#include <climits>
 #include <memory>
+#include <optional>
+#include <string>
 
 using namespace albumart_config;
+using albumart_hero::ViewChoice;
+
+NSNotificationName const JLAlbumArtSettingsChangedNotification = @"JLAlbumArtSettingsChangedNotification";
 
 static const NSTimeInterval kErrorAutoHideDelay = 3.0;
+
+// What one Hero fetch has delivered so far, on main. The start image comes
+// through the decode queue, so the other types' bytes usually arrive first;
+// they wait here, and the start image adopts them.
+@interface AlbumArtHeroFetch : NSObject
+@property (nonatomic, assign) uint64_t generation;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *bytes;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *failed;
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *available;  // the latest list the fetch sent
+@property (nonatomic, assign) BOOL firstApplied;
+@end
+
+@implementation AlbumArtHeroFetch
+@end
+
+// The Hero's text for a track, on main: title (the file name when untagged),
+// artist and album. The playing track is formatted through playback control,
+// so a radio stream's title shows. The scripts are compiled once.
+static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSString **artist, NSString **album) {
+    static titleformat_object::ptr s_title, s_artist, s_album;
+    static bool compiled = false;
+    *title = @"";
+    *artist = @"";
+    *album = @"";
+    if (!track.is_valid()) return;
+    try {
+        if (!compiled) {
+            auto compiler = titleformat_compiler::get();
+            compiler->compile_safe(s_title, "%title%");
+            compiler->compile_safe(s_artist, "[%artist%]");
+            compiler->compile_safe(s_album, "[%album%]");
+            compiled = true;
+        }
+        auto pc = playback_control::get();
+        auto format = [&](const titleformat_object::ptr &script) -> NSString * {
+            pfc::string8 out;
+            if (!script.is_valid()) return @"";
+            pc->playback_format_title_ex(track, nullptr, out, script, nullptr, playback_control::display_level_all);
+            return [NSString stringWithUTF8String:out.c_str()] ?: @"";
+        };
+        *title = format(s_title);
+        *artist = format(s_artist);
+        *album = format(s_album);
+    } catch (...) {
+        // Leave whatever was formatted; an empty line collapses
+    }
+}
 
 @interface AlbumArtController () {
     // Where a host put this panel (JL Shell's jl_host and jl_slot), parsed
@@ -30,11 +103,37 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     // Bumped by every fetch started and by a stop, on main: a result whose
     // generation is no longer current came back out of order and is dropped.
     uint64_t _generation;
+    // The same number for the worker and decode queues, so they can skip work
+    // that is already stale.
+    std::shared_ptr<std::atomic<uint64_t>> _latestGeneration;
     // The fetch out for this panel, for its abort when a newer one starts.
     // Weak: only the fetch's block owns its ticket.
     std::weak_ptr<albumart::GateHeld<AlbumArtFetchWork>> _runningJob;
     // This panel's fetches, one at a time and in order.
     dispatch_queue_t _fetchQueue;
+    // Hero decodes: no host calls, so no place in the gate.
+    dispatch_queue_t _decodeQueue;
+
+    // Which view, and why
+    ViewChoice _viewChoice;
+    std::optional<std::string> _viewParam;  // the layout's view=, as given
+    BOOL _sessionView;                      // a menu choice made while view= decides
+
+    // Hero, main thread
+    AlbumArtHeroView *_heroView;
+    AlbumArtHeroFetch *_heroFetch;          // the current generation's deliveries
+    AlbumArtHeroArt *_heroArt;              // palette and backdrops; nil: no art shown
+    NSArray<NSNumber *> *_heroTypes;        // the images, in enum order
+    NSMutableDictionary<NSNumber *, NSData *> *_heroBytes;
+    NSMutableDictionary<NSNumber *, AlbumArtHeroImage *> *_heroDecoded;  // at most current and next
+    NSMutableSet<NSNumber *> *_heroDecoding;
+    NSInteger _heroShownType;               // -1: none
+    NSInteger _heroWantedType;              // a step waiting for its decode; -1: none
+    BOOL _heroWantedBySlideshow;
+    BOOL _heroPending;                      // a fetch waits for the view to be shown
+    BOOL _heroPendingKeepType;
+    BOOL _slideshowOn;
+    int _slideshowSeconds;
 }
 @property (nonatomic, strong) AlbumArtView *artView;
 @property (nonatomic, copy) NSString *instanceGUID;
@@ -86,8 +185,14 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
         _hostSlot = albumart_host::fromParameters(params);
         _generation = 0;
+        _latestGeneration = std::make_shared<std::atomic<uint64_t>>(0);
         _fetchQueue = dispatch_queue_create("albumart.fetch",
             dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+        _decodeQueue = dispatch_queue_create("albumart.decode",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+        _heroShownType = -1;
+        _heroWantedType = -1;
+        _heroTypes = @[];
 
         if (params) {
             // Parse type parameter (only a string: the host builds this dictionary)
@@ -104,6 +209,13 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
             // Parse zoomable parameter
             if (params[@"zoomable"]) {
                 _isZoomable = YES;
+            }
+
+            // view=hero or view=classic decides this panel's view
+            id viewStr = params[@"view"];
+            if ([viewStr isKindOfClass:[NSString class]]) {
+                const char *v = [(NSString *)viewStr UTF8String];
+                if (v) _viewParam = std::string(v);
             }
         }
 
@@ -122,6 +234,13 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
         _availableTypes = @[];
 
+        _viewChoice = albumart_hero::resolveView(_viewParam, [self storedView]);
+        [self readSlideshowSettings];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(settingsChanged:)
+                                                     name:JLAlbumArtSettingsChangedNotification
+                                                   object:nil];
+
         // Initialize search controller
         _searchController = [[RemoteArtworkSearchController alloc] init];
         _searchController.delegate = self;
@@ -133,7 +252,9 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     AlbumArtCallbackManager::instance().unregisterController(self);
+    [_heroView stopSlideshow];
     [self abortRunningJob];
 }
 
@@ -144,6 +265,9 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     self.artView.isZoomable = self.isZoomable;
     self.artView.artworkTypeName = [NSString stringWithUTF8String:artworkTypeName(self.currentType)];
     self.view = self.artView;
+    if (_viewChoice == ViewChoice::Hero) {
+        [self installHeroView];
+    }
 }
 
 - (void)viewDidLoad {
@@ -153,29 +277,152 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     AlbumArtCallbackManager::instance().registerController(self);
 
     // Check if there's a currently playing track
-    metadb_handle_ptr currentTrack = AlbumArtCallbackManager::instance().trackFor(TrackSource::SelectionFirst);
+    metadb_handle_ptr currentTrack = [self trackToShow];
     if (currentTrack.is_valid()) {
-        [self handleNewTrack:currentTrack];
+        if (_heroView) {
+            [self heroShowTrack:currentTrack forced:NO keepType:NO];
+        } else {
+            [self handleNewTrack:currentTrack];
+        }
+    }
+}
+
+#pragma mark - Settings
+
+- (std::optional<std::string>)storedView {
+    pfc::string8 stored = getConfigString(albumart_hero::viewKey(_hostSlot).c_str(), "");
+    if (stored.is_empty()) return std::nullopt;
+    return std::string(stored.c_str());
+}
+
+- (void)readSlideshowSettings {
+    const int64_t absent = INT64_MIN;
+    const int64_t on = getConfigInt(albumart_hero::kSlideshowKey, absent);
+    const int64_t seconds = getConfigInt(albumart_hero::kSlideshowSecondsKey, absent);
+    _slideshowOn = albumart_hero::slideshowOn(on == absent ? std::nullopt : std::optional<long long>(on));
+    _slideshowSeconds =
+        albumart_hero::slideshowSeconds(seconds == absent ? std::nullopt : std::optional<long long>(seconds));
+}
+
+- (void)postSettingsChanged {
+    [[NSNotificationCenter defaultCenter] postNotificationName:JLAlbumArtSettingsChangedNotification object:nil];
+}
+
+- (void)settingsChanged:(NSNotification *)note {
+    [self readSlideshowSettings];
+    if (_heroView) {
+        _heroView.slideshowEnabled = _slideshowOn;
+        _heroView.slideshowInterval = _slideshowSeconds;
+    }
+    if (!_sessionView && !albumart_hero::viewParamDecides(_viewParam)) {
+        [self requestView:albumart_hero::resolveView(std::nullopt, [self storedView])];
+    }
+}
+
+// A turn later: the choice usually comes from a menu the Hero view is still
+// unwinding, and switching removes that view.
+- (void)requestView:(ViewChoice)view {
+    __weak AlbumArtController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AlbumArtController *strongSelf = weakSelf;
+        if (!strongSelf || albumart::hostIsShuttingDown()) return;
+        [strongSelf switchToView:view];
+    });
+}
+
+#pragma mark - View switching
+
+- (void)installHeroView {
+    if (_heroView) return;
+    _heroView = [[AlbumArtHeroView alloc] initWithFrame:self.artView.bounds];
+    _heroView.delegate = self;
+    _heroView.inShellSlot = albumart_host::inShell(_hostSlot);
+    _heroView.slideshowEnabled = _slideshowOn;
+    _heroView.slideshowInterval = _slideshowSeconds;
+    _heroView.footerIdle = self.artView.footerState == AlbumArtFooterStateIdle;
+    self.artView.heroMode = YES;
+    self.artView.heroView = _heroView;
+    self.artView.image = nil;  // Classic's image isn't drawn in Hero
+}
+
+- (void)removeHeroView {
+    if (!_heroView) return;
+    [_heroView stopSlideshow];
+    _heroView.delegate = nil;
+    self.artView.heroView = nil;
+    self.artView.heroMode = NO;
+    _heroView = nil;
+    [self heroClearTrackState];
+    _heroPending = NO;
+}
+
+// The view changes at runtime: the panel shows its track again in the new one.
+- (void)switchToView:(ViewChoice)view {
+    if (view == _viewChoice) return;
+    _viewChoice = view;
+    if (!self.isViewLoaded) return;  // loadView sets it up
+    [self abortRunningJob];
+    [self bumpGeneration];
+
+    if (view == ViewChoice::Hero) {
+        [self installHeroView];
+    } else {
+        [self removeHeroView];
+    }
+    metadb_handle_ptr track = [self trackToShow];
+    if (!track.is_valid()) {
+        [self handlePlaybackStop];
+    } else if (_heroView) {
+        [self heroShowTrack:track forced:YES keepType:NO];
+    } else {
+        [self handleNewTrack:track];
     }
 }
 
 #pragma mark - Playback Callbacks
 
+- (metadb_handle_ptr)trackToShow {
+    return AlbumArtCallbackManager::instance().trackFor(albumart_hero::trackSourceFor(_hostSlot, _viewChoice));
+}
+
 - (void)trackSourceChanged {
-    metadb_handle_ptr track = AlbumArtCallbackManager::instance().trackFor(TrackSource::SelectionFirst);
-    if (track.is_valid()) {
-        [self handleNewTrack:track];
-    } else {
+    metadb_handle_ptr track = [self trackToShow];
+    if (!track.is_valid()) {
         [self handlePlaybackStop];
+    } else if (_heroView) {
+        [self heroShowTrack:track forced:NO keepType:NO];
+    } else {
+        [self handleNewTrack:track];
     }
 }
 
 - (void)releaseTracksForQuit {
     _currentTrack.release();
+    [self bumpGeneration];
+    [_heroView stopSlideshow];
+    [self heroClearTrackState];
+    _heroPending = NO;
+}
+
+- (void)playingTrackInfoChanged {
+    if ([self heroShowsCurrentTrack]) [self heroUpdateText];
+}
+
+- (void)tracksDidChange:(metadb_handle_list_cref)items {
+    if (![self heroShowsCurrentTrack]) return;
+    if (metadb_handle_list_helper::bsearch_by_pointer(items, self.currentTrack) < items.get_count()) {
+        [self heroUpdateText];
+    }
 }
 
 - (void)handleNewTrack:(metadb_handle_ptr)track {
     if (albumart::hostIsShuttingDown()) return;
+
+    // Refresh and saves land here too: the Hero refetches, keeping its image
+    if (_heroView) {
+        [self heroShowTrack:track forced:YES keepType:YES];
+        return;
+    }
 
     BOOL isTrackChange = !self.currentTrack.is_valid() || self.currentTrack != track;
     self.currentTrack = track;
@@ -186,6 +433,11 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     }
 
     [self startFetchForTrack:track];
+}
+
+- (void)bumpGeneration {
+    ++_generation;
+    _latestGeneration->store(_generation);
 }
 
 // Fetches the available types and the current type's image off main, in a
@@ -200,7 +452,8 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
     [self abortRunningJob];
     _runningJob = ticket;
-    const uint64_t generation = ++_generation;
+    [self bumpGeneration];
+    const uint64_t generation = _generation;
     const ArtworkType type = self.currentType;
     __weak AlbumArtController *weakSelf = self;
 
@@ -239,15 +492,388 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 - (void)handlePlaybackStop {
     // A fetch still out belongs to the track that stopped
     [self abortRunningJob];
-    ++_generation;
+    [self bumpGeneration];
 
     self.currentTrack.release();
     [self clearSearchState];
     self.availableTypes = @[];
+
+    if (_heroView) {
+        _heroPending = NO;
+        [self heroClearTrackState];
+        [_heroView showNoTrackWithTransition:AlbumArtHeroTransitionTrack];
+        return;
+    }
+
     self.artView.image = nil;
     self.artView.canNavigatePrevious = NO;
     self.artView.canNavigateNext = NO;
     [self.artView refreshDisplay];
+}
+
+#pragma mark - Hero: fetch and decode
+
+- (BOOL)heroShowsCurrentTrack {
+    return _heroView && self.currentTrack.is_valid() && _heroFetch && _heroFetch.firstApplied &&
+           _heroFetch.generation == _generation;
+}
+
+- (void)heroClearTrackState {
+    _heroFetch = nil;
+    _heroArt = nil;
+    _heroTypes = @[];
+    _heroBytes = nil;
+    _heroDecoded = nil;
+    _heroDecoding = nil;
+    _heroShownType = -1;
+    _heroWantedType = -1;
+    _heroWantedBySlideshow = NO;
+}
+
+// The Hero shows a track: the same one again returns early unless forced
+// (refresh, saves, a view switch); keepType keeps the shown image's type when
+// the track is the same. Hidden or windowless, the fetch waits (no I/O) and
+// what's on screen stays until the new image lands.
+- (void)heroShowTrack:(const metadb_handle_ptr &)track forced:(BOOL)forced keepType:(BOOL)keepType {
+    if (albumart::hostIsShuttingDown()) return;
+    const BOOL isChange = !self.currentTrack.is_valid() || self.currentTrack != track;
+    if (!isChange && !forced) return;
+    if (isChange) {
+        self.currentTrack = track;
+        [self clearSearchState];
+    }
+    const BOOL keep = keepType && !isChange;
+    if (!_heroView.showable) {
+        [self abortRunningJob];
+        [self bumpGeneration];
+        if (isChange) {
+            _heroPendingKeepType = NO;
+        } else if (!_heroPending) {
+            _heroPendingKeepType = keep;
+        }
+        _heroPending = YES;
+        return;
+    }
+    [self heroStartFetchKeepingType:keep];
+}
+
+- (void)heroStartFetchKeepingType:(BOOL)keep {
+    if (albumart::hostIsShuttingDown() || !self.currentTrack.is_valid()) return;
+    AlbumArtFetchTicket ticket = albumArtFetchTicket(self.currentTrack);
+    if (!*ticket) return;
+
+    [self abortRunningJob];
+    _runningJob = ticket;
+    [self bumpGeneration];
+    _heroPending = NO;
+    const uint64_t generation = _generation;
+    AlbumArtHeroFetch *fetch = [[AlbumArtHeroFetch alloc] init];
+    fetch.generation = generation;
+    fetch.bytes = [NSMutableDictionary dictionary];
+    fetch.failed = [NSMutableSet set];
+    _heroFetch = fetch;
+
+    const ArtworkType startType =
+        (keep && _heroShownType >= 0) ? static_cast<ArtworkType>(_heroShownType) : self.defaultType;
+    std::shared_ptr<std::atomic<uint64_t>> latest = _latestGeneration;
+    dispatch_queue_t decodeQueue = _decodeQueue;
+    __weak AlbumArtController *weakSelf = self;
+
+    dispatch_async(_fetchQueue, ^{
+        AlbumArtFetchWork &work = ticket->value();
+        // Queued work that a newer fetch or the quit overtook makes no host call
+        if (work.abort.is_aborting() || albumart::hostIsShuttingDown() || latest->load() != generation) return;
+
+        // Captures the generation, the latest one, the decode queue and a weak
+        // self: never the ticket or a track handle.
+        [AlbumArtFetcher fetchHeroDataForTrack:work.track
+                                     startType:startType
+                                 includeOthers:YES
+                                         abort:work.abort
+                                       onImage:^(NSArray<NSNumber *> *available, ArtworkType type, NSData *bytes,
+                                                 BOOL first) {
+            if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
+            const NSInteger typeValue = static_cast<NSInteger>(type);
+            if (!first) {
+                // The other images' bytes go to main as they are; decoded on demand.
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    AlbumArtController *strongSelf = weakSelf;
+                    if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+                    [strongSelf heroReceivedBytes:bytes type:typeValue available:available];
+                });
+                return;
+            }
+            dispatch_async(decodeQueue, ^{
+                if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
+                AlbumArtHeroArt *art = nil;
+                AlbumArtHeroImage *image = nil;
+                if (bytes) {
+                    CFDataRef data = (__bridge CFDataRef)bytes;
+                    CGImageRef display = albumart_hero::createHeroImage(data, albumart_hero::kHeroDisplayPixels);
+                    if (display) {
+                        CGImageRef thumb = albumart_hero::createHeroImage(data, albumart_hero::kHeroThumbPixels);
+                        CGImageRef sample = thumb ? thumb : display;
+                        const albumart::palette::Palette palette = albumart::palette::paletteFromImage(sample);
+                        CGImageRef dark = albumart_hero::createHeroBackdrop(sample, palette.dark);
+                        CGImageRef light = albumart_hero::createHeroBackdrop(sample, palette.light);
+                        art = [[AlbumArtHeroArt alloc] initWithPalette:palette backdropDark:dark backdropLight:light];
+                        image = [[AlbumArtHeroImage alloc] initWithImage:display];
+                        if (dark) CGImageRelease(dark);
+                        if (light) CGImageRelease(light);
+                        if (thumb) CGImageRelease(thumb);
+                        CGImageRelease(display);
+                    }
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    AlbumArtController *strongSelf = weakSelf;
+                    if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+                    [strongSelf heroApplyArt:art image:image bytes:bytes type:typeValue available:available];
+                });
+            });
+        }];
+    });
+    // Freeing the block frees the ticket: the track goes, then the place.
+}
+
+// The start image landed (or there is none): the track's art, text and dots.
+- (void)heroApplyArt:(AlbumArtHeroArt *)art
+               image:(AlbumArtHeroImage *)image
+               bytes:(NSData *)bytes
+                type:(NSInteger)type
+           available:(NSArray<NSNumber *> *)available {
+    AlbumArtHeroFetch *fetch = _heroFetch;
+    if (!fetch || fetch.generation != _generation || !_heroView) return;
+    fetch.firstApplied = YES;
+
+    if (!image) {
+        // No art, or the start image didn't decode: the placeholder.
+        [self heroClearTrackState];
+        _heroFetch = fetch;
+        self.availableTypes = @[];
+        [self heroUpdateText];
+        [_heroView showArt:nil cover:nil transition:AlbumArtHeroTransitionTrack];
+        return;
+    }
+
+    NSMutableArray<NSNumber *> *types = [(fetch.available ?: available) mutableCopy];
+    [types removeObjectsInArray:fetch.failed.allObjects];
+    if (![types containsObject:@(type)]) {
+        [types addObject:@(type)];
+        [types sortUsingSelector:@selector(compare:)];
+    }
+    _heroArt = art;
+    _heroTypes = [types copy];
+    _heroBytes = fetch.bytes;
+    _heroBytes[@(type)] = bytes;
+    _heroDecoded = [NSMutableDictionary dictionaryWithObject:image forKey:@(type)];
+    _heroDecoding = [NSMutableSet set];
+    _heroShownType = type;
+    _heroWantedType = -1;
+    _heroWantedBySlideshow = NO;
+    self.availableTypes = _heroTypes;
+
+    [self heroUpdateText];
+    [_heroView setPageNames:[self heroPageNames] current:[self heroIndexOfType:type]];
+    [_heroView showArt:art cover:image transition:AlbumArtHeroTransitionTrack];
+    [_heroView restartSlideshow];
+    [self heroDecodeAhead];
+}
+
+// Another type's bytes, or nil when its query failed.
+- (void)heroReceivedBytes:(NSData *)bytes type:(NSInteger)type available:(NSArray<NSNumber *> *)available {
+    AlbumArtHeroFetch *fetch = _heroFetch;
+    if (!fetch || fetch.generation != _generation) return;
+    fetch.available = available;
+    if (bytes) {
+        fetch.bytes[@(type)] = bytes;
+    } else {
+        [fetch.failed addObject:@(type)];
+    }
+    if (!fetch.firstApplied || !_heroArt) return;
+    if (!bytes) {
+        [self heroRemoveType:type];
+        return;
+    }
+    if (type == _heroWantedType || type == [self heroNextType]) {
+        [self heroRequestDecodeOfType:type];
+    }
+}
+
+- (void)heroRemoveType:(NSInteger)type {
+    NSNumber *key = @(type);
+    if (![_heroTypes containsObject:key] || type == _heroShownType) return;
+    NSMutableArray<NSNumber *> *types = [_heroTypes mutableCopy];
+    [types removeObject:key];
+    _heroTypes = [types copy];
+    [_heroBytes removeObjectForKey:key];
+    [_heroDecoded removeObjectForKey:key];
+    if (_heroWantedType == type) _heroWantedType = -1;
+    self.availableTypes = _heroTypes;
+    [_heroView setPageNames:[self heroPageNames] current:[self heroIndexOfType:_heroShownType]];
+    [self heroDecodeAhead];
+}
+
+- (NSUInteger)heroIndexOfType:(NSInteger)type {
+    const NSUInteger index = [_heroTypes indexOfObject:@(type)];
+    return index == NSNotFound ? 0 : index;
+}
+
+- (NSArray<NSString *> *)heroPageNames {
+    NSMutableArray<NSString *> *names = [NSMutableArray arrayWithCapacity:_heroTypes.count];
+    for (NSNumber *type in _heroTypes) {
+        [names addObject:[NSString stringWithUTF8String:artworkTypeName(static_cast<ArtworkType>(type.intValue))]];
+    }
+    return names;
+}
+
+// The image after the shown one in slideshow order; -1 with fewer than two.
+- (NSInteger)heroNextType {
+    if (_heroTypes.count < 2 || _heroShownType < 0) return -1;
+    const size_t next = albumart_hero::heroStep([self heroIndexOfType:_heroShownType], _heroTypes.count, 1);
+    return _heroTypes[next].integerValue;
+}
+
+- (void)heroDecodeAhead {
+    const NSInteger next = [self heroNextType];
+    if (next >= 0) [self heroRequestDecodeOfType:next];
+}
+
+// Keeps the shown image, the next one and one a step waits for.
+- (void)heroPruneDecoded {
+    if (!_heroDecoded || _heroTypes.count == 0) return;
+    NSMutableSet<NSNumber *> *keep = [NSMutableSet set];
+    for (size_t index : albumart_hero::heroKeepDecoded([self heroIndexOfType:_heroShownType], _heroTypes.count)) {
+        [keep addObject:_heroTypes[index]];
+    }
+    if (_heroWantedType >= 0) [keep addObject:@(_heroWantedType)];
+    for (NSNumber *key in _heroDecoded.allKeys) {
+        if (![keep containsObject:key]) [_heroDecoded removeObjectForKey:key];
+    }
+}
+
+- (void)heroRequestDecodeOfType:(NSInteger)type {
+    NSNumber *key = @(type);
+    if (!_heroDecoded || _heroDecoded[key] || [_heroDecoding containsObject:key]) return;
+    NSData *bytes = _heroBytes[key];
+    if (!bytes) return;  // its bytes haven't arrived; their arrival asks again
+    [_heroDecoding addObject:key];
+    const uint64_t generation = _generation;
+    std::shared_ptr<std::atomic<uint64_t>> latest = _latestGeneration;
+    __weak AlbumArtController *weakSelf = self;
+    dispatch_async(_decodeQueue, ^{
+        if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
+        CGImageRef decoded =
+            albumart_hero::createHeroImage((__bridge CFDataRef)bytes, albumart_hero::kHeroDisplayPixels);
+        AlbumArtHeroImage *image = decoded ? [[AlbumArtHeroImage alloc] initWithImage:decoded] : nil;
+        if (decoded) CGImageRelease(decoded);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            AlbumArtController *strongSelf = weakSelf;
+            if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+            [strongSelf heroDecoded:image type:type];
+        });
+    });
+}
+
+- (void)heroDecoded:(AlbumArtHeroImage *)image type:(NSInteger)type {
+    NSNumber *key = @(type);
+    [_heroDecoding removeObject:key];
+    if (!_heroArt || ![_heroTypes containsObject:key]) return;
+    if (!image) {
+        // Bytes that don't decode take their type out of the set
+        [self heroRemoveType:type];
+        return;
+    }
+    _heroDecoded[key] = image;
+    if (type == _heroWantedType) {
+        const BOOL bySlideshow = _heroWantedBySlideshow;
+        if (bySlideshow && ![_heroView slideshowGateOpen]) {
+            _heroWantedType = -1;
+            [self heroPruneDecoded];
+            return;
+        }
+        [self heroShowType:type
+                     image:image
+                transition:bySlideshow ? AlbumArtHeroTransitionSlideshow : AlbumArtHeroTransitionStep];
+        return;
+    }
+    [self heroPruneDecoded];
+}
+
+#pragma mark - Hero: stepping
+
+- (void)heroGoToType:(NSInteger)type bySlideshow:(BOOL)bySlideshow {
+    if (!_heroArt || ![_heroTypes containsObject:@(type)]) return;
+    if (type == _heroShownType) {
+        _heroWantedType = -1;
+        return;
+    }
+    AlbumArtHeroImage *image = _heroDecoded[@(type)];
+    if (image) {
+        [self heroShowType:type
+                     image:image
+                transition:bySlideshow ? AlbumArtHeroTransitionSlideshow : AlbumArtHeroTransitionStep];
+        return;
+    }
+    _heroWantedType = type;
+    _heroWantedBySlideshow = bySlideshow;
+    [self heroRequestDecodeOfType:type];
+}
+
+// Only the cover changes: no setting is written and nothing is fetched, so a
+// search in the footer survives.
+- (void)heroShowType:(NSInteger)type image:(AlbumArtHeroImage *)image transition:(AlbumArtHeroTransition)transition {
+    _heroShownType = type;
+    _heroWantedType = -1;
+    _heroWantedBySlideshow = NO;
+    [_heroView setPageNames:[self heroPageNames] current:[self heroIndexOfType:type]];
+    [_heroView showCover:image transition:transition];
+    [self heroPruneDecoded];
+    [self heroDecodeAhead];
+}
+
+// A manual step goes from the image a pending step waits for, so quick
+// presses add up.
+- (void)heroManualStep:(NSInteger)delta {
+    if (!_heroArt || _heroTypes.count < 2) return;
+    const NSInteger base = (_heroWantedType >= 0 && !_heroWantedBySlideshow) ? _heroWantedType : _heroShownType;
+    const size_t index = albumart_hero::heroStep([self heroIndexOfType:base], _heroTypes.count, (int)delta);
+    [_heroView restartSlideshow];
+    [self heroGoToType:_heroTypes[index].integerValue bySlideshow:NO];
+}
+
+- (void)heroUpdateText {
+    if (!_heroView || !self.currentTrack.is_valid()) return;
+    NSString *title = nil, *artist = nil, *album = nil;
+    HeroFormatText(self.currentTrack, &title, &artist, &album);
+    [_heroView setTitle:title artist:artist album:album];
+}
+
+#pragma mark - AlbumArtHeroViewDelegate
+
+- (NSMenu *)heroViewMenu {
+    return [self contextMenu];
+}
+
+- (void)heroViewStep:(NSInteger)delta {
+    [self heroManualStep:delta];
+}
+
+- (void)heroViewShowIndex:(NSUInteger)index {
+    if (!_heroArt || index >= _heroTypes.count) return;
+    [_heroView restartSlideshow];
+    [self heroGoToType:_heroTypes[index].integerValue bySlideshow:NO];
+}
+
+- (void)heroViewSlideshowTick {
+    if (!_heroArt || _heroTypes.count < 2 || _heroWantedType >= 0) return;
+    const size_t index = albumart_hero::heroStep([self heroIndexOfType:_heroShownType], _heroTypes.count, 1);
+    [self heroGoToType:_heroTypes[index].integerValue bySlideshow:YES];
+}
+
+- (void)heroViewVisibilityChanged {
+    if (!_heroPending || !_heroView.showable || !self.currentTrack.is_valid()) return;
+    if (albumart::hostIsShuttingDown()) return;
+    [self heroStartFetchKeepingType:_heroPendingKeepType];
 }
 
 #pragma mark - Navigation
@@ -321,7 +947,14 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 - (void)refreshArtwork {
     if (albumart::hostIsShuttingDown()) return;
     if (!self.currentTrack.is_valid()) {
-        self.artView.image = nil;
+        if (!_heroView) self.artView.image = nil;
+        return;
+    }
+
+    // The Hero refetches, keeping the shown image's type
+    if (_heroView) {
+        metadb_handle_ptr track = self.currentTrack;
+        [self heroShowTrack:track forced:YES keepType:YES];
         return;
     }
 
@@ -331,35 +964,28 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     [self startFetchForTrack:track];
 }
 
-#pragma mark - AlbumArtViewDelegate
+#pragma mark - Context menu
 
-- (void)albumArtViewRequestsContextMenu:(AlbumArtView*)view atPoint:(NSPoint)point {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Album Art"];
-    // Respect explicit enabled flags (e.g. "Fetch Missing..." when offline)
-    menu.autoenablesItems = NO;
-
-    // Add artwork type items
-    for (int i = 0; i < static_cast<int>(ArtworkType::Count); i++) {
-        ArtworkType type = static_cast<ArtworkType>(i);
-        const char* name = artworkTypeName(type);
-
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:name]
-                                                      action:@selector(menuSelectType:)
+- (void)addViewItemsToMenu:(NSMenu *)menu {
+    const BOOL hero = _heroView != nil;
+    NSMenuItem *heroItem = [[NSMenuItem alloc] initWithTitle:@"Hero View"
+                                                      action:@selector(menuSelectView:)
                                                keyEquivalent:@""];
-        item.target = self;
-        item.tag = i;
+    heroItem.target = self;
+    heroItem.tag = 0;
+    heroItem.state = hero ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:heroItem];
+    NSMenuItem *classicItem = [[NSMenuItem alloc] initWithTitle:@"Classic View"
+                                                         action:@selector(menuSelectView:)
+                                                  keyEquivalent:@""];
+    classicItem.target = self;
+    classicItem.tag = 1;
+    classicItem.state = hero ? NSControlStateValueOff : NSControlStateValueOn;
+    [menu addItem:classicItem];
+}
 
-        // Add checkmark for current type
-        if (type == self.currentType) {
-            item.state = NSControlStateValueOn;
-        }
-
-        [menu addItem:item];
-    }
-
-    // Add separator
-    [menu addItem:[NSMenuItem separatorItem]];
-
+// "Fetch Missing..." and "Reset Artwork Save Options", as they have always been.
+- (void)addFetchItemsToMenu:(NSMenu *)menu {
     // Add "Fetch Missing..." menu item
     NSMenuItem *fetchItem = [[NSMenuItem alloc] initWithTitle:@"Fetch Missing..."
                                                        action:@selector(menuFetchMissing:)
@@ -385,18 +1011,114 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
         resetItem.target = self;
         [menu addItem:resetItem];
     }
+}
 
-    // Add separator and refresh
-    [menu addItem:[NSMenuItem separatorItem]];
-
+- (void)addRefreshItemToMenu:(NSMenu *)menu {
     NSMenuItem *refreshItem = [[NSMenuItem alloc] initWithTitle:@"Refresh"
                                                          action:@selector(menuRefresh:)
                                                   keyEquivalent:@""];
     refreshItem.target = self;
     [menu addItem:refreshItem];
+}
 
-    // Show menu
+- (void)addHeroItemsToMenu:(NSMenu *)menu {
+    // The track's images: the shown one checked, missing ones disabled
+    for (int i = 0; i < static_cast<int>(ArtworkType::Count); i++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:artworkTypeName(static_cast<ArtworkType>(i))]
+                                                      action:@selector(heroMenuSelectType:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = i;
+        const BOOL has = _heroArt != nil && [_heroTypes containsObject:@(i)];
+        item.enabled = has;
+        item.state = (has && i == _heroShownType) ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:item];
+    }
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *slideshow = [[NSMenuItem alloc] initWithTitle:@"Slideshow"
+                                                       action:@selector(menuToggleSlideshow:)
+                                                keyEquivalent:@""];
+    slideshow.target = self;
+    slideshow.state = _slideshowOn ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:slideshow];
+
+    NSMenuItem *interval = [[NSMenuItem alloc] initWithTitle:@"Slideshow Interval" action:nil keyEquivalent:@""];
+    NSMenu *intervals = [[NSMenu alloc] initWithTitle:@"Slideshow Interval"];
+    intervals.autoenablesItems = NO;
+    for (int seconds : albumart_hero::kSlideshowSecondsChoices) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"%d Seconds", seconds]
+                                                      action:@selector(menuSlideshowInterval:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = seconds;
+        item.enabled = _slideshowOn;
+        item.state = seconds == _slideshowSeconds ? NSControlStateValueOn : NSControlStateValueOff;
+        [intervals addItem:item];
+    }
+    interval.submenu = intervals;
+    [menu addItem:interval];
+}
+
+- (NSMenu *)contextMenu {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Album Art"];
+    // Respect explicit enabled flags (e.g. "Fetch Missing..." when offline)
+    menu.autoenablesItems = NO;
+
+    [self addViewItemsToMenu:menu];
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    if (_heroView) {
+        [self addHeroItemsToMenu:menu];
+        [menu addItem:[NSMenuItem separatorItem]];
+        [self addFetchItemsToMenu:menu];
+        [menu addItem:[NSMenuItem separatorItem]];
+        [self addRefreshItemToMenu:menu];
+        return menu;
+    }
+
+    // Classic, as it has always been below the view items
+    // Add artwork type items
+    for (int i = 0; i < static_cast<int>(ArtworkType::Count); i++) {
+        ArtworkType type = static_cast<ArtworkType>(i);
+        const char* name = artworkTypeName(type);
+
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:name]
+                                                      action:@selector(menuSelectType:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = i;
+
+        // Add checkmark for current type
+        if (type == self.currentType) {
+            item.state = NSControlStateValueOn;
+        }
+
+        [menu addItem:item];
+    }
+
+    // Add separator
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    [self addFetchItemsToMenu:menu];
+
+    // Add separator and refresh
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    [self addRefreshItemToMenu:menu];
+    return menu;
+}
+
+#pragma mark - AlbumArtViewDelegate
+
+- (void)albumArtViewRequestsContextMenu:(AlbumArtView*)view atPoint:(NSPoint)point {
+    NSMenu *menu = [self contextMenu];
+
+    // Show menu (it runs until closed; the slideshow waits meanwhile)
+    _heroView.externalMenuOpen = YES;
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
+    _heroView.externalMenuOpen = NO;
 }
 
 - (void)albumArtViewNavigatePrevious:(AlbumArtView*)view {
@@ -411,11 +1133,44 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     [self cancelSearch];
 }
 
+- (void)albumArtViewFooterStateDidChange:(AlbumArtView*)view {
+    _heroView.footerIdle = view.footerState == AlbumArtFooterStateIdle;
+}
+
 #pragma mark - Menu Actions
 
 - (void)menuSelectType:(NSMenuItem*)sender {
     ArtworkType type = static_cast<ArtworkType>(sender.tag);
     [self changeToType:type];
+}
+
+// Hero: jumps to that image for now (nothing is saved).
+- (void)heroMenuSelectType:(NSMenuItem*)sender {
+    [_heroView restartSlideshow];
+    [self heroGoToType:sender.tag bySlideshow:NO];
+}
+
+// With view= set, the choice lasts for this panel's session; otherwise it is
+// saved for every panel of its kind.
+- (void)menuSelectView:(NSMenuItem*)sender {
+    const ViewChoice view = sender.tag == 0 ? ViewChoice::Hero : ViewChoice::Classic;
+    if (albumart_hero::viewParamDecides(_viewParam)) {
+        _sessionView = YES;
+        [self requestView:view];
+        return;
+    }
+    setConfigString(albumart_hero::viewKey(_hostSlot).c_str(), albumart_hero::viewStoredName(view));
+    [self postSettingsChanged];
+}
+
+- (void)menuToggleSlideshow:(NSMenuItem*)sender {
+    setConfigInt(albumart_hero::kSlideshowKey, _slideshowOn ? 0 : 1);
+    [self postSettingsChanged];
+}
+
+- (void)menuSlideshowInterval:(NSMenuItem*)sender {
+    setConfigInt(albumart_hero::kSlideshowSecondsKey, sender.tag);
+    [self postSettingsChanged];
 }
 
 - (void)menuRefresh:(NSMenuItem*)sender {
@@ -1008,8 +1763,9 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
 
     switch (result) {
         case ArtworkSaveResultSuccess: {
-            // Update display with saved artwork
-            self.artView.image = controller.image;
+            // Update display with saved artwork (Classic; the Hero shows it
+            // once the refetch below lands)
+            if (!_heroView) self.artView.image = controller.image;
 
             // Log success
             // Filename only: full paths end up in the unified system log

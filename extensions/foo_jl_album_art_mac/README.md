@@ -36,6 +36,23 @@ Extended album artwork display with multiple artwork types for foobar2000 macOS.
 
 ## Usage
 
+### Views
+
+- **Hero** (the default): the cover fitted to the panel with rounded corners
+  and a soft shadow, on a background made from the cover itself (a dark or
+  light base in the cover's colour, with the blurred cover glowing from behind
+  it), and the track's title, artist and album under it, or beside it when the
+  panel is wide. It adapts from a sidebar panel to a full page: a short, wide
+  panel shows a row, a very small one the cover alone.
+- **Classic**: the panel as it was before: the image fitted to the whole panel,
+  nothing else.
+
+Right-click the panel and choose **Hero View** or **Classic View**. Every panel
+that never chose a view shows Hero, existing ones included. The choice is shared:
+all layout panels use one, and inside JL Shell each kind of slot (the Now
+Playing page, the sidebar, the inspector, a drawer...) has its own. A `view=`
+layout parameter (below) fixes one panel's view instead.
+
 ### Layout Editor Names
 
 Open **View → Layout → Edit Layout...**, add a line with one of these names inside a splitter where you want the panel, and click **Apply**:
@@ -53,8 +70,14 @@ albumart_ext type=back          # Back cover
 albumart_ext type=disc          # Disc/CD art
 albumart_ext type=icon          # Album icon
 albumart_ext type=artist        # Artist picture
-albumart_ext type=front square  # Square aspect ratio
+albumart_ext type=front square  # Square aspect ratio (Classic only)
+albumart_ext view=hero          # Always the Hero view
+albumart_ext view=classic       # Always the Classic view
 ```
+
+`type=` is the image a track starts on in Hero (Front when the track lacks it).
+With `view=` set, a view picked from the right-click menu lasts only until the
+panel is created again (a restart or a layout reload).
 
 ### Dual Panel Layout (Front + Back Cover)
 
@@ -68,9 +91,34 @@ splitter vertical
 
 ### Interaction
 
+Hero:
+- **Images** - Hover the cover for arrows, or click a dot under it, to switch
+  between the track's images (front, back, disc, icon, artist); the left and
+  right arrow keys (after clicking the panel), a two-finger swipe and the
+  right-click menu's type items do the same. Switching only changes what is
+  shown; nothing is saved.
+- **Slideshow** - On by default: steps through the track's images by itself,
+  every 10 seconds (right-click > **Slideshow Interval**: 5, 10, 20 or 30
+  seconds). It pauses while the pointer is over the cover, a menu or the
+  lightbox is open, a search is in the footer, or the panel is hidden or its
+  window covered, and starts again from the first image on a new track.
+  Right-click > **Slideshow** turns it off for every panel.
+- **Text** - Title, artist and album follow tag edits and radio stream titles.
+
+Classic:
 - **Right-click** - Opens context menu to change artwork type
 - **Hover** - Reveals navigation arrows on left/right edges
 - **Click arrows** - Cycle through available artwork types for the current track
+
+Both: **Fetch Missing...**, **Reset Artwork Save Options** and **Refresh** are
+in the right-click menu.
+
+### In JL Shell
+
+JL Shell hosts the panel on its Now Playing page and in its columns. The Hero
+view lays itself out by the slot's size, starts below the page's header, and
+draws nothing of its own when a track has no art, so the shell's panel shows
+through; with art, its background is the cover's colours.
 
 ### Fetch Missing Artwork
 
@@ -111,6 +159,8 @@ credentials the source is simply skipped.
 2. **Now playing** track (fallback when nothing is selected)
 
 This means clicking a track in the playlist immediately updates the album art display.
+Both views follow this rule. A panel that is hidden (another JL Shell page is
+shown, for instance) catches up when it is shown again.
 
 ## Build Scripts
 
@@ -119,7 +169,7 @@ All scripts are located in the `Scripts/` directory and share `shared/scripts/li
 | Script | Purpose |
 |--------|---------|
 | `build.sh` | Run tests, then build (`--debug`, `--release`, `--clean`, `--regenerate`, `--install`) |
-| `run_tests.sh` | Compile and run the Core unit tests standalone |
+| `run_tests.sh` | Compile and run the Core unit tests standalone (`--renders`: only the Hero view's offscreen review renders, in `build/tests/renders`) |
 | `install.sh` | Install a pre-built component (`--config Debug`) |
 | `clean.sh` | Remove the build directory and the generated Xcode project |
 
@@ -132,9 +182,19 @@ foo_jl_album_art_mac/
 ├── src/
 │   ├── Core/
 │   │   ├── AlbumArtConfig.h        # Artwork types, per-instance config
-│   │   └── AlbumArtFetcher.h/mm    # Artwork fetching, callback manager
+│   │   ├── AlbumArtFetcher.h/mm    # Artwork fetching, callback manager
+│   │   ├── ArtPalette.h            # Colours from a cover (Hero background, text)
+│   │   ├── HeroLayout.h            # Hero geometry, sidebar to full page
+│   │   ├── HeroBackdrop.h          # Hero backdrop: blurred, tone-mapped, faded
+│   │   ├── HeroImage.h             # Hero decode (size cap, EXIF orientation)
+│   │   ├── HeroSettings.h          # View choice, track rule, Slideshow settings
+│   │   ├── HeroArtSet.h            # Start image, steps, decoded images kept
+│   │   ├── SlideshowGate.h         # When the slideshow may run
+│   │   ├── ShellHostParams.h       # JL Shell's jl_host and jl_slot
+│   │   └── ShutdownGate.h          # No host calls from workers after quit
 │   ├── UI/
-│   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows
+│   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows (Classic), footer
+│   │   ├── AlbumArtHeroView.h/mm   # The Hero view
 │   │   └── AlbumArtController.h/mm # View controller, context menu
 │   ├── Integration/
 │   │   └── Main.mm                 # Component registration, callbacks
@@ -164,13 +224,31 @@ foo_jl_album_art_mac/
 
 ### Callbacks
 
-The component uses two callback systems:
-- `play_callback_static` - For playback events (track change, stop)
+The component uses three callback systems:
+- `play_callback_static` - For playback events (track change, stop; in Hero also stream titles and edits of the playing track)
 - `playlist_callback_static` - For selection changes in the playlist
+- `metadb_io_callback` - Tag edits, so the Hero's text follows them (never a refetch)
 
-### Per-Instance Storage
+### Settings Storage
 
-The artwork type picked from the context menu is stored in `fb2k::configStore` under a per-instance key (`foo_jl_album_art.instance.<GUID>.type`). The GUID is generated anew each time the panel is created, so after a restart or layout reload the panel starts from its `type=` parameter again.
+Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
+
+| Key | Values | Meaning |
+|-----|--------|---------|
+| `view.layout` | `hero`, `classic` | The view of layout panels without `view=` |
+| `view.shell.<slot>` | `hero`, `classic` | The same per JL Shell slot kind (`page`, `sidebar`, `inspector`, `drawer`, ...) |
+| `hero.slideshow` | 0 off, otherwise on | Slideshow; absent is on |
+| `hero.slideshow_seconds` | 5, 10, 20, 30 | Slideshow interval; absent is 10 |
+| `instance.<GUID>.type` | 0-4 | Classic's type picked from the menu |
+
+The Classic type key uses a GUID generated anew each time the panel is created, so after a restart or layout reload the panel starts from its `type=` parameter again.
+
+### Quit
+
+Art fetches run on a background queue. Each one holds a place in a shutdown
+gate, so none reaches foobar2000 once it starts quitting: fetches still out are
+aborted, and the quit waits up to a second for them. This fixes a crash when
+foobar2000 quit right after a track change.
 
 ## Troubleshooting
 

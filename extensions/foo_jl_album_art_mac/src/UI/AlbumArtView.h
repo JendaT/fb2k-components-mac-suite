@@ -35,6 +35,9 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 /// Called when user clicks Cancel in the search footer
 - (void)albumArtViewDidRequestCancelSearch:(AlbumArtView*)view;
+
+/// Called when the footer's state changes (search, thumbnails, error, idle)
+- (void)albumArtViewFooterStateDidChange:(AlbumArtView*)view;
 @end
 
 @interface AlbumArtView : NSView
@@ -55,6 +58,18 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 // Current artwork type name (displayed when no image)
 @property (nonatomic, copy, nullable) NSString *artworkTypeName;
+
+#pragma mark - Hero
+
+/// YES while the Hero view shows the art: this view then draws only the
+/// footer (when shown), no art, placeholder, arrows or fill, ignores the arrow
+/// zones and keeps canNavigatePrevious and canNavigateNext at NO. With NO every
+/// path is Classic's.
+@property (nonatomic, assign) BOOL heroMode;
+
+/// The Hero view, a subview framed to the art area (the bounds less the
+/// footer) and framed again whenever the footer's height changes.
+@property (nonatomic, strong, nullable) NSView *heroView;
 
 #pragma mark - Footer (Search UI)
 

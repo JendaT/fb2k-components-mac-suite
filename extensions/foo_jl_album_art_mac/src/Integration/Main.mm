@@ -25,10 +25,13 @@ JL_COMPONENT_ABOUT(
     "Layout parameters: " JL_LAYOUT_PARAMETERS "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
+    "- Hero view (the default): the cover on a background made from it, with title, artist and album; "
+    "Classic view is in the right-click menu\n"
+    "- Hero: arrows, dots, the arrow keys, a swipe or the menu switch between the track's images; "
+    "Slideshow (on by default, 5 to 30 seconds) steps through them\n"
     "- Front, back, disc, icon and artist artwork\n"
     "- Shows the selected track, falls back to now playing\n"
-    "- Hover arrows cycle through the available types\n"
-    "- Right-click menu to switch artwork type\n"
+    "- Classic: hover arrows cycle through the available types, the right-click menu switches type\n"
     "- Fetch missing artwork: Cover Art Archive, iTunes, Deezer\n"
     "- Preview results in a lightbox, pick several at once\n"
     "- Save to the album folder and/or embed in file tags"
@@ -83,7 +86,9 @@ class album_art_play_callback : public play_callback_static {
 public:
     unsigned get_flags() override {
         return flag_on_playback_new_track |
-               flag_on_playback_stop;
+               flag_on_playback_stop |
+               flag_on_playback_dynamic_info_track |
+               flag_on_playback_edited;
     }
 
     void on_playback_new_track(metadb_handle_ptr p_track) override {
@@ -94,18 +99,37 @@ public:
         AlbumArtCallbackManager::instance().onPlaybackStop(p_reason);
     }
 
+    // The Hero's text: a radio stream's new title, or the playing track edited
+    void on_playback_dynamic_info_track(const file_info& p_info) override {
+        AlbumArtCallbackManager::instance().onPlayingTrackInfoChanged();
+    }
+
+    void on_playback_edited(metadb_handle_ptr p_track) override {
+        AlbumArtCallbackManager::instance().onPlayingTrackInfoChanged();
+    }
+
     // Unused callbacks
     void on_playback_starting(play_control::t_track_command p_command, bool p_paused) override {}
     void on_playback_seek(double p_time) override {}
     void on_playback_pause(bool p_state) override {}
-    void on_playback_edited(metadb_handle_ptr p_track) override {}
     void on_playback_dynamic_info(const file_info& p_info) override {}
-    void on_playback_dynamic_info_track(const file_info& p_info) override {}
     void on_playback_time(double p_time) override {}
     void on_volume_change(float p_new_val) override {}
 };
 
 FB2K_SERVICE_FACTORY(album_art_play_callback);
+
+// Tag edits: Hero panels showing a changed track format their text again (no
+// refetch). Main thread; nothing once shutdown has begun.
+class album_art_metadb_callback : public metadb_io_callback {
+public:
+    void on_changed_sorted(metadb_handle_list_cref p_items_sorted, bool p_fromhook) override {
+        if (albumart::hostIsShuttingDown()) return;
+        AlbumArtCallbackManager::instance().onTracksChanged(p_items_sorted);
+    }
+};
+
+FB2K_SERVICE_FACTORY(album_art_metadb_callback);
 
 // playlist_callback_static implementation for selection changes
 class album_art_playlist_callback : public playlist_callback_static {

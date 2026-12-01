@@ -4,6 +4,27 @@ Extended album artwork display with multiple artwork types for foobar2000 macOS.
 
 ## Features
 
+### Hero View (default)
+
+The cover fitted to the panel, never stretched or cropped, with rounded
+corners and a soft shadow, on a background made from the cover: a dark or
+light base in the cover's colour with the blurred cover glowing from behind
+it. The track's title, artist and album sit under the cover, or at its left
+when the panel is wide, in colours checked for contrast against that
+background. The layout adapts from a sidebar panel to a full page.
+
+- **Images**: arrows on the cover (on hover), dots under it, the left and right
+  arrow keys, a two-finger swipe or the right-click menu switch between the
+  track's front, back, disc, icon and artist images. Nothing is saved.
+- **Slideshow**: on by default, steps through the images every 10 seconds (5,
+  10, 20 or 30 in the right-click menu). It pauses while you hover the cover,
+  a menu or the lightbox is open, a search is shown, or the panel is hidden.
+- **Text**: follows tag edits and radio stream titles.
+- **Classic View** is one right-click away. All layout panels share one view
+  choice; `view=hero` or `view=classic` fixes it for one panel.
+- In JL Shell's Now Playing page and columns it lays out by the slot's size and
+  draws no background of its own when a track has no art.
+
 ### Multiple Artwork Types
 
 Support for all 5 artwork types embedded in your music files:
@@ -26,7 +47,7 @@ Intelligently chooses which artwork to display:
 
 This allows you to browse your library and see artwork for selected tracks while music plays.
 
-### Interactive Navigation
+### Interactive Navigation (Classic)
 
 Hover over the artwork to reveal navigation arrows:
 - **Left arrow** - Previous artwork type
@@ -39,7 +60,9 @@ Cycles through all available artwork types for the current track.
 ### Context Menu
 
 Right-click for quick access to:
-- Switch to specific artwork type
+- Hero View or Classic View
+- Switch to specific artwork type (in Hero: show that image)
+- Slideshow and its interval (Hero)
 - Fetch missing artwork from online sources (1.1.0, not released yet)
 
 <!-- Screenshot: Context menu -->
@@ -72,6 +95,7 @@ albumart_ext type=back          # Back cover
 albumart_ext type=disc          # Disc art
 albumart_ext type=icon          # Icon
 albumart_ext type=artist        # Artist photo
+albumart_ext view=classic       # Classic view for this panel
 ```
 
 ### Dual Panel Setup
@@ -141,7 +165,7 @@ splitter horizontal
 
 - Artwork is read from embedded metadata (ID3, Vorbis comments, etc.)
 - External artwork files (folder.jpg, cover.png) support depends on foobar2000 configuration
-- If a requested artwork type is not available, the panel shows the type's name (e.g. "Back Cover") as a placeholder
+- Classic: if a requested artwork type is not available, the panel shows the type's name (e.g. "Back Cover") as a placeholder; Hero starts on the track's front cover instead, and a track with no art shows a music note
 
 ## Links
 

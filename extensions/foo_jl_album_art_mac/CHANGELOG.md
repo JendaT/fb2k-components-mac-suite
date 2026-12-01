@@ -4,6 +4,13 @@ All notable changes to Album Art (Extended) will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, the arrow keys or a swipe; Slideshow on by default.
+- **Text**: title, artist and album update on tag edits and radio stream titles.
+
+### Changed
+- **Default view**: Hero is the default for every panel that hasn't chosen one; Classic View is in the right-click menu.
+
 ### Fixed
 - **Quit**: no crash when foobar2000 quits right after a track change.
 

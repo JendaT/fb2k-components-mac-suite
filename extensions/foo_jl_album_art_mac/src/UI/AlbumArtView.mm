@@ -164,6 +164,17 @@ static NSSize CancelButtonTextSize(void) {
     NSRect bounds = self.bounds;
     CGFloat footerH = self.footerAnimatedHeight;
 
+    // The Hero view draws the art area; only the footer is drawn here.
+    if (self.heroMode) {
+        if (footerH > 0) {
+            NSRect footerRect = [self currentFooterRect];
+            if (NSIntersectsRect(dirtyRect, footerRect)) {
+                [self drawFooterInRect:footerRect];
+            }
+        }
+        return;
+    }
+
     // Calculate artwork area (above footer)
     NSRect artworkRect = bounds;
     if (footerH > 0) {
@@ -383,14 +394,14 @@ static NSSize CancelButtonTextSize(void) {
 
 - (void)mouseEntered:(NSEvent *)event {
     self.isHovering = YES;
-    [self animateArrowOpacity:1.0];
+    if (!self.heroMode) [self animateArrowOpacity:1.0];
 }
 
 - (void)mouseExited:(NSEvent *)event {
     self.isHovering = NO;
     self.isOverLeftArrow = NO;
     self.isOverRightArrow = NO;
-    [self animateArrowOpacity:0.0];
+    if (!self.heroMode) [self animateArrowOpacity:0.0];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
@@ -448,8 +459,8 @@ static NSSize CancelButtonTextSize(void) {
         return;
     }
 
-    // Check if clicking on arrows
-    if (self.isHovering) {
+    // Check if clicking on arrows (Classic only: the Hero has its own)
+    if (self.isHovering && !self.heroMode) {
         if (self.canNavigatePrevious && location.x < kArrowWidth) {
             if ([self.delegate respondsToSelector:@selector(albumArtViewNavigatePrevious:)]) {
                 [self.delegate albumArtViewNavigatePrevious:self];
@@ -504,13 +515,67 @@ static NSSize CancelButtonTextSize(void) {
 }
 
 - (void)setCanNavigatePrevious:(BOOL)canNavigatePrevious {
-    _canNavigatePrevious = canNavigatePrevious;
+    _canNavigatePrevious = canNavigatePrevious && !self.heroMode;
     [self setNeedsDisplay:YES];
 }
 
 - (void)setCanNavigateNext:(BOOL)canNavigateNext {
-    _canNavigateNext = canNavigateNext;
+    _canNavigateNext = canNavigateNext && !self.heroMode;
     [self setNeedsDisplay:YES];
+}
+
+#pragma mark - Hero
+
+- (void)setHeroMode:(BOOL)heroMode {
+    _heroMode = heroMode;
+    if (heroMode) {
+        _canNavigatePrevious = NO;
+        _canNavigateNext = NO;
+        self.isOverLeftArrow = NO;
+        self.isOverRightArrow = NO;
+        self.arrowOpacity = 0;
+    }
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setHeroView:(NSView *)heroView {
+    if (_heroView == heroView) return;
+    [_heroView removeFromSuperview];
+    _heroView = heroView;
+    if (heroView) {
+        heroView.translatesAutoresizingMaskIntoConstraints = YES;
+        heroView.autoresizingMask = NSViewNotSizable;
+        [self addSubview:heroView];
+        [self layoutHeroView];
+    }
+}
+
+// The art area: the bounds less the footer.
+- (void)layoutHeroView {
+    if (!_heroView) return;
+    NSRect bounds = self.bounds;
+    NSRect frame = NSMakeRect(0, 0, bounds.size.width, MAX(0, bounds.size.height - self.footerAnimatedHeight));
+    if (!NSEqualRects(_heroView.frame, frame)) {
+        _heroView.frame = frame;
+    }
+}
+
+- (void)layout {
+    [super layout];
+    [self layoutHeroView];
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
+    [super resizeSubviewsWithOldSize:oldSize];
+    [self layoutHeroView];
+}
+
+- (void)setFooterState:(AlbumArtFooterState)footerState {
+    BOOL changed = _footerState != footerState;
+    _footerState = footerState;
+    if (changed && [self.delegate respondsToSelector:@selector(albumArtViewFooterStateDidChange:)]) {
+        [self.delegate albumArtViewFooterStateDidChange:self];
+    }
 }
 
 #pragma mark - Footer Drawing
@@ -772,6 +837,7 @@ static NSSize CancelButtonTextSize(void) {
         self.footerAnimatedHeight = targetHeight;
         [self setNeedsDisplay:YES];
     }
+    [self layoutHeroView];
 }
 
 - (void)showSearchProgress:(NSString *)message {
