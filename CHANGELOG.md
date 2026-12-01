@@ -489,6 +489,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Column metadata consolidated into a single source of truth; dead QueueHeaderView removed; real component GUIDs and corrected metadata
 
 #### Fixed
+- **Resume after restart jumped playlists**: The resumed track is re-queued at its playlist position, so playback continues there (e.g. the rest of the album) instead of an unrelated playlist
 - Build failure after shared UIStyles.h dropped `selectedBackgroundColorForGlass()`; selection now uses `selectedBackgroundColor()` like SimPlaylist
 - Code review cleanups: duration formatting UB on malformed track lengths, duplicated title-format error handling, orphan sentinel consistency, selection recolor efficiency
 - Reorder debounce flag never suppressed callbacks (redundant double reload per reorder); reorder now exception-safe with stale items re-added as orphans; SimPlaylist drops validate the source playlist index
