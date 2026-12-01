@@ -17,7 +17,7 @@ inline void downmixToStereo(const float *in, size_t frames, unsigned channels, s
     out.clear();
     if (!in || frames == 0 || channels == 0) return;
     out.resize(frames * 2);
-    auto clamp = [](float v) { return v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v); };
+    auto clamp = [](float v) { if (v != v) return 0.0f; return v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v); };
     for (size_t f = 0; f < frames; f++) {
         const float *s = in + f * channels;
         float l, r;
