@@ -94,6 +94,36 @@ static NSString* JLShellBandRegionText(const std::optional<jlshell::Region>& reg
                                       : JLShellString(region->element);
 }
 
+/// Where the controls are, for log lines (P13b): "playback_controls (bar)",
+/// "(sidebar footer)", "(middle footer)", "(inspector footer)", or under
+/// Waveform on top with a side chosen that has no column, "(bar; sidebar
+/// hidden)" or "(bar; no sidebar)"; "none" without controls.
+static NSString* JLShellControlsText(const jlshell::ShellPlan& plan, jlshell::Preset preset, jlshell::ControlsPlace place) {
+    if (!plan.controls) return @"none";
+    NSString* name = JLShellString(plan.controls->element);
+    if (plan.controlsColumn != jlshell::Column::None) {
+        return [NSString stringWithFormat:@"%@ (%s footer)", name, jlshell::columnName(plan.controlsColumn)];
+    }
+    if (plan.controlsEdge == jlshell::Edge::Top) return [name stringByAppendingString:@" (top)"];
+    const BOOL side = place == jlshell::ControlsPlace::Sidebar || place == jlshell::ControlsPlace::Inspector;
+    if (!plan.tabs && preset == jlshell::Preset::WaveTop && side) {
+        const BOOL inspector = place == jlshell::ControlsPlace::Inspector;
+        const BOOL present = inspector ? plan.inspector.has_value() : plan.sidebar.has_value();
+        NSString* sideName = inspector ? @"inspector" : @"sidebar";
+        return [NSString stringWithFormat:present ? @"%@ (bar; %@ hidden)" : @"%@ (bar; no %@)", name, sideName];
+    }
+    return [name stringByAppendingString:@" (bar)"];
+}
+
+/// The layout names `plan` puts in the band on `edge`; nil for none.
+static NSString* JLShellControlsOnEdge(const jlshell::ShellPlan& plan, jlshell::Edge edge) {
+    return (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
+}
+
+static NSString* JLShellSeekbarOnEdge(const jlshell::ShellPlan& plan, jlshell::Edge edge) {
+    return (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
+}
+
 /// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)";
 /// then the variants when set: ", clear", ", frosted (increase contrast)",
 /// ", large corners".
@@ -270,6 +300,15 @@ static void JLShellShowPreferences(void) {
     JLShellPagesViewController* _tabsPages; // tabs mode: the pages _content shows
     NSMutableArray<JLShellBandViewController*>* _bands;
     NSArray<NSLayoutConstraint*>* _rowConstraints;  // the split's top and bottom, rebuilt with the bands
+    // Playback Controls in a column footer (P13b, Waveform on top).
+    JLShellBandViewController* _footerBand;       // nil while the controls are in the bar
+    __weak JLShellFoldViewController* _footerFold; // the column holding it
+    jlshell::ControlsPlace _controlsPlace;  // the stored place, for log lines; the plan holds the result
+    // The column holding the controls: the built plan's, and during an apply
+    // the target's from before the side steps, so a side shown or rebuilt
+    // for them gets their width.
+    jlshell::Column _holdingColumn;
+    CGFloat _controlsWidthBefore[2];  // sidebar, inspector: its width before it held the controls; 0 for none
     JLShellFrameMeter* _meter;
     BOOL _windowTurnPassed;   // one turn after the shell reached a window
     BOOL _widthsSettled;      // initial widths applied, or the user dragged a divider first
@@ -305,7 +344,9 @@ static void JLShellShowPreferences(void) {
     const jlshell::ShellSettings settings = [self settingsForPlan];
     _preset = settings.preset;
     _paneMode = settings.paneMode;
+    _controlsPlace = settings.controlsPlace;
     _plan = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
+    _holdingColumn = _plan.controlsColumn;
     _look = [self currentLookFor:_plan];
     root.fullBleed = _plan.fullBleed;
 
@@ -325,6 +366,10 @@ static void JLShellShowPreferences(void) {
     }
     [self buildSplit];
     [self buildBandsForPlan:_plan];
+    [self attachControlsFooterForPlan:_plan];
+    // A side holding the controls from launch gives back its remembered width when they leave.
+    if (_holdingColumn == jlshell::Column::Sidebar) _controlsWidthBefore[0] = [self rememberedWidthForInspector:NO holding:NO];
+    if (_holdingColumn == jlshell::Column::Inspector) _controlsWidthBefore[1] = [self rememberedWidthForInspector:YES holding:NO];
 
     // --- Frame meter (meter=1) ----------------------------------------------
     if (_plan.meter) {
@@ -373,7 +418,7 @@ static void JLShellShowPreferences(void) {
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
                 JLShellRegionText(_plan.inspector), (_plan.inspector && !_plan.inspectorShown) ? @" (hidden)" : @"",
-                JLShellBandRegionText(_plan.controls, _plan.controlsEdge),
+                JLShellControlsText(_plan, _preset, _controlsPlace),
                 JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
                 [self paneModeText],
                 JLShellListText(_plan.sidebarDrawer), JLShellListText(_plan.inspectorDrawer),
@@ -535,11 +580,14 @@ static void JLShellShowPreferences(void) {
     return [[JLShellPagesViewController alloc] initWithPageElements:elements titles:titles diagnostics:plan.meter];
 }
 
-/// Tears down every band, then builds one per edge in use for `plan`, in the
-/// same turn: the bottom bar, and the top band when a region is on Top. The
-/// split sits between them, kGap from each; without a top band its top
-/// follows the top-offset rule (below a full-bleed titlebar), without a bar
-/// its bottom sits kGap above the root's. Tabs mode: the split at the root's
+/// Builds one band per edge in use for `plan`, in the same turn: the bottom
+/// bar, and the top band when a region is on Top. A band already holding
+/// what `plan` puts on its edge stays (the top band survives a controls
+/// move, P13b); every other band is torn down before any new one is
+/// created, so Playback Controls never has two instances at once. The split
+/// sits between them, kGap from each; without a top band its top follows
+/// the top-offset rule (below a full-bleed titlebar), without a bar its
+/// bottom sits kGap above the root's. Tabs mode: the split at the root's
 /// edges, as in 0.2.0.
 - (void)buildBandsForPlan:(const jlshell::ShellPlan&)plan {
     NSView* root = self.view;
@@ -547,14 +595,24 @@ static void JLShellShowPreferences(void) {
 
     if (_rowConstraints) [NSLayoutConstraint deactivateConstraints:_rowConstraints];
     _rowConstraints = nil;
-    for (JLShellBandViewController* band in _bands) {
+    JLShellBandViewController* top = nil;
+    JLShellBandViewController* bottom = nil;
+    for (JLShellBandViewController* band in [_bands copy]) {
+        if ([band holdsControls:JLShellControlsOnEdge(plan, band.edge) seekbar:JLShellSeekbarOnEdge(plan, band.edge)]) {
+            if (band.edge == jlshell::Edge::Top) {
+                top = band;
+            } else {
+                bottom = band;
+            }
+            continue;
+        }
         [band removeFromView];  // disappear callbacks while still a child
         [band removeFromParentViewController];
+        [_bands removeObject:band];
     }
-    [_bands removeAllObjects];
 
-    JLShellBandViewController* top = [self addBandOnEdge:jlshell::Edge::Top plan:plan];
-    JLShellBandViewController* bottom = [self addBandOnEdge:jlshell::Edge::Bottom plan:plan];
+    if (!top) top = [self addBandOnEdge:jlshell::Edge::Top plan:plan];
+    if (!bottom) bottom = [self addBandOnEdge:jlshell::Edge::Bottom plan:plan];
 
     NSMutableArray<NSLayoutConstraint*>* rows = [NSMutableArray array];
     if (top) {
@@ -577,8 +635,8 @@ static void JLShellShowPreferences(void) {
 /// The band for the regions `plan` puts on `edge`, placed in the root; nil
 /// when none is there.
 - (nullable JLShellBandViewController*)addBandOnEdge:(jlshell::Edge)edge plan:(const jlshell::ShellPlan&)plan {
-    NSString* controls = (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
-    NSString* seekbar = (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
+    NSString* controls = JLShellControlsOnEdge(plan, edge);
+    NSString* seekbar = JLShellSeekbarOnEdge(plan, edge);
     if (!controls && !seekbar) return nil;
     JLShellBandViewController* band = [[JLShellBandViewController alloc] initWithControls:controls
                                                                                   seekbar:seekbar
@@ -588,6 +646,167 @@ static void JLShellShowPreferences(void) {
     [band placeInView:self.view];
     [_bands addObject:band];
     return band;
+}
+
+#pragma mark - Controls footer (P13b)
+
+/// The fold for `column`: the sidebar's or inspector's container, or the
+/// content column; nil for None or a column that isn't there.
+- (nullable JLShellFoldViewController*)foldForColumn:(jlshell::Column)column {
+    switch (column) {
+        case jlshell::Column::Sidebar: return [self sideOfItem:_sidebarItem];
+        case jlshell::Column::Middle: return _column;
+        case jlshell::Column::Inspector: return [self sideOfItem:_inspectorItem];
+        case jlshell::Column::None: break;
+    }
+    return nil;
+}
+
+/// Puts Playback Controls' footer on the column `plan` holds them in; does
+/// nothing when it is already there or `plan` keeps them in the bar. A side
+/// narrower than its new minimum is widened one turn later, once the split
+/// has laid out.
+- (void)attachControlsFooterForPlan:(const jlshell::ShellPlan&)plan {
+    JLShellFoldViewController* fold = (plan.tabs || !plan.controls) ? nil : [self foldForColumn:plan.controlsColumn];
+    if (!fold || (_footerBand && _footerFold == fold)) return;
+    if (_footerBand) [self detachControlsFooter];
+    JLShellBandViewController* band =
+        [[JLShellBandViewController alloc] initFooterWithControls:JLShellString(plan.controls->element)
+                                                           column:plan.controlsColumn
+                                                            style:[self bandStyleFor:plan]];
+    // Hosts the controls now; an open bottom is fitted to the column this
+    // plan gives first (before the window point nothing is prepared to fit).
+    NSView* root = self.view;
+    [fold setFooterBand:band column:jlshell::splitHeightFor(plan, NSHeight(root.bounds), root.safeAreaInsets.top)];
+    _footerBand = band;
+    _footerFold = fold;
+    if (plan.controlsColumn != jlshell::Column::Middle && _windowTurnPassed) {
+        const BOOL inspector = plan.controlsColumn == jlshell::Column::Inspector;
+        __weak JLShellController* weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf widenControlsSide:inspector];
+        });
+    }
+}
+
+/// Takes the footer out of its column, its view leaving the window first.
+- (void)detachControlsFooter {
+    [_footerFold setFooterBand:nil column:0];
+    _footerBand = nil;
+    _footerFold = nil;
+}
+
+/// The side holding the controls, widened to its minimum if it is narrower
+/// (a safety net: raising the minimum normally widens it).
+- (void)widenControlsSide:(BOOL)inspector {
+    NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
+    if (_holdingColumn != (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar) || !item || item.collapsed) return;
+    NSView* arranged = [self arrangedViewOfItem:item];
+    if (!arranged || NSWidth(arranged.frame) >= item.minimumThickness - 0.5) return;
+    JLShellLog([NSString stringWithFormat:@"controls: %@ widened %.0f -> %.0f", inspector ? @"inspector" : @"sidebar",
+                NSWidth(arranged.frame), item.minimumThickness]);
+    [self setWidth:item.minimumThickness ofSideItem:item];
+}
+
+/// Each side's minimum for `plan`: a side holding the controls gets
+/// controlsSideMinimum (320 where the window has room, never growing it),
+/// the other its usual one. Before the split has a width (launch) a holding
+/// side keeps its usual minimum; the window point applies it.
+- (void)applyControlsSideMetrics:(const jlshell::ShellPlan&)plan {
+    if (plan.tabs) return;
+    const CGFloat splitWidth = NSWidth(_split.splitView.bounds);
+    for (int i = 0; i < 2; ++i) {
+        const BOOL inspector = i == 1;
+        NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
+        if (!item) continue;
+        const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+        CGFloat minimum = metrics.minimum;
+        if (plan.controlsColumn == (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar) && splitWidth > 0) {
+            NSSplitViewItem* other = inspector ? _sidebarItem : _inspectorItem;
+            const bool otherShown = other && (inspector ? plan.sidebarShown : plan.inspectorShown);
+            CGFloat otherWidth = 0;
+            if (otherShown) {
+                // The wider of what it has and what it gets, while it may be animating.
+                otherWidth = [self wantedWidthForInspector:!inspector];
+                NSView* arranged = other.collapsed ? nil : [self arrangedViewOfItem:other];
+                if (arranged) otherWidth = MAX(otherWidth, NSWidth(arranged.frame));
+            }
+            minimum = jlshell::controlsSideMinimum(splitWidth, otherWidth, otherShown, metrics);
+        }
+        if (item.minimumThickness != minimum) item.minimumThickness = minimum;
+    }
+}
+
+/// A side that stops holding the controls: its usual minimum, and the width
+/// it had before they came, unless the user dragged it wider meanwhile.
+/// Synchronous, before any side step: a side about to fold away or be
+/// rebuilt then comes back at that width.
+- (void)releaseControlsSide:(BOOL)inspector {
+    NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
+    const CGFloat before = _controlsWidthBefore[inspector ? 1 : 0];
+    _controlsWidthBefore[inspector ? 1 : 0] = 0;
+    if (!item) return;
+    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    const CGFloat heldMinimum = item.minimumThickness;
+    item.minimumThickness = metrics.minimum;
+    NSView* arranged = item.collapsed ? nil : [self arrangedViewOfItem:item];
+    if (!arranged || before <= 0) return;
+    const CGFloat width = NSWidth(arranged.frame);
+    if (width > heldMinimum + 0.5 || fabs(width - before) < 0.5) return;  // dragged wider: the user's width stays
+    [self setWidth:before ofSideItem:item];
+    JLShellLog([NSString stringWithFormat:@"controls: %@ back to %.0f", inspector ? @"inspector" : @"sidebar", before]);
+}
+
+/// Before the side steps (review 4): the footer leaves now, before any side
+/// collapses or is rebuilt, unless `target` keeps it in the same column with
+/// the same elements; a side that stops holding it gets its metrics and
+/// width back; a side about to hold it gets its raised minimum, so showing
+/// it lands at 320 (or the room the window has).
+- (void)detachControlsFor:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
+    const jlshell::Column built = _plan.controlsColumn;
+    const jlshell::Column next = target.controlsColumn;
+    const BOOL sideRebuilt = (next == jlshell::Column::Sidebar && (changes & jlshell::SidebarElement)) ||
+                             (next == jlshell::Column::Inspector && (changes & jlshell::InspectorElement));
+    const BOOL keeps = next == built && target.controls == _plan.controls && !sideRebuilt;
+    if (_footerBand && !keeps) [self detachControlsFooter];
+    for (int i = 0; i < 2; ++i) {
+        const BOOL inspector = i == 1;
+        const jlshell::Column column = inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar;
+        if (built == column && next != column) [self releaseControlsSide:inspector];
+        if (next == column && built != column) {
+            NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
+            NSView* arranged = (item && !item.collapsed) ? [self arrangedViewOfItem:item] : nil;
+            _controlsWidthBefore[i] = arranged ? NSWidth(arranged.frame) : [self rememberedWidthForInspector:inspector holding:NO];
+        }
+    }
+    _holdingColumn = next;
+    [self applyControlsSideMetrics:target];
+}
+
+/// After the side steps: every fold fitted to the column it is about to have
+/// (the D381 class: the bar coming back costs every column 84 pt), the bands
+/// whose regions change rebuilt, then the footer attached to its column.
+- (void)applyBandsAndControls:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
+    NSView* root = self.view;
+    const CGFloat column = jlshell::splitHeightFor(target, NSHeight(root.bounds), root.safeAreaInsets.top);
+    // The fold about to get the footer is fitted when it does (setFooterBand:column:).
+    JLShellFoldViewController* receiving = [self foldForColumn:target.controlsColumn];
+    if (receiving == _footerFold) receiving = nil;
+    const struct {
+        JLShellFoldViewController* fold;
+        jlshell::Column column;
+    } folds[] = {
+        {[self sideOfItem:_sidebarItem], jlshell::Column::Sidebar},
+        {_column, jlshell::Column::Middle},
+        {[self sideOfItem:_inspectorItem], jlshell::Column::Inspector},
+    };
+    for (const auto& entry : folds) {
+        if (entry.fold && entry.fold != receiving) {
+            [entry.fold fitOpenFoldToColumn:column footer:target.controlsColumn == entry.column];
+        }
+    }
+    if (changes & jlshell::Band) [self buildBandsForPlan:target];
+    [self attachControlsFooterForPlan:target];
 }
 
 #pragma mark - Live apply
@@ -615,9 +834,13 @@ static void JLShellShowPreferences(void) {
     }
     const BOOL leftOutChanged = target.leftOut != _plan.leftOut;  // diagnostics only, not in diff
 
-    // Apply order: Chrome, Restyle, Sidebar, Inspector, drawers, Pages, Band, Pane.
+    // Apply order: Chrome, Restyle, controls detach, Sidebar, Inspector,
+    // drawers, Pages, bands and controls, Pane.
     if (changes & jlshell::Chrome) [self applyFullBleed:target.fullBleed];
     if (changes & jlshell::Restyle) [self applyLook:target];
+    const unsigned controlsDetach = jlshell::Controls | jlshell::Band | jlshell::SidebarShown | jlshell::SidebarElement |
+                                    jlshell::InspectorShown | jlshell::InspectorElement;
+    if (changes & controlsDetach) [self detachControlsFor:target changes:changes];
     if (changes & (jlshell::SidebarShown | jlshell::SidebarElement)) {
         [self applySide:NO target:target elementChanged:(changes & jlshell::SidebarElement) != 0];
     }
@@ -630,9 +853,12 @@ static void JLShellShowPreferences(void) {
         [[self sideOfItem:_inspectorItem] setDrawerElements:JLShellNames(target.inspectorDrawer)];
     }
     if (changes & jlshell::Pages) [_column showPages:[self pagesForPlan:target]];
+    // A side rebuilt above gets its controls minimum here.
+    if (changes & controlsDetach) [self applyControlsSideMetrics:target];
     // Elements or edges: Playback Controls and the seekbar come back in their
-    // new slots; the pages and sides are untouched.
-    if (changes & jlshell::Band) [self buildBandsForPlan:target];
+    // new slots (a band whose regions stay is kept); the controls' footer
+    // goes on its column. The pages and sides are untouched.
+    if (changes & (jlshell::Band | jlshell::Controls)) [self applyBandsAndControls:target changes:changes];
     // The pane's panels: kept where the element stays, parked when a mode
     // switch takes a kept one out, the pane item gone with an empty list,
     // created folded from none; the overlay created, shown or hidden.
@@ -645,16 +871,17 @@ static void JLShellShowPreferences(void) {
     _plan = target;
     _preset = settings.preset;
     _paneMode = settings.paneMode;
+    _controlsPlace = settings.controlsPlace;
     // A mode chosen from a menu: the pane opens in it (choosing the current
     // mode just opens it).
     if (_openPaneAfterApply) {
         _openPaneAfterApply = NO;
         if (_column.hasPane && !_column.paneOpen) [_column togglePane:nil];
     }
-    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ pane mode=%@ pane=%@)",
+    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ controls=%@ pane mode=%@ pane=%@)",
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                JLShellLookText(target, _look), target.fullBleed ? @"on" : @"off", [self paneModeText],
-                [self paneStateText]]);
+                JLShellLookText(target, _look), target.fullBleed ? @"on" : @"off",
+                JLShellControlsText(target, _preset, _controlsPlace), [self paneModeText], [self paneStateText]]);
     // As on the start line, whenever the list changes ("none" once it empties).
     if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
 }
@@ -728,6 +955,7 @@ static void JLShellShowPreferences(void) {
         _canvas = canvas;
     }
     for (JLShellBandViewController* band in _bands) band.style = [self bandStyleFor:plan];
+    _footerBand.style = [self bandStyleFor:plan];
     for (NSSplitViewItem* item in _split.splitViewItems) {
         if ([item.viewController isKindOfClass:[JLShellPanelViewController class]]) {
             ((JLShellPanelViewController*)item.viewController).look = look;
@@ -779,7 +1007,11 @@ static void JLShellShowPreferences(void) {
             // after its teardown); a bare view stands in, and no viewDidLoad runs.
             item.viewController.view = [[NSView alloc] initWithFrame:NSZeroRect];
         } else if (side) {
-            [side tearDown];  // the element and every created drawer tab
+            [side tearDown];  // the element, every created drawer tab and a footer it still holds
+            if (_footerFold == side) {
+                _footerBand = nil;
+                _footerFold = nil;
+            }
         } else {
             [[self slotControllerOfItem:item] tearDown];
         }
@@ -864,11 +1096,18 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Side widths
 
-/// The remembered width of a side, or its initial width. Tabs mode keeps
-/// 0.2.0's behaviour: initial widths, nothing remembered.
+/// The remembered width of a side, or its initial width; at least 320 (or
+/// its maximum) while it holds the controls (sideMetricsHoldingControls).
+/// Tabs mode keeps 0.2.0's behaviour: initial widths, nothing remembered.
 - (CGFloat)wantedWidthForInspector:(BOOL)inspector {
-    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
-    if (_plan.tabs) return metrics.initial;
+    return [self rememberedWidthForInspector:inspector
+                                     holding:_holdingColumn == (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar)];
+}
+
+- (CGFloat)rememberedWidthForInspector:(BOOL)inspector holding:(BOOL)holding {
+    const jlshell::SideMetrics& base = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    if (_plan.tabs) return base.initial;
+    const jlshell::SideMetrics metrics = holding ? jlshell::sideMetricsHoldingControls(base) : base;
     const char* key = inspector ? jlshell::keys::kInspectorWidth : jlshell::keys::kSidebarWidth;
     return jlshell::sideWidth(jlshell_config::loadInt(key, 0), metrics);
 }
@@ -906,6 +1145,16 @@ static void JLShellShowPreferences(void) {
     if (_plan.tabs) return;
     NSView* sidebar = (_sidebarItem && !_sidebarItem.collapsed) ? [self arrangedViewOfItem:_sidebarItem] : nil;
     NSView* inspector = (_inspectorItem && !_inspectorItem.collapsed) ? [self arrangedViewOfItem:_inspectorItem] : nil;
+    // A side at the minimum the controls gave it keeps its own remembered
+    // width (dragging the other divider saves both).
+    if (sidebar && _holdingColumn == jlshell::Column::Sidebar &&
+        NSWidth(sidebar.frame) <= _sidebarItem.minimumThickness + 0.5) {
+        sidebar = nil;
+    }
+    if (inspector && _holdingColumn == jlshell::Column::Inspector &&
+        NSWidth(inspector.frame) <= _inspectorItem.minimumThickness + 0.5) {
+        inspector = nil;
+    }
     if (sidebar) jlshell_config::saveInt(jlshell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
     if (inspector) jlshell_config::saveInt(jlshell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
     if (sidebar || inspector) {
@@ -962,6 +1211,8 @@ static void JLShellShowPreferences(void) {
         if (!strongSelf || strongSelf->_windowTurnPassed) return;
         strongSelf->_windowTurnPassed = YES;
         [strongSelf applyInitialWidths];
+        // A side holding the controls from launch: its minimum, now the split has a width.
+        [strongSelf applyControlsSideMetrics:strongSelf->_plan];
         // Independently of whether the widths fit yet. A hidden side isn't
         // loaded by this; it finishes on its first show.
         [strongSelf->_column preparePane];

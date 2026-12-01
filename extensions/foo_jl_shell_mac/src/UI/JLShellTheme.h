@@ -30,8 +30,9 @@ jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners
 /// Solid canvas: #E5E5EA light, #0B0B0C dark.
 NSColor* JLShellCanvasColor(void);
 
-/// Panel fill: controlBackgroundColor (Album Art's own fill, so its page is
-/// seamless in Solid); at alpha 0.62 for Glass, 0.40 for Clear glass.
+/// Panel fill: controlBackgroundColor, Album Art Classic's own fill (so its
+/// page is seamless in Solid). Hero draws its own background from the art,
+/// or none without art. At alpha 0.62 for Glass, 0.40 for Clear glass.
 NSColor* JLShellPanelFillColor(const jlshell::EffectiveLook& look);
 
 /// The hairline inside a panel's edge: black 0.07 light, white 0.08 dark;

@@ -346,6 +346,132 @@ static void testOverflowPinPriorities() {
     CHECK(kOverflowPinHeightPriority > 250);
 }
 
+// --- the column footer (P13b) -------------------------------------------------
+
+static void testColumnFooterSlot() {
+    CHECK(kColumnFooterHeight == 76 && kColumnFooterHeight == bandHeight(Edge::Bottom));
+    CHECK(kColumnFooterReserve == 84);
+    CHECK(columnFooterSlot(320) == (SlotFrame{8, 8, 304, 60}));
+    CHECK(columnFooterSlot(380) == (SlotFrame{8, 8, 364, 60}));
+    CHECK(columnFooterSlot(888) == (SlotFrame{8, 8, 872, 60}));
+    CHECK(columnFooterSlot(16) == (SlotFrame{8, 8, 0, 60}));
+    CHECK(columnFooterSlot(10) == (SlotFrame{8, 8, 0, 60}));  // never negative
+    CHECK(columnFooterSlot(0).width == 0);
+    // The same slot height as the bar's, which Playback Controls' stacked
+    // group (16 + 4 + 32 = 52) is tested against.
+    CHECK(columnFooterSlot(320).height == bandSlotHeight(Edge::Bottom));
+    CHECK(16 + 4 + 32 <= columnFooterSlot(320).height);
+}
+
+static void testControlsColumnWidth() {
+    // Playback Controls' stacked row 2: buttons 3 x 28 + 32 + 3 x 6 = 134,
+    // then 12 to the time label, at least 12 to the volume, volume 80.
+    CHECK(kControlsFixedWidth == 134 + 12 + 12 + 80);
+    // The measured "9:59 / 9:59" (63) fits the time label's room.
+    CHECK(63 <= kControlsTimeWidth);
+    CHECK(kControlsFixedWidth + kControlsTimeWidth + 2 * kFooterPaddingX == 320);
+    CHECK(kControlsColumnMinWidth == 320);
+    CHECK(kControlsColumnMinWidth <= kSidebarMetrics.maximum);
+    CHECK(kControlsColumnMinWidth <= kInspectorMetrics.maximum);
+    // A side at that width leaves the time label exactly its room.
+    CHECK(columnFooterSlot(kControlsColumnMinWidth).width - kControlsFixedWidth == kControlsTimeWidth);
+    // The content column's minimum holds the footer too.
+    CHECK(kContentMin >= kControlsColumnMinWidth);
+}
+
+static void testSideMetricsHoldingControls() {
+    const SideMetrics sidebar = sideMetricsHoldingControls(kSidebarMetrics);
+    CHECK(sidebar.minimum == 320 && sidebar.maximum == 320 && sidebar.initial == 320);
+    CHECK(sidebar.holding == kSidebarMetrics.holding);
+    const SideMetrics inspector = sideMetricsHoldingControls(kInspectorMetrics);
+    CHECK(inspector.minimum == 320 && inspector.maximum == 380 && inspector.initial == 320);
+    CHECK(inspector.holding == kInspectorMetrics.holding);
+    // A side whose maximum is under 320 is raised to its maximum only.
+    const SideMetrics narrow = sideMetricsHoldingControls(SideMetrics{150, 300, 200, 260});
+    CHECK(narrow.minimum == 300 && narrow.maximum == 300 && narrow.initial == 300);
+    // A side already wider keeps its own.
+    const SideMetrics wide = sideMetricsHoldingControls(SideMetrics{340, 500, 400, 260});
+    CHECK(wide.minimum == 340 && wide.maximum == 500 && wide.initial == 400);
+    // Remembered widths read through the holding metrics.
+    CHECK(sideWidth(0, sidebar) == 320 && sideWidth(240, sidebar) == 320);
+    CHECK(sideWidth(0, inspector) == 320 && sideWidth(280, inspector) == 320 && sideWidth(350, inspector) == 350);
+}
+
+static void testControlsSideMinimum() {
+    // Room above 320: 320.
+    CHECK(controlsSideMinimum(1424, 280, true, kSidebarMetrics) == 320);
+    CHECK(controlsSideMinimum(1424, 0, false, kInspectorMetrics) == 320);
+    // Room between the side's minimum and 320: the room, so the window keeps
+    // its size. 960 - 320 - 280 - 16 = 344; 900 - 320 - 280 - 16 = 284.
+    CHECK(controlsSideMinimum(960, 280, true, kSidebarMetrics) == 320);
+    CHECK(controlsSideMinimum(900, 280, true, kSidebarMetrics) == 284);
+    CHECK(controlsSideMinimum(900, 280, true, kInspectorMetrics) == 284);
+    CHECK(controlsSideMinimum(600, 0, false, kSidebarMetrics) == 272);  // 600 - 320 - 8
+    // Room below the side's own minimum: that minimum (never lo > hi).
+    CHECK(controlsSideMinimum(700, 280, true, kSidebarMetrics) == 200);
+    CHECK(controlsSideMinimum(700, 280, true, kInspectorMetrics) == 220);
+    CHECK(controlsSideMinimum(0, 0, false, kSidebarMetrics) == 200);
+    CHECK(controlsSideMinimum(-50, 300, true, kInspectorMetrics) == 220);
+    // Never above the side's maximum.
+    CHECK(controlsSideMinimum(2000, 0, false, SideMetrics{150, 300, 200, 260}) == 300);
+    // Exactly the room that leaves the content its minimum.
+    const double split = 1000, other = 280;
+    const double minimum = controlsSideMinimum(split, other, true, kSidebarMetrics);
+    CHECK(split - minimum - other - 2 * kGap >= kContentMin);
+}
+
+static void testFoldHeight() {
+    CHECK(foldHeight(770, false) == 770);
+    CHECK(foldHeight(770, true) == 686);
+    CHECK(foldHeight(84, true) == 0);
+    CHECK(foldHeight(50, true) == 0);  // never negative
+    CHECK(foldHeight(0, false) == 0);
+    // The holding column's minimums: 160 folded, 288 open, plus the footer.
+    CHECK(foldHeight(kPagesMinHeight + kColumnFooterReserve, true) == kPagesMinHeight);
+    CHECK(columnHoldsPane(foldHeight(288 + kColumnFooterReserve, true)));
+    CHECK(!columnHoldsPane(foldHeight(288 + kColumnFooterReserve - 1, true)));
+}
+
+static ShellPlan bandsPlan(Edge controls, Edge seekbar, bool tabs = false) {
+    ShellPlan plan;
+    plan.tabs = tabs;
+    if (controls != Edge::None) {
+        plan.controls = Region{"playback_controls"};
+        plan.controlsEdge = controls;
+    }
+    if (seekbar != Edge::None) {
+        plan.seekbar = Region{"waveform-seekbar"};
+        plan.seekbarEdge = seekbar;
+    }
+    return plan;
+}
+
+static void testSplitHeightFor() {
+    // The worked example (window 900, full-bleed inset 38), as
+    // testWorkedExampleRows computes it by hand.
+    CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Bottom), 900, 38) == 770);
+    CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Top), 900, 38) == 626);
+    // Controls in a column footer under Waveform on top: no bar, 84 more.
+    ShellPlan footer = bandsPlan(Edge::None, Edge::Top);
+    footer.controls = Region{"playback_controls"};
+    footer.controlsColumn = Column::Middle;
+    CHECK(splitHeightFor(footer, 900, 38) == 710);
+    CHECK(splitHeightFor(footer, 900, 38) - splitHeightFor(bandsPlan(Edge::Bottom, Edge::Top), 900, 38) ==
+          kColumnFooterReserve);
+    // The holding fold gets what it had with the bar: net 0.
+    CHECK(foldHeight(splitHeightFor(footer, 900, 38), true) == splitHeightFor(bandsPlan(Edge::Bottom, Edge::Top), 900, 38));
+    // No bands: kGap at the bottom, the top offset at the top.
+    CHECK(splitHeightFor(bandsPlan(Edge::None, Edge::None), 900, 38) == 900 - 38 - 8);
+    CHECK(splitHeightFor(bandsPlan(Edge::None, Edge::None), 900, 0) == 900 - 8 - 8);
+    // A standard titlebar (safe area 0) starts the top row kGap down.
+    CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Bottom), 900, 0) == 900 - 8 - 8 - 76 - 8);
+    // Tabs mode: the split at the root's top, kGap above its bar.
+    CHECK(splitHeightFor(bandsPlan(Edge::None, Edge::None, true), 600, 38) == 600);
+    CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Bottom, true), 600, 38) == 600 - 8 - 76 - 8);
+    // Never negative.
+    CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Top), 100, 38) == 0);
+}
+
 int main() {
     testBandHeights();
     testWhatFits();
@@ -365,6 +491,12 @@ int main() {
     testPaneItemFrames();
     testPaneFitsTheWorkedExample();
     testOverflowPinPriorities();
+    testColumnFooterSlot();
+    testControlsColumnWidth();
+    testSideMetricsHoldingControls();
+    testControlsSideMinimum();
+    testFoldHeight();
+    testSplitHeightFor();
     std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

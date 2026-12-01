@@ -2,8 +2,9 @@
 //  JLShellPreferences.h
 //  foo_jl_shell
 //
-//  Preferences > Display > JL Shell: layout preset, panels, drawer tabs and
-//  appearance.
+//  Preferences > Display > JL Shell: layout preset, where the playback
+//  controls sit under Waveform on top, panels, drawer tabs and appearance,
+//  in a scroll view.
 //  Each change writes one key and posts JLShellSettingsChangedNotification,
 //  so open shells apply it live. Opening the page writes nothing.
 //

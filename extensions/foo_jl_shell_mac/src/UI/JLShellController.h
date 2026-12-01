@@ -22,8 +22,10 @@
 //
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
-//    preset, the sides, the sidebar's and the Playlist page's elements, the
-//    look, full-bleed, the visualisations and the drawers' tabs; the layout
+//    preset, where Playback Controls sits under "Waveform on top" (the bar,
+//    or a footer at the bottom of a column, P13b), the sides, the sidebar's
+//    and the Playlist page's elements, the look, full-bleed, the
+//    visualisations and the drawers' tabs; the layout
 //    line's region parameters count only under "From the layout line".
 //    Changes apply live; only the parts that changed are rebuilt.
 //  - mode=tabs: the shell as a tab manager inside a classic layout; reads

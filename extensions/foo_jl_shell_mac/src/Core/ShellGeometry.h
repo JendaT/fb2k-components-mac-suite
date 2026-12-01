@@ -20,6 +20,12 @@
 //    gets equal shares and lowered minimums (openPaneMinimums); its items
 //    sit side by side, kPaneItemGap apart, a Square item no wider than the
 //    pane is tall.
+//  - a column footer (P13b, Waveform on top) holds Playback Controls at the
+//    bottom of the sidebar, the middle column or the inspector: 76 tall like
+//    the bar, its slot padded 8 on every side (60 tall, the bar slot's
+//    height), kGap below the column's panels, which give up 84. A side
+//    holding it is at least 320 wide where the window has room, so the
+//    stacked controls' time label keeps 66 of the slot's 304.
 //
 
 #pragma once
@@ -74,6 +80,22 @@ inline constexpr double kPaneItemGap = 8;
 inline constexpr float kOverflowPinWidthPriority = 259;
 inline constexpr float kOverflowPinHeightPriority = 250.5f;
 
+// The column footer (P13b).
+inline constexpr double kColumnFooterHeight = kBottomBarHeight;          // 76
+inline constexpr double kFooterPaddingX = 8;
+inline constexpr double kFooterPaddingY = 8;                            // slot 60 tall
+inline constexpr double kColumnFooterReserve = kColumnFooterHeight + kGap;  // 84: the footer and the gap above it
+/// Playback Controls' stacked row 2 without its time label (its
+/// kStackedFixedWidth: buttons 134, gaps 12 + 12, volume 80).
+inline constexpr double kControlsFixedWidth = 238;
+/// The time label's room: "9:59 / 9:59" at 11 pt monospaced digits fits in
+/// 63 (measured), plus 3 for font differences across macOS versions.
+/// "59:59 / 59:59" needs 77 and truncates at this width.
+inline constexpr double kControlsTimeWidth = 66;
+/// A side holding the controls: the fixed row, the time and the footer's
+/// padding, 320 (the sidebar's maximum).
+inline constexpr double kControlsColumnMinWidth = kControlsFixedWidth + kControlsTimeWidth + 2 * kFooterPaddingX;
+
 /// Band height for the regions on `edge`: Bottom 76, Top 136, None 0.
 double bandHeight(Edge edge);
 /// A slot's height inside that band: the height less the vertical padding.
@@ -93,13 +115,44 @@ struct BandSlots {
 /// its region is; widths never go negative in a band too narrow for both.
 BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar);
 
+/// The controls' slot in a column footer `width` wide; y is measured from
+/// the footer's bottom: {8, 8, width - 16, 60}, the width never negative.
+SlotFrame columnFooterSlot(double width);
+
 /// Where the top row starts below the root's top: kGap, or the titlebar's
 /// safe-area inset when that is larger (full-bleed).
 double topOffset(double safeAreaTop);
 
+/// The height of the outer split (every column) for `plan` in a root
+/// `rootHeight` tall whose safe area starts `safeAreaTop` down: what the
+/// bands and gaps leave. Window mode: from the top band's bottom plus kGap
+/// (or the top offset without one) to kGap above the bar (or above the
+/// root's bottom without one). Tabs mode: from the root's top to kGap above
+/// its bar (or the root's bottom). Never negative.
+double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop);
+
+/// The height a column's fold (its panels and the gap between them) gets
+/// in a column `column` tall: all of it, or kColumnFooterReserve less with
+/// the controls' footer. Never negative.
+double foldHeight(double column, bool footer);
+
 /// A side's width from its stored state: 0 or less means the initial width;
 /// anything else is clamped to the side's minimum and maximum.
 double sideWidth(long long stored, const SideMetrics& side);
+
+/// A side's metrics while it holds the controls' footer: the minimum and
+/// the initial width raised to kControlsColumnMinWidth, or to the side's
+/// maximum when that is less; the maximum and holding priority unchanged.
+/// Sidebar 320/320/320, inspector 320/380/320.
+SideMetrics sideMetricsHoldingControls(SideMetrics side);
+
+/// The minimum to set on a side that holds the controls in a split
+/// `splitWidth` wide, beside the other side `otherWidth` wide (0 when
+/// hidden; `otherShown` says which): kControlsColumnMinWidth, but no more
+/// than the side's maximum or the room the content's kContentMin and the
+/// divider gaps leave, and never below the side's own minimum. So raising
+/// it never grows the window; with less room the footer clips.
+double controlsSideMinimum(double splitWidth, double otherWidth, bool otherShown, SideMetrics side);
 
 /// The narrowest split that holds the shown sides and the content at their
 /// minimums, with a divider gap beside each shown side. Initial widths are

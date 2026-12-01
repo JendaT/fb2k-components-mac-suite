@@ -60,8 +60,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// drawer is created folded and comes back open if it was left open.
 /// Before the view loads it only stores the list.
 - (void)setDrawerElements:(NSArray<NSString*>*)tabs;
-/// Removes the side's element and every created tab, each view leaving the
-/// window first. Call before removing the side's split item.
+/// Removes the side's element, every created tab and a footer it still
+/// holds, each view leaving the window first. Call before removing the
+/// side's split item.
 - (void)tearDown;
 @end
 

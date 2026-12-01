@@ -62,6 +62,7 @@ static void testBarBottomDefaults() {
     CHECK(isRegion(p.controls, "playback_controls"));
     CHECK(isRegion(p.seekbar, "waveform-seekbar"));
     CHECK(p.controlsEdge == Edge::Bottom);
+    CHECK(p.controlsColumn == Column::None);
     CHECK(p.seekbarEdge == Edge::Bottom);
     CHECK((p.pane == Names{"spectrum", "vectorscope"}));
     CHECK(p.look == Look::Glass);
@@ -81,6 +82,7 @@ static void testWaveTopEdges() {
     const ShellPlan p = makePlan(withPreset(Preset::WaveTop), parseLayoutParams({}), resolverMissing());
     CHECK(p.seekbarEdge == Edge::Top);
     CHECK(p.controlsEdge == Edge::Bottom);
+    CHECK(p.controlsColumn == Column::None);  // the default place is the bar (D401)
     CHECK(isRegion(p.seekbar, "waveform-seekbar"));
     CHECK(isRegion(p.controls, "playback_controls"));
     CHECK((elements(p.pages) == Names{"simplaylist", "albumart_ext"}));
@@ -738,6 +740,191 @@ static void testPlaylistChoicesDiff() {
                makePlan(withChoices(Preset::BarBottom, "plorg", "playlist"), tabsPages, all)) == 0);
 }
 
+// --- controls place (P13b, D400-D401) ---------------------------------------
+
+static ShellSettings waveTopWith(ControlsPlace place) {
+    ShellSettings s = withPreset(Preset::WaveTop);
+    s.controlsPlace = place;
+    return s;
+}
+
+static void testControlsPlaceUnderWaveTop() {
+    const LayoutParams none = parseLayoutParams({});
+    const auto all = resolverMissing();
+    const struct {
+        ControlsPlace place;
+        Column column;
+    } cases[] = {
+        {ControlsPlace::Bar, Column::None},
+        {ControlsPlace::Sidebar, Column::Sidebar},
+        {ControlsPlace::Middle, Column::Middle},
+        {ControlsPlace::Inspector, Column::Inspector},
+    };
+    for (const auto& c : cases) {
+        const ShellPlan p = makePlan(waveTopWith(c.place), none, all);
+        CHECK(isRegion(p.controls, "playback_controls"));
+        CHECK(p.controlsColumn == c.column);
+        CHECK(p.controlsEdge == (c.column == Column::None ? Edge::Bottom : Edge::None));
+        // The waveform stays in the top band wherever the controls are.
+        CHECK(isRegion(p.seekbar, "waveform-seekbar") && p.seekbarEdge == Edge::Top);
+        // Nothing else moves.
+        CHECK(p.sidebarShown && p.inspectorShown);
+        CHECK((elements(p.pages) == Names{"simplaylist", "albumart_ext"}));
+        CHECK((p.pane == Names{"spectrum", "vectorscope"}));
+    }
+}
+
+static void testControlsFallBackToTheBar() {
+    const LayoutParams none = parseLayoutParams({});
+    const auto all = resolverMissing();
+    // A hidden side: the bar (D401).
+    ShellSettings s = waveTopWith(ControlsPlace::Sidebar);
+    s.sidebar = false;
+    ShellPlan p = makePlan(s, none, all);
+    CHECK(p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    s = waveTopWith(ControlsPlace::Inspector);
+    s.inspector = false;
+    p = makePlan(s, none, all);
+    CHECK(p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    // A side whose element isn't installed has no column either.
+    p = makePlan(waveTopWith(ControlsPlace::Sidebar), none, resolverMissing({"plorg"}));
+    CHECK(!p.sidebar && p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    p = makePlan(waveTopWith(ControlsPlace::Inspector), none, resolverMissing({"biography"}));
+    CHECK(!p.inspector && p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    // The other side hidden doesn't matter.
+    s = waveTopWith(ControlsPlace::Sidebar);
+    s.inspector = false;
+    CHECK(makePlan(s, none, all).controlsColumn == Column::Sidebar);
+    // The middle column always holds them, with both sides hidden too.
+    s = waveTopWith(ControlsPlace::Middle);
+    s.sidebar = false;
+    s.inspector = false;
+    p = makePlan(s, none, all);
+    CHECK(p.controlsColumn == Column::Middle && p.controlsEdge == Edge::None);
+    p = makePlan(waveTopWith(ControlsPlace::Middle), none, resolverMissing({"plorg", "biography"}));
+    CHECK(p.controlsColumn == Column::Middle);
+}
+
+static void testControlsPlaceIgnoredElsewhere() {
+    const auto all = resolverMissing();
+    for (ControlsPlace place : {ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
+        ShellSettings s;
+        s.controlsPlace = place;
+        // Player bar at the bottom: the waveform and the controls share the bar.
+        s.preset = Preset::BarBottom;
+        ShellPlan p = makePlan(s, parseLayoutParams({}), all);
+        CHECK(p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom && p.seekbarEdge == Edge::Bottom);
+        // From the layout line.
+        s.preset = Preset::LayoutLine;
+        p = makePlan(s, parseLayoutParams({}), all);
+        CHECK(p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+        p = makePlan(s, parseLayoutParams({{"controls", "playback_controls"}}), all);
+        CHECK(p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+        // Tabs mode.
+        s.preset = Preset::WaveTop;
+        p = makePlan(s, parseLayoutParams({{"mode", "tabs"}, {"controls", "playback_controls"}}), all);
+        CHECK(p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+        p = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), all);
+        CHECK(!p.controls && p.controlsColumn == Column::None && p.controlsEdge == Edge::None);
+    }
+}
+
+static void testControlsAbsentGivesNoPlace() {
+    for (ControlsPlace place : {ControlsPlace::Bar, ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
+        const ShellPlan p = makePlan(waveTopWith(place), parseLayoutParams({}), resolverMissing({"playback_controls"}));
+        CHECK(!p.controls && p.controlsEdge == Edge::None && p.controlsColumn == Column::None);
+    }
+}
+
+static void testControlsInvariant() {
+    // The controls are present exactly when one of controlsEdge and
+    // controlsColumn is set, never both, over every combination.
+    int combinations = 0;
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        for (ControlsPlace place : {ControlsPlace::Bar, ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
+            for (int sides = 0; sides < 4; ++sides) {
+                for (int missing = 0; missing < 8; ++missing) {
+                    for (bool tabs : {false, true}) {
+                        ShellSettings s;
+                        s.preset = preset;
+                        s.controlsPlace = place;
+                        s.sidebar = (sides & 1) != 0;
+                        s.inspector = (sides & 2) != 0;
+                        std::set<std::string> gone;
+                        if (missing & 1) gone.insert("playback_controls");
+                        if (missing & 2) gone.insert("plorg");
+                        if (missing & 4) gone.insert("biography");
+                        const LayoutParams params = tabs ? parseLayoutParams({{"mode", "tabs"}, {"controls", "playback_controls"}})
+                                                         : parseLayoutParams({});
+                        const ShellPlan p = makePlan(s, params, resolverMissing(gone));
+                        const bool edge = p.controlsEdge != Edge::None;
+                        const bool column = p.controlsColumn != Column::None;
+                        CHECK(p.controls.has_value() == (edge || column));
+                        CHECK(!(edge && column));
+                        CHECK(p.controlsEdge == Edge::None || p.controlsEdge == Edge::Bottom);
+                        // A column only under Waveform on top in window mode, a side only while shown.
+                        if (column) CHECK(preset == Preset::WaveTop && !tabs);
+                        if (p.controlsColumn == Column::Sidebar) CHECK(p.sidebarShown);
+                        if (p.controlsColumn == Column::Inspector) CHECK(p.inspectorShown);
+                        ++combinations;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(combinations == 3 * 4 * 4 * 8 * 2);
+}
+
+static void testControlsDiff() {
+    const LayoutParams none = parseLayoutParams({});
+    const auto all = resolverMissing();
+    const ShellPlan bar = makePlan(waveTopWith(ControlsPlace::Bar), none, all);
+    const ShellPlan sidebar = makePlan(waveTopWith(ControlsPlace::Sidebar), none, all);
+    const ShellPlan middle = makePlan(waveTopWith(ControlsPlace::Middle), none, all);
+    const ShellPlan inspector = makePlan(waveTopWith(ControlsPlace::Inspector), none, all);
+    // To or from the bar: the bar's contents change too.
+    CHECK(diff(bar, sidebar) == (Band | Controls));
+    CHECK(diff(inspector, bar) == (Band | Controls));
+    // Between columns: only the footer moves.
+    CHECK(diff(sidebar, middle) == Controls);
+    CHECK(diff(middle, inspector) == Controls);
+    CHECK(diff(inspector, sidebar) == Controls);
+    CHECK(diff(middle, middle) == 0);
+    // Moving the controls leaves the top band's contents unchanged, so the
+    // waveform band is not rebuilt (UI: only changed edges are).
+    for (const ShellPlan* p : {&sidebar, &middle, &inspector}) {
+        CHECK(p->seekbar == bar.seekbar && p->seekbarEdge == bar.seekbarEdge);
+    }
+    // Hiding the side that holds them: the side, the footer and the bar.
+    ShellSettings hidden = waveTopWith(ControlsPlace::Sidebar);
+    hidden.sidebar = false;
+    CHECK(diff(sidebar, makePlan(hidden, none, all)) == (SidebarShown | Band | Controls));
+    CHECK(diff(makePlan(hidden, none, all), sidebar) == (SidebarShown | Band | Controls));
+    // Hiding the other side moves nothing.
+    ShellSettings other = waveTopWith(ControlsPlace::Sidebar);
+    other.inspector = false;
+    CHECK(diff(sidebar, makePlan(other, none, all)) == InspectorShown);
+    // A stored place changes nothing under the other presets.
+    ShellSettings bottomSidebar = withPreset(Preset::BarBottom);
+    bottomSidebar.controlsPlace = ControlsPlace::Sidebar;
+    CHECK(diff(makePlan(withPreset(Preset::BarBottom), none, all), makePlan(bottomSidebar, none, all)) == 0);
+    ShellSettings lineMiddle = withPreset(Preset::LayoutLine);
+    lineMiddle.controlsPlace = ControlsPlace::Middle;
+    CHECK(diff(makePlan(withPreset(Preset::LayoutLine), none, all), makePlan(lineMiddle, none, all)) == 0);
+    // A preset switch with a stored column: the bands and the footer.
+    CHECK(diff(makePlan(bottomSidebar, none, all), sidebar) == (Band | Controls));
+    CHECK(diff(sidebar, makePlan(bottomSidebar, none, all)) == (Band | Controls));
+    CHECK(describeChanges(diff(bar, sidebar)) == "band,controls");
+    CHECK(describeChanges(diff(sidebar, middle)) == "controls");
+}
+
+static void testColumnName() {
+    CHECK(std::strcmp(columnName(Column::Sidebar), "sidebar") == 0);
+    CHECK(std::strcmp(columnName(Column::Middle), "middle") == 0);
+    CHECK(std::strcmp(columnName(Column::Inspector), "inspector") == 0);
+    CHECK(std::strcmp(columnName(Column::None), "") == 0);
+}
+
 // --- diff ------------------------------------------------------------------
 
 static void testDiffFromSettings() {
@@ -871,7 +1058,8 @@ static void testDiffEachFlagAlone() {
     p = base; p.sidebarDrawer.clear();                    CHECK(diff(base, p) == SidebarDrawer);
     p = base; p.inspectorDrawer = {"cloud_browser"};      CHECK(diff(base, p) == InspectorDrawer);
     p = base; std::swap(p.inspectorDrawer[0], p.inspectorDrawer[1]); CHECK(diff(base, p) == InspectorDrawer);
-    CHECK(SidebarDrawer == 512 && InspectorDrawer == 1024);
+    p = base; p.controlsColumn = Column::Middle;          CHECK(diff(base, p) == Controls);
+    CHECK(SidebarDrawer == 512 && InspectorDrawer == 1024 && Controls == 2048);
 }
 
 static void testDescribeChanges() {
@@ -882,9 +1070,11 @@ static void testDescribeChanges() {
           "chrome,sidebar-shown,sidebar-element,inspector-shown,inspector-element,pages,pane");
     CHECK(describeChanges(InspectorDrawer | SidebarDrawer) == "sidebar-drawer,inspector-drawer");
     CHECK(describeChanges(Chrome | Restyle | SidebarShown | SidebarElement | InspectorShown | InspectorElement |
-                          SidebarDrawer | InspectorDrawer | Pages | Band | Pane) ==
+                          SidebarDrawer | InspectorDrawer | Pages | Band | Controls | Pane) ==
           "chrome,restyle,sidebar-shown,sidebar-element,inspector-shown,inspector-element,sidebar-drawer,"
-          "inspector-drawer,pages,band,pane");
+          "inspector-drawer,pages,band,controls,pane");
+    CHECK(describeChanges(Controls) == "controls");
+    CHECK(describeChanges(Pane | Controls | Band) == "band,controls,pane");
 }
 
 int main() {
@@ -914,6 +1104,13 @@ int main() {
     testPlaylistChoicesOneInstanceEach();
     testPlaylistChoicesDiff();
     testSlotFor();
+    testControlsPlaceUnderWaveTop();
+    testControlsFallBackToTheBar();
+    testControlsPlaceIgnoredElsewhere();
+    testControlsAbsentGivesNoPlace();
+    testControlsInvariant();
+    testControlsDiff();
+    testColumnName();
     testDiffFromSettings();
     testDiffEachFlagAlone();
     testDescribeChanges();

@@ -13,6 +13,15 @@
 //  change (including Large corners or Clear glass, P12-6) replaces the
 //  surface only, so the hosted views never leave the window.
 //
+//  A column footer (P13b, Waveform on top) is a band too: Playback Controls
+//  alone at the bottom of the sidebar, the middle column or the inspector
+//  (UI/JLShellFold.h places it), 76 pt tall with its slot padded 8 pt on
+//  every side (Core/ShellGeometry.h, columnFooterSlot), with jl_slot=bar so
+//  Playback Controls stacks as in the bar. Same surfaces as the bar; it sits
+//  on the canvas below the column's panels, so there is never glass on
+//  glass, and it clips, so a row wider than the column never draws into a
+//  gap.
+//
 
 #pragma once
 
@@ -37,13 +46,22 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
                          seekbar:(nullable NSString*)seekbar
                             edge:(jlshell::Edge)edge
                            style:(const jlshell::BandStyle&)style;
-@property (nonatomic, readonly) jlshell::Edge edge;
+/// A column footer holding `controls`; `column` names it in log lines
+/// ("sidebar footer").
+- (instancetype)initFooterWithControls:(NSString*)controls
+                                column:(jlshell::Column)column
+                                 style:(const jlshell::BandStyle&)style;
+@property (nonatomic, readonly) jlshell::Edge edge;  // Bottom for a footer
+@property (nonatomic, readonly, getter=isFooter) BOOL footer;
+/// The band holds exactly these regions (nil or empty for none).
+- (BOOL)holdsControls:(nullable NSString*)controls seekbar:(nullable NSString*)seekbar;
 /// The surface, its radius and Clear flag. Setting another style replaces
 /// subview 0 only.
 @property (nonatomic) jlshell::BandStyle style;
 /// Adds the band's view to `root`, kGap from its leading and trailing edges,
 /// with the edge's height, kGap above the bottom (Bottom) or placed by the
-/// top-offset rule (Top). The band owns these constraints.
+/// top-offset rule (Top). A footer instead fills `root`'s width at its
+/// bottom, 76 pt tall (all at 999). The band owns these constraints.
 - (void)placeInView:(NSView*)root;
 /// Takes the band's view out of its superview, so its slots get their
 /// disappear callbacks while still children, and drops its placement.

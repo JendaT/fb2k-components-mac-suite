@@ -26,6 +26,10 @@ enum class PaneMode { Vis, Spectrogram, SpectrogramOverPages };
 /// and how see-through Glass is. Solid ignores the glass style.
 enum class Corners { Standard, Large };
 enum class GlassStyle { Frosted, Clear };
+/// Where Playback Controls sits under "Waveform on top" (P13b, D400-D401):
+/// the full-width bar along the bottom, or a footer at the bottom of the
+/// sidebar, the middle column or the inspector. The other presets ignore it.
+enum class ControlsPlace { Bar, Sidebar, Middle, Inspector };
 
 /// Stored setting names, without the "foo_jl_shell." prefix ShellConfig adds.
 namespace keys {
@@ -42,6 +46,7 @@ inline constexpr const char* kCornerRadius = "corner_radius";       // string: s
 inline constexpr const char* kGlass = "glass";                      // string: frosted, clear
 inline constexpr const char* kSidebarElement = "sidebar_element";   // string: plorg, playlist-picker
 inline constexpr const char* kPlaylistElement = "playlist_element"; // string: simplaylist, playlist
+inline constexpr const char* kControlsPlace = "controls_place";     // string: bar, sidebar, middle, inspector
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
@@ -142,6 +147,8 @@ struct ShellSettings {
     /// One of sidebarElementChoices() / playlistElementChoices() (P12-9).
     std::string sidebarElement = sidebarElementChoices().front().element;
     std::string playlistElement = playlistElementChoices().front().element;
+    /// Counts only under Preset::WaveTop (Core/ShellPlan.h).
+    ControlsPlace controlsPlace = ControlsPlace::Bar;
 };
 
 /// `stored` maps a key name to its stored value as text (ints as decimal);
@@ -153,7 +160,7 @@ struct ShellSettings {
 /// otherwise the names that exactly match a drawer candidate, in the stored
 /// order, without duplicates, at most kDrawerTabsMax; a list with no
 /// candidate reads as the default. sidebar_element and playlist_element are
-/// enum values too, each one of its choices' elements.
+/// enum values too, each one of its choices' elements; so is controls_place.
 ShellSettings parseSettings(const std::map<std::string, std::string>& stored);
 
 const char* presetToStored(Preset preset);
@@ -161,6 +168,7 @@ const char* lookToStored(Look look);
 const char* paneModeToStored(PaneMode mode);
 const char* cornersToStored(Corners corners);
 const char* glassStyleToStored(GlassStyle glass);
+const char* controlsPlaceToStored(ControlsPlace place);
 /// "none" when empty, otherwise the names joined with commas (also the
 /// drawer lists' stored form).
 std::string visToStored(const std::vector<std::string>& vis);

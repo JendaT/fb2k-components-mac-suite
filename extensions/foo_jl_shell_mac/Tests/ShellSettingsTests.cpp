@@ -33,7 +33,7 @@ static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
            a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis &&
            a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode &&
            a.corners == b.corners && a.glass == b.glass && a.sidebarElement == b.sidebarElement &&
-           a.playlistElement == b.playlistElement;
+           a.playlistElement == b.playlistElement && a.controlsPlace == b.controlsPlace;
 }
 
 static void testDefaults() {
@@ -53,6 +53,8 @@ static void testDefaults() {
     // Existing installs keep Playlist Organizer and SimPlaylist (D388).
     CHECK(s.sidebarElement == "plorg");
     CHECK(s.playlistElement == "simplaylist");
+    // Existing installs keep the full-width bar (D401).
+    CHECK(s.controlsPlace == ControlsPlace::Bar);
 }
 
 static void testKnownValues() {
@@ -149,6 +151,7 @@ static void testRoundTrip() {
     s.glass = GlassStyle::Clear;
     s.sidebarElement = "playlist-picker";
     s.playlistElement = "playlist";
+    s.controlsPlace = ControlsPlace::Inspector;
     const Stored stored{
         {keys::kLayoutPreset, presetToStored(s.preset)},
         {keys::kAppearance, lookToStored(s.look)},
@@ -163,13 +166,14 @@ static void testRoundTrip() {
         {keys::kGlass, glassStyleToStored(s.glass)},
         {keys::kSidebarElement, s.sidebarElement},
         {keys::kPlaylistElement, s.playlistElement},
+        {keys::kControlsPlace, controlsPlaceToStored(s.controlsPlace)},
     };
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
 static void testKeyTable() {
     const auto& table = settingKeys();
-    CHECK(table.size() == 13);
+    CHECK(table.size() == 14);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
@@ -517,6 +521,50 @@ static void testElementChoiceParse() {
     CHECK(t.sidebarElement == "plorg" && t.playlistElement == "playlist" && !t.sidebar);
 }
 
+// --- controls place (P13b) ---------------------------------------------------
+
+static void testControlsPlaceKey() {
+    CHECK(std::strcmp(keys::kControlsPlace, "controls_place") == 0);
+    // A setting written by Preferences, stored as a string.
+    int found = 0;
+    for (const SettingKey& key : settingKeys()) {
+        if (std::strcmp(key.name, keys::kControlsPlace) == 0) {
+            CHECK(!key.isInt);
+            ++found;
+        }
+    }
+    CHECK(found == 1);
+}
+
+static void testControlsPlaceParse() {
+    CHECK(parseSettings({{keys::kControlsPlace, "bar"}}).controlsPlace == ControlsPlace::Bar);
+    CHECK(parseSettings({{keys::kControlsPlace, "sidebar"}}).controlsPlace == ControlsPlace::Sidebar);
+    CHECK(parseSettings({{keys::kControlsPlace, "middle"}}).controlsPlace == ControlsPlace::Middle);
+    CHECK(parseSettings({{keys::kControlsPlace, "inspector"}}).controlsPlace == ControlsPlace::Inspector);
+    CHECK(parseSettings({{keys::kControlsPlace, " middle\t"}}).controlsPlace == ControlsPlace::Middle);  // trimmed
+    // Absent, unknown, empty and wrong-case values read as the bar.
+    for (const char* value : {"", "Sidebar", "MIDDLE", "left", "right", "column", "sidebar,inspector", "none", "1",
+                              "bottom"}) {
+        CHECK(parseSettings({{keys::kControlsPlace, value}}).controlsPlace == ControlsPlace::Bar);
+    }
+    // Independent of the preset (the plan decides where it counts) and of
+    // every other key.
+    const ShellSettings s = parseSettings({{keys::kControlsPlace, "sidebar"}, {keys::kShowSidebar, "0"}});
+    CHECK(s.controlsPlace == ControlsPlace::Sidebar && !s.sidebar && s.preset == Preset::BarBottom);
+    const ShellSettings t = parseSettings({{keys::kLayoutPreset, "wave_top"}});
+    CHECK(t.controlsPlace == ControlsPlace::Bar && t.preset == Preset::WaveTop);
+}
+
+static void testControlsPlaceRoundTrip() {
+    for (ControlsPlace p : {ControlsPlace::Bar, ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
+        CHECK(parseSettings({{keys::kControlsPlace, controlsPlaceToStored(p)}}).controlsPlace == p);
+    }
+    CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Bar), "bar") == 0);
+    CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Sidebar), "sidebar") == 0);
+    CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Middle), "middle") == 0);
+    CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Inspector), "inspector") == 0);
+}
+
 static void testJoinedTitles() {
     CHECK(joinedTitles({}) == "");
     CHECK(joinedTitles({"Queue"}) == "Queue");
@@ -561,6 +609,9 @@ int main() {
     testElementChoiceKeys();
     testElementChoices();
     testElementChoiceParse();
+    testControlsPlaceKey();
+    testControlsPlaceParse();
+    testControlsPlaceRoundTrip();
     testJoinedTitles();
     testHelpers();
     std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);

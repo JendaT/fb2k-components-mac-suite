@@ -26,6 +26,12 @@
 //  288) the bottom opens at half of it, with both minimums lowered until it
 //  folds or the window grows enough for them.
 //
+//  A column may hold Playback Controls' footer (P13b, Waveform on top;
+//  UI/JLShellTransport.h): a band pinned to the column's bottom, 76 pt
+//  tall, with the split kGap above it. Every height above is the split's,
+//  so a bottom part opens above the footer and the controls stay at the
+//  very bottom, folded or open.
+//
 
 #pragma once
 
@@ -41,6 +47,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface JLShellFoldToggle : NSButton
 @property (nonatomic) BOOL offersPaneMenu;
 @end
+
+@class JLShellBandViewController;
 
 @interface JLShellFoldViewController : NSViewController
 /// `openKey` and `heightKey` are state keys (Core/ShellSettings.h): the
@@ -76,12 +84,29 @@ NS_ASSUME_NONNULL_BEGIN
 /// loads the view: a column that hasn't loaded finishes when it does.
 - (void)prepareFold;
 
-/// Before a hidden column is shown again (a side uncollapsed): an open
+/// Before a hidden column is shown again (a side uncollapsed), or before
+/// the column changes height (a band or the footer comes or goes): an open
 /// bottom gets the minimums an open would give it in a column `column`
-/// tall (lowered under 288, as above), so showing it never grows the
-/// window; AppKit then shares the column out as on a window resize. A
+/// tall, less the footer's 84 pt when `footer` (Core/ShellGeometry.h,
+/// foldHeight), lowered under 288 as above; so the change never grows the
+/// window, and AppKit then shares the column out as on a window resize. A
 /// folded or not yet prepared bottom needs nothing (prepareFold sizes it).
+- (void)fitOpenFoldToColumn:(CGFloat)column footer:(BOOL)footer;
+/// The same, with the footer the column holds now.
 - (void)fitOpenFoldToColumn:(CGFloat)column;
+
+/// Playback Controls' footer, or nil (P13b).
+@property (nonatomic, readonly, strong, nullable) JLShellBandViewController* footerBand;
+/// Sets the footer. A band first fits an open bottom to `column`, the
+/// height the column is about to have (0 skips it; the split's own height
+/// may still be the old one), less the footer; then the band is added as a
+/// child, its view pinned to the column's bottom and the split ended kGap
+/// above it. nil takes the band's view out first, then gives the split the
+/// column's full height. The caller owns which column holds it (one at a
+/// time). Loads the view.
+- (void)setFooterBand:(nullable JLShellBandViewController*)band column:(CGFloat)column;
+/// kColumnFooterReserve (84) while a footer is held, otherwise 0.
+@property (nonatomic, readonly) CGFloat footerReserve;
 
 /// Folds the bottom open or shut. With no bottom item it flips the wanted
 /// state (foldWillOpen, the open key, the toggle, foldDidChange) and folds

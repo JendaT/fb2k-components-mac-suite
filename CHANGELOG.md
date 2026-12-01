@@ -1105,6 +1105,7 @@ First release, contributed by @Scannou (#56).
 - **Visualisation modes**: Spectrum and Vectorscope, Spectrogram in the pane, or Spectrogram over the playlist with Spectrum and Vectorscope below; right-click the pane button or a gap between the panels to switch.
 - **Look variants**: Large corners and Clear glass in Preferences, switched live.
 - **Playlist choices**: Preferences can put foobar2000's own playlist in the Playlist page and its playlist list in the sidebar.
+- **Playback controls placement**: in Waveform on top, the controls can sit at the bottom of the sidebar, middle column or inspector instead of the full-width bar.
 
 #### Changed
 - **Layout line**: Region keys count only under "From the layout line"; `chrome=` is ignored; tabs mode reads the line as before.

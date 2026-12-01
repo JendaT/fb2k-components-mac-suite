@@ -53,6 +53,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 /// one source that the tests cover.
 @interface JLShellBandContentView : NSView
 @property (nonatomic) jlshell::Edge edge;
+@property (nonatomic) BOOL footer;  // the controls alone in columnFooterSlot
 @property (nonatomic, weak, nullable) NSView* controlsSlot;
 @property (nonatomic, weak, nullable) NSView* seekbarSlot;
 @end
@@ -74,6 +75,10 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 
 - (void)layout {
     [super layout];
+    if (self.footer) {
+        [self placeSlot:self.controlsSlot frame:jlshell::columnFooterSlot(NSWidth(self.bounds))];
+        return;
+    }
     const jlshell::BandSlots slots =
         jlshell::bandSlots(NSWidth(self.bounds), self.edge, self.controlsSlot != nil, self.seekbarSlot != nil);
     [self placeSlot:self.controlsSlot frame:slots.controls];
@@ -87,6 +92,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @implementation JLShellBandViewController {
     NSString* _controls;
     NSString* _seekbar;
+    jlshell::Column _column;  // a footer's column
     NSView* _surfaceView;
     NSArray<NSLayoutConstraint*>* _placement;
 }
@@ -104,12 +110,28 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     return self;
 }
 
+- (instancetype)initFooterWithControls:(NSString*)controls
+                                column:(jlshell::Column)column
+                                 style:(const jlshell::BandStyle&)style {
+    if ((self = [self initWithControls:controls seekbar:nil edge:jlshell::Edge::Bottom style:style])) {
+        _footer = YES;
+        _column = column;
+    }
+    return self;
+}
+
 - (void)loadView {
-    self.view = [[JLShellBandView alloc] initWithFrame:NSMakeRect(0, 0, 800, jlshell::bandHeight(_edge))];
+    const CGFloat height = _footer ? jlshell::kColumnFooterHeight : jlshell::bandHeight(_edge);
+    self.view = [[JLShellBandView alloc] initWithFrame:NSMakeRect(0, 0, _footer ? 320 : 800, height)];
 }
 
 - (NSString*)edgeName {
+    if (_footer) return [NSString stringWithFormat:@"%s footer", jlshell::columnName(_column)];
     return _edge == jlshell::Edge::Top ? @"top band" : @"bottom bar";
+}
+
+- (BOOL)holdsControls:(NSString*)controls seekbar:(NSString*)seekbar {
+    return [(_controls ?: @"") isEqualToString:controls ?: @""] && [(_seekbar ?: @"") isEqualToString:seekbar ?: @""];
 }
 
 /// The surface for `style`, filling the band. Liquid Glass gets no content
@@ -190,8 +212,12 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
     _surfaceView = [self makeSurfaceView:_style];
     [band addSubview:_surfaceView];  // subview 0
 
+    // A footer clips: its slot may be wider than a narrow column allows.
+    if (_footer) band.clipsToBounds = YES;
+
     JLShellBandContentView* content = [[JLShellBandContentView alloc] initWithFrame:band.bounds];
     content.edge = _edge;
+    content.footer = _footer;
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [band addSubview:content];  // subview 1, above the surface
 
@@ -209,6 +235,19 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
     NSView* band = self.view;
     band.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:band];
+
+    if (_footer) {
+        NSArray<NSLayoutConstraint*>* constraints = @[
+            [band.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+            [band.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+            [band.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
+            [band.heightAnchor constraintEqualToConstant:jlshell::kColumnFooterHeight],
+        ];
+        for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
+        [NSLayoutConstraint activateConstraints:constraints];
+        _placement = constraints;
+        return;
+    }
 
     NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
         [band.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:jlshell::kGap],

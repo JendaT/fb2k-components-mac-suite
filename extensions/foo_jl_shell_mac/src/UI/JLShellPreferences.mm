@@ -60,12 +60,28 @@ const PresetChoice kPresetChoices[] = {
     {jlshell::Preset::BarBottom, @"Player bar at the bottom",
      @"Playback controls and a slim waveform in a bar along the bottom."},
     {jlshell::Preset::WaveTop, @"Waveform on top",
-     @"A large waveform with its time ruler across the top. The playback controls stay in a bar along the bottom."},
+     @"A large waveform with its time ruler across the top. The playback controls go in a bar along the bottom, or at "
+     @"the bottom of a column (Playback controls, below)."},
     {jlshell::Preset::LayoutLine, @"From the layout line",
      @"The jl_shell line in the layout editor sets the regions: sidebar=, pages=, titles=, inspector=, controls=, "
      @"seekbar=, sidebar_drawer=, inspector_drawer=. A region it leaves out gets the default; a drawer it leaves out "
      @"gets the tabs chosen under Drawers."},
 };
+
+// Where Playback Controls sits under Waveform on top (P13b), in enum order:
+// the item tag is the jlshell::ControlsPlace value.
+const struct {
+    jlshell::ControlsPlace place;
+    NSString* title;
+} kControlsPlaceChoices[] = {
+    {jlshell::ControlsPlace::Bar, @"Bar along the bottom"},
+    {jlshell::ControlsPlace::Sidebar, @"Bottom of the sidebar"},
+    {jlshell::ControlsPlace::Middle, @"Bottom of the middle column"},
+    {jlshell::ControlsPlace::Inspector, @"Bottom of the inspector"},
+};
+NSString* const kControlsPlaceHelp =
+    @"Waveform on top only. A side column is 320 pt wide while it holds them; if that column is hidden, they go back "
+    @"to the bar.";
 
 // The drawer rows, sidebar first; the index is the row's place in _drawerPopups.
 const char* const kDrawerKeys[] = {jlshell::keys::kSidebarDrawer, jlshell::keys::kInspectorDrawer};
@@ -123,8 +139,10 @@ NSInteger drawerTagOfElement(const std::string& element) {
 }  // namespace
 
 @implementation JLShellPreferences {
+    JLShellPrefsFlippedView* _page;  // the rows, in a scroll view (self.view)
     NSPopUpButton* _layoutPopup;
     NSTextField* _layoutHelper;
+    NSPopUpButton* _controlsPopup;  // items tagged with their jlshell::ControlsPlace
     NSPopUpButton* _sidebarElementPopup;   // items tagged with their sidebarElementChoices() index
     NSPopUpButton* _playlistElementPopup;  // items tagged with their playlistElementChoices() index
     NSButton* _sidebarCheckbox;
@@ -154,10 +172,21 @@ NSInteger drawerTagOfElement(const std::string& element) {
 }
 
 - (void)loadView {
-    JLShellPrefsFlippedView* page = [[JLShellPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kPageWidth, 400)];
-    self.view = page;
+    // The rows live in a flipped page inside a scroll view, so a Preferences
+    // window shorter than the page can scroll (as SimPlaylist's, Spectrum's
+    // and Waveform's pages do).
+    _page = [[JLShellPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kPageWidth, 400)];
+    _page.autoresizingMask = 0;
+    NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kPageWidth, 600)];
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSNoBorder;
+    scroll.drawsBackground = NO;
+    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scroll.documentView = _page;
+    self.view = scroll;
     [self buildUI];
-    [page setFrameSize:NSMakeSize(kPageWidth, _y + kBottomMargin)];
+    [_page setFrameSize:NSMakeSize(kPageWidth, _y + kBottomMargin)];
     [self loadSettings];
 }
 
@@ -169,7 +198,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
 #pragma mark - Building
 
 - (void)buildUI {
-    NSView* page = self.view;
+    NSView* page = _page;
 
     NSTextField* title = JLCreatePreferencesTitle(@"JL Shell");
     title.frame = NSMakeRect(JLPrefsLeftMargin, kTitleY, 400, 20);
@@ -192,6 +221,16 @@ NSInteger drawerTagOfElement(const std::string& element) {
     [page addSubview:_layoutPopup];
     [self addLabel:@"Layout:" beside:_layoutPopup];
     _layoutHelper = [self addHelperBelow:_layoutPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:helps maxLines:3];
+
+    // Where Playback Controls sits (P13b, D400-D401). Enabled only under
+    // Waveform on top; the stored choice is kept under the other presets.
+    _y += kPopupRowGap;
+    std::vector<jlshell::ElementChoice> places;
+    for (const auto& choice : kControlsPlaceChoices) {
+        places.push_back({jlshell::controlsPlaceToStored(choice.place), choice.title.UTF8String});
+    }
+    _controlsPopup = [self addChoicePopup:@"Playback controls" choices:places action:@selector(controlsPlaceChanged:)];
+    [self addHelperBelow:_controlsPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kControlsPlaceHelp] maxLines:2];
 
     // The sidebar's and the Playlist page's elements (P12-9, D388). Enabled
     // in every preset and with the sidebar off: they are stored defaults,
@@ -274,7 +313,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _y += JLPrefsSectionGap;
     NSTextField* header = JLCreateSectionHeader(text);
     header.frame = NSMakeRect(JLPrefsLeftMargin, _y, 300, 17);
-    [self.view addSubview:header];
+    [_page addSubview:header];
     _y += kHeaderToRow;
 }
 
@@ -291,7 +330,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     label.frame = NSMakeRect(JLPrefsLeftMargin, 0, JLPrefsLabelWidth, 17);
     const CGFloat baseline = NSMinY(control.frame) + control.firstBaselineOffsetFromTop;
     [label setFrameOrigin:NSMakePoint(JLPrefsLeftMargin, round(baseline - label.firstBaselineOffsetFromTop))];
-    [self.view addSubview:label];
+    [_page addSubview:label];
 }
 
 /// A labelled pop-up row (`label` plus a colon beside it) with one item per
@@ -310,7 +349,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     popup.target = self;
     popup.action = action;
     popup.accessibilityLabel = label;
-    [self.view addSubview:popup];
+    [_page addSubview:popup];
     [self addLabel:[label stringByAppendingString:@":"] beside:popup];
     _y += kPopupRowGap;
     return popup;
@@ -338,7 +377,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
         popup.action = @selector(drawerChanged:);
         popup.accessibilityLabel =
             [NSString stringWithFormat:@"%@ drawer, tab %zu", kDrawerRowNames[row], position + 1];
-        [self.view addSubview:popup];
+        [_page addSubview:popup];
         [popups addObject:popup];
     }
     [self addLabel:[kDrawerRowNames[row] stringByAppendingString:@":"] beside:popups.firstObject];
@@ -355,7 +394,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     for (NSUInteger i = 0; i < titles.count && i < 2; ++i) {
         NSButton* radio = [NSButton radioButtonWithTitle:titles[i] target:self action:action];
         radio.frame = NSMakeRect(xs[i], row + 2, kVariantRadioWidth, 18);
-        [self.view addSubview:radio];
+        [_page addSubview:radio];
         [radios addObject:radio];
     }
     [self addLabel:label beside:radios.firstObject];
@@ -366,7 +405,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     const CGFloat row = [self takeRow];
     NSButton* checkbox = [NSButton checkboxWithTitle:title target:self action:action];
     checkbox.frame = NSMakeRect(kControlX, row + 2, kControlHelperWidth, 18);
-    [self.view addSubview:checkbox];
+    [_page addSubview:checkbox];
     return checkbox;
 }
 
@@ -399,7 +438,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
 
     const CGFloat y = NSMaxY(control.frame) + kHelperGap;
     helper.frame = NSMakeRect(x, y, width, lines * kHelperLine);
-    [self.view addSubview:helper];
+    [_page addSubview:helper];
     _y = MAX(_y, NSMaxY(helper.frame));
     return helper;
 }
@@ -412,6 +451,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _inspectorInstalled = JLShellElementResolves(@(jlshell::kDefaultInspector));
 
     [_layoutPopup selectItemWithTag:(NSInteger)s.preset];
+    [_controlsPopup selectItemWithTag:(NSInteger)s.controlsPlace];
     _sidebarCheckbox.state = s.sidebar ? NSControlStateValueOn : NSControlStateValueOff;
     _inspectorCheckbox.state = s.inspector ? NSControlStateValueOn : NSControlStateValueOff;
     _fullBleedCheckbox.state = s.fullBleed ? NSControlStateValueOn : NSControlStateValueOff;
@@ -495,12 +535,14 @@ NSInteger drawerTagOfElement(const std::string& element) {
     }
 }
 
-/// The helper follows the preset; the panel checkboxes count only under the presets.
+/// The helper follows the preset; the panel checkboxes count only under the
+/// presets, the controls' place only under Waveform on top.
 - (void)updateForPreset:(jlshell::Preset)preset {
     for (const PresetChoice& choice : kPresetChoices) {
         if (choice.preset == preset) _layoutHelper.stringValue = choice.help;
     }
     const BOOL fromLine = preset == jlshell::Preset::LayoutLine;
+    _controlsPopup.enabled = preset == jlshell::Preset::WaveTop;
     _sidebarCheckbox.enabled = !fromLine && _sidebarInstalled;
     _inspectorCheckbox.enabled = !fromLine && _inspectorInstalled;
     _panelsHelper.hidden = !fromLine;
@@ -553,6 +595,18 @@ NSInteger drawerTagOfElement(const std::string& element) {
     jlshell_config::saveString(jlshell::keys::kLayoutPreset, jlshell::presetToStored(preset));
     [self updateForPreset:preset];
     jlshell_config::postSettingsChanged();
+}
+
+/// Picking the place in effect writes nothing.
+- (void)controlsPlaceChanged:(NSPopUpButton*)sender {
+    for (const auto& choice : kControlsPlaceChoices) {
+        if ((NSInteger)choice.place != sender.selectedTag) continue;
+        if (choice.place != jlshell_config::loadSettings().controlsPlace) {
+            jlshell_config::saveString(jlshell::keys::kControlsPlace, jlshell::controlsPlaceToStored(choice.place));
+            jlshell_config::postSettingsChanged();
+        }
+        return;
+    }
 }
 
 - (void)sidebarChanged:(id)sender {

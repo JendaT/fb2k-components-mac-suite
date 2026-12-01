@@ -42,7 +42,7 @@ Back out: Try JL Shell › Back to My Layout, or restore your saved layout text.
 | Preset | What you get |
 |---|---|
 | **Player bar at the bottom** (default) | A 76 pt bar along the bottom. Playback Controls takes 320 pt, with the track name above the buttons; a compact waveform without a time ruler fills the rest. |
-| **Waveform on top** | A 136 pt band across the top holds a large waveform with its time ruler. Playback Controls spans the bar at the bottom, so the track name gets the window's width. The middle column is 144 pt shorter than in the default preset. |
+| **Waveform on top** | A 136 pt band across the top holds a large waveform with its time ruler. Playback Controls spans the bar at the bottom, so the track name gets the window's width, or sits at the bottom of a column instead ([Preferences](#preferences), Playback controls). The middle column is 144 pt shorter than in the default preset. |
 | **From the layout line** | The `jl_shell` line sets the regions (see [Parameters](#parameters)). The bar is at the bottom. |
 
 Switching between the first two presets rebuilds only the bars; the pages, sidebar, inspector, drawers and pane stay as they are. Switching to or from "From the layout line" also rebuilds each region the line sets differently, and the sidebar and inspector follow the line instead of their checkboxes, or the other way round.
@@ -68,9 +68,10 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
 
 - **Layout**:
   - **Layout**: the preset.
+  - **Playback controls** (Waveform on top only): Bar along the bottom (default), or the bottom of the sidebar, the middle column or the inspector. There the controls get a 76 pt footer under the column's panels, and a drawer or the visualisation pane opens above it. A side holding them is 320 pt wide (less in a window too narrow for that; the controls are then clipped) and gets its own width back when they leave. A hidden side puts them back in the bar. Disabled under the other presets, which keep the stored choice.
   - **Sidebar**: Playlist Organizer (default) or Playlists (foobar2000), foobar2000's own playlist list (`playlist-picker`). A change rebuilds the sidebar at its width. Its drawer keeps its tabs (less one that is now the sidebar's component, see One of each), open state, height and selected tab, but each tab's component is created again when it next shows. The pop-up stays enabled with the sidebar off, so it can be set ahead.
   - **Playlist page**: SimPlaylist (default) or Playlist (foobar2000), foobar2000's own playlist view (`playlist`), as the first page; the page is still titled Playlist. A change rebuilds the pages.
-  - Both count in both presets. Under "From the layout line" the line's `sidebar=` and `pages=` come first, and a choice fills in only what the line leaves out. A component that isn't installed is disabled and marked "(not installed)".
+  - Sidebar and Playlist page count in both presets. Under "From the layout line" the line's `sidebar=` and `pages=` come first, and a choice fills in only what the line leaves out. A component that isn't installed is disabled and marked "(not installed)".
   - foobar2000's own playlist view and playlist list are hosted as the core elements the census lists as hostable (`meter=1`, see [Diagnostics](#diagnostics-meter1)), with foobar2000's own look. They haven't been tried in the app yet.
 - **Panels**: the sidebar (the component chosen under Layout) and the inspector (Biography), each on or off. Off folds the panel away, its drawer with it; the components inside keep their state. Under "From the layout line" the line decides and both checkboxes are disabled. A component that isn't installed gets a disabled checkbox marked "(not installed)".
 - **Drawers**: each drawer's tabs from left to right, in three pop-ups per row: None, Queue, Library, Last.fm, Tidal or Cloud.
@@ -199,7 +200,7 @@ The shell creates each hosted component with an `NSDictionary` of exactly two la
 
 | `jl_slot` | Sent for |
 |---|---|
-| `bar` | the controls and seekbar in the bottom bar, and tabs mode's bar |
+| `bar` | the controls and seekbar in the bottom bar, the controls at the bottom of a column (Waveform on top), and tabs mode's bar |
 | `top` | the waveform in the top band ("Waveform on top") |
 | `pane` | each visualisation in the pane, Spectrogram included |
 | `page` | each page, and the Spectrogram over the playlist |

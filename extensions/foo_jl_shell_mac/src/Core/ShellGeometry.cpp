@@ -44,8 +44,55 @@ BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar) {
     return slots;
 }
 
+SlotFrame columnFooterSlot(double width) {
+    return SlotFrame{kFooterPaddingX, kFooterPaddingY, std::max(0.0, width - 2 * kFooterPaddingX),
+                     kColumnFooterHeight - 2 * kFooterPaddingY};
+}
+
 double topOffset(double safeAreaTop) {
     return std::max(kGap, safeAreaTop);
+}
+
+namespace {
+
+/// A band on `edge`: a region of `plan` placed on it.
+bool hasBand(const ShellPlan& plan, Edge edge) {
+    return (plan.controls && plan.controlsEdge == edge) || (plan.seekbar && plan.seekbarEdge == edge);
+}
+
+}  // namespace
+
+double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop) {
+    double top = 0;
+    if (hasBand(plan, Edge::Top)) {
+        top = topOffset(safeAreaTop) + bandHeight(Edge::Top) + kGap;
+    } else if (!plan.tabs) {
+        top = topOffset(safeAreaTop);
+    }
+    double bottom = rootHeight;
+    if (hasBand(plan, Edge::Bottom)) {
+        bottom -= kGap + bandHeight(Edge::Bottom) + kGap;
+    } else if (!plan.tabs) {
+        bottom -= kGap;
+    }
+    return std::max(0.0, bottom - top);
+}
+
+double foldHeight(double column, bool footer) {
+    return std::max(0.0, column - (footer ? kColumnFooterReserve : 0));
+}
+
+SideMetrics sideMetricsHoldingControls(SideMetrics side) {
+    const double wanted = std::min(kControlsColumnMinWidth, side.maximum);
+    SideMetrics holding = side;
+    holding.minimum = std::max(side.minimum, wanted);
+    holding.initial = std::max(side.initial, wanted);
+    return holding;
+}
+
+double controlsSideMinimum(double splitWidth, double otherWidth, bool otherShown, SideMetrics side) {
+    const double room = splitWidth - kContentMin - otherWidth - kGap * (otherShown ? 2 : 1);
+    return std::max(side.minimum, std::min({kControlsColumnMinWidth, side.maximum, room}));
 }
 
 double sideWidth(long long stored, const SideMetrics& side) {

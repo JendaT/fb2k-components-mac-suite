@@ -102,8 +102,24 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
 
     plan.controls = region(params.controls, kDefaultControls);
     plan.seekbar = region(params.seekbar, kDefaultSeekbar);
-    // Moving the controls into the top band as well would be one line here.
-    plan.controlsEdge = plan.controls ? Edge::Bottom : Edge::None;
+    // Waveform on top: a column footer where Preferences put the controls, a
+    // side only while shown (D401's fallback: the bar otherwise).
+    if (plan.controls && settings.preset == Preset::WaveTop) {
+        switch (settings.controlsPlace) {
+            case ControlsPlace::Sidebar:
+                if (plan.sidebarShown) plan.controlsColumn = Column::Sidebar;
+                break;
+            case ControlsPlace::Inspector:
+                if (plan.inspectorShown) plan.controlsColumn = Column::Inspector;
+                break;
+            case ControlsPlace::Middle:
+                plan.controlsColumn = Column::Middle;
+                break;
+            case ControlsPlace::Bar:
+                break;
+        }
+    }
+    plan.controlsEdge = (plan.controls && plan.controlsColumn == Column::None) ? Edge::Bottom : Edge::None;
     plan.seekbarEdge = !plan.seekbar ? Edge::None
                      : settings.preset == Preset::WaveTop ? Edge::Top : Edge::Bottom;
 
@@ -188,6 +204,16 @@ const char* slotFor(Edge e) {
     return "";
 }
 
+const char* columnName(Column column) {
+    switch (column) {
+        case Column::Sidebar: return "sidebar";
+        case Column::Middle: return "middle";
+        case Column::Inspector: return "inspector";
+        case Column::None: break;
+    }
+    return "";
+}
+
 unsigned diff(const ShellPlan& built, const ShellPlan& target) {
     unsigned changes = 0;
     if (built.fullBleed != target.fullBleed) changes |= Chrome;
@@ -203,6 +229,7 @@ unsigned diff(const ShellPlan& built, const ShellPlan& target) {
         built.controlsEdge != target.controlsEdge || built.seekbarEdge != target.seekbarEdge) {
         changes |= Band;
     }
+    if (built.controlsColumn != target.controlsColumn) changes |= Controls;
     if (built.pane != target.pane || built.overlay != target.overlay || built.paneKeep != target.paneKeep ||
         built.paneMode != target.paneMode) {
         changes |= Pane;
@@ -227,6 +254,7 @@ std::string describeChanges(unsigned changes) {
         {InspectorDrawer, "inspector-drawer"},
         {Pages, "pages"},
         {Band, "band"},
+        {Controls, "controls"},
         {Pane, "pane"},
     };
     std::string out;

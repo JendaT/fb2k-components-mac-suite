@@ -152,6 +152,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 }
 
 - (void)tearDown {
+    [self setFooterBand:nil column:0];  // a footer still held (the shell detaches it first)
     [_topPages tearDown];
     [_drawerPages tearDown];
 }

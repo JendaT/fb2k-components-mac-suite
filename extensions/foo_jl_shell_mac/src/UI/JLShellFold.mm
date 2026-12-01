@@ -7,6 +7,7 @@
 #import "JLShellGapSplitView.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
+#import "JLShellTransport.h"
 
 #include "../Core/ShellGeometry.h"
 #include "../Integration/ShellConfig.h"
@@ -91,6 +92,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     BOOL _minimumsRestorePending;
     CGFloat _knownHeight;        // the open bottom's height before a drag
     NSUInteger _toggleCount;     // which toggle an animation's completion belongs to
+    NSLayoutConstraint* _splitBottom;  // to the root's bottom, or kGap above the footer
 }
 
 - (instancetype)initWithOpenKey:(const char*)openKey heightKey:(const char*)heightKey logName:(NSString*)logName {
@@ -126,7 +128,21 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     _topItem = topItem;
 
     [self addChildViewController:_split];
-    JLShellPinView(_split.view, self.view);
+    // Pinned on all four sides; the bottom moves above the controls' footer
+    // while the column holds it (footerBand).
+    NSView* root = self.view;
+    NSView* splitView = _split.view;
+    splitView.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:splitView];
+    _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor];
+    NSArray<NSLayoutConstraint*>* edges = @[
+        [splitView.topAnchor constraintEqualToAnchor:root.topAnchor],
+        [splitView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+        [splitView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
+        _splitBottom,
+    ];
+    for (NSLayoutConstraint* constraint in edges) constraint.priority = 999;
+    [NSLayoutConstraint activateConstraints:edges];
 
     // Divider drags (the remembered height).
     [NSNotificationCenter.defaultCenter addObserver:self
@@ -394,10 +410,52 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 }
 
 - (void)fitOpenFoldToColumn:(CGFloat)column {
+    [self fitOpenFoldToColumn:column footer:_footerBand != nil];
+}
+
+- (void)fitOpenFoldToColumn:(CGFloat)column footer:(BOOL)footer {
     // The split itself still has the height it had when the column was
-    // hidden, so the column comes from the caller.
-    if (!_bottomItem || !_prepared || !_open || _bottomItem.collapsed || column <= 0) return;
-    [self setOpenMinimumsForHeight:jlshell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), column) column:column];
+    // hidden (or before a band or the footer changed), so the column comes
+    // from the caller.
+    const CGFloat fold = jlshell::foldHeight(column, footer);
+    if (!_bottomItem || !_prepared || !_open || _bottomItem.collapsed || fold <= 0) return;
+    [self setOpenMinimumsForHeight:jlshell::paneHeight(jlshell_config::loadInt(_heightKey.c_str(), 0), fold) column:fold];
+}
+
+#pragma mark - Footer
+
+- (CGFloat)footerReserve {
+    return _footerBand ? jlshell::kColumnFooterReserve : 0;
+}
+
+- (void)setFooterBand:(JLShellBandViewController*)band column:(CGFloat)column {
+    if (band == _footerBand) return;
+    (void)self.view;  // loads the split and _splitBottom
+    NSView* root = self.view;
+    NSView* splitView = _split.view;
+    JLShellBandViewController* old = _footerBand;
+    if (old) {
+        // Out of the window first, so its slot gets the disappear callbacks
+        // while still a child.
+        [old removeFromView];
+        [old removeFromParentViewController];
+        _footerBand = nil;
+    }
+    // An open bottom first gets the minimums for the column it is about to
+    // have, so the change never grows the window.
+    if (band && column > 0) [self fitOpenFoldToColumn:column footer:YES];
+
+    [_splitBottom setActive:NO];
+    if (band) {
+        _footerBand = band;
+        [self addChildViewController:band];
+        [band placeInView:root];  // loads it: the controls are hosted now
+        _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:band.view.topAnchor constant:-jlshell::kGap];
+    } else {
+        _splitBottom = [splitView.bottomAnchor constraintEqualToAnchor:root.bottomAnchor];
+    }
+    _splitBottom.priority = 999;
+    _splitBottom.active = YES;
 }
 
 /// Before the animated open: AppKit animates to the height the bottom

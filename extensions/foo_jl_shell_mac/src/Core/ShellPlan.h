@@ -20,6 +20,11 @@
 //    layout line". The page keeps its built-in title, Playlist;
 //  - look, full-bleed and the pane come from Preferences in every preset,
 //    and so do the look variants (corner radius, glass style; P12-6).
+//  - under "Waveform on top" Playback Controls sits where Preferences put it
+//    (P13b, D400-D401): in the bar along the bottom, or in a footer at the
+//    bottom of the sidebar, the middle column or the inspector. A side
+//    column counts only while shown; a hidden one puts the controls back in
+//    the bar. The other presets keep them in the bar.
 //  - each side with a region has a bottom drawer (P12): its tabs are the
 //    line's sidebar_drawer= / inspector_drawer= under "From the layout
 //    line" when given, otherwise the Preferences list; names that don't
@@ -67,6 +72,10 @@ const std::vector<std::string>& defaultTabsPages();
 
 enum class Edge { None, Bottom, Top };
 
+/// A window-mode column: the sidebar, the middle (content) column or the
+/// inspector; None for no column.
+enum class Column { None, Sidebar, Middle, Inspector };
+
 struct Region {
     std::string element;
     bool placeholder = false;  // typed in the line but doesn't resolve: the slot shows why
@@ -80,7 +89,12 @@ struct ShellPlan {
     std::vector<Region> pages;
     std::vector<std::string> titles;  // empty titles: built-in labels
     std::optional<Region> controls, seekbar;
-    Edge controlsEdge = Edge::None, seekbarEdge = Edge::None;  // None exactly when the region is absent
+    /// seekbarEdge is None exactly when the seekbar is absent. The controls
+    /// are present exactly when one of controlsEdge and controlsColumn is
+    /// set (never both): controlsColumn is the column whose footer holds
+    /// them (Waveform on top only), controlsEdge the band otherwise.
+    Edge controlsEdge = Edge::None, seekbarEdge = Edge::None;
+    Column controlsColumn = Column::None;
     std::vector<std::string> pane;  // what the pane shows in paneMode; empty: no pane item
     PaneMode paneMode = PaneMode::Vis;  // effective: Vis when Spectrogram doesn't resolve
     std::vector<std::string> paneVis;   // Spectrum and Vectorscope: enabled, resolving, candidate order
@@ -112,7 +126,11 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
                    const ElementIdentity& identity = {});
 
 /// The jl_slot a band region gets: Top -> "top", Bottom -> "bar", None -> "".
+/// A column footer's controls get "bar" too (P13b).
 const char* slotFor(Edge e);
+
+/// For log lines: "sidebar", "middle", "inspector"; "" for None.
+const char* columnName(Column column);
 
 enum Change : unsigned {
     Chrome = 1,
@@ -126,11 +144,14 @@ enum Change : unsigned {
     Pane = 256,
     SidebarDrawer = 512,
     InspectorDrawer = 1024,
+    Controls = 2048,
 };
 
 /// The parts of `target` that differ from `built`. Restyle: the look, the
 /// corners or the glass style. Band: either element or either edge changed.
-/// Pane: the pane, the overlay, paneKeep or the mode.
+/// Controls: the column holding the controls changed (an edge change, to or
+/// from the bar, sets Band too). Pane: the pane, the overlay, paneKeep or
+/// the mode.
 unsigned diff(const ShellPlan& built, const ShellPlan& target);
 
 /// Comma-separated change names in apply order, "none" for 0.

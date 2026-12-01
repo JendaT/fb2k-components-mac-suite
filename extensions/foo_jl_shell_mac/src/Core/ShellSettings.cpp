@@ -89,6 +89,7 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kGlass, false},
         {keys::kSidebarElement, false},
         {keys::kPlaylistElement, false},
+        {keys::kControlsPlace, false},
     };
     return table;
 }
@@ -208,6 +209,16 @@ const char* glassStyleToStored(GlassStyle glass) {
     return glass == GlassStyle::Clear ? "clear" : "frosted";
 }
 
+const char* controlsPlaceToStored(ControlsPlace place) {
+    switch (place) {
+        case ControlsPlace::Sidebar: return "sidebar";
+        case ControlsPlace::Middle: return "middle";
+        case ControlsPlace::Inspector: return "inspector";
+        case ControlsPlace::Bar: break;
+    }
+    return "bar";
+}
+
 std::string joinedTitles(const std::vector<std::string>& titles) {
     std::string out;
     for (size_t i = 0; i < titles.size(); ++i) {
@@ -260,6 +271,14 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
         const std::string text = trimmed(*value);
         if (text == "frosted") settings.glass = GlassStyle::Frosted;
         else if (text == "clear") settings.glass = GlassStyle::Clear;
+    }
+
+    if (const std::string* value = findValue(stored, keys::kControlsPlace)) {
+        const std::string text = trimmed(*value);
+        if (text == "bar") settings.controlsPlace = ControlsPlace::Bar;
+        else if (text == "sidebar") settings.controlsPlace = ControlsPlace::Sidebar;
+        else if (text == "middle") settings.controlsPlace = ControlsPlace::Middle;
+        else if (text == "inspector") settings.controlsPlace = ControlsPlace::Inspector;
     }
 
     settings.sidebarElement = readChoice(stored, keys::kSidebarElement, sidebarElementChoices(), settings.sidebarElement);
