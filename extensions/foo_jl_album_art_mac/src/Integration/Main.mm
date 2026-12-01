@@ -26,7 +26,7 @@ JL_COMPONENT_ABOUT(
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
     "- Hero view (the default): the cover on a background made from it, with title, artist and album; "
-    "Classic view is in the right-click menu\n"
+    "Classic view is in the right-click menu. In JL Shell's Now Playing page it follows the playing track\n"
     "- Hero: arrows, dots, the arrow keys, a swipe or the menu switch between the track's images; "
     "Slideshow (on by default, 5 to 30 seconds) steps through them\n"
     "- Front, back, disc, icon and artist artwork\n"

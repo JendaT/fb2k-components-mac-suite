@@ -10,6 +10,7 @@
 #include "HeroArtSet.h"
 
 #include <algorithm>
+#include <string>
 
 // Registered controllers
 static std::vector<__weak AlbumArtController*> g_controllers;
@@ -357,22 +358,11 @@ static bool shouldLogFetchErrors() {
                 }
             }
 
-        } catch (const exception_album_art_not_found&) {
-            // No art at all for this track
-        } catch (const exception_album_art_unsupported_format&) {
-            if (shouldLogFetchErrors()) {
-                FB2K_console_formatter() << "[AlbumArt] Unsupported album art format";
-            }
         } catch (const foobar2000_io::exception_aborted&) {
             // A newer fetch or the quit took over; nothing to report
-        } catch (const std::exception& e) {
-            if (shouldLogFetchErrors()) {
-                FB2K_console_formatter() << "[AlbumArt] Error checking artwork types: " << e.what();
-            }
         } catch (...) {
-            if (shouldLogFetchErrors()) {
-                FB2K_console_formatter() << "[AlbumArt] Unknown error checking artwork types";
-            }
+            // Silent, as before the shutdown gate: the fetch of the image
+            // itself reports the error, so one console line per error
         }
     }
 
@@ -380,21 +370,37 @@ static bool shouldLogFetchErrors() {
     return [available copy];
 }
 
+static GUID heroTypeGUID(int type) {
+    return albumart_config::artworkTypeToGUID(static_cast<albumart_config::ArtworkType>(type));
+}
+
 // One type's bytes from an open extractor, or nil when the track has none of
-// it or its format is unsupported. Aborts and other errors go to the caller.
+// it or its query failed (logged): one broken type never ends the fetch. Only
+// an abort goes to the caller.
 static NSData* queryHeroBytes(const album_art_extractor_instance_v2::ptr& extractor, int type, abort_callback& abort) {
     album_art_data_ptr data;
     abort.check();
     try {
-        if (!extractor->query(albumart_config::artworkTypeToGUID(static_cast<albumart_config::ArtworkType>(type)), data,
-                              abort)) {
+        if (!extractor->query(heroTypeGUID(type), data, abort)) {
             return nil;
         }
+    } catch (const foobar2000_io::exception_aborted&) {
+        throw;
     } catch (const exception_album_art_not_found&) {
         return nil;
     } catch (const exception_album_art_unsupported_format&) {
         if (shouldLogFetchErrors()) {
             FB2K_console_formatter() << "[AlbumArt] Unsupported album art format";
+        }
+        return nil;
+    } catch (const std::exception& e) {
+        if (shouldLogFetchErrors()) {
+            FB2K_console_formatter() << "[AlbumArt] Error fetching artwork: " << e.what();
+        }
+        return nil;
+    } catch (...) {
+        if (shouldLogFetchErrors()) {
+            FB2K_console_formatter() << "[AlbumArt] Unknown error fetching artwork";
         }
         return nil;
     }
@@ -404,90 +410,82 @@ static NSData* queryHeroBytes(const album_art_extractor_instance_v2::ptr& extrac
 
 + (void)fetchHeroDataForTrack:(const metadb_handle_ptr&)track
                     startType:(albumart_config::ArtworkType)layoutType
+                     keepType:(NSInteger)keepType
                 includeOthers:(BOOL)includeOthers
                         abort:(abort_callback&)abort
                       onImage:(void (^)(NSArray<NSNumber*>* available, albumart_config::ArtworkType type,
-                                        NSData* bytes, BOOL first))onImage {
+                                        NSData* bytes, BOOL first, NSData* paletteBytes))onImage {
     using albumart_config::ArtworkType;
-    std::vector<int> available;  // types still believed present, enum order
-    std::vector<int> pending;    // other types not reported yet
     bool firstSent = false;
     bool aborted = false;
+    std::vector<int> lastAvailable;  // the latest list sent
+    std::vector<int> sent;           // the types reported so far
 
-    auto availableArray = [&available]() {
-        NSMutableArray<NSNumber*>* out = [NSMutableArray arrayWithCapacity:available.size()];
-        for (int type : available) [out addObject:@(type)];
-        return (NSArray<NSNumber*>*)out;
-    };
-    auto drop = [&available](int type) {
-        available.erase(std::remove(available.begin(), available.end(), type), available.end());
+    auto emit = [&](const std::vector<int>& available, int type, NSData* bytes, bool first, NSData* paletteBytes) {
+        NSMutableArray<NSNumber*>* list = [NSMutableArray arrayWithCapacity:available.size()];
+        for (int t : available) [list addObject:@(t)];
+        lastAvailable = available;
+        sent.push_back(type);
+        if (first) firstSent = true;
+        onImage(list, static_cast<ArtworkType>(type), bytes, first ? YES : NO, paletteBytes);
     };
 
     @autoreleasepool {
         try {
+            album_art_extractor_instance_v2::ptr extractor;
             if (track.is_valid()) {
                 abort.check();
                 auto manager = album_art_manager_v2::get();
-                album_art_extractor_instance_v2::ptr extractor;
                 if (manager.is_valid()) {
                     metadb_handle_list tracks;
                     tracks.add_item(track);
                     pfc::list_t<GUID> ids;
-                    for (int i = 0; i < static_cast<int>(ArtworkType::Count); ++i) {
-                        ids.add_item(albumart_config::artworkTypeToGUID(static_cast<ArtworkType>(i)));
-                    }
+                    for (int i = 0; i < static_cast<int>(ArtworkType::Count); ++i) ids.add_item(heroTypeGUID(i));
                     abort.check();
                     extractor = manager->open(tracks, ids, abort);
                 }
-                if (extractor.is_valid()) {
-                    for (int i = 0; i < static_cast<int>(ArtworkType::Count); ++i) {
-                        abort.check();
-                        if (extractor->have_entry(albumart_config::artworkTypeToGUID(static_cast<ArtworkType>(i)),
-                                                  abort)) {
-                            available.push_back(i);
-                        }
-                    }
-                }
-                if (!available.empty()) {
-                    const size_t n = available.size();
-                    const size_t start = albumart_hero::heroStartIndex(available, static_cast<int>(layoutType));
-                    std::vector<int> order;
-                    for (size_t k = 0; k < n; ++k) order.push_back(available[(start + k) % n]);
-
-                    // The start image: the first in order that gives bytes.
-                    size_t next = 0;
-                    while (next < order.size() && !firstSent) {
-                        const int type = order[next++];
-                        NSData* bytes = queryHeroBytes(extractor, type, abort);
-                        if (!bytes) {
-                            drop(type);
-                            continue;
-                        }
-                        firstSent = true;
-                        onImage(availableArray(), static_cast<ArtworkType>(type), bytes, YES);
-                    }
-                    if (firstSent && includeOthers) {
-                        pending.assign(order.begin() + static_cast<long>(next), order.end());
-                        while (!pending.empty()) {
-                            const int type = pending.front();
-                            NSData* bytes = queryHeroBytes(extractor, type, abort);
-                            pending.erase(pending.begin());
-                            if (!bytes) drop(type);
-                            onImage(availableArray(), static_cast<ArtworkType>(type), bytes, NO);
-                        }
-                    }
-                }
             }
-        } catch (const exception_album_art_not_found&) {
-            // No art at all for this track
-        } catch (const exception_album_art_unsupported_format&) {
-            if (shouldLogFetchErrors()) {
-                FB2K_console_formatter() << "[AlbumArt] Unsupported album art format";
+            if (extractor.is_valid()) {
+                // Each type on its own, as Classic's fetch is: a check that
+                // fails counts as missing and the others go on. The first
+                // error is logged once if it leaves the track with no image.
+                std::string checkError;
+                bool checkFailed = false;
+                auto has = [&](int type) -> bool {
+                    abort.check();
+                    try {
+                        return extractor->have_entry(heroTypeGUID(type), abort);
+                    } catch (const foobar2000_io::exception_aborted&) {
+                        throw;
+                    } catch (const exception_album_art_not_found&) {
+                        return false;
+                    } catch (const std::exception& e) {
+                        if (!checkFailed) checkError = e.what();
+                        checkFailed = true;
+                        return false;
+                    } catch (...) {
+                        checkFailed = true;
+                        return false;
+                    }
+                };
+                auto query = [&](int type) -> NSData* { return queryHeroBytes(extractor, type, abort); };
+                albumart_hero::heroFetchInOrder<NSData*>(static_cast<int>(ArtworkType::Count),
+                                                         static_cast<int>(layoutType), static_cast<int>(keepType),
+                                                         includeOthers, has, query, emit);
+                if (checkFailed && lastAvailable.empty() && shouldLogFetchErrors()) {
+                    if (checkError.empty()) {
+                        FB2K_console_formatter() << "[AlbumArt] Unknown error fetching artwork";
+                    } else {
+                        FB2K_console_formatter() << "[AlbumArt] Error fetching artwork: " << checkError.c_str();
+                    }
+                }
             }
         } catch (const foobar2000_io::exception_aborted&) {
             // A newer fetch or the quit took over: nothing to report, and the
             // panel drops whatever this fetch would have sent
             aborted = true;
+        } catch (const exception_album_art_not_found&) {
+            // No art at all for this track
         } catch (const std::exception& e) {
             if (shouldLogFetchErrors()) {
                 FB2K_console_formatter() << "[AlbumArt] Error fetching artwork: " << e.what();
@@ -499,16 +497,23 @@ static NSData* queryHeroBytes(const album_art_extractor_instance_v2::ptr& extrac
         }
         if (aborted) return;
 
-        // No start image (no art, or an error first): one call with nothing.
-        // An error part way: what's left is reported missing, so no step waits
-        // on it.
+        // No start image (no art, or an error before one): one call with
+        // nothing. An error part way: what's left is reported missing, so no
+        // step waits on it.
         if (!firstSent) {
-            onImage(@[], layoutType, nil, YES);
-        } else {
-            for (int type : pending) {
-                drop(type);
-                onImage(availableArray(), static_cast<ArtworkType>(type), nil, NO);
-            }
+            onImage(@[], layoutType, nil, YES, nil);
+            return;
+        }
+        if (!includeOthers) return;
+        std::vector<int> rest;
+        for (int type : lastAvailable) {
+            if (std::find(sent.begin(), sent.end(), type) == sent.end()) rest.push_back(type);
+        }
+        for (int type : rest) {
+            lastAvailable.erase(std::remove(lastAvailable.begin(), lastAvailable.end(), type), lastAvailable.end());
+            NSMutableArray<NSNumber*>* list = [NSMutableArray arrayWithCapacity:lastAvailable.size()];
+            for (int t : lastAvailable) [list addObject:@(t)];
+            onImage(list, static_cast<ArtworkType>(type), nil, NO, nil);
         }
     }
 }

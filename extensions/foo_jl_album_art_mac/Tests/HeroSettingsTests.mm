@@ -3,10 +3,10 @@
 //  foo_jl_album_art_mac
 //
 //  The view and Slideshow rules (Core/HeroSettings.h): the view resolution
-//  order (layout parameter, stored choice, Hero), which values count, the key
-//  for each slot, the track rule (Classic always selection first; Hero on the
-//  page only when kPageFollowsPlayback says so), and the Slideshow settings'
-//  parsing.
+//  order (view=, Classic for type=, stored choice, Hero), which values count,
+//  when the layout decides, the key for each slot, the track rule (Classic
+//  always selection first; Hero on the page follows playback, D406), and the
+//  Slideshow settings' parsing.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
@@ -26,27 +26,46 @@ using Opt = std::optional<std::string>;
 
 void testResolve() {
     TEST_CONTEXT("resolve view");
-    CHECK_TRUE(resolveView(std::nullopt, std::nullopt) == ViewChoice::Hero, "nothing chosen is hero");
-    CHECK_TRUE(resolveView(std::nullopt, Opt("classic")) == ViewChoice::Classic, "stored classic");
-    CHECK_TRUE(resolveView(std::nullopt, Opt("hero")) == ViewChoice::Hero, "stored hero");
-    CHECK_TRUE(resolveView(Opt("classic"), Opt("hero")) == ViewChoice::Classic, "the parameter beats the store");
-    CHECK_TRUE(resolveView(Opt("hero"), Opt("classic")) == ViewChoice::Hero, "the parameter beats the store (hero)");
-    CHECK_TRUE(resolveView(Opt("CLASSIC"), std::nullopt) == ViewChoice::Classic, "parameter in any case");
-    CHECK_TRUE(resolveView(Opt("Hero"), Opt("classic")) == ViewChoice::Hero, "mixed case");
-    CHECK_TRUE(resolveView(Opt("big"), Opt("classic")) == ViewChoice::Classic, "an unknown parameter falls through");
-    CHECK_TRUE(resolveView(Opt(""), Opt("classic")) == ViewChoice::Classic, "an empty parameter falls through");
-    CHECK_TRUE(resolveView(Opt("big"), Opt("tiny")) == ViewChoice::Hero, "unknown both ways is hero");
-    CHECK_TRUE(resolveView(std::nullopt, Opt("")) == ViewChoice::Hero, "an empty store is no choice");
-    CHECK_TRUE(resolveView(std::nullopt, Opt("classic ")) == ViewChoice::Hero, "values match whole");
-    CHECK_TRUE(resolveView(std::nullopt, Opt("heros")) == ViewChoice::Hero, "a longer word is no choice");
+    CHECK_TRUE(resolveView(std::nullopt, false, std::nullopt) == ViewChoice::Hero, "nothing chosen is hero");
+    CHECK_TRUE(resolveView(std::nullopt, false, Opt("classic")) == ViewChoice::Classic, "stored classic");
+    CHECK_TRUE(resolveView(std::nullopt, false, Opt("hero")) == ViewChoice::Hero, "stored hero");
+    CHECK_TRUE(resolveView(Opt("classic"), false, Opt("hero")) == ViewChoice::Classic, "the parameter beats the store");
+    CHECK_TRUE(resolveView(Opt("hero"), false, Opt("classic")) == ViewChoice::Hero,
+               "the parameter beats the store (hero)");
+    CHECK_TRUE(resolveView(Opt("CLASSIC"), false, std::nullopt) == ViewChoice::Classic, "parameter in any case");
+    CHECK_TRUE(resolveView(Opt("Hero"), false, Opt("classic")) == ViewChoice::Hero, "mixed case");
+    CHECK_TRUE(resolveView(Opt("big"), false, Opt("classic")) == ViewChoice::Classic,
+               "an unknown parameter falls through");
+    CHECK_TRUE(resolveView(Opt(""), false, Opt("classic")) == ViewChoice::Classic, "an empty parameter falls through");
+    CHECK_TRUE(resolveView(Opt("big"), false, Opt("tiny")) == ViewChoice::Hero, "unknown both ways is hero");
+    CHECK_TRUE(resolveView(std::nullopt, false, Opt("")) == ViewChoice::Hero, "an empty store is no choice");
+    CHECK_TRUE(resolveView(std::nullopt, false, Opt("classic ")) == ViewChoice::Hero, "values match whole");
+    CHECK_TRUE(resolveView(std::nullopt, false, Opt("heros")) == ViewChoice::Hero, "a longer word is no choice");
+}
+
+// D407: a panel with type= is set up for one type (a front + back pair), so it
+// keeps Classic unless view= says otherwise, whatever the store holds.
+void testTypeKeepsClassic() {
+    TEST_CONTEXT("type= keeps classic");
+    CHECK_TRUE(resolveView(std::nullopt, true, std::nullopt) == ViewChoice::Classic, "type= alone is classic");
+    CHECK_TRUE(resolveView(std::nullopt, true, Opt("hero")) == ViewChoice::Classic, "type= beats a stored hero");
+    CHECK_TRUE(resolveView(std::nullopt, true, Opt("classic")) == ViewChoice::Classic, "and a stored classic");
+    CHECK_TRUE(resolveView(Opt("hero"), true, std::nullopt) == ViewChoice::Hero, "view=hero beats type=");
+    CHECK_TRUE(resolveView(Opt("Hero"), true, Opt("classic")) == ViewChoice::Hero, "view=hero in any case");
+    CHECK_TRUE(resolveView(Opt("classic"), true, Opt("hero")) == ViewChoice::Classic, "view=classic with type=");
+    CHECK_TRUE(resolveView(Opt("wide"), true, Opt("hero")) == ViewChoice::Classic,
+               "an unknown view= falls through to type=");
 }
 
 void testParamDecides() {
     TEST_CONTEXT("parameter decides");
-    CHECK_TRUE(viewParamDecides(Opt("hero")), "hero decides");
-    CHECK_TRUE(viewParamDecides(Opt("Classic")), "classic decides");
-    CHECK_FALSE(viewParamDecides(std::nullopt), "absent doesn't");
-    CHECK_FALSE(viewParamDecides(Opt("wide")), "unknown doesn't");
+    CHECK_TRUE(viewParamDecides(Opt("hero"), false), "hero decides");
+    CHECK_TRUE(viewParamDecides(Opt("Classic"), false), "classic decides");
+    CHECK_FALSE(viewParamDecides(std::nullopt, false), "absent doesn't");
+    CHECK_FALSE(viewParamDecides(Opt("wide"), false), "unknown doesn't");
+    CHECK_TRUE(viewParamDecides(std::nullopt, true), "type= decides, as view= does");
+    CHECK_TRUE(viewParamDecides(Opt("wide"), true), "type= with an unknown view=");
+    CHECK_TRUE(viewParamDecides(Opt("hero"), true), "type= with view=hero");
     CHECK_TRUE(std::strcmp(viewStoredName(ViewChoice::Hero), "hero") == 0, "stored name hero");
     CHECK_TRUE(std::strcmp(viewStoredName(ViewChoice::Classic), "classic") == 0, "stored name classic");
     CHECK_TRUE(parseView(std::string(viewStoredName(ViewChoice::Classic))) == ViewChoice::Classic, "round trip");
@@ -78,9 +97,15 @@ void testTrackSource() {
                        "hero follows playback only on the page, only when set");
         }
     }
-    CHECK_FALSE(kPageFollowsPlayback, "decision 1 unanswered: today's rule");
-    CHECK_TRUE(trackSourceFor(HostSlot::Page, ViewChoice::Hero) == TrackSource::SelectionFirst,
-               "the default follows kPageFollowsPlayback");
+    CHECK_TRUE(kPageFollowsPlayback, "D406: the Now Playing page follows playback");
+    CHECK_TRUE(trackSourceFor(HostSlot::Page, ViewChoice::Hero) == TrackSource::PlayingFirst,
+               "Hero on the page follows the playing track by default");
+    CHECK_TRUE(trackSourceFor(HostSlot::Page, ViewChoice::Classic) == TrackSource::SelectionFirst,
+               "Classic on the page keeps the selection first");
+    CHECK_TRUE(trackSourceFor(HostSlot::Classic, ViewChoice::Hero) == TrackSource::SelectionFirst,
+               "Hero in a layout panel keeps the selection first");
+    CHECK_TRUE(trackSourceFor(HostSlot::Sidebar, ViewChoice::Hero) == TrackSource::SelectionFirst,
+               "Hero in another shell slot keeps the selection first");
 }
 
 void testSlideshow() {
@@ -107,6 +132,7 @@ void testSlideshow() {
 int main(void) {
     @autoreleasepool {
         testResolve();
+        testTypeKeepsClassic();
         testParamDecides();
         testKeys();
         testTrackSource();

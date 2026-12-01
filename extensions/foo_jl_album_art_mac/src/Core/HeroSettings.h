@@ -15,17 +15,19 @@
 //    persist, so every layout panel shares one choice, and so does every
 //    panel in one kind of shell slot.
 //  - Order: the layout parameter view= (hero or classic, ASCII
-//    case-insensitive), else the stored choice, else Hero. So every panel that
-//    never chose, including existing ones and JL Shell's Now Playing page,
-//    shows Hero.
-//  - A menu choice made while view= decides lasts for that panel's session
-//    and writes nothing; otherwise it writes the key (the controller does).
+//    case-insensitive), else Classic when the layout gives type= (a panel set
+//    up for one type, such as a front + back pair), else the stored choice,
+//    else Hero. So every panel without parameters that never chose, including
+//    existing ones and JL Shell's Now Playing page, shows Hero.
+//  - A menu choice made while the layout decides (view=, or type=) lasts for
+//    that panel's session and writes nothing; otherwise it writes the key
+//    (the controller does).
 //
 //  Track
 //  - Classic keeps today's rule everywhere: the selection first, then the
-//    playing track. Hero does the same, except on JL Shell's page slot when
-//    kPageFollowsPlayback is set (the playing track first). It is false until
-//    the user decides (P13 decision 1).
+//    playing track. Hero does the same, except on JL Shell's page slot (Now
+//    Playing), where it follows the playing track, then the selection when
+//    stopped (kPageFollowsPlayback, P13 decision 1, D406).
 //
 //  Slideshow (Hero only)
 //  - "hero.slideshow": int, 0 is off, anything else on; absent is on.
@@ -52,8 +54,9 @@ namespace albumart_hero {
 
 enum class ViewChoice { Hero, Classic };
 
-// P13 decision 1, unanswered: the page keeps today's rule.
-inline constexpr bool kPageFollowsPlayback = false;
+// P13 decision 1 (D406): the Hero on JL Shell's Now Playing page follows the
+// playing track.
+inline constexpr bool kPageFollowsPlayback = true;
 
 inline constexpr const char* kSlideshowKey = "hero.slideshow";
 inline constexpr const char* kSlideshowSecondsKey = "hero.slideshow_seconds";
@@ -74,12 +77,17 @@ inline std::optional<ViewChoice> parseView(const std::optional<std::string>& s) 
 
 inline const char* viewStoredName(ViewChoice v) { return v == ViewChoice::Classic ? "classic" : "hero"; }
 
-// True when the layout parameter names a view, so it decides and a menu
-// choice lasts only for the session.
-inline bool viewParamDecides(const std::optional<std::string>& param) { return parseView(param).has_value(); }
+// True when the layout decides the view (view= names one, or type= is given),
+// so a menu choice lasts only for the session. typeGiven: the layout gave a
+// non-empty type=.
+inline bool viewParamDecides(const std::optional<std::string>& param, bool typeGiven) {
+    return parseView(param).has_value() || typeGiven;
+}
 
-inline ViewChoice resolveView(const std::optional<std::string>& param, const std::optional<std::string>& stored) {
+inline ViewChoice resolveView(const std::optional<std::string>& param, bool typeGiven,
+                              const std::optional<std::string>& stored) {
     if (const auto p = parseView(param)) return *p;
+    if (typeGiven) return ViewChoice::Classic;
     if (const auto s = parseView(stored)) return *s;
     return ViewChoice::Hero;
 }

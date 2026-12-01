@@ -5,9 +5,10 @@
 //  Unit tests for ShutdownGate (src/Core/ShutdownGate.h), ported from
 //  SimPlaylist's Tests/ShutdownGateTests.mm onto this component's harness.
 //  SimPlaylist's NSOperationQueue cases are left out: Album Art's fetches run
-//  on a serial dispatch queue per panel, and the cases at the end model that
-//  shape (a ticket per fetch owned by its block, aborts sent from a global
-//  queue at quit). Compiled standalone (no SDK); gating phase of build.sh.
+//  side by side on a global dispatch queue, and the cases at the end model that
+//  shape (a ticket per fetch owned by its block, each newer fetch aborting the
+//  one before it, aborts sent from a global queue at quit). Compiled
+//  standalone (no SDK); gating phase of build.sh.
 //
 
 #import "TestHarness.h"
@@ -356,7 +357,7 @@ void testHostGateIsOneObject() {
 }
 
 // Album Art's fetch, as a model: the work a ticket holds (the track there, a
-// flag for the abort here), owned by the block on the panel's serial queue.
+// flag for the abort here), owned by the block on the global queue.
 struct FakeFetch {
     std::atomic<bool> aborting{false};
     std::atomic<int> *released;
@@ -371,33 +372,39 @@ void fakeHostCall(QueueState *state, FakeFetch &fetch) {
     while (!fetch.aborting.load() && !state->unstick.load()) std::this_thread::yield();
 }
 
-// The quit as Main.mm runs it: one fetch in a host call and the rest queued
-// behind it on the panel's queue. The gate closes, every live ticket gets its
-// abort from a global queue, and the wait ends long before its timeout. The
-// queued fetches make no host call, and every ticket's work is released.
-void testFetchQueueDrainsAtQuit() {
-    TEST_CONTEXT("fetch queue drains at quit");
-    const int kQueued = 20;
+// The quit as Main.mm runs it, with the fetches on the global queue as the
+// panels send them: some in host calls side by side, any others still queued.
+// The gate closes, every live ticket gets its abort from a global queue, and
+// the wait ends long before its timeout. A fetch that hadn't started makes no
+// host call, and every ticket's work is released.
+void testFetchesDrainAtQuit() {
+    TEST_CONTEXT("fetches drain at quit");
+    const int kFetches = 20;
     QueueState stateStorage;
     QueueState *state = &stateStorage;
-    dispatch_queue_t queue = dispatch_queue_create("albumart.fetch.test", DISPATCH_QUEUE_SERIAL);
+    std::atomic<int> skipped{0};
+    std::atomic<int> *skippedPtr = &skipped;
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
 
     std::vector<std::weak_ptr<albumart::GateHeld<FakeFetch>>> live;
-    for (int i = 0; i < kQueued; i++) {
+    for (int i = 0; i < kFetches; i++) {
         FakeTicket ticket = std::make_shared<albumart::GateHeld<FakeFetch>>(state->gate, &state->released);
         CHECK_TRUE(bool(*ticket), "place granted");
         live.push_back(ticket);
         dispatch_async(queue, ^{
             FakeFetch &fetch = ticket->value();
-            if (fetch.aborting.load() || state->gate.isShuttingDown()) return;
+            if (fetch.aborting.load() || state->gate.isShuttingDown()) {
+                skippedPtr->fetch_add(1);
+                return;
+            }
             state->started.fetch_add(1);
             fakeHostCall(state, fetch);
         });
     }
     const auto filling = Clock::now();
-    while (state->hostCalls.load() < 1 && elapsedMs(filling) < kLongWait.count()) std::this_thread::yield();
-    CHECK_EQ(state->hostCalls.load(), 1, "one fetch is in a host call");
-    CHECK_EQ(state->gate.waitForDrain(milliseconds(0)), kQueued, "every queued fetch holds a place");
+    while (state->hostCalls.load() < 2 && elapsedMs(filling) < kLongWait.count()) std::this_thread::yield();
+    CHECK_TRUE(state->hostCalls.load() >= 2, "fetches are in host calls side by side");
+    CHECK_EQ(state->gate.waitForDrain(milliseconds(0)), kFetches, "every fetch holds a place");
 
     const auto start = Clock::now();
     state->gate.beginShutdown();
@@ -419,19 +426,22 @@ void testFetchQueueDrainsAtQuit() {
     CHECK_EQ(left, 0, "drained");
     CHECK_TRUE(took < kLongWait.count() / 2, "by the aborts, not the timeout");
     CHECK_FALSE(state->gate.hasTimedOut(), "no timeout");
-    CHECK_EQ(state->hostCalls.load(), 1, "no queued fetch reached the host");
-    CHECK_EQ(state->started.load(), 1, "only the running one had started");
-    CHECK_EQ(state->released.load(), kQueued, "every ticket's work was released before the wait ended");
-    printf("%d fetches queued, 1 in a host call, drained in %lld ms\n", kQueued, took);
+    CHECK_EQ(state->hostCalls.load(), state->started.load(), "only fetches that had started reached the host");
+    CHECK_EQ(state->started.load() + skipped.load(), kFetches, "every other fetch stopped at its check");
+    CHECK_EQ(state->released.load(), kFetches, "every ticket's work was released before the wait ended");
+    printf("%d fetches, %d in host calls side by side, drained in %lld ms\n", kFetches, state->hostCalls.load(),
+           took);
 }
 
-// A newer fetch aborts the one out before it, as a track change does: the
-// older one leaves its host call, and the newer one runs after it.
-void testNewerFetchAbortsTheOneOut() {
-    TEST_CONTEXT("newer fetch aborts the one out");
+// A track change sends a newer fetch while the one before is stuck in a slow
+// read (music on a network mount: the abort is only seen between host calls).
+// The newer one aborts it and runs beside it, finishing while the older one is
+// still stuck; the older one leaves once its read returns.
+void testNewerFetchRunsBesideAStuckOne() {
+    TEST_CONTEXT("newer fetch runs beside a stuck one");
     QueueState stateStorage;
     QueueState *state = &stateStorage;
-    dispatch_queue_t queue = dispatch_queue_create("albumart.fetch.test2", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     std::atomic<int> finished{0};
     std::atomic<int> *finishedPtr = &finished;
 
@@ -444,28 +454,38 @@ void testNewerFetchAbortsTheOneOut() {
         dispatch_async(queue, ^{
             FakeFetch &fetch = first->value();
             if (fetch.aborting.load()) return;
-            fakeHostCall(state, fetch);
+            state->hostCalls.fetch_add(1);
+            // A blocking read: it doesn't see the abort until it returns.
+            while (!state->unstick.load()) std::this_thread::yield();
             finishedPtr->fetch_add(1);
         });
     }
     const auto filling = Clock::now();
     while (state->hostCalls.load() < 1 && elapsedMs(filling) < kLongWait.count()) std::this_thread::yield();
+    CHECK_EQ(state->hostCalls.load(), 1, "the older fetch is stuck in its read");
 
     {
         FakeTicket second = std::make_shared<albumart::GateHeld<FakeFetch>>(state->gate, &state->released);
         if (FakeTicket out = firstWeak.lock()) out->value().aborting.store(true);
-        state->unstick.store(true);  // the second one's call returns at once
         dispatch_async(queue, ^{
             FakeFetch &fetch = second->value();
             if (fetch.aborting.load()) return;
-            fakeHostCall(state, fetch);
+            state->hostCalls.fetch_add(1);  // a local file: the read returns at once
             finishedPtr->fetch_add(1);
         });
     }
+    const auto running = Clock::now();
+    while (state->released.load() < 1 && elapsedMs(running) < kLongWait.count()) std::this_thread::yield();
+    CHECK_EQ(finished.load(), 1, "the newer fetch finished while the older one was still stuck");
+    CHECK_EQ(state->hostCalls.load(), 2, "it made its host call");
+    CHECK_EQ(state->released.load(), 1, "its ticket was released; the stuck one keeps its place");
+    CHECK_FALSE(firstWeak.expired(), "the stuck fetch's ticket is still alive");
+    if (FakeTicket out = firstWeak.lock()) CHECK_TRUE(out->value().aborting.load(), "and it has its abort");
 
+    state->unstick.store(true);
     state->gate.beginShutdown();
-    CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "both left");
-    CHECK_EQ(finished.load(), 2, "the aborted call returned, and the newer one ran");
+    CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "both left once the read returned");
+    CHECK_EQ(finished.load(), 2, "the stuck call returned");
     CHECK_EQ(state->released.load(), 2, "both tickets released");
     CHECK_TRUE(firstWeak.expired(), "the older ticket is gone");
 }
@@ -492,8 +512,8 @@ int main(void) {
         testQueuedBlocksHoldTheirPlace();
         testPlaceFromBeforeTheCloseCoversABlockedTask();
         testHostGateIsOneObject();
-        testFetchQueueDrainsAtQuit();
-        testNewerFetchAbortsTheOneOut();
+        testFetchesDrainAtQuit();
+        testNewerFetchRunsBesideAStuckOne();
     }
     return test_summary("ShutdownGateTests");
 }

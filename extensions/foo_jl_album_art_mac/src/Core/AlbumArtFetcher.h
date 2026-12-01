@@ -115,22 +115,30 @@ void albumArtAbortFetchesForQuit();
 + (NSArray<NSNumber*>*)availableTypesForTrack:(const metadb_handle_ptr&)track
                                         abort:(abort_callback&)abort;
 
-// The Hero view's fetch: one extractor session for all five types. It checks
-// which the track has, then queries the start type (the layout's type if the
-// track has it, else Front, else the first) and calls onImage with first YES;
-// a start type whose query fails is dropped and the next one tried. A track
-// with no art gets one call with nil bytes and no types. With includeOthers,
-// it then queries the other types in slideshow order (enum order from the
-// start, wrapping), one onImage each, nil bytes for one that failed.
-// available lists the types still believed present, in enum order. onImage
-// runs on the calling thread. Called on a background thread, inside a place in
-// the shutdown gate; abort.check() runs before every host call.
+// The Hero view's fetch: one extractor session for all five types, in the
+// order HeroArtSet.h's heroFetchInOrder sets. It checks which types the track
+// has, then queries the start image (the layout's type if the track has it,
+// else Front, else the first; one whose query gives nothing is dropped and the
+// next tried), which the palette and backdrops come from. onImage with first
+// YES carries the image shown first: the start image, or keepType (a refetch
+// that keeps the shown image; -1 for none) when the track still has it, with
+// the start image's bytes as paletteBytes (nil when the start image is shown).
+// A track with no art gets one call with nil bytes and no types. With
+// includeOthers, the other types follow in slideshow order from the shown one,
+// one onImage each, nil bytes for one that failed. Each type is on its own: a
+// check or query that throws counts as missing and the rest go on; only an
+// abort ends the fetch, silently, with nothing more sent. available lists the
+// types still believed present, in enum order. onImage runs on the calling
+// thread. Called on a background thread, inside a place in the shutdown gate;
+// abort.check() runs before every host call.
 + (void)fetchHeroDataForTrack:(const metadb_handle_ptr&)track
                     startType:(albumart_config::ArtworkType)layoutType
+                     keepType:(NSInteger)keepType
                 includeOthers:(BOOL)includeOthers
                         abort:(abort_callback&)abort
                       onImage:(void (^)(NSArray<NSNumber*>* available, albumart_config::ArtworkType type,
-                                        NSData* bytes, BOOL first))onImage;  // bytes nil: none
+                                        NSData* bytes, BOOL first,
+                                        NSData* paletteBytes))onImage;  // bytes nil: none
 
 // Convert album_art_data to NSImage
 + (NSImage*)imageFromAlbumArtData:(const album_art_data_ptr&)data;

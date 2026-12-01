@@ -103,6 +103,8 @@ typedef NS_ENUM(NSInteger, AlbumArtHeroTransition) {
 - (void)showNoTrackWithTransition:(AlbumArtHeroTransition)transition;
 
 @property (nonatomic, readonly) BOOL hasArt;
+// NO while "Not Playing" shows (no track shown yet, or after a stop).
+@property (nonatomic, readonly) BOOL showsTrack;
 
 #pragma mark Slideshow
 

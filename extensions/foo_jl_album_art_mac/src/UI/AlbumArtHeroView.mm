@@ -354,7 +354,15 @@ static NSColor *ColorOf(const pal::RGB &c, CGFloat alpha = 1.0) {
 
     _background = [[AlbumArtHeroBackgroundView alloc] initWithFrame:self.bounds];
     _background.wantsLayer = YES;
-    _background.layer.masksToBounds = YES;
+    // The backdrop is larger than the view, so the background view clips it.
+    // AppKit owns masksToBounds on a backing layer and syncs it from the view's
+    // own clipping, which is off by default from macOS 14; before 14 views clip
+    // anyway.
+    if (@available(macOS 14.0, *)) {
+        _background.clipsToBounds = YES;
+    } else {
+        _background.layer.masksToBounds = YES;
+    }
     [self addSubview:_background];
 
     _baseLayer = [self plainLayer];
@@ -586,6 +594,10 @@ static NSString *NonEmpty(NSString *s) {
 
 - (BOOL)hasArt {
     return _art != nil;
+}
+
+- (BOOL)showsTrack {
+    return _hasTrack;
 }
 
 - (void)showArt:(AlbumArtHeroArt *)art cover:(AlbumArtHeroImage *)cover transition:(AlbumArtHeroTransition)transition {

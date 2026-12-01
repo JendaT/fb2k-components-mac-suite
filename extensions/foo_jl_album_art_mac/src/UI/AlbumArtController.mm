@@ -49,6 +49,14 @@ NSNotificationName const JLAlbumArtSettingsChangedNotification = @"JLAlbumArtSet
 
 static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
+// Art fetches run side by side, as before the shutdown gate: a slow read (music
+// on a network mount) must not hold up the next track's fetch. Each fetch
+// still holds its place in the gate, a newer one aborts the one before it, and
+// the generation drops a result that comes back out of order.
+static dispatch_queue_t AlbumArtFetchQueue() {
+    return dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+}
+
 // What one Hero fetch has delivered so far, on main. The start image comes
 // through the decode queue, so the other types' bytes usually arrive first;
 // they wait here, and the start image adopts them.
@@ -106,18 +114,18 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     // The same number for the worker and decode queues, so they can skip work
     // that is already stale.
     std::shared_ptr<std::atomic<uint64_t>> _latestGeneration;
-    // The fetch out for this panel, for its abort when a newer one starts.
-    // Weak: only the fetch's block owns its ticket.
+    // The latest fetch out for this panel, for its abort when a newer one
+    // starts (each fetch aborts the one before it). Weak: only the fetch's
+    // block owns its ticket.
     std::weak_ptr<albumart::GateHeld<AlbumArtFetchWork>> _runningJob;
-    // This panel's fetches, one at a time and in order.
-    dispatch_queue_t _fetchQueue;
     // Hero decodes: no host calls, so no place in the gate.
     dispatch_queue_t _decodeQueue;
 
     // Which view, and why
     ViewChoice _viewChoice;
     std::optional<std::string> _viewParam;  // the layout's view=, as given
-    BOOL _sessionView;                      // a menu choice made while view= decides
+    BOOL _typeGiven;                        // the layout gave type= (Classic unless view= says)
+    BOOL _sessionView;                      // a menu choice made while the layout decides
 
     // Hero, main thread
     AlbumArtHeroView *_heroView;
@@ -128,6 +136,9 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     NSMutableDictionary<NSNumber *, AlbumArtHeroImage *> *_heroDecoded;  // at most current and next
     NSMutableSet<NSNumber *> *_heroDecoding;
     NSInteger _heroShownType;               // -1: none
+    // Bumped when a start image lands and when the state is cleared: a decode
+    // lands only in the art set whose bytes it read (HeroArtSet.h).
+    uint64_t _heroArtSet;
     NSInteger _heroWantedType;              // a step waiting for its decode; -1: none
     BOOL _heroWantedBySlideshow;
     BOOL _heroPending;                      // a fetch waits for the view to be shown
@@ -186,8 +197,6 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         _hostSlot = albumart_host::fromParameters(params);
         _generation = 0;
         _latestGeneration = std::make_shared<std::atomic<uint64_t>>(0);
-        _fetchQueue = dispatch_queue_create("albumart.fetch",
-            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
         _decodeQueue = dispatch_queue_create("albumart.decode",
             dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         _heroShownType = -1;
@@ -199,6 +208,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
             id typeStr = params[@"type"];
             if ([typeStr isKindOfClass:[NSString class]]) {
                 _defaultType = parseTypeFromString([(NSString *)typeStr UTF8String]);
+                _typeGiven = [(NSString *)typeStr length] > 0;
             }
 
             // Parse square parameter
@@ -234,7 +244,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
         _availableTypes = @[];
 
-        _viewChoice = albumart_hero::resolveView(_viewParam, [self storedView]);
+        _viewChoice = albumart_hero::resolveView(_viewParam, _typeGiven, [self storedView]);
         [self readSlideshowSettings];
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(settingsChanged:)
@@ -314,8 +324,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         _heroView.slideshowEnabled = _slideshowOn;
         _heroView.slideshowInterval = _slideshowSeconds;
     }
-    if (!_sessionView && !albumart_hero::viewParamDecides(_viewParam)) {
-        [self requestView:albumart_hero::resolveView(std::nullopt, [self storedView])];
+    if (!_sessionView && !albumart_hero::viewParamDecides(_viewParam, _typeGiven)) {
+        [self requestView:albumart_hero::resolveView(std::nullopt, false, [self storedView])];
     }
 }
 
@@ -457,7 +467,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     const ArtworkType type = self.currentType;
     __weak AlbumArtController *weakSelf = self;
 
-    dispatch_async(_fetchQueue, ^{
+    dispatch_async(AlbumArtFetchQueue(), ^{
         AlbumArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
         if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
@@ -494,7 +504,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     [self abortRunningJob];
     [self bumpGeneration];
 
-    self.currentTrack.release();
+    // The ivar: the property's getter returns a copy
+    _currentTrack.release();
     [self clearSearchState];
     self.availableTypes = @[];
 
@@ -519,6 +530,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 }
 
 - (void)heroClearTrackState {
+    ++_heroArtSet;
     _heroFetch = nil;
     _heroArt = nil;
     _heroTypes = @[];
@@ -533,7 +545,10 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 // The Hero shows a track: the same one again returns early unless forced
 // (refresh, saves, a view switch); keepType keeps the shown image's type when
 // the track is the same. Hidden or windowless, the fetch waits (no I/O) and
-// what's on screen stays until the new image lands.
+// what's on screen stays until the new image lands. From "Not Playing" (a new
+// Hero, or after a stop) the track's text shows at once over the placeholder,
+// and the cover follows when its image lands; from another track, text and
+// cover change together.
 - (void)heroShowTrack:(const metadb_handle_ptr &)track forced:(BOOL)forced keepType:(BOOL)keepType {
     if (albumart::hostIsShuttingDown()) return;
     const BOOL isChange = !self.currentTrack.is_valid() || self.currentTrack != track;
@@ -541,6 +556,10 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     if (isChange) {
         self.currentTrack = track;
         [self clearSearchState];
+    }
+    if (!_heroView.showsTrack) {
+        [self heroUpdateText];
+        [_heroView showArt:nil cover:nil transition:AlbumArtHeroTransitionNone];
     }
     const BOOL keep = keepType && !isChange;
     if (!_heroView.showable) {
@@ -573,13 +592,16 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     fetch.failed = [NSMutableSet set];
     _heroFetch = fetch;
 
-    const ArtworkType startType =
-        (keep && _heroShownType >= 0) ? static_cast<ArtworkType>(_heroShownType) : self.defaultType;
+    // The palette and backdrops always come from the track's start image (the
+    // layout's type, else Front); a refetch that keeps the shown image (Refresh,
+    // a save, an embed) shows that one first.
+    const ArtworkType startType = self.defaultType;
+    const NSInteger keepType = (keep && _heroShownType >= 0) ? _heroShownType : -1;
     std::shared_ptr<std::atomic<uint64_t>> latest = _latestGeneration;
     dispatch_queue_t decodeQueue = _decodeQueue;
     __weak AlbumArtController *weakSelf = self;
 
-    dispatch_async(_fetchQueue, ^{
+    dispatch_async(AlbumArtFetchQueue(), ^{
         AlbumArtFetchWork &work = ticket->value();
         // Queued work that a newer fetch or the quit overtook makes no host call
         if (work.abort.is_aborting() || albumart::hostIsShuttingDown() || latest->load() != generation) return;
@@ -588,10 +610,11 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         // self: never the ticket or a track handle.
         [AlbumArtFetcher fetchHeroDataForTrack:work.track
                                      startType:startType
+                                      keepType:keepType
                                  includeOthers:YES
                                          abort:work.abort
                                        onImage:^(NSArray<NSNumber *> *available, ArtworkType type, NSData *bytes,
-                                                 BOOL first) {
+                                                 BOOL first, NSData *paletteBytes) {
             if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
             const NSInteger typeValue = static_cast<NSInteger>(type);
             if (!first) {
@@ -611,7 +634,14 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                     CFDataRef data = (__bridge CFDataRef)bytes;
                     CGImageRef display = albumart_hero::createHeroImage(data, albumart_hero::kHeroDisplayPixels);
                     if (display) {
-                        CGImageRef thumb = albumart_hero::createHeroImage(data, albumart_hero::kHeroThumbPixels);
+                        // The palette's sample: the start image when another
+                        // one is shown first, else (or if it won't decode)
+                        // the shown one.
+                        CGImageRef thumb = paletteBytes ? albumart_hero::createHeroImage(
+                                                              (__bridge CFDataRef)paletteBytes,
+                                                              albumart_hero::kHeroThumbPixels)
+                                                        : NULL;
+                        if (!thumb) thumb = albumart_hero::createHeroImage(data, albumart_hero::kHeroThumbPixels);
                         CGImageRef sample = thumb ? thumb : display;
                         const albumart::palette::Palette palette = albumart::palette::paletteFromImage(sample);
                         CGImageRef dark = albumart_hero::createHeroBackdrop(sample, palette.dark);
@@ -661,6 +691,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         [types addObject:@(type)];
         [types sortUsingSelector:@selector(compare:)];
     }
+    // A new art set: a decode asked for before now read the previous one's bytes
+    ++_heroArtSet;
     _heroArt = art;
     _heroTypes = [types copy];
     _heroBytes = fetch.bytes;
@@ -757,18 +789,23 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     NSData *bytes = _heroBytes[key];
     if (!bytes) return;  // its bytes haven't arrived; their arrival asks again
     [_heroDecoding addObject:key];
-    const uint64_t generation = _generation;
+    // The bytes belong to the art set shown now, which may still be the
+    // previous track's while a new fetch is out: the result lands only there.
+    const albumart_hero::HeroDecodeTicket asked{_generation, _heroArtSet};
     std::shared_ptr<std::atomic<uint64_t>> latest = _latestGeneration;
     __weak AlbumArtController *weakSelf = self;
     dispatch_async(_decodeQueue, ^{
-        if (albumart::hostIsShuttingDown() || latest->load() != generation) return;
+        if (albumart::hostIsShuttingDown() || latest->load() != asked.generation) return;
         CGImageRef decoded =
             albumart_hero::createHeroImage((__bridge CFDataRef)bytes, albumart_hero::kHeroDisplayPixels);
         AlbumArtHeroImage *image = decoded ? [[AlbumArtHeroImage alloc] initWithImage:decoded] : nil;
         if (decoded) CGImageRelease(decoded);
         dispatch_async(dispatch_get_main_queue(), ^{
             AlbumArtController *strongSelf = weakSelf;
-            if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+            if (!strongSelf || albumart::hostIsShuttingDown() ||
+                !albumart_hero::heroDecodeLands(asked, strongSelf->_generation, strongSelf->_heroArtSet)) {
+                return;
+            }
             [strongSelf heroDecoded:image type:type];
         });
     });
@@ -1150,11 +1187,11 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     [self heroGoToType:sender.tag bySlideshow:NO];
 }
 
-// With view= set, the choice lasts for this panel's session; otherwise it is
-// saved for every panel of its kind.
+// With view= or type= set, the choice lasts for this panel's session;
+// otherwise it is saved for every panel of its kind.
 - (void)menuSelectView:(NSMenuItem*)sender {
     const ViewChoice view = sender.tag == 0 ? ViewChoice::Hero : ViewChoice::Classic;
-    if (albumart_hero::viewParamDecides(_viewParam)) {
+    if (albumart_hero::viewParamDecides(_viewParam, _typeGiven)) {
         _sessionView = YES;
         [self requestView:view];
         return;

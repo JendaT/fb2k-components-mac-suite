@@ -3,14 +3,19 @@
 //  foo_jl_album_art_mac
 //
 //  The Hero view's image set (Core/HeroArtSet.h): the start index rule (the
-//  layout's type, else Front, else the first), steps that wrap both ways, and
-//  the decoded images kept (current and next).
+//  layout's type, else Front, else the first), steps that wrap both ways, the
+//  decoded images kept (current and next), which art set a decode may land
+//  in, and one fetch's order (a broken type is missing and the rest go on, an
+//  abort ends it, a kept image shows first while the palette stays the start
+//  image's).
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
 #import "TestHarness.h"
 #include "../src/Core/HeroArtSet.h"
 
+#include <optional>
+#include <string>
 #include <vector>
 
 using namespace albumart_hero;
@@ -66,6 +71,222 @@ void testKeep() {
     }
 }
 
+// The controller's counters around a track change, as it moves them: a fetch
+// or a stop bumps the generation; a start image landing, or the state being
+// cleared, begins a new art set.
+void testDecodeTicket() {
+    TEST_CONTEXT("decode ticket");
+    uint64_t generation = 1, artSet = 1;  // track A's art is shown
+    const HeroDecodeTicket shownA{generation, artSet};
+    CHECK_TRUE(heroDecodeLands(shownA, generation, artSet), "a decode of the shown set lands");
+
+    ++generation;  // track B's fetch starts; A stays on screen
+    CHECK_FALSE(heroDecodeLands(shownA, generation, artSet), "one asked before the fetch started doesn't");
+    const HeroDecodeTicket duringFetch{generation, artSet};  // a slideshow tick: A's bytes, B's generation
+    CHECK_TRUE(heroDecodeLands(duringFetch, generation, artSet), "it may still land in A's set before B lands");
+
+    ++artSet;  // B's start image lands
+    CHECK_FALSE(heroDecodeLands(duringFetch, generation, artSet),
+                "once B lands, a decode of A's bytes never lands in B's set");
+    const HeroDecodeTicket shownB{generation, artSet};
+    CHECK_TRUE(heroDecodeLands(shownB, generation, artSet), "B's own decodes land");
+
+    ++generation;  // a stop: the state is cleared too
+    ++artSet;
+    CHECK_FALSE(heroDecodeLands(shownB, generation, artSet), "nothing lands after a stop");
+}
+
+enum { kTypes = 5 };
+
+// One fake track for heroFetchInOrder, a letter per type (Front .. Artist):
+// 'p' present, '-' absent, 'q' present but its query gives nothing (a broken
+// entry: the fetcher maps its error to nothing), 'x' its check failed (mapped
+// to absent), 'a' an abort at its check, 'A' an abort at its query.
+struct FakeAbort {};
+
+using Bytes = std::optional<std::string>;
+
+struct Emitted {
+    std::vector<int> available;
+    int type;
+    Bytes bytes;
+    bool first;
+    Bytes palette;
+};
+
+struct FetchRun {
+    std::vector<Emitted> calls;
+    std::vector<int> queried;
+    bool aborted = false;
+};
+
+Bytes imageOf(int type) { return std::string("image") + std::to_string(type); }
+
+FetchRun runFetch(const char *track, int layoutType, int keepType = -1, bool includeOthers = true) {
+    FetchRun run;
+    auto has = [&](int type) -> bool {
+        const char c = track[type];
+        if (c == 'a') throw FakeAbort{};
+        return c == 'p' || c == 'q' || c == 'A';
+    };
+    auto query = [&](int type) -> Bytes {
+        run.queried.push_back(type);
+        const char c = track[type];
+        if (c == 'A') throw FakeAbort{};
+        if (c == 'q') return std::nullopt;
+        return imageOf(type);
+    };
+    auto emit = [&](const std::vector<int> &available, int type, const Bytes &bytes, bool first,
+                    const Bytes &palette) { run.calls.push_back({available, type, bytes, first, palette}); };
+    try {
+        heroFetchInOrder<Bytes>(kTypes, layoutType, keepType, includeOthers, has, query, emit);
+    } catch (const FakeAbort &) {
+        run.aborted = true;
+    }
+    return run;
+}
+
+std::vector<int> typesOf(const FetchRun &run) {
+    std::vector<int> out;
+    for (const Emitted &e : run.calls) out.push_back(e.type);
+    return out;
+}
+
+// Exactly one first call, and it comes first; no call lists a type reported
+// missing before it.
+bool wellFormed(const FetchRun &run) {
+    if (run.calls.empty() || !run.calls[0].first) return false;
+    std::vector<int> missing;
+    for (size_t i = 0; i < run.calls.size(); ++i) {
+        const Emitted &e = run.calls[i];
+        if (i > 0 && e.first) return false;
+        for (int gone : missing) {
+            if (std::find(e.available.begin(), e.available.end(), gone) != e.available.end()) return false;
+        }
+        if (!e.bytes && i > 0) missing.push_back(e.type);
+    }
+    return true;
+}
+
+void testFetchOrder() {
+    TEST_CONTEXT("fetch order");
+    {
+        FetchRun r = runFetch("ppp--", Front);
+        CHECK_TRUE(wellFormed(r), "well formed");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Front, Back, Disc}), "front first, then slideshow order");
+        CHECK_TRUE(r.calls[0].bytes == imageOf(Front), "the start image's bytes");
+        CHECK_FALSE(r.calls[0].palette.has_value(), "no palette bytes when the start image is shown");
+        CHECK_TRUE((r.calls[0].available == std::vector<int>{Front, Back, Disc}), "every type listed");
+    }
+    {
+        FetchRun r = runFetch("ppp-p", Disc);
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Disc, Artist, Front, Back}), "the layout type first, wrapping");
+    }
+    {
+        FetchRun r = runFetch("-----", Back);
+        CHECK_EQ(r.calls.size(), 1, "no art: one call");
+        CHECK_TRUE(r.calls[0].first && !r.calls[0].bytes && r.calls[0].available.empty(), "with nothing");
+        CHECK_EQ(r.calls[0].type, Back, "on the layout type");
+    }
+    {
+        FetchRun r = runFetch("pp---", Front, -1, false);
+        CHECK_EQ(r.calls.size(), 1, "without others only the first");
+        CHECK_TRUE((r.queried == std::vector<int>{Front}), "and only its query");
+    }
+}
+
+// The finding: one type's error ended the whole fetch, so a working front
+// cover showed as no art. Each type is now on its own.
+void testFetchIsolatesTypes() {
+    TEST_CONTEXT("fetch isolates types");
+    {
+        FetchRun r = runFetch("pxp--", Front);
+        CHECK_TRUE(wellFormed(r), "well formed");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Front, Disc}), "a failed check is missing, the rest go on");
+        CHECK_TRUE(r.calls[0].bytes == imageOf(Front), "front still shows");
+    }
+    {
+        FetchRun r = runFetch("xpp--", Front);
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Back, Disc}), "front's check failed: the first available starts");
+        CHECK_TRUE(r.calls[0].bytes == imageOf(Back), "with its bytes");
+    }
+    {
+        FetchRun r = runFetch("qpp--", Front);
+        CHECK_TRUE(wellFormed(r), "well formed");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Back, Disc}), "front's query failed: the next one starts");
+        CHECK_TRUE((r.calls[0].available == std::vector<int>{Back, Disc}), "front is no longer listed");
+    }
+    {
+        FetchRun r = runFetch("pqpqp", Front);
+        CHECK_TRUE(wellFormed(r), "well formed");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Front, Back, Disc, Icon, Artist}), "every type reported");
+        CHECK_FALSE(r.calls[1].bytes.has_value(), "back reported missing");
+        CHECK_TRUE(r.calls[2].bytes == imageOf(Disc), "disc after it still fetched");
+        CHECK_TRUE((r.calls.back().available == std::vector<int>{Front, Disc, Artist}), "the broken ones dropped");
+    }
+    {
+        FetchRun r = runFetch("qqqqq", Front);
+        CHECK_EQ(r.calls.size(), 1, "nothing gives bytes: one call");
+        CHECK_TRUE(!r.calls[0].bytes && r.calls[0].available.empty(), "with nothing");
+    }
+    {
+        FetchRun r = runFetch("ppaq-", Front);
+        CHECK_TRUE(r.aborted, "an abort at a check passes through");
+        CHECK_TRUE(r.calls.empty() && r.queried.empty(), "before anything is emitted or queried");
+    }
+    {
+        FetchRun r = runFetch("ppAp-", Front);
+        CHECK_TRUE(r.aborted, "an abort at a query passes through");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Front, Back}), "and nothing more is emitted");
+    }
+}
+
+// Refresh, a save or an embed keeps the shown image; the palette and the
+// backdrops still come from the start image.
+void testFetchKeepsShownImage() {
+    TEST_CONTEXT("fetch keeps the shown image");
+    {
+        FetchRun r = runFetch("ppp-p", Front, Disc);
+        CHECK_TRUE(wellFormed(r), "well formed");
+        CHECK_EQ(r.calls[0].type, Disc, "the kept image shows first");
+        CHECK_TRUE(r.calls[0].bytes == imageOf(Disc), "with its bytes");
+        CHECK_TRUE(r.calls[0].palette == imageOf(Front), "the palette from the start image");
+        CHECK_TRUE(!r.calls[1].first && r.calls[1].type == Front && r.calls[1].bytes == imageOf(Front),
+                   "the start image follows as another image");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Disc, Front, Artist, Back}),
+                   "then slideshow order from the kept one, each once");
+        CHECK_TRUE((r.queried == std::vector<int>{Front, Disc, Artist, Back}), "each queried once");
+    }
+    {
+        FetchRun r = runFetch("ppp--", Back, Disc);
+        CHECK_EQ(r.calls[0].type, Disc, "kept image first");
+        CHECK_TRUE(r.calls[0].palette == imageOf(Back), "the palette from the layout's type");
+    }
+    {
+        FetchRun r = runFetch("ppq--", Front, Disc);
+        CHECK_TRUE(wellFormed(r), "well formed");
+        CHECK_EQ(r.calls[0].type, Front, "a kept image that gives nothing: the start image shows");
+        CHECK_FALSE(r.calls[0].palette.has_value(), "no separate palette bytes");
+        CHECK_TRUE((r.calls[0].available == std::vector<int>{Front, Back}), "the kept one dropped");
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Front, Back}), "and not reported again");
+    }
+    {
+        FetchRun r = runFetch("pp---", Front, Disc);
+        CHECK_EQ(r.calls[0].type, Front, "a kept image the track no longer has: the start image");
+        CHECK_TRUE((r.queried == std::vector<int>{Front, Back}), "it isn't queried");
+    }
+    {
+        FetchRun r = runFetch("pp---", Front, Front);
+        CHECK_TRUE((typesOf(r) == std::vector<int>{Front, Back}), "kept equals start: as without");
+        CHECK_FALSE(r.calls[0].palette.has_value(), "no separate palette bytes");
+    }
+    {
+        FetchRun r = runFetch("pp-p-", Front, Icon, false);
+        CHECK_EQ(r.calls.size(), 1, "without others only the first");
+        CHECK_TRUE(r.calls[0].type == Icon && r.calls[0].palette == imageOf(Front), "kept, palette from start");
+    }
+}
+
 }  // namespace
 
 int main(void) {
@@ -73,6 +294,10 @@ int main(void) {
         testStart();
         testStep();
         testKeep();
+        testDecodeTicket();
+        testFetchOrder();
+        testFetchIsolatesTypes();
+        testFetchKeepsShownImage();
     }
     return test_summary("HeroArtSetTests");
 }
