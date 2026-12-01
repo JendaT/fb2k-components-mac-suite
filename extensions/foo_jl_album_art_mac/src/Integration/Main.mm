@@ -12,6 +12,9 @@
 
 #import "../UI/AlbumArtController.h"
 #import "../Core/AlbumArtFetcher.h"
+#include "../Core/ShutdownGate.h"
+
+#include <chrono>
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -155,8 +158,20 @@ public:
         console::info("[AlbumArt] Album Art (Extended) initialized");
     }
 
+    // Nothing in Album Art reaches the host from a worker once this begins:
+    // the gate refuses new fetches, the panels let go of their tracks, every
+    // fetch still out or queued is aborted, and the wait gives them up to a
+    // second to leave. A wait with nothing out returns at once. A fetch that
+    // outlasts it leaks its track (GateHeld) instead of releasing it into exit().
     void on_quit() override {
-        // Cleanup if needed
+        auto& gate = albumart::hostShutdownGate();
+        gate.beginShutdown();
+        AlbumArtCallbackManager::instance().shutdownForQuit();
+        albumArtAbortFetchesForQuit();
+        const size_t left = gate.waitForDrain(std::chrono::milliseconds(1000));
+        if (left > 0) {
+            FB2K_console_formatter() << "[AlbumArt] " << (unsigned)left << " art fetch(es) still running at quit";
+        }
     }
 };
 

@@ -31,7 +31,14 @@ NS_ASSUME_NONNULL_BEGIN
                          bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
-// Playback callbacks (called from AlbumArtCallbackManager)
+// From AlbumArtCallbackManager, on main: the track to show may have changed.
+// The panel reads it from the manager and shows it, or clears.
+- (void)trackSourceChanged;
+
+// From AlbumArtCallbackManager at quit, on main, after the shutdown gate closed:
+// let go of every track handle this panel holds.
+- (void)releaseTracksForQuit;
+
 #ifdef __cplusplus
 - (void)handleNewTrack:(metadb_handle_ptr)track;
 #endif

@@ -2,6 +2,11 @@
 
 All notable changes to Album Art (Extended) will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Quit**: no crash when foobar2000 quits right after a track change.
+
 ## [1.1.0] - 2026-07-09
 
 ### Added

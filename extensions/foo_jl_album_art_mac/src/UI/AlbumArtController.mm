@@ -14,12 +14,28 @@
 #import "../Core/ArtworkEmbedController.h"
 #import "../Core/RemoteArtworkTypes.h"
 #import "../../../../shared/NetworkReachability.h"
+#include "../Core/ShellHostParams.h"
+#include "../Core/ShutdownGate.h"
+
+#include <memory>
 
 using namespace albumart_config;
 
 static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
-@interface AlbumArtController ()
+@interface AlbumArtController () {
+    // Where a host put this panel (JL Shell's jl_host and jl_slot), parsed
+    // once at init. Classic outside the shell.
+    albumart_host::HostSlot _hostSlot;
+    // Bumped by every fetch started and by a stop, on main: a result whose
+    // generation is no longer current came back out of order and is dropped.
+    uint64_t _generation;
+    // The fetch out for this panel, for its abort when a newer one starts.
+    // Weak: only the fetch's block owns its ticket.
+    std::weak_ptr<albumart::GateHeld<AlbumArtFetchWork>> _runningJob;
+    // This panel's fetches, one at a time and in order.
+    dispatch_queue_t _fetchQueue;
+}
 @property (nonatomic, strong) AlbumArtView *artView;
 @property (nonatomic, copy) NSString *instanceGUID;
 @property (nonatomic, assign) ArtworkType currentType;
@@ -68,11 +84,16 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
         _isSquare = NO;
         _isZoomable = NO;
 
+        _hostSlot = albumart_host::fromParameters(params);
+        _generation = 0;
+        _fetchQueue = dispatch_queue_create("albumart.fetch",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+
         if (params) {
-            // Parse type parameter
-            NSString *typeStr = params[@"type"];
-            if (typeStr) {
-                _defaultType = parseTypeFromString([typeStr UTF8String]);
+            // Parse type parameter (only a string: the host builds this dictionary)
+            id typeStr = params[@"type"];
+            if ([typeStr isKindOfClass:[NSString class]]) {
+                _defaultType = parseTypeFromString([(NSString *)typeStr UTF8String]);
             }
 
             // Parse square parameter
@@ -113,6 +134,7 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
 - (void)dealloc {
     AlbumArtCallbackManager::instance().unregisterController(self);
+    [self abortRunningJob];
 }
 
 - (void)loadView {
@@ -131,7 +153,7 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
     AlbumArtCallbackManager::instance().registerController(self);
 
     // Check if there's a currently playing track
-    metadb_handle_ptr currentTrack = AlbumArtCallbackManager::instance().getCurrentTrack();
+    metadb_handle_ptr currentTrack = AlbumArtCallbackManager::instance().trackFor(TrackSource::SelectionFirst);
     if (currentTrack.is_valid()) {
         [self handleNewTrack:currentTrack];
     }
@@ -139,7 +161,22 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 
 #pragma mark - Playback Callbacks
 
+- (void)trackSourceChanged {
+    metadb_handle_ptr track = AlbumArtCallbackManager::instance().trackFor(TrackSource::SelectionFirst);
+    if (track.is_valid()) {
+        [self handleNewTrack:track];
+    } else {
+        [self handlePlaybackStop];
+    }
+}
+
+- (void)releaseTracksForQuit {
+    _currentTrack.release();
+}
+
 - (void)handleNewTrack:(metadb_handle_ptr)track {
+    if (albumart::hostIsShuttingDown()) return;
+
     BOOL isTrackChange = !self.currentTrack.is_valid() || self.currentTrack != track;
     self.currentTrack = track;
 
@@ -148,23 +185,62 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
         [self clearSearchState];
     }
 
-    // Fetch available types on background thread
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSArray<NSNumber*>* available = [AlbumArtFetcher availableTypesForTrack:track];
+    [self startFetchForTrack:track];
+}
 
-        // Fetch artwork for current type
-        NSImage* image = [AlbumArtFetcher fetchArtworkForTrack:track type:self.currentType];
+// Fetches the available types and the current type's image off main, in a
+// place in the shutdown gate, and shows them unless a newer fetch or a stop
+// came first. No block here captures a track handle of its own: the handle
+// lives only in the ticket, which the worker's block owns, so it is released
+// before the place is given up. The hop back to main captures plain data.
+- (void)startFetchForTrack:(const metadb_handle_ptr&)track {
+    if (albumart::hostIsShuttingDown()) return;
+    AlbumArtFetchTicket ticket = albumArtFetchTicket(track);
+    if (!*ticket) return;
+
+    [self abortRunningJob];
+    _runningJob = ticket;
+    const uint64_t generation = ++_generation;
+    const ArtworkType type = self.currentType;
+    __weak AlbumArtController *weakSelf = self;
+
+    dispatch_async(_fetchQueue, ^{
+        AlbumArtFetchWork &work = ticket->value();
+        // Queued work that a newer fetch or the quit overtook makes no host call
+        if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
+
+        NSArray<NSNumber*>* available = [AlbumArtFetcher availableTypesForTrack:work.track abort:work.abort];
+        if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
+
+        NSImage* image = [AlbumArtFetcher fetchArtworkForTrack:work.track type:type abort:work.abort];
+        if (work.abort.is_aborting() || albumart::hostIsShuttingDown()) return;
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            self.availableTypes = available;
-            [self updateNavigationArrows];
-            self.artView.image = image;
-            self.artView.artworkTypeName = [NSString stringWithUTF8String:artworkTypeName(self.currentType)];
+            AlbumArtController *strongSelf = weakSelf;
+            if (!strongSelf || albumart::hostIsShuttingDown() || generation != strongSelf->_generation) return;
+            strongSelf.availableTypes = available;
+            [strongSelf updateNavigationArrows];
+            strongSelf.artView.image = image;
+            strongSelf.artView.artworkTypeName = [NSString stringWithUTF8String:artworkTypeName(strongSelf.currentType)];
         });
     });
+    // Freeing the block frees the ticket: the track goes, then the place.
+}
+
+// Off main, like the quit's aborts (albumArtSendAborts says why).
+- (void)abortRunningJob {
+    AlbumArtFetchTicket running = _runningJob.lock();
+    _runningJob.reset();
+    if (running) {
+        albumArtSendAborts({running});
+    }
 }
 
 - (void)handlePlaybackStop {
+    // A fetch still out belongs to the track that stopped
+    [self abortRunningJob];
+    ++_generation;
+
     self.currentTrack.release();
     [self clearSearchState];
     self.availableTypes = @[];
@@ -243,21 +319,16 @@ static const NSTimeInterval kErrorAutoHideDelay = 3.0;
 }
 
 - (void)refreshArtwork {
+    if (albumart::hostIsShuttingDown()) return;
     if (!self.currentTrack.is_valid()) {
         self.artView.image = nil;
         return;
     }
 
+    // The same fetch as a track change: it may overtake one still out, whose
+    // types would then never arrive
     metadb_handle_ptr track = self.currentTrack;
-    ArtworkType type = self.currentType;
-
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSImage* image = [AlbumArtFetcher fetchArtworkForTrack:track type:type];
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            self.artView.image = image;
-        });
-    });
+    [self startFetchForTrack:track];
 }
 
 #pragma mark - AlbumArtViewDelegate

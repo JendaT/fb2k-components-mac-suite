@@ -9,6 +9,8 @@
 
 #include "../fb2k_sdk.h"
 #include "AlbumArtConfig.h"
+#include "ShutdownGate.h"
+#include <memory>
 #include <vector>
 #include <mutex>
 
@@ -16,9 +18,15 @@
 @class AlbumArtController;
 #endif
 
-// Callback manager for album art controllers
-// Tracks both selected track (from playlist) and playing track
-// Priority: selected track > playing track
+// Which track a panel shows. SelectionFirst: the active playlist's first
+// selected item, else the playing track. PlayingFirst: the playing track, else
+// the selection.
+enum class TrackSource { SelectionFirst, PlayingFirst };
+
+// Callback manager for album art controllers. Every callback arrives on main.
+// It keeps the playing track, and tells the panels on main that the track to
+// show may have changed; each panel then reads its track with trackFor. No hop
+// to main captures a track handle.
 class AlbumArtCallbackManager {
 public:
     static AlbumArtCallbackManager& instance();
@@ -35,17 +43,51 @@ public:
     // Selection callbacks
     void onSelectionChanged();
 
-    // Get current track handle (selected if available, else playing)
-    metadb_handle_ptr getCurrentTrack() const;
+    // The track to show for a source. Main thread.
+    metadb_handle_ptr trackFor(TrackSource source) const;
 
     // Get the selected track from active playlist (first selected item)
     metadb_handle_ptr getSelectedTrack() const;
 
+    // Calls -trackSourceChanged on every live panel, on main. Nothing once
+    // shutdown has begun.
+    void notifyControllers();
+
+    // on_quit, on main, after the gate closed: the playing track goes, and every
+    // panel releases its tracks.
+    void shutdownForQuit();
+
 private:
     AlbumArtCallbackManager() = default;
+    void postNotify();
+    metadb_handle_ptr playingTrack() const;
+
     metadb_handle_ptr m_playingTrack;
     mutable std::mutex m_trackMutex;
 };
+
+// What one art fetch holds in its place in the shutdown gate: the track and an
+// abort of its own. The fetch's block owns it through a ticket, so the track is
+// released before the place is given up, whether the block ran or was dropped.
+struct AlbumArtFetchWork {
+    explicit AlbumArtFetchWork(metadb_handle_ptr t) : track(std::move(t)) {}
+    metadb_handle_ptr track;
+    abort_callback_impl abort;
+};
+
+using AlbumArtFetchTicket = std::shared_ptr<albumart::GateHeld<AlbumArtFetchWork>>;
+
+// A place for one fetch, made on main. Test *ticket: false when the gate
+// refused the place (shutdown has begun), and then nothing may be fetched.
+// Every live ticket is listed (weakly) so a quit can abort it.
+AlbumArtFetchTicket albumArtFetchTicket(const metadb_handle_ptr& track);
+
+// Sends abort() to each ticket from a global queue. abort() runs other code's
+// on_abort notifications synchronously, so it never runs on main.
+void albumArtSendAborts(std::vector<AlbumArtFetchTicket> tickets);
+
+// on_quit: aborts every fetch still running or queued.
+void albumArtAbortFetchesForQuit();
 
 #ifdef __OBJC__
 #import <Cocoa/Cocoa.h>
@@ -54,14 +96,17 @@ private:
 @interface AlbumArtFetcher : NSObject
 
 // Fetch album art for a track and type
-// Returns NSImage or nil if not found
-// This method should be called on a background thread for non-blocking behavior
-+ (NSImage*)fetchArtworkForTrack:(metadb_handle_ptr)track
-                            type:(albumart_config::ArtworkType)type;
+// Returns NSImage or nil if not found or aborted
+// Called on a background thread, inside a place in the shutdown gate
++ (NSImage*)fetchArtworkForTrack:(const metadb_handle_ptr&)track
+                            type:(albumart_config::ArtworkType)type
+                           abort:(abort_callback&)abort;
 
 // Check which artwork types are available for a track
 // Returns array of NSNumber containing available ArtworkType values
-+ (NSArray<NSNumber*>*)availableTypesForTrack:(metadb_handle_ptr)track;
+// Called on a background thread, inside a place in the shutdown gate
++ (NSArray<NSNumber*>*)availableTypesForTrack:(const metadb_handle_ptr&)track
+                                        abort:(abort_callback&)abort;
 
 // Convert album_art_data to NSImage
 + (NSImage*)imageFromAlbumArtData:(const album_art_data_ptr&)data;

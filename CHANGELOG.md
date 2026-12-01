@@ -581,6 +581,11 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 
 ## Album Art
 
+### [Unreleased]
+
+#### Fixed
+- **Quit**: no crash when foobar2000 quits right after a track change.
+
 ### [1.1.0] - 2026-07-09
 
 #### Added
