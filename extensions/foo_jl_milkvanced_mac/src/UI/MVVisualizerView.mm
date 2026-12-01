@@ -25,6 +25,7 @@
 #include "../fb2k_sdk.h"
 #include "../Core/PresetCycleCore.h"
 #include "../Core/PresetFeaturesCore.h"
+#include "../Core/ShownStoreCore.h"
 #include "../Core/RenderGateCore.h"
 #include "../Core/TransitionCore.h"
 
@@ -52,6 +53,31 @@ const double kFrameToleranceSeconds = 0.002;     // tick jitter allowance, so 60
 
 NSHashTable<MVVisualizerView *> *g_liveViews = nil;   // weak; for on_quit
 bool g_presetLocked = false;   // main thread; shared, so the lock follows the active renderer
+
+// Presets shown in the current run, shared by every view and persisted in
+// MVShownFilePath() (main thread). Views export to it after each load and import
+// from it when they take over rendering.
+struct ShownState {
+    bool loaded = false;
+    uint64_t folderHash = 0;
+    std::vector<uint64_t> hashes;
+    bool dirty = false;
+    double lastSave = 0;
+};
+ShownState g_shown;
+const double kShownSaveInterval = 30.0;
+
+// Writes atomically (temp file + rename). Plain file I/O: safe after on_quit.
+void MVSaveShown(bool force) {
+    if (!g_shown.loaded || !g_shown.dirty) return;
+    double now = CACurrentMediaTime();
+    if (!force && now - g_shown.lastSave < kShownSaveInterval) return;
+    std::string bytes = milk::serializeShown(g_shown.folderHash, g_shown.hashes);
+    NSData *data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+    [data writeToFile:MVShownFilePath() atomically:YES];
+    g_shown.dirty = false;
+    g_shown.lastSave = now;
+}
 
 // Render-gate inputs owned by the view (playback state comes from the feed's atomics).
 struct ViewInputs {
@@ -233,6 +259,9 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     NSString *_scannedFolder;
     NSUInteger _scanGeneration;
     std::shared_ptr<std::vector<std::string>> _scanPaths;   // the list behind _cycle
+    std::shared_ptr<std::vector<uint64_t>> _pathHashes;    // stable hash per _cycle index
+    uint64_t _folderHash;
+    uint64_t _exportedShownVersion;
     BOOL _featuresPending;      // a feature extraction for _scanGeneration is running
     BOOL _shuffle;
     NSString *_currentPresetPath;
@@ -562,6 +591,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
 - (void)mv_adoptSharedPreset {
     if (_shutDown || !_cycle || _cycle->empty()) return;
     _cycle->setLocked(g_presetLocked);
+    [self mv_importShown];
     NSString *shared = MVLastPreset();
     int idx = _cycle->indexOf(shared.UTF8String ?: "");
     BOOL adopt = idx >= 0 && milk::shouldAdoptSharedPreset((_currentPresetPath ?: @"").UTF8String ?: "",
@@ -912,6 +942,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     if (_shutDown) return;
     if (![self mv_isAnimating] || !_cycle || _cycle->empty()) return;
     _secondsOnPreset += kHousekeepingInterval;
+    MVSaveShown(false);
     if (_cycle->shouldAutoAdvance(_secondsOnPreset, milk::autoAdvanceDeadline([self mv_presetDueSeconds], MVChangeOnBeat())))
         [self mv_loadIndex:_cycle->next() smooth:YES];
 }
@@ -923,6 +954,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     NSString *folder = MVEnsurePresetFolder();
     _scannedFolder = folder;
     NSUInteger generation = ++_scanGeneration;
+    NSString *shownPath = MVShownFilePath();
     __weak MVVisualizerView *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         auto paths = std::make_shared<std::vector<std::string>>();
@@ -942,13 +974,23 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
             if (p) paths->push_back(p);
         }
         auto sorted = std::make_shared<std::vector<std::string>>(milk::sortPresetPaths(std::move(*paths)));
+        std::string folderUTF8 = folder.UTF8String ?: "";
+        auto hashes = std::make_shared<std::vector<uint64_t>>(milk::presetPathHashes(*sorted, folderUTF8));
+        uint64_t folderHash = milk::fnv1a64(folderUTF8);
+        auto stored = std::make_shared<std::vector<uint64_t>>();
+        NSData *file = [NSData dataWithContentsOfFile:shownPath];
+        if (file.length) milk::deserializeShown(std::string((const char *)file.bytes, file.length), folderHash, *stored);
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf mv_applyScan:sorted generation:generation folder:folder];
+            [weakSelf mv_applyScan:sorted hashes:hashes folderHash:folderHash stored:stored
+                        generation:generation folder:folder];
         });
     });
 }
 
 - (void)mv_applyScan:(std::shared_ptr<std::vector<std::string>>)sorted
+              hashes:(std::shared_ptr<std::vector<uint64_t>>)hashes
+          folderHash:(uint64_t)folderHash
+              stored:(std::shared_ptr<std::vector<uint64_t>>)stored
           generation:(NSUInteger)generation
               folder:(NSString *)folder {
     if (generation != _scanGeneration || _shutDown || g_mvShutDown.load()) return;
@@ -963,6 +1005,16 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _cycle->setLocked(g_presetLocked);
     _scanPaths = sorted;
     _featuresPending = NO;
+    _pathHashes = hashes;
+    _folderHash = folderHash;
+    if (!g_shown.loaded || g_shown.folderHash != folderHash) {
+        // First list for this folder: take the file (empty when it was for another folder).
+        g_shown.loaded = true;
+        g_shown.folderHash = folderHash;
+        g_shown.hashes = *stored;
+        g_shown.dirty = false;
+    }
+    [self mv_importShown];
     [self mv_requestFeaturesIfNeeded];
 
     if (_cycle->empty()) {
@@ -1038,6 +1090,23 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
                              << " presets in " << (unsigned)llround(ms) << " ms";
 }
 
+// Shared shown set -> this view's cycle (same folder only).
+- (void)mv_importShown {
+    if (!_cycle || !_pathHashes || !g_shown.loaded || g_shown.folderHash != _folderHash) return;
+    _cycle->setShown(milk::mapShownHashes(*_pathHashes, g_shown.hashes));
+    _exportedShownVersion = _cycle->shownVersion();
+}
+
+// This view's cycle -> shared shown set, saved within kShownSaveInterval.
+- (void)mv_exportShown {
+    if (!_cycle || !_pathHashes || !g_shown.loaded || g_shown.folderHash != _folderHash) return;
+    if (_cycle->shownVersion() == _exportedShownVersion) return;
+    _exportedShownVersion = _cycle->shownVersion();
+    g_shown.hashes = milk::shownHashesFor(*_pathHashes, _cycle->shownIndices());
+    g_shown.dirty = true;
+    MVSaveShown(false);
+}
+
 - (void)mv_configChanged {
     if (_shutDown || g_mvShutDown.load()) return;
     if (![MVPresetFolder() isEqualToString:_scannedFolder ?: @""]) {
@@ -1103,6 +1172,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
 
 - (void)mv_presetDidLoad:(NSString *)path {
     _currentPresetPath = path;
+    [self mv_exportShown];
     _secondsOnPreset = 0;
     _presetRandomUnit = arc4random_uniform(1000001) / 1000000.0;
     if (_cgl && _pm) {
@@ -1162,5 +1232,6 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
 
 void MVVisualizerShutdownAll(void) {
     g_mvShutDown.store(true);
+    MVSaveShown(true);
     for (MVVisualizerView *view in g_liveViews.allObjects) [view mv_shutdown];
 }

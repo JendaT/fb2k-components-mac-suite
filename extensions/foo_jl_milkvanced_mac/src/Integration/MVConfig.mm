@@ -209,6 +209,10 @@ void MVSetBlendSeconds(double seconds) {
     postChange();
 }
 
+NSString *MVShownFilePath(void) {
+    return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/foobar2000-v2/milkvanced-shown.bin"];
+}
+
 NSString *MVLastPreset(void) { return getString(kLastPreset); }
 
 void MVSetLastPreset(NSString *path) {

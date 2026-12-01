@@ -88,6 +88,22 @@ struct PresetCycle {
     void setCandidateChooser(std::function<size_t(size_t)> chooser) { chooser_ = std::move(chooser); }
     size_t folderCount() const { return folders_.size(); }
     int folderOf(int idx) const { return (idx >= 0 && idx < (int)folderOf_.size()) ? folderOf_[idx] : -1; }
+    // Shown set (persisted across restarts by the caller). Used by similar mode and
+    // shuffle/random picks; shownVersion() changes whenever the set does.
+    std::vector<int> shownIndices() const {
+        std::vector<int> r;
+        for (int i = 0; i < (int)shown_.size(); i++) if (shown_[i]) r.push_back(i);
+        return r;
+    }
+    bool setShown(const std::vector<bool> &flags) {
+        if (flags.size() != paths_.size()) return false;
+        shown_ = flags;
+        shownVersion_++;
+        return true;
+    }
+    bool isShown(int idx) const { return idx >= 0 && idx < (int)shown_.size() && shown_[idx]; }
+    uint64_t shownVersion() const { return shownVersion_; }
+
     void setLocked(bool on) { locked_ = on; }
     bool locked() const { return locked_; }
 
@@ -122,7 +138,7 @@ struct PresetCycle {
     // A random preset from the whole list regardless of similar mode (initial pick).
     int randomAny() {
         if (paths_.empty()) return -1;
-        return pickRandom(true);
+        return pickRandom(true, false);   // the placeholder current was never shown
     }
 
     // Marks failedIndex as failed and moves to the next non-failed index after it.
@@ -167,10 +183,17 @@ private:
         return -1;
     }
 
-    int pickRandom(bool recordHistory) {
+    // Prefers presets not shown yet; when all are, starts a new run.
+    int pickRandom(bool recordHistory, bool currentWasShown = true) {
+        if (currentWasShown) markShown(current_);
         std::vector<int> cands;
-        for (int i = 0; i < (int)paths_.size(); i++)
-            if (!failed_[i] && i != current_) cands.push_back(i);
+        auto collect = [&] {
+            cands.clear();
+            for (int i = 0; i < (int)paths_.size(); i++)
+                if (usable(i)) cands.push_back(i);
+        };
+        collect();
+        if (cands.empty()) { resetShown(); collect(); }
         if (cands.empty()) {
             // Only the current (or nothing) is usable.
             if (current_ >= 0 && !failed_[current_]) return current_;
@@ -180,7 +203,18 @@ private:
         int idx = cands[d(rng_)];
         if (recordHistory && current_ >= 0) pushHistory(current_);
         current_ = idx;
+        markShown(idx);
         return current_;
+    }
+
+    void markShown(int idx) {
+        if (idx >= 0 && idx < (int)shown_.size() && !shown_[idx]) { shown_[idx] = true; shownVersion_++; }
+    }
+    // New run: everything unshown except the current preset.
+    void resetShown() {
+        std::fill(shown_.begin(), shown_.end(), false);
+        if (current_ >= 0 && current_ < (int)shown_.size()) shown_[current_] = true;
+        shownVersion_++;
     }
 
     static constexpr size_t kMaxHistory = 1000;
@@ -266,15 +300,14 @@ private:
     }
 
     int pickSimilar() {
-        if (current_ >= 0 && current_ < (int)paths_.size()) shown_[current_] = true;
+        markShown(current_);
         int f = current_ >= 0 ? folderOf_[current_] : 0;
         int idx = pickInFolder(f);
         if (idx < 0) {
             int other = pickOtherFolder(f);
             if (other < 0) {
                 // Everything shown: start a new run, moving on rather than repeating this folder.
-                std::fill(shown_.begin(), shown_.end(), false);
-                if (current_ >= 0) shown_[current_] = true;
+                resetShown();
                 other = pickOtherFolder(f);
             }
             idx = other >= 0 ? pickInFolder(other) : pickInFolder(f);
@@ -285,7 +318,7 @@ private:
         }
         if (current_ >= 0) pushHistory(current_);
         current_ = idx;
-        shown_[idx] = true;
+        markShown(idx);
         return current_;
     }
 
@@ -300,7 +333,7 @@ private:
     }
 
     int pickBySettings() {
-        shown_[current_] = true;
+        markShown(current_);
         std::vector<std::pair<float, int>> cands;
         auto collect = [&] {
             cands.clear();
@@ -310,8 +343,7 @@ private:
         collect();
         if (cands.empty()) {
             // Everything shown: start a new run.
-            std::fill(shown_.begin(), shown_.end(), false);
-            shown_[current_] = true;
+            resetShown();
             collect();
         }
         if (cands.empty()) return failed_[current_] ? -1 : current_;
@@ -323,7 +355,7 @@ private:
         int idx = cands[pick].second;
         pushHistory(current_);
         current_ = idx;
-        shown_[idx] = true;
+        markShown(idx);
         return current_;
     }
 
@@ -339,6 +371,7 @@ private:
     bool shuffle_ = false;
     bool similar_ = false;
     bool bySettings_ = false;
+    uint64_t shownVersion_ = 0;
     bool locked_ = false;
     std::vector<float> features_;             // paths_.size() x dims_ (empty until loaded)
     size_t dims_ = 0;
