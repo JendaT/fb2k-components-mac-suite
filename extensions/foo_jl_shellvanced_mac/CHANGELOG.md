@@ -24,6 +24,7 @@
 - **Now Playing full screen**: Toggled from the full screen button at the end of the PlayVanced bar (opens Now Playing if needed); hides the sidebar and enters full screen; button again, Esc or leaving the page restores it.
 - **Album page ratings**: Rating column with clickable stars (click the current rating to clear); updates when a rating changes elsewhere.
 - **Library search shortcut**: ⌘⇧F opens and focuses "Search in Your Library" from any page (shows the sidebar if hidden); ⌘F stays page search.
+- **Visualizer page**: ⌥⌘V opens the MilkVanced visualizer page (placeholder without MilkVanced); again goes back; never restored at launch.
 
 ### Removed
 - **Key dump**: Spike logging of foobar's main-menu shortcuts.

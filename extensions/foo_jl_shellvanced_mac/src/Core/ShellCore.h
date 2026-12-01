@@ -23,7 +23,7 @@ namespace shellcore {
 inline constexpr const char* kNowPlayingPlaylistName = "Now Playing";
 
 // Values are persisted (shell_config::kLastDestKind): only ever append.
-enum class DestKind { Albums, Playlist, Artist, Album, NowPlaying };   // NowPlaying: never persisted
+enum class DestKind { Albums, Playlist, Artist, Album, NowPlaying, Visualizer };   // NowPlaying, Visualizer: never persisted
 
 struct Destination {
     DestKind kind = DestKind::Albums;

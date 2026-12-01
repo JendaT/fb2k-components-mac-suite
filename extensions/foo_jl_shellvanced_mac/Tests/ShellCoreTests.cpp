@@ -195,6 +195,7 @@ static void testAlbumDestination() {
     CHECK(a != artist("Daft Punk"), "album differs from artist");
     CHECK(a == Destination({DestKind::Album, k}), "same album equal");
     CHECK(static_cast<int>(DestKind::Album) == 3, "persisted value stable");
+    CHECK(static_cast<int>(DestKind::Visualizer) == 5, "Visualizer persisted value stable");
     NavHistory h;
     h.push(artist("Daft Punk"));
     h.push(a);

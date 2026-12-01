@@ -14,6 +14,11 @@ inline const GUID kSVGuidSimPlaylist = {
     0x8FE5C4B4, 0x619D, 0x4D89,
     {0x85, 0x67, 0x1D, 0x96, 0xC3, 0x2E, 0x21, 0x62}
 };
+// MilkVanced {6D2F8A41-3C1E-4B7A-9E52-1F84C36A0DB7} (same value as kMVGuidMilkVanced)
+inline const GUID kSVGuidMilkVanced = {
+    0x6d2f8a41, 0x3c1e, 0x4b7a,
+    {0x9e, 0x52, 0x1f, 0x84, 0xc3, 0x6a, 0x0d, 0xb7}
+};
 
 // Instantiates another component's ui_element_mac by GUID.
 // returns nil if the component isn't installed

@@ -155,6 +155,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSView *_albumsView;
     NSViewController *_playlistVC;
     NSView *_playlistView;
+    NSViewController *_visualizerVC;   // MilkVanced panel
+    NSView *_visualizerView;
 
     // Artist page: header above the shared AlbumViewVanced, which gets the artist filter.
     SVArtistHeaderView *_artistHeader;
@@ -485,6 +487,15 @@ static NSView *SVMakePlaceholder(NSString *text) {
     return _nowPlayingView;
 }
 
+- (NSView *)visualizerHostView {
+    if (!_visualizerView) {
+        _visualizerVC = SVInstantiateElement(kSVGuidMilkVanced, @{});
+        if (!_visualizerVC) console::info("[ShellVanced] MilkVanced not available");
+        _visualizerView = [self embedHosted:_visualizerVC placeholder:@"Install MilkVanced to use this section"];
+    }
+    return _visualizerView;
+}
+
 - (void)revealSidebarForPlaylistAction {
     [self exitFocusModeForced:YES];
     if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
@@ -801,6 +812,17 @@ static NSView *SVMakePlaceholder(NSString *text) {
             [self applyArtistPage:nil];
             _artistHeader.hidden = YES;
             break;
+        case DestKind::Visualizer: {
+            NSView *host = [self visualizerHostView];
+            [self showHostView:host];
+            [self applyArtistPage:nil];
+            _artistHeader.hidden = YES;
+            // Keyboard to the visualizer so its preset keys (arrows, R, L) work right away.
+            NSWindow *window = self.view.window;
+            NSView *focusTarget = SVFirstFocusableView(host);
+            if (window && focusTarget) [window makeFirstResponder:focusTarget];
+            break;
+        }
     }
 
     [self updateChrome];
@@ -816,6 +838,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *subtitle = @"";
     if (d.kind == DestKind::Album) title = SVToNS(shellcore::albumKeyTitle(d.name));
     else if (d.kind == DestKind::NowPlaying) title = @"Now Playing";   // the album name is on the page itself
+    else if (d.kind == DestKind::Visualizer) title = @"Visualizer";
     else if (d.kind != DestKind::Albums) title = SVToNS(d.name);
     if (d.kind == DestKind::Playlist) {
         t_size idx = SVFindPlaylistExact(d.name);
@@ -833,7 +856,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)persistDestination:(const Destination &)d {
     if (_suppressPersist || _pendingArtistRestore || _pendingAlbumRestore) return;
-    if (d.kind == DestKind::NowPlaying) return;   // launch never reopens Now Playing
+    if (d.kind == DestKind::NowPlaying || d.kind == DestKind::Visualizer) return;   // launch never reopens these pages
     shell_config::setInt(shell_config::kLastDestKind, (int64_t)d.kind);
     shell_config::setString(shell_config::kLastDestName, d.name.c_str());
 }
@@ -873,6 +896,19 @@ static NSView *SVMakePlaceholder(NSString *text) {
         _escapeMonitor = nil;
     }
     [self postNowPlayingState];
+}
+
+#pragma mark Visualizer
+
+// ⌥⌘V, like the Now Playing button: open the page, or leave it when it is current.
+- (void)toggleVisualizer {
+    auto cur = _history.current();
+    if (cur && cur->kind == DestKind::Visualizer) {
+        if (_history.canGoBack()) [self goBack];
+        else [self navigateTo:Destination{DestKind::Albums, ""}];
+    } else {
+        [self navigateTo:Destination{DestKind::Visualizer, ""}];
+    }
 }
 
 #pragma mark Now Playing focus mode
@@ -1135,6 +1171,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
         }
         if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
         [_sidebar focusLibrarySearch];
+        return YES;
+    } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagOption) && [key isEqualToString:@"v"]) {
+        if (typing) return NO;   // leave ⌥⌘V to the field being edited
+        [self toggleVisualizer];
         return YES;
     } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagControl) && [key isEqualToString:@"s"]) {
         [self toggleSidebar:nil];

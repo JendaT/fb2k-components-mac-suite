@@ -1050,7 +1050,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                 break;
             case DestKind::Album:
             case DestKind::NowPlaying:
-                break;   // album and Now Playing pages have no sidebar row
+            case DestKind::Visualizer:
+                break;   // album, Now Playing and Visualizer pages have no sidebar row
         }
     }
     return -1;

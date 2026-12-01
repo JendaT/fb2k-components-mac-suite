@@ -11,6 +11,7 @@ A Spotify-style shell element: a sidebar with "Your Library" (playlists and arti
 | Playlist | Playlist page (one playlist, by name) | See below. Selecting a playlist still makes it foobar's active playlist |
 | Artist | AlbumViewVanced with `setArtistFilter:` + artist header | Header: artist photo (Deezer, optionally Spotify; or round album-cover fallback), counts, Play / Shuffle |
 | Now Playing | Now Playing page (current track's cover) | Opened by PlayVanced's button (`fb2k.toggleNowPlayingView`); pressing it again, Back or Esc closes it. Posts `fb2k.nowPlayingViewDidChange` (`visible`) on every show/hide. Background tinted from the cover (saturation-weighted average, darkened to luminance ≤ 0.20). Keeps the last track after stop. Never restored at launch. Full screen is entered from PlayVanced's bar button (`fb2k.toggleNowPlayingFullScreen`, no userInfo; opens Now Playing if needed): focus mode is macOS full screen with the sidebar and top strip hidden (cover, tint and PlayVanced's bar only); its state is `fullScreen` in `fb2k.nowPlayingViewDidChange`. The button again, Esc, leaving the page, or leaving full screen by any route restores the sidebar and window as they were; the saved sidebar state is never touched by it |
+| Visualizer | MilkVanced panel (`kSVGuidMilkVanced`) | ⌥⌘V opens it; pressing it again goes back (Albums when there is no history). Created on first visit and kept alive; MilkVanced pauses rendering itself while the page is hidden. Takes keyboard focus on open so its preset keys (→ ← R L) work. No artist header, no sidebar row. Never restored at launch. Placeholder "Install MilkVanced to use this section" without the component |
 
 
 **`fb2k.navigateToTrack`** (posted by PlayVanced when its bar track info is clicked; `userInfo`: `path`, `target` = `album`|`artist`, `subsong`): ShellVanced resolves the handle and opens the album page (key built by `SVResolveAlbumForTrack` in `SVPlaylistPageMenu.mm`, the same grouping as AlbumViewVanced: `%album%||%date%`, `%album artist%`, "Various Artists" when several) or the artist page (`SVArtistTargetForTrack`: %album artist%, else first %artist%, when indexed); unresolved falls back to Albums. AlbumViewVanced still scrolls its grid to the track via `path`.
@@ -40,6 +41,7 @@ The **Albums** item is pinned above the scrolling library list. 🔍 in the "You
 | ⌘1 | Albums |
 | ⌘N | New playlist (inline rename) |
 | ⌃⌘S | Toggle sidebar |
+| ⌥⌘V | Visualizer page: open, or go back when it is open |
 | Esc | Now Playing: leave full screen focus mode first, then close the page |
 | Space, ⌘←/→, ⌘↑/↓, ⌘S, ⌘R, ⌥⌘U | Playback shortcuts (PlayVanced) |
 
