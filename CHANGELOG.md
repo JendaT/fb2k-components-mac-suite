@@ -682,12 +682,14 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [Unreleased]
 
 #### Added
+- **Full screen button**: Last button at the right end toggles Now Playing full screen; lit while active; hidden without ShellVanced
 - **Now Playing view button**: Button at the right end of the bar toggles the Now Playing view; lit while shown; hidden when ShellVanced isn't in the layout
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
 - **Keyboard shortcuts**: Space, ⌘←/→, ⌘↑/↓, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next
 - **Queue feedback**: Up Next pulses and shows "Added N tracks to queue"
 
 #### Changed
+- **Spotify-style bar**: Centred transport with round Play and progress bar underneath; rating under the artist; right icons centred
 - **Drop on bar**: Adds to the up-next queue instead of the active playlist
 - **Stopped bar**: All controls stay visible when stopped; Play/Space starts what you queued
 - **Stop button**: Removed from the bar (Pause covers it; Stop stays in the Playback menu)

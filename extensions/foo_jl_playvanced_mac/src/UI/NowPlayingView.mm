@@ -6,12 +6,18 @@
 static const CGFloat kBarHeight       = 52.0;
 static const CGFloat kArtSize         = 40.0;
 static const CGFloat kPadding         = 6.0;
-static const CGFloat kButtonSize      = 28.0;
+static const CGFloat kButtonSize      = 28.0;   // play/pause circle
 static const CGFloat kSmallButtonSize = 22.0;
 static const CGFloat kButtonSpacing   = 2.0;
 static const CGFloat kProgressHeight  = 4.0;
 static const CGFloat kVolumeWidth     = 70.0;
 static const CGFloat kRatingWidth     = 78.0;
+static const CGFloat kTransportGap    = 8.0;
+static const CGFloat kRightGap        = 6.0;
+static const CGFloat kRowGap          = 2.0;
+static const CGFloat kProgressRowHeight = 14.0;
+static const CGFloat kMinColumnWidth  = 170.0;
+static const CGFloat kMaxColumnWidth  = 560.0;
 
 static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.rows";
 
@@ -28,6 +34,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 @property (nonatomic, strong) NSButton *repeatButton;
 @property (nonatomic, strong) NSButton *upNextButton;
 @property (nonatomic, strong) NSButton *artViewButton;
+@property (nonatomic, strong) NSButton *fullScreenButton;
 @property (nonatomic, strong) NSButton *muteButton;
 @property (nonatomic, strong) NSSlider *progressSlider;
 @property (nonatomic, strong) NSTextField *elapsedLabel;
@@ -136,7 +143,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
     _ratingLabel = [self makeLabel];
     _ratingLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
-    _ratingLabel.alignment = NSTextAlignmentCenter;
+    _ratingLabel.alignment = NSTextAlignmentLeft;
     _ratingLabel.lineBreakMode = NSLineBreakByClipping;
     _ratingLabel.cell.truncatesLastVisibleLine = NO;
     [self addSubview:_ratingLabel];
@@ -146,6 +153,9 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [self addSubview:_prevButton];
 
     _playPauseButton = [self makeTransportButton:@"play.fill" size:kButtonSize action:@selector(playPausePressed:)];
+    _playPauseButton.wantsLayer = YES;
+    _playPauseButton.layer.cornerRadius = kButtonSize / 2.0;
+    [self updatePlayPauseColors];
     [self addSubview:_playPauseButton];
 
     _nextButton = [self makeTransportButton:@"forward.fill" size:kSmallButtonSize action:@selector(nextPressed:)];
@@ -172,6 +182,11 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [_artViewButton setAccessibilityLabel:@"Now Playing View"];
     [self addSubview:_artViewButton];
 
+    _fullScreenButton = [self makeTransportButton:@"arrow.up.left.and.arrow.down.right" size:kSmallButtonSize action:@selector(fullScreenPressed:)];
+    _fullScreenButton.toolTip = @"Full Screen";
+    [_fullScreenButton setAccessibilityLabel:@"Full Screen"];
+    [self addSubview:_fullScreenButton];
+
     _muteButton = [self makeTransportButton:@"speaker.wave.2.fill" size:kSmallButtonSize action:@selector(mutePressed:)];
     [self addSubview:_muteButton];
 
@@ -188,11 +203,12 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
     // Elapsed time
     _elapsedLabel = [self makeTimeLabel];
+    _elapsedLabel.alignment = NSTextAlignmentRight;
     [self addSubview:_elapsedLabel];
 
     // Remaining time
     _remainingLabel = [self makeTimeLabel];
-    _remainingLabel.alignment = NSTextAlignmentRight;
+    _remainingLabel.alignment = NSTextAlignmentLeft;
     [self addSubview:_remainingLabel];
 
     // Volume slider
@@ -252,7 +268,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     button.action = action;
 
     NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration
-        configurationWithPointSize:(size == kButtonSize ? 16 : 12)
+        configurationWithPointSize:(size == kButtonSize ? 13 : 12)
         weight:NSFontWeightMedium
         scale:NSImageSymbolScaleMedium];
 
@@ -273,10 +289,6 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 #pragma mark - Layout
 
-static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat baseControlsX) {
-    return showSecondary ? baseControlsX : rightX;
-}
-
 - (void)layout {
     [super layout];
 
@@ -291,101 +303,127 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     _repeatButton.hidden = !showSecondary;
     [self updateTransportEnabledStates];
 
-    CGFloat x = kPadding;
-
-    // Album art
-    CGFloat artY = (h - kArtSize) / 2.0;
-    _artworkView.frame = NSMakeRect(x, artY, kArtSize, kArtSize);
-    x += kArtSize + kPadding;
-
-    // Text info section (artist / title) — fixed width
-    CGFloat textWidth = 140.0;
-    if (w < 700) textWidth = 100.0;
-    if (w < 500) textWidth = 80.0;
-
-    _titleLabel.frame = NSMakeRect(x, midY - 18, textWidth, 16);
-    _artistLabel.frame = NSMakeRect(x, midY + 2, textWidth, 14);
-    x += textWidth + kPadding;
-
-    // Transport buttons: [Prev][Play/Pause][Next]
-    CGFloat btnY = midY - kButtonSize / 2.0;
+    // Everything single-row (art, text stack, right icons) is centred on midY, which is also
+    // the middle of the two-row centre column (transport row above, progress row below).
     CGFloat smallBtnY = midY - kSmallButtonSize / 2.0;
-    CGFloat btnX = x;
 
-    _prevButton.frame = NSMakeRect(btnX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-    btnX += kSmallButtonSize + kButtonSpacing;
-    _playPauseButton.frame = NSMakeRect(btnX, btnY, kButtonSize, kButtonSize);
-    btnX += kButtonSize + kButtonSpacing;
-    _nextButton.frame = NSMakeRect(btnX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-    btnX += kSmallButtonSize;
-    x = btnX + kPadding * 2;
+    // Narrow-width stages, applied in order until the centre column fits at its minimum:
+    // 0 all shown (slider already shrinking), 1 rating hides, 2 text narrows, 3 volume slider
+    // hides (mute stays), 4 Full Screen hides, 5 Now Playing view hides, 6 Up Next hides.
+    CGFloat baseText = (w < 500) ? 80.0 : (w < 700 ? 100.0 : 140.0);
+    CGFloat transportW = showSecondary ? (4 * kSmallButtonSize + kButtonSize + 4 * kTransportGap)
+                                       : (2 * kSmallButtonSize + kButtonSize + 2 * kTransportGap);
+    CGFloat minColumn = MAX(transportW, kMinColumnWidth);
 
-    // Right-side controls: [UpNext]  [Shuffle][Repeat]  [Mute][===volume===]  [NowPlayingView]
-    // The Now Playing view button closes the bar at the right end (Spotify keeps its view
-    // buttons there); without ShellVanced it is absent and takes no space.
+    int stage = 0;
+    BOOL showRating, showVolume, showFS, showArt, showUpNext;
+    CGFloat textWidth, leftEnd, rightW;
+    for (;; stage++) {
+        showRating = stage < 1;
+        textWidth  = (stage >= 2) ? 56.0 : baseText;
+        showVolume = stage < 3;
+        showFS     = _artViewAvailable && stage < 4;
+        showArt    = _artViewAvailable && stage < 5;
+        showUpNext = stage < 6;
+        leftEnd = kPadding + kArtSize + kPadding + textWidth;
+        rightW = kSmallButtonSize
+               + (showVolume ? kButtonSpacing + kVolumeWidth : 0)
+               + (showUpNext ? kRightGap + kSmallButtonSize : 0)
+               + (showArt ? kRightGap + kSmallButtonSize : 0)
+               + (showFS ? kRightGap + kSmallButtonSize : 0);
+        CGFloat room = w - kPadding - rightW - leftEnd - 4 * kPadding;
+        if (room >= minColumn || stage >= 6) break;
+    }
+
+    // Left group: art, then title / artist / rating stack
+    CGFloat x = kPadding;
+    _artworkView.frame = NSMakeRect(x, (h - kArtSize) / 2.0, kArtSize, kArtSize);
+    x += kArtSize + kPadding;
+    _ratingLabel.hidden = !showRating;
+    if (showRating) {
+        _titleLabel.frame = NSMakeRect(x, midY - 22, textWidth, 15);
+        _artistLabel.frame = NSMakeRect(x, midY - 7, textWidth, 14);
+        _ratingLabel.frame = NSMakeRect(x, midY + 7, kRatingWidth, 15);
+    } else {
+        _titleLabel.frame = NSMakeRect(x, midY - 17, textWidth, 16);
+        _artistLabel.frame = NSMakeRect(x, midY + 1, textWidth, 14);
+        _ratingLabel.frame = NSZeroRect;
+    }
+
+    // Right group, laid out right to left: [mute][volume]  [Up Next] [Now Playing] [Full Screen]
     CGFloat rightX = w - kPadding;
-    BOOL showArt = _artViewAvailable && showSecondary;
+    _fullScreenButton.hidden = !showFS;
+    if (showFS) {
+        rightX -= kSmallButtonSize;
+        _fullScreenButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
+        rightX -= kRightGap;
+    }
     _artViewButton.hidden = !showArt;
     if (showArt) {
         rightX -= kSmallButtonSize;
         _artViewButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-        rightX -= kButtonSpacing * 3;
+        rightX -= kRightGap;
     }
-    rightX -= kVolumeWidth;
-    _volumeSlider.frame = NSMakeRect(rightX, midY - 10, kVolumeWidth, 20);
-    rightX -= kButtonSpacing + kSmallButtonSize;
-    _muteButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-    if (showSecondary) {
-        rightX -= kButtonSpacing * 3 + kSmallButtonSize;
-        _repeatButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-        rightX -= kButtonSpacing + kSmallButtonSize;
-        _shuffleButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-    }
-    CGFloat baseControlsX = showSecondary ? rightX - kPadding : rightX;
-
-    // Up Next sits left of shuffle. Priority when space runs out: rating goes
-    // first, then Up Next (the progress bar keeps at least 120pt).
-    CGFloat upNextX = rightX - kButtonSpacing * 3 - kSmallButtonSize;
-    CGFloat upNextControlsX = upNextX - kPadding;
-    CGFloat ratingX = upNextControlsX - kPadding - kRatingWidth;
-    BOOL showRating = (ratingX - x) >= 120.0;
-    BOOL showUpNext = showRating || (upNextControlsX - x) >= 120.0;
-
     _upNextButton.hidden = !showUpNext;
-    _upNextButton.frame = NSMakeRect(upNextX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
-    {
-        // Toast ends just left of Up Next, or of the right-side controls.
-        CGFloat toastAnchor = showUpNext ? upNextX : controlsXForToast(showSecondary, rightX, baseControlsX);
-        CGFloat toastRight = toastAnchor - kButtonSpacing * 2;
-        CGFloat toastWidth = 170.0;
-        _upNextToastLabel.frame = NSMakeRect(MAX(x, toastRight - toastWidth), midY - 8,
-                                             MIN(toastWidth, MAX(0.0, toastRight - x)), 16);
+    CGFloat upNextX = rightX - kSmallButtonSize;
+    if (showUpNext) {
+        _upNextButton.frame = NSMakeRect(upNextX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
+        rightX = upNextX - kRightGap;
     }
-    CGFloat controlsX = showUpNext ? upNextControlsX : baseControlsX;
+    _volumeSlider.hidden = !showVolume;
+    if (showVolume) {
+        rightX -= kVolumeWidth;
+        _volumeSlider.frame = NSMakeRect(rightX, midY - 10, kVolumeWidth, 20);
+        rightX -= kButtonSpacing;
+    }
+    rightX -= kSmallButtonSize;
+    _muteButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
+    CGFloat rightStart = rightX;
 
-    // Rating sits after the track bar and before the right-side controls.
-    _ratingLabel.hidden = !showRating;
-    _ratingLabel.frame = NSMakeRect(ratingX, midY - 8, kRatingWidth, 16);
+    // Toast: right-aligned, ending just left of Up Next (or of the right group when it is hidden)
+    {
+        CGFloat toastAnchor = showUpNext ? upNextX : rightStart;
+        CGFloat toastRight = toastAnchor - kButtonSpacing * 2;
+        CGFloat toastLeft = leftEnd + kPadding;
+        CGFloat toastWidth = MIN(170.0, MAX(0.0, toastRight - toastLeft));
+        _upNextToastLabel.frame = NSMakeRect(toastRight - toastWidth, midY - 8, toastWidth, 16);
+    }
 
-    // Progress area fills the remaining space between transport and right controls
-    CGFloat timeWidth = 38.0;
-    CGFloat progressRight = (showRating ? ratingX : controlsX) - kPadding;
-    CGFloat progressLeft = x;
+    // Centre column: centred on the bar when possible, shifted clear of the side groups otherwise
+    CGFloat colMin = leftEnd + 2 * kPadding;
+    CGFloat colMax = rightStart - 2 * kPadding;
+    CGFloat colW = MIN(kMaxColumnWidth, MAX(minColumn, w * 0.40));
+    colW = MAX(minColumn, MIN(colW, colMax - colMin));
+    CGFloat colX = MAX(colMin, MIN((w - colW) / 2.0, colMax - colW));
+    CGFloat colTop = midY - (kButtonSize + kRowGap + kProgressRowHeight) / 2.0;
 
-    _elapsedLabel.frame = NSMakeRect(progressLeft, midY - 16, timeWidth, 14);
-    _remainingLabel.frame = NSMakeRect(progressRight - timeWidth, midY - 16, timeWidth, 14);
+    // Transport row
+    CGFloat tY = colTop + kButtonSize / 2.0;   // row centre
+    CGFloat tx = colX + (colW - transportW) / 2.0;
+    if (showSecondary) {
+        _shuffleButton.frame = NSMakeRect(tx, tY - kSmallButtonSize / 2.0, kSmallButtonSize, kSmallButtonSize);
+        tx += kSmallButtonSize + kTransportGap;
+    }
+    _prevButton.frame = NSMakeRect(tx, tY - kSmallButtonSize / 2.0, kSmallButtonSize, kSmallButtonSize);
+    tx += kSmallButtonSize + kTransportGap;
+    _playPauseButton.frame = NSMakeRect(tx, colTop, kButtonSize, kButtonSize);
+    tx += kButtonSize + kTransportGap;
+    _nextButton.frame = NSMakeRect(tx, tY - kSmallButtonSize / 2.0, kSmallButtonSize, kSmallButtonSize);
+    tx += kSmallButtonSize + kTransportGap;
+    if (showSecondary) {
+        _repeatButton.frame = NSMakeRect(tx, tY - kSmallButtonSize / 2.0, kSmallButtonSize, kSmallButtonSize);
+    }
 
-    CGFloat sliderLeft = progressLeft + timeWidth + 4;
-    CGFloat sliderRight = progressRight - timeWidth - 4;
-    CGFloat sliderWidth = sliderRight - sliderLeft;
-    if (sliderWidth < 40) sliderWidth = 40;
-    _progressSlider.frame = NSMakeRect(sliderLeft, midY - 10, sliderWidth, 20);
+    // Progress row: elapsed | slider | total
+    CGFloat pY = colTop + kButtonSize + kRowGap + kProgressRowHeight / 2.0;
+    CGFloat timeWidth = 36.0;
+    _elapsedLabel.frame = NSMakeRect(colX, pY - 7, timeWidth, 14);
+    _remainingLabel.frame = NSMakeRect(colX + colW - timeWidth, pY - 7, timeWidth, 14);
+    CGFloat sliderLeft = colX + timeWidth + 6;
+    CGFloat sliderWidth = MAX(40.0, colW - 2 * (timeWidth + 6));
+    _progressSlider.frame = NSMakeRect(sliderLeft, pY - 10, sliderWidth, 20);
 
-    // Elapsed/remaining below slider for narrow widths? No, keep inline.
-    // Update time labels position to be below the slider for cleaner look
-    _elapsedLabel.frame = NSMakeRect(sliderLeft, midY + 6, timeWidth + 10, 14);
-    _remainingLabel.frame = NSMakeRect(sliderLeft + sliderWidth - timeWidth - 10, midY + 6, timeWidth + 10, 14);
-
+    [self updatePlayPauseColors];
     [self updateTrackInfoTrackingArea];
     [self updateRatingTrackingArea];
 }
@@ -497,6 +535,10 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     [self.delegate nowPlayingViewDidCycleRepeat];
 }
 
+- (void)fullScreenPressed:(id)sender {
+    [self.delegate nowPlayingViewDidPressFullScreen];
+}
+
 - (void)artViewPressed:(id)sender {
     [self.delegate nowPlayingViewDidPressArtView];
 }
@@ -563,6 +605,7 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 - (void)updateTransportEnabledStates {
     // isPlaying covers playing and paused.
     _playPauseButton.enabled = _isPlaying || _canStartPlayback;
+    _playPauseButton.alphaValue = _playPauseButton.isEnabled ? 1.0 : 0.5;
     _prevButton.enabled = _isPlaying;
     _nextButton.enabled = _isPlaying;
     _stopButton.enabled = _isPlaying;
@@ -663,6 +706,29 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
     _artViewButton.contentTintColor = artViewActive ? [NSColor controlAccentColor] : fb2k_ui::textColor();
 }
 
+- (void)setFullScreenActive:(BOOL)fullScreenActive {
+    _fullScreenActive = fullScreenActive;
+    NSString *symbol = fullScreenActive ? @"arrow.down.right.and.arrow.up.left"
+                                        : @"arrow.up.left.and.arrow.down.right";
+    NSString *label = fullScreenActive ? @"Exit Full Screen" : @"Full Screen";
+    NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration
+        configurationWithPointSize:12 weight:NSFontWeightMedium scale:NSImageSymbolScaleMedium];
+    _fullScreenButton.image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label]
+                               imageWithSymbolConfiguration:config];
+    _fullScreenButton.toolTip = label;
+    [_fullScreenButton setAccessibilityLabel:label];
+    _fullScreenButton.contentTintColor = fullScreenActive ? [NSColor controlAccentColor] : fb2k_ui::textColor();
+}
+
+// White (dark mode) / label colour disc with the glyph in the bar background colour.
+- (void)updatePlayPauseColors {
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        self->_playPauseButton.layer.backgroundColor = [NSColor labelColor].CGColor;
+        self->_playPauseButton.contentTintColor = [NSColor windowBackgroundColor];
+    }];
+    _playPauseButton.alphaValue = _playPauseButton.isEnabled ? 1.0 : 0.5;
+}
+
 - (NSView *)upNextAnchorView {
     if (_upNextButton.isHidden || !_upNextButton.window) return nil;
     return _upNextButton;
@@ -697,7 +763,7 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 - (void)updatePlayPauseIcon {
     NSString *symbol = (_isPlaying && !_isPaused) ? @"pause.fill" : @"play.fill";
     NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration
-        configurationWithPointSize:16
+        configurationWithPointSize:13
         weight:NSFontWeightMedium
         scale:NSImageSymbolScaleMedium];
     _playPauseButton.image = [[NSImage imageWithSystemSymbolName:symbol
@@ -765,6 +831,7 @@ static CGFloat controlsXForToast(BOOL showSecondary, CGFloat rightX, CGFloat bas
 
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
+    [self updatePlayPauseColors];
     [self updateRatingDisplayWithRating:[self ratingFromString:self.trackInfo.rating]];
 }
 

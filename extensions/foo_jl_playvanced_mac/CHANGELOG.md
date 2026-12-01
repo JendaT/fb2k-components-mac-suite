@@ -3,12 +3,14 @@
 ## [Unreleased]
 
 ### Added
+- **Full screen button**: Last button at the right end of the bar toggles Now Playing full screen; lit while active; hidden when ShellVanced isn't in the layout.
 - **Now Playing view button**: Button at the right end of the bar opens or closes the Now Playing view; lit while it is shown; hidden when ShellVanced isn't in the layout.
 - **Up Next popover**: List button in the bar shows Now playing, Queued and "Next from" sections; reorder, remove, clear.
 - **Keyboard shortcuts**: Space play/pause, ⌘←/→ prev/next, ⌘↑/↓ volume, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next.
 - **Queue feedback**: Adding to the queue pulses Up Next and shows "Added N tracks to queue".
 
 ### Changed
+- **Spotify-style bar**: Shuffle, prev, round Play, next, repeat centred above the progress bar with times at its ends; rating moved under the artist; right icons centred on the bar.
 - **Drop on bar**: Dropped tracks are added to the up-next queue (or play immediately when idle) instead of the active playlist.
 - **Stopped bar**: All controls stay visible when stopped; Play/Space starts what you queued.
 - **Stop button**: Removed from the bar (Pause covers it; Stop stays in the Playback menu).

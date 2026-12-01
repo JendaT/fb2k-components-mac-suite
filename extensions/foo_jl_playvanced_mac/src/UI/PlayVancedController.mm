@@ -106,6 +106,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     id available = note.userInfo[@"available"];
     _barView.artViewAvailable = available ? [available boolValue] : YES;   // older senders: assume present
     _barView.artViewActive = [note.userInfo[@"visible"] boolValue];
+    _barView.fullScreenActive = [note.userInfo[@"fullScreen"] boolValue];   // missing = NO
 }
 
 - (void)compileTitleFormats {
@@ -308,6 +309,11 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 - (void)nowPlayingViewDidPressArtView {
     [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.toggleNowPlayingView"
+                                                        object:nil];
+}
+
+- (void)nowPlayingViewDidPressFullScreen {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.toggleNowPlayingFullScreen"
                                                         object:nil];
 }
 

@@ -21,6 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)nowPlayingViewDidRequestSetRating:(NSInteger)rating;
 - (void)nowPlayingViewDidPressUpNext;
 - (void)nowPlayingViewDidPressArtView;
+- (void)nowPlayingViewDidPressFullScreen;
 @end
 
 @interface NowPlayingView : NSView
@@ -41,6 +42,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL artViewAvailable;
 // Highlights the Now Playing view button while that page is shown.
 @property (nonatomic, assign) BOOL artViewActive;
+// ShellVanced reports the Now Playing view in full screen: Full Screen button shows its exit state.
+@property (nonatomic, assign) BOOL fullScreenActive;
 // The Up Next button when visible, else nil (popover falls back to the bar).
 @property (nonatomic, readonly, nullable) NSView *upNextAnchorView;
 // Stopped only: Play has something to start (Now Playing has items).
