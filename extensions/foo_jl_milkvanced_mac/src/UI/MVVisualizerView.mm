@@ -5,9 +5,10 @@
 //  Threading:
 //  - Main thread: AppKit, foobar2000 services, config, preset scanning results,
 //    preset loads (under the CGL lock with the context current), render-gate inputs.
-//  - CVDisplayLink thread: reads the render-gate snapshot + feed atomics, drains the
-//    feed's locked audio buffer and renders under CGLLockContext. It never touches
-//    foobar2000 services; state changes it detects are dispatched to the main thread.
+//  - CVDisplayLink thread: a clock only. It evaluates the render gate from the snapshot
+//    + feed atomics and posts one coalesced main-thread display request. No GL work.
+//  - Drawing happens in -drawRect:, which the view's NSOpenGLLayer calls on the main
+//    thread inside its own draw pass and then presents (no CGLFlushDrawable here).
 //
 
 #import "MVVisualizerView.h"
@@ -54,6 +55,21 @@ struct LinkContext {
     __unsafe_unretained MVVisualizerView *view = nil;
 };
 
+// Locks ctx, makes it current, and restores the previous current context on exit.
+struct ScopedCGL {
+    CGLContextObj ctx, prev;
+    explicit ScopedCGL(CGLContextObj c) : ctx(c), prev(CGLGetCurrentContext()) {
+        CGLLockContext(ctx);
+        CGLSetCurrentContext(ctx);
+    }
+    ~ScopedCGL() {
+        CGLSetCurrentContext(prev);
+        CGLUnlockContext(ctx);
+    }
+    ScopedCGL(const ScopedCGL &) = delete;
+    ScopedCGL &operator=(const ScopedCGL &) = delete;
+};
+
 NSAttributedString *shadowedString(NSString *text, NSFont *font, NSTextAlignment alignment) {
     NSShadow *shadow = [[NSShadow alloc] init];
     shadow.shadowColor = [NSColor colorWithWhite:0 alpha:0.8];
@@ -72,7 +88,7 @@ NSAttributedString *shadowedString(NSString *text, NSFont *font, NSTextAlignment
 } // namespace
 
 @interface MVVisualizerView ()
-- (void)mv_renderFromDisplayLink;
+- (void)mv_tickFromDisplayLink;
 - (void)mv_shutdown;
 - (void)mv_presetFailed:(const char *)file message:(const char *)message;
 @end
@@ -83,7 +99,7 @@ static CVReturn MVDisplayLinkCallback(CVDisplayLinkRef, const CVTimeStamp *, con
     std::lock_guard<std::mutex> g(ctx->lock);
     if (!ctx->view || g_mvShutDown.load()) return kCVReturnSuccess;
     @autoreleasepool {
-        [ctx->view mv_renderFromDisplayLink];
+        [ctx->view mv_tickFromDisplayLink];
     }
     return kCVReturnSuccess;
 }
@@ -105,7 +121,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     BOOL _linkRunning;
     BOOL _frozenShown;
     std::atomic<bool> _stateCheckPending;
-    std::atomic<bool> _freezePending;   // render thread drew the frozen frame; main hasn't stopped the link yet
+    std::atomic<bool> _displayPending;  // a display request from the link is queued on main
 
     std::mutex _inputsLock;
     ViewInputs _inputs;            // guarded by _inputsLock
@@ -160,7 +176,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         self.wantsLayer = YES;
         _silence.assign(kSilenceFrames * 2, 0.0f);
         _stateCheckPending.store(false);
-        _freezePending.store(false);
+        _displayPending.store(false);
         _windowObservers = [NSMutableArray array];
         _feed = [[MVAudioFeed alloc] init];
         __weak MVVisualizerView *weakSelf = self;
@@ -204,14 +220,12 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     _linkRunning = NO;
 
     if (_cgl) {
-        CGLLockContext(_cgl);
+        ScopedCGL lock(_cgl);
         if (_pm) {
-            CGLSetCurrentContext(_cgl);
             projectm_set_preset_switch_failed_event_callback(_pm, NULL, NULL);
             projectm_destroy(_pm);
             _pm = NULL;
         }
-        CGLUnlockContext(_cgl);
     }
 }
 
@@ -383,20 +397,20 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
     if (_shutDown || g_mvShutDown.load()) return;
 
-    CGLLockContext(_cgl);
-    if (!_pm) {
-        CGLSetCurrentContext(_cgl);
-        _pm = projectm_create();
-        if (_pm) {
-            projectm_set_soft_cut_duration(_pm, kSoftCutSeconds);
-            projectm_set_preset_duration(_pm, kPresetDurationSeconds);
-            projectm_set_hard_cut_enabled(_pm, false);
-            projectm_set_preset_switch_failed_event_callback(_pm, MVPresetSwitchFailed, (__bridge void *)self);
-            NSSize px = [self convertRectToBacking:self.bounds].size;
-            projectm_set_window_size(_pm, (size_t)MAX(px.width, 1.0), (size_t)MAX(px.height, 1.0));
+    {
+        ScopedCGL lock(_cgl);
+        if (!_pm) {
+            _pm = projectm_create();
+            if (_pm) {
+                projectm_set_soft_cut_duration(_pm, kSoftCutSeconds);
+                projectm_set_preset_duration(_pm, kPresetDurationSeconds);
+                projectm_set_hard_cut_enabled(_pm, false);
+                projectm_set_preset_switch_failed_event_callback(_pm, MVPresetSwitchFailed, (__bridge void *)self);
+                NSSize px = [self convertRectToBacking:self.bounds].size;
+                projectm_set_window_size(_pm, (size_t)MAX(px.width, 1.0), (size_t)MAX(px.height, 1.0));
+            }
         }
     }
-    CGLUnlockContext(_cgl);
     if (!_pm) FB2K_console_formatter() << "[MilkVanced] projectM could not initialise OpenGL";
     [self mv_applyTextureSearchPath];
 
@@ -435,9 +449,10 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     CGLUnlockContext(_cgl);
 }
 
+// Called by the view's NSOpenGLLayer on the main thread inside its draw pass; the layer
+// presents the result. Off draws nothing new.
 - (void)drawRect:(NSRect)dirtyRect {
-    // The display link draws while running; otherwise repaint the frozen frame (e.g. on resize).
-    if (_linkRunning || _shutDown) return;
+    if (_shutDown) return;
     milk::RenderState state = [self mv_currentState];
     if (state == milk::RenderState::Off) return;
     [self mv_drawFrameWithState:state];
@@ -491,7 +506,6 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         case milk::RenderState::Render:
         case milk::RenderState::Settle:
             _frozenShown = NO;
-            _freezePending.store(false);
             _dimView.hidden = YES;
             if (!_linkRunning && _link && _pm) {
                 CVDisplayLinkStart(_link);
@@ -503,12 +517,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
             [self mv_stopLink];
             break;
         case milk::RenderState::Frozen:
-            // A running link draws the last frame itself (mv_freeze); otherwise draw it here once.
-            if (!_linkRunning && !_frozenShown && _pm) {
-                [self mv_drawFrameWithState:state];
-                _dimView.hidden = NO;
-                _frozenShown = YES;
-            }
+            [self mv_freeze];
             break;
     }
 }
@@ -518,34 +527,38 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     _linkRunning = NO;
 }
 
-// Main thread, after the display link drew the frozen frame.
+// Main thread, state is Frozen: stop the clock, show the dim overlay and request one final display.
 - (void)mv_freeze {
-    _freezePending.store(false);
-    if (_shutDown) return;
-    if ([self mv_currentState] != milk::RenderState::Frozen) {
-        [self mv_updateRenderState];
-        return;
-    }
     [self mv_stopLink];
-    _dimView.hidden = NO;
+    if (_frozenShown) return;
     _frozenShown = YES;
+    _dimView.hidden = NO;
+    if (_pm) [self setNeedsDisplay:YES];
 }
 
 #pragma mark - Rendering
 
-// Display link thread (LinkContext lock held).
-- (void)mv_renderFromDisplayLink {
+// Display link thread (LinkContext lock held): clock only, no GL work.
+- (void)mv_tickFromDisplayLink {
     milk::RenderState state = [self mv_currentState];
     if (state == milk::RenderState::Off) {
         [self mv_requestStateCheck];
         return;
     }
-    if (state == milk::RenderState::Frozen && _freezePending.exchange(true)) return;   // last frame already drawn
-    [self mv_drawFrameWithState:state];
-    if (state == milk::RenderState::Frozen) {
-        __weak MVVisualizerView *weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_freeze]; });
-    }
+    if (_displayPending.exchange(true)) return;   // previous request not yet handled
+    __weak MVVisualizerView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        MVVisualizerView *s = weakSelf;
+        if (!s) return;
+        s->_displayPending.store(false);
+        if (s->_shutDown) return;
+        milk::RenderState now = [s mv_currentState];
+        if (now == milk::RenderState::Render || now == milk::RenderState::Settle) {
+            [s setNeedsDisplay:YES];
+        } else {
+            [s mv_updateRenderState];   // Frozen -> final display + stop; Off -> stop
+        }
+    });
 }
 
 - (void)mv_requestStateCheck {
@@ -554,29 +567,25 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_updateRenderState]; });
 }
 
-// Any thread. Feeds audio (or silence) and renders one frame under the context lock.
+// Main thread, from drawRect. Feeds audio (or silence) and renders one frame under the
+// context lock. No buffer flush: the layer presents.
 - (void)mv_drawFrameWithState:(milk::RenderState)state {
-    if (!_cgl) return;
-    CGLLockContext(_cgl);
-    if (_pm) {
-        CGLSetCurrentContext(_cgl);
-        if (state == milk::RenderState::Render) {
-            size_t frames = 0;
-            if ([_feed copyLatestStereoFrames:_audio frames:&frames]) {
-                size_t maxFrames = projectm_pcm_get_max_samples();
-                if (maxFrames == 0) maxFrames = frames;
-                for (size_t off = 0; off < frames; off += maxFrames) {
-                    size_t n = MIN(maxFrames, frames - off);
-                    projectm_pcm_add_float(_pm, _audio.data() + off * 2, (unsigned)n, PROJECTM_STEREO);
-                }
+    if (!_cgl || !_pm) return;
+    ScopedCGL lock(_cgl);
+    if (state == milk::RenderState::Render) {
+        size_t frames = 0;
+        if ([_feed copyLatestStereoFrames:_audio frames:&frames]) {
+            size_t maxFrames = projectm_pcm_get_max_samples();
+            if (maxFrames == 0) maxFrames = frames;
+            for (size_t off = 0; off < frames; off += maxFrames) {
+                size_t n = MIN(maxFrames, frames - off);
+                projectm_pcm_add_float(_pm, _audio.data() + off * 2, (unsigned)n, PROJECTM_STEREO);
             }
-        } else {
-            projectm_pcm_add_float(_pm, _silence.data(), (unsigned)kSilenceFrames, PROJECTM_STEREO);
         }
-        projectm_opengl_render_frame(_pm);
-        CGLFlushDrawable(_cgl);
+    } else {
+        projectm_pcm_add_float(_pm, _silence.data(), (unsigned)kSilenceFrames, PROJECTM_STEREO);
     }
-    CGLUnlockContext(_cgl);
+    projectm_opengl_render_frame(_pm);
 }
 
 #pragma mark - Window tracking
@@ -741,18 +750,16 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 // Main thread. Returns NO when projectM reported the load as failed.
 - (BOOL)mv_loadPath:(NSString *)path smooth:(BOOL)smooth {
     if (!_cgl) return NO;
-    CGLLockContext(_cgl);
+    ScopedCGL lock(_cgl);
     _syncFailed = NO;
     _syncFailMessage = nil;
     if (_pm) {
-        CGLSetCurrentContext(_cgl);
         _loadingSync = YES;
         projectm_load_preset_file(_pm, path.fileSystemRepresentation, smooth ? true : false);
         _loadingSync = NO;
     } else {
         _syncFailed = YES;
     }
-    CGLUnlockContext(_cgl);
     return !_syncFailed;
 }
 
@@ -762,11 +769,11 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     MVSetLastPreset(path);
     [self mv_flashText:path.lastPathComponent.stringByDeletingPathExtension];
     // A frozen view repaints its still frame with the new preset.
-    if (!_linkRunning && [self mv_currentState] == milk::RenderState::Frozen) [self mv_drawFrameWithState:milk::RenderState::Frozen];
+    if (!_linkRunning && [self mv_currentState] == milk::RenderState::Frozen) [self setNeedsDisplay:YES];
 }
 
-// Called by projectM under the CGL lock: synchronously inside mv_loadPath (main thread)
-// or, for errors surfacing later, from the render thread.
+// Called by projectM under the CGL lock on the main thread: synchronously inside
+// mv_loadPath, or for errors surfacing later during a drawRect frame.
 - (void)mv_presetFailed:(const char *)file message:(const char *)message {
     if (_loadingSync) {
         _syncFailed = YES;
