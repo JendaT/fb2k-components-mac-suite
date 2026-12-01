@@ -181,6 +181,77 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
 @interface SVPlaylistRowMenu () <NSMenuDelegate>
 @end
 
+// The album as AlbumViewVanced groups it ("%album%||%date%", artist = the one album artist or
+// "Various Artists"), with every library track of that edition. The library is scanned off the
+// main thread; a track outside the library falls back to this playlist's tracks of the album.
+void SVResolveAlbumForTrack(const metadb_handle_ptr &clicked, metadb_handle_list fallbackPool,
+                            void (^done)(NSDictionary<NSString *, id> *info)) {
+    if (SVPlaylistPageIsShutDown()) return;
+    titleformat_object::ptr groupScript, artistScript;
+    std::string group, title, year, albumArtist;
+    bool inLibrary = false;
+    metadb_handle_list pool;   // the library, or fallbackPool when the track is not in it
+    try {
+        auto compiler = titleformat_compiler::get();
+        titleformat_object::ptr titleScript, yearScript;
+        compiler->compile_safe_ex(groupScript, "%album%||%date%");   // AlbumDataSource.mm's fields, unbracketed
+        compiler->compile_safe_ex(artistScript, "%album artist%");
+        compiler->compile_safe_ex(titleScript, "%album%");
+        compiler->compile_safe_ex(yearScript, "%date%");
+        pfc::string8 out;
+        clicked->format_title(nullptr, out, groupScript, nullptr); group = out.c_str();
+        clicked->format_title(nullptr, out, artistScript, nullptr); albumArtist = out.c_str();
+        clicked->format_title(nullptr, out, titleScript, nullptr); title = out.c_str();
+        clicked->format_title(nullptr, out, yearScript, nullptr); year = out.c_str();
+        auto library = library_manager::get();
+        inLibrary = library->is_item_in_library(clicked);
+        if (inLibrary) library->get_all_items(pool);
+        else pool = fallbackPool;
+    } catch (...) { return; }
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        std::set<std::string> artists;
+        try {
+            pfc::string8 out;
+            for (t_size i = 0; i < pool.get_count(); i++) {
+                if ((i & 511) == 0 && SVPlaylistPageIsShutDown()) return;
+                out.reset();
+                pool[i]->format_title(nullptr, out, groupScript, nullptr);
+                if (group != out.c_str()) continue;
+                out.reset();
+                pool[i]->format_title(nullptr, out, artistScript, nullptr);
+                if (!inLibrary && albumArtist != out.c_str()) continue;   // playlist fallback: same album artist only
+                artists.insert(out.c_str());
+                [paths addObject:SVToNS(pool[i]->get_path())];
+            }
+        } catch (...) { [paths removeAllObjects]; artists.clear(); }
+        if (paths.count == 0) [paths addObject:SVToNS(clicked->get_path())];
+        // AlbumViewVanced's rule: several distinct album artists -> "Various Artists".
+        const std::string artist = inLibrary && artists.size() > 1 ? std::string("Various Artists") : albumArtist;
+        NSDictionary *info = @{
+            @"key": SVToNS(artist + shellcore::kAlbumKeySeparator + title),
+            @"title": SVToNS(title),
+            @"artist": SVToNS(artist),
+            @"year": SVToNS(year),   // full %date%, as the grid's card
+            @"paths": paths,
+        };
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!SVPlaylistPageIsShutDown()) done(info);
+        });
+    });
+}
+
+static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::string &albumArtist);
+
+NSString *SVArtistTargetForTrack(const metadb_handle_ptr &h) {
+    try {
+        std::string artist, album;
+        SVPlaylistAlbumInfo(h, artist, album);
+        return SVPlaylistIndexedArtist(h, artist);
+    } catch (...) { return nil; }
+}
+
 @implementation SVPlaylistRowMenu {
     SVPlaylistPicks _picks;
     metadb_handle_list _handles;   // == _picks.handles, captured when the menu opened
@@ -317,66 +388,14 @@ static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::
     }
 }
 
-// The album as AlbumViewVanced groups it ("%album%||%date%", artist = the one album artist or
-// "Various Artists"), with every library track of that edition. The library is scanned off the
-// main thread; a track outside the library falls back to this playlist's tracks of the album.
 - (void)goToAlbum:(id)sender {
-    if (_handles.get_count() != 1 || !self.onOpenAlbum || SVPlaylistPageIsShutDown()) return;
-    const metadb_handle_ptr clicked = _handles[0];
-    titleformat_object::ptr groupScript, artistScript;
-    std::string group, title, year, albumArtist;
-    bool inLibrary = false;
-    metadb_handle_list pool;   // the library, or this playlist when the track is not in it
-    try {
-        auto compiler = titleformat_compiler::get();
-        titleformat_object::ptr titleScript, yearScript;
-        compiler->compile_safe_ex(groupScript, "%album%||%date%");   // AlbumDataSource.mm's fields, unbracketed
-        compiler->compile_safe_ex(artistScript, "%album artist%");
-        compiler->compile_safe_ex(titleScript, "%album%");
-        compiler->compile_safe_ex(yearScript, "%date%");
-        pfc::string8 out;
-        clicked->format_title(nullptr, out, groupScript, nullptr); group = out.c_str();
-        clicked->format_title(nullptr, out, artistScript, nullptr); albumArtist = out.c_str();
-        clicked->format_title(nullptr, out, titleScript, nullptr); title = out.c_str();
-        clicked->format_title(nullptr, out, yearScript, nullptr); year = out.c_str();
-        auto library = library_manager::get();
-        inLibrary = library->is_item_in_library(clicked);
-        if (inLibrary) library->get_all_items(pool);
-        else if (self.playlistItems) pool = self.playlistItems();
-    } catch (...) { return; }
-
+    if (_handles.get_count() != 1 || !self.onOpenAlbum) return;
+    metadb_handle_list pool;
+    if (self.playlistItems) pool = self.playlistItems();
     __weak SVPlaylistRowMenu *weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSMutableArray<NSString *> *paths = [NSMutableArray array];
-        std::set<std::string> artists;
-        try {
-            pfc::string8 out;
-            for (t_size i = 0; i < pool.get_count(); i++) {
-                if ((i & 511) == 0 && SVPlaylistPageIsShutDown()) return;
-                out.reset();
-                pool[i]->format_title(nullptr, out, groupScript, nullptr);
-                if (group != out.c_str()) continue;
-                out.reset();
-                pool[i]->format_title(nullptr, out, artistScript, nullptr);
-                if (!inLibrary && albumArtist != out.c_str()) continue;   // playlist fallback: same album artist only
-                artists.insert(out.c_str());
-                [paths addObject:SVToNS(pool[i]->get_path())];
-            }
-        } catch (...) { [paths removeAllObjects]; artists.clear(); }
-        if (paths.count == 0) [paths addObject:SVToNS(clicked->get_path())];
-        // AlbumViewVanced's rule: several distinct album artists -> "Various Artists".
-        const std::string artist = inLibrary && artists.size() > 1 ? std::string("Various Artists") : albumArtist;
-        NSDictionary *info = @{
-            @"key": SVToNS(artist + shellcore::kAlbumKeySeparator + title),
-            @"title": SVToNS(title),
-            @"artist": SVToNS(artist),
-            @"year": SVToNS(year),   // full %date%, as the grid's card
-            @"paths": paths,
-        };
-        dispatch_async(dispatch_get_main_queue(), ^{
-            SVPlaylistRowMenu *s = weakSelf;
-            if (s && s.onOpenAlbum && !SVPlaylistPageIsShutDown()) s.onOpenAlbum(info);
-        });
+    SVResolveAlbumForTrack(_handles[0], pool, ^(NSDictionary *info) {
+        SVPlaylistRowMenu *s = weakSelf;
+        if (s && s.onOpenAlbum) s.onOpenAlbum(info);
     });
 }
 

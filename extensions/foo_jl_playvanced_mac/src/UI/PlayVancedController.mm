@@ -417,7 +417,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     } catch (...) {}
 }
 
-- (void)nowPlayingViewDidTapTrackInfo {
+- (void)nowPlayingViewDidTapTrackInfoOnArtist:(BOOL)onArtist {
     try {
         auto pm = playlist_manager::get();
 
@@ -442,10 +442,12 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     } catch (...) {}
 
     if (_currentPath.length > 0) {
-        [[NSNotificationCenter defaultCenter]
-            postNotificationName:@"fb2k.navigateToTrack"
-                          object:nil
-                        userInfo:@{@"path": _currentPath}];
+        NSMutableDictionary *info = [@{@"path": _currentPath,
+                                       @"target": onArtist ? @"artist" : @"album"} mutableCopy];
+        if (_currentTrack.is_valid()) info[@"subsong"] = @(_currentTrack->get_subsong_index());
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.navigateToTrack"
+                                                            object:nil
+                                                          userInfo:info];
     }
 }
 

@@ -10,6 +10,7 @@
 - **Queue feedback**: Adding to the queue pulses Up Next and shows "Added N tracks to queue".
 
 ### Changed
+- **Track info click**: Title opens the album page and artist the artist page in ShellVanced; hover accents only the line under the pointer.
 - **Spotify-style bar**: Shuffle, prev, round Play, next, repeat centred above the progress bar with times at its ends; rating moved under the artist; right icons centred on the bar.
 - **Drop on bar**: Dropped tracks are added to the up-next queue (or play immediately when idle) instead of the active playlist.
 - **Stopped bar**: All controls stay visible when stopped; Play/Space starts what you queued.

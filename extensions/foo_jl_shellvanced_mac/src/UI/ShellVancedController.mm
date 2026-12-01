@@ -13,6 +13,7 @@
 #import "SVAlbumPageViewController.h"
 #import "SVPlaylistPageViewController.h"
 #import "SVNowPlayingViewController.h"
+#import "SVPlaylistPageMenu.h"
 
 using shellcore::DestKind;
 using shellcore::Destination;
@@ -264,6 +265,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:kToggleNowPlayingNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingFullScreenRequested:)
                name:kToggleNowPlayingFullScreenNotification object:nil];
+    [nc addObserver:self selector:@selector(navigateToTrackRequested:)
+               name:@"fb2k.navigateToTrack" object:nil];
     [nc addObserver:self selector:@selector(nowPlayingQueried:)
                name:kNowPlayingQueryNotification object:nil];
     _nowPlayingPage = [[SVNowPlayingViewController alloc] init];
@@ -606,6 +609,35 @@ static NSView *SVMakePlaceholder(NSString *text) {
     // Keep the keyboard with the page (Return / Q work on the track list).
     if (![shownBefore isEqualToString:_albumPage.albumKey]) [_albumPage selectFirstTrack];
     [self.view.window makeFirstResponder:_albumPage.tableView];
+}
+
+// PlayVanced's bar: title -> the playing track's album page, artist -> its artist page.
+// Anything unresolvable falls back to the Albums grid.
+- (void)navigateToTrackRequested:(NSNotification *)note {
+    if (!self.isViewLoaded || !self.view.window || self.view.isHiddenOrHasHiddenAncestor) return;
+    NSString *path = [note.userInfo[@"path"] isKindOfClass:[NSString class]] ? note.userInfo[@"path"] : nil;
+    if (path.length == 0) return;
+    NSString *target = [note.userInfo[@"target"] isKindOfClass:[NSString class]] ? note.userInfo[@"target"] : @"album";
+    t_uint32 subsong = [note.userInfo[@"subsong"] isKindOfClass:[NSNumber class]]
+        ? (t_uint32)[note.userInfo[@"subsong"] unsignedIntValue] : 0;
+    metadb_handle_ptr h;
+    try { h = metadb::get()->handle_create(path.UTF8String, subsong); } catch (...) {}
+    if (h.is_empty()) { [self navigateTo:Destination{DestKind::Albums, ""}]; return; }
+
+    if ([target isEqualToString:@"artist"]) {
+        NSString *artist = SVArtistTargetForTrack(h);
+        if (artist.length) [self navigateTo:Destination{DestKind::Artist, SVToStd(artist)}];
+        else [self navigateTo:Destination{DestKind::Albums, ""}];
+        return;
+    }
+    __weak ShellVancedController *weakSelf = self;
+    SVResolveAlbumForTrack(h, metadb_handle_list(), ^(NSDictionary<NSString *, id> *info) {
+        ShellVancedController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSString *title = [info[@"title"] isKindOfClass:[NSString class]] ? info[@"title"] : @"";
+        if (title.length == 0) { [strongSelf navigateTo:Destination{DestKind::Albums, ""}]; return; }
+        [strongSelf openAlbumFromGrid:info];
+    });
 }
 
 // The album is gone from the library (retagged / removed) or never existed.

@@ -17,7 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)nowPlayingViewDidSeekToPosition:(double)fraction;
 - (void)nowPlayingViewDidChangeVolume:(float)volume;
 - (void)nowPlayingViewDidReceiveDroppedPaths:(NSArray<NSString *> *)paths;
-- (void)nowPlayingViewDidTapTrackInfo;
+- (void)nowPlayingViewDidTapTrackInfoOnArtist:(BOOL)onArtist;   // NO: title / album
 - (void)nowPlayingViewDidRequestSetRating:(NSInteger)rating;
 - (void)nowPlayingViewDidPressUpNext;
 - (void)nowPlayingViewDidPressArtView;

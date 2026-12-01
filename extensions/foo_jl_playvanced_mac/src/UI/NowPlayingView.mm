@@ -47,6 +47,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 @property (nonatomic, strong) NSTrackingArea *trackInfoTrackingArea;
 @property (nonatomic, strong) NSTrackingArea *ratingTrackingArea;
 @property (nonatomic, assign) BOOL isTrackInfoHovering;
+@property (nonatomic, assign) BOOL pressedArtist;   // mouse went down on the artist (else title)
 @property (nonatomic, assign) NSInteger hoveredRatingValue;
 @end
 
@@ -79,6 +80,18 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     return NSUnionRect(_titleLabel.frame, _artistLabel.frame);
 }
 
+/// Spotify-style: the artist line opens the artist, everything else on the track text the album.
+- (BOOL)isArtistAtPoint:(NSPoint)p {
+    return !_artistLabel.isHidden && NSPointInRect(p, _artistLabel.frame);
+}
+
+/// Accent only the line the pointer is over (title, or artist).
+- (void)updateTrackInfoHoverAtPoint:(NSPoint)p {
+    BOOL artist = [self isArtistAtPoint:p];
+    _titleLabel.textColor = artist ? fb2k_ui::textColor() : [NSColor controlAccentColor];
+    _artistLabel.textColor = artist ? [NSColor controlAccentColor] : fb2k_ui::secondaryTextColor();
+}
+
 - (void)updateTrackInfoTrackingArea {
     if (_trackInfoTrackingArea) {
         [self removeTrackingArea:_trackInfoTrackingArea];
@@ -89,6 +102,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     _trackInfoTrackingArea = [[NSTrackingArea alloc]
         initWithRect:rect
         options:(NSTrackingMouseEnteredAndExited |
+                 NSTrackingMouseMoved |
                  NSTrackingActiveInActiveApp)
         owner:self
         userInfo:@{@"trackInfo": @YES}];
@@ -859,8 +873,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 - (void)mouseEntered:(NSEvent *)event {
     if ([event.trackingArea.userInfo[@"trackInfo"] boolValue]) {
         _isTrackInfoHovering = YES;
-        _titleLabel.textColor = [NSColor controlAccentColor];
-        _artistLabel.textColor = [NSColor controlAccentColor];
+        [self updateTrackInfoHoverAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
         [[NSCursor pointingHandCursor] push];
     } else if ([event.trackingArea.userInfo[@"rating"] boolValue]) {
         [[NSCursor pointingHandCursor] push];
@@ -882,6 +895,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 - (void)mouseMoved:(NSEvent *)event {
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
+    if (_isTrackInfoHovering) [self updateTrackInfoHoverAtPoint:location];
     NSInteger hoverRating = [self ratingValueAtPoint:location];
     if (hoverRating != _hoveredRatingValue) {
         _hoveredRatingValue = hoverRating;
@@ -902,21 +916,21 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     }
     if (NSPointInRect(location, [self trackInfoRect]) && !_titleLabel.isHidden) {
         _isTrackInfoHovering = YES;
-        _titleLabel.alphaValue = 0.7;
-        _artistLabel.alphaValue = 0.7;
+        _pressedArtist = [self isArtistAtPoint:location];
+        (_pressedArtist ? _artistLabel : _titleLabel).alphaValue = 0.7;
         return;
     }
     [super mouseDown:event];
 }
 
 - (void)mouseUp:(NSEvent *)event {
-    if (_titleLabel.alphaValue < 1.0) {
+    if (_titleLabel.alphaValue < 1.0 || _artistLabel.alphaValue < 1.0) {
         _titleLabel.alphaValue = 1.0;
         _artistLabel.alphaValue = 1.0;
 
         NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
         if (NSPointInRect(location, [self trackInfoRect])) {
-            [self.delegate nowPlayingViewDidTapTrackInfo];
+            [self.delegate nowPlayingViewDidTapTrackInfoOnArtist:[self isArtistAtPoint:location]];
         }
         _isTrackInfoHovering = NO;
         _titleLabel.textColor = fb2k_ui::textColor();

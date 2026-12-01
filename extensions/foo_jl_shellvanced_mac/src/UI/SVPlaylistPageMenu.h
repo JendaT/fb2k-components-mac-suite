@@ -54,6 +54,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 NS_ASSUME_NONNULL_END
 
+/// Resolves `clicked` to the album page info dictionary ({key,title,artist,year,paths}, as the grid's
+/// card gives it) off the main thread, then calls `done` on the main thread. `fallbackPool` is used
+/// when the track is not in the library.
+void SVResolveAlbumForTrack(const metadb_handle_ptr &clicked, metadb_handle_list fallbackPool,
+                            void (^done)(NSDictionary<NSString *, id> *info));
+
+/// The artist-page name for a track (%album artist%, else the first %artist%, when the artist index knows it), or nil.
+NSString * _Nullable SVArtistTargetForTrack(const metadb_handle_ptr &h);
+
 /// {index, name} of every playlist except "Now Playing" and the one named `exclude`.
 std::vector<std::pair<t_size, std::string>> SVPlaylistAddTargets(const std::string& exclude);
 

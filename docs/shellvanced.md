@@ -12,6 +12,9 @@ A Spotify-style shell element: a sidebar with "Your Library" (playlists and arti
 | Artist | AlbumViewVanced with `setArtistFilter:` + artist header | Header: artist photo (Deezer, optionally Spotify; or round album-cover fallback), counts, Play / Shuffle |
 | Now Playing | Now Playing page (current track's cover) | Opened by PlayVanced's button (`fb2k.toggleNowPlayingView`); pressing it again, Back or Esc closes it. Posts `fb2k.nowPlayingViewDidChange` (`visible`) on every show/hide. Background tinted from the cover (saturation-weighted average, darkened to luminance ≤ 0.20). Keeps the last track after stop. Never restored at launch. Full screen is entered from PlayVanced's bar button (`fb2k.toggleNowPlayingFullScreen`, no userInfo; opens Now Playing if needed): focus mode is macOS full screen with the sidebar and top strip hidden (cover, tint and PlayVanced's bar only); its state is `fullScreen` in `fb2k.nowPlayingViewDidChange`. The button again, Esc, leaving the page, or leaving full screen by any route restores the sidebar and window as they were; the saved sidebar state is never touched by it |
 
+
+**`fb2k.navigateToTrack`** (posted by PlayVanced when its bar track info is clicked; `userInfo`: `path`, `target` = `album`|`artist`, `subsong`): ShellVanced resolves the handle and opens the album page (key built by `SVResolveAlbumForTrack` in `SVPlaylistPageMenu.mm`, the same grouping as AlbumViewVanced: `%album%||%date%`, `%album artist%`, "Various Artists" when several) or the artist page (`SVArtistTargetForTrack`: %album artist%, else first %artist%, when indexed); unresolved falls back to Albums. AlbumViewVanced still scrolls its grid to the track via `path`.
+
 Missing components show a placeholder instead of the page.
 
 The **Albums** item is pinned above the scrolling library list. 🔍 in the "Your Library" header filters playlists and artists as you type (↓ moves into the results, Esc closes).
