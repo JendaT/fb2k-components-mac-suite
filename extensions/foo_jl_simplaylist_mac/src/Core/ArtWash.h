@@ -13,8 +13,8 @@
 //    draw. A placeholder, an invalid palette (a cover with too few opaque pixels) or a cover decoded while the option
 //    was off has none.
 //  - washWanted is one relaxed atomic: with the option off, artDecode pays one load and nothing else. The cache sets it
-//    from the stored key when it is created, and the settings path when the option flips (AlbumArtCache's
-//    -setAlbumColorsWanted:, which clears the memory cache once on the way on, so covers come back with washes).
+//    from the stored key when it is created, and from the stored key again on every SettingsChanged it hears, panel or
+//    none (followWashWanted: on the way on it clears the memory cache once, so covers come back with washes).
 //
 //  Colours are sRGB: the dark scheme's wash for a dark drawing appearance, the light one's otherwise. The draw lays it
 //  SourceOver at topAlpha at a group's top, falling to floorAlpha (ArtPalette.h's wash contrast rule keeps labels
@@ -102,6 +102,13 @@ inline void setWashWanted(bool wanted) {
 
 inline bool washWanted() {
     return detail::washWantedFlag().load(std::memory_order_relaxed);
+}
+
+// The settings path's follow (AlbumArtCache, on main): sets the flag to the stored option, and says whether this turned
+// it on, the one time per turn on that the caller clears the memory cache. On again, or off, asks for nothing.
+inline bool followWashWanted(bool wanted) {
+    const bool was = detail::washWantedFlag().exchange(wanted, std::memory_order_relaxed);
+    return wanted && !was;
 }
 
 }  // namespace simplaylist::art

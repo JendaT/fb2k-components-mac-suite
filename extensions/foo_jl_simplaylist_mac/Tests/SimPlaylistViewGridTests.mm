@@ -13,8 +13,9 @@
 //  GridLayout says at clip widths of 400, 800 and 1,600 and always the clip's width; a width change across a column
 //  threshold keeps the anchor's item at its screen y, one within a threshold keeps the height; a Grid anchor read, left
 //  and applied comes back exactly, and so does the hint; a List anchor lands on its track's tile row; a point's row is a
-//  tile's first track or nothing. With no groups every track is a List row. The art plan, the arrival rect and its
-//  marks, and the detection window's points per track (D178). And List's bytes the same after a round trip through
+//  tile's first track or nothing. With no groups every track is a List row. The art plan (with album colors, the
+//  open group's cover deep in its block), the arrival rect and its marks, and the detection window's points per track
+//  (D178). And List's bytes the same after a round trip through
 //  Grid in the same process. Y11's open group and input, with keys on estimated tiles, a tile's press across a
 //  playlist switch or a change of the tracks, a double-click on an open tile, and a press on a tile in a
 //  multi-selection, which keeps it for a drag. The captions' and the open header's
@@ -1668,6 +1669,48 @@ void testOpenBlockDraws() {
     CHECK_EQ(behind.at(200, clearPad).a, 0, "no band: nothing drawn in the pad");
 }
 
+// Album colors (P13): deep in a long open block no tile row is in view, yet the block draws its group's wash, so the
+// plan holds the open group's cover, in view and wanted, as GridLayout's window with openCover gives it. With the
+// option off, the plan is as before: nothing.
+void testOpenBlockArtPlan() {
+    for (const bool colors : {false, true}) {
+        g_context = colors ? "open block art plan, album colors on" : "open block art plan, album colors off";
+        simplaylist::SimPlaylistSettings s = gridSettings();
+        s.albumColors = colors;
+        GridInput in = inputView(kVisible, rawGroups(12, 60), 0, s);
+        GridPlanRecordingSource *source = [[GridPlanRecordingSource alloc] init];
+        source.columnCount = in.host.source.columnCount;
+        in.host.source = source;
+        in.view().dataSource = source;
+        in.click(in.cover(1));
+        CHECK_EQ(in.open(), 1, "group 1 open");
+        const GridLayout grid = in.grid();
+        const double top = grid.openTracksTop() + 600;
+        CHECK(top - kVisible.height / 2 > grid.openBlockTop() &&
+                  top + kVisible.height * 1.5 < grid.openBlockTop() + grid.openBlockHeight(),
+              "the view and its overscan inside the block");
+        scrollTo(in.host, top);
+        source.plans = 0;
+        drawSlice(in.view(), NSMakeRect(0, top, kVisible.width, kVisible.height), kLight);
+        CHECK(source.plans > 0, "a draw sends a plan");
+        const simplaylist::GridArtWindow window = grid.artGroupWindow(
+            top, top + kVisible.height, kVisible.height * simplaylist::kGridArtOverscanScreens, in.view().artPixels,
+            simplaylist::kGridArtMaxBytes, colors);
+        CHECK(NSEqualRanges(source.lastVisibleGroups,
+                            NSMakeRange((NSUInteger)window.visible.begin, (NSUInteger)window.visible.length())),
+              "in view, as GridLayout gives it");
+        CHECK(NSEqualRanges(source.lastGroups,
+                            NSMakeRange((NSUInteger)window.wanted.begin, (NSUInteger)window.wanted.length())),
+              "wanted, as GridLayout gives it");
+        if (colors) {
+            CHECK(NSEqualRanges(source.lastVisibleGroups, NSMakeRange(1, 1)), "on: the open group in view");
+            CHECK(NSEqualRanges(source.lastGroups, NSMakeRange(1, 1)), "on: and wanted, alone");
+        } else {
+            CHECK(source.lastVisibleGroups.length == 0 && source.lastGroups.length == 0, "off: nothing, as before");
+        }
+    }
+}
+
 // An open beside the applied anchor's group moves neither the viewport's top nor the anchor's item, so the next capture
 // is the anchor applied (the hint stays). Opening the anchor's own group moves its item: GridLayout's own anchor.
 void testOpenBesideTheAnchorKeepsIt() {
@@ -2470,6 +2513,7 @@ int main() {
         testPressAcrossSwitches();
         testOpenGroupAcrossPushesAndSwitches();
         testOpenBlockDraws();
+        testOpenBlockArtPlan();
         testOpenBesideTheAnchorKeepsIt();
         testCorrectionKeepsTheAnchorTrack();
         testWhatStillDropsTheHint();

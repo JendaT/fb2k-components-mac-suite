@@ -6,9 +6,10 @@
 //  justified gaps; tile, cover and caption rects; y to tile row with the open block above, at and below a row; opening
 //  and closing keeps the rows above; the height changes only with the column count; each hit kind, and estimated tiles
 //  aren't hit; the anchor; yOfIndex closed and open; every focus move, into and out of the open block and at the edges;
-//  the drops; the art window within 48 MB; the detection window's points per track and its cap; no groups; and at 7,189
-//  groups, how many group starts each query reads, O(1) or O(log G). The metrics come from DisplayStyle.h's constants,
-//  as the view's will. Compiled standalone (no SDK, no Foundation); gating phase of Scripts/build.sh.
+//  the drops; the art window within 48 MB, and the open group in it for album colors; the detection window's points
+//  per track and its cap; no groups; and at 7,189 groups, how many group starts each query reads, O(1) or O(log G).
+//  The metrics come from DisplayStyle.h's constants, as the view's will. Compiled standalone (no SDK, no Foundation);
+//  gating phase of Scripts/build.sh.
 //
 
 #include "../src/Core/GridLayout.h"
@@ -677,6 +678,46 @@ int main() {
         const GridLayout openBlock = grid(items, starts, kWidth, metricsFor(1), 5);
         w = openBlock.artGroupWindow(openBlock.openTracksTop(), openBlock.openTracksTop() + 20, 0, pixels);
         CHECK(w.visible.empty() && w.visible.begin == 8 && w.wanted.empty(), "only the open list in view: none");
+
+        // Album colors (openCover): the open block draws its group's wash, so its group is planned while the block is
+        // in reach, its tile row or not. Group 5 holds 100 tracks, open in row 1: its block is [440, 2684), row 2 below
+        // it.
+        std::vector<long> longStarts = {0, 5, 10, 15, 20, 25};
+        for (long s = 125; s < 250; s += 5) longStarts.push_back(s);
+        const GridLayout longOpen = grid(items, longStarts, kWidth, metricsFor(1), 5);
+        CHECK_DOUBLE_EQ(longOpen.openBlockTop() + longOpen.openBlockHeight(), 2684.0, "the long block's bottom");
+        w = longOpen.artGroupWindow(1200, 1500, 150, pixels);
+        CHECK(w.visible.empty() && w.wanted.empty(), "deep in the block, no openCover: none, as before");
+        w = longOpen.artGroupWindow(1200, 1500, 150, pixels, kGridArtMaxBytes, true);
+        CHECK(w.visible.begin == 5 && w.visible.end == 6, "deep in the block: the open group in view");
+        CHECK(w.wanted.begin == 5 && w.wanted.end == 6, "and wanted, alone");
+        CHECK(w.wantedBytes == 320ull * 320 * 4, "one cover's bytes");
+        w = longOpen.artGroupWindow(2300, 2600, 150, pixels, kGridArtMaxBytes, true);
+        CHECK(w.visible.begin == 5 && w.visible.end == 6, "the block's end in view: the open group");
+        CHECK(w.wanted.begin == 5 && w.wanted.end == 12,
+              "row 2 in the overscan: one run up to the open group, the tiles right of it in its row included");
+        w = longOpen.artGroupWindow(2750, 3050, 150, pixels, kGridArtMaxBytes, true);
+        CHECK(w.visible.begin == 8 && w.visible.end == 16, "the block only in the overscan: the view as before");
+        CHECK(w.wanted.begin == 5 && w.wanted.end == 20, "and the open group wanted");
+        const GridArtWindow away = longOpen.artGroupWindow(3200, 3500, 150, pixels);
+        w = longOpen.artGroupWindow(3200, 3500, 150, pixels, kGridArtMaxBytes, true);
+        CHECK(w.visible.begin == away.visible.begin && w.visible.end == away.visible.end &&
+                  w.wanted.begin == away.wanted.begin && w.wanted.end == away.wanted.end,
+              "the block out of reach: as without");
+        w = longOpen.artGroupWindow(300, 600, 150, pixels, kGridArtMaxBytes, true);
+        CHECK(w.visible.begin == 4 && w.visible.end == 8, "its tile row in view: that row, as without");
+        w = layout.artGroupWindow(440, 880, 220, pixels, kGridArtMaxBytes, true);
+        CHECK(w.visible.begin == 8 && w.visible.end == 16 && w.wanted.begin == 4 && w.wanted.end == 20,
+              "nothing open: as without");
+        bool openInView = true;
+        bool viewInWanted = true;
+        for (double top = 0; top < longOpen.totalHeight(); top += 37) {
+            const GridArtWindow a = longOpen.artGroupWindow(top, top + 300, 150, pixels, kGridArtMaxBytes, true);
+            if (a.visible.begin < a.wanted.begin || a.visible.end > a.wanted.end) viewInWanted = false;
+            if (top < 2684 && top + 300 > 440 && !(a.visible.begin <= 5 && a.visible.end > 5)) openInView = false;
+        }
+        CHECK(openInView, "every view meeting the block has the open group in view");
+        CHECK(viewInWanted, "and the view inside what's wanted");
 
         // A cap of 10 covers: 8 in view, one each way, below first.
         const uint64_t per = 320ull * 320 * 4;

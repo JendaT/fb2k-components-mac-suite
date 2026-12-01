@@ -977,8 +977,8 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
                                                         object:nil];
 }
 
-// Applied by every panel's -handleSettingsChanged:: a redraw, and the first panel to see it turn on has the art cache
-// reload the covers with their washes.
+// Applied by every panel's -handleSettingsChanged:, a redraw; the art cache hears it too and, on the way on, reloads
+// the covers with their washes, panel or none.
 - (void)albumColorsChanged:(id)sender {
     const bool enabled = (_albumColorsCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, enabled);

@@ -6,7 +6,7 @@
 //  through JPEG doesn't shift the colours. Album colors (P13 S1, Core/ArtWash.h): a decode attaches no
 //  wash while they aren't wanted, and while they are, a coloured cover's wash at its hue, a grey cover's
 //  neutral one, none for a cover with too few opaque pixels, the same pixels either way, and a hit's wash
-//  the miss's.
+//  the miss's. The flag's follow of the stored option: the clear once per turn on.
 //
 // TEST_FRAMEWORKS: CoreGraphics
 // TEST_DEPS: src/Core/ArtStore.mm
@@ -452,6 +452,21 @@ void testAlbumColorsWash() {
     setWashWanted(false);
 }
 
+// The cache follows the stored option on every settings change, whoever made it and whether or not a panel heard it:
+// the one turn on asks for the clear, a repeat or a turn off for nothing.
+void testAlbumColorsFollow() {
+    g_context = "album colors follow";
+    setWashWanted(false);
+    CHECK(!followWashWanted(false), "off and off: nothing");
+    CHECK(followWashWanted(true), "off to on: clear");
+    CHECK(washWanted(), "on reads back");
+    CHECK(!followWashWanted(true), "on again: nothing, so a second change heard clears nothing");
+    CHECK(!followWashWanted(false), "on to off: nothing to clear");
+    CHECK(!washWanted(), "off reads back");
+    CHECK(followWashWanted(true), "on after off: clear once more");
+    setWashWanted(false);
+}
+
 int main() {
     @autoreleasepool {
         testSizes();
@@ -463,6 +478,7 @@ int main() {
         testWontRender();
         testDrawThatRaises();
         testAlbumColorsWash();
+        testAlbumColorsFollow();
     }
     TEST_MAIN_END();
 }

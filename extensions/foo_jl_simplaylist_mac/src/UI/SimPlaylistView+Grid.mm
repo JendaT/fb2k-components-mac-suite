@@ -27,8 +27,9 @@
 //    nothing isn't a move, so a correction keeps the anchored track) and its index still gives its track across a change
 //    of the tracks; else GridLayout::anchorAt, at an offset of 0 or less. A width change captures with the layout built
 //    for the old width and, if the column count changed, scrolls the anchor's item back to its screen y.
-//  - Art (section 2.5): the plan is GridLayout::artGroupWindow (half a screen each way, 48 MiB); a cover's arrival
-//    redraws the visible rect, and outside it the full width stays marked.
+//  - Art (section 2.5): the plan is GridLayout::artGroupWindow (half a screen each way, 48 MiB; with album colors the
+//    open group while its block is in reach); a cover's arrival redraws the visible rect, and outside it the full width
+//    stays marked.
 //  - The open group (Y11, section 2.4): under its row of tiles a band (UIStyles' alternate row colour, none under glass)
 //    holds a header row, the group's header text with its duration and badge as List's header row draws it, then its
 //    tracks drawn by List's own -drawSparseRow:inRect: across the width, with their decorations prepared, then a pad.
@@ -393,9 +394,13 @@ constexpr unichar kEscapeCharacter = 0x1B;
     if (grid->groupCount() > 0) {
         const NSRect visible = [self visibleRect];
         if (NSIsEmptyRect(visible)) return;
+        // With album colors the open block draws its group's wash, so the plan holds that group's cover while the block
+        // is in view, its tile row or not: else a draw deep in a long block finds the cover unwanted and marks the
+        // plan.
         const simplaylist::GridArtWindow window =
             grid->artGroupWindow(NSMinY(visible), NSMaxY(visible),
-                                 NSHeight(visible) * simplaylist::kGridArtOverscanScreens, self.artPixels);
+                                 NSHeight(visible) * simplaylist::kGridArtOverscanScreens, self.artPixels,
+                                 simplaylist::kGridArtMaxBytes, self.albumColors);
         groups = NSMakeRange((NSUInteger)window.wanted.begin, (NSUInteger)window.wanted.length());
         visibleGroups = NSMakeRange((NSUInteger)window.visible.begin, (NSUInteger)window.visible.length());
     }
@@ -1108,7 +1113,8 @@ constexpr unichar kEscapeCharacter = 0x1B;
 }
 
 // -grid_prepareArtForDraw's window, from the same inputs: the visible rect, half a screen of overscan, the panel's decode
-// size and the 48 MiB cap (D175). The wanted bytes are the wanted tiles x pixels^2 x 4, as GridLayout counts them.
+// size, the 48 MiB cap (D175) and album colors' open group. The wanted bytes are the wanted tiles x pixels^2 x 4, as
+// GridLayout counts them.
 - (BOOL)grid_probeArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes {
     const GridLayout *grid = [self grid_layout];
     if (grid->groupCount() == 0) return NO;
@@ -1116,7 +1122,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     if (NSIsEmptyRect(visible)) return NO;
     const simplaylist::GridArtWindow window =
         grid->artGroupWindow(NSMinY(visible), NSMaxY(visible), NSHeight(visible) * simplaylist::kGridArtOverscanScreens,
-                             self.artPixels);
+                             self.artPixels, simplaylist::kGridArtMaxBytes, self.albumColors);
     *outWanted = (NSInteger)window.wanted.length();
     *outVisible = (NSInteger)window.visible.length();
     *outBytes = window.wantedBytes;

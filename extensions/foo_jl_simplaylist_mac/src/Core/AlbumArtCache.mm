@@ -539,9 +539,15 @@ static AlbumArtCache *g_sharedCache = nil;
         _store = &simplaylist::artStore();
 
         // Album colors (ArtWash.h): with the option already on at launch, the first decodes carry their washes and
-        // nothing is cleared. On main, as the cache is made there.
+        // nothing is cleared. On main, as the cache is made there. From then on the cache follows the stored option on
+        // each settings change itself: it can exist with no panel (Preferences' size readout makes it), and a panel
+        // made after a change sees no change.
         simplaylist::art::setWashWanted(simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
                                                                           simplaylist_config::kDefaultAlbumColors));
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(settingsDidChange:)
+                                                     name:SimPlaylistSettingsChangedNotification
+                                                   object:nil];
 
         // When a volume mounts, forget what's known about missing art, so that cover
         // art that was missed because the drive wasn't ready (e.g. at startup) is
@@ -1158,19 +1164,27 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [self postArtChangedForCover:nullptr];
 }
 
-- (void)setAlbumColorsWanted:(BOOL)wanted {
-    dispatch_assert_queue(dispatch_get_main_queue());
-    if (!wanted) {
-        // What's decoded keeps its wash, and the view draws none.
-        simplaylist::art::setWashWanted(false);
+// Album colors: whoever stored the option (Preferences, a panel's Display Style menu, the welcome sheet, the probe's
+// pin) posts this, so the decode flag follows the stored key whether or not a panel is there to see the flip.
+- (void)settingsDidChange:(NSNotification *)notification {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self settingsDidChange:notification];
+        });
         return;
     }
-    if (simplaylist::art::washWanted()) return;
-    simplaylist::art::setWashWanted(true);
-    // Once, whichever panel saw the flip first: memory and what's on its way go, the store stays, so covers come back
+    if (simplaylist::hostIsShuttingDown()) return;
+    [self setAlbumColorsWanted:simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
+                                                                 simplaylist_config::kDefaultAlbumColors)];
+}
+
+- (void)setAlbumColorsWanted:(BOOL)wanted {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    // Off: what's decoded keeps its wash, and the view draws none. On again: nothing, so of the changes a turn on posts
+    // only the first clears. The turn on itself: memory and what's on its way go, the store stays, so covers come back
     // from it decoded with their washes. A decode under way when this runs is from before the clear's epoch and
     // generation, and is dropped.
-    [self clearCache];
+    if (simplaylist::art::followWashWanted(wanted)) [self clearCache];
 }
 
 // Every read and recheck from before this has its epoch out of date by the time this gets to the lane. A load has no

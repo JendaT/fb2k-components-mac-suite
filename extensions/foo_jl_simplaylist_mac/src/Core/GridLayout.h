@@ -421,13 +421,25 @@ public:
     // D175: the groups whose art the panel wants, those in [top, bottom) and overscan points each way, detected ones
     // only, as many as keep pixels^2 x 4 bytes each within maxBytes, nearest the view first and below before above.
     // What's in view is always wanted: only when it alone is over maxBytes are the wanted bytes, its own, over it.
+    // openCover (album colors, whose wash the open block draws from its group's cover): the open group too, in view
+    // while its block meets [top, bottom) and wanted while it meets the overscan, though its tile row may not. A range
+    // is one run, so where the tile row is out of the span the run reaches up to the open group, and can take in the
+    // tiles right of it in its row: at most columns - 1 covers more.
     GridArtWindow artGroupWindow(double top, double bottom, double overscan, int pixels,
-                                 uint64_t maxBytes = kGridArtMaxBytes) const {
+                                 uint64_t maxBytes = kGridArtMaxBytes, bool openCover = false) const {
         GridArtWindow window;
         if (m_groups == 0 || !(bottom > top)) return window;
         overscan = std::max(finite(overscan), 0.0);
         window.visible = detectedPart(groupsBetween(top, bottom));
         window.wanted = detectedPart(groupsBetween(top - overscan, bottom + overscan));
+        if (openCover && m_open >= 0) {
+            const double blockTop = openBlockTop();
+            const double blockBottom = blockTop + m_blockHeight;
+            if (top < blockBottom && bottom > blockTop) window.visible = withGroup(window.visible, m_open);
+            if (top - overscan < blockBottom && bottom + overscan > blockTop) {
+                window.wanted = withGroup(window.wanted, m_open);
+            }
+        }
         const uint64_t side = (uint64_t)std::max(pixels, 1);
         const uint64_t perCover = side * side * 4;
         const long affordable = (long)std::min<uint64_t>(maxBytes / perCover, (uint64_t)m_groups);
@@ -523,6 +535,12 @@ private:
     GridGroupRange detectedPart(GridGroupRange range) const {
         return GridGroupRange{std::clamp(range.begin, m_detectedBegin, m_detectedEnd),
                               std::clamp(std::max(range.end, range.begin), m_detectedBegin, m_detectedEnd)};
+    }
+
+    // The one run that holds both the range and the group: the group alone for an empty range.
+    static GridGroupRange withGroup(GridGroupRange range, long group) {
+        if (range.empty()) return GridGroupRange{group, group + 1};
+        return GridGroupRange{std::min(range.begin, group), std::max(range.end, group + 1)};
     }
 
     GridFocus tileFocus(long group, long open) const { return GridFocus{start(group), true, open, true}; }

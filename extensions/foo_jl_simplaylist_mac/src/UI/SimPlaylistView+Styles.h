@@ -207,7 +207,8 @@ struct GroupCovers {
 - (void)grid_clipFrameChangeEnded;
 // -drawSparseModelInRect:'s draw: the tiles the rect meets, or with no groups every track as a List row.
 - (void)grid_drawModelInRect:(NSRect)dirtyRect;
-// -prepareArtForDraw's plan: GridLayout::artGroupWindow, half a screen each way within 48 MiB (D175).
+// -prepareArtForDraw's plan: GridLayout::artGroupWindow, half a screen each way within 48 MiB (D175), and with album
+// colors the open group while its block is in reach.
 - (void)grid_prepareArtForDraw;
 // -artColumnRectInView and -markArtColumnOutsideView: covers are across the width, so the visible rect, and outside it
 // the full width above and below, on whole device pixels. Empty and nothing marked with no groups, which have no covers.

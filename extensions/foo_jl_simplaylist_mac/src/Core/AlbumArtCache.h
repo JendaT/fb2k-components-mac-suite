@@ -101,12 +101,12 @@ NS_ASSUME_NONNULL_BEGIN
 // Clear all images in memory, and everything that's on its way.
 - (void)clearCache;
 
-// Album colors (experimental; Core/ArtWash.h), from the settings path, on main, whenever a panel sees the option change.
-// On: decodes work out each cover's wash from now on, and the first call that turns it on clears the memory cache once
-// (clearCache), so the covers come back from the store with washes, after a moment on placeholders; covers known to have
-// no art are looked up once more. Off: decodes stop working it out; what's decoded keeps its wash, undrawn. The cache
-// reads the stored key when it's made, so with the option on at launch nothing is cleared.
-- (void)setAlbumColorsWanted:(BOOL)wanted;
+// Album colors (experimental; Core/ArtWash.h) need no call: the cache reads the stored key when it's made, so with the
+// option on at launch nothing is cleared, and again on main on every SimPlaylistSettingsChanged, whether or not a panel
+// is open to hear it. On: decodes work out each cover's wash from now on, and the change that turns it on clears the
+// memory cache once (clearCache), so the covers come back from the store with washes, after a moment on placeholders;
+// covers known to have no art are looked up once more. Off: decodes stop working it out; what's decoded keeps its wash,
+// undrawn.
 
 // That, and empties the local store. Covers come over the network again, so with the volume away what's
 // in view stays on placeholders until it's back. The completion is on main. Nothing's held up while a large

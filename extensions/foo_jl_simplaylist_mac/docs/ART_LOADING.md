@@ -235,10 +235,17 @@ With the option on, each decoded cover carries the wash its group is tinted with
   resize: `ArtPalette.h` (a copy of Album Art's unit) samples the decoded pixels at 32 x 32 in sRGB. A valid palette's dark and
   light washes ride on the NSImage as an associated object, attached before the image is handed over; no pixel changes. A hit
   and a miss decode the same bytes, so they get the same colour; a stand-in carries its own decode's.
-- **Only while it's on.** `washWanted()` is one relaxed atomic, which the cache sets from the stored key when it's made, and
-  `-setAlbumColorsWanted:` when a panel sees the option flip. Off, a decode pays that one load. The first flip to on clears
-  the memory cache once (`clearCache`: memory, what's on its way and the known-missing covers; the store stays), so covers
-  come back from the store with washes after a moment on placeholders. Off again leaves the washes on the images, undrawn.
+- **Only while it's on.** `washWanted()` is one relaxed atomic, which the cache sets from the stored key when it's made,
+  and again from the stored key on every `SimPlaylistSettingsChanged` it observes itself. Not through a panel: the cache
+  can exist with no panel (the Preferences page's size readout makes it), and a panel made after the change sees no
+  change, so a flag set only by panels stayed off for the session. Off, a decode pays that one load. The change that
+  turns it on clears the memory cache once (`followWashWanted` says so; `clearCache`: memory, what's on its way and the
+  known-missing covers; the store stays), so covers come back from the store with washes after a moment on
+  placeholders. Off again leaves the washes on the images, undrawn.
+- **Grid's open block.** Its wash comes from the open group's cover, which deep in a long block no tile row in view
+  would plan for. With the option on, `GridLayout::artGroupWindow` (`openCover`) puts the open group in view while its
+  block meets the view, and in the wanted run while the block meets the overscan; else every block draw found the cover
+  unwanted and marked the plan stale for a rebuild that changed nothing.
 - **Its lifetime is the image's.** Budget evictions, clears and recheck invalidations need nothing of their own, and the view
   asks the data source for nothing new: `washOf` on the cover it already looked up.
 - **What a cover's arrival redraws.** While washes are drawn, List and Rows redraw the visible rect and mark all of the full

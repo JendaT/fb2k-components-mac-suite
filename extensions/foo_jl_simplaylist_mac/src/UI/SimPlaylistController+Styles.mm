@@ -88,9 +88,9 @@ auto trackOffsetOf(SimPlaylistView *view) {
     }
 }
 
-// The album colors toggle (P13 S1): stored through the config path Preferences' checkbox writes with, then SettingsChanged.
-// Every panel loads the settings again and applies what differs: a redraw, and the first panel to see it turn on has the
-// art cache reload the covers with their washes (-applyAppearanceChangedFrom:). No style changes, so a preview under way
+// The album colors toggle (P13 S1): stored through the config path Preferences' checkbox writes with, then
+// SettingsChanged. Every panel loads the settings again and applies what differs, a redraw; the art cache hears it too
+// and, on the way on, reloads the covers with their washes (AlbumArtCache.h). No style changes, so a preview under way
 // is left as it is; the close's revert finds the settings as now stored.
 - (void)styleMenuSetAlbumColors:(BOOL)on {
     simplaylist::storeAlbumColors(on);
