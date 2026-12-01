@@ -23,6 +23,9 @@ static const CGFloat kNavBarHeight = 38.0;
 static NSString *const kToggleNowPlayingNotification = @"fb2k.toggleNowPlayingView";
 static NSString *const kToggleNowPlayingFullScreenNotification = @"fb2k.toggleNowPlayingFullScreen";
 static NSString *const kNowPlayingDidChangeNotification = @"fb2k.nowPlayingViewDidChange";   // {visible, available, fullScreen}
+static NSString *const kToggleVisualizerNotification = @"fb2k.toggleVisualizerView";
+static NSString *const kVisualizerDidChangeNotification = @"fb2k.visualizerViewDidChange";   // {visible, available}
+static NSString *const kVisualizerQueryNotification = @"fb2k.visualizerViewQuery";          // answered with a didChange
 static NSString *const kNowPlayingQueryNotification = @"fb2k.nowPlayingViewQuery";          // answered with a didChange
 static const unsigned short kKeyCodeEscape = 53;
 
@@ -183,6 +186,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     SVNowPlayingViewController *_nowPlayingPage;
     NSView *_nowPlayingView;
     BOOL _nowPlayingVisible;
+    BOOL _visualizerVisible;
+    int _visualizerAvailable;   // -1 unknown, 0 no, 1 yes (MilkVanced registered)
     id _escapeMonitor;               // local key monitor, installed only while Now Playing is up
 
     shellcore::NavHistory _history;
@@ -208,6 +213,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     // The shell is leaving the layout: PlayVanced hides its button.
     [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
                                                         object:nil userInfo:@{@"visible": @NO, @"available": @NO, @"fullScreen": @NO}];
+    [[NSNotificationCenter defaultCenter] postNotificationName:kVisualizerDidChangeNotification
+                                                        object:nil userInfo:@{@"visible": @NO, @"available": @NO}];
     if (_callbacksRetained) SVPlaylistCallbacksRelease();
 }
 
@@ -273,6 +280,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:@"fb2k.navigateToTrack" object:nil];
     [nc addObserver:self selector:@selector(nowPlayingQueried:)
                name:kNowPlayingQueryNotification object:nil];
+    [nc addObserver:self selector:@selector(toggleVisualizerRequested:)
+               name:kToggleVisualizerNotification object:nil];
+    [nc addObserver:self selector:@selector(visualizerQueried:)
+               name:kVisualizerQueryNotification object:nil];
+    _visualizerAvailable = -1;
     _nowPlayingPage = [[SVNowPlayingViewController alloc] init];
     SVPlaylistCallbacksRetain();
     _callbacksRetained = YES;
@@ -280,6 +292,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     [self restoreLastDestination];
     // Announce the page to a PlayVanced that loaded first (later ones ask with the query).
     if (!_nowPlayingVisible) [self postNowPlayingState];
+    [self postVisualizerState];
 }
 
 - (NSView *)buildContentView {
@@ -855,6 +868,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     [_sidebar reflectDestination:d];
     [self persistDestination:d];
     [self setNowPlayingVisible:d.kind == DestKind::NowPlaying];
+    [self setVisualizerVisible:d.kind == DestKind::Visualizer];
 }
 
 - (void)updateChrome {
@@ -925,6 +939,29 @@ static NSView *SVMakePlaceholder(NSString *text) {
 }
 
 #pragma mark Visualizer
+
+- (void)setVisualizerVisible:(BOOL)visible {
+    if (visible == _visualizerVisible) return;
+    _visualizerVisible = visible;
+    [self postVisualizerState];
+}
+
+- (void)postVisualizerState {
+    if (_visualizerAvailable < 0) _visualizerAvailable = SVElementAvailable(kSVGuidMilkVanced) ? 1 : 0;
+    [[NSNotificationCenter defaultCenter] postNotificationName:kVisualizerDidChangeNotification
+                                                        object:nil userInfo:@{@"visible": @(_visualizerVisible),
+                                                                    @"available": @(_visualizerAvailable == 1)}];
+}
+
+- (void)visualizerQueried:(NSNotification *)note {
+    if (!self.isViewLoaded) return;
+    [self postVisualizerState];
+}
+
+// PlayVanced's bar button.
+- (void)toggleVisualizerRequested:(NSNotification *)note {
+    [self toggleVisualizer];
+}
 
 // ⌥⌘V, like the Now Playing button: open the page, or leave it when it is current.
 - (void)toggleVisualizer {

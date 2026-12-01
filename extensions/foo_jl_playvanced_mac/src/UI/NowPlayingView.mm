@@ -34,6 +34,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 @property (nonatomic, strong) NSButton *repeatButton;
 @property (nonatomic, strong) NSButton *upNextButton;
 @property (nonatomic, strong) NSButton *artViewButton;
+@property (nonatomic, strong) NSButton *visualizerButton;
 @property (nonatomic, strong) NSButton *fullScreenButton;
 @property (nonatomic, strong) NSButton *muteButton;
 @property (nonatomic, strong) NSSlider *progressSlider;
@@ -196,6 +197,12 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [_artViewButton setAccessibilityLabel:@"Now Playing View"];
     [self addSubview:_artViewButton];
 
+    _visualizerButton = [self makeTransportButton:@"waveform" size:kSmallButtonSize action:@selector(visualizerPressed:)];
+    _visualizerButton.toolTip = @"Visualizer (\u2325\u2318V)";
+    _visualizerButton.image.accessibilityDescription = @"Visualizer";
+    [_visualizerButton setAccessibilityLabel:@"Visualizer"];
+    [self addSubview:_visualizerButton];
+
     _fullScreenButton = [self makeTransportButton:@"arrow.up.left.and.arrow.down.right" size:kSmallButtonSize action:@selector(fullScreenPressed:)];
     _fullScreenButton.toolTip = @"Full Screen";
     [_fullScreenButton setAccessibilityLabel:@"Full Screen"];
@@ -323,30 +330,32 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
     // Narrow-width stages, applied in order until the centre column fits at its minimum:
     // 0 all shown (slider already shrinking), 1 rating hides, 2 text narrows, 3 volume slider
-    // hides (mute stays), 4 Full Screen hides, 5 Now Playing view hides, 6 Up Next hides.
+    // hides (mute stays), 4 Full Screen hides, 5 Visualizer hides, 6 Now Playing view hides, 7 Up Next hides.
     CGFloat baseText = (w < 500) ? 80.0 : (w < 700 ? 100.0 : 140.0);
     CGFloat transportW = showSecondary ? (4 * kSmallButtonSize + kButtonSize + 4 * kTransportGap)
                                        : (2 * kSmallButtonSize + kButtonSize + 2 * kTransportGap);
     CGFloat minColumn = MAX(transportW, kMinColumnWidth);
 
     int stage = 0;
-    BOOL showRating, showVolume, showFS, showArt, showUpNext;
+    BOOL showRating, showVolume, showFS, showViz, showArt, showUpNext;
     CGFloat textWidth, leftEnd, rightW;
     for (;; stage++) {
         showRating = stage < 1;
         textWidth  = (stage >= 2) ? 56.0 : baseText;
         showVolume = stage < 3;
         showFS     = _artViewAvailable && stage < 4;
-        showArt    = _artViewAvailable && stage < 5;
-        showUpNext = stage < 6;
+        showViz    = _visualizerAvailable && stage < 5;
+        showArt    = _artViewAvailable && stage < 6;
+        showUpNext = stage < 7;
         leftEnd = kPadding + kArtSize + kPadding + textWidth;
         rightW = kSmallButtonSize
                + (showVolume ? kButtonSpacing + kVolumeWidth : 0)
                + (showUpNext ? kRightGap + kSmallButtonSize : 0)
+               + (showViz ? kRightGap + kSmallButtonSize : 0)
                + (showArt ? kRightGap + kSmallButtonSize : 0)
                + (showFS ? kRightGap + kSmallButtonSize : 0);
         CGFloat room = w - kPadding - rightW - leftEnd - 4 * kPadding;
-        if (room >= minColumn || stage >= 6) break;
+        if (room >= minColumn || stage >= 7) break;
     }
 
     // Left group: art, then title / artist / rating stack
@@ -364,12 +373,18 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
         _ratingLabel.frame = NSZeroRect;
     }
 
-    // Right group, laid out right to left: [mute][volume]  [Up Next] [Now Playing] [Full Screen]
+    // Right group, laid out right to left: [mute][volume]  [Up Next] [Now Playing] [Visualizer] [Full Screen]
     CGFloat rightX = w - kPadding;
     _fullScreenButton.hidden = !showFS;
     if (showFS) {
         rightX -= kSmallButtonSize;
         _fullScreenButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
+        rightX -= kRightGap;
+    }
+    _visualizerButton.hidden = !showViz;
+    if (showViz) {
+        rightX -= kSmallButtonSize;
+        _visualizerButton.frame = NSMakeRect(rightX, smallBtnY, kSmallButtonSize, kSmallButtonSize);
         rightX -= kRightGap;
     }
     _artViewButton.hidden = !showArt;
@@ -557,6 +572,10 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [self.delegate nowPlayingViewDidPressArtView];
 }
 
+- (void)visualizerPressed:(id)sender {
+    [self.delegate nowPlayingViewDidPressVisualizer];
+}
+
 - (void)upNextPressed:(id)sender {
     [self.delegate nowPlayingViewDidPressUpNext];
 }
@@ -713,6 +732,17 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     if (_artViewAvailable == artViewAvailable) return;
     _artViewAvailable = artViewAvailable;
     self.needsLayout = YES;
+}
+
+- (void)setVisualizerAvailable:(BOOL)visualizerAvailable {
+    if (_visualizerAvailable == visualizerAvailable) return;
+    _visualizerAvailable = visualizerAvailable;
+    self.needsLayout = YES;
+}
+
+- (void)setVisualizerActive:(BOOL)visualizerActive {
+    _visualizerActive = visualizerActive;
+    _visualizerButton.contentTintColor = visualizerActive ? [NSColor controlAccentColor] : fb2k_ui::textColor();
 }
 
 - (void)setArtViewActive:(BOOL)artViewActive {

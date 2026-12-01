@@ -24,6 +24,16 @@ static NSViewController* SVInstantiateElementUnsafe(const GUID& guid, NSDictiona
     return nil;
 }
 
+bool SVElementAvailable(const GUID& guid) {
+    if (guid == g_guid_shellvanced) return false;
+    try {
+        for (auto e : ui_element_mac::enumerate()) {
+            if (e->get_guid() == guid) return true;
+        }
+    } catch (...) {}
+    return false;
+}
+
 NSViewController* SVInstantiateElement(const GUID& guid, NSDictionary<NSString*,NSString*>* params) {
     if (guid == g_guid_shellvanced) {
         return nil;

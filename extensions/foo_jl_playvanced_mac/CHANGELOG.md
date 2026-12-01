@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Visualizer button**: Waveform button between Now Playing and Full Screen opens or closes the Visualizer page; lit while shown; hidden when ShellVanced or MilkVanced is missing; hides before Now Playing on narrow bars.
 - **Full screen button**: Last button at the right end of the bar toggles Now Playing full screen; lit while active; hidden when ShellVanced isn't in the layout.
 - **Now Playing view button**: Button at the right end of the bar opens or closes the Now Playing view; lit while it is shown; hidden when ShellVanced isn't in the layout.
 - **Up Next popover**: List button in the bar shows Now playing, Queued and "Next from" sections; reorder, remove, clear.

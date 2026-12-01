@@ -22,4 +22,6 @@ inline const GUID kSVGuidMilkVanced = {
 
 // Instantiates another component's ui_element_mac by GUID.
 // returns nil if the component isn't installed
+// True when an element with this GUID is registered (does not instantiate it).
+bool SVElementAvailable(const GUID& guid);
 NSViewController* SVInstantiateElement(const GUID& guid, NSDictionary<NSString*,NSString*>* params);

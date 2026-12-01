@@ -96,6 +96,22 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
                                                object:nil];
     // ShellVanced (if loaded) answers with a didChange: the button appears only then.
     [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.nowPlayingViewQuery" object:nil];
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(visualizerViewChanged:)
+                                                 name:@"fb2k.visualizerViewDidChange"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.visualizerViewQuery" object:nil];
+}
+
+- (void)visualizerViewChanged:(NSNotification *)note {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self visualizerViewChanged:note]; });
+        return;
+    }
+    id available = note.userInfo[@"available"];
+    _barView.visualizerAvailable = available ? [available boolValue] : YES;
+    _barView.visualizerActive = [note.userInfo[@"visible"] boolValue];
 }
 
 - (void)nowPlayingViewVisibilityChanged:(NSNotification *)note {
@@ -314,6 +330,11 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 - (void)nowPlayingViewDidPressFullScreen {
     [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.toggleNowPlayingFullScreen"
+                                                        object:nil];
+}
+
+- (void)nowPlayingViewDidPressVisualizer {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.toggleVisualizerView"
                                                         object:nil];
 }
 

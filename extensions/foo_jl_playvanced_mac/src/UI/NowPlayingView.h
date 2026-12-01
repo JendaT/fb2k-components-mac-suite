@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)nowPlayingViewDidPressUpNext;
 - (void)nowPlayingViewDidPressArtView;
 - (void)nowPlayingViewDidPressFullScreen;
+- (void)nowPlayingViewDidPressVisualizer;
 @end
 
 @interface NowPlayingView : NSView
@@ -42,6 +43,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL artViewAvailable;
 // Highlights the Now Playing view button while that page is shown.
 @property (nonatomic, assign) BOOL artViewActive;
+// The Visualizer page can be opened (ShellVanced running and MilkVanced installed).
+@property (nonatomic, assign) BOOL visualizerAvailable;
+// Highlights the Visualizer button while that page is shown.
+@property (nonatomic, assign) BOOL visualizerActive;
 // ShellVanced reports the Now Playing view in full screen: Full Screen button shows its exit state.
 @property (nonatomic, assign) BOOL fullScreenActive;
 // The Up Next button when visible, else nil (popover falls back to the bar).

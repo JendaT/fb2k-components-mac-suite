@@ -3,6 +3,7 @@
 ## [0.1.0] - Unreleased
 
 ### Added
+- **Visualizer button support**: Answers PlayVanced's `fb2k.toggleVisualizerView`/`fb2k.visualizerViewQuery` and posts `fb2k.visualizerViewDidChange` {visible, available}.
 - **Scaffold**: Initial component with the `ShellVanced` layout element.
 - **Element hosting**: Embeds AlbumViewVanced via its ui_element; shows a placeholder when it isn't installed.
 - **Sidebar**: Source-list sidebar with Albums home, "Your Library" header, Playlists/Artists filter chips and playlist item counts (Now Playing hidden).

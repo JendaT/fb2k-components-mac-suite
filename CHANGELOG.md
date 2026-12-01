@@ -686,6 +686,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [Unreleased]
 
 #### Added
+- **Visualizer button**: Waveform button between Now Playing and Full Screen opens the Visualizer page; lit while shown; hidden without ShellVanced or MilkVanced.
 - **Full screen button**: Last button at the right end toggles Now Playing full screen; lit while active; hidden without ShellVanced
 - **Now Playing view button**: Button at the right end of the bar toggles the Now Playing view; lit while shown; hidden when ShellVanced isn't in the layout
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
@@ -709,6 +710,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
+- **Visualizer button support**: Notifications `fb2k.toggleVisualizerView`, `fb2k.visualizerViewQuery`, `fb2k.visualizerViewDidChange` for PlayVanced's bar button.
 - **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced pages and its own album and playlist pages
 - **Playlists**: Open, play into Now Playing, create (⌘N), rename, delete, drop to append
 - **Artists**: Artist page with Deezer photo header, Play / Shuffle, albums plus "Appears on"
