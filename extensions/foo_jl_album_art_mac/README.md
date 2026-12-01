@@ -94,9 +94,11 @@ splitter vertical
 Hero:
 - **Images** - Hover the cover for arrows, or click a dot under it, to switch
   between the track's images (front, back, disc, icon, artist); the left and
-  right arrow keys (after clicking the panel), a two-finger swipe and the
-  right-click menu's type items do the same. Switching only changes what is
-  shown; nothing is saved.
+  right arrow keys (once Tab has moved keyboard focus to the panel), a
+  two-finger swipe and the right-click menu's type items do the same. A click
+  on the panel never takes keyboard focus, so the playlist's keys (Space, the
+  arrow keys, Return) keep working. Switching only changes what is shown;
+  nothing is saved.
 - **Slideshow** - On by default: steps through the track's images by itself,
   every 10 seconds (right-click > **Slideshow Interval**: 5, 10, 20 or 30
   seconds). It pauses while the pointer is over the cover, a menu or the

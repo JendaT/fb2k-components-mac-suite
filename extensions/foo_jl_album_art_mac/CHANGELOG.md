@@ -5,7 +5,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, the arrow keys or a swipe; Slideshow on by default.
+- **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, a swipe or the arrow keys (Tab to the panel; a click leaves keyboard focus in the playlist); Slideshow on by default.
 - **Text**: title, artist and album update on tag edits and radio stream titles.
 
 ### Changed

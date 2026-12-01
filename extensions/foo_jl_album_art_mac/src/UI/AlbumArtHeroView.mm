@@ -836,22 +836,38 @@ static NSString *NonEmpty(NSString *s) {
 #pragma mark Clicks, keys, gestures
 
 - (void)previousClicked:(id)sender {
-    [self.window makeFirstResponder:self];
     [self.delegate heroViewStep:-1];
 }
 
 - (void)nextClicked:(id)sender {
-    [self.window makeFirstResponder:self];
     [self.delegate heroViewStep:1];
 }
 
 - (void)dotClicked:(NSButton *)sender {
-    [self.window makeFirstResponder:self];
     [self.delegate heroViewShowIndex:(NSUInteger)sender.tag];
 }
 
+// Keyboard focus comes only from the keyboard (Tab, the key-view loop), never
+// from a click: a click on the cover, an arrow or a dot leaves the view that
+// had focus (the playlist) focused, so Space, Up/Down and Return keep working
+// there, as with Classic, which never took focus. NSWindow asks this while
+// the click is the current event before it moves focus.
 - (BOOL)acceptsFirstResponder {
-    return YES;
+    switch (NSApp.currentEvent.type) {
+        case NSEventTypeLeftMouseDown:
+        case NSEventTypeLeftMouseUp:
+        case NSEventTypeLeftMouseDragged:
+        case NSEventTypeRightMouseDown:
+        case NSEventTypeRightMouseUp:
+        case NSEventTypeRightMouseDragged:
+        case NSEventTypeOtherMouseDown:
+        case NSEventTypeOtherMouseUp:
+        case NSEventTypeOtherMouseDragged:
+        case NSEventTypePressure:
+            return NO;
+        default:
+            return YES;
+    }
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
@@ -862,9 +878,7 @@ static NSString *NonEmpty(NSString *s) {
     if (event.modifierFlags & NSEventModifierFlagControl) {
         NSMenu *menu = [self menuForEvent:event];
         if (menu) [NSMenu popUpContextMenu:menu withEvent:event forView:self];
-        return;
     }
-    [self.window makeFirstResponder:self];
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {

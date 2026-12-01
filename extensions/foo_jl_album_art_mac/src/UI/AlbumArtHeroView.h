@@ -7,8 +7,10 @@
 //  scheme's base and the blurred backdrop glowing from behind the cover), with
 //  the title, artist and album beside or under it. Arrows and dots step
 //  through the track's other images; the arrow keys, a trackpad swipe and the
-//  type menu items do the same through the controller. A Slideshow timer
-//  steps by itself while the gate in Core/SlideshowGate.h allows it.
+//  type menu items do the same through the controller. The view takes
+//  keyboard focus only from the keyboard (Tab), never from a click, so a
+//  click leaves the playlist's keys working. A Slideshow timer steps by
+//  itself while the gate in Core/SlideshowGate.h allows it.
 //
 //  SDK-free (AppKit, QuartzCore and the pure Core headers), so the offscreen
 //  renders build it standalone (Tests/Render). The controller owns the data:

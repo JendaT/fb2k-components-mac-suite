@@ -14,8 +14,10 @@ when the panel is wide, in colours checked for contrast against that
 background. The layout adapts from a sidebar panel to a full page.
 
 - **Images**: arrows on the cover (on hover), dots under it, the left and right
-  arrow keys, a two-finger swipe or the right-click menu switch between the
-  track's front, back, disc, icon and artist images. Nothing is saved.
+  arrow keys (once Tab has given the panel keyboard focus), a two-finger swipe
+  or the right-click menu switch between the track's front, back, disc, icon
+  and artist images. Nothing is saved. A click on the panel never takes
+  keyboard focus from the playlist.
 - **Slideshow**: on by default, steps through the images every 10 seconds (5,
   10, 20 or 30 in the right-click menu). It pauses while you hover the cover,
   a menu or the lightbox is open, a search is shown, or the panel is hidden.
