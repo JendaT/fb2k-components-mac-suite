@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- **Resume after restart jumped playlists**: The resumed track is re-queued at its playlist position, so playback continues in that playlist (e.g. the rest of the album in "Now Playing") instead of an unrelated one.
+- **Resume after restart jumped playlists**: The resumed track restarts at its playlist position (not as a queue item), so playback continues with the next track in that playlist (e.g. the rest of the album in "Now Playing") instead of an unrelated playlist or the album's first track.
 - **Resume keeps Up Next**: After Play Next / Add to Queue mid-track, a resumed session continues where Up Next was going instead of the track's playlist.
 
 ### Added

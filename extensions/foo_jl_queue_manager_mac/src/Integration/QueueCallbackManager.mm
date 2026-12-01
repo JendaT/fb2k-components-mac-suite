@@ -11,6 +11,8 @@
 #import "../Core/ConfigHelper.h"
 #import "../Core/QueueOperations.h"
 #import <Foundation/Foundation.h>
+#include <memory>
+#include <vector>
 
 // Rapid queue callbacks (e.g. the N+1 storm from a flush-and-readd reorder)
 // within this window coalesce into a single reload.
@@ -369,19 +371,27 @@ void QueueCallbackManager::restoreQueueState() {
             }
         }
 
-        // Add all items (including the previously-playing track) to the queue
-        int itemsAdded = 0;
+        // Resumable at its playlist position: start it as a normal playlist
+        // play, NOT as a queue item. foobar2000 does not move a playlist's
+        // playback position for queue items: when the queue runs out it
+        // continues from the last item played normally from the playing
+        // playlist, which after a restart is none, so it went back to the
+        // playlist's first track (track 1 of the album, or Tek's first track).
+        const bool resumeAtLocation = playingIdx >= 0 && resumePlaylist != SIZE_MAX;
+
+        // Queue everything else (and the playing track too when it could not
+        // be placed in a playlist).
+        std::vector<metadb_handle_ptr> queueHandles;
         for (size_t i = 0; i < paths.size(); ++i) {
-            if ((int64_t)i == playingIdx && resumePlaylist != SIZE_MAX) {
-                pm->queue_add_item_playlist(resumePlaylist, resumeItem);
-                itemsAdded++;
-                continue;
-            }
+            if ((int64_t)i == playingIdx && resumeAtLocation) continue;
             auto handle = db->handle_create(paths[i].c_str(), 0);
-            if (handle.is_valid()) {
-                pm->queue_add_item(handle);
-                itemsAdded++;
-            }
+            if (handle.is_valid()) queueHandles.push_back(handle);
+        }
+        const int itemsAdded = (int)queueHandles.size() + (resumeAtLocation ? 1 : 0);
+
+        if (!resumeAtLocation) {
+            for (const auto& h : queueHandles) pm->queue_add_item(h);
+            queueHandles.clear();
         }
 
         FB2K_console_formatter() << "[Queue Manager] Restored " << itemsAdded << " queue items";
@@ -390,31 +400,62 @@ void QueueCallbackManager::restoreQueueState() {
         // Deferred to main queue so it runs after on_init() completes and the audio system is ready.
         if (playingIdx >= 0 && itemsAdded > 0) {
             double posToSeek = savedPosition;
+            auto pendingQueue = std::make_shared<std::vector<metadb_handle_ptr>>(std::move(queueHandles));
             dispatch_async(dispatch_get_main_queue(), ^{
+                t_size previousActive = SIZE_MAX;
+                bool startedAtLocation = false;
                 try {
-                    if (continuePlaylist != SIZE_MAX) {
-                        auto pm2 = playlist_manager::get();
-                        if (continuePlaylist < pm2->get_playlist_count())
-                            pm2->set_playing_playlist(continuePlaylist);
-                    }
+                    auto pm2 = playlist_manager::get();
                     auto pc = playback_control::get();
-                    pc->start(playback_control::track_command_play, true);
-
-                    if (posToSeek > 0.5) {
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(200 * NSEC_PER_MSEC)),
-                            dispatch_get_main_queue(), ^{
-                            try {
-                                auto pc2 = playback_control::get();
-                                if (pc2->is_playing() && pc2->playback_can_seek()) {
-                                    pc2->playback_seek(posToSeek);
-                                    // Store restored position so saveQueueState has it
-                                    // if the user closes again without playing.
-                                    QueueCallbackManager::instance().onPlaybackTime(posToSeek);
-                                }
-                            } catch (...) {}
-                        });
+                    const t_size plCount = pm2->get_playlist_count();
+                    if (resumeAtLocation && resumePlaylist < plCount &&
+                        resumeItem < pm2->playlist_get_item_count(resumePlaylist)) {
+                        // Same sequence as queue_ops::playItem (play from source
+                        // playlist position), but paused: the focused item of the
+                        // active playlist becomes the playing item at its index.
+                        previousActive = pm2->get_active_playlist();
+                        pm2->set_playing_playlist(resumePlaylist);
+                        if (previousActive != resumePlaylist) pm2->set_active_playlist(resumePlaylist);
+                        pm2->playlist_set_focus_item(resumePlaylist, resumeItem);
+                        pc->start(playback_control::track_command_settrack, true);
+                        startedAtLocation = true;
+                        for (const auto& h : *pendingQueue) pm2->queue_add_item(h);
+                    } else {
+                        // Could not place it after all: fall back to the queue.
+                        for (const auto& h : *pendingQueue) pm2->queue_add_item(h);
+                        if (continuePlaylist != SIZE_MAX && continuePlaylist < plCount)
+                            pm2->set_playing_playlist(continuePlaylist);
+                        pc->start(playback_control::track_command_play, true);
                     }
                 } catch (...) {}
+
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(200 * NSEC_PER_MSEC)),
+                    dispatch_get_main_queue(), ^{
+                    try {
+                        auto pm3 = playlist_manager::get();
+                        const t_size plCount = pm3->get_playlist_count();
+                        if (startedAtLocation) {
+                            // Give the user back the page they had open.
+                            if (previousActive != SIZE_MAX && previousActive != resumePlaylist &&
+                                previousActive < plCount)
+                                pm3->set_active_playlist(previousActive);
+                            // Continuation moved elsewhere mid-track (Play Next /
+                            // Add to Queue copy the rest into Now Playing): keep it.
+                            if (continuePlaylist != SIZE_MAX && continuePlaylist != resumePlaylist &&
+                                continuePlaylist < plCount)
+                                pm3->set_playing_playlist(continuePlaylist);
+                        }
+                        if (posToSeek > 0.5) {
+                            auto pc2 = playback_control::get();
+                            if (pc2->is_playing() && pc2->playback_can_seek()) {
+                                pc2->playback_seek(posToSeek);
+                                // Store restored position so saveQueueState has it
+                                // if the user closes again without playing.
+                                QueueCallbackManager::instance().onPlaybackTime(posToSeek);
+                            }
+                        }
+                    } catch (...) {}
+                });
             });
         }
 
