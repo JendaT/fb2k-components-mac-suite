@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Resume after restart jumped playlists**: The resumed track is re-queued at its playlist position, so playback continues in that playlist (e.g. the rest of the album in "Now Playing") instead of an unrelated one.
+
 ### Added
 
 - **Multi-row drag reorder**: dragging a multi-row selection now moves all selected rows as a contiguous block (previously only the first row moved, silently); `QueueReorderPlanner` generalized to multi-source moves with an exhaustive test sweep

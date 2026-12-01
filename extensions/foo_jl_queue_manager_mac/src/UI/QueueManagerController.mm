@@ -519,7 +519,6 @@ public:
     } catch (...) {
         console::error("[Queue Manager] Queue rebuild failed mid-reorder");
     }
-    }
     _isReorderingInProgress = NO;
 
     // Manually reload since callbacks were suppressed

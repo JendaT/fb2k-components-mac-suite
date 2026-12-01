@@ -52,6 +52,11 @@ private:
     std::mutex m_mutex;
     mutable std::mutex m_playbackMutex;
     metadb_handle_ptr m_playingTrack;
+    // Where m_playingTrack is playing from (empty / SIZE_MAX when unknown,
+    // e.g. a queue item added by handle). Recorded on new track because the
+    // location is gone by on_quit.
+    pfc::string8 m_playingPlaylistName;
+    t_size m_playingPlaylistItem = SIZE_MAX;
     double m_playbackPosition = 0;
     bool m_isPaused = false;
 

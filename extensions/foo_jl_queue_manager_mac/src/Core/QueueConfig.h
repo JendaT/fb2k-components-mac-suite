@@ -18,6 +18,10 @@ static const char* const kKeyTransparentBackground = "transparent_background";
 static const char* const kKeySavedQueuePaths = "saved_queue_paths";
 static const char* const kKeySavedPlayingIndex = "saved_playing_index";
 static const char* const kKeySavedPlaybackPosition = "saved_playback_position";
+// Playlist the playing track was playing from at shutdown (name + item index),
+// so resume continues in that playlist instead of a detached queue item.
+static const char* const kKeySavedPlayingPlaylist = "saved_playing_playlist";
+static const char* const kKeySavedPlayingPlaylistItem = "saved_playing_playlist_item";
 
 // Default values
 static const char* const kDefaultVisibleColumns = "queue_index,artist_title,duration";
