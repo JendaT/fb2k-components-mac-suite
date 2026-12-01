@@ -71,6 +71,16 @@ empty.
   Selection" thief — the mirror's name is not guaranteed, and no legitimate
   Mac UI action produces a mismatch without starting playback (starting
   playback moves the playing item's location too, which clears the mismatch).
+- **Exception: "Now Playing" is never treated as a thief.** The shared Up Next
+  list (`upnext::kNowPlayingName`) is made the playing playlist only by
+  deliberate actions, and both leave a real mismatch: Play (`upnext::fb::playNow`)
+  sets it playing while the *old* track is still the playing item until the new
+  one starts — and `playNow`'s clear/insert schedules a guard check that runs in
+  exactly that window; Play Next / Add to Queue while playing a regular
+  playlist moves continuation into Now Playing while the current track keeps
+  playing from the original. Before this exemption (2026-12-01) the guard
+  reverted the playing playlist to the old one (e.g. "Tek") and foobar2000
+  continued from it after the first album track.
 
 ## Why deliberate ReFacets playback still works
 

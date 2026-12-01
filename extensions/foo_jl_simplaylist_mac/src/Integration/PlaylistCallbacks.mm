@@ -8,6 +8,7 @@
 #import "PlaylistCallbacks.h"
 #import "../UI/SimPlaylistController.h"
 #import "../Core/ConfigHelper.h"
+#import "../../../../shared/UpNextCore.h"
 #import <atomic>
 #import <mutex>
 
@@ -265,6 +266,15 @@ static void runPlayingPlaylistGuardCheck() {
         t_size playingPlaylist = pm->get_playing_playlist();
         if (playingPlaylist == itemPlaylist) return;
         if (itemPlaylist >= pm->get_playlist_count()) return;
+        // "Now Playing" (the shared Up Next list) only becomes the playing
+        // playlist through deliberate actions: Play on an album/playlist, or
+        // Play Next / Add to Queue moving continuation into it while the
+        // current track still plays from elsewhere. Both leave a mismatch
+        // (until the new track starts, the playing item is still the old
+        // one), so it is never a thief. Reverting it sent playback back to the
+        // old playlist when the first Up Next track ended.
+        if (playingPlaylist != pfc_infinite &&
+            playingPlaylist == pm->find_playlist(upnext::kNowPlayingName)) return;
 
         pfc::string8 thief = "<none>";
         if (playingPlaylist < pm->get_playlist_count()) {
