@@ -97,10 +97,15 @@ static const double kMVMaxAdvance = 300.0;
     [self.view addSubview:note];
 }
 
-- (void)refresh {
-    _folderField.stringValue = [MVPresetFolder() stringByAbbreviatingWithTildeInPath];
+- (void)refresh { [self refreshForce:NO]; }
+
+// Text fields being edited are left alone unless force is set (commit paths).
+- (void)refreshForce:(BOOL)force {
+    if (force || !_folderField.currentEditor)
+        _folderField.stringValue = [MVPresetFolder() stringByAbbreviatingWithTildeInPath];
     double s = MVAutoAdvanceSeconds();
-    _secondsField.integerValue = (NSInteger)llround(s);
+    if (force || !_secondsField.currentEditor)
+        _secondsField.integerValue = (NSInteger)llround(s);
     _stepper.doubleValue = s;
     _shuffleCheck.state = MVShuffle() ? NSControlStateValueOn : NSControlStateValueOff;
 }
@@ -110,14 +115,14 @@ static const double kMVMaxAdvance = 300.0;
 - (void)commitFolder {
     NSString *path = [_folderField.stringValue stringByExpandingTildeInPath];
     if (path.length) MVSetPresetFolder(path);
-    [self refresh];
+    [self refreshForce:YES];
 }
 
 - (void)commitSeconds {
     double v = _secondsField.doubleValue;
     v = MIN(MAX(round(v), kMVMinAdvance), kMVMaxAdvance);
     MVSetAutoAdvanceSeconds(v);
-    [self refresh];
+    [self refreshForce:YES];
 }
 
 - (void)controlTextDidEndEditing:(NSNotification *)obj {
