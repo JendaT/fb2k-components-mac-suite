@@ -84,7 +84,10 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
   - **Style**: Glass (default) or Solid.
   - **Glass**: Frosted (default) or Clear, see [Look variants](#look-variants). Disabled under Solid and while Reduce Transparency is on. With Increase Contrast on, Frosted is used, and a note says so.
   - **Corners**: Standard (default, 12 pt) or Large (18 pt).
-  - **Full-bleed titlebar** (default on): the shell's background runs up under the titlebar, so the window buttons sit on it, and the window title is hidden. The panels start just below the titlebar.
+  - **Titlebar**:
+    - **Standard**: foobar2000's title bar and toolbar; the panels start below them.
+    - **Full-bleed** (default): the shell's background runs up under the titlebar, so the window buttons sit on it, and the window title is hidden. The panels start just below the titlebar.
+    - **Compact**: Full-bleed with foobar2000's toolbar hidden. The panels reach the window top: the window buttons sit over the first column's top-left corner, whose header keeps room for them, and the last column's header gets a button at its top right with the Output Device and DSP Preset lists of the hidden toolbar. Under "Waveform on top" the waveform band gets a strip at its top that holds the window buttons and that button. Drag the window by the gaps between the panels, the panels' top headers or the band's strip; a double-click there does what System Settings says for a title bar. The toolbar comes back when you leave Compact, when the shell leaves the window, and when foobar2000 quits, and its own saved shown state is never changed.
 
 The sidebar and inspector widths are remembered after you drag a divider (sidebar 200 to 320 pt, inspector 220 to 380 pt). Resizing the window changes the middle column only.
 
@@ -175,7 +178,7 @@ Most setups need none: Preferences pick the layout. The layout line still takes 
 - **Region keys** (`sidebar`, `pages`, `titles`, `inspector`, `controls`, `seekbar`, `sidebar_drawer`, `inspector_drawer`) count only under the preset "From the layout line". Under the other two they are ignored, and the console says so once.
 - **Under "From the layout line"**: a key the line leaves out gets its default if that component is installed (`sidebar` and the first page: the components chosen in Preferences; a drawer key: the tabs chosen in Preferences); `none` or an empty value means no region or no drawer; a name that isn't installed shows a placeholder that names it.
 - **Drawer lists** differ in two ways: a name that isn't installed, or that is shown elsewhere, is left out instead of getting a placeholder; and there is no cap on the number of tabs. A tab's label is its Preferences title (Queue, Library, Last.fm, Tidal, Cloud), otherwise the page label rules.
-- **`chrome=`** from the prototype is ignored: full-bleed is in Preferences.
+- **`chrome=`** from the prototype is ignored: the titlebar is in Preferences.
 
 Examples, with "From the layout line":
 
@@ -253,7 +256,8 @@ Stored in foobar2000's configuration under `foo_jl_shell.`. Settings, written by
 | `appearance` | `glass`, `solid` | `glass` |
 | `glass` | `frosted`, `clear` | `frosted` |
 | `corner_radius` | `standard`, `large` | `standard` |
-| `full_bleed` | `0` or `1` | `1` |
+| `titlebar` | `standard`, `full_bleed`, `compact` | `full_bleed` |
+| `full_bleed` | `0` or `1`: read only when `titlebar` is absent or unknown (`0` is `standard`); Preferences writes it beside `titlebar` | `1` |
 
 A value is trimmed and must match exactly; anything else reads as the default. In a list, names that aren't candidates are dropped, `none` may be in any case, and a list with no candidate left reads as the default.
 
@@ -280,9 +284,15 @@ State the shell writes itself, with no notification:
 - **Side headers**: while a drawer has tabs, its side's component is 36 pt shorter, for the header that holds the button.
 - **Narrow window**: turning the sidebar or inspector on can make the window wider when the other regions are already at their minimum widths (AppKit's rule).
 - **Very short window**: in a column under 288 pt, the pane or a drawer opens at half of it and the part above gets the rest, both under their usual minimum heights (160 and 120 pt); so does a drawer left open when its side is turned back on.
-- **A fold already open**: with the pane or a drawer open, a preset switch, a full-bleed toggle or leaving full screen may still grow a short window (not checked).
+- **A fold already open**: with the pane or a drawer open, a preset switch, a titlebar change or leaving full screen may still grow a short window (not checked).
 - **Corners**: panels have no inset, so their rounded corners cut into the hosted component's corners, about 5 pt deep with Large corners (3.5 pt with Standard).
 - **Full-bleed** hides the window title. In full screen the panels start 8 pt from the top.
+- **Compact** (not tried in the app yet):
+  - The window buttons stay where macOS puts them, so they sit higher than the header's own controls, over the first panel's corner (or across the waveform band's top edge under "Waveform on top").
+  - Hosted components take clicks at the top edge, so the window drags only from the gaps, the panels' top headers and the band's strip.
+  - Showing foobar2000's toolbar again (its View menu) is respected: Compact then acts as Full-bleed, without the button, until Compact is chosen again in Preferences or a new shell opens.
+  - Any other items added to foobar2000's toolbar aren't in the button while Compact is on.
+  - Full screen follows macOS: the toolbar stays hidden and the waveform band's strip keeps its height.
 - **Before macOS 26**: Glass has no Liquid Glass. Nothing before macOS 26 has been tested.
 - **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page (drawer tabs are remembered), more than 3 tabs per drawer in Preferences, a resizable top band, a main-menu command or shortcut for the pane or the drawers, cover art in the bar.
 

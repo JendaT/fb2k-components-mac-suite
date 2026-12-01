@@ -7,6 +7,7 @@
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
 #import "JLShellSlot.h"
+#import "JLShellWindowChrome.h"
 
 #include "../Core/ShellGeometry.h"
 #include "../Integration/ShellConfig.h"
@@ -48,14 +49,24 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     return [resolved copy];
 }
 
-/// The header's empty space shows the shell menu.
+/// The header's empty space shows the shell menu, and drags the window
+/// under Compact (dragsWindow).
 @interface JLShellPagesHeaderView : NSView
+@property (nonatomic) BOOL dragsWindow;
 @end
 
 @implementation JLShellPagesHeaderView
 
 - (NSSize)intrinsicContentSize {
     return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
+}
+
+- (void)mouseDown:(NSEvent*)event {
+    if (self.dragsWindow) {
+        JLShellPerformWindowDrag(self, event);
+        return;
+    }
+    [super mouseDown:event];
 }
 
 - (NSMenu*)menuForEvent:(NSEvent*)event {
@@ -72,6 +83,8 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     JLShellPagesHeaderView* _header;
     JLShellSlotView* _pageArea;
     NSLayoutConstraint* _headerHeight;
+    NSLayoutConstraint* _switcherLeading;    // at least max(8, leadingReserve) from the header's leading edge
+    NSLayoutConstraint* _accessoryTrailing;  // the trailing accessory, left of the corner accessory
     NSSegmentedControl* _switcher;
     NSInteger _selected;
     BOOL _overlayPinned;    // the overlay's view is in the page area
@@ -117,6 +130,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 
     _header = [[JLShellPagesHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 480, jlshell::kHeaderHeight)];
     _header.translatesAutoresizingMaskIntoConstraints = NO;
+    _header.dragsWindow = _dragsWindow;
     JLShellMakeFlexible(_header);
     [root addSubview:_header];
 
@@ -133,20 +147,26 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     [root addSubview:pageArea positioned:NSWindowBelow relativeTo:_header];
     _pageArea = pageArea;
 
-    // Pages and the header stay inside the safe area: when the content
-    // extends beneath a full-bleed titlebar, hosted components would
-    // otherwise draw under it.
+    // Tabs mode: pages and the header stay inside the safe area (on macOS
+    // 26 the content extends beneath the floating sidebar). Window mode pins
+    // them to the bounds (P13c): the top-row guide keeps the columns below a
+    // Full-bleed titlebar, and under Compact the forced header covers the
+    // titlebar strip, so hosted components never sit under it either way.
     NSLayoutGuide* safe = root.safeAreaLayoutGuide;
+    NSLayoutXAxisAnchor* leading = _pinsToBounds ? root.leadingAnchor : safe.leadingAnchor;
+    NSLayoutXAxisAnchor* trailing = _pinsToBounds ? root.trailingAnchor : safe.trailingAnchor;
+    NSLayoutYAxisAnchor* top = _pinsToBounds ? root.topAnchor : safe.topAnchor;
+    NSLayoutYAxisAnchor* bottom = _pinsToBounds ? root.bottomAnchor : safe.bottomAnchor;
     _headerHeight = [_header.heightAnchor constraintEqualToConstant:0];
     NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
-        [_header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [_header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [_header.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [_header.leadingAnchor constraintEqualToAnchor:leading],
+        [_header.trailingAnchor constraintEqualToAnchor:trailing],
+        [_header.topAnchor constraintEqualToAnchor:top],
         _headerHeight,
         [pageArea.topAnchor constraintEqualToAnchor:_header.bottomAnchor],
-        [pageArea.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-        [pageArea.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [pageArea.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [pageArea.leadingAnchor constraintEqualToAnchor:leading],
+        [pageArea.trailingAnchor constraintEqualToAnchor:trailing],
+        [pageArea.bottomAnchor constraintEqualToAnchor:bottom],
     ]];
 
     if (_elements.count > 1) {
@@ -161,10 +181,13 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         // width, so it never pushes the content area.
         NSLayoutConstraint* centred = [_switcher.centerXAnchor constraintEqualToAnchor:_header.centerXAnchor];
         centred.priority = NSLayoutPriorityDefaultHigh;
+        // Past the window buttons' room under Compact (leadingReserve).
+        _switcherLeading = [_switcher.leadingAnchor constraintGreaterThanOrEqualToAnchor:_header.leadingAnchor
+                                                                                constant:MAX(8, _leadingReserve)];
         [constraints addObjectsFromArray:@[
             [_switcher.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
             centred,
-            [_switcher.leadingAnchor constraintGreaterThanOrEqualToAnchor:_header.leadingAnchor constant:8],
+            _switcherLeading,
             [_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:_header.trailingAnchor constant:-8],
         ]];
     }
@@ -173,6 +196,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     }
     [NSLayoutConstraint activateConstraints:constraints];
     [self installAccessory];
+    [self installCornerAccessory];
 
     if (_elements.count == 0) {
         [pageArea showPlaceholder:@"No pages configured"];
@@ -236,9 +260,17 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 
 - (void)setTrailingAccessory:(NSView*)accessory {
     if (accessory == _trailingAccessory) return;
-    [_trailingAccessory removeFromSuperview];  // its constraints go with it
+    // Its constraints go with it; a view that moved to another header stays there.
+    if (_trailingAccessory.superview == _header) [_trailingAccessory removeFromSuperview];
     _trailingAccessory = accessory;
+    _accessoryTrailing = nil;
     if (self.isViewLoaded) [self installAccessory];
+}
+
+/// The trailing accessory's distance from the header's trailing edge: 8,
+/// and the corner accessory's reserve when there is one.
+- (CGFloat)accessoryInset {
+    return 8 + (_cornerAccessory ? jlshell::kCompactButtonReserve : 0);
 }
 
 /// Puts the accessory in the header, and the header in or out.
@@ -247,8 +279,10 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     if (accessory) {
         accessory.translatesAutoresizingMaskIntoConstraints = NO;
         [_header addSubview:accessory];
+        _accessoryTrailing = [accessory.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor
+                                                                      constant:-[self accessoryInset]];
         NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
-            [accessory.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor constant:-8],
+            _accessoryTrailing,
             [accessory.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
         ]];
         if (_switcher) {
@@ -258,9 +292,60 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
         [NSLayoutConstraint activateConstraints:constraints];
     }
-    const BOOL shown = _switcher != nil || accessory != nil;
+    [self syncHeader];
+}
+
+- (void)setCornerAccessory:(NSView*)corner {
+    // The same view again is a no-op, unless it moved to another container meanwhile.
+    if (corner == _cornerAccessory && (!corner || !self.isViewLoaded || corner.superview == _header)) return;
+    if (_cornerAccessory.superview == _header) [_cornerAccessory removeFromSuperview];
+    _cornerAccessory = corner;
+    if (self.isViewLoaded) [self installCornerAccessory];
+}
+
+/// Puts the corner accessory at the header's trailing edge and moves the
+/// trailing accessory left of it (or back).
+- (void)installCornerAccessory {
+    NSView* corner = _cornerAccessory;
+    if (corner && corner.superview != _header) {
+        corner.translatesAutoresizingMaskIntoConstraints = NO;
+        [_header addSubview:corner];
+        NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
+            [corner.trailingAnchor constraintEqualToAnchor:_header.trailingAnchor constant:-jlshell::kGap],
+            [corner.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
+        ]];
+        if (_switcher) {
+            [constraints addObject:[_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:corner.leadingAnchor
+                                                                                      constant:-8]];
+        }
+        for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
+        [NSLayoutConstraint activateConstraints:constraints];
+    }
+    _accessoryTrailing.constant = -[self accessoryInset];
+    [self syncHeader];
+}
+
+/// The header is there with a switcher, an accessory, or when forced.
+- (void)syncHeader {
+    const BOOL shown = _switcher != nil || _trailingAccessory != nil || _cornerAccessory != nil || _forcesHeader;
     _header.hidden = !shown;
     _headerHeight.constant = shown ? jlshell::kHeaderHeight : 0;
+}
+
+- (void)setForcesHeader:(BOOL)forcesHeader {
+    if (forcesHeader == _forcesHeader) return;
+    _forcesHeader = forcesHeader;
+    if (self.isViewLoaded) [self syncHeader];
+}
+
+- (void)setDragsWindow:(BOOL)dragsWindow {
+    _dragsWindow = dragsWindow;
+    _header.dragsWindow = dragsWindow;
+}
+
+- (void)setLeadingReserve:(CGFloat)leadingReserve {
+    _leadingReserve = MAX(0, leadingReserve);
+    _switcherLeading.constant = MAX(8, _leadingReserve);
 }
 
 - (void)viewDidAppear {

@@ -108,7 +108,9 @@ const struct {
 } kTitlebarChoices[] = {
     {jlshell::Titlebar::Standard, @"Standard", @"The panels start below foobar2000's title bar and toolbar."},
     {jlshell::Titlebar::FullBleed, @"Full-bleed", @"The background runs under the titlebar; the window title is hidden."},
-    {jlshell::Titlebar::Compact, @"Compact", @"Like Full-bleed, with foobar2000's toolbar hidden while Compact is on."},
+    {jlshell::Titlebar::Compact, @"Compact",
+     @"No titlebar strip: the panels reach the top, the window buttons sit over the top-left corner, and Output device "
+     @"and DSP preset move to a button at the top right. foobar2000's toolbar is hidden while Compact is on."},
 };
 
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
@@ -318,6 +320,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _largeCornersRadio = cornerRadios[1];
 
     // The titlebar (P13c), its helper following the choice.
+    _y += kPopupRowGap;
     std::vector<jlshell::ElementChoice> titlebars;
     NSMutableArray<NSString*>* titlebarHelps = [NSMutableArray array];
     for (const auto& choice : kTitlebarChoices) {

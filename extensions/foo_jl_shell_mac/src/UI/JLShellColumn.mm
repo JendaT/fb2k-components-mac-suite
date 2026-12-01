@@ -16,7 +16,6 @@
     NSString* _overlayName;                // "" for none
     JLShellSlotViewController* _overlay;   // created with the first overlay name, kept until the column goes
     JLShellPanelViewController* _contentPanel;
-    JLShellPagesViewController* _pages;
     JLShellPaneViewController* _pane;
 }
 

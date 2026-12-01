@@ -47,6 +47,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
                                                                         slot:slot
                                                                         lazy:NO
                                                                  diagnostics:NO];
+        _topPages.pinsToBounds = YES;  // window mode only (P13c)
         [self refreshDrawerChrome];
     }
     return self;
@@ -96,6 +97,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
                                                                                      diagnostics:NO];
     pages.selectionKey = @(_inspector ? jlshell::keys::kInspectorDrawerTab : jlshell::keys::kSidebarDrawerTab);
     pages.elementPinning = JLShellSlotPinningOverflow;
+    pages.pinsToBounds = YES;  // window mode only (P13c)
     return pages;
 }
 

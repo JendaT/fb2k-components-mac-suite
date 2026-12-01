@@ -300,6 +300,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 }
 
 - (void)windowGeometryChanged:(NSNotification*)notification {
+    if (_applying) return;  // applyEffective measures and posts once, at its end
     if ([self measure]) [self postChange];
 }
 
@@ -366,6 +367,21 @@ static void JLShellCollectMenuItems(NSMenu* menu, NSString* path, SEL action, NS
 }
 
 @end
+
+void JLShellPerformWindowDrag(NSView* view, NSEvent* event) {
+    NSWindow* window = view.window;
+    if (!window) return;
+    if (event.clickCount == 2) {
+        NSString* action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+        if ([action isEqualToString:@"Minimize"]) {
+            [window performMiniaturize:nil];
+        } else if (![action isEqualToString:@"None"]) {
+            [window performZoom:nil];  // Maximize or Fill, the default
+        }
+        return;
+    }
+    [window performWindowDragWithEvent:event];
+}
 
 void JLShellBeginQuit(void) {
     g_quitting.store(true);

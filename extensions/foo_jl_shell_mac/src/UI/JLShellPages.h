@@ -8,9 +8,15 @@
 //  components pause while hidden (readiness contract, section 3).
 //
 //  A 36 pt header holds the switcher, centred, and an optional trailing
-//  accessory. It is there when there are two or more pages or an accessory;
-//  otherwise the page fills the view. Right-clicking its empty space shows
-//  the shell menu.
+//  accessory. It is there when there are two or more pages or an accessory
+//  (or forced, below); otherwise the page fills the view. Right-clicking
+//  its empty space shows the shell menu.
+//
+//  The Compact titlebar (P13c): a top-row column's header is forced, so the
+//  hosted page starts below the titlebar strip; the first column's keeps
+//  room for the window buttons at its leading edge, the last column's holds
+//  the shell's corner button at its trailing edge (the accessory moves left
+//  of it), and empty header space drags the window.
 //
 //  An overlay (P12-5: the Spectrogram over the playlist) is one more slot
 //  that covers the page area, below the header, while it is shown; the
@@ -49,10 +55,29 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 - (instancetype)initWithNibName:(nullable NSNibName)nibNameOrNil bundle:(nullable NSBundle*)nibBundleOrNil NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder*)coder NS_UNAVAILABLE;
 
-/// A view at the header's trailing edge, 8 pt in, centred vertically; it
-/// keeps its own size. Setting one brings the header in, nil takes it out
-/// again with a single page.
+/// A view at the header's trailing edge, 8 pt in (left of the corner
+/// accessory when there is one), centred vertically; it keeps its own size.
+/// Setting one brings the header in, nil takes it out again with a single
+/// page.
 @property (nonatomic, strong, nullable) NSView* trailingAccessory;
+/// Window mode (P13c): the header and the page area are pinned to the
+/// view's bounds instead of its safe area; the shell keeps its columns
+/// clear of the titlebar itself (the top-row guide, forced headers). Tabs
+/// mode keeps the safe area. Set before the view loads.
+@property (nonatomic) BOOL pinsToBounds;
+/// The header shows even with one page and no accessory (Compact's top row).
+@property (nonatomic) BOOL forcesHeader;
+/// A mouse-down on the header's empty space drags the window (Compact's top
+/// row); a double-click follows the system's titlebar setting.
+@property (nonatomic) BOOL dragsWindow;
+/// Room kept at the header's leading edge (the window buttons): the
+/// switcher stays at least max(8, this) from it. 0 for none.
+@property (nonatomic) CGFloat leadingReserve;
+/// A view at the header's trailing edge, kGap in, centred vertically (the
+/// shell's corner button); the trailing accessory moves left by
+/// kCompactButtonReserve. Setting one brings the header in; nil takes it
+/// out (only from this header: a view that moved on stays where it is).
+@property (nonatomic, strong, nullable) NSView* cornerAccessory;
 /// Lazy pages only (eager pages ignore it): YES instantiates the selected
 /// page's element, now or when the view loads, and from then on each page's
 /// on its first selection. Loaded pages are kept, hidden, until tearDown.

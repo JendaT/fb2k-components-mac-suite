@@ -19,6 +19,11 @@ double bandHeight(Edge edge) {
     return 0;
 }
 
+double bandHeight(Edge edge, double strip) {
+    const double height = bandHeight(edge);
+    return height > 0 ? height + std::max(0.0, strip) : 0;
+}
+
 double bandSlotHeight(Edge edge) {
     const double height = bandHeight(edge);
     return height > 0 ? height - 2 * kBandPaddingY : 0;
@@ -62,10 +67,10 @@ bool hasBand(const ShellPlan& plan, Edge edge) {
 
 }  // namespace
 
-double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop) {
+double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip) {
     double top = 0;
     if (hasBand(plan, Edge::Top)) {
-        top = topOffset(safeAreaTop) + bandHeight(Edge::Top) + kGap;
+        top = topOffset(safeAreaTop) + bandHeight(Edge::Top, topStrip) + kGap;
     } else if (!plan.tabs) {
         top = topOffset(safeAreaTop);
     }
@@ -76,6 +81,15 @@ double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaT
         bottom -= kGap;
     }
     return std::max(0.0, bottom - top);
+}
+
+double compactLightsRoom(double zoomMaxX, double columnMinX, bool fullScreen, bool buttonsHidden) {
+    if (fullScreen || buttonsHidden) return 0;
+    return std::max(0.0, std::ceil(zoomMaxX + kCompactLightsGap - columnMinX));
+}
+
+double compactStrip(double windowedSafeTop) {
+    return std::max(kCompactStripMin, std::ceil(windowedSafeTop) - kGap);
 }
 
 double foldHeight(double column, bool footer) {

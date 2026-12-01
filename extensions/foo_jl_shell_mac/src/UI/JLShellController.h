@@ -20,6 +20,14 @@
 //  inspector each hold their element over a foldable drawer with tabs
 //  (UI/JLShellSide.h), with the same rules and a toggle at their top right.
 //
+//  The Compact titlebar (P13c, UI/JLShellWindowChrome.h) hides foobar2000's
+//  toolbar: the top row starts kGap from the window top, the window buttons
+//  sit over the first column's top-left corner (its header forced and
+//  keeping room for them), the last column's header holds a button with
+//  Output Device and DSP Preset (UI/JLShellOutputButton.h), and under
+//  "Waveform on top" the top band gets a strip holding both instead. The
+//  gaps, those headers and the strip drag the window.
+//
 //  What it shows comes from Core/ShellPlan (precedence in ShellPlan.h):
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
 //    preset, where Playback Controls sits under "Waveform on top" (the bar,

@@ -472,6 +472,81 @@ static void testSplitHeightFor() {
     CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Top), 100, 38) == 0);
 }
 
+// --- Compact titlebar (P13c) ------------------------------------------------
+
+static void testCompactLightsRoom() {
+    // Measured offscreen on macOS 27: zoom button x 55-69, the first column at kGap.
+    CHECK(compactLightsRoom(69, 8, false, false) == 69);
+    CHECK(compactLightsRoom(68.5, 8, false, false) == 69);  // whole points, rounded up
+    CHECK(compactLightsRoom(69, 208, false, false) == 0);   // a column past the buttons needs none
+    CHECK(compactLightsRoom(69, 70, false, false) == 7);
+    CHECK(compactLightsRoom(-10, 8, false, false) == 0);    // never negative
+    // Full screen: the buttons are in the hidden titlebar.
+    CHECK(compactLightsRoom(69, 8, true, false) == 0);
+    // Hidden buttons.
+    CHECK(compactLightsRoom(69, 8, false, true) == 0);
+    CHECK(kCompactLightsGap == 8);
+}
+
+static void testCompactStrip() {
+    CHECK(compactStrip(28) == 20);
+    CHECK(compactStrip(32) == 24);    // measured offscreen on macOS 27 (titlebar 32)
+    CHECK(compactStrip(52) == 44);
+    CHECK(compactStrip(0) == 20);     // the floor
+    CHECK(compactStrip(10) == 20);
+    CHECK(compactStrip(31.2) == 24);  // whole points
+    CHECK(kCompactStripMin == 20);
+}
+
+static void testCompactButton() {
+    CHECK(kCompactButtonWidth == 28 && kCompactButtonHeight == 24);  // the fold toggle's size
+    CHECK(kCompactButtonReserve == 36);
+    CHECK(kCompactStripButtonHeight == 20);
+    CHECK(kCompactStripButtonHeight <= compactStrip(28));  // it fits the smallest strip
+}
+
+static void testBandWithStrip() {
+    // The band grows by the strip; None stays 0.
+    CHECK(bandHeight(Edge::Top, 24) == 160);
+    CHECK(bandHeight(Edge::Top, 0) == 136);
+    CHECK(bandHeight(Edge::Bottom, 20) == 96);
+    CHECK(bandHeight(Edge::None, 20) == 0);
+    CHECK(bandHeight(Edge::Top, -5) == 136);  // a negative strip is none
+    // The slots are the no-strip layout moved down by the strip, same sizes:
+    // measured from the band's bottom (the frames' y) nothing changes, so
+    // from its top each slot sits `strip` lower and wholly below the strip.
+    for (double strip : {0.0, 20.0, 24.0, 44.0}) {
+        const BandSlots plain = bandSlots(1424, Edge::Top, false, true);
+        const BandSlots withStrip = bandSlots(1424, Edge::Top, false, true);
+        CHECK(plain.seekbar && withStrip.seekbar);
+        const double plainTop = bandHeight(Edge::Top) - (plain.seekbar->y + plain.seekbar->height);
+        const double stripTop = bandHeight(Edge::Top, strip) - (withStrip.seekbar->y + withStrip.seekbar->height);
+        CHECK(stripTop == plainTop + strip);
+        CHECK(withStrip.seekbar->width == plain.seekbar->width && withStrip.seekbar->height == plain.seekbar->height);
+        CHECK(stripTop >= strip);  // below the strip
+        CHECK(withStrip.seekbar->height == bandSlotHeight(Edge::Top));  // the hosted waveform loses no height
+    }
+}
+
+static void testSplitHeightWithStrip() {
+    ShellPlan plan;
+    plan.seekbar = Region{"waveform-seekbar"};
+    plan.seekbarEdge = Edge::Top;
+    plan.controls = Region{"playback_controls"};
+    plan.controlsEdge = Edge::Bottom;
+    // Full-bleed with the toolbar (safe top 66): 66 + 136 + 8 at the top.
+    CHECK(splitHeightFor(plan, 900, 66) == 900 - 66 - 136 - 8 - 8 - 76 - 8);
+    // Compact: the top row at kGap (safe top passed as 0), the band 24 taller.
+    CHECK(splitHeightFor(plan, 900, 0, 24) == 900 - 8 - 160 - 8 - 8 - 76 - 8);
+    // Compact gains 34 pt over Full-bleed with a 66 pt titlebar and toolbar.
+    CHECK(splitHeightFor(plan, 900, 0, 24) - splitHeightFor(plan, 900, 66) == 34);
+    // Without a top band the strip doesn't count.
+    ShellPlan columns = plan;
+    columns.seekbarEdge = Edge::Bottom;
+    CHECK(splitHeightFor(columns, 900, 0, 24) == splitHeightFor(columns, 900, 0));
+    CHECK(splitHeightFor(columns, 900, 0) == 900 - 8 - 8 - 76 - 8);
+}
+
 int main() {
     testBandHeights();
     testWhatFits();
@@ -497,6 +572,11 @@ int main() {
     testControlsSideMinimum();
     testFoldHeight();
     testSplitHeightFor();
+    testCompactLightsRoom();
+    testCompactStrip();
+    testCompactButton();
+    testBandWithStrip();
+    testSplitHeightWithStrip();
     std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

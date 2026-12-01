@@ -32,10 +32,21 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The top-offset rule (Core/ShellGeometry.h, topOffset): `view`'s top at
-/// least kGap below `root`'s top and at least at the root's safe-area top
-/// (both 999), kGap below the top when nothing pushes it (500). Returned
-/// inactive.
+/// The identifier of the shell root's top-row guide (P13c): a layout guide
+/// whose top follows the top-offset rule (Core/ShellGeometry.h,
+/// topOffset): at least kGap below the root's top and at least at its
+/// safe-area top (both 999), kGap below the top when nothing pushes it
+/// (500). Under Compact the safe-area rule is off, so the top row starts at
+/// kGap. The root owns it and its constraints.
+extern NSString* const JLShellTopRowGuideIdentifier;
+
+/// `root`'s top-row guide, or nil.
+NSLayoutGuide* _Nullable JLShellTopRowGuide(NSView* root);
+
+/// The top row's placement: `view`'s top on the root's top-row guide (999),
+/// so a split or top band built at any time follows the current titlebar.
+/// Without a guide, the top-offset rule's three constraints themselves.
+/// Returned inactive.
 NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* root);
 
 @interface JLShellBandViewController : NSViewController
@@ -58,9 +69,21 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 /// The surface, its radius and Clear flag. Setting another style replaces
 /// subview 0 only.
 @property (nonatomic) jlshell::BandStyle style;
+/// The top band's strip under Compact (P13c): the band grows by it and its
+/// slots stay below it (Core/ShellGeometry.h, bandHeight). Set it before
+/// placeInView: to start with it; 0 for none. Ignored by other bands.
+@property (nonatomic) CGFloat compactStrip;
+/// A mouse-down on the band's empty space (its strip and padding) drags the
+/// window (Compact).
+@property (nonatomic) BOOL dragsWindow;
+/// The view the strip holds at its trailing edge, kGap in, centred
+/// `centerFromTop` below the band's top (the shell's corner button, level
+/// with the window buttons); nil takes it out.
+- (void)setStripAccessory:(nullable NSView*)view centerFromTop:(CGFloat)centerFromTop;
+@property (nonatomic, readonly, nullable) NSView* stripAccessory;
 /// Adds the band's view to `root`, kGap from its leading and trailing edges,
-/// with the edge's height, kGap above the bottom (Bottom) or placed by the
-/// top-offset rule (Top). A footer instead fills `root`'s width at its
+/// with the edge's height (and the strip), kGap above the bottom (Bottom)
+/// or on the root's top-row guide (Top). A footer instead fills `root`'s width at its
 /// bottom, 76 pt tall (all at 999). The band owns these constraints.
 - (void)placeInView:(NSView*)root;
 /// Takes the band's view out of its superview, so its slots get their

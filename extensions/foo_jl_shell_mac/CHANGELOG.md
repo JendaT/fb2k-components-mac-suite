@@ -6,7 +6,7 @@ All notable changes to JL Shell will be documented in this file.
 
 ### Added
 - **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
-- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, drawer tabs, visualisation pane, Glass or Solid, full-bleed titlebar; applied live to open shells, rebuilding only what changed; right-click a gap between the panels to open it.
+- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, drawer tabs, visualisation pane, Glass or Solid, the titlebar; applied live to open shells, rebuilding only what changed; right-click a gap between the panels to open it.
 - **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls, slim waveform) or "Waveform on top" (full-width waveform with its ruler, controls in the bar below), switched live; panels sit 8 pt apart and sidebar and inspector widths are remembered.
 - **Look**: Glass (default) or Solid in Preferences, switched live; regions are rounded panels on a blurred window background, Liquid Glass only on the player bar and waveform band (macOS 26 and later); Reduce Transparency uses Solid.
 - **Visualisation pane**: the button at the top right of the playlist folds Spectrum and Vectorscope open below it, at half the column; drag the gap to resize; open state and height are remembered; opening it never changes the window's size, the height is fitted to the column; Preferences picks which visualisations it shows.
@@ -15,9 +15,10 @@ All notable changes to JL Shell will be documented in this file.
 - **Look variants**: Large corners and Clear glass in Preferences, switched live; Clear makes the panels and the player bar more see-through, not the window's blurred background; Increase Contrast keeps Frosted.
 - **Playlist choices**: Preferences can put foobar2000's own playlist in the Playlist page and its playlist list in the sidebar.
 - **Playback controls placement**: in Waveform on top, the controls can sit at the bottom of the sidebar, middle column or inspector instead of the full-width bar, and stay there when Preferences changes the sidebar's element.
+- **Compact titlebar**: new Titlebar choice; the panels reach the window top, the window buttons sit over the top-left corner, and Output device and DSP preset move to a button at the top right.
 
 ### Changed
-- **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and, of the Preferences, only the Playlist page.
+- **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, the titlebar is in Preferences; `mode=tabs` reads the line as before and, of the Preferences, only the Playlist page.
 - **Default pages**: Playlist and Now Playing; Spectrum moved into the visualisation pane (tabs mode keeps `simplaylist,albumart_ext,spectrum`).
 - **Missing components**: A default component that isn't installed is left out, with one console line, instead of showing a placeholder; a name typed in the layout line still shows one.
 - **Slot names**: Hosted components get `jl_slot` `bar`, `top`, `pane`, `page`, `sidebar`, `inspector` or `drawer`; the prototype's `transport` is gone.

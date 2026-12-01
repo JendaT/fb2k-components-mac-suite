@@ -11,7 +11,23 @@
 
 #include "../Core/ShellGeometry.h"
 
+#import "JLShellWindowChrome.h"
+
+NSString* const JLShellTopRowGuideIdentifier = @"jlshell.topRow";
+
+NSLayoutGuide* JLShellTopRowGuide(NSView* root) {
+    for (NSLayoutGuide* guide in root.layoutGuides) {
+        if ([guide.identifier isEqualToString:JLShellTopRowGuideIdentifier]) return guide;
+    }
+    return nil;
+}
+
 NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* root) {
+    if (NSLayoutGuide* guide = JLShellTopRowGuide(root)) {
+        NSLayoutConstraint* onGuide = [view.topAnchor constraintEqualToAnchor:guide.topAnchor];
+        onGuide.priority = 999;
+        return @[onGuide];
+    }
     NSLayoutConstraint* belowTop = [view.topAnchor constraintGreaterThanOrEqualToAnchor:root.topAnchor
                                                                                constant:jlshell::kGap];
     NSLayoutConstraint* belowTitlebar =
@@ -54,11 +70,20 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @interface JLShellBandContentView : NSView
 @property (nonatomic) jlshell::Edge edge;
 @property (nonatomic) BOOL footer;  // the controls alone in columnFooterSlot
+@property (nonatomic) BOOL dragsWindow;  // Compact: empty space drags the window
 @property (nonatomic, weak, nullable) NSView* controlsSlot;
 @property (nonatomic, weak, nullable) NSView* seekbarSlot;
 @end
 
 @implementation JLShellBandContentView
+
+- (void)mouseDown:(NSEvent*)event {
+    if (self.dragsWindow) {
+        JLShellPerformWindowDrag(self, event);
+        return;
+    }
+    [super mouseDown:event];
+}
 
 - (void)setFrameSize:(NSSize)newSize {
     const BOOL changed = !NSEqualSizes(newSize, self.frame.size);
@@ -94,7 +119,10 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     NSString* _seekbar;
     jlshell::Column _column;  // a footer's column
     NSView* _surfaceView;
+    JLShellBandContentView* _contentView;
     NSArray<NSLayoutConstraint*>* _placement;
+    NSLayoutConstraint* _heightConstraint;  // a band's (not a footer's) height
+    NSArray<NSLayoutConstraint*>* _stripAccessoryConstraints;
 }
 
 - (instancetype)initWithControls:(NSString*)controls
@@ -218,6 +246,8 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
     JLShellBandContentView* content = [[JLShellBandContentView alloc] initWithFrame:band.bounds];
     content.edge = _edge;
     content.footer = _footer;
+    content.dragsWindow = _dragsWindow;
+    _contentView = content;
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [band addSubview:content];  // subview 1, above the surface
 
@@ -249,10 +279,11 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
         return;
     }
 
+    _heightConstraint = [band.heightAnchor constraintEqualToConstant:[self bandHeightNow]];
     NSMutableArray<NSLayoutConstraint*>* constraints = [NSMutableArray arrayWithArray:@[
         [band.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:jlshell::kGap],
         [band.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-jlshell::kGap],
-        [band.heightAnchor constraintEqualToConstant:jlshell::bandHeight(_edge)],
+        _heightConstraint,
     ]];
     if (_edge != jlshell::Edge::Top) {
         [constraints addObject:[band.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-jlshell::kGap]];
@@ -267,7 +298,49 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
 - (void)removeFromView {
     if (_placement) [NSLayoutConstraint deactivateConstraints:_placement];
     _placement = nil;
+    _heightConstraint = nil;
     if (self.isViewLoaded) [self.view removeFromSuperview];
+}
+
+#pragma mark - Compact (P13c)
+
+/// The edge's height, with the strip for a top band.
+- (CGFloat)bandHeightNow {
+    return _edge == jlshell::Edge::Top ? jlshell::bandHeight(_edge, _compactStrip) : jlshell::bandHeight(_edge);
+}
+
+- (void)setCompactStrip:(CGFloat)compactStrip {
+    const CGFloat strip = (_edge == jlshell::Edge::Top && !_footer) ? MAX(0, compactStrip) : 0;
+    if (strip == _compactStrip) return;
+    _compactStrip = strip;
+    _heightConstraint.constant = [self bandHeightNow];
+}
+
+- (void)setDragsWindow:(BOOL)dragsWindow {
+    _dragsWindow = dragsWindow;
+    _contentView.dragsWindow = dragsWindow;
+}
+
+- (void)setStripAccessory:(NSView*)view centerFromTop:(CGFloat)centerFromTop {
+    if (view != _stripAccessory) {
+        if (_stripAccessory.superview == _contentView) [_stripAccessory removeFromSuperview];  // its constraints go with it
+        _stripAccessoryConstraints = nil;
+        _stripAccessory = view;
+    }
+    if (!view || !self.isViewLoaded) return;
+    if (view.superview != _contentView) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [_contentView addSubview:view];
+        NSLayoutConstraint* trailing = [view.trailingAnchor constraintEqualToAnchor:_contentView.trailingAnchor
+                                                                           constant:-jlshell::kGap];
+        NSLayoutConstraint* centre = [view.centerYAnchor constraintEqualToAnchor:_contentView.topAnchor constant:centerFromTop];
+        trailing.priority = 999;
+        centre.priority = 999;
+        _stripAccessoryConstraints = @[trailing, centre];
+        [NSLayoutConstraint activateConstraints:_stripAccessoryConstraints];
+    } else if (_stripAccessoryConstraints.count == 2) {
+        _stripAccessoryConstraints[1].constant = centerFromTop;
+    }
 }
 
 @end

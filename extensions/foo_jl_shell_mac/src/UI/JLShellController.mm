@@ -9,6 +9,7 @@
 #import "JLShellGapSplitView.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
+#import "JLShellOutputButton.h"
 #import "JLShellPages.h"
 #import "JLShellPanel.h"
 #import "JLShellSide.h"
@@ -181,6 +182,9 @@ static void JLShellShowPreferences(void) {
 @property (nonatomic, strong, nullable) JLShellFrameMeter* meter;
 /// What this shell asks its window for (window mode); Standard asks nothing.
 @property (nonatomic) jlshell::Titlebar titlebar;
+/// The Compact top row (P13c): the top-row guide's "below the safe area"
+/// rule is off, so the top row starts at kGap (JLShellTopRowGuide).
+@property (nonatomic) BOOL compactRows;
 /// Requests `titlebar` (Standard: releases the request).
 - (void)applyChrome;
 - (void)restoreChrome;
@@ -189,6 +193,7 @@ static void JLShellShowPreferences(void) {
 @implementation JLShellRootView {
     __weak NSWindow* _chromeWindow;  // the window holding this shell's request
     uint64_t _chromeOwner;
+    NSLayoutConstraint* _belowSafeArea;  // the top-row guide's safe-area rule
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -196,8 +201,34 @@ static void JLShellShowPreferences(void) {
         JLShellMakeFlexible(self);
         _titlebar = jlshell::Titlebar::Standard;
         _chromeOwner = JLShellNextChromeOwner();
+        [self addTopRowGuide];
     }
     return self;
+}
+
+/// The top-row guide (UI/JLShellTransport.h): every split row and top band
+/// is placed on it, so they follow the titlebar without knowing about it.
+- (void)addTopRowGuide {
+    NSLayoutGuide* guide = [[NSLayoutGuide alloc] init];
+    guide.identifier = JLShellTopRowGuideIdentifier;
+    [self addLayoutGuide:guide];
+    NSLayoutConstraint* belowTop = [guide.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:jlshell::kGap];
+    _belowSafeArea = [guide.topAnchor constraintGreaterThanOrEqualToAnchor:self.safeAreaLayoutGuide.topAnchor];
+    NSLayoutConstraint* atGap = [guide.topAnchor constraintEqualToAnchor:self.topAnchor constant:jlshell::kGap];
+    belowTop.priority = 999;
+    _belowSafeArea.priority = 999;
+    atGap.priority = 500;
+    [NSLayoutConstraint activateConstraints:@[
+        belowTop, _belowSafeArea, atGap,
+        [guide.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [guide.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [guide.heightAnchor constraintEqualToConstant:0],
+    ]];
+}
+
+- (void)setCompactRows:(BOOL)compactRows {
+    _compactRows = compactRows;
+    _belowSafeArea.active = !compactRows;
 }
 
 - (void)dealloc {
@@ -314,6 +345,14 @@ static void JLShellShowPreferences(void) {
     BOOL _applyPending;
     BOOL _openPaneAfterApply; // a pane mode chosen from a menu opens the pane once applied
     BOOL _chromeLogPending;   // meter=1: a measurement line is scheduled
+    // The Compact titlebar's top row (P13c), as updateTopRowChromeFor: last set it.
+    JLShellOutputButton* _outputButton;  // the corner button, Compact only
+    BOOL _compactRows;
+    CGFloat _compactStrip;       // the top band's strip, 0 without one
+    CGFloat _lightsRoom;         // the first column's room for the window buttons
+    CGFloat _windowedSafeTop;    // the titlebar's height outside full screen, last measured; 0 for none yet
+    CGFloat _windowedLightsMid;  // the window buttons' mid line from the root's top, outside full screen
+    NSString* _topRowText;       // the last logged state
 }
 
 - (instancetype)initWithParameters:(NSDictionary<NSString*, NSString*>*)parameters {
@@ -328,6 +367,11 @@ static void JLShellShowPreferences(void) {
 - (void)dealloc {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
+    [_outputButton tearDown];
+}
+
+- (void)willQuit:(NSNotification*)notification {
+    [_outputButton tearDown];
 }
 
 - (void)loadView {
@@ -361,6 +405,7 @@ static void JLShellShowPreferences(void) {
     // Window mode: the canvas behind everything (tabs mode has none).
     if (!_plan.tabs) {
         _canvas = [[JLShellCanvasView alloc] initWithFrame:root.bounds look:_look.look];
+        _canvas.dragsWindow = _compactRows;
         [root addSubview:_canvas positioned:NSWindowBelow relativeTo:nil];
     }
     [self buildSplit];
@@ -391,6 +436,11 @@ static void JLShellShowPreferences(void) {
         [NSNotificationCenter.defaultCenter addObserver:self
                                                selector:@selector(windowChromeChanged:)
                                                    name:JLShellWindowChromeDidChangeNotification
+                                                 object:nil];
+        // Quitting: the corner button drops its SDK callback (it also listens itself).
+        [NSNotificationCenter.defaultCenter addObserver:self
+                                               selector:@selector(willQuit:)
+                                                   name:JLShellWillQuitNotification
                                                  object:nil];
         // Reduce Transparency switches the look; Increase Contrast the hairline.
         [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
@@ -581,7 +631,11 @@ static void JLShellShowPreferences(void) {
     for (const jlshell::Region& page : plan.pages) [elements addObject:JLShellString(page.element)];
     NSMutableArray<NSString*>* titles = [NSMutableArray array];
     for (const std::string& title : plan.titles) [titles addObject:JLShellString(title)];
-    return [[JLShellPagesViewController alloc] initWithPageElements:elements titles:titles diagnostics:plan.meter];
+    JLShellPagesViewController* pages = [[JLShellPagesViewController alloc] initWithPageElements:elements
+                                                                                          titles:titles
+                                                                                     diagnostics:plan.meter];
+    pages.pinsToBounds = !plan.tabs;  // window mode: the top-row guide keeps it clear of the titlebar (P13c)
+    return pages;
 }
 
 /// Builds one band per edge in use for `plan`, in the same turn: the bottom
@@ -589,9 +643,9 @@ static void JLShellShowPreferences(void) {
 /// what `plan` puts on its edge stays (the top band survives a controls
 /// move, P13b); every other band is torn down before any new one is
 /// created, so Playback Controls never has two instances at once. The split
-/// sits between them, kGap from each; without a top band its top follows
-/// the top-offset rule (below a full-bleed titlebar), without a bar its
-/// bottom sits kGap above the root's. Tabs mode: the split at the root's
+/// sits between them, kGap from each; without a top band its top is on the
+/// root's top-row guide (below a Full-bleed titlebar, at kGap under
+/// Compact), without a bar its bottom sits kGap above the root's. Tabs mode: the split at the root's
 /// edges, as in 0.2.0.
 - (void)buildBandsForPlan:(const jlshell::ShellPlan&)plan {
     NSView* root = self.view;
@@ -634,6 +688,8 @@ static void JLShellShowPreferences(void) {
     if (!top && !plan.tabs) [rows addObjectsFromArray:JLShellTopOffsetConstraints(splitView, root)];
     [NSLayoutConstraint activateConstraints:rows];
     _rowConstraints = rows;
+    // A rebuilt top band, or none any more: the Compact top row follows.
+    [self updateTopRowChromeFor:plan];
 }
 
 /// The band for the regions `plan` puts on `edge`, placed in the root; nil
@@ -646,6 +702,9 @@ static void JLShellShowPreferences(void) {
                                                                                   seekbar:seekbar
                                                                                      edge:edge
                                                                                     style:[self bandStyleFor:plan]];
+    // Created with Compact's current strip and dragging (P13c).
+    band.compactStrip = edge == jlshell::Edge::Top ? _compactStrip : 0;
+    band.dragsWindow = _compactRows && edge == jlshell::Edge::Top;
     [self addChildViewController:band];
     [band placeInView:self.view];
     [_bands addObject:band];
@@ -879,6 +938,8 @@ static void JLShellShowPreferences(void) {
     _preset = settings.preset;
     _paneMode = settings.paneMode;
     _controlsPlace = settings.controlsPlace;
+    // New pages, sides or bands get Compact's top row; a titlebar change sets it.
+    [self updateTopRowChromeFor:_plan];
     // A mode chosen from a menu: the pane opens in it (choosing the current
     // mode just opens it).
     if (_openPaneAfterApply) {
@@ -954,6 +1015,7 @@ static void JLShellShowPreferences(void) {
     _look = look;
     if (canvasChanged) {
         JLShellCanvasView* canvas = [[JLShellCanvasView alloc] initWithFrame:self.view.bounds look:look.look];
+        canvas.dragsWindow = _compactRows;  // a new canvas keeps Compact's gap dragging
         if (_canvas) {
             [self.view replaceSubview:_canvas with:canvas];
         } else {
@@ -992,7 +1054,160 @@ static void JLShellShowPreferences(void) {
 /// The window's titlebar or its measurements changed (UI/JLShellWindowChrome.h).
 - (void)windowChromeChanged:(NSNotification*)notification {
     if (notification.object != self.view.window || _plan.tabs) return;
+    [self updateTopRowChrome];
     if (_plan.meter) [self scheduleChromeMeasurementLog];
+}
+
+#pragma mark - Compact top row (P13c)
+
+/// The titlebar's height above the root's top: what the root's safe-area
+/// top is, measured from the window so it is current before layout.
+- (CGFloat)measuredSafeTop {
+    NSView* root = self.view;
+    NSWindow* window = root.window;
+    if (!window) return 0;
+    const NSRect inWindow = [root convertRect:root.bounds toView:nil];
+    return MAX(0, NSMaxY(inWindow) - NSMaxY(window.contentLayoutRect));
+}
+
+/// `windowRect` (window coordinates) in the root, as a top-left rect.
+- (NSRect)rootTopLeftRect:(NSRect)windowRect {
+    NSView* root = self.view;
+    NSRect r = [root convertRect:windowRect fromView:nil];
+    if (!root.isFlipped) r.origin.y = NSHeight(root.bounds) - NSMaxY(r);
+    return r;
+}
+
+- (void)updateTopRowChrome {
+    [self updateTopRowChromeFor:_plan];
+}
+
+/// Puts Compact's top row in place for `plan` (idempotent; logs only on a
+/// change), from the window's effective titlebar and measured buttons:
+/// - the top-row guide at kGap (Compact) or below the safe area;
+/// - with a top band: its strip (compactStrip of the windowed titlebar
+///   height), dragging, and the corner button in the strip, level with the
+///   window buttons;
+/// - otherwise the columns: forced headers that drag, the first visible
+///   column's header keeping room for the window buttons, the last one's
+///   holding the corner button;
+/// - the gaps drag.
+/// Not Compact (or yielded): all of it off, the button dropped.
+- (void)updateTopRowChromeFor:(const jlshell::ShellPlan&)plan {
+    if (plan.tabs || !_split || !self.isViewLoaded) return;
+    JLShellRootView* root = (JLShellRootView*)self.view;
+    NSWindow* window = root.window;
+    JLShellWindowChrome* chrome = window ? [JLShellWindowChrome chromeOfWindow:window] : nil;
+    const BOOL compact = chrome.compact;
+    const BOOL fullScreen = chrome.fullScreen;
+    const BOOL topBand = (plan.seekbar && plan.seekbarEdge == jlshell::Edge::Top) ||
+                         (plan.controls && plan.controlsEdge == jlshell::Edge::Top);
+
+    // Measured outside full screen only: in full screen the strip keeps its
+    // windowed height and the button its place.
+    NSRect zoom = NSZeroRect;
+    if (compact && !fullScreen) {
+        const CGFloat safeTop = [self measuredSafeTop];
+        if (safeTop > 0) _windowedSafeTop = safeTop;
+        if (!NSIsEmptyRect(chrome.zoomButtonFrame) && !chrome.buttonsHidden) {
+            zoom = [self rootTopLeftRect:chrome.zoomButtonFrame];
+            _windowedLightsMid = NSMidY(zoom);
+        }
+    }
+    const CGFloat titlebar = _windowedSafeTop > 0 ? _windowedSafeTop : 32;  // 32: measured on macOS 27, before any measurement
+    const CGFloat strip = (compact && topBand) ? jlshell::compactStrip(titlebar) : 0;
+    const CGFloat lightsRoom = compact ? jlshell::compactLightsRoom(NSMaxX(zoom), jlshell::kGap, fullScreen,
+                                                                    chrome.buttonsHidden || NSIsEmptyRect(zoom))
+                                       : 0;
+
+    // The split changes height with the top row: an open fold fits first
+    // (D381's class: never grow the window).
+    if (compact != _compactRows || strip != _compactStrip) {
+        const CGFloat column = jlshell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop], strip);
+        JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
+        for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
+    }
+    _compactRows = compact;
+    _compactStrip = strip;
+    _lightsRoom = lightsRoom;
+    root.compactRows = compact;
+    _canvas.dragsWindow = compact;
+
+    // The corner button lives only under Compact.
+    if (compact && !_outputButton) _outputButton = [[JLShellOutputButton alloc] init];
+    JLShellOutputButton* button = compact ? _outputButton : nil;
+
+    JLShellBandViewController* topBandController = nil;
+    for (JLShellBandViewController* band in _bands) {
+        if (band.edge == jlshell::Edge::Top) topBandController = band;
+    }
+    // The columns: the sides' and the middle column's pages headers.
+    JLShellPagesViewController* sidebarPages = [self sideOfItem:_sidebarItem].topPages;
+    JLShellPagesViewController* middlePages = _column.pages;
+    JLShellPagesViewController* inspectorPages = [self sideOfItem:_inspectorItem].topPages;
+    NSMutableArray<JLShellPagesViewController*>* visible = [NSMutableArray array];
+    if (sidebarPages && plan.sidebarShown) [visible addObject:sidebarPages];
+    if (middlePages) [visible addObject:middlePages];
+    if (inspectorPages && plan.inspectorShown) [visible addObject:inspectorPages];
+    const BOOL columnsTop = compact && !topBand;
+    JLShellPagesViewController* first = columnsTop ? visible.firstObject : nil;
+    JLShellPagesViewController* last = columnsTop ? visible.lastObject : nil;
+
+    // Take the button out of every place it shouldn't be, then put it in
+    // its place (a view moving between containers never loses it).
+    NSMutableArray<JLShellPagesViewController*>* allPages = [NSMutableArray array];
+    for (JLShellPagesViewController* pages : {sidebarPages, middlePages, inspectorPages}) {
+        if (pages) [allPages addObject:pages];
+    }
+    for (JLShellPagesViewController* pages in allPages) {
+        if (pages != last && pages.cornerAccessory) pages.cornerAccessory = nil;
+    }
+    for (JLShellBandViewController* band in _bands) {
+        if ((band != topBandController || !compact) && band.stripAccessory) [band setStripAccessory:nil centerFromTop:0];
+    }
+    for (JLShellPagesViewController* pages in allPages) {
+        pages.forcesHeader = columnsTop;
+        pages.dragsWindow = columnsTop;
+        pages.leadingReserve = pages == first ? lightsRoom : 0;
+        pages.cornerAccessory = pages == last ? button : nil;
+    }
+    for (JLShellBandViewController* band in _bands) {
+        band.compactStrip = band == topBandController ? strip : 0;
+        band.dragsWindow = compact && band == topBandController;
+    }
+    if (compact && topBand && topBandController) {
+        // Level with the window buttons; the strip's middle without a measurement.
+        const CGFloat lightsMid = _windowedLightsMid > 0 ? _windowedLightsMid : jlshell::kGap + strip / 2;
+        button.buttonHeight = jlshell::kCompactStripButtonHeight;
+        [topBandController setStripAccessory:button centerFromTop:lightsMid - jlshell::kGap];
+    } else if (button) {
+        button.buttonHeight = jlshell::kCompactButtonHeight;
+    }
+    if (!compact && _outputButton) {
+        [_outputButton removeFromSuperview];
+        [_outputButton tearDown];
+        _outputButton = nil;
+    }
+
+    // One console line per change.
+    NSString* text = nil;
+    if (!compact) {
+        text = chrome.yielded ? @"top row: below the titlebar (compact yielded)" : @"top row: below the titlebar";
+    } else if (topBand) {
+        text = [NSString stringWithFormat:@"compact top row: top band with a %.0f pt strip, shell button in the strip%@", strip,
+                fullScreen ? @" (full screen)" : @""];
+    } else {
+        NSString* (^name)(JLShellPagesViewController*) = ^NSString*(JLShellPagesViewController* pages) {
+            return pages == sidebarPages ? @"sidebar" : pages == inspectorPages ? @"inspector" : @"middle column";
+        };
+        text = [NSString stringWithFormat:@"compact top row: columns at %.0f pt, window buttons' room %.0f pt in the %@ header, shell button in the %@ header%@",
+                jlshell::kGap, lightsRoom, first ? name(first) : @"no", last ? name(last) : @"no", fullScreen ? @" (full screen)" : @""];
+    }
+    if (![text isEqualToString:_topRowText] && (compact || _topRowText)) {
+        _topRowText = text;
+        JLShellLog(text);
+        if (_plan.meter) [self scheduleChromeMeasurementLog];
+    }
 }
 
 /// meter=1: one line per change, a turn later so the layout has settled:
@@ -1023,9 +1238,15 @@ static void JLShellShowPreferences(void) {
     JLShellWindowChrome* chrome = root.window ? [JLShellWindowChrome chromeOfWindow:root.window] : nil;
     if (!chrome) return;
     [root.window layoutIfNeeded];
-    JLShellLog([NSString stringWithFormat:@"chrome measured: %@; root safe area top %.0f; buttons in root: close %@, miniaturize %@, zoom %@",
+    NSString* button = @"none";
+    if (_outputButton.window) {
+        const NSRect r = [self rootTopLeftRect:[_outputButton convertRect:_outputButton.bounds toView:nil]];
+        button = [NSString stringWithFormat:@"x %.0f-%.0f y %.0f-%.0f", NSMinX(r), NSMaxX(r), NSMinY(r), NSMaxY(r)];
+    }
+    JLShellLog([NSString stringWithFormat:@"chrome measured: %@; root safe area top %.0f; buttons in root: close %@, miniaturize %@, zoom %@; strip %.0f, lights room %.0f, shell button %@",
                 [chrome measurementText], root.safeAreaInsets.top, [self rootRectText:chrome.closeButtonFrame],
-                [self rootRectText:chrome.miniaturizeButtonFrame], [self rootRectText:chrome.zoomButtonFrame]]);
+                [self rootRectText:chrome.miniaturizeButtonFrame], [self rootRectText:chrome.zoomButtonFrame],
+                _compactStrip, _lightsRoom, button]);
 }
 
 - (void)applySide:(BOOL)inspector target:(const jlshell::ShellPlan&)target elementChanged:(BOOL)elementChanged {
@@ -1076,7 +1297,9 @@ static void JLShellShowPreferences(void) {
             __weak JLShellController* weakSelf = self;
             __weak NSSplitViewItem* weakItem = item;
             dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf setWidth:width ofSideItem:weakItem];
+                JLShellController* strongSelf = weakSelf;
+                [strongSelf setWidth:width ofSideItem:weakItem];
+                [strongSelf updateTopRowChrome];
             });
         }
     }
@@ -1112,10 +1335,13 @@ static void JLShellShowPreferences(void) {
     if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
         item.collapsed = !shown;
     } else {
+        __weak JLShellController* weakSelf = self;
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
             context.duration = kSideAnimation;
             item.animator.collapsed = !shown;
-        } completionHandler:nil];
+        } completionHandler:^{
+            [weakSelf updateTopRowChrome];  // the first and last visible columns, settled
+        }];
     }
     if (shown) side.sideShown = YES;  // an open drawer creates its selected tab now
 }
@@ -1260,6 +1486,7 @@ static void JLShellShowPreferences(void) {
         // Independently of whether the widths fit yet. A hidden side isn't
         // loaded by this; it finishes on its first show.
         [strongSelf->_column preparePane];
+        [strongSelf updateTopRowChrome];
         [[strongSelf sideOfItem:strongSelf->_sidebarItem] prepareFold];
         [[strongSelf sideOfItem:strongSelf->_inspectorItem] prepareFold];
     });

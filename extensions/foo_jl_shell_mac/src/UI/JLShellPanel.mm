@@ -8,6 +8,7 @@
 #import "JLShellMenu.h"
 #import "JLShellSlot.h"
 #import "JLShellTheme.h"
+#import "JLShellWindowChrome.h"
 
 #import <QuartzCore/QuartzCore.h>
 
@@ -63,6 +64,14 @@
 
 - (NSMenu*)menuForEvent:(NSEvent*)event {
     return JLShellMenuFor(self) ?: [super menuForEvent:event];
+}
+
+- (void)mouseDown:(NSEvent*)event {
+    if (self.dragsWindow) {
+        JLShellPerformWindowDrag(self, event);
+        return;
+    }
+    [super mouseDown:event];
 }
 
 @end

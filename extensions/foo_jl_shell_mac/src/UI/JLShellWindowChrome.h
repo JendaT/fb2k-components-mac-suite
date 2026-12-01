@@ -49,6 +49,13 @@ void JLShellBeginQuit(void);
 /// A new owner id for a shell's requests, unique in the process.
 uint64_t JLShellNextChromeOwner(void);
 
+/// A mouse-down on the shell's empty space under Compact (the gaps, the
+/// top-row headers, the top band's strip): a double-click does what System
+/// Settings says for a titlebar double-click (AppleActionOnDoubleClick:
+/// Minimize miniaturizes, None does nothing, anything else zooms); a single
+/// click drags the window.
+void JLShellPerformWindowDrag(NSView* view, NSEvent* event);
+
 @interface JLShellWindowChrome : NSObject
 /// The record of `window`, or nil when no shell has asked.
 + (nullable instancetype)chromeOfWindow:(NSWindow*)window;

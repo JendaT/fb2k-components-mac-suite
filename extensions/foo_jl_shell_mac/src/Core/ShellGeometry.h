@@ -13,7 +13,12 @@
 //  - controls and seekbar in one band: the controls get kControlsWidth,
 //    kSlotGap, then the seekbar takes the rest; one region alone spans it;
 //  - the top row (the top band, or the split without one) starts at
-//    topOffset(safe area top): below a full-bleed titlebar, never under it.
+//    topOffset(safe area top): below a full-bleed titlebar, never under it;
+//    with the Compact titlebar (P13c) at kGap from the window top, its
+//    first column's header keeping room for the window buttons
+//    (compactLightsRoom) and the last one's for the shell's corner button
+//    (kCompactButtonReserve); a top band gets a strip at its top instead
+//    (compactStrip), which holds both, and its slots sit below it.
 //  - the content column holds the pages panel over the visualisation pane,
 //    kGap apart; the pane opens at half the column and keeps its minimum
 //    and the pages theirs (clampPaneHeight); a column too short for both
@@ -98,6 +103,9 @@ inline constexpr double kControlsColumnMinWidth = kControlsFixedWidth + kControl
 
 /// Band height for the regions on `edge`: Bottom 76, Top 136, None 0.
 double bandHeight(Edge edge);
+/// The same with a strip `strip` tall at the band's top (Compact's top
+/// band): the slots keep their size and sit below the strip. None stays 0.
+double bandHeight(Edge edge, double strip);
 /// A slot's height inside that band: the height less the vertical padding.
 double bandSlotHeight(Edge edge);
 
@@ -113,6 +121,8 @@ struct BandSlots {
 /// Slot frames inside a band `bandWidth` wide; y is measured from the
 /// band's bottom (the padding is the same at the top). A slot is absent when
 /// its region is; widths never go negative in a band too narrow for both.
+/// A band with a strip (bandHeight(edge, strip)) uses the same frames: from
+/// its top they sit `strip` lower, wholly below the strip.
 BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar);
 
 /// The controls' slot in a column footer `width` wide; y is measured from
@@ -127,14 +137,43 @@ double topOffset(double safeAreaTop);
 /// `rootHeight` tall whose safe area starts `safeAreaTop` down: what the
 /// bands and gaps leave. Window mode: from the top band's bottom plus kGap
 /// (or the top offset without one) to kGap above the bar (or above the
-/// root's bottom without one). Tabs mode: from the root's top to kGap above
-/// its bar (or the root's bottom). Never negative.
-double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop);
+/// root's bottom without one); a top band is `topStrip` taller (Compact,
+/// whose callers pass safeAreaTop 0: the top row starts at kGap). Tabs
+/// mode: from the root's top to kGap above its bar (or the root's bottom).
+/// Never negative.
+double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip = 0);
 
 /// The height a column's fold (its panels and the gap between them) gets
 /// in a column `column` tall: all of it, or kColumnFooterReserve less with
 /// the controls' footer. Never negative.
 double foldHeight(double column, bool footer);
+
+// The Compact titlebar (P13c, D402-D404).
+/// The strip a top band gets under Compact is at least this tall.
+inline constexpr double kCompactStripMin = 20;
+/// The window buttons' room ends this far past the zoom button.
+inline constexpr double kCompactLightsGap = 8;
+/// The shell's corner button in a header: 28 x 24 (the fold toggle's size),
+/// kGap from the header's trailing edge; the header's own accessory moves
+/// left by this reserve, the button's width and the gap.
+inline constexpr double kCompactButtonWidth = 28;
+inline constexpr double kCompactButtonHeight = 24;
+inline constexpr double kCompactButtonReserve = kCompactButtonWidth + kGap;  // 36
+/// In a top band's strip the button is 20 tall.
+inline constexpr double kCompactStripButtonHeight = 20;
+
+/// The room the first column's header keeps at its leading edge for the
+/// window buttons, whose zoom button ends at `zoomMaxX` and the column
+/// starts at `columnMinX` (both in the root's coordinates): up to
+/// kCompactLightsGap past the zoom button, whole points; 0 in full screen
+/// (the buttons are in the hidden titlebar) or when they are hidden.
+double compactLightsRoom(double zoomMaxX, double columnMinX, bool fullScreen, bool buttonsHidden);
+
+/// The strip a top band gets under Compact, from the titlebar's height in
+/// the window (its safe-area top outside full screen): what lies below kGap
+/// (the band's top), at least kCompactStripMin. In full screen the caller
+/// passes the last windowed height, so nothing moves.
+double compactStrip(double windowedSafeTop);
 
 /// A side's width from its stored state: 0 or less means the initial width;
 /// anything else is clamped to the side's minimum and maximum.

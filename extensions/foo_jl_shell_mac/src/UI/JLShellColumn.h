@@ -69,6 +69,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)preparePane;
 /// The toggle is there: pane elements or an overlay.
 @property (nonatomic, readonly) BOOL hasPane;
+/// The pages shown (showPages:), whose header holds the toggle (and, under
+/// the Compact titlebar, what the top row needs, P13c).
+@property (nonatomic, readonly, nullable) JLShellPagesViewController* pages;
 @property (nonatomic, readonly, getter=isPaneOpen) BOOL paneOpen;
 /// Folds the pane open or shut (the toggle and the shell menu).
 - (IBAction)togglePane:(nullable id)sender;
