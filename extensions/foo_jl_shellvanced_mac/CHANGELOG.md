@@ -3,7 +3,7 @@
 ## [0.1.0] - Unreleased
 
 ### Added
-- **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; click still rates.
+- **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; clicking a star now saves the rating (row selection no longer swallows the click) and shows it at once.
 - **Visualizer button support**: Answers PlayVanced's `fb2k.toggleVisualizerView`/`fb2k.visualizerViewQuery` and posts `fb2k.visualizerViewDidChange` {visible, available}.
 - **Scaffold**: Initial component with the `ShellVanced` layout element.
 - **Element hosting**: Embeds AlbumViewVanced via its ui_element; shows a placeholder when it isn't installed.

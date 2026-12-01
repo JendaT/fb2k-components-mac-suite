@@ -452,9 +452,12 @@ bool SVPlaylistPageIsShutDown() { return g_pageShutDown; }
     const NSInteger current = [self rowTextAt:item].rating;
     metadb_handle_list items;
     items.add_item(_handles[item]);
+    const NSInteger rating = star == current ? 0 : star;
     BOOL ok = NO;
-    try { ok = SVSetRating(items, star == current ? 0 : star); } catch (...) {}
-    if (!ok) NSBeep();   // the modify callback refreshes the row on success
+    try { ok = SVSetRating(items, rating); } catch (...) {}
+    if (!ok) { NSBeep(); return; }
+    _rows[item].rating = rating;   // optimistic; the modify callback re-formats the row when it fires
+    cell.rating = rating;
 }
 
 #pragma mark Observers

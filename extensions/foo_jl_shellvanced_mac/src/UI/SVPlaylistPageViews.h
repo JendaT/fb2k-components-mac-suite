@@ -53,6 +53,10 @@ NSImage * _Nullable SVPlaylistSymbol(NSString *name, CGFloat points, NSFontWeigh
 @property (nonatomic) NSInteger rating;      // 0-5
 @property (nonatomic) BOOL playing;
 @property (nonatomic, copy, nullable) void (^onClick)(SVPlaylistRatingCell *cell, NSInteger star);
+// YES for a left mouse-down over the stars. View-based tables keep mouse-downs on non-control
+// subviews for row selection unless validateProposedFirstResponder: says YES; the cell and
+// both track tables use this so star clicks reach the cell.
+- (BOOL)isStarClick:(NSEvent *)event;
 @end
 
 // Full-width rounded hover tint; selection drawn rounded, merged across adjacent selected rows.

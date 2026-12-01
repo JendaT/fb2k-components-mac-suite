@@ -370,12 +370,22 @@ static const CGFloat kSVRatingStarSlot = 14.0;   // per-star click/draw slot
 // Stars are one control: clicks land on the cell, not the image views.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return NO; }   // a click that activates the window never rates
+- (BOOL)isStarClick:(NSEvent *)event {
+    if (event.type != NSEventTypeLeftMouseDown) return NO;
+    const CGFloat x = [self convertPoint:event.locationInWindow fromView:nil].x - 2;
+    return x >= 0 && x < kSVRatingStars * kSVRatingStarSlot;
+}
+- (BOOL)validateProposedFirstResponder:(NSResponder *)responder forEvent:(NSEvent *)event {
+    if ([self isStarClick:event]) return YES;
+    return [super validateProposedFirstResponder:responder forEvent:event];
+}
 - (void)mouseDown:(NSEvent *)event {
     if (event.clickCount > 1) return;   // a double click must not set then clear
     const NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
     const CGFloat x = p.x - 2;
     if (x < 0 || x >= kSVRatingStars * kSVRatingStarSlot) { [super mouseDown:event]; return; }
     if (self.onClick) self.onClick(self, (NSInteger)(x / kSVRatingStarSlot) + 1);
+    [self setHoverStar:0];   // show the result (also a cleared rating); the next move previews again
 }
 // Accessibility: one adjustable-ish element announcing the value.
 - (BOOL)isAccessibilityElement { return YES; }
@@ -422,6 +432,11 @@ static const CGFloat kSVRatingStarSlot = 14.0;   // per-star click/draw slot
 - (void)keyDown:(NSEvent *)event {
     if (self.keyHandler && self.keyHandler(event)) return;
     [super keyDown:event];   // Space included: passed up to the shell / PlayVanced
+}
+// Let star clicks through to the rating cell instead of tracking them as row selection.
+- (BOOL)validateProposedFirstResponder:(NSResponder *)responder forEvent:(NSEvent *)event {
+    if ([responder isKindOfClass:[SVPlaylistRatingCell class]] && [(SVPlaylistRatingCell *)responder isStarClick:event]) return YES;
+    return [super validateProposedFirstResponder:responder forEvent:event];
 }
 // ⌘ shortcuts reach views before the main menu: take ⌘A / ⌘Z / ⇧⌘Z only while focused.
 - (BOOL)performKeyEquivalent:(NSEvent *)event {

@@ -43,6 +43,11 @@ static const t_size kRatingSampleSize = 5;           // handles passed to SVRati
     if (self.keyHandler && self.keyHandler(event)) return;
     [super keyDown:event];
 }
+// Let star clicks through to the rating cell instead of tracking them as row selection.
+- (BOOL)validateProposedFirstResponder:(NSResponder *)responder forEvent:(NSEvent *)event {
+    if ([responder isKindOfClass:[SVPlaylistRatingCell class]] && [(SVPlaylistRatingCell *)responder isStarClick:event]) return YES;
+    return [super validateProposedFirstResponder:responder forEvent:event];
+}
 @end
 
 // Borderless artist link: underlined while hovered.
@@ -416,11 +421,14 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     if (row < 0 || (t_size)row >= _handles.get_count() || (size_t)row >= _ratings.size()) return;
     metadb_handle_list items;
     items.add_item(_handles[(t_size)row]);
+    const NSInteger rating = star == _ratings[(size_t)row] ? 0 : star;
     BOOL ok = NO;
-    try { ok = SVSetRating(items, star == _ratings[(size_t)row] ? 0 : star); } catch (...) {}
+    try { ok = SVSetRating(items, rating); } catch (...) {}
     if (!ok) { NSBeep(); return; }
+    _ratings[(size_t)row] = rating;   // optimistic; the re-reads below confirm it
+    cell.rating = rating;
     __weak SVAlbumPageViewController *weakSelf = self;
-    for (NSNumber *delay in @[@0.15, @0.8])
+    for (NSNumber *delay in @[@0.3, @1.0])
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             [weakSelf sv_refreshAllRatings];
         });
