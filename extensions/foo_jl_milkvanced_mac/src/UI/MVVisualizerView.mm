@@ -89,14 +89,13 @@ NSAttributedString *shadowedString(NSString *text, NSFont *font, NSTextAlignment
     }];
 }
 
-// TEMPORARY render diagnostics (main thread only). At most 4 lines per second.
-void mvDiag(NSString *line) {
-    static double windowStart = 0;
-    static int inWindow = 0;
-    double now = CACurrentMediaTime();
-    if (now - windowStart >= 1.0) { windowStart = now; inWindow = 0; }
-    if (++inWindow > 4 || g_mvShutDown.load()) return;
-    FB2K_console_formatter() << "[MilkVanced diag] " << (line.UTF8String ?: "");
+// TEMPORARY render diagnostics (main thread only). Every call site is bounded by a
+// per-view counter; a process-wide cap of 400 lines is the safety net.
+int g_mvDiagNextId = 0;
+void mvDiagV(int viewId, NSString *line) {
+    static int total = 0;
+    if (++total > 400 || g_mvShutDown.load()) return;
+    FB2K_console_formatter() << "[MilkVanced diag] v" << viewId << " " << (line.UTF8String ?: "");
 }
 
 const char *mvStateName(milk::RenderState s) {
@@ -189,7 +188,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
     // TEMPORARY diagnostics (main thread)
     int _diagDraws, _diagLoads, _diagFails;
-    int _diagLastState;
+    int _diagLastState, _diagId, _diagRepeat, _diagHeartbeats, _diagRenderReads;
+    uint64_t _diagDrawTotal;
     BOOL _diagTickLogged, _diagNoDrawLogged;
     double _diagCreatedAt;
 }
@@ -217,6 +217,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _toleranceHostTicks = (uint64_t)(kFrameToleranceSeconds * CVGetHostClockFrequency());
         _windowObservers = [NSMutableArray array];
         _diagLastState = -1;
+        _diagId = ++g_mvDiagNextId;
         _diagCreatedAt = CACurrentMediaTime();
         _feed = [[MVAudioFeed alloc] init];
         __weak MVVisualizerView *weakSelf = self;
@@ -448,7 +449,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 #pragma mark - Active renderer
 
 - (void)setActiveRenderer:(BOOL)active {
-    if (active != _isActiveRenderer) mvDiag([NSString stringWithFormat:@"setActiveRenderer %d -> %d", (int)_isActiveRenderer, (int)active]);
+    if (active != _isActiveRenderer && _diagRepeat++ < 40) mvDiagV(_diagId, [NSString stringWithFormat:@"setActiveRenderer %d -> %d", (int)_isActiveRenderer, (int)active]);
     _isActiveRenderer = active;
     [self mv_updateRenderState];
 }
@@ -465,7 +466,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         NSSize px = [self convertRectToBacking:self.bounds].size;
         CALayer *layer = self.layer;
         void *layerCtx = [layer isKindOfClass:[NSOpenGLLayer class]] ? ((NSOpenGLLayer *)layer).openGLContext.CGLContextObj : NULL;
-        mvDiag([NSString stringWithFormat:@"prepareOpenGL: backing %.0fx%.0f _cgl=%p view.ctx=%p current=%p layer=%@ layer.ctx=%p",
+        mvDiagV(_diagId, [NSString stringWithFormat:@"prepareOpenGL: backing %.0fx%.0f _cgl=%p view.ctx=%p current=%p layer=%@ layer.ctx=%p",
                 px.width, px.height, _cgl, ctx.CGLContextObj, CGLGetCurrentContext(),
                 layer ? NSStringFromClass([layer class]) : @"nil", layerCtx]);
     }
@@ -487,7 +488,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         }
     }
     if (!_pm) FB2K_console_formatter() << "[MilkVanced] projectM could not initialise OpenGL";
-    mvDiag(_pm ? @"projectM created ok" : @"projectM create FAILED");
+    mvDiagV(_diagId, _pm ? @"projectM created ok" : @"projectM create FAILED");
     [self mv_applyTextureSearchPath];
 
     if (!_link) {
@@ -539,6 +540,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 - (void)drawRect:(NSRect)dirtyRect {
     if (_shutDown) return;
     milk::RenderState state = [self mv_currentState];
+    _diagDrawTotal++;
     if (_diagDraws < 3) {
         _diagDraws++;
         CGLContextObj cur = CGLGetCurrentContext();
@@ -548,7 +550,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
             glGetIntegerv(GL_VIEWPORT, vp);
         }
         NSSize px = [self convertRectToBacking:self.bounds].size;
-        mvDiag([NSString stringWithFormat:@"drawRect #%d: state=%s pm=%d current=%p _cgl=%p same=%d entryDrawFBO=%d viewport=%dx%d backing %.0fx%.0f",
+        mvDiagV(_diagId, [NSString stringWithFormat:@"drawRect #%d: state=%s pm=%d current=%p _cgl=%p same=%d entryDrawFBO=%d viewport=%dx%d backing %.0fx%.0f",
                 _diagDraws, mvStateName(state), _pm != NULL, cur, _cgl, cur == _cgl, fbo, vp[2], vp[3], px.width, px.height]);
     }
     if (state == milk::RenderState::Off) {
@@ -605,13 +607,13 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _inputs.isActiveRenderer = _isActiveRenderer;
     }
     milk::RenderState state = [self mv_currentState];
-    if ((int)state != _diagLastState) {
+    if ((int)state != _diagLastState && _diagRepeat++ < 40) {
         ViewInputs v;
         {
             std::lock_guard<std::mutex> g(_inputsLock);
             v = _inputs;
         }
-        mvDiag([NSString stringWithFormat:@"render state %s -> %s (window=%d hidden=%d mini=%d occluded=%d active=%d playing=%d pm=%d link=%d)",
+        mvDiagV(_diagId, [NSString stringWithFormat:@"render state %s -> %s (window=%d hidden=%d mini=%d occluded=%d active=%d playing=%d pm=%d link=%d)",
                 _diagLastState < 0 ? "none" : mvStateName((milk::RenderState)_diagLastState), mvStateName(state),
                 v.hasWindow, v.viewHidden, v.windowMiniaturized, v.windowOccluded, v.isActiveRenderer,
                 (int)_feed.playing, _pm != NULL, _link != NULL]);
@@ -625,7 +627,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
             _dimView.hidden = YES;
             if (!_linkRunning && _link && _pm) {
                 CVReturn r = CVDisplayLinkStart(_link);
-                mvDiag([NSString stringWithFormat:@"display link start (CVReturn %d)", (int)r]);
+                if (_diagRepeat++ < 40) mvDiagV(_diagId, [NSString stringWithFormat:@"display link start (CVReturn %d)", (int)r]);
                 _linkRunning = YES;
             }
             break;
@@ -642,7 +644,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 - (void)mv_stopLink {
     if (_linkRunning && _link) {
         CVDisplayLinkStop(_link);
-        mvDiag(@"display link stop");
+        if (_diagRepeat++ < 40) mvDiagV(_diagId, @"display link stop");
     }
     _linkRunning = NO;
 }
@@ -682,7 +684,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         if (now == milk::RenderState::Render || now == milk::RenderState::Settle) {
             if (!s->_diagTickLogged) {
                 s->_diagTickLogged = YES;
-                mvDiag([NSString stringWithFormat:@"first display request from link (layer=%@ hidden=%d bounds %.0fx%.0f)",
+                mvDiagV(s->_diagId, [NSString stringWithFormat:@"first display request from link (layer=%@ hidden=%d bounds %.0fx%.0f)",
                         s.layer ? NSStringFromClass([s.layer class]) : @"nil", (int)s.isHiddenOrHasHiddenAncestor,
                         s.bounds.size.width, s.bounds.size.height]);
             }
@@ -718,6 +720,19 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         projectm_pcm_add_float(_pm, _silence.data(), (unsigned)kSilenceFrames, PROJECTM_STEREO);
     }
     projectm_opengl_render_frame(_pm);
+    if (_diagRenderReads < 3) {
+        _diagRenderReads++;
+        GLint fbo = -1, vp[4] = {0, 0, 0, 0};
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+        glGetIntegerv(GL_VIEWPORT, vp);
+        GLubyte px[4] = {0, 0, 0, 0};
+        glReadPixels(vp[2] / 2, vp[3] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        GLenum err = glGetError();
+        GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+        mvDiagV(_diagId, [NSString stringWithFormat:@"rendered frame #%d (%s): centre RGBA=%d,%d,%d,%d drawFBO=%d status=0x%x glError=0x%x viewport=%dx%d layer.opaque=%d view.isOpaque=%d preset=%@",
+                _diagRenderReads, mvStateName(state), px[0], px[1], px[2], px[3], fbo, status, err, vp[2], vp[3],
+                (int)self.layer.opaque, (int)self.isOpaque, _currentPresetPath.lastPathComponent ?: @"(none)"]);
+    }
 }
 
 #pragma mark - Window tracking
@@ -772,9 +787,18 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)mv_housekeeping {
     if (_shutDown) return;
+    if (_diagHeartbeats < 60 && (++_diagHeartbeats % 4) == 0) {   // every 2 s, 15 lines per view
+        NSRect lf = self.layer.frame;
+        mvDiagV(_diagId, [NSString stringWithFormat:@"heartbeat: draws=%llu state=%s active=%d linkRunning=%d pm=%d presets=%zu current=%@ hidden=%d layer=%@ opaque=%d frame=%.0fx%.0f superlayer=%d",
+                (unsigned long long)_diagDrawTotal, mvStateName([self mv_currentState]), (int)_isActiveRenderer,
+                (int)_linkRunning, _pm != NULL, _cycle ? _cycle->size() : (size_t)0,
+                _currentPresetPath.lastPathComponent ?: @"(none)", (int)self.isHiddenOrHasHiddenAncestor,
+                self.layer ? NSStringFromClass([self.layer class]) : @"nil", (int)self.layer.opaque,
+                lf.size.width, lf.size.height, self.layer.superlayer != nil]);
+    }
     if (_diagDraws == 0 && !_diagNoDrawLogged && CACurrentMediaTime() - _diagCreatedAt > 5.0) {
         _diagNoDrawLogged = YES;
-        mvDiag([NSString stringWithFormat:@"no drawRect after 5 s (state=%s pm=%d cgl=%p link=%d running=%d layer=%@)",
+        mvDiagV(_diagId, [NSString stringWithFormat:@"no drawRect after 5 s (state=%s pm=%d cgl=%p link=%d running=%d layer=%@)",
                 mvStateName([self mv_currentState]), _pm != NULL, _cgl, _link != NULL, (int)_linkRunning,
                 self.layer ? NSStringFromClass([self.layer class]) : @"nil"]);
     }
@@ -824,7 +848,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
     uint32_t seed = (uint32_t)(uint64_t)([NSDate date].timeIntervalSince1970 * 1000.0);
     _cycle = std::make_unique<milk::PresetCycle>(*sorted, seed);
-    mvDiag([NSString stringWithFormat:@"scan: %zu presets in %@ (pm=%d)", sorted->size(), folder, _pm != NULL]);
+    mvDiagV(_diagId, [NSString stringWithFormat:@"scan: %zu presets in %@ (pm=%d)", sorted->size(), folder, _pm != NULL]);
     _shuffle = MVShuffle();
     _cycle->setShuffle(_shuffle);
 
@@ -902,7 +926,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     }
     if (_diagLoads < 5) {
         _diagLoads++;
-        mvDiag([NSString stringWithFormat:@"preset load #%d %@: %@%@", _diagLoads, path.lastPathComponent,
+        mvDiagV(_diagId, [NSString stringWithFormat:@"preset load #%d %@: %@%@", _diagLoads, path.lastPathComponent,
                 _syncFailed ? @"FAILED " : @"ok", _syncFailMessage ?: @""]);
     }
     return !_syncFailed;
@@ -922,7 +946,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 - (void)mv_presetFailed:(const char *)file message:(const char *)message {
     if (_diagFails < 5 && NSThread.isMainThread) {
         _diagFails++;
-        mvDiag([NSString stringWithFormat:@"failure callback #%d (sync=%d): %s: %s", _diagFails, (int)_loadingSync,
+        mvDiagV(_diagId, [NSString stringWithFormat:@"failure callback #%d (sync=%d): %s: %s", _diagFails, (int)_loadingSync,
                 file ?: "", message ?: ""]);
     }
     if (_loadingSync) {
