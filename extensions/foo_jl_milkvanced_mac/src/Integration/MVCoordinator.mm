@@ -10,6 +10,7 @@
 #import <objc/runtime.h>
 
 #include "../Core/RendererSelectCore.h"
+#include "../fb2k_sdk.h"
 
 #include <vector>
 
@@ -147,6 +148,21 @@ static BOOL MVCoordinatorUsable(void) {
     }
     int winner = milk::pickActiveRenderer(candidates, current, windowIndex);
     MVVisualizerView *active = winner >= 0 ? views[(NSUInteger)winner] : nil;
+    static int diagLines = 0;   // TEMPORARY diagnostics
+    if (diagLines < 40) {
+        diagLines++;
+        NSMutableString *line = [NSMutableString stringWithFormat:@"reconcile: %lu views, current=%d window=%d -> winner=%d;",
+                                 (unsigned long)views.count, current, windowIndex, winner];
+        for (NSUInteger i = 0; i < views.count; i++) {
+            MVVisualizerView *v = views[i];
+            NSWindow *w = v.window;
+            [line appendFormat:@" [%lu %p visible=%d seq=%llu window=%d hidden=%d winVisible=%d mini=%d occlusionVisible=%d active=%d]",
+                (unsigned long)i, v, (int)candidates[i].visible, candidates[i].shownSeq, w != nil,
+                (int)v.isHiddenOrHasHiddenAncestor, (int)w.isVisible, (int)w.isMiniaturized,
+                (int)((w.occlusionState & NSWindowOcclusionStateVisible) != 0), (int)v.isActiveRenderer];
+        }
+        if (!g_mvShutDown.load()) FB2K_console_formatter() << "[MilkVanced diag] " << line.UTF8String;
+    }
     _active = active;
 
     // Deactivate first so two views never render at once.

@@ -1,0 +1,34 @@
+--- a/src/libprojectM/ProjectM.cpp
++++ b/src/libprojectM/ProjectM.cpp
+@@ -98,6 +98,13 @@
+         return;
+     }
+ 
++    // MilkVanced patch: draw the final image into the framebuffer the caller had bound
++    // (a CAOpenGLLayer renders through its own FBO, not 0).
++    GLint targetDrawFramebuffer = 0;
++    GLint targetReadFramebuffer = 0;
++    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &targetDrawFramebuffer);
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &targetReadFramebuffer);
++
+     // Update FPS and other timer values.
+     m_timeKeeper->UpdateTimers();
+ 
+@@ -167,7 +174,7 @@
+     m_activePreset->RenderFrame(audioData, renderContext);
+ 
+     // ToDo: Allow external apps to provide a custom target framebuffer.
+-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(targetDrawFramebuffer));
+     glViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
+ 
+ #ifdef USE_GLES
+@@ -187,6 +194,8 @@
+         m_textureCopier->Draw(m_activePreset->OutputTexture(), false, false);
+     }
+ 
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(targetReadFramebuffer));
++
+     m_frameCount++;
+     m_previousFrameVolume = audioData.vol;
+ }

@@ -2,8 +2,8 @@
 //  MVVisualizerView.h
 //  foo_jl_milkvanced_mac
 //
-//  NSOpenGLView rendering MilkDrop presets with libprojectM, fed by the
-//  foobar2000 visualisation stream. Main thread API.
+//  View rendering MilkDrop presets with libprojectM (through a CAOpenGLLayer), fed
+//  by the foobar2000 visualisation stream. Main thread API.
 //
 
 #pragma once
@@ -12,10 +12,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-@interface MVVisualizerView : NSOpenGLView
-#pragma clang diagnostic pop
+@interface MVVisualizerView : NSView
 
 - (instancetype)initWithFrame:(NSRect)frameRect;
 
@@ -30,6 +27,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)showOverlayMessage:(nullable NSString *)message
                buttonTitle:(nullable NSString *)title
                     action:(nullable void (^)(void))action;
+
+// Called after the view's own visibility inputs may have changed (moved to a window,
+// hidden/unhidden directly or through an ancestor, window occlusion/miniaturise).
+@property (nonatomic, copy, nullable) void (^onVisibilityChanged)(void);
 
 // "Open in Window" button (bottom right), shown on hover only when set.
 @property (nonatomic, copy, nullable) void (^onOpenInWindow)(void);

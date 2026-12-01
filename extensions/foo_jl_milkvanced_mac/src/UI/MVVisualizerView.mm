@@ -2,13 +2,18 @@
 //  MVVisualizerView.mm
 //  foo_jl_milkvanced_mac
 //
+//  Rendering surface: a layer-hosting child view whose layer is an MVGLLayer
+//  (CAOpenGLLayer, synchronous). Core Animation creates the CGL context, makes it
+//  current, binds its own target framebuffer (not 0) and calls -drawInCGLContext:
+//  on the main thread; projectM is patched to draw into that framebuffer
+//  (patches/projectm-4.1.8-target-framebuffer.patch).
+//
 //  Threading:
 //  - Main thread: AppKit, foobar2000 services, config, preset scanning results,
-//    preset loads (under the CGL lock with the context current), render-gate inputs.
+//    preset loads (under the CGL lock with the context current), render-gate inputs,
+//    and the layer's draw callbacks.
 //  - CVDisplayLink thread: a clock only. It evaluates the render gate from the snapshot
 //    + feed atomics and posts one coalesced main-thread display request. No GL work.
-//  - Drawing happens in -drawRect:, which the view's NSOpenGLLayer calls on the main
-//    thread inside its own draw pass and then presents (no CGLFlushDrawable here).
 //
 
 #import "MVVisualizerView.h"
@@ -31,7 +36,7 @@
 #include <memory>
 #include <mutex>
 
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"   // NSOpenGL* / CGL are deprecated but required here
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"   // CGL / CAOpenGLLayer are deprecated but required here
 
 namespace {
 
@@ -114,6 +119,77 @@ const char *mvStateName(milk::RenderState s) {
 - (void)mv_tickFromDisplayLink:(uint64_t)hostTime;
 - (void)mv_shutdown;
 - (void)mv_presetFailed:(const char *)file message:(const char *)message;
+// MVGLLayer callbacks (main thread)
+- (void)mv_layerCreatedContext:(CGLContextObj)ctx;
+- (void)mv_layerReleasingContext:(CGLContextObj)ctx;
+- (BOOL)mv_layerCanDraw;
+- (void)mv_layerDrawInContext:(CGLContextObj)ctx;
+@end
+
+#pragma mark - MVGLLayer
+
+@interface MVGLLayer : CAOpenGLLayer
+@property (nonatomic, weak) MVVisualizerView *owner;
+@end
+
+@implementation MVGLLayer
+
+- (CGLPixelFormatObj)copyCGLPixelFormatForDisplayMask:(uint32_t)mask {
+    CGLPixelFormatAttribute attrs[] = {
+        kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
+        kCGLPFAAccelerated,
+        kCGLPFADisplayMask, (CGLPixelFormatAttribute)mask,
+        kCGLPFAColorSize, (CGLPixelFormatAttribute)24,
+        kCGLPFAAlphaSize, (CGLPixelFormatAttribute)8,
+        kCGLPFADepthSize, (CGLPixelFormatAttribute)24,
+        (CGLPixelFormatAttribute)0
+    };
+    CGLPixelFormatObj pf = NULL;
+    GLint count = 0;
+    if (CGLChoosePixelFormat(attrs, &pf, &count) != kCGLNoError || !pf) {
+        attrs[3] = (CGLPixelFormatAttribute)0;   // drop the display mask and everything after
+        pf = NULL;
+        CGLChoosePixelFormat(attrs, &pf, &count);
+    }
+    return pf;
+}
+
+- (CGLContextObj)copyCGLContextForPixelFormat:(CGLPixelFormatObj)pf {
+    CGLContextObj ctx = [super copyCGLContextForPixelFormat:pf];
+    if (ctx) [self.owner mv_layerCreatedContext:ctx];
+    return ctx;
+}
+
+- (void)releaseCGLContext:(CGLContextObj)ctx {
+    [self.owner mv_layerReleasingContext:ctx];
+    [super releaseCGLContext:ctx];
+}
+
+- (BOOL)canDrawInCGLContext:(CGLContextObj)ctx
+                pixelFormat:(CGLPixelFormatObj)pf
+               forLayerTime:(CFTimeInterval)t
+                displayTime:(const CVTimeStamp *)ts {
+    MVVisualizerView *owner = self.owner;
+    return owner ? [owner mv_layerCanDraw] : NO;
+}
+
+- (void)drawInCGLContext:(CGLContextObj)ctx
+             pixelFormat:(CGLPixelFormatObj)pf
+            forLayerTime:(CFTimeInterval)t
+             displayTime:(const CVTimeStamp *)ts {
+    [self.owner mv_layerDrawInContext:ctx];
+    [super drawInCGLContext:ctx pixelFormat:pf forLayerTime:t displayTime:ts];   // flushes
+}
+
+@end
+
+// Layer-hosting view for the GL layer; never takes mouse events (they go to the visualizer view).
+@interface MVGLHostView : NSView
+@end
+
+@implementation MVGLHostView
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isOpaque { return YES; }
 @end
 
 static CVReturn MVDisplayLinkCallback(CVDisplayLinkRef, const CVTimeStamp *, const CVTimeStamp *outputTime,
@@ -132,11 +208,21 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 }
 
 @implementation MVVisualizerView {
-    // GL / projectM (guarded by the CGL lock)
+    // GL surface
+    MVGLHostView *_glHost;
+    MVGLLayer *_glLayer;
+
+    // GL / projectM (guarded by the CGL lock). _cgl is the layer's context (retained).
     CGLContextObj _cgl;
     projectm_handle _pm;
+    size_t _pmWidth, _pmHeight;
     std::vector<float> _audio;     // render scratch
     std::vector<float> _silence;
+
+    // One-shot layer draws while the clock is stopped (main thread)
+    BOOL _offClearPending;
+    BOOL _frozenFramePending;
+    int _lastState;                // milk::RenderState of the last mv_updateRenderState, -1 = none
 
     // Display link (main thread)
     CVDisplayLinkRef _link;
@@ -188,26 +274,14 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
     // TEMPORARY diagnostics (main thread)
     int _diagDraws, _diagLoads, _diagFails;
-    int _diagLastState, _diagId, _diagRepeat, _diagHeartbeats, _diagRenderReads;
+    int _diagLastState, _diagId, _diagRepeat, _diagHeartbeats, _diagRenderReads, _diagCanDraw;
     uint64_t _diagDrawTotal;
     BOOL _diagTickLogged, _diagNoDrawLogged;
     double _diagCreatedAt;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
-    NSOpenGLPixelFormatAttribute attrs[] = {
-        NSOpenGLPFAOpenGLProfile, NSOpenGLProfileVersion3_2Core,
-        NSOpenGLPFADoubleBuffer,
-        NSOpenGLPFAAccelerated,
-        NSOpenGLPFAAllowOfflineRenderers,
-        NSOpenGLPFAColorSize, 24,
-        NSOpenGLPFAAlphaSize, 8,
-        NSOpenGLPFADepthSize, 24,
-        0
-    };
-    NSOpenGLPixelFormat *pf = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
-    if ((self = [super initWithFrame:frameRect pixelFormat:pf])) {
-        self.wantsBestResolutionOpenGLSurface = YES;
+    if ((self = [super initWithFrame:frameRect])) {
         self.wantsLayer = YES;
         _silence.assign(kSilenceFrames * 2, 0.0f);
         _stateCheckPending.store(false);
@@ -215,14 +289,17 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _nextDueHostTime = 0;
         _frameHostTicks = (uint64_t)(kFrameIntervalSeconds * CVGetHostClockFrequency());
         _toleranceHostTicks = (uint64_t)(kFrameToleranceSeconds * CVGetHostClockFrequency());
+        _lastState = -1;
         _windowObservers = [NSMutableArray array];
         _diagLastState = -1;
+        _diagCanDraw = -1;
         _diagId = ++g_mvDiagNextId;
         _diagCreatedAt = CACurrentMediaTime();
         _feed = [[MVAudioFeed alloc] init];
         __weak MVVisualizerView *weakSelf = self;
         _feed.onPlaybackStateChange = ^{ [weakSelf mv_updateRenderState]; };
 
+        [self mv_buildGLSurface];
         [self mv_buildOverlay];
 
         _configObserver = [[NSNotificationCenter defaultCenter]
@@ -245,6 +322,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     if (_cgl) { CGLReleaseContext(_cgl); _cgl = NULL; }
 }
 
+- (BOOL)isOpaque { return YES; }
+
 // Stops rendering and destroys projectM. No foobar2000 calls (safe from dealloc).
 - (void)mv_teardown {
     [_housekeeping invalidate];
@@ -260,14 +339,18 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     if (_link) CVDisplayLinkStop(_link);
     _linkRunning = NO;
 
-    if (_cgl) {
-        ScopedCGL lock(_cgl);
-        if (_pm) {
-            projectm_set_preset_switch_failed_event_callback(_pm, NULL, NULL);
-            projectm_destroy(_pm);
-            _pm = NULL;
-        }
-    }
+    _glLayer.owner = nil;   // no more draws or context callbacks
+    [self mv_destroyProjectM];
+}
+
+// Main thread. Destroys projectM in its context (outside a layer draw).
+- (void)mv_destroyProjectM {
+    if (!_cgl || !_pm) return;
+    ScopedCGL lock(_cgl);
+    projectm_set_preset_switch_failed_event_callback(_pm, NULL, NULL);
+    projectm_destroy(_pm);
+    _pm = NULL;
+    _pmWidth = _pmHeight = 0;
 }
 
 - (void)mv_shutdown {
@@ -276,6 +359,41 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     [self mv_teardown];
     [_feed shutdown];
     _cycle.reset();
+}
+
+#pragma mark - GL surface
+
+- (void)mv_buildGLSurface {
+    _glLayer = [MVGLLayer layer];
+    _glLayer.owner = self;
+    _glLayer.asynchronous = NO;
+    _glLayer.needsDisplayOnBoundsChange = YES;
+    _glLayer.opaque = YES;
+    _glLayer.backgroundColor = [NSColor blackColor].CGColor;
+    _glLayer.contentsScale = NSScreen.mainScreen.backingScaleFactor ?: 1.0;
+
+    _glHost = [[MVGLHostView alloc] initWithFrame:self.bounds];
+    _glHost.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _glHost.layer = _glLayer;     // layer first, then wantsLayer: a layer-hosting view
+    _glHost.wantsLayer = YES;
+    [self addSubview:_glHost];
+}
+
+- (void)mv_requestLayerDisplay {
+    [_glLayer setNeedsDisplay];
+}
+
+- (void)mv_updateContentsScale {
+    CGFloat scale = self.window.backingScaleFactor;
+    if (scale <= 0) scale = NSScreen.mainScreen.backingScaleFactor ?: 1.0;
+    if (_glLayer.contentsScale != scale) _glLayer.contentsScale = scale;
+}
+
+// Backing scale changes (Retina <-> non-Retina display) resize the drawable without a bounds change.
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    [self mv_updateContentsScale];
+    [self mv_requestLayerDisplay];
 }
 
 #pragma mark - Overlay
@@ -449,124 +567,133 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 #pragma mark - Active renderer
 
 - (void)setActiveRenderer:(BOOL)active {
-    if (active != _isActiveRenderer && _diagRepeat++ < 40) mvDiagV(_diagId, [NSString stringWithFormat:@"setActiveRenderer %d -> %d", (int)_isActiveRenderer, (int)active]);
+    if (active != _isActiveRenderer && _diagRepeat++ < 40)
+        mvDiagV(_diagId, [NSString stringWithFormat:@"setActiveRenderer %d -> %d", (int)_isActiveRenderer, (int)active]);
     _isActiveRenderer = active;
     [self mv_updateRenderState];
 }
 
-#pragma mark - GL setup
+#pragma mark - Layer callbacks (main thread)
 
-- (void)prepareOpenGL {
-    [super prepareOpenGL];
-    NSOpenGLContext *ctx = self.openGLContext;
-    GLint swap = 1;
-    [ctx setValues:&swap forParameter:NSOpenGLContextParameterSwapInterval];
-    if (!_cgl) _cgl = CGLRetainContext(ctx.CGLContextObj);
-    {
-        NSSize px = [self convertRectToBacking:self.bounds].size;
-        CALayer *layer = self.layer;
-        void *layerCtx = [layer isKindOfClass:[NSOpenGLLayer class]] ? ((NSOpenGLLayer *)layer).openGLContext.CGLContextObj : NULL;
-        mvDiagV(_diagId, [NSString stringWithFormat:@"prepareOpenGL: backing %.0fx%.0f _cgl=%p view.ctx=%p current=%p layer=%@ layer.ctx=%p",
-                px.width, px.height, _cgl, ctx.CGLContextObj, CGLGetCurrentContext(),
-                layer ? NSStringFromClass([layer class]) : @"nil", layerCtx]);
+- (void)mv_layerCreatedContext:(CGLContextObj)ctx {
+    if (ctx == _cgl) return;
+    mvDiagV(_diagId, [NSString stringWithFormat:@"layer context created %p (previous %p, pm=%d)", ctx, _cgl, _pm != NULL]);
+    NSString *reload = nil;
+    if (_cgl) {
+        if (_pm) reload = _currentPresetPath;
+        [self mv_destroyProjectM];   // lives in the old context
+        CGLReleaseContext(_cgl);
     }
+    _cgl = CGLRetainContext(ctx);
+    if (reload) {
+        _currentPresetPath = nil;
+        _needsInitialLoad = YES;     // reloaded once projectM exists in the new context
+    }
+}
 
+- (void)mv_layerReleasingContext:(CGLContextObj)ctx {
+    if (ctx != _cgl) return;
+    mvDiagV(_diagId, [NSString stringWithFormat:@"layer context released %p (pm=%d)", ctx, _pm != NULL]);
+    if (_pm && _currentPresetPath) _needsInitialLoad = YES;
+    _currentPresetPath = nil;
+    [self mv_destroyProjectM];
+    CGLReleaseContext(_cgl);
+    _cgl = NULL;
+}
+
+- (BOOL)mv_layerCanDraw {
+    BOOL can = NO;
+    if (!_shutDown && !g_mvShutDown.load()) {
+        switch ([self mv_currentState]) {
+            case milk::RenderState::Render:
+            case milk::RenderState::Settle: can = YES; break;
+            case milk::RenderState::Frozen: can = _frozenFramePending; break;
+            case milk::RenderState::Off: can = _offClearPending; break;
+        }
+    }
+    if ((int)can != _diagCanDraw && _diagRepeat++ < 40) {
+        mvDiagV(_diagId, [NSString stringWithFormat:@"canDraw -> %d (state=%s)", (int)can, mvStateName([self mv_currentState])]);
+        _diagCanDraw = (int)can;
+    }
+    return can;
+}
+
+// Core Animation has made ctx current, locked it and bound its target framebuffer.
+- (void)mv_layerDrawInContext:(CGLContextObj)ctx {
     if (_shutDown || g_mvShutDown.load()) return;
-
-    {
-        ScopedCGL lock(_cgl);
-        if (!_pm) {
-            _pm = projectm_create();
-            if (_pm) {
-                projectm_set_soft_cut_duration(_pm, kSoftCutSeconds);
-                projectm_set_preset_duration(_pm, kPresetDurationSeconds);
-                projectm_set_hard_cut_enabled(_pm, false);
-                projectm_set_preset_switch_failed_event_callback(_pm, MVPresetSwitchFailed, (__bridge void *)self);
-                NSSize px = [self convertRectToBacking:self.bounds].size;
-                projectm_set_window_size(_pm, (size_t)MAX(px.width, 1.0), (size_t)MAX(px.height, 1.0));
-            }
-        }
-    }
-    if (!_pm) FB2K_console_formatter() << "[MilkVanced] projectM could not initialise OpenGL";
-    mvDiagV(_diagId, _pm ? @"projectM created ok" : @"projectM create FAILED");
-    [self mv_applyTextureSearchPath];
-
-    if (!_link) {
-        _linkCtx = new LinkContext();
-        _linkCtx->view = self;
-        if (CVDisplayLinkCreateWithActiveCGDisplays(&_link) == kCVReturnSuccess) {
-            CVDisplayLinkSetOutputCallback(_link, MVDisplayLinkCallback, _linkCtx);
-            CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(_link, _cgl, self.pixelFormat.CGLPixelFormatObj);
-        } else {
-            _link = NULL;
-        }
-    }
-
-    if (_needsInitialLoad && _cycle && !_cycle->empty()) {
-        _needsInitialLoad = NO;
-        [self mv_loadIndex:_cycle->current() smooth:NO];
-    }
-    [self mv_updateRenderState];
-}
-
-- (void)update {
-    if (_cgl) CGLLockContext(_cgl);
-    [super update];
-    if (_cgl) CGLUnlockContext(_cgl);
-}
-
-- (void)reshape {
-    [super reshape];
-    [self mv_updateProjectMSize];
-}
-
-// Backing scale changes (Retina <-> non-Retina display) resize the drawable without a bounds change.
-- (void)viewDidChangeBackingProperties {
-    [super viewDidChangeBackingProperties];
-    [self mv_updateProjectMSize];
-    [self setNeedsDisplay:YES];
-}
-
-// Main thread. Sizes projectM to the current backing pixel size.
-- (void)mv_updateProjectMSize {
-    if (!_cgl || !_pm) return;
-    NSSize px = [self convertRectToBacking:self.bounds].size;
-    ScopedCGL lock(_cgl);
-    if (_pm) projectm_set_window_size(_pm, (size_t)MAX(px.width, 1.0), (size_t)MAX(px.height, 1.0));
-}
-
-// Called by the view's NSOpenGLLayer on the main thread inside its draw pass; the layer
-// presents the result. Off clears to black so the presented buffer is defined.
-- (void)drawRect:(NSRect)dirtyRect {
-    if (_shutDown) return;
+    if (ctx != _cgl) [self mv_layerCreatedContext:ctx];
     milk::RenderState state = [self mv_currentState];
     _diagDrawTotal++;
+
+    CGFloat scale = _glLayer.contentsScale > 0 ? _glLayer.contentsScale : 1.0;
+    NSSize sz = _glLayer.bounds.size;
+    size_t w = (size_t)MAX(sz.width * scale, 1.0), h = (size_t)MAX(sz.height * scale, 1.0);
+
     if (_diagDraws < 3) {
         _diagDraws++;
-        CGLContextObj cur = CGLGetCurrentContext();
         GLint fbo = -1, vp[4] = {0, 0, 0, 0};
-        if (cur) {
-            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
-            glGetIntegerv(GL_VIEWPORT, vp);
-        }
-        NSSize px = [self convertRectToBacking:self.bounds].size;
-        mvDiagV(_diagId, [NSString stringWithFormat:@"drawRect #%d: state=%s pm=%d current=%p _cgl=%p same=%d entryDrawFBO=%d viewport=%dx%d backing %.0fx%.0f",
-                _diagDraws, mvStateName(state), _pm != NULL, cur, _cgl, cur == _cgl, fbo, vp[2], vp[3], px.width, px.height]);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+        glGetIntegerv(GL_VIEWPORT, vp);
+        mvDiagV(_diagId, [NSString stringWithFormat:@"layer draw #%d: state=%s pm=%d current==ctx %d entryDrawFBO=%d viewport=%dx%d size %zux%zu (scale %.1f)",
+                _diagDraws, mvStateName(state), _pm != NULL, CGLGetCurrentContext() == ctx, fbo, vp[2], vp[3], w, h, scale]);
     }
+
     if (state == milk::RenderState::Off) {
-        if (_cgl) {
-            ScopedCGL lock(_cgl);
-            glClearColor(0, 0, 0, 1);
-            glClear(GL_COLOR_BUFFER_BIT);
-        }
+        _offClearPending = NO;
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
         return;
     }
+    if (!_pm) [self mv_createProjectMWidth:w height:h];
+    if (!_pm) {
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        return;
+    }
+    if (w != _pmWidth || h != _pmHeight) {
+        _pmWidth = w;
+        _pmHeight = h;
+        projectm_set_window_size(_pm, w, h);
+    }
+    if (state == milk::RenderState::Frozen) _frozenFramePending = NO;
     [self mv_drawFrameWithState:state];
+}
+
+// Inside a layer draw (context current and locked).
+- (void)mv_createProjectMWidth:(size_t)w height:(size_t)h {
+    _pm = projectm_create();
+    if (_pm) {
+        projectm_set_soft_cut_duration(_pm, kSoftCutSeconds);
+        projectm_set_preset_duration(_pm, kPresetDurationSeconds);
+        projectm_set_hard_cut_enabled(_pm, false);
+        projectm_set_preset_switch_failed_event_callback(_pm, MVPresetSwitchFailed, (__bridge void *)self);
+        projectm_set_window_size(_pm, w, h);
+        _pmWidth = w;
+        _pmHeight = h;
+        if (_scannedFolder) {
+            const char *paths[] = { _scannedFolder.fileSystemRepresentation };
+            projectm_set_texture_search_paths(_pm, paths, 1);
+        }
+    } else if (!g_mvShutDown.load()) {
+        FB2K_console_formatter() << "[MilkVanced] projectM could not initialise OpenGL";
+    }
+    mvDiagV(_diagId, [NSString stringWithFormat:@"projectM %@ in context %p (%zux%zu)", _pm ? @"created" : @"create FAILED", _cgl, w, h]);
+    if (_pm && _needsInitialLoad) {
+        // Load outside the layer draw: preset loads take the context lock themselves.
+        __weak MVVisualizerView *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_initialLoad]; });
+    }
+}
+
+- (void)mv_initialLoad {
+    if (_shutDown || !_pm || !_needsInitialLoad || !_cycle || _cycle->empty()) return;
+    _needsInitialLoad = NO;
+    [self mv_loadIndex:_cycle->current() smooth:NO];
 }
 
 // Rebuilds projectM's texture manager (GL calls), so the context must be current.
 - (void)mv_applyTextureSearchPath {
-    if (!_cgl || !_scannedFolder) return;
+    if (!_cgl || !_pm || !_scannedFolder) return;
     ScopedCGL lock(_cgl);
     if (_pm) {
         const char *paths[] = { _scannedFolder.fileSystemRepresentation };
@@ -619,26 +746,52 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
                 (int)_feed.playing, _pm != NULL, _link != NULL]);
         _diagLastState = (int)state;
     }
+    BOOL changed = ((int)state != _lastState);
+    _lastState = (int)state;
     _feed.pulling = (state == milk::RenderState::Render);
     switch (state) {
         case milk::RenderState::Render:
         case milk::RenderState::Settle:
             _frozenShown = NO;
             _dimView.hidden = YES;
-            if (!_linkRunning && _link && _pm) {
-                CVReturn r = CVDisplayLinkStart(_link);
-                if (_diagRepeat++ < 40) mvDiagV(_diagId, [NSString stringWithFormat:@"display link start (CVReturn %d)", (int)r]);
-                _linkRunning = YES;
-            }
+            [self mv_startLink];
+            if (changed) [self mv_requestLayerDisplay];
             break;
         case milk::RenderState::Off:
             _frozenShown = NO;
             [self mv_stopLink];
+            if (changed) {
+                _offClearPending = YES;   // one black frame, so a later show never flashes a stale one
+                [self mv_requestLayerDisplay];
+            }
             break;
         case milk::RenderState::Frozen:
             [self mv_freeze];
             break;
     }
+}
+
+- (void)mv_startLink {
+    if (_linkRunning) return;
+    if (!_link) {
+        if (CVDisplayLinkCreateWithActiveCGDisplays(&_link) != kCVReturnSuccess) {
+            _link = NULL;
+            return;
+        }
+        if (!_linkCtx) _linkCtx = new LinkContext();
+        _linkCtx->view = self;
+        CVDisplayLinkSetOutputCallback(_link, MVDisplayLinkCallback, _linkCtx);
+        [self mv_pointLinkAtScreen];
+    }
+    CVReturn r = CVDisplayLinkStart(_link);
+    if (_diagRepeat++ < 40) mvDiagV(_diagId, [NSString stringWithFormat:@"display link start (CVReturn %d)", (int)r]);
+    _linkRunning = (r == kCVReturnSuccess);
+}
+
+- (void)mv_pointLinkAtScreen {
+    if (!_link) return;
+    NSNumber *screenNumber = self.window.screen.deviceDescription[@"NSScreenNumber"];
+    if (screenNumber) CVDisplayLinkSetCurrentCGDisplay(_link, (CGDirectDisplayID)screenNumber.unsignedIntValue);
 }
 
 - (void)mv_stopLink {
@@ -655,7 +808,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     if (_frozenShown) return;
     _frozenShown = YES;
     _dimView.hidden = NO;
-    if (_pm) [self setNeedsDisplay:YES];
+    _frozenFramePending = YES;
+    [self mv_requestLayerDisplay];
 }
 
 #pragma mark - Rendering
@@ -684,11 +838,10 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         if (now == milk::RenderState::Render || now == milk::RenderState::Settle) {
             if (!s->_diagTickLogged) {
                 s->_diagTickLogged = YES;
-                mvDiagV(s->_diagId, [NSString stringWithFormat:@"first display request from link (layer=%@ hidden=%d bounds %.0fx%.0f)",
-                        s.layer ? NSStringFromClass([s.layer class]) : @"nil", (int)s.isHiddenOrHasHiddenAncestor,
-                        s.bounds.size.width, s.bounds.size.height]);
+                mvDiagV(s->_diagId, [NSString stringWithFormat:@"first display request from link (hidden=%d bounds %.0fx%.0f)",
+                        (int)s.isHiddenOrHasHiddenAncestor, s.bounds.size.width, s.bounds.size.height]);
             }
-            [s setNeedsDisplay:YES];
+            [s mv_requestLayerDisplay];
         } else {
             [s mv_updateRenderState];   // Frozen -> final display + stop; Off -> stop
         }
@@ -701,11 +854,9 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_updateRenderState]; });
 }
 
-// Main thread, from drawRect. Feeds audio (or silence) and renders one frame under the
-// context lock. No buffer flush: the layer presents.
+// Inside a layer draw (context current and locked, target framebuffer bound).
+// Feeds audio (or silence) and renders one frame; the layer flushes.
 - (void)mv_drawFrameWithState:(milk::RenderState)state {
-    if (!_cgl || !_pm) return;
-    ScopedCGL lock(_cgl);
     if (state == milk::RenderState::Render) {
         size_t frames = 0;
         if ([_feed copyLatestStereoFrames:_audio frames:&frames]) {
@@ -729,9 +880,9 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         glReadPixels(vp[2] / 2, vp[3] / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
         GLenum err = glGetError();
         GLenum status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
-        mvDiagV(_diagId, [NSString stringWithFormat:@"rendered frame #%d (%s): centre RGBA=%d,%d,%d,%d drawFBO=%d status=0x%x glError=0x%x viewport=%dx%d layer.opaque=%d view.isOpaque=%d preset=%@",
+        mvDiagV(_diagId, [NSString stringWithFormat:@"rendered frame #%d (%s): centre RGBA=%d,%d,%d,%d drawFBO=%d status=0x%x glError=0x%x viewport=%dx%d preset=%@",
                 _diagRenderReads, mvStateName(state), px[0], px[1], px[2], px[3], fbo, status, err, vp[2], vp[3],
-                (int)self.layer.opaque, (int)self.isOpaque, _currentPresetPath.lastPathComponent ?: @"(none)"]);
+                _currentPresetPath.lastPathComponent ?: @"(none)"]);
     }
 }
 
@@ -755,7 +906,11 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
                                           NSWindowDidMiniaturizeNotification,
                                           NSWindowDidDeminiaturizeNotification]) {
             [_windowObservers addObject:[nc addObserverForName:name object:w queue:[NSOperationQueue mainQueue]
-                                                    usingBlock:^(NSNotification *) { [weakSelf mv_updateRenderState]; }]];
+                                                    usingBlock:^(NSNotification *) {
+                MVVisualizerView *s = weakSelf;
+                [s mv_updateRenderState];
+                if (s.onVisibilityChanged) s.onVisibilityChanged();
+            }]];
         }
         [_windowObservers addObject:[nc addObserverForName:NSWindowDidChangeScreenNotification object:w
                                                      queue:[NSOperationQueue mainQueue]
@@ -764,43 +919,47 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
             [weakSelf mv_housekeeping];
         }];
         [[NSRunLoop mainRunLoop] addTimer:_housekeeping forMode:NSRunLoopCommonModes];
+        [self mv_updateContentsScale];
+        [self mv_pointLinkAtScreen];
         if (_isActiveRenderer) [w makeFirstResponder:self];
     }
     [self mv_updateRenderState];
+    if (_onVisibilityChanged) _onVisibilityChanged();
 }
 
 - (void)viewDidHide {
     [super viewDidHide];
     [self mv_updateRenderState];
+    if (_onVisibilityChanged) _onVisibilityChanged();
 }
 
 - (void)viewDidUnhide {
     [super viewDidUnhide];
     [self mv_updateRenderState];
+    if (_onVisibilityChanged) _onVisibilityChanged();
 }
 
 - (void)mv_screenChanged {
-    if (_link && _cgl) CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(_link, _cgl, self.pixelFormat.CGLPixelFormatObj);
-    [self mv_updateProjectMSize];
+    [self mv_pointLinkAtScreen];
+    [self mv_updateContentsScale];
+    [self mv_requestLayerDisplay];
     [self mv_updateRenderState];
 }
 
 - (void)mv_housekeeping {
     if (_shutDown) return;
     if (_diagHeartbeats < 60 && (++_diagHeartbeats % 4) == 0) {   // every 2 s, 15 lines per view
-        NSRect lf = self.layer.frame;
-        mvDiagV(_diagId, [NSString stringWithFormat:@"heartbeat: draws=%llu state=%s active=%d linkRunning=%d pm=%d presets=%zu current=%@ hidden=%d layer=%@ opaque=%d frame=%.0fx%.0f superlayer=%d",
+        NSRect lf = _glLayer.frame;
+        mvDiagV(_diagId, [NSString stringWithFormat:@"heartbeat: draws=%llu state=%s active=%d linkRunning=%d pm=%d presets=%zu current=%@ hidden=%d glLayer=%.0fx%.0f scale=%.1f superlayer=%d",
                 (unsigned long long)_diagDrawTotal, mvStateName([self mv_currentState]), (int)_isActiveRenderer,
                 (int)_linkRunning, _pm != NULL, _cycle ? _cycle->size() : (size_t)0,
                 _currentPresetPath.lastPathComponent ?: @"(none)", (int)self.isHiddenOrHasHiddenAncestor,
-                self.layer ? NSStringFromClass([self.layer class]) : @"nil", (int)self.layer.opaque,
-                lf.size.width, lf.size.height, self.layer.superlayer != nil]);
+                lf.size.width, lf.size.height, _glLayer.contentsScale, _glLayer.superlayer != nil]);
     }
-    if (_diagDraws == 0 && !_diagNoDrawLogged && CACurrentMediaTime() - _diagCreatedAt > 5.0) {
+    if (_diagDrawTotal == 0 && !_diagNoDrawLogged && CACurrentMediaTime() - _diagCreatedAt > 5.0) {
         _diagNoDrawLogged = YES;
-        mvDiagV(_diagId, [NSString stringWithFormat:@"no drawRect after 5 s (state=%s pm=%d cgl=%p link=%d running=%d layer=%@)",
-                mvStateName([self mv_currentState]), _pm != NULL, _cgl, _link != NULL, (int)_linkRunning,
-                self.layer ? NSStringFromClass([self.layer class]) : @"nil"]);
+        mvDiagV(_diagId, [NSString stringWithFormat:@"no layer draw after 5 s (state=%s pm=%d cgl=%p link=%d running=%d)",
+                mvStateName([self mv_currentState]), _pm != NULL, _cgl, _link != NULL, (int)_linkRunning]);
     }
     if (![self mv_isAnimating] || !_cycle || _cycle->empty()) return;
     _secondsOnPreset += kHousekeepingInterval;
@@ -872,7 +1031,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     int last = _cycle->indexOf(MVLastPreset().UTF8String ?: "");
     int idx = (last >= 0 && _cycle->setCurrent(last)) ? last : (_shuffle ? _cycle->random() : _cycle->current());
     if (!_pm) {
-        _needsInitialLoad = YES;   // prepareOpenGL loads it
+        _needsInitialLoad = YES;   // the first layer draw creates projectM and loads it
         return;
     }
     [self mv_loadIndex:idx smooth:(_currentPresetPath != nil)];
@@ -891,7 +1050,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     }
 }
 
-// Main thread. Loads idx, skipping presets that fail to load.
+// Main thread (outside a layer draw). Loads idx, skipping presets that fail to load.
 - (void)mv_loadIndex:(int)idx smooth:(BOOL)smooth {
     if (!_cycle || _shutDown) return;
     if (!_pm) {
@@ -911,19 +1070,15 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     }
 }
 
-// Main thread. Returns NO when projectM reported the load as failed.
+// Main thread (outside a layer draw). Returns NO when projectM reported the load as failed.
 - (BOOL)mv_loadPath:(NSString *)path smooth:(BOOL)smooth {
-    if (!_cgl) return NO;
+    if (!_cgl || !_pm) return NO;
     ScopedCGL lock(_cgl);
     _syncFailed = NO;
     _syncFailMessage = nil;
-    if (_pm) {
-        _loadingSync = YES;
-        projectm_load_preset_file(_pm, path.fileSystemRepresentation, smooth ? true : false);
-        _loadingSync = NO;
-    } else {
-        _syncFailed = YES;
-    }
+    _loadingSync = YES;
+    projectm_load_preset_file(_pm, path.fileSystemRepresentation, smooth ? true : false);
+    _loadingSync = NO;
     if (_diagLoads < 5) {
         _diagLoads++;
         mvDiagV(_diagId, [NSString stringWithFormat:@"preset load #%d %@: %@%@", _diagLoads, path.lastPathComponent,
@@ -938,11 +1093,14 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     MVSetLastPreset(path);
     [self mv_flashText:path.lastPathComponent.stringByDeletingPathExtension];
     // A frozen view repaints its still frame with the new preset.
-    if (!_linkRunning && [self mv_currentState] == milk::RenderState::Frozen) [self setNeedsDisplay:YES];
+    if (!_linkRunning && [self mv_currentState] == milk::RenderState::Frozen) {
+        _frozenFramePending = YES;
+        [self mv_requestLayerDisplay];
+    }
 }
 
 // Called by projectM under the CGL lock on the main thread: synchronously inside
-// mv_loadPath, or for errors surfacing later during a drawRect frame.
+// mv_loadPath, or for errors surfacing later during a layer draw.
 - (void)mv_presetFailed:(const char *)file message:(const char *)message {
     if (_diagFails < 5 && NSThread.isMainThread) {
         _diagFails++;

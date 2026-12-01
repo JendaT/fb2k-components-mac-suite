@@ -48,7 +48,7 @@ When the visualizer has focus (click it to focus):
 
 ## Building
 
-Needs CMake (`brew install cmake`). `Scripts/build_projectm.sh` (run by the build) downloads the projectM 4.1.8 release tarball once and builds it into `third_party/install` for the host architecture; later builds are offline.
+Needs CMake (`brew install cmake`). `Scripts/build_projectm.sh` (run by the build) downloads the projectM 4.1.8 release tarball once and builds it into `third_party/install` for the host architecture; later builds are offline. Patches in `patches/` are applied to the unpacked sources before building; changing them triggers a rebuild.
 
 ```bash
 ./Scripts/build.sh --regenerate --install
@@ -59,3 +59,5 @@ The component bundles `libprojectM-4.dylib` in `Contents/Frameworks`.
 ## License
 
 MilkVanced is MIT licensed. libprojectM is LGPL 2.1; its licence ships as `Resources/projectM-LICENSE.txt`.
+
+Modified libprojectM file (LGPL 2.1 §2): `src/libprojectM/ProjectM.cpp` — `RenderFrame` draws its final image into the framebuffer bound by the caller instead of framebuffer 0, so it can render into a `CAOpenGLLayer`. The change is `patches/projectm-4.1.8-target-framebuffer.patch`.
