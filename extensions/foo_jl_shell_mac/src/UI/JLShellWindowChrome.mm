@@ -46,7 +46,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 }
 
 @interface JLShellWindowChrome ()
-- (void)restoreToolbarForQuit;
+- (void)restoreToolbar;
 @end
 
 @implementation JLShellWindowChrome {
@@ -54,6 +54,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     jlshell::ChromeLedger _ledger;
     BOOL _observing;
     BOOL _applying;  // the record is changing the window: the layout-rect observer ignores it
+    BOOL _closed;    // the window closed with the shell in it; applied again when it is shown again
     jlshell::Titlebar _applied;
     // Full-bleed's changes, saved when first made.
     BOOL _styled;
@@ -100,7 +101,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     JLShellWindowChrome* keep = self;  // detaching drops the window's reference
     const size_t before = _ledger.owners();
     const bool last = _ledger.release(owner);
-    if (_ledger.owners() == before) return;  // not an owner (the window closed meanwhile)
+    if (_ledger.owners() == before) return;  // not an owner
     if (last) {
         [keep applyEffective];  // no owner: the originals
         [keep detach];
@@ -220,7 +221,9 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     toolbar.autosavesConfiguration = _savedAutosaves;
 }
 
-- (void)restoreToolbarForQuit {
+/// Shows the toolbar the record hid, unseen by the layout-rect observer
+/// (quit, window close).
+- (void)restoreToolbar {
     _applying = YES;
     [self showToolbar];
     _applying = NO;
@@ -242,6 +245,11 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
         [center addObserver:self selector:@selector(windowGeometryChanged:) name:name object:window];
     }
     [center addObserver:self selector:@selector(windowWillClose:) name:NSWindowWillCloseNotification object:window];
+    for (NSNotificationName name in @[
+             NSWindowDidBecomeKeyNotification, NSWindowDidBecomeMainNotification, NSWindowDidChangeOcclusionStateNotification
+         ]) {
+        [center addObserver:self selector:@selector(windowMayBeShownAgain:) name:name object:window];
+    }
 }
 
 - (void)stopObserving {
@@ -276,6 +284,7 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     }
     if (_applying) return;
     JLShellWindowChrome* keep = self;
+    if ([keep reapplyIfShownAgain]) return;  // measured and posted
     [keep noticeToolbarShownByHost];
     if ([keep measure]) [keep postChange];
 }
@@ -294,8 +303,9 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
         _hiddenToolbar = nil;
         toolbar.autosavesConfiguration = _savedAutosaves;
     }
-    // Nothing shown, not Compact (or yielded already), or the quit restore showed it.
-    if (!current.visible || !self.isCompact || JLShellIsQuitting()) return;
+    // Nothing shown, not Compact (or yielded already), or the quit or close
+    // restore showed it.
+    if (!current.visible || !self.isCompact || JLShellIsQuitting() || _closed) return;
     _ledger.yieldCompact();
     _applied = self.effectiveTitlebar;
     JLShellLog(@"chrome: toolbar shown by foobar2000; compact yields");
@@ -305,14 +315,32 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 
 - (void)windowGeometryChanged:(NSNotification*)notification {
     if (_applying) return;  // applyEffective measures and posts once, at its end
+    if ([self reapplyIfShownAgain]) return;
     if ([self measure]) [self postChange];
 }
 
+/// The window closes, the shell still in it: foobar2000 keeps its main
+/// window and shows it again from the Dock or the Window menu. The toolbar
+/// the record hid is shown (autosave back); the style, the requests and the
+/// record stay.
 - (void)windowWillClose:(NSNotification*)notification {
-    JLShellWindowChrome* keep = self;
-    keep->_ledger.clear();
-    [keep applyEffective];  // the originals, toolbar first
-    [keep detach];
+    _closed = YES;
+    [self restoreToolbar];
+}
+
+- (void)windowMayBeShownAgain:(NSNotification*)notification {
+    [self reapplyIfShownAgain];
+}
+
+/// A closed window visible again gets the effective titlebar again
+/// (Compact hides the toolbar again; a yield stands). YES when it did.
+- (BOOL)reapplyIfShownAgain {
+    if (!_closed) return NO;
+    NSWindow* window = _window;
+    if (!window.visible) return NO;
+    _closed = NO;
+    [self applyEffective];
+    return YES;
 }
 
 - (void)postChange {
@@ -389,6 +417,6 @@ void JLShellPerformWindowDrag(NSView* view, NSEvent* event) {
 
 void JLShellBeginQuit(void) {
     g_quitting.store(true);
-    for (JLShellWindowChrome* record in [JLShellChromeRecords() allObjects]) [record restoreToolbarForQuit];
+    for (JLShellWindowChrome* record in [JLShellChromeRecords() allObjects]) [record restoreToolbar];
     [NSNotificationCenter.defaultCenter postNotificationName:JLShellWillQuitNotification object:nil];
 }

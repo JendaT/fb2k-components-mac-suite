@@ -15,6 +15,12 @@
 //    It is shown again (frame kept, autosave back) when Compact is left, the
 //    last shell leaves the window, the window closes, or foobar2000 quits.
 //    A toolbar object the shell didn't hide is never touched.
+//  - Close: foobar2000 keeps its main window and shows it again (Dock,
+//    Window menu) with the shell still in it, so a close keeps the style,
+//    the requests and the record; only the toolbar is shown. Visible again
+//    (key, main, occlusion, or a layout-rect or geometry change), the
+//    window gets the effective titlebar again: Compact hides the toolbar
+//    again, a yield stands.
 //  - Yield: if a toolbar becomes visible while Compact is in effect
 //    (foobar2000's View menu, whether the shell hid it or the user had hidden
 //    it before Compact), the shell stops hiding it and Compact acts as

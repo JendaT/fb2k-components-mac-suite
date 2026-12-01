@@ -75,12 +75,6 @@ public:
     bool empty() const { return m_requests.empty(); }
     size_t owners() const { return m_requests.size(); }
 
-    /// Forgets every owner and the yield (the window closed).
-    void clear() {
-        m_requests.clear();
-        m_yielded = false;
-    }
-
 private:
     struct Request {
         uint64_t owner;

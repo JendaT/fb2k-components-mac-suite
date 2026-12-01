@@ -111,23 +111,11 @@ static void testYield() {
     CHECK(ledger.request(4, Titlebar::FullBleed));  // a first request again
 }
 
-static void testClear() {
-    ChromeLedger ledger;
-    ledger.request(1, Titlebar::Compact);
-    ledger.yieldCompact();
-    ledger.clear();
-    CHECK(ledger.empty() && !ledger.yielded() && !ledger.effective().has_value());
-    // Owners that release after the window closed change nothing.
-    CHECK(!ledger.release(1));
-    CHECK(ledger.request(2, Titlebar::Compact));
-}
-
 int main() {
     testEmpty();
     testTwoOwners();
     testLatestWins();
     testYield();
-    testClear();
     std::printf("ChromeLedger: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }
