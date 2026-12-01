@@ -89,8 +89,7 @@ static void SVFormatRowParts(const metadb_handle_ptr &h, const titleformat_objec
 }
 
 static NSInteger SVParseRating(const std::string &s) {
-    const long v = strtol(s.c_str(), nullptr, 10);
-    return v < 0 ? 0 : (v > 5 ? 5 : (NSInteger)v);
+    return playlistpage::parseRating(s);
 }
 
 // Filter folding: case + diacritics insensitive, UTF-8 (haystacks and needle alike).

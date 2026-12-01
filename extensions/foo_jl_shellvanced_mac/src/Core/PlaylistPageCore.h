@@ -13,11 +13,18 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace playlistpage {
+
+// `%rating%` text -> 0-5 (empty / junk -> 0, clamped).
+inline int parseRating(const std::string& s) {
+    const long v = std::strtol(s.c_str(), nullptr, 10);
+    return v < 0 ? 0 : (v > 5 ? 5 : (int)v);
+}
 
 // Indices of the first item of each of the first maxTiles distinct non-empty keys.
 inline std::vector<size_t> mosaicPicks(const std::vector<std::string>& albumKeys, size_t maxTiles = 4) {

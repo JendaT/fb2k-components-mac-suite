@@ -9,19 +9,27 @@
 #include <atomic>
 #include <memory>
 #include <set>
+#include <unordered_set>
 #include <vector>
 #include "../fb2k_sdk.h"
 #include "../../../../shared/UpNext.h"   // after the SDK include
 #import "../../../../shared/UIStyles.h"
 #include "../../../../shared/ArtistNames.h"
 #include "../Core/ShellCore.h"
+#include "../Core/PlaylistPageCore.h"
 #include "../Integration/ShellPlaylists.h"
+#include "../Integration/SVRatingCommand.h"
+#import "SVPlaylistPageViews.h"
+#import "SVPlaylistPageMenu.h"   // SVPlaylistPageIsShutDown
 #import "../Artists/SVArtistLibrary.h"
 
 static const CGFloat kCoverSize = 200.0;
 static const CGFloat kPad = 24.0;
 static const CGFloat kHeaderHeight = kCoverSize + 2 * kPad;
 static const CGFloat kRowHeight = 28.0;
+static const CGFloat kRatingColumnMinWidth = 520.0;  // table narrower than this: Rating column hidden
+static const CGFloat kRatingColumnWidth = 80.0;
+static const t_size kRatingSampleSize = 5;           // handles passed to SVRatingAvailable
 
 #pragma mark - Small views
 
@@ -108,7 +116,37 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
 #pragma mark - Controller
 
 @interface SVAlbumPageViewController () <NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, NSMenuItemValidation>
+- (void)sv_metadbChanged:(metadb_handle_list_cref)items;
+- (void)sv_dropObservers;
 @end
+
+namespace {
+
+NSHashTable<SVAlbumPageViewController *> *g_albumPages = nil;   // weak; for on_quit
+
+// Ratings can change anywhere (this page, the bar, another view): refresh the affected rows.
+// Self-registers in the constructor, unregisters in the destructor. Main thread only.
+class SVAlbumMetadbObserver : public metadb_io_callback_dynamic_impl_base {
+public:
+    explicit SVAlbumMetadbObserver(SVAlbumPageViewController *owner) : m_owner(owner) {}
+    void on_changed_sorted(metadb_handle_list_cref items, bool) override {
+        if (SVPlaylistPageIsShutDown()) return;
+        [m_owner sv_metadbChanged:items];
+    }
+private:
+    __weak SVAlbumPageViewController *m_owner;
+};
+
+// Unregisters the pages' callbacks while foobar's services still exist.
+class sv_album_page_initquit : public initquit {
+public:
+    void on_quit() override {
+        for (SVAlbumPageViewController *page in g_albumPages.allObjects) [page sv_dropObservers];
+    }
+};
+FB2K_SERVICE_FACTORY(sv_album_page_initquit);
+
+} // namespace
 
 @implementation SVAlbumPageViewController {
     // Header
@@ -121,6 +159,9 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     NSButton *_shuffleButton;
     SVAlbumTrackTable *_table;
     NSTableColumn *_artistColumn;
+    NSTableColumn *_ratingColumn;        // added before Time once SVRatingAvailable says YES
+    BOOL _ratingColumnAdded;
+    SVAlbumMetadbObserver *_metadbObserver;
 
     // Data
     NSString *_key;
@@ -132,6 +173,7 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     NSMutableArray<NSString *> *_titles;
     NSMutableArray<NSString *> *_artists;
     NSMutableArray<NSString *> *_lengths;
+    std::vector<NSInteger> _ratings;     // 0-5 per row
     NSUInteger _token;                   // discards stale async results
     std::shared_ptr<std::atomic<NSUInteger>> _tokenBox;   // same value, readable from the scan thread
 }
@@ -154,6 +196,13 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self sv_dropObservers];
+}
+
+- (void)sv_dropObservers {
+    // After on_quit the pointer is already gone; never touch the manager again.
+    delete _metadbObserver;
+    _metadbObserver = nullptr;
 }
 
 #pragma mark View
@@ -263,6 +312,12 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     }
     _artistColumn.hidden = YES;
 
+    // Rating: created now, inserted before Time by -updateRatingColumn when rating commands exist.
+    _ratingColumn = [[NSTableColumn alloc] initWithIdentifier:@"rating"];
+    _ratingColumn.minWidth = _ratingColumn.maxWidth = _ratingColumn.width = kRatingColumnWidth;
+    _ratingColumn.resizingMask = NSTableColumnNoResizing;
+    _ratingColumn.title = @"Rating";
+
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     menu.delegate = self;
     _table.menu = menu;
@@ -317,7 +372,77 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(artistLibraryChanged:)
                                                  name:SVArtistLibraryDidChangeNotification object:nil];
+    if (!g_albumPages) g_albumPages = [NSHashTable weakObjectsHashTable];
+    [g_albumPages addObject:self];
+    if (!SVPlaylistPageIsShutDown()) {
+        try { _metadbObserver = new SVAlbumMetadbObserver(self); }
+        catch (...) { console::info("[ShellVanced] failed to register album page callback"); }
+    }
     [self updateEnabledState];
+}
+
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    const BOOL hide = NSWidth(_table.enclosingScrollView.frame) < kRatingColumnMinWidth;
+    if (_ratingColumnAdded && _ratingColumn.hidden != hide) {
+        _ratingColumn.hidden = hide;
+        [_table sizeToFit];
+    }
+}
+
+#pragma mark Rating
+
+/// Adds the Rating column (before Time) once a rating command exists for this album's tracks.
+- (void)updateRatingColumn {
+    if (_ratingColumnAdded || SVPlaylistPageIsShutDown()) return;
+    const t_size n = std::min(_handles.get_count(), kRatingSampleSize);
+    if (n == 0) return;
+    metadb_handle_list sample;
+    for (t_size i = 0; i < n; i++) sample.add_item(_handles[i]);
+    BOOL available = NO;
+    try { available = SVRatingAvailable(sample); } catch (...) {}
+    if (!available) return;
+    [_table addTableColumn:_ratingColumn];
+    const NSInteger timeCol = [_table columnWithIdentifier:@"time"];
+    if (timeCol >= 0) [_table moveColumn:_table.numberOfColumns - 1 toColumn:timeCol];
+    _ratingColumnAdded = YES;
+    _ratingColumn.hidden = NSWidth(_table.enclosingScrollView.frame) < kRatingColumnMinWidth;
+    [_table sizeToFit];
+}
+
+- (void)ratingCell:(SVPlaylistRatingCell *)cell clickedStar:(NSInteger)star {
+    if (SVPlaylistPageIsShutDown()) return;
+    const NSInteger row = [_table rowForView:cell];
+    if (row < 0 || (t_size)row >= _handles.get_count() || (size_t)row >= _ratings.size()) return;
+    metadb_handle_list items;
+    items.add_item(_handles[(t_size)row]);
+    BOOL ok = NO;
+    try { ok = SVSetRating(items, star == _ratings[(size_t)row] ? 0 : star); } catch (...) {}
+    if (!ok) NSBeep();   // the metadb callback refreshes the row on success
+}
+
+// Re-reads the rating of this album's handles among `items` and reloads only the changed rows.
+- (void)sv_metadbChanged:(metadb_handle_list_cref)items {
+    if (!_ratingColumnAdded || SVPlaylistPageIsShutDown() || _handles.get_count() == 0) return;
+    if (_ratings.size() != _handles.get_count()) return;
+    std::unordered_set<const void *> changed;
+    for (t_size i = 0; i < items.get_count(); i++) changed.insert(items[i].get_ptr());
+    NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
+    try {
+        auto script = titleformat_compiler::get()->compile_force("[%rating%]");
+        pfc::string8 out;
+        for (t_size i = 0; i < _handles.get_count(); i++) {
+            if (!changed.count(_handles[i].get_ptr())) continue;
+            out.reset();
+            _handles[i]->format_title(nullptr, out, script, nullptr);
+            const NSInteger r = playlistpage::parseRating(out.c_str());
+            if (r != _ratings[i]) { _ratings[i] = r; [rows addIndex:i]; }
+        }
+    } catch (...) {}
+    if (rows.count == 0) return;
+    const NSInteger col = [_table columnWithIdentifier:@"rating"];
+    if (col < 0) return;
+    [_table reloadDataForRowIndexes:rows columnIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)col]];
 }
 
 #pragma mark Loading
@@ -431,6 +556,7 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     [_titles removeAllObjects];
     [_artists removeAllObjects];
     [_lengths removeAllObjects];
+    _ratings.clear();
     _artistColumn.hidden = YES;
     [_table reloadData];
     [self updateEnabledState];
@@ -441,23 +567,25 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
     [_titles removeAllObjects];
     [_artists removeAllObjects];
     [_lengths removeAllObjects];
+    _ratings.clear();
 
     double total = 0;
     BOOL anyDiffers = NO;
     NSString *albumArtistFold = [self fold:artist];
     const BOOL va = artist.length == 0 || artistnames::isVariousArtists(SVToStd(artist));
     try {
-        auto script = titleformat_compiler::get()->compile_force("%title%$char(1)%artist%");
+        auto script = titleformat_compiler::get()->compile_force("%title%$char(1)%artist%$char(1)[%rating%]");
         pfc::string8 out;
         for (t_size i = 0; i < _handles.get_count(); i++) {
             out.reset();
             _handles[i]->format_title(nullptr, out, script, nullptr);
-            std::string t, a;
-            bool second = false;
+            std::string t, a, r;
+            int field = 0;
             for (const char *p = out.c_str(); *p; p++) {
-                if (*p == '\x01') second = true;
-                else (second ? a : t).push_back(*p);
+                if (*p == '\x01') field++;
+                else (field == 0 ? t : (field == 1 ? a : r)).push_back(*p);
             }
+            _ratings.push_back(playlistpage::parseRating(r));
             if (t.empty()) {   // untagged: fall back to the file name
                 pfc::string8 fn = pfc::string_filename_ext(_handles[i]->get_path());
                 t = fn.c_str();
@@ -471,7 +599,9 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
             [_lengths addObject:SVToNS(shellcore::formatTrackLength(len))];
         }
     } catch (...) {}
+    _ratings.resize(_handles.get_count(), 0);
     _artistColumn.hidden = !(anyDiffers || va);
+    [self updateRatingColumn];
     [self applyHeaderTitle:title artist:artist year:year handles:&total];
     [_table reloadData];
     [_table scrollRowToVisible:0];
@@ -723,6 +853,17 @@ static NSImage *SVDecodeThumbnail(NSData *data, CGFloat maxPixels) {
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     NSString *ident = column.identifier;
+    if ([ident isEqualToString:@"rating"]) {
+        SVPlaylistRatingCell *rc = [tableView makeViewWithIdentifier:ident owner:self];
+        if (!rc) {
+            rc = [[SVPlaylistRatingCell alloc] initWithFrame:NSZeroRect];
+            rc.identifier = ident;
+            __weak SVAlbumPageViewController *weakSelf = self;
+            rc.onClick = ^(SVPlaylistRatingCell *c, NSInteger star) { [weakSelf ratingCell:c clickedStar:star]; };
+        }
+        rc.rating = (row >= 0 && (size_t)row < _ratings.size()) ? _ratings[(size_t)row] : 0;
+        return rc;
+    }
     NSTableCellView *cell = [tableView makeViewWithIdentifier:ident owner:self];
     if (!cell) {
         cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];

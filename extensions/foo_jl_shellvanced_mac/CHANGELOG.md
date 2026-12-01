@@ -22,6 +22,7 @@
 - **Artist header**: Shows the artist's SoundCloud banner behind the photo with a readability scrim and a fade into the glass; cross-fades in when it arrives.
 - **Now Playing view**: Big rounded cover on a background tinted from the art, album name top left; follows playback with a cross-fade; opened from PlayVanced, closed by the button again, Back or Esc.
 - **Now Playing full screen**: Toggled from the full screen button at the end of the PlayVanced bar (opens Now Playing if needed); hides the sidebar and enters full screen; button again, Esc or leaving the page restores it.
+- **Album page ratings**: Rating column with clickable stars (click the current rating to clear); updates when a rating changes elsewhere.
 - **Library search shortcut**: ⌘⇧F opens and focuses "Search in Your Library" from any page (shows the sidebar if hidden); ⌘F stays page search.
 
 ### Removed
