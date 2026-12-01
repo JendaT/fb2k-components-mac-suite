@@ -48,10 +48,11 @@ Extended album artwork display with multiple artwork types for foobar2000 macOS.
   nothing else.
 
 Right-click the panel and choose **Hero View** or **Classic View**. Every panel
-that never chose a view shows Hero, existing ones included. The choice is shared:
-all layout panels use one, and inside JL Shell each kind of slot (the Now
-Playing page, the sidebar, the inspector, a drawer...) has its own. A `view=`
-layout parameter (below) fixes one panel's view instead.
+without layout parameters that never chose a view shows Hero, existing ones
+included; a panel with `type=` keeps Classic unless `view=hero` is given. The
+choice is shared: all layout panels use one, and inside JL Shell each kind of
+slot (the Now Playing page, the sidebar, the inspector, a drawer...) has its
+own. A `view=` layout parameter (below) fixes one panel's view instead.
 
 ### Layout Editor Names
 
@@ -73,24 +74,23 @@ albumart_ext type=artist        # Artist picture
 albumart_ext type=front square  # Square aspect ratio (Classic only)
 albumart_ext view=hero          # Always the Hero view
 albumart_ext view=classic       # Always the Classic view
+albumart_ext type=back view=hero  # Hero, starting on the back cover
 ```
 
-`type=` is the image a track starts on in Hero (Front when the track lacks it).
-With `view=` set, a view picked from the right-click menu lasts only until the
-panel is created again (a restart or a layout reload).
+A panel with `type=` keeps the Classic view unless `view=hero` is given too;
+in Hero, `type=` is the image a track starts on (Front when the track lacks
+it). With `type=` or `view=` set, a view picked from the right-click menu lasts
+only until the panel is created again (a restart or a layout reload).
 
 ### Dual Panel Layout (Front + Back Cover)
 
-A common use case is displaying front and back cover side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them). Use the Classic view for it: in Hero, `type=` is only the image a panel starts on, and the Slideshow moves both panels on through the track's images.
+A common use case is displaying front and back cover side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them). A panel with `type=` keeps the Classic view, so each panel stays on its type:
 
 ```
 splitter vertical
-  albumart_ext type=front view=classic
-  albumart_ext type=back view=classic
+  albumart_ext type=front
+  albumart_ext type=back
 ```
-
-An existing pair without `view=classic` shows Hero in both panels, as every
-panel that never chose a view does.
 
 ### Interaction
 
@@ -123,7 +123,8 @@ in the right-click menu.
 JL Shell hosts the panel on its Now Playing page and in its columns. The Hero
 view lays itself out by the slot's size, starts below the page's header, and
 draws nothing of its own when a track has no art, so the shell's panel shows
-through; with art, its background is the cover's colours.
+through; with art, its background is the cover's colours. In JL Shell's Now
+Playing page it follows the playing track.
 
 ### Fetch Missing Artwork
 
@@ -164,8 +165,10 @@ credentials the source is simply skipped.
 2. **Now playing** track (fallback when nothing is selected)
 
 This means clicking a track in the playlist immediately updates the album art display.
-Both views follow this rule. A panel that is hidden (another JL Shell page is
-shown, for instance) catches up when it is shown again.
+Both views follow this rule, except the Hero view in JL Shell's Now Playing
+page, which follows the playing track (the selection when stopped). A panel
+that is hidden (another JL Shell page is shown, for instance) catches up when
+it is shown again.
 
 ## Build Scripts
 
@@ -193,7 +196,7 @@ foo_jl_album_art_mac/
 │   │   ├── HeroBackdrop.h          # Hero backdrop: blurred, tone-mapped, faded
 │   │   ├── HeroImage.h             # Hero decode (size cap, EXIF orientation)
 │   │   ├── HeroSettings.h          # View choice, track rule, Slideshow settings
-│   │   ├── HeroArtSet.h            # Start image, steps, decoded images kept
+│   │   ├── HeroArtSet.h            # Start image, steps, decoded images kept, fetch order
 │   │   ├── SlideshowGate.h         # When the slideshow may run
 │   │   ├── ShellHostParams.h       # JL Shell's jl_host and jl_slot
 │   │   └── ShutdownGate.h          # No host calls from workers after quit

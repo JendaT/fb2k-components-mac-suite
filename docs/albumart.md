@@ -23,9 +23,12 @@ background. The layout adapts from a sidebar panel to a full page.
   a menu or the lightbox is open, a search is shown, or the panel is hidden.
 - **Text**: follows tag edits and radio stream titles.
 - **Classic View** is one right-click away. All layout panels share one view
-  choice; `view=hero` or `view=classic` fixes it for one panel.
+  choice; `view=hero` or `view=classic` fixes it for one panel. Panels without
+  parameters get Hero; a panel with `type=` keeps Classic unless `view=hero`
+  is given.
 - In JL Shell's Now Playing page and columns it lays out by the slot's size and
-  draws no background of its own when a track has no art.
+  draws no background of its own when a track has no art. In JL Shell's Now
+  Playing page it follows the playing track.
 
 ### Multiple Artwork Types
 
@@ -47,7 +50,7 @@ Intelligently chooses which artwork to display:
 1. **Selected track** - Shows artwork for the currently selected track
 2. **Now playing** - Falls back to now playing if nothing selected
 
-This allows you to browse your library and see artwork for selected tracks while music plays.
+This allows you to browse your library and see artwork for selected tracks while music plays. The Hero view in JL Shell's Now Playing page is the exception: it follows the playing track, and the selection when stopped.
 
 ### Interactive Navigation (Classic)
 
@@ -84,7 +87,7 @@ credentials (see the component README for setup).
 
 ### Per-Panel Artwork Type
 
-In the Classic view each Album Art panel shows its own artwork type, so several panels can show different artwork at once. A type picked from the context menu lasts until foobar2000 restarts or the layout is reloaded; set a lasting one with the `type=` layout parameter. In Hero, `type=` is only the image a track starts on and the Slideshow steps on from it, so a panel that must stay on its type needs `view=classic` as well.
+In the Classic view each Album Art panel shows its own artwork type, so several panels can show different artwork at once. A type picked from the context menu lasts until foobar2000 restarts or the layout is reloaded; set a lasting one with the `type=` layout parameter. A panel with `type=` keeps the Classic view unless `view=hero` is given; in Hero, `type=` is only the image a track starts on and the Slideshow steps on from it.
 
 ### Layout Parameters
 
@@ -98,16 +101,17 @@ albumart_ext type=disc          # Disc art
 albumart_ext type=icon          # Icon
 albumart_ext type=artist        # Artist photo
 albumart_ext view=classic       # Classic view for this panel
+albumart_ext type=back view=hero  # Hero, starting on the back cover
 ```
 
 ### Dual Panel Setup
 
-Display multiple artwork types side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them). Each panel needs `view=classic`: Hero, the default, shows every image of the track in turn.
+Display multiple artwork types side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them). A panel with `type=` keeps the Classic view, so each one stays on its type:
 
 ```
 splitter vertical
-  albumart_ext type=front view=classic
-  albumart_ext type=back view=classic
+  albumart_ext type=front
+  albumart_ext type=back
 ```
 
 <!-- Screenshot: Dual panel showing front and back -->
@@ -143,8 +147,8 @@ splitter horizontal
 **Front and back covers side by side:**
 ```
 splitter vertical style=thin
-  albumart_ext type=front view=classic
-  albumart_ext type=back view=classic
+  albumart_ext type=front
+  albumart_ext type=back
 ```
 
 **Complete layout with all components:**
@@ -153,8 +157,8 @@ splitter horizontal
   waveform-seekbar
   splitter vertical
     splitter horizontal style=thin
-      albumart_ext type=front view=classic
-      albumart_ext type=back view=classic
+      albumart_ext type=front
+      albumart_ext type=back
     simplaylist
 ```
 
