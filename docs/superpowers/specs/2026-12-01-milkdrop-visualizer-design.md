@@ -83,8 +83,8 @@ that can sit on another display while the main window is used to browse albums.
   occluded (`NSWindowOcclusionState`), or a second renderer takes over.
 
 ## Settled after the builder check (my calls unless marked)
-- **Audience (user's answer):** not released. "people can build themselves for whichever
-  architecture". The build compiles libprojectM for the host architecture only, signs ad hoc, and
+- **Audience (user's decision):** personal use, not released; anyone else builds it for their own
+  architecture. The build compiles libprojectM for the host architecture only, signs ad hoc, and
   `package.sh` / `release_component.sh` are not extended for embedded dylibs. The dylib still gets a
   correct `@loader_path`/rpath install name so foobar2000 loads it from inside the component bundle —
   prove this first with a minimal spike (component that links the dylib and logs projectM's version).
