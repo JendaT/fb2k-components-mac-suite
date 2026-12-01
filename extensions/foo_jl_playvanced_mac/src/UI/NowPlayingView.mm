@@ -929,8 +929,9 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
         _artistLabel.alphaValue = 1.0;
 
         NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-        if (NSPointInRect(location, [self trackInfoRect])) {
-            [self.delegate nowPlayingViewDidTapTrackInfoOnArtist:[self isArtistAtPoint:location]];
+        // Only a release on the line that was pressed (title or artist) counts as a click.
+        if (NSPointInRect(location, [self trackInfoRect]) && [self isArtistAtPoint:location] == _pressedArtist) {
+            [self.delegate nowPlayingViewDidTapTrackInfoOnArtist:_pressedArtist];
         }
         _isTrackInfoHovering = NO;
         _titleLabel.textColor = fb2k_ui::textColor();

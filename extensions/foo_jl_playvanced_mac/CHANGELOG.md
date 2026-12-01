@@ -19,6 +19,7 @@
 
 ### Fixed
 - **Rating stars after a light/dark switch**: Empty stars no longer keep the old mode's colour (white on a light bar).
+- **Track info release**: Pressing the title and releasing on the artist (or the reverse) no longer opens a page.
 
 ## [1.0.0] - 2026-03-20
 

@@ -175,6 +175,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     SVPlaylistPageViewController *_playlistPage;
     NSView *_playlistPageView;
     BOOL _keepFocusOnPlaylistShow;   // activePlaylistDidChange: while the user types elsewhere
+    BOOL _trackNavigationPending;    // PlayVanced bar click: ignore its playlist activation
+    NSUInteger _trackNavigationToken;
 
     // Now Playing page. Created with the shell so it tracks the last played track from the
     // start; its view is embedded on first visit.
@@ -631,24 +633,48 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *target = [note.userInfo[@"target"] isKindOfClass:[NSString class]] ? note.userInfo[@"target"] : @"album";
     t_uint32 subsong = [note.userInfo[@"subsong"] isKindOfClass:[NSNumber class]]
         ? (t_uint32)[note.userInfo[@"subsong"] unsignedIntValue] : 0;
+    // PlayVanced activated the track's playlist just before posting; that activation's
+    // (queued) activePlaylistDidChange: must not show the playlist over the album/artist page.
+    _trackNavigationPending = YES;
+    const NSUInteger token = ++_trackNavigationToken;
+    __weak ShellVancedController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [weakSelf endTrackNavigation:token];   // safety net if the album lookup never answers
+    });
+
     metadb_handle_ptr h;
     try { h = metadb::get()->handle_create(path.UTF8String, subsong); } catch (...) {}
-    if (h.is_empty()) { [self navigateTo:Destination{DestKind::Albums, ""}]; return; }
+    if (h.is_empty()) {
+        [self navigateTo:Destination{DestKind::Albums, ""}];
+        [self endTrackNavigationSoon:token];
+        return;
+    }
 
     if ([target isEqualToString:@"artist"]) {
         NSString *artist = SVArtistTargetForTrack(h);
         if (artist.length) [self navigateTo:Destination{DestKind::Artist, SVToStd(artist)}];
         else [self navigateTo:Destination{DestKind::Albums, ""}];
+        [self endTrackNavigationSoon:token];
         return;
     }
-    __weak ShellVancedController *weakSelf = self;
     SVResolveAlbumForTrack(h, metadb_handle_list(), ^(NSDictionary<NSString *, id> *info) {
         ShellVancedController *strongSelf = weakSelf;
         if (!strongSelf) return;
         NSString *title = [info[@"title"] isKindOfClass:[NSString class]] ? info[@"title"] : @"";
-        if (title.length == 0) { [strongSelf navigateTo:Destination{DestKind::Albums, ""}]; return; }
-        [strongSelf openAlbumFromGrid:info];
+        if (title.length == 0) [strongSelf navigateTo:Destination{DestKind::Albums, ""}];
+        else [strongSelf openAlbumFromGrid:info];
+        [strongSelf endTrackNavigationSoon:token];
     });
+}
+
+// After the page is shown: let the already-queued activation notification drain first.
+- (void)endTrackNavigationSoon:(NSUInteger)token {
+    __weak ShellVancedController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf endTrackNavigation:token]; });
+}
+
+- (void)endTrackNavigation:(NSUInteger)token {
+    if (token == _trackNavigationToken) _trackNavigationPending = NO;
 }
 
 // The album is gone from the library (retagged / removed) or never existed.
@@ -1117,6 +1143,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 // Keeps the page in sync when something else activates another playlist.
 - (void)activePlaylistDidChange:(NSNotification *)note {
+    if (_trackNavigationPending) return;   // PlayVanced bar click is opening an album/artist page
     auto cur = _history.current();
     if (!cur || cur->kind != DestKind::Playlist) return;
     // A deleted page is handled by playlistsDidChange: (back to Albums).

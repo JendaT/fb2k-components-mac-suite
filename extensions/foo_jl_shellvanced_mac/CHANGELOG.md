@@ -32,6 +32,7 @@
 
 ### Fixed
 - **PlayVanced bar click**: Title opens the playing track's album page, artist its artist page (`fb2k.navigateToTrack` `target`); unresolved falls back to Albums.
+- **Bar click from a playlist page**: The playing track's playlist no longer flashes before the album/artist page; Back returns to the page you were on.
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up).
 - **Inactive window**: Sidebar, toolbar and pages keep their translucent glass when the window loses focus instead of turning gray.
 - **Artist header**: Uses the same glass background as the albums below instead of a lighter band.

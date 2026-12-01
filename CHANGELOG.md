@@ -685,7 +685,6 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [Unreleased]
 
 #### Added
-- **Track info click**: Title opens the album page and artist the artist page in ShellVanced; hover accents only the line under the pointer
 - **Full screen button**: Last button at the right end toggles Now Playing full screen; lit while active; hidden without ShellVanced
 - **Now Playing view button**: Button at the right end of the bar toggles the Now Playing view; lit while shown; hidden when ShellVanced isn't in the layout
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
@@ -693,6 +692,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Queue feedback**: Up Next pulses and shows "Added N tracks to queue"
 
 #### Changed
+- **Track info click**: Title opens the album page and artist the artist page in ShellVanced; hover accents only the line under the pointer
 - **Spotify-style bar**: Centred transport with round Play and progress bar underneath; rating under the artist; right icons centred
 - **Drop on bar**: Adds to the up-next queue instead of the active playlist
 - **Stopped bar**: All controls stay visible when stopped; Play/Space starts what you queued
@@ -701,13 +701,13 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 #### Fixed
 - **Rating stars after a light/dark switch**: Empty stars no longer keep the old mode's colour
+- **Track info release**: Pressing the title and releasing on the artist (or the reverse) no longer opens a page
 
 ## ShellVanced
 
 ### [0.1.0] - Unreleased
 
 #### Added
-- **PlayVanced bar click**: Title opens the playing track's album page, artist its artist page; unresolved falls back to Albums
 - **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced pages and its own album and playlist pages
 - **Playlists**: Open, play into Now Playing, create (⌘N), rename, delete, drop to append
 - **Artists**: Artist page with Deezer photo header, Play / Shuffle, albums plus "Appears on"
@@ -730,6 +730,8 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
 
 #### Fixed
+- **PlayVanced bar click**: Title opens the playing track's album page, artist its artist page; unresolved falls back to Albums
+- **Bar click from a playlist page**: The playing track's playlist no longer flashes before the album/artist page; Back returns to the page you were on
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)
 - **Album editions**: Same-titled releases from different years no longer mix tracks; multi-disc albums play in disc order
 - **Artist names**: Case/accent variants merge (KiLLΔTK, Greek, Cyrillic); "ft"/"feat" and [ ] groups split correctly; names no longer truncate
