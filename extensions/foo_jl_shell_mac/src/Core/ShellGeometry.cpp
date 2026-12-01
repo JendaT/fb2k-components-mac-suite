@@ -92,6 +92,11 @@ double compactStrip(double windowedSafeTop) {
     return std::max(kCompactStripMin, std::ceil(windowedSafeTop) - kGap);
 }
 
+SlotFrame frameFromWindowTop(const SlotFrame& inWindow, double windowHeight) {
+    if (inWindow.width <= 0 || inWindow.height <= 0) return SlotFrame{};
+    return SlotFrame{inWindow.x, windowHeight - (inWindow.y + inWindow.height), inWindow.width, inWindow.height};
+}
+
 double foldHeight(double column, bool footer) {
     return std::max(0.0, column - (footer ? kColumnFooterReserve : 0));
 }

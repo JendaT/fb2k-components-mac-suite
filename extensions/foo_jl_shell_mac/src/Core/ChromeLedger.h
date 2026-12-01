@@ -14,7 +14,8 @@
 //  - The latest request wins.
 //  - Yield: when foobar2000 shows its toolbar again under Compact, the
 //    shell stops hiding it. A yielded Compact acts as FullBleed until the
-//    next request for Compact (a Preferences change, or a new shell).
+//    next request for Compact (a Preferences change, Compact chosen again in
+//    Preferences, or a new shell).
 //
 
 #pragma once

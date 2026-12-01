@@ -21,6 +21,11 @@
 /// Posted on the main thread by the Preferences page after it writes a
 /// setting. Open shells re-read the settings and apply what changed.
 static NSString* const JLShellSettingsChangedNotification = @"JLShellSettingsChanged";
+/// Posted on the main thread by the Preferences page when Compact is chosen
+/// while it is already the stored titlebar (nothing is written): an open
+/// shell whose window's Compact yielded to foobar2000's toolbar asks for
+/// Compact again.
+static NSString* const JLShellCompactChosenAgainNotification = @"JLShellCompactChosenAgain";
 #endif
 
 namespace jlshell_config {

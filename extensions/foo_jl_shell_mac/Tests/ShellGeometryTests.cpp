@@ -512,20 +512,46 @@ static void testBandWithStrip() {
     CHECK(bandHeight(Edge::Bottom, 20) == 96);
     CHECK(bandHeight(Edge::None, 20) == 0);
     CHECK(bandHeight(Edge::Top, -5) == 136);  // a negative strip is none
-    // The slots are the no-strip layout moved down by the strip, same sizes:
-    // measured from the band's bottom (the frames' y) nothing changes, so
-    // from its top each slot sits `strip` lower and wholly below the strip.
+    // The slots in a band with a strip, placed as JLShellBandContentView
+    // places them: bandSlots' frames in a view that is not flipped (y from
+    // the band's bottom) and is bandHeight(Top, strip) tall. Each slot is the
+    // worked example's frame (testBandSlotsWorkedExample: the hosted views
+    // keep their size), its top kBandPaddingY below the strip and its bottom
+    // inside the band. The view not being flipped is checked offscreen (rig
+    // X3b-6: the waveform below the strip, at its Full-bleed size).
+    const auto belowStrip = [](const std::optional<SlotFrame>& slot, double band, double strip) {
+        return slot && band - (slot->y + slot->height) == strip + kBandPaddingY && slot->y >= 0;
+    };
     for (double strip : {0.0, 20.0, 24.0, 44.0}) {
-        const BandSlots plain = bandSlots(1424, Edge::Top, false, true);
-        const BandSlots withStrip = bandSlots(1424, Edge::Top, false, true);
-        CHECK(plain.seekbar && withStrip.seekbar);
-        const double plainTop = bandHeight(Edge::Top) - (plain.seekbar->y + plain.seekbar->height);
-        const double stripTop = bandHeight(Edge::Top, strip) - (withStrip.seekbar->y + withStrip.seekbar->height);
-        CHECK(stripTop == plainTop + strip);
-        CHECK(withStrip.seekbar->width == plain.seekbar->width && withStrip.seekbar->height == plain.seekbar->height);
-        CHECK(stripTop >= strip);  // below the strip
-        CHECK(withStrip.seekbar->height == bandSlotHeight(Edge::Top));  // the hosted waveform loses no height
+        const double band = bandHeight(Edge::Top, strip);
+        // Waveform on top: the waveform alone.
+        const BandSlots waveform = bandSlots(1424, Edge::Top, false, true);
+        CHECK(isFrame(waveform.seekbar, 12, 8, 1400, 120));
+        CHECK(belowStrip(waveform.seekbar, band, strip));
+        // The controls and the waveform in one top band (the layout line).
+        const BandSlots both = bandSlots(1424, Edge::Top, true, true);
+        CHECK(isFrame(both.controls, 12, 8, 320, 120));
+        CHECK(isFrame(both.seekbar, 12 + 320 + 12, 8, 1068, 120));
+        CHECK(belowStrip(both.controls, band, strip));
+        CHECK(belowStrip(both.seekbar, band, strip));
     }
+}
+
+static void testFrameFromWindowTop() {
+    // The zoom button measured offscreen on macOS 27 (x 55-69, y 9-23 from
+    // the top) in a window 872 tall: y 849 in window coordinates.
+    const SlotFrame zoom{55, 849, 14, 14};
+    CHECK(frameFromWindowTop(zoom, 872) == (SlotFrame{55, 9, 14, 14}));
+    // A vertical resize moves it in window coordinates, not from the top:
+    // the same measurement, so no change is reported.
+    CHECK(frameFromWindowTop(SlotFrame{55, 577, 14, 14}, 600) == frameFromWindowTop(zoom, 872));
+    CHECK(frameFromWindowTop(SlotFrame{55, 1177, 14, 14}, 1200) == frameFromWindowTop(zoom, 872));
+    // A real move: a toolbar shown lowers the buttons in the taller titlebar.
+    CHECK(!(frameFromWindowTop(SlotFrame{55, 839, 14, 14}, 872) == frameFromWindowTop(zoom, 872)));
+    // A missing button stays empty whatever the height.
+    CHECK(frameFromWindowTop(SlotFrame{}, 872) == SlotFrame{});
+    CHECK(frameFromWindowTop(SlotFrame{}, 600) == frameFromWindowTop(SlotFrame{}, 872));
+    CHECK(frameFromWindowTop(SlotFrame{55, 849, 0, 14}, 872) == SlotFrame{});
 }
 
 static void testSplitHeightWithStrip() {
@@ -576,6 +602,7 @@ int main() {
     testCompactStrip();
     testCompactButton();
     testBandWithStrip();
+    testFrameFromWindowTop();
     testSplitHeightWithStrip();
     std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

@@ -738,7 +738,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
 }
 
 /// Writes titlebar, and full_bleed beside it so an older build reads
-/// something close; picking the choice in effect writes nothing.
+/// something close; picking the choice in effect writes nothing. Compact
+/// picked again still asks a window where it yielded to take it back.
 - (void)titlebarChanged:(NSPopUpButton*)sender {
     for (const auto& choice : kTitlebarChoices) {
         if ((NSInteger)choice.titlebar != sender.selectedTag) continue;
@@ -747,6 +748,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
             jlshell_config::saveString(jlshell::keys::kTitlebar, jlshell::titlebarToStored(choice.titlebar));
             jlshell_config::saveBool(jlshell::keys::kFullBleed, jlshell::fullBleedFlagFor(choice.titlebar));
             jlshell_config::postSettingsChanged();
+        } else if (choice.titlebar == jlshell::Titlebar::Compact) {
+            [NSNotificationCenter.defaultCenter postNotificationName:JLShellCompactChosenAgainNotification object:nil];
         }
         return;
     }

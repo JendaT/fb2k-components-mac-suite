@@ -175,6 +175,14 @@ double compactLightsRoom(double zoomMaxX, double columnMinX, bool fullScreen, bo
 /// passes the last windowed height, so nothing moves.
 double compactStrip(double windowedSafeTop);
 
+/// A window button's frame measured from the window's top-left corner (y
+/// down), from its frame in window coordinates (y up from the window's
+/// bottom) in a window `windowHeight` tall. A resize leaves it unchanged
+/// while the button keeps its place in the titlebar, so comparing these
+/// finds only real moves (a toolbar shown or hidden, full screen). An empty
+/// frame (a missing button) gives {0, 0, 0, 0}.
+SlotFrame frameFromWindowTop(const SlotFrame& inWindow, double windowHeight);
+
 /// A side's width from its stored state: 0 or less means the initial width;
 /// anything else is clamped to the side's minimum and maximum.
 double sideWidth(long long stored, const SideMetrics& side);

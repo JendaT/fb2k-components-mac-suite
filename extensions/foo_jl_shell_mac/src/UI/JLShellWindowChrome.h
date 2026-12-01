@@ -24,8 +24,9 @@
 //  - Yield: if a toolbar becomes visible while Compact is in effect
 //    (foobar2000's View menu, whether the shell hid it or the user had hidden
 //    it before Compact), the shell stops hiding it and Compact acts as
-//    Full-bleed until Compact is applied anew (a Preferences change or a new
-//    shell); the stored setting stays Compact.
+//    Full-bleed until Compact is applied anew (a Preferences change, Compact
+//    chosen again in Preferences, or a new shell); the stored setting stays
+//    Compact.
 //
 //  Main thread only.
 //
@@ -42,7 +43,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Posted on the main thread, object the NSWindow, when what its record
 /// applies changes (the effective titlebar, a yield) or, once a shell has
-/// asked, the measured window buttons or the full-screen state change.
+/// asked, the window buttons move in the titlebar (measured from the
+/// window's top, so a resize alone posts nothing) or the full-screen state
+/// changes.
 extern NSString* const JLShellWindowChromeDidChangeNotification;
 /// Posted on the main thread when foobar2000 quits (JLShellBeginQuit).
 extern NSString* const JLShellWillQuitNotification;
@@ -83,7 +86,7 @@ void JLShellPerformWindowDrag(NSView* view, NSEvent* event);
 /// The window is in full screen.
 @property (nonatomic, readonly, getter=isFullScreen) BOOL fullScreen;
 /// The window buttons' frames in window coordinates (close, miniaturize,
-/// zoom), as last measured; NSZeroRect for a missing button.
+/// zoom), measured when read; NSZeroRect for a missing button.
 @property (nonatomic, readonly) NSRect closeButtonFrame;
 @property (nonatomic, readonly) NSRect miniaturizeButtonFrame;
 @property (nonatomic, readonly) NSRect zoomButtonFrame;

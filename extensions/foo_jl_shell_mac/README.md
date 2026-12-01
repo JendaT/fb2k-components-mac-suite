@@ -89,7 +89,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
     - **Full-bleed** (default): the shell's background runs up under the titlebar, so the window buttons sit on it, and the window title is hidden. The panels start just below the titlebar.
     - **Compact**: Full-bleed with foobar2000's toolbar hidden. The panels reach the window top: the window buttons sit over the first column's top-left corner, whose header keeps room for them, and the last column's header gets a button at its top right with the Output Device and DSP Preset lists of the hidden toolbar. Under "Waveform on top" the waveform band gets a strip at its top that holds the window buttons and that button. Drag the window by the gaps between the panels, the panels' top headers or the band's strip; a double-click there does what System Settings says for a title bar. The toolbar comes back when you leave Compact, when the shell leaves the window, and when foobar2000 quits, and its own saved shown state is never changed.
 
-The sidebar and inspector widths are remembered after you drag a divider (sidebar 200 to 320 pt, inspector 220 to 380 pt). Resizing the window changes the middle column only.
+The sidebar and inspector widths are remembered after you drag a divider (sidebar 200 to 320 pt, inspector 220 to 380 pt). Resizing the window changes the middle column only, except that a side holding the playback controls narrower than 320 pt widens to 320 pt as the window makes room.
 
 ## Look
 

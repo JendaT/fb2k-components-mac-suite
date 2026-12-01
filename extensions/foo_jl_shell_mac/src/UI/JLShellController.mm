@@ -126,6 +126,12 @@ static NSString* JLShellSeekbarOnEdge(const jlshell::ShellPlan& plan, jlshell::E
     return (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
 }
 
+/// `plan` puts a region in the top band.
+static BOOL JLShellHasTopBand(const jlshell::ShellPlan& plan) {
+    return (plan.seekbar && plan.seekbarEdge == jlshell::Edge::Top) ||
+           (plan.controls && plan.controlsEdge == jlshell::Edge::Top);
+}
+
 /// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)";
 /// then the variants when set: ", clear", ", frosted (increase contrast)",
 /// ", large corners".
@@ -343,6 +349,7 @@ static void JLShellShowPreferences(void) {
     BOOL _widthsSettled;      // initial widths applied, or the user dragged a divider first
     BOOL _widthRetryPending;
     BOOL _applyPending;
+    BOOL _controlsSideRefreshPending;  // a resize: the side holding the controls follows next turn
     BOOL _openPaneAfterApply; // a pane mode chosen from a menu opens the pane once applied
     BOOL _chromeLogPending;   // meter=1: a measurement line is scheduled
     // The Compact titlebar's top row (P13c), as updateTopRowChromeFor: last set it.
@@ -436,6 +443,11 @@ static void JLShellShowPreferences(void) {
         [NSNotificationCenter.defaultCenter addObserver:self
                                                selector:@selector(windowChromeChanged:)
                                                    name:JLShellWindowChromeDidChangeNotification
+                                                 object:nil];
+        // Compact chosen again in Preferences: a yielded Compact comes back.
+        [NSNotificationCenter.defaultCenter addObserver:self
+                                               selector:@selector(compactChosenAgain:)
+                                                   name:JLShellCompactChosenAgainNotification
                                                  object:nil];
         // Quitting: the corner button drops its SDK callback (it also listens itself).
         [NSNotificationCenter.defaultCenter addObserver:self
@@ -739,8 +751,7 @@ static void JLShellShowPreferences(void) {
                                                             style:[self bandStyleFor:plan]];
     // Hosts the controls now; an open bottom is fitted to the column this
     // plan gives first (before the window point nothing is prepared to fit).
-    NSView* root = self.view;
-    [fold setFooterBand:band column:jlshell::splitHeightFor(plan, NSHeight(root.bounds), root.safeAreaInsets.top)];
+    [fold setFooterBand:band column:[self columnHeightFor:plan]];
     _footerBand = band;
     _footerFold = fold;
     if (plan.controlsColumn != jlshell::Column::Middle && _windowTurnPassed) {
@@ -771,32 +782,77 @@ static void JLShellShowPreferences(void) {
     [self setWidth:item.minimumThickness ofSideItem:item];
 }
 
+/// The minimum of a side holding the controls in the split now:
+/// controlsSideMinimum (320 where the window has room, never growing it)
+/// beside the other side if `plan` shows it. Before the split has a width
+/// (launch) its usual minimum; the window point applies the raised one.
+- (CGFloat)controlsMinimumForInspector:(BOOL)inspector plan:(const jlshell::ShellPlan&)plan {
+    const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
+    const CGFloat splitWidth = NSWidth(_split.splitView.bounds);
+    if (splitWidth <= 0) return metrics.minimum;
+    NSSplitViewItem* other = inspector ? _sidebarItem : _inspectorItem;
+    const bool otherShown = other && (inspector ? plan.sidebarShown : plan.inspectorShown);
+    CGFloat otherWidth = 0;
+    if (otherShown) {
+        // The wider of what it has and what it gets, while it may be animating.
+        otherWidth = [self wantedWidthForInspector:!inspector];
+        NSView* arranged = other.collapsed ? nil : [self arrangedViewOfItem:other];
+        if (arranged) otherWidth = MAX(otherWidth, NSWidth(arranged.frame));
+    }
+    return jlshell::controlsSideMinimum(splitWidth, otherWidth, otherShown, metrics);
+}
+
 /// Each side's minimum for `plan`: a side holding the controls gets
-/// controlsSideMinimum (320 where the window has room, never growing it),
-/// the other its usual one. Before the split has a width (launch) a holding
-/// side keeps its usual minimum; the window point applies it.
+/// controlsMinimumForInspector:plan:, the other its usual one.
 - (void)applyControlsSideMetrics:(const jlshell::ShellPlan&)plan {
     if (plan.tabs) return;
-    const CGFloat splitWidth = NSWidth(_split.splitView.bounds);
     for (int i = 0; i < 2; ++i) {
         const BOOL inspector = i == 1;
         NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
         if (!item) continue;
         const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
-        CGFloat minimum = metrics.minimum;
-        if (plan.controlsColumn == (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar) && splitWidth > 0) {
-            NSSplitViewItem* other = inspector ? _sidebarItem : _inspectorItem;
-            const bool otherShown = other && (inspector ? plan.sidebarShown : plan.inspectorShown);
-            CGFloat otherWidth = 0;
-            if (otherShown) {
-                // The wider of what it has and what it gets, while it may be animating.
-                otherWidth = [self wantedWidthForInspector:!inspector];
-                NSView* arranged = other.collapsed ? nil : [self arrangedViewOfItem:other];
-                if (arranged) otherWidth = MAX(otherWidth, NSWidth(arranged.frame));
-            }
-            minimum = jlshell::controlsSideMinimum(splitWidth, otherWidth, otherShown, metrics);
-        }
+        const BOOL holds = plan.controlsColumn == (inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar);
+        const CGFloat minimum = holds ? [self controlsMinimumForInspector:inspector plan:plan] : metrics.minimum;
         if (item.minimumThickness != minimum) item.minimumThickness = minimum;
+    }
+}
+
+/// The window or the split resized: the side holding the controls gets the
+/// minimum the split has room for now. A window grown since the minimum was
+/// last set widens the side up to 320, the room still leaving the content
+/// its minimum, so the window keeps its size; a narrower one lowers it.
+/// One turn after the resize, never during a divider drag.
+- (void)scheduleControlsSideRefresh {
+    if (_controlsSideRefreshPending) return;
+    if (_plan.controlsColumn != jlshell::Column::Sidebar && _plan.controlsColumn != jlshell::Column::Inspector) return;
+    _controlsSideRefreshPending = YES;
+    __weak JLShellController* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        JLShellController* strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_controlsSideRefreshPending = NO;
+        [strongSelf refreshControlsSide];
+    });
+}
+
+- (void)refreshControlsSide {
+    if (_plan.tabs || !_windowTurnPassed || !_split) return;
+    const BOOL inspector = _plan.controlsColumn == jlshell::Column::Inspector;
+    if (!inspector && _plan.controlsColumn != jlshell::Column::Sidebar) return;
+    NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
+    if (!item || item.collapsed) return;
+    const CGFloat before = item.minimumThickness;
+    [self applyControlsSideMetrics:_plan];
+    const CGFloat minimum = item.minimumThickness;
+    if (minimum == before) return;
+    // Outside a live resize, one line per change (a live resize would log each step).
+    if (!self.view.window.inLiveResize) {
+        JLShellLog([NSString stringWithFormat:@"controls: %@ minimum %.0f -> %.0f (split width %.0f)",
+                    inspector ? @"inspector" : @"sidebar", before, minimum, NSWidth(_split.splitView.bounds)]);
+    }
+    if (minimum > before) {
+        [_split.view layoutSubtreeIfNeeded];  // a raised minimum normally widens the side here
+        [self widenControlsSide:inspector];
     }
 }
 
@@ -810,7 +866,10 @@ static void JLShellShowPreferences(void) {
     _controlsWidthBefore[inspector ? 1 : 0] = 0;
     if (!item) return;
     const jlshell::SideMetrics& metrics = inspector ? jlshell::kInspectorMetrics : jlshell::kSidebarMetrics;
-    const CGFloat heldMinimum = item.minimumThickness;
+    // What the controls give it in the split now (the built plan still holds
+    // them), so a width a resize gave it since its minimum was set isn't
+    // taken for a drag.
+    const CGFloat heldMinimum = MAX(item.minimumThickness, [self controlsMinimumForInspector:inspector plan:_plan]);
     item.minimumThickness = metrics.minimum;
     NSView* arranged = item.collapsed ? nil : [self arrangedViewOfItem:item];
     if (!arranged || before <= 0) return;
@@ -847,8 +906,7 @@ static void JLShellShowPreferences(void) {
 /// (the D381 class: the bar coming back costs every column 84 pt), the bands
 /// whose regions change rebuilt, then the footer attached to its column.
 - (void)applyBandsAndControls:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
-    NSView* root = self.view;
-    const CGFloat column = jlshell::splitHeightFor(target, NSHeight(root.bounds), root.safeAreaInsets.top);
+    const CGFloat column = [self columnHeightFor:target];
     // The fold about to get the footer is fitted when it does (setFooterBand:column:).
     JLShellFoldViewController* receiving = [self foldForColumn:target.controlsColumn];
     if (receiving == _footerFold) receiving = nil;
@@ -1058,6 +1116,17 @@ static void JLShellShowPreferences(void) {
     if (_plan.meter) [self scheduleChromeMeasurementLog];
 }
 
+/// Compact chosen again in Preferences while it is the stored choice: if it
+/// yielded in this shell's window, a new request takes it back (the toolbar
+/// hidden again). Otherwise nothing changes.
+- (void)compactChosenAgain:(NSNotification*)notification {
+    if (_plan.tabs || _plan.titlebar != jlshell::Titlebar::Compact) return;
+    NSWindow* window = self.view.window;
+    if (!window || ![JLShellWindowChrome chromeOfWindow:window].yielded) return;
+    JLShellLog(@"chrome: compact chosen again in Preferences; the yield ends");
+    [self applyTitlebar:jlshell::Titlebar::Compact];
+}
+
 #pragma mark - Compact top row (P13c)
 
 /// The titlebar's height above the root's top: what the root's safe-area
@@ -1076,6 +1145,26 @@ static void JLShellShowPreferences(void) {
     NSRect r = [root convertRect:windowRect fromView:nil];
     if (!root.isFlipped) r.origin.y = NSHeight(root.bounds) - NSMaxY(r);
     return r;
+}
+
+/// The strip `plan`'s top band gets under Compact: compactStrip of the
+/// windowed titlebar height last measured; 0 without Compact or a top band.
+- (CGFloat)compactStripFor:(const jlshell::ShellPlan&)plan compact:(BOOL)compact {
+    if (!compact || !JLShellHasTopBand(plan)) return 0;
+    const CGFloat titlebar = _windowedSafeTop > 0 ? _windowedSafeTop : 32;  // 32: measured on macOS 27, before any measurement
+    return jlshell::compactStrip(titlebar);
+}
+
+/// The height of the outer split (every column) for `plan` in the root
+/// now, with the top row updateTopRowChromeFor: gives it: under Compact at
+/// kGap with the top band's strip (in full screen too), otherwise below the
+/// titlebar.
+- (CGFloat)columnHeightFor:(const jlshell::ShellPlan&)plan {
+    NSView* root = self.view;
+    NSWindow* window = root.window;
+    const BOOL compact = window && [JLShellWindowChrome chromeOfWindow:window].compact;
+    return jlshell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop],
+                                   [self compactStripFor:plan compact:compact]);
 }
 
 - (void)updateTopRowChrome {
@@ -1100,8 +1189,7 @@ static void JLShellShowPreferences(void) {
     JLShellWindowChrome* chrome = window ? [JLShellWindowChrome chromeOfWindow:window] : nil;
     const BOOL compact = chrome.compact;
     const BOOL fullScreen = chrome.fullScreen;
-    const BOOL topBand = (plan.seekbar && plan.seekbarEdge == jlshell::Edge::Top) ||
-                         (plan.controls && plan.controlsEdge == jlshell::Edge::Top);
+    const BOOL topBand = JLShellHasTopBand(plan);
 
     // Measured outside full screen only: in full screen the strip keeps its
     // windowed height and the button its place.
@@ -1114,8 +1202,7 @@ static void JLShellShowPreferences(void) {
             _windowedLightsMid = NSMidY(zoom);
         }
     }
-    const CGFloat titlebar = _windowedSafeTop > 0 ? _windowedSafeTop : 32;  // 32: measured on macOS 27, before any measurement
-    const CGFloat strip = (compact && topBand) ? jlshell::compactStrip(titlebar) : 0;
+    const CGFloat strip = [self compactStripFor:plan compact:compact];
     const CGFloat lightsRoom = compact ? jlshell::compactLightsRoom(NSMaxX(zoom), jlshell::kGap, fullScreen,
                                                                     chrome.buttonsHidden || NSIsEmptyRect(zoom))
                                        : 0;
@@ -1123,7 +1210,7 @@ static void JLShellShowPreferences(void) {
     // The split changes height with the top row: an open fold fits first
     // (D381's class: never grow the window).
     if (compact != _compactRows || strip != _compactStrip) {
-        const CGFloat column = jlshell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop], strip);
+        const CGFloat column = [self columnHeightFor:plan];
         JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
         for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
     }
@@ -1468,6 +1555,8 @@ static void JLShellShowPreferences(void) {
             [strongSelf applyInitialWidths];
         });
     }
+    // The side holding the controls follows the room the window gives it.
+    if (!drag && _windowTurnPassed && !_plan.tabs) [self scheduleControlsSideRefresh];
 }
 
 #pragma mark - JLShellRootViewDelegate

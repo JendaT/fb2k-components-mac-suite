@@ -7,6 +7,7 @@
 #import "JLShellHost.h"
 
 #include "../Core/ChromeLedger.h"
+#include "../Core/ShellGeometry.h"
 
 #import <objc/runtime.h>
 
@@ -65,6 +66,9 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     __weak NSToolbar* _hiddenToolbar;
     BOOL _hiddenByShell;
     BOOL _savedAutosaves;
+    // The window buttons as last measured, from the window's top-left
+    // (close, miniaturize, zoom): a resize alone doesn't change them.
+    jlshell::SlotFrame _buttonsFromTop[3];
 }
 
 + (instancetype)chromeOfWindow:(NSWindow*)window {
@@ -351,20 +355,36 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
 
 #pragma mark - Measuring
 
-/// Measures the window buttons and the full-screen state; YES when any changed.
+- (NSRect)closeButtonFrame {
+    return JLShellButtonFrame(_window, NSWindowCloseButton);
+}
+
+- (NSRect)miniaturizeButtonFrame {
+    return JLShellButtonFrame(_window, NSWindowMiniaturizeButton);
+}
+
+- (NSRect)zoomButtonFrame {
+    return JLShellButtonFrame(_window, NSWindowZoomButton);
+}
+
+/// Measures the window buttons and the full-screen state; YES when any
+/// changed. The buttons are compared from the window's top, so a resize
+/// that leaves them in place in the titlebar is no change.
 - (BOOL)measure {
     NSWindow* window = _window;
-    const NSRect close = JLShellButtonFrame(window, NSWindowCloseButton);
-    const NSRect miniaturize = JLShellButtonFrame(window, NSWindowMiniaturizeButton);
-    const NSRect zoom = JLShellButtonFrame(window, NSWindowZoomButton);
+    const double height = window ? NSHeight(window.frame) : 0;
+    const NSWindowButton which[3] = {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
+    BOOL changed = NO;
+    for (int i = 0; i < 3; ++i) {
+        const NSRect r = JLShellButtonFrame(window, which[i]);
+        const jlshell::SlotFrame fromTop = jlshell::frameFromWindowTop({NSMinX(r), NSMinY(r), NSWidth(r), NSHeight(r)}, height);
+        if (!(fromTop == _buttonsFromTop[i])) changed = YES;
+        _buttonsFromTop[i] = fromTop;
+    }
     NSButton* zoomButton = [window standardWindowButton:NSWindowZoomButton];
     const BOOL hidden = !zoomButton || zoomButton.hidden;
     const BOOL fullScreen = window ? [self windowInFullScreen:window] : NO;
-    const BOOL changed = !NSEqualRects(close, _closeButtonFrame) || !NSEqualRects(miniaturize, _miniaturizeButtonFrame) ||
-                         !NSEqualRects(zoom, _zoomButtonFrame) || hidden != _buttonsHidden || fullScreen != _fullScreen;
-    _closeButtonFrame = close;
-    _miniaturizeButtonFrame = miniaturize;
-    _zoomButtonFrame = zoom;
+    if (hidden != _buttonsHidden || fullScreen != _fullScreen) changed = YES;
     _buttonsHidden = hidden;
     _fullScreen = fullScreen;
     return changed;
