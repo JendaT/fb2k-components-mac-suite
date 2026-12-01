@@ -22,13 +22,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// change while hidden is picked up (without animation) on the next show.
 - (void)setShown:(BOOL)shown;
 
-/// Called when the user clicks the full screen button (top right). The shell decides what happens;
-/// the page never touches the window.
-@property (nonatomic, copy, nullable) void (^onToggleFullScreen)(void);
-
-/// Switches the button's icon / label between "Full Screen" and "Exit Full Screen".
-- (void)setFullScreenActive:(BOOL)active;
-
 @end
 
 NS_ASSUME_NONNULL_END

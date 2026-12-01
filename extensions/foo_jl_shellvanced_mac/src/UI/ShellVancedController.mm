@@ -20,7 +20,8 @@ using shellcore::Destination;
 static const CGFloat kNavBarHeight = 38.0;
 // Cross-component: PlayVanced's Now Playing button posts the toggle and tints itself from the change.
 static NSString *const kToggleNowPlayingNotification = @"fb2k.toggleNowPlayingView";
-static NSString *const kNowPlayingDidChangeNotification = @"fb2k.nowPlayingViewDidChange";   // {visible, available}
+static NSString *const kToggleNowPlayingFullScreenNotification = @"fb2k.toggleNowPlayingFullScreen";
+static NSString *const kNowPlayingDidChangeNotification = @"fb2k.nowPlayingViewDidChange";   // {visible, available, fullScreen}
 static NSString *const kNowPlayingQueryNotification = @"fb2k.nowPlayingViewQuery";          // answered with a didChange
 static const unsigned short kKeyCodeEscape = 53;
 
@@ -201,7 +202,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (_escapeMonitor) [NSEvent removeMonitor:_escapeMonitor];
     // The shell is leaving the layout: PlayVanced hides its button.
     [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
-                                                        object:nil userInfo:@{@"visible": @NO, @"available": @NO}];
+                                                        object:nil userInfo:@{@"visible": @NO, @"available": @NO, @"fullScreen": @NO}];
     if (_callbacksRetained) SVPlaylistCallbacksRelease();
 }
 
@@ -261,10 +262,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:SVArtistLibraryDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingRequested:)
                name:kToggleNowPlayingNotification object:nil];
+    [nc addObserver:self selector:@selector(toggleNowPlayingFullScreenRequested:)
+               name:kToggleNowPlayingFullScreenNotification object:nil];
     [nc addObserver:self selector:@selector(nowPlayingQueried:)
                name:kNowPlayingQueryNotification object:nil];
     _nowPlayingPage = [[SVNowPlayingViewController alloc] init];
-    _nowPlayingPage.onToggleFullScreen = ^{ [weakSelf toggleFocusMode]; };
     SVPlaylistCallbacksRetain();
     _callbacksRetained = YES;
 
@@ -843,9 +845,15 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 #pragma mark Now Playing focus mode
 
-- (void)toggleFocusMode {
-    if (_focusMode) [self exitFocusModeForced:NO];
-    else [self enterFocusMode];
+// PlayVanced's bar button. Opens Now Playing when needed; ignored mid-transition.
+- (void)toggleNowPlayingFullScreenRequested:(NSNotification *)note {
+    if (self.view.isHiddenOrHasHiddenAncestor || !self.view.window) return;
+    if (_focusMode) { [self exitFocusModeForced:NO]; return; }
+    if (_focusTransition) return;
+    auto cur = _history.current();
+    if (!(cur && cur->kind == DestKind::NowPlaying)) [self navigateTo:Destination{DestKind::NowPlaying, ""}];
+    if (!_nowPlayingVisible) return;   // navigation did not land (showCurrent runs synchronously)
+    [self enterFocusMode];
 }
 
 - (void)setNavChromeHidden:(BOOL)hidden {
@@ -880,7 +888,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _focusEnteredFullScreen = !(window.styleMask & NSWindowStyleMaskFullScreen);
     _sidebarItem.collapsed = YES;
     [self setNavChromeHidden:YES];
-    [_nowPlayingPage setFullScreenActive:YES];
+    [self postNowPlayingState];
     if (_focusEnteredFullScreen) [self toggleFullScreenOfWindow:window];   // transition cleared by didEnter
 }
 
@@ -923,7 +931,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _focusSettling = YES;
     _sidebarItem.collapsed = _focusWasCollapsed;
     [self setNavChromeHidden:NO];
-    [_nowPlayingPage setFullScreenActive:NO];
+    [self postNowPlayingState];
     NSWindow *window = _focusWindow;
     BOOL toggleBack = leave && _focusEnteredFullScreen && window && (window.styleMask & NSWindowStyleMaskFullScreen);
     _focusEnteredFullScreen = NO;
@@ -970,7 +978,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)postNowPlayingState {
     [[NSNotificationCenter defaultCenter] postNotificationName:kNowPlayingDidChangeNotification
-                                                        object:nil userInfo:@{@"visible": @(_nowPlayingVisible), @"available": @YES}];
+                                                        object:nil userInfo:@{@"visible": @(_nowPlayingVisible), @"available": @YES,
+                                                                    @"fullScreen": @(_focusMode)}];
 }
 
 - (void)nowPlayingQueried:(NSNotification *)note {
