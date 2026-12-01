@@ -128,7 +128,8 @@ struct GroupCovers {
 //   and the dirty rect, at topAlpha at the band's top and falling straight to floorAlpha 160 points down (or at the band's
 //   end, if that's nearer), flat after;
 // - what a cover's arrival redraws while washes are drawn: the visible rect on whole device pixels, as Grid's arrivals
-//   always have; and the full width above and below it marked, as Grid marks it.
+//   always have; and all of the full width outside it marked (ArtColumnMarks.h's outsideViewUpTo): above and below it,
+//   as Grid marks it, and in the rows in view left and right of it when List is scrolled sideways.
 - (BOOL)drawsDarkAppearance;
 - (void)fillWashOfCover:(NSImage *)cover band:(NSRect)band dirtyRect:(NSRect)dirtyRect dark:(BOOL)dark;  // cover may be nil
 - (NSRect)albumColorsRedrawRect;

@@ -241,8 +241,10 @@ With the option on, each decoded cover carries the wash its group is tinted with
   come back from the store with washes after a moment on placeholders. Off again leaves the washes on the images, undrawn.
 - **Its lifetime is the image's.** Budget evictions, clears and recheck invalidations need nothing of their own, and the view
   asks the data source for nothing new: `washOf` on the cover it already looked up.
-- **What a cover's arrival redraws.** While washes are drawn, List and Rows redraw the visible rect and mark the full width
-  outside it, as Grid always has, so a group's wash appears with its cover. With the option off, the art column as before.
+- **What a cover's arrival redraws.** While washes are drawn, List and Rows redraw the visible rect and mark all of the full
+  width outside it (`outsideViewUpTo` in `ArtColumnMarks.h`), so a group's wash appears with its cover: above and below the
+  view, as Grid always has, and in a List scrolled sideways the rows in view left and right of it, as the column's marks
+  have them. With the option off, the art column as before.
 - **Probe runs.** `pin_settings` pins `album_colors` to 0 unless a plan gives it, so a daily profile with the option on can't
   wash the shots ("Plan file" in `docs/OPEN_PATH_PROBE.md`).
 

@@ -65,15 +65,15 @@ struct ArtColumnOutside {
     int count = 0;
 };
 
-// The part of the column outside the view. Each edge that faces the view goes away from it, so a mark takes in
-// no pixel that's in view, which would be a draw per scroll tick. A pixel the view's edge cuts is in view until
-// the next scroll marks it. A view with nothing in view has the whole column, which draws when it's back.
-inline ArtColumnOutside artColumnOutsideView(double columnWidth, double largestSide, double scale, double height, double visibleX,
-                                             double visibleY, double visibleWidth, double visibleHeight) {
+// The part of [0, right) x [0, height) outside the view. Each edge that faces the view goes away from it, so a mark
+// takes in no pixel that's in view, which would be a draw per scroll tick. A pixel the view's edge cuts is in view
+// until the next scroll marks it. A view with nothing in view has all of it, which draws when it's back. The art
+// column's right is artColumnRightEdge; with album colors on, a cover's wash crosses the view's full width, and so
+// that is the right.
+inline ArtColumnOutside outsideViewUpTo(double right, double scale, double height, double visibleX, double visibleY,
+                                        double visibleWidth, double visibleHeight) {
     ArtColumnOutside out;
-    if (!(columnWidth > 0) || !(height > 0)) return out;
-    const double right = artColumnRightEdge(columnWidth, largestSide, scale);
-    if (!(right > 0)) return out;
+    if (!(right > 0) || !(height > 0)) return out;
     const auto add = [&out](double x, double y, double width, double height) {
         out.rects[out.count++] = ArtMarkRect{x, y, width, height};
     };
@@ -88,6 +88,14 @@ inline ArtColumnOutside artColumnOutsideView(double columnWidth, double largestS
         if (rightStart < right) add(rightStart, aboveEnd, right - rightStart, belowStart - aboveEnd);
     }
     return out;
+}
+
+// The part of the column outside the view.
+inline ArtColumnOutside artColumnOutsideView(double columnWidth, double largestSide, double scale, double height, double visibleX,
+                                             double visibleY, double visibleWidth, double visibleHeight) {
+    if (!(columnWidth > 0) || !(height > 0)) return ArtColumnOutside{};
+    return outsideViewUpTo(artColumnRightEdge(columnWidth, largestSide, scale), scale, height, visibleX, visibleY, visibleWidth,
+                           visibleHeight);
 }
 
 }  // namespace simplaylist::art

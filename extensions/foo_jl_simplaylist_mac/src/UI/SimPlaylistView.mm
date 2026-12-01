@@ -1718,28 +1718,20 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     return NSMakeRect(x0, y0, x1 - x0, y1 - y0);
 }
 
+// All of the full width outside the view: above and below it, and in the rows it shows, left and right of it when List is
+// scrolled sideways, which the art column's marks have too. Hidden, all of it.
 - (void)albumColorsMarkOutsideView {
     SPL_BEGIN(art_mark);
-    const NSRect visible = [self albumColorsRedrawRect];
-    const NSRect bounds = self.bounds;
-    [[maybe_unused]] int marked = 0;  // the probe's art_mark count
-    if (NSIsEmptyRect(visible)) {
-        // Hidden: all of it is outside the view.
-        [self setNeedsDisplayInRect:bounds];
-        marked++;
-    } else {
-        if (NSMinY(visible) > NSMinY(bounds)) {
-            [self setNeedsDisplayInRect:NSMakeRect(NSMinX(bounds), NSMinY(bounds), NSWidth(bounds),
-                                                   NSMinY(visible) - NSMinY(bounds))];
-            marked++;
-        }
-        if (NSMaxY(visible) < NSMaxY(bounds)) {
-            [self setNeedsDisplayInRect:NSMakeRect(NSMinX(bounds), NSMaxY(visible), NSWidth(bounds),
-                                                   NSMaxY(bounds) - NSMaxY(visible))];
-            marked++;
-        }
+    NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) visible = NSZeroRect;
+    const simplaylist::art::ArtColumnOutside outside =
+        simplaylist::art::outsideViewUpTo(NSWidth(self.bounds), [self artScale], NSHeight(self.bounds), NSMinX(visible),
+                                          NSMinY(visible), NSWidth(visible), NSHeight(visible));
+    for (int i = 0; i < outside.count; i++) {
+        const simplaylist::art::ArtMarkRect &rect = outside.rects[i];
+        [self setNeedsDisplayInRect:NSMakeRect(rect.x, rect.y, rect.width, rect.height)];
     }
-    SPL_END(art_mark, marked);
+    SPL_END(art_mark, outside.count);
 }
 
 - (void)drawDropIndicatorAtRow:(NSInteger)row {

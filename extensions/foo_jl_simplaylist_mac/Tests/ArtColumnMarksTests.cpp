@@ -152,5 +152,51 @@ int main() {
             }
         }
     }
+    {
+        // Album colors: a cover's wash crosses the full width, so what's outside the view is all of the view's width, a
+        // List wider than its panel included, left and right of the view in the rows it shows.
+        g_context = "outsideViewUpTo, the full width";
+        const struct {
+            double right;
+            double scale;
+            double height;
+            double x, y, width, visibleHeight;
+            std::vector<ArtMarkRect> expected;
+            const char *what;
+        } kCases[] = {
+            {400, 2, 10000, 0, 1000, 400, 600, {{0, 0, 400, 1000}, {0, 1600, 400, 8400}}, "as wide as the panel: above and below"},
+            {400, 2, 10000, 0, 0, 400, 600, {{0, 600, 400, 9400}}, "at the top: below"},
+            {600, 2, 10000, 200, 1000, 400, 600, {{0, 0, 600, 1000}, {0, 1600, 600, 8400}, {0, 1000, 200, 600}},
+             "scrolled sideways to the end: the rows in view left of it"},
+            {600, 2, 10000, 0, 1000, 400, 600, {{0, 0, 600, 1000}, {0, 1600, 600, 8400}, {400, 1000, 200, 600}},
+             "wider than the panel at its left: right of it"},
+            {600, 2, 600, 100, 0, 400, 600, {{0, 0, 100, 600}, {500, 0, 100, 600}}, "scrolled in a list that fits: both sides only"},
+            {600, 2, 10000, 100.25, 1000, 400, 600, {{0, 0, 600, 1000}, {0, 1600, 600, 8400}, {0, 1000, 100, 600}, {500.5, 1000, 99.5, 600}},
+             "on no whole pixel: away from the view"},
+            {600, 1, 10000, 100.5, 1000, 400, 600, {{0, 0, 600, 1000}, {0, 1600, 600, 8400}, {0, 1000, 100, 600}, {501, 1000, 99, 600}},
+             "at 1x"},
+            {400.5, 1, 10000, 0, 1000, 400.5, 600, {{0, 0, 400.5, 1000}, {0, 1600, 400.5, 8400}}, "a fractional width: all of it, no sliver right"},
+            {600, 2, 10000, 0, 0, 0, 0, {{0, 0, 600, 10000}}, "nothing in view: all of it, for when it's back"},
+            {0, 2, 10000, 0, 1000, 400, 600, {}, "no width"},
+            {600, 2, 0, 0, 0, 400, 600, {}, "no height"},
+        };
+        for (const auto &c : kCases) {
+            const ArtColumnOutside out = outsideViewUpTo(c.right, c.scale, c.height, c.x, c.y, c.width, c.visibleHeight);
+            CHECK_EQ(out.count, (int)c.expected.size(), c.what);
+            for (int i = 0; i < out.count && i < (int)c.expected.size(); i++) CHECK(sameRect(out.rects[i], c.expected[i]), c.what);
+        }
+
+        // The column's marks are this with the column's right edge, so the factoring changed none of them.
+        for (const double scale : {1.0, 2.0, 3.0}) {
+            for (const double x : {0.0, 30.5, 400.0}) {
+                for (const double column : {40.0, 80.25}) {
+                    const ArtColumnOutside a = artColumnOutsideView(column, 64, scale, 10000, x, 100.25, 300, 600);
+                    const ArtColumnOutside b = outsideViewUpTo(artColumnRightEdge(column, 64, scale), scale, 10000, x, 100.25, 300, 600);
+                    CHECK_EQ(a.count, b.count, "the column's marks: the same count");
+                    for (int i = 0; i < a.count && i < b.count; i++) CHECK(sameRect(a.rects[i], b.rects[i]), "and the same rects");
+                }
+            }
+        }
+    }
     TEST_MAIN_END();
 }

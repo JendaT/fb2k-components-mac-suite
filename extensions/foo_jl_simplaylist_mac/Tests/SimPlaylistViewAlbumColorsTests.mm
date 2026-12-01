@@ -15,8 +15,9 @@
 //  exactly the selection colour; the playing row's tint goes over the wash; Rows washes each group from its light
 //  header's top to its last track's bottom; Grid washes the open group's block over its band, and no tile; under glass the
 //  wash alone, over transparent pixels; a label over the strongest wash reaches 7:1; the data source is asked once a group
-//  a draw; a cover's arrival redraws the visible rect and marks the full width outside it. Renders of List and Rows, light
-//  and dark, go to the test build folder as PNGs, for eyes only. Run by Scripts/build.sh.
+//  a draw; a cover's arrival redraws the visible rect and marks the full width outside it, left and right of the view too
+//  in a List scrolled sideways. Renders of List and Rows, light and dark, go to the test build folder as PNGs, for eyes
+//  only. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -56,6 +57,19 @@ using simplaylist::art::WashColor;
     [self.artAsked addObject:@(playlistIndex)];
     if (_covers.count == 0 || _groupSize <= 0) return nil;
     return _covers[(NSUInteger)(playlistIndex / _groupSize) % _covers.count];
+}
+@end
+
+// Every rect a redraw is asked for, in order, where the counting view keeps only the last.
+@interface MarkRecordingView : CountingPlaylistView
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *marks;
+@end
+
+@implementation MarkRecordingView
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    if (!_marks) _marks = [NSMutableArray array];
+    [_marks addObject:[NSValue valueWithRect:rect]];
+    [super setNeedsDisplayInRect:rect];
 }
 @end
 
@@ -137,8 +151,9 @@ simplaylist::SimPlaylistSettings withColors(simplaylist::SimPlaylistSettings s, 
 
 // A List host with the covers source, groups of groupSize from 0.
 HostedView listHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger items,
-                    NSInteger groupSize, NSSize visible = kVisible, NSArray<NSNumber *> *padding = nil) {
-    HostedView host = hostedView(visible, s);
+                    NSInteger groupSize, NSSize visible = kVisible, NSArray<NSNumber *> *padding = nil,
+                    Class viewClass = Nil) {
+    HostedView host = hostedView(visible, s, viewClass);
     WashCoverSource *source = [[WashCoverSource alloc] init];
     source.columnCount = host.source.columnCount;
     source.covers = images;
@@ -319,7 +334,8 @@ void testOffIsByteIdentical() {
 }
 
 // What a cover's arrival redraws and marks with the option off: the art column, as before; with it on, the visible rect
-// and the full width outside it. Rows the same with its cell column.
+// and the full width outside it, in a List scrolled sideways left and right of the view too. Rows the same with its cell
+// column.
 void testArrivals() {
     NSArray<NSImage *> *washed = covers(true);
     for (bool on : {false, true}) {
@@ -360,6 +376,43 @@ void testArrivals() {
         CHECK(on ? NSWidth(rows.view.lastRedrawRect) == 400 : NSWidth(rows.view.lastRedrawRect) < 80,
               on ? "the full width under the view" : "the cell column under the view, as before");
     }
+    // List scrolled sideways, in a panel narrower than its columns (80 + 150 + 60 points in 200): the marks reach the rows
+    // in view left and right of it too. Off, today's column marks, its left part included; on, all of the full width
+    // outside the view, so the part of the column left of it is marked as it is with the option off.
+    for (bool on : {false, true}) {
+        g_context = std::string("arrivals, List scrolled sideways, ") + (on ? "on" : "off");
+        HostedView side = listHost(withColors(settings(), on), washed, 40, 8, NSMakeSize(200, 300), nil,
+                                   [MarkRecordingView class]);
+        MarkRecordingView *view = (MarkRecordingView *)side.view;
+        const NSSize frame = view.frame.size;
+        CHECK(frame.width > 260, "the fixture: columns wider than the panel");
+        NSClipView *clip = side.scrollView.contentView;
+        [clip scrollToPoint:NSMakePoint(60, 0)];
+        [side.scrollView reflectScrolledClipView:clip];
+        CHECK(NSEqualRects(view.visibleRect, NSMakeRect(60, 0, 200, 300)), "the fixture: scrolled 60 points right");
+        [view.marks removeAllObjects];
+        [view markArtColumnOutsideView];
+        const simplaylist::art::ArtColumnOutside want =
+            on ? simplaylist::art::outsideViewUpTo(frame.width, 1, frame.height, 60, 0, 200, 300)
+               : simplaylist::art::artColumnOutsideView(80, 64, 1, frame.height, 60, 0, 200, 300);
+        CHECK_EQ((int)view.marks.count, want.count, on ? "the full width's marks" : "today's marks");
+        bool same = (int)view.marks.count == want.count;
+        bool left = false;
+        for (int i = 0; same && i < want.count; i++) {
+            const NSRect got = view.marks[(NSUInteger)i].rectValue;
+            const simplaylist::art::ArtMarkRect &r = want.rects[i];
+            same = NSEqualRects(got, NSMakeRect(r.x, r.y, r.width, r.height));
+            left = left || NSEqualRects(got, NSMakeRect(0, 0, 60, 300));
+        }
+        CHECK(same, on ? "all of the full width outside the view" : "the column outside the view, as before");
+        CHECK(left, "the rows in view left of it, the art column there included");
+        if (on) {
+            bool right = false;
+            for (NSValue *v in view.marks) right = right || NSEqualRects(v.rectValue, NSMakeRect(260, 0, frame.width - 260, 300));
+            CHECK(right, "and right of it, the wash's band there");
+        }
+    }
+
     g_context = "arrivals, List with no group column";
     HostedView bare = listHost(withColors(settings(), true), washed, 40, 8);
     bare.view.groupColumnWidth = 0;
