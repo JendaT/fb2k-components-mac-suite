@@ -51,7 +51,7 @@ inline constexpr const char *kTryShellBadge = "· Experimental";  // shown after
 // Subsections
 inline constexpr const char *kGroupHeadersSubsection = "Group headers";
 inline constexpr const char *kColumnHeaderSubsection = "Column header";
-inline constexpr const char *kPanelSubsection = "Panel";  // Display Style's last: Glass background, Welcome Sheet...
+inline constexpr const char *kPanelSubsection = "Panel";  // Display Style's last: Glass background, Album colors, Welcome Sheet...
 inline constexpr const char *kPlaybackSubsection = "Playback";
 inline constexpr const char *kLibrarySubsection = "Library";
 inline constexpr const char *kFinderSubsection = "Finder";
@@ -80,6 +80,7 @@ inline constexpr const char *kHideSingleSubgroupCheckbox = "Hide subgroups if on
 inline constexpr const char *kGroupPatternCheckbox = "Use different pattern for the group";
 inline constexpr const char *kShowGroupDurationCheckbox = "Show album duration in group header";
 inline constexpr const char *kGlassBackgroundCheckbox = "Glass background";
+inline constexpr const char *kAlbumColorsCheckbox = "Album colors (experimental)";
 inline constexpr const char *kNowPlayingShadingCheckbox = "Highlight now playing row";
 inline constexpr const char *kDimParenthesesCheckbox = "Dim text in parentheses () and []";
 inline constexpr const char *kPreserveQueueCheckbox = "Double-click preserves playback queue";
@@ -107,6 +108,8 @@ inline constexpr const char *kCoverCacheHint =
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
 inline constexpr const char *kGlassBackgroundHint = "A translucent panel background.";
+inline constexpr const char *kAlbumColorsHint =
+    "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
     "Prevents library browsing (ReFacets) from changing which playlist continues playing when the current track ends";
 inline constexpr const char *kLibrarySortNote =
@@ -363,6 +366,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kGroupPatternCheckbox", kGroupPatternCheckbox, false},
     {"kShowGroupDurationCheckbox", kShowGroupDurationCheckbox, false},
     {"kGlassBackgroundCheckbox", kGlassBackgroundCheckbox, false},
+    {"kAlbumColorsCheckbox", kAlbumColorsCheckbox, false},
     {"kNowPlayingShadingCheckbox", kNowPlayingShadingCheckbox, false},
     {"kDimParenthesesCheckbox", kDimParenthesesCheckbox, false},
     {"kPreserveQueueCheckbox", kPreserveQueueCheckbox, false},
@@ -381,6 +385,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCoverCacheHint", kCoverCacheHint, false},
     {"kDisplayStyleHint", kDisplayStyleHint, false},
     {"kGlassBackgroundHint", kGlassBackgroundHint, false},
+    {"kAlbumColorsHint", kAlbumColorsHint, false},
     {"kKeepPlayingNote", kKeepPlayingNote, false},
     {"kLibrarySortNote", kLibrarySortNote, false},
     {"kDragToFinderMoveWarning", kDragToFinderMoveWarning, false},

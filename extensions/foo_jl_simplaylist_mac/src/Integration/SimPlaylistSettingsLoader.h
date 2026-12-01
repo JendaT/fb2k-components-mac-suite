@@ -28,4 +28,8 @@ void saveAlbumArtSize(long size, double baseColumnWidth);
 // SettingsChanged.
 void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write);
 
+// Stores album colors (experimental), on or off, under the key loadSettings() reads it from: the Display Style menu's
+// toggle stores through here. The caller posts SettingsChanged.
+void storeAlbumColors(bool on);
+
 }  // namespace simplaylist

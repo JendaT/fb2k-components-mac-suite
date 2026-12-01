@@ -124,7 +124,7 @@ Access settings via **Preferences > Display > SimPlaylist**. The page is two col
 | **Grouping** | The preset, the group header pattern with a preview of the focused track, the group pattern (see Group Pattern above), the subgroup pattern, and the subgroup checkboxes |
 | **Headers and Groups** | How List shows a group header and the spacing around it, the album duration in the header, and the column header's size and accent |
 | **Album Art** | The art size, and the size of the local cover cache with a Clear button |
-| **Display Style** | List, Rows or Grid with their options, Glass background, and **Welcome Sheet…** to show the welcome sheet again |
+| **Display Style** | List, Rows or Grid with their options, Glass background, Album colors (experimental), and **Welcome Sheet…** to show the welcome sheet again |
 | **Track Lines** | Row size, the now playing highlight, dimmed text in parentheses and brackets, and how the Queue # column shows a position |
 | **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
 | **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose |
@@ -141,6 +141,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
+| Album colors (experimental) | Tint each album group with a color from its cover, strongest at the group's top (List and Rows: the group's rows; Grid: the open album's tracks). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
 

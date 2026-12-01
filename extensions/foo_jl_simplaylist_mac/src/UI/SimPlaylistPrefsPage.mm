@@ -508,6 +508,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
 @property (nonatomic, readwrite) NSPopUpButton *gridTileSizePopup;
 @property (nonatomic, readwrite) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, readwrite) NSButton *albumColorsCheckbox;
 @property (nonatomic, readwrite) NSButton *welcomeSheetButton;
 @property (nonatomic, readwrite) NSPopUpButton *displaySizePopup;
 @property (nonatomic, readwrite) NSButton *nowPlayingShadingCheckbox;
@@ -1129,7 +1130,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     y += kRowGap;
     // P9-7 adds the sort hint here.
 
-    // The panel: its glass background, and the welcome sheet at the card's end.
+    // The panel: its glass background, album colors (experimental, P13 S1), and the welcome sheet at the card's end.
     [self addSubsection:prefs_text::kPanelSubsection x:x y:&y];
     _c.glassBackgroundCheckbox = [self addCheckbox:prefs_text::kGlassBackgroundCheckbox
                                               hint:prefs_text::kGlassBackgroundHint
@@ -1137,6 +1138,12 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                                  y:&y
                                             action:@selector(glassBackgroundChanged:)
                                         identifier:@"glass_background"];
+    _c.albumColorsCheckbox = [self addCheckbox:prefs_text::kAlbumColorsCheckbox
+                                          hint:prefs_text::kAlbumColorsHint
+                                             x:x
+                                             y:&y
+                                        action:@selector(albumColorsChanged:)
+                                    identifier:@"album_colors"];
 
     NSButton *welcome = [_cards addRightButton:ns(simplaylist::kWelcomeSheetButtonTitle)
                                         action:@selector(showWelcomeSheet:)

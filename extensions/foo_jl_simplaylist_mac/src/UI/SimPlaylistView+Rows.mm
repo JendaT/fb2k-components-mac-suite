@@ -307,6 +307,13 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     const BOOL shading = self.showNowPlayingShading;
     const BOOL decorations = self.decorationsEnabled;
 
+    // Album colors (experimental), under the rows: each group's wash across the full width, from its light header's top,
+    // or its first track's without headers, to its last track's bottom. Its covers are looked up here, once a group, and
+    // the covers pass draws those. With album colors off, nothing here.
+    const BOOL albumColors = self.albumColors;
+    simplaylist::GroupCovers covers;
+    if (albumColors && grouped) [self rows_drawWashesFromRow:firstRow toRow:lastRow inRect:dirtyRect covers:&covers];
+
     // Each row across the full width: no group column.
     for (NSInteger row = firstRow; row <= lastRow; row++) {
         const NSRect rect = [self rectForRow:row];
@@ -333,10 +340,19 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         }
         if (isSelected || (isPlaying && shading)) {
             [(isSelected ? fb2k_ui::selectedBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
-            NSRectFill(rect);
+            if (isSelected || !albumColors) {
+                NSRectFill(rect);
+            } else {
+                // Album colors: the playing row's tint over its group's wash, which shows through.
+                NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+            }
         } else if (isEcho && shading) {
             [simplaylist::drawing::echoBackgroundColor() setFill];
-            NSRectFill(rect);
+            if (albumColors) {
+                NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+            } else {
+                NSRectFill(rect);
+            }
         }
         if (onlyCell) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
@@ -355,8 +371,12 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
             if (![layout isGroupDetected:group]) continue;
             if (group != lookedUp) {
                 lookedUp = group;
-                cover = [self.dataSource playlistView:self
-                              albumArtForGroupAtIndex:[layout.groupStarts[(NSUInteger)group] integerValue]];
+                if (albumColors && covers.holds(group)) {
+                    cover = covers.at(group);
+                } else {
+                    cover = [self.dataSource playlistView:self
+                                  albumArtForGroupAtIndex:[layout.groupStarts[(NSUInteger)group] integerValue]];
+                }
                 SPL_NOTE_ART(cover);
             }
             const NSRect rect = [self rectForRow:row];
@@ -390,6 +410,34 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     // List's drop indicator, from x 0 with no group column.
     if (self.dropTargetRow >= 0) {
         [self drawDropIndicatorAtRow:self.dropTargetRow];
+    }
+}
+
+// Album colors' pass (experimental): each group the rows meet, its cover looked up once into covers, which the covers pass
+// draws, and its band washed, from the group's first row (its light header, or its first track without headers) to its
+// last track's bottom, across the full width. Rows has no padding rows.
+- (void)rows_drawWashesFromRow:(NSInteger)firstRow
+                         toRow:(NSInteger)lastRow
+                        inRect:(NSRect)dirtyRect
+                        covers:(simplaylist::GroupCovers *)covers {
+    PlaylistLayoutModel *layout = self.layout;
+    id<SimPlaylistViewDataSource> dataSource = self.dataSource;
+    const NSInteger firstGroup = [self groupIndexForRow:firstRow];
+    const NSInteger lastGroup = MIN([self groupIndexForRow:lastRow], (NSInteger)layout.groupStarts.count - 1);
+    if (firstGroup < 0 || lastGroup < firstGroup) return;
+    covers->first = firstGroup;
+    covers->images.assign((size_t)(lastGroup - firstGroup + 1), nil);
+    const BOOL dark = [self drawsDarkAppearance];
+    const CGFloat width = NSWidth(self.bounds);
+    for (NSInteger g = firstGroup; g <= lastGroup; g++) {
+        // An estimated group's first track is whichever comes at that number: nothing looked up, as in the covers pass.
+        if (![layout isGroupDetected:g] || !dataSource) continue;
+        NSImage *cover = [dataSource playlistView:self
+                          albumArtForGroupAtIndex:[layout.groupStarts[(NSUInteger)g] integerValue]];
+        covers->images[(size_t)(g - firstGroup)] = cover;
+        const CGFloat top = [self yOffsetForRow:[self rowForGroupHeader:g]];
+        const NSRect band = NSMakeRect(0, top, width, [layout pixelHeightForGroup:g]);
+        [self fillWashOfCover:cover band:band dirtyRect:dirtyRect dark:dark];
     }
 }
 
@@ -442,6 +490,8 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 
 - (NSRect)rows_artColumnRectInView {
     if (self.layout.groupStarts.count == 0) return NSZeroRect;
+    // Album colors: a cover brings its group's wash across the full width.
+    if (self.albumColors) return [self albumColorsRedrawRect];
     const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtMarkRect column =
@@ -452,6 +502,10 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 
 - (void)rows_markArtColumnOutsideView {
     if (self.layout.groupStarts.count == 0) return;
+    if (self.albumColors) {
+        [self albumColorsMarkOutsideView];
+        return;
+    }
     SPL_BEGIN(art_mark);
     const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
     const NSRect visible = [self visibleRect];

@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Every pop-up, checkbox and slider of the Preferences page that stores one setting (p9-design P9-3, P9-D7; N14 adds
-//  album_art_size): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
+//  album_art_size, P13 S1 album_colors): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
 //  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, and what
 //  the page's handler tells the panels after the write. The handlers keep their own logic; this table names the
 //  controls for the page, the tests and the probe.
@@ -93,6 +93,8 @@ inline constexpr PrefsControl kPrefsControls[] = {
     {"grid_tile_size", "grid_tile_size", simplaylist_config::kDefaultGridTileSize, PrefsControl::Kind::Popup,
      PrefsControl::Notify::Settings},
     {"album_art_size", "album_art_size", simplaylist_config::kDefaultAlbumArtSize, PrefsControl::Kind::Slider,
+     PrefsControl::Notify::Settings},
+    {"album_colors", "album_colors", simplaylist_config::kDefaultAlbumColors, PrefsControl::Kind::Checkbox,
      PrefsControl::Notify::Settings},
 };
 inline constexpr std::size_t kPrefsControlCount = std::size(kPrefsControls);

@@ -86,7 +86,12 @@ SimPlaylistSettings loadSettings() {
     s.glass = getConfigBool(kGlassBackground, kDefaultGlassBackground);
     s.debugRendering = getConfigBool(kDebugRendering, kDefaultDebugRendering);
     s.dragToFinderMove = getConfigBool(kDragToFinderMove, kDefaultDragToFinderMove);
+    s.albumColors = getConfigBool(kAlbumColors, kDefaultAlbumColors);
     return s;
+}
+
+void storeAlbumColors(bool on) {
+    simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, on);
 }
 
 }  // namespace simplaylist

@@ -14,6 +14,7 @@
 #import "IconGlyphs.h"
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
+#import "../Core/ArtWash.h"
 #import "../Core/ColumnDefinition.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/GroupLayout.h"
@@ -30,6 +31,7 @@
 #import "../../../../shared/UIStyles.h"
 #include "../../../../shared/jl_pasteboard.h"
 
+#include <cmath>
 #include <vector>
 
 // A cover is never drawn smaller than this, in points, however short its group.
@@ -305,6 +307,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _glassBackground = settings.glass;
     _debugRendering = settings.debugRendering;
     _dragToFinderMove = settings.dragToFinderMove;
+    _albumColors = settings.albumColors;
     _displayStyle = (simplaylist::DisplayStyle)settings.displayStyle;
     _gridTileSize = settings.gridTileSize;
 }
@@ -804,6 +807,12 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         [self fillGroupColumnBackgroundInRect:dirtyRect firstRow:firstRow lastRow:lastRow];
     }
 
+    // STEP 1b: album colors (experimental), over the fills and under the rows: each group's wash across the full width.
+    // Its covers are looked up here, once a group, and Step 3 draws those. With album colors off, nothing here.
+    simplaylist::GroupCovers covers;
+    const BOOL washes = _albumColors && _groupColumnWidth > 0 && _layout.groupStarts.count > 0;
+    if (washes) [self drawAlbumWashesInRect:dirtyRect firstRow:firstRow lastRow:lastRow covers:&covers];
+
     // STEP 2: Draw only visible rows (typically ~30 rows)
     // Draw every row in the range without a per-row dirtyRect intersection test —
     // the range comes from dirtyRect itself, and the extra test would re-introduce
@@ -823,7 +832,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     // STEP 3: Draw album art on top (after all row content)
     if (_groupColumnWidth > 0 && _layout.groupStarts.count > 0) {
         SPL_BEGIN(draw_art);
-        [self drawAlbumArtInRect:dirtyRect firstRow:firstRow lastRow:lastRow];
+        [self drawAlbumArtInRect:dirtyRect firstRow:firstRow lastRow:lastRow covers:washes ? &covers : nullptr];
         SPL_END(draw_art);
     }
 
@@ -931,11 +940,22 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         } else {
             [fb2k_ui::nowPlayingBackgroundColor() setFill];
         }
-        NSRectFill(contentRect);
+        if (isSelected || !_albumColors) {
+            NSRectFill(contentRect);
+        } else {
+            // Album colors: the playing row's tint over its group's wash, which shows through.
+            NSRectFillUsingOperation(contentRect, NSCompositingOperationSourceOver);
+        }
     } else if (isEcho && _showNowPlayingShading) {
         // The playing row's fill at half its alpha, where the playing row's would go, and with the same setting.
         [simplaylist::drawing::echoBackgroundColor() setFill];
-        NSRectFill(NSMakeRect(_groupColumnWidth, rect.origin.y, rect.size.width - _groupColumnWidth, rect.size.height));
+        const NSRect echoRect =
+            NSMakeRect(_groupColumnWidth, rect.origin.y, rect.size.width - _groupColumnWidth, rect.size.height);
+        if (_albumColors) {
+            NSRectFillUsingOperation(echoRect, NSCompositingOperationSourceOver);
+        } else {
+            NSRectFill(echoRect);
+        }
     }
 
     if (isHeader) {
@@ -1502,6 +1522,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (NSRect)artColumnRectInView {
     if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_artColumnRectInView];
     if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_artColumnRectInView];
+    // Album colors: a cover brings its group's wash across the full width.
+    if (_albumColors && _groupColumnWidth > 0 && _layout.groupStarts.count > 0) return [self albumColorsRedrawRect];
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtMarkRect column =
         simplaylist::art::artColumnInView(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize), [self artScale],
@@ -1516,6 +1538,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_markArtColumnOutsideView]; return; }
     if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_markArtColumnOutsideView]; return; }
     if (_layout.groupStarts.count == 0) return;
+    if (_albumColors && _groupColumnWidth > 0) {
+        [self albumColorsMarkOutsideView];
+        return;
+    }
     SPL_BEGIN(art_mark);
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtColumnOutside outside =
@@ -1560,8 +1586,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     return GroupArtPlace{groupTop, groupHeight, artY + artSize, [self artRectAtX:artX y:artY points:artSize]};
 }
 
-// Draw album art for visible groups (called AFTER drawing row content)
-- (void)drawAlbumArtInRect:(NSRect)dirtyRect firstRow:(NSInteger)firstRow lastRow:(NSInteger)lastRow {
+// Draw album art for visible groups (called AFTER drawing row content). covers, with album colors on, holds what the wash
+// pass looked up; with them off it's null, and each cover is looked up here.
+- (void)drawAlbumArtInRect:(NSRect)dirtyRect
+                  firstRow:(NSInteger)firstRow
+                   lastRow:(NSInteger)lastRow
+                    covers:(const simplaylist::GroupCovers *)covers {
     if (_layout.groupStarts.count == 0) return;
 
     // Find which groups are visible
@@ -1578,7 +1608,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         // Get album art from the data source
         NSImage *albumArt = nil;
-        if (_dataSource) {
+        if (covers && covers->holds(g)) {
+            albumArt = covers->at(g);
+        } else if (_dataSource) {
             albumArt = [_dataSource playlistView:self albumArtForGroupAtIndex:groupStart];
         }
         SPL_NOTE_ART(albumArt);
@@ -1600,6 +1632,114 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             [self drawInlineHeaderForGroup:g atGroupTop:place.groupTop artBottom:place.artBottom groupHeight:place.groupHeight];
         }
     }
+}
+
+#pragma mark - Album colors (experimental)
+
+// The wash pass (Step 1b): each group the rows meet, its cover looked up once into covers, which Step 3 draws, and its
+// band washed where its cover has a wash. Only while album colors are on and the group column shows.
+- (void)drawAlbumWashesInRect:(NSRect)dirtyRect
+                     firstRow:(NSInteger)firstRow
+                      lastRow:(NSInteger)lastRow
+                       covers:(simplaylist::GroupCovers *)covers {
+    const NSInteger firstGroup = [self groupIndexForRow:firstRow];
+    const NSInteger lastGroup = MIN([self groupIndexForRow:lastRow], (NSInteger)_layout.groupStarts.count - 1);
+    if (firstGroup < 0 || lastGroup < firstGroup) return;
+    covers->first = firstGroup;
+    covers->images.assign((size_t)(lastGroup - firstGroup + 1), nil);
+    const BOOL dark = [self drawsDarkAppearance];
+    for (NSInteger g = firstGroup; g <= lastGroup; g++) {
+        // An estimated group has no cover, as in Step 3.
+        if (![_layout isGroupDetected:g] || !_dataSource) continue;
+        NSImage *cover = [_dataSource playlistView:self albumArtForGroupAtIndex:[_layout.groupStarts[g] integerValue]];
+        covers->images[(size_t)(g - firstGroup)] = cover;
+        [self fillWashOfCover:cover band:[self washBandForGroup:g] dirtyRect:dirtyRect dark:dark];
+    }
+}
+
+// A List group's band, across the full width. From its header row's top less half the room Group Header Spacing adds
+// (0, 3 or 6 points down, so the gap above the header stays clear; in styles 2 and 3 the group's first row top), to its
+// last row's bottom, padding rows included; in style 2 less its Album Spacing rows, so the gap between albums stays
+// clear too.
+- (NSRect)washBandForGroup:(NSInteger)g {
+    const CGFloat groupTop = [self yOffsetForRow:[self rowForGroupHeader:g]];
+    CGFloat top = groupTop;
+    CGFloat bottom = groupTop + [self pixelHeightForGroup:g];
+    const NSInteger style = _layout.headerDisplayStyle;
+    if (style == 0 || style == 1) top += MAX((CGFloat)0, (_layout.headerHeight - _layout.rowHeight) / 2);
+    if (style == 2) {
+        NSArray<NSNumber *> *padding = _layout.groupPaddingRows;
+        const NSInteger rows = g < (NSInteger)padding.count ? [padding[g] integerValue] : 0;
+        bottom -= (CGFloat)MIN(MAX(_inlineAlbumSpacing, (NSInteger)0), rows) * _layout.rowHeight;
+    }
+    return NSMakeRect(0, top, NSWidth(self.bounds), MAX((CGFloat)0, bottom - top));
+}
+
+- (BOOL)drawsDarkAppearance {
+    NSAppearanceName name = [NSAppearance.currentDrawingAppearance
+        bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    return [name isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+- (void)fillWashOfCover:(NSImage *)cover band:(NSRect)band dirtyRect:(NSRect)dirtyRect dark:(BOOL)dark {
+    simplaylist::art::ArtWash wash;
+    if (!simplaylist::art::washOf(cover, &wash)) return;
+    const simplaylist::art::WashColor &colour = wash.forAppearance(dark);
+    const NSRect clip = NSIntersectionRect(band, dirtyRect);
+    if (NSIsEmptyRect(clip) || !(colour.topAlpha > 0)) return;
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    if (!context) return;
+    static CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    const CGFloat components[8] = {colour.r, colour.g, colour.b, colour.topAlpha,
+                                   colour.r, colour.g, colour.b, colour.floorAlpha};
+    const CGFloat locations[2] = {0, 1};
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(srgb, components, locations, 2);
+    if (!gradient) return;
+    const CGFloat fade = MIN((CGFloat)160, NSHeight(band));
+    CGContextSaveGState(context);
+    CGContextSetBlendMode(context, kCGBlendModeNormal);
+    CGContextClipToRect(context, clip);
+    // y grows downward in the view, so the top is the gradient's start; past its end the floor alpha holds.
+    CGContextDrawLinearGradient(context, gradient, CGPointMake(NSMinX(band), NSMinY(band)),
+                                CGPointMake(NSMinX(band), NSMinY(band) + fade),
+                                kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+    CGContextRestoreGState(context);
+    CGGradientRelease(gradient);
+}
+
+- (NSRect)albumColorsRedrawRect {
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return NSZeroRect;
+    const CGFloat scale = [self artScale];
+    const CGFloat x0 = std::floor(NSMinX(visible) * scale) / scale;
+    const CGFloat y0 = std::floor(NSMinY(visible) * scale) / scale;
+    const CGFloat x1 = std::ceil(NSMaxX(visible) * scale) / scale;
+    const CGFloat y1 = std::ceil(NSMaxY(visible) * scale) / scale;
+    return NSMakeRect(x0, y0, x1 - x0, y1 - y0);
+}
+
+- (void)albumColorsMarkOutsideView {
+    SPL_BEGIN(art_mark);
+    const NSRect visible = [self albumColorsRedrawRect];
+    const NSRect bounds = self.bounds;
+    [[maybe_unused]] int marked = 0;  // the probe's art_mark count
+    if (NSIsEmptyRect(visible)) {
+        // Hidden: all of it is outside the view.
+        [self setNeedsDisplayInRect:bounds];
+        marked++;
+    } else {
+        if (NSMinY(visible) > NSMinY(bounds)) {
+            [self setNeedsDisplayInRect:NSMakeRect(NSMinX(bounds), NSMinY(bounds), NSWidth(bounds),
+                                                   NSMinY(visible) - NSMinY(bounds))];
+            marked++;
+        }
+        if (NSMaxY(visible) < NSMaxY(bounds)) {
+            [self setNeedsDisplayInRect:NSMakeRect(NSMinX(bounds), NSMaxY(visible), NSWidth(bounds),
+                                                   NSMaxY(bounds) - NSMaxY(visible))];
+            marked++;
+        }
+    }
+    SPL_END(art_mark, marked);
 }
 
 - (void)drawDropIndicatorAtRow:(NSInteger)row {

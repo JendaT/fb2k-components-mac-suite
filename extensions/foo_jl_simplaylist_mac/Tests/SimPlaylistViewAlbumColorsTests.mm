@@ -1,0 +1,661 @@
+//
+//  SimPlaylistViewAlbumColorsTests.mm
+//  foo_simplaylist_mac
+//
+//  Album colors (P13 S1, experimental, off by default), window-less, as the draw tests draw (Tests/ViewFixtures.h): a
+//  data source whose covers are real bitmaps in four clearly different colours (red, teal, dark blue, pale yellow), one
+//  a group in turn, each carrying the wash Core/ArtPalette.h gives it, attached as the art cache's decode attaches it
+//  (Core/ArtWash.h); and the same covers with no wash.
+//
+//  Off: every byte of List (each header style), Rows, Grid's open block and a glass List is the same with washed covers
+//  as with plain ones, the playing and echo rows included; a cover's arrival redraws and marks what it did before.
+//  On, in Aqua and DarkAqua: each group's band carries its own cover's wash, worked out to the pixel from the wash and
+//  the background (its top, middle and floor alpha), across the full width, the group column included, and nothing
+//  outside the bands: the gap Group Header Spacing leaves above a header, Inline's Album Spacing rows; a selected row is
+//  exactly the selection colour; the playing row's tint goes over the wash; Rows washes each group from its light
+//  header's top to its last track's bottom; Grid washes the open group's block over its band, and no tile; under glass the
+//  wash alone, over transparent pixels; a label over the strongest wash reaches 7:1; the data source is asked once a group
+//  a draw; a cover's arrival redraws the visible rect and marks the full width outside it. Renders of List and Rows, light
+//  and dark, go to the test build folder as PNGs, for eyes only. Run by Scripts/build.sh.
+//
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
+// TEST_FRAMEWORKS: AppKit QuartzCore CoreGraphics
+
+#import "ViewFixtures.h"
+#import "TestHarness.h"
+#import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/Core/ArtWash.h"
+#include "../src/Core/ArtColumnMarks.h"
+#include "../src/Core/ArtPalette.h"
+#include "../src/Core/DisplayStyle.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace fixtures;
+namespace palette = simplaylist::palette;
+using simplaylist::art::ArtWash;
+using simplaylist::art::WashColor;
+
+// Each group's cover in turn, by its first track: covers[(start / groupSize) % covers.count]. Counts the asks per group.
+@interface WashCoverSource : FakeViewDataSource
+@property (nonatomic, copy) NSArray<NSImage *> *covers;
+@property (nonatomic) NSInteger groupSize;
+@end
+
+@implementation WashCoverSource
+- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex {
+    [self.artAsked addObject:@(playlistIndex)];
+    if (_covers.count == 0 || _groupSize <= 0) return nil;
+    return _covers[(NSUInteger)(playlistIndex / _groupSize) % _covers.count];
+}
+@end
+
+namespace {
+
+const NSRect kSlice = NSMakeRect(0, 0, 400, 300);
+const NSSize kVisible = NSMakeSize(400, 300);
+const CGFloat kRow = 22;
+const CGFloat kHeader = 28;
+// Right of every column and of the header rule: a row has nothing drawn here but its background.
+const CGFloat kEmptyX = 395;
+
+const char *appearanceLabel(NSAppearanceName name) {
+    return [name isEqualToString:NSAppearanceNameDarkAqua] ? "dark" : "light";
+}
+
+struct Cover {
+    const char *name;
+    int r, g, b;
+};
+const Cover kCovers[] = {{"red", 220, 40, 40}, {"teal", 0, 128, 128}, {"dark blue", 20, 30, 110}, {"pale yellow", 250, 235, 150}};
+
+// A flat cover, 64 pixels a side, in sRGB.
+NSBitmapImageRep *coverRep(const Cover &c) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:64
+                                                                    pixelsHigh:64
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSCalibratedRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:0];
+    rep = [rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace];
+    for (int y = 0; y < 64; y++) {
+        unsigned char *p = rep.bitmapData + y * rep.bytesPerRow;
+        for (int x = 0; x < 64; x++, p += 4) {
+            p[0] = (unsigned char)c.r;
+            p[1] = (unsigned char)c.g;
+            p[2] = (unsigned char)c.b;
+            p[3] = 255;
+        }
+    }
+    return rep;
+}
+
+NSImage *imageOf(NSBitmapImageRep *rep) {
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(64, 64)];
+    [image addRepresentation:rep];
+    return image;
+}
+
+// The four covers, washed as the decode washes them, or plain.
+NSArray<NSImage *> *covers(bool washed) {
+    NSMutableArray<NSImage *> *images = [NSMutableArray array];
+    for (const Cover &c : kCovers) {
+        NSBitmapImageRep *rep = coverRep(c);
+        NSImage *image = imageOf(rep);
+        if (washed) {
+            const palette::Palette p = palette::paletteFromImage(rep.CGImage);
+            if (p.valid) simplaylist::art::attachWash(image, simplaylist::art::washFromPalette(p));
+        }
+        [images addObject:image];
+    }
+    return images;
+}
+
+ArtWash washOfCover(NSArray<NSImage *> *images, NSUInteger i) {
+    ArtWash wash;
+    simplaylist::art::washOf(images[i], &wash);
+    return wash;
+}
+
+simplaylist::SimPlaylistSettings withColors(simplaylist::SimPlaylistSettings s, bool on) {
+    s.albumColors = on;
+    return s;
+}
+
+// A List host with the covers source, groups of groupSize from 0.
+HostedView listHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger items,
+                    NSInteger groupSize, NSSize visible = kVisible, NSArray<NSNumber *> *padding = nil) {
+    HostedView host = hostedView(visible, s);
+    WashCoverSource *source = [[WashCoverSource alloc] init];
+    source.columnCount = host.source.columnCount;
+    source.covers = images;
+    source.groupSize = groupSize;
+    host.source = source;
+    host.view.dataSource = source;
+    simplaylist::DisplayLayout layout = groupedLayout(items, groupSize);
+    if (padding) layout.groupPaddingRows = padding;
+    [host.view applyDisplayLayout:layout];
+    return host;
+}
+
+// The other one's rows as a style's host does it: the group column hidden, the styled settings, the derived layout.
+simplaylist::GroupLayout rawGroups(NSInteger groups, NSInteger size) {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    for (NSInteger g = 0; g < groups; g++) {
+        [starts addObject:@(g * size)];
+        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+    }
+    return simplaylist::makeGroupLayout((size_t)(groups * size), (size_t)(groups * size), starts, headers, @[], @[]);
+}
+
+HostedView styledHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger groups,
+                      NSInteger size, NSSize visible = kVisible) {
+    HostedView host = hostedView(visible);
+    WashCoverSource *source = [[WashCoverSource alloc] init];
+    source.columnCount = host.source.columnCount;
+    source.covers = images;
+    source.groupSize = size;
+    host.source = source;
+    host.view.dataSource = source;
+    host.view.groupColumnWidth = 0;
+    [host.view applySettings:simplaylist::styledViewSettings(s)];
+    [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(rawGroups(groups, size), simplaylist::displayPolicy(s), 0)];
+    return host;
+}
+
+simplaylist::SimPlaylistSettings rowsSettings(bool colors) {
+    simplaylist::SimPlaylistSettings s = settings();
+    s.displayStyle = simplaylist::kDisplayStyleRows;
+    s.rowsGroupHeaders = 1;
+    s.albumColors = colors;
+    return s;
+}
+
+simplaylist::SimPlaylistSettings gridSettings(bool colors) {
+    simplaylist::SimPlaylistSettings s = settings();
+    s.displayStyle = simplaylist::kDisplayStyleGrid;
+    s.gridTileSize = 1;
+    s.albumColors = colors;
+    return s;
+}
+
+// The wash's alpha at y in a band from top, height high: topAlpha at the top, straight to floorAlpha 160 points down, or
+// at the band's end if nearer, flat after.
+double washAlphaAt(const WashColor &c, double top, double height, double y) {
+    const double fade = std::min(160.0, height);
+    const double t = std::clamp((y - top) / fade, 0.0, 1.0);
+    return c.topAlpha + (c.floorAlpha - c.topAlpha) * t;
+}
+
+// SourceOver of a straight colour at alpha over an opaque pixel, in 0..255.
+RGBA over(double r, double g, double b, double alpha, RGBA under) {
+    RGBA out;
+    out.r = (int)std::lround(r * 255 * alpha + under.r * (1 - alpha));
+    out.g = (int)std::lround(g * 255 * alpha + under.g * (1 - alpha));
+    out.b = (int)std::lround(b * 255 * alpha + under.b * (1 - alpha));
+    out.a = 255;
+    return out;
+}
+
+RGBA washedAt(const WashColor &c, double top, double height, double y, RGBA under) {
+    return over(c.r, c.g, c.b, washAlphaAt(c, top, height, y), under);
+}
+
+palette::RGB rgbOf(RGBA p) {
+    return palette::RGB{p.r / 255.0, p.g / 255.0, p.b / 255.0};
+}
+
+double hueOf(palette::RGB c) {
+    double h = 0;
+    palette::toOKLCh(c, nullptr, nullptr, &h);
+    return h;
+}
+
+double hueDistance(double a, double b) {
+    const double d = std::fabs(a - b);
+    return std::min(d, 360 - d);
+}
+
+// Whether two draws of one slice have the same bytes in [x0, x1) x [y0, y1), view coordinates.
+bool sameRegionBytes(const Bitmap &a, const Bitmap &b, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
+    for (CGFloat y = y0; y < y1; y++) {
+        for (CGFloat x = x0; x < x1; x++) {
+            const RGBA p = a.at(x, y), q = b.at(x, y);
+            if (p.r != q.r || p.g != q.g || p.b != q.b || p.a != q.a) return false;
+        }
+    }
+    return true;
+}
+
+bool samePixel(RGBA a, RGBA b, int tolerance) {
+    return sameRGB(a, b, tolerance) && std::abs(a.a - b.a) <= tolerance;
+}
+
+std::string pixelText(RGBA p) {
+    char text[64];
+    snprintf(text, sizeof text, "(%d, %d, %d, %d)", p.r, p.g, p.b, p.a);
+    return text;
+}
+
+#define CHECK_PIXEL(got, want, tolerance, what)                                                                  \
+    do {                                                                                                         \
+        g_checks++;                                                                                              \
+        const RGBA chk_g = (got), chk_w = (want);                                                                \
+        if (!samePixel(chk_g, chk_w, tolerance)) {                                                               \
+            FAIL_AT(__FILE__, __LINE__, "%s: got %s, expected %s", what, pixelText(chk_g).c_str(),              \
+                    pixelText(chk_w).c_str());                                                                   \
+        }                                                                                                        \
+    } while (0)
+
+// The output folder: the test binary's own (build/tests).
+std::string g_outDir = ".";
+
+bool writePNG(const Bitmap &bitmap, const std::string &name) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:bitmap.width
+                                                                    pixelsHigh:bitmap.height
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSCalibratedRGBColorSpace
+                                                                   bytesPerRow:(NSInteger)bitmap.width * 4
+                                                                  bitsPerPixel:32];
+    rep = [rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace];
+    std::memcpy(rep.bitmapData, bitmap.bytes.data(), bitmap.bytes.size());
+    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    const std::string path = g_outDir + "/" + name;
+    return png.length > 0 && [png writeToFile:@(path.c_str()) atomically:YES];
+}
+
+#pragma mark - Off
+
+// With the option off, washed covers draw every byte plain ones do: List in each header style and under glass, with a
+// selection, the playing row and the echo; Rows; Grid with a group open.
+void testOffIsByteIdentical() {
+    NSArray<NSImage *> *washed = covers(true);
+    NSArray<NSImage *> *plain = covers(false);
+    CHECK(simplaylist::art::washOf(washed[0], nullptr) && !simplaylist::art::washOf(plain[0], nullptr),
+          "the fixture: washed covers carry a wash, plain ones none");
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        for (long style : {0L, 1L, 2L, 3L}) {
+            for (bool glass : {false, true}) {
+                g_context = std::string("off, List style ") + std::to_string(style) + (glass ? " glass, " : ", ") +
+                            appearanceLabel(appearance);
+                Bitmap bitmaps[2];
+                for (int i = 0; i < 2; i++) {
+                    HostedView host = listHost(settings(style, glass), i ? washed : plain, 40, 8);
+                    [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
+                    host.view.playingIndex = 4;
+                    host.view.echoIndex = 9;
+                    bitmaps[i] = drawSlice(host.view, kSlice, appearance);
+                }
+                CHECK(bitmaps[0].bytes == bitmaps[1].bytes, "every byte as with plain covers");
+            }
+        }
+        g_context = std::string("off, Rows, ") + appearanceLabel(appearance);
+        Bitmap rows[2];
+        for (int i = 0; i < 2; i++) {
+            HostedView host = styledHost(rowsSettings(false), i ? washed : plain, 4, 5);
+            host.view.playingIndex = 2;
+            rows[i] = drawSlice(host.view, kSlice, appearance);
+        }
+        CHECK(rows[0].bytes == rows[1].bytes, "every byte as with plain covers");
+    }
+}
+
+// What a cover's arrival redraws and marks with the option off: the art column, as before; with it on, the visible rect
+// and the full width outside it. Rows the same with its cell column.
+void testArrivals() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (bool on : {false, true}) {
+        g_context = std::string("arrivals, List, ") + (on ? "on" : "off");
+        HostedView host = listHost(withColors(settings(), on), washed, 40, 8);
+        const NSRect column = host.view.artColumnRectInView;
+        // Today's: ArtColumnMarks.h's column for the 80-point group column and 64-point covers at scale 1.
+        const simplaylist::art::ArtMarkRect today = simplaylist::art::artColumnInView(80, 64, 1, 0, 0, 400, 300);
+        const simplaylist::art::ArtColumnOutside outside =
+            simplaylist::art::artColumnOutsideView(80, 64, 1, NSHeight(host.view.frame), 0, 0, 400, 300);
+        if (on) {
+            CHECK(NSEqualRects(column, NSMakeRect(0, 0, 400, 300)), "the visible rect");
+        } else {
+            CHECK(NSEqualRects(column, NSMakeRect(today.x, today.y, today.width, today.height)),
+                  "the art column in view, as before");
+        }
+        [host.view resetCounts];
+        [host.view markArtColumnOutsideView];
+        if (on) {
+            CHECK_EQ(host.view.redrawRequests, 1, "one rect, below the view");
+            CHECK(NSEqualRects(host.view.lastRedrawRect, NSMakeRect(0, 300, 400, NSHeight(host.view.frame) - 300)),
+                  "the full width under the view");
+        } else {
+            CHECK(outside.count >= 1, "the fixture: some of the column outside the view");
+            const simplaylist::art::ArtMarkRect last = outside.rects[outside.count > 0 ? outside.count - 1 : 0];
+            CHECK_EQ(host.view.redrawRequests, outside.count, "today's marks");
+            CHECK(NSEqualRects(host.view.lastRedrawRect, NSMakeRect(last.x, last.y, last.width, last.height)),
+                  "the column outside the view, as before");
+        }
+
+        g_context = std::string("arrivals, Rows, ") + (on ? "on" : "off");
+        HostedView rows = styledHost(rowsSettings(on), washed, 6, 5);
+        const NSRect cell = rows.view.artColumnRectInView;
+        CHECK(on ? NSEqualRects(cell, NSMakeRect(0, 0, 400, 300)) : (NSWidth(cell) > 0 && NSWidth(cell) < 80),
+              on ? "the visible rect" : "the cell column, as before");
+        [rows.view resetCounts];
+        [rows.view markArtColumnOutsideView];
+        CHECK(on ? NSWidth(rows.view.lastRedrawRect) == 400 : NSWidth(rows.view.lastRedrawRect) < 80,
+              on ? "the full width under the view" : "the cell column under the view, as before");
+    }
+    g_context = "arrivals, List with no group column";
+    HostedView bare = listHost(withColors(settings(), true), washed, 40, 8);
+    bare.view.groupColumnWidth = 0;
+    CHECK(NSWidth(bare.view.artColumnRectInView) < 400, "no art column: no wash, and today's rect");
+}
+
+#pragma mark - On
+
+// List, header style 0: groups of 8 under 28-point headers, so group 0's band runs from y 3 (half the 6 points Group
+// Header Spacing adds) to 204, group 1's from 207.
+void testListBands() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const bool dark = appearance == NSAppearanceNameDarkAqua;
+        g_context = std::string("List bands, ") + appearanceLabel(appearance);
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        HostedView host = listHost(withColors(settings(), true), washed, 40, 8);
+        WashCoverSource *source = (WashCoverSource *)host.source;
+        [source.artAsked removeAllObjects];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+
+        const WashColor red = washOfCover(washed, 0).forAppearance(dark);
+        const WashColor teal = washOfCover(washed, 1).forAppearance(dark);
+        const double top0 = 3, height0 = 204 - 3;
+        const double top1 = 204 + 3, height1 = 204 - 3;
+
+        // The alpha profile in group 0: its top, the middle of the fade and the floor.
+        CHECK_PIXEL(bitmap.at(kEmptyX, 3), washedAt(red, top0, height0, 3.5, background), 3, "group 0's top");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 83), washedAt(red, top0, height0, 83.5, background), 3, "the fade's middle");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 190), washedAt(red, top0, height0, 190.5, background), 3, "the floor");
+        const RGBA topPixel = bitmap.at(kEmptyX, 3);
+        const RGBA floorPixel = bitmap.at(kEmptyX, 190);
+        CHECK(!sameRGB(topPixel, floorPixel, 1), "strongest at the top");
+        // Hue: a mix of the wash with a neutral background keeps the cover's hue, near enough.
+        const double coverHue = hueOf(palette::RGB{220 / 255.0, 40 / 255.0, 40 / 255.0});
+        CHECK(hueDistance(hueOf(rgbOf(topPixel)), coverHue) < 20, "group 0's band at its cover's hue");
+        // Group 1's band, teal, from 207.
+        CHECK_PIXEL(bitmap.at(kEmptyX, 208), washedAt(teal, top1, height1, 208.5, background), 3, "group 1's top");
+        const double tealHue = hueOf(palette::RGB{0, 128 / 255.0, 128 / 255.0});
+        CHECK(hueDistance(hueOf(rgbOf(bitmap.at(kEmptyX, 208))), tealHue) < 25, "group 1's band at its own cover's hue");
+
+        // Nothing outside the bands: the gap above each header.
+        CHECK_PIXEL(bitmap.at(kEmptyX, 1), background, 0, "above group 0's band: the background");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 205), background, 0, "between the bands: the background");
+        // Across the full width: the group column, below the cover, is washed as the rows are.
+        CHECK_PIXEL(bitmap.at(2, 150), bitmap.at(kEmptyX, 150), 1, "the group column washed as the rows");
+        CHECK(!sameRGB(bitmap.at(2, 150), background, 2), "and not the plain fill");
+
+        // A data source asked once a group a draw: the wash pass, and the covers drawn from what it looked up.
+        CHECK_EQ(source.artAsked.count, 2u, "groups 0 and 1, once each");
+
+        // A label over the strongest wash keeps 7:1 (ArtPalette.h's wash rule).
+        const RGBA label = resolved([NSColor labelColor], appearance);
+        for (NSUInteger i = 0; i < 4; i++) {
+            const WashColor c = washOfCover(washed, i).forAppearance(dark);
+            const RGBA washedTop = over(c.r, c.g, c.b, c.topAlpha, background);
+            const RGBA ink = over(label.r / 255.0, label.g / 255.0, label.b / 255.0, label.a / 255.0, washedTop);
+            char what[96];
+            snprintf(what, sizeof what, "%s: a label over its strongest wash at 7:1 or more", kCovers[i].name);
+            CHECK(palette::contrastRatio(rgbOf(ink), rgbOf(washedTop)) >= 7.0, what);
+        }
+
+        if (appearance == NSAppearanceNameAqua) {
+            g_context = "List bands: the plain fill draws no wash";
+            HostedView none = listHost(withColors(settings(), true), covers(false), 40, 8);
+            const Bitmap plainDraw = drawSlice(none.view, kSlice, appearance);
+            CHECK_PIXEL(plainDraw.at(kEmptyX, 150), background, 0, "covers with no wash: the background");
+        }
+    }
+}
+
+// The rows over the wash: a selection is exactly the selection colour; the playing row's tint goes over the wash, so it
+// differs from the tint alone that the option off draws; the echo too.
+void testListRowsOverTheWash() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const bool dark = appearance == NSAppearanceNameDarkAqua;
+        g_context = std::string("rows over the wash, ") + appearanceLabel(appearance);
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
+        Bitmap bitmaps[2];
+        for (int on = 0; on < 2; on++) {
+            HostedView host = listHost(withColors(settings(), on), washed, 40, 8);
+            [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
+            host.view.playingIndex = 4;
+            host.view.echoIndex = 6;
+            bitmaps[on] = drawSlice(host.view, kSlice, appearance);
+        }
+        const Bitmap &off = bitmaps[0], &on = bitmaps[1];
+        const CGFloat track2 = kHeader + 2 * kRow + kRow / 2, track4 = kHeader + 4 * kRow + kRow / 2;
+        const CGFloat track6 = kHeader + 6 * kRow + kRow / 2;
+        CHECK_PIXEL(on.at(kEmptyX, track2), selection, 1, "the selection exactly the selection colour");
+        CHECK(!sameRGB(on.at(2, track2), background, 2), "its group column beside it washed");
+
+        const WashColor red = washOfCover(washed, 0).forAppearance(dark);
+        const RGBA washedUnder = washedAt(red, 3, 201, track4, background);
+        const RGBA expected = over(yellow.r / 255.0, yellow.g / 255.0, yellow.b / 255.0, 0.15, washedUnder);
+        CHECK_PIXEL(on.at(kEmptyX, track4), expected, 3, "the playing row: its tint over the wash");
+        CHECK(off.at(kEmptyX, track4).a < 100, "off: the tint alone, as before (NSRectFill copies)");
+        CHECK(!samePixel(on.at(kEmptyX, track4), off.at(kEmptyX, track4), 10), "so the playing row differs from the tint");
+        CHECK(on.at(kEmptyX, track6).a == 255 && off.at(kEmptyX, track6).a < 100, "the echo over the wash too");
+    }
+}
+
+// Inline (style 2): a header row is a plain row and Album Spacing's rows end each group; they stay clear.
+void testInlineSpacing() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const bool dark = appearance == NSAppearanceNameDarkAqua;
+        g_context = std::string("Inline, ") + appearanceLabel(appearance);
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        // Groups of 8 tracks with one spacing row: header 0-22, tracks 22-198, the spacing row 198-220.
+        HostedView host = listHost(withColors(settings(2), true), washed, 40, 8, kVisible, @[@1, @1, @1, @1, @1]);
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const WashColor red = washOfCover(washed, 0).forAppearance(dark);
+        CHECK_PIXEL(bitmap.at(kEmptyX, 0), washedAt(red, 0, 198, 0.5, background), 3, "the band from the header row's top");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 196), washedAt(red, 0, 198, 196.5, background), 3, "to the last track's bottom");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 199), background, 0, "the spacing row clear");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 219), background, 0, "all of it");
+        CHECK(!sameRGB(bitmap.at(kEmptyX, 221), background, 2), "the next group's band from its header row");
+    }
+}
+
+// Glass: no fill of its own, so the wash alone over transparent pixels; nothing outside the bands.
+void testGlass() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const bool dark = appearance == NSAppearanceNameDarkAqua;
+        g_context = std::string("glass, ") + appearanceLabel(appearance);
+        HostedView host = listHost(withColors(settings(0, true), true), washed, 40, 8);
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const WashColor red = washOfCover(washed, 0).forAppearance(dark);
+        const RGBA top = bitmap.at(kEmptyX, 3);
+        const double alpha = washAlphaAt(red, 3, 201, 3.5);
+        CHECK(std::abs(top.a - (int)std::lround(alpha * 255)) <= 2, "the wash's alpha at the band's top");
+        CHECK(std::abs(top.r - (int)std::lround(red.r * alpha * 255)) <= 2 &&
+                  std::abs(top.g - (int)std::lround(red.g * alpha * 255)) <= 2 &&
+                  std::abs(top.b - (int)std::lround(red.b * alpha * 255)) <= 2,
+              "its colour, premultiplied");
+        CHECK_EQ(bitmap.at(kEmptyX, 1).a, 0, "above the band: transparent");
+        CHECK_EQ(bitmap.at(kEmptyX, 205).a, 0, "between the bands: transparent");
+    }
+}
+
+// Rows: each group washed from its light header's top to its last track's bottom, the length's column and the cell
+// included; the playing row's tint over it.
+void testRows() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const bool dark = appearance == NSAppearanceNameDarkAqua;
+        g_context = std::string("Rows, ") + appearanceLabel(appearance);
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        HostedView host = styledHost(rowsSettings(true), washed, 6, 5);
+        WashCoverSource *source = (WashCoverSource *)host.source;
+        host.view.playingIndex = 1;
+        [source.artAsked removeAllObjects];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        // Display size 1: 28-point light headers, 48-point tracks. Group 0: 0 to 268, group 1 from 268.
+        const double height = [host.view yOffsetForRow:[host.view rowForGroupHeader:1]];
+        CHECK_DOUBLE_EQ(height, 28 + 5 * 48.0, "the fixture: group 0 is its header and five tracks");
+        const WashColor red = washOfCover(washed, 0).forAppearance(dark);
+        const WashColor teal = washOfCover(washed, 1).forAppearance(dark);
+        CHECK_PIXEL(bitmap.at(kEmptyX, 2), washedAt(red, 0, height, 2.5, background), 3, "from the light header's top");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 150), washedAt(red, 0, height, 150.5, background), 3, "through its tracks");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 266), washedAt(red, 0, height, 266.5, background), 3, "to its last track's bottom");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 270), washedAt(teal, height, height, 270.5, background), 3,
+                    "group 1's own wash from its header");
+        CHECK(!sameRGB(bitmap.at(2, 150), background, 2), "the cell's margin washed too");
+        const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
+        const CGFloat playing = 28 + 48 + 24;
+        CHECK_PIXEL(bitmap.at(kEmptyX, playing),
+                    over(yellow.r / 255.0, yellow.g / 255.0, yellow.b / 255.0, 0.15,
+                         washedAt(red, 0, height, playing + 0.5, background)),
+                    3, "the playing row's tint over the wash");
+        CHECK_EQ(source.artAsked.count, 2u, "groups 0 and 1, once each");
+    }
+}
+
+// Mouse events as the Grid tests make them: the root's coordinates, which with no window is the scroll view's, unflipped.
+NSEvent *mouseEvent(NSEventType type, const HostedView &host, NSPoint viewPoint) {
+    const NSPoint root = NSMakePoint(viewPoint.x, host.view.viewportHeight - (viewPoint.y - clipOriginY(host)));
+    const bool up = type == NSEventTypeLeftMouseUp;
+    return [NSEvent mouseEventWithType:type
+                              location:root
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:0
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:up ? 0 : 1];
+}
+
+// Grid with a group open, the option off: washed covers draw every byte plain ones do.
+void testOffGridIsByteIdentical() {
+    NSArray<NSImage *> *washed = covers(true);
+    NSArray<NSImage *> *plain = covers(false);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("off, Grid with a group open, ") + appearanceLabel(appearance);
+        Bitmap bitmaps[2];
+        for (int i = 0; i < 2; i++) {
+            HostedView host = styledHost(gridSettings(false), i ? washed : plain, 6, 5, NSMakeSize(400, 500));
+            const simplaylist::GridRect cover = host.view.grid_layout->coverRect(1);
+            const NSPoint point = NSMakePoint(cover.x + cover.width / 2, cover.y + cover.height / 2);
+            [host.view mouseDown:mouseEvent(NSEventTypeLeftMouseDown, host, point)];
+            [host.view mouseUp:mouseEvent(NSEventTypeLeftMouseUp, host, point)];
+            host.view.playingIndex = 7;
+            bitmaps[i] = drawSlice(host.view, NSMakeRect(0, 0, 400, 500), appearance);
+        }
+        CHECK(bitmaps[0].bytes == bitmaps[1].bytes, "every byte as with plain covers");
+    }
+}
+
+// Grid: the open group's block washed over its band from its top; the tiles as they are.
+void testGrid() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const bool dark = appearance == NSAppearanceNameDarkAqua;
+        g_context = std::string("Grid, ") + appearanceLabel(appearance);
+        Bitmap bitmaps[2];
+        double blockTop = 0, blockHeight = 0;
+        const NSRect slice = NSMakeRect(0, 0, 400, 500);
+        for (int on = 0; on < 2; on++) {
+            HostedView host = styledHost(gridSettings(on), washed, 6, 5, NSMakeSize(400, 500));
+            const simplaylist::GridLayout *grid = host.view.grid_layout;
+            const simplaylist::GridRect cover = grid->coverRect(1);
+            const NSPoint point = NSMakePoint(cover.x + cover.width / 2, cover.y + cover.height / 2);
+            [host.view mouseDown:mouseEvent(NSEventTypeLeftMouseDown, host, point)];
+            [host.view mouseUp:mouseEvent(NSEventTypeLeftMouseUp, host, point)];
+            CHECK_EQ(host.view.grid_layout->openGroup(), 1, "group 1 open");
+            blockTop = host.view.grid_layout->openBlockTop();
+            blockHeight = host.view.grid_layout->openBlockHeight();
+            bitmaps[on] = drawSlice(host.view, slice, appearance);
+        }
+        const Bitmap &off = bitmaps[0], &on = bitmaps[1];
+        CHECK(blockTop > 0 && blockTop + blockHeight < 500, "the fixture: the block in the slice");
+        const WashColor teal = washOfCover(washed, 1).forAppearance(dark);
+        // The block's header row (32 points) and its pad (12 points under five 22-point tracks): the click selected the
+        // group, so its track rows are the selection's.
+        for (double y : {blockTop + 10, blockTop + 32 + 5 * 22 + 6}) {
+            CHECK_PIXEL(on.at(kEmptyX, y), washedAt(teal, blockTop, blockHeight, y + 0.5, off.at(kEmptyX, y)), 3,
+                        "the block: the open group's wash over its band");
+            CHECK(!sameRGB(on.at(kEmptyX, y), off.at(kEmptyX, y), 2), "unlike the band alone");
+        }
+        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        CHECK_PIXEL(on.at(kEmptyX, blockTop + 32 + 11), selection, 1, "its selected tracks exactly the selection colour");
+        CHECK(sameRegionBytes(on, off, 0, 0, 400, blockTop - 1), "the tiles above it as they are");
+    }
+}
+
+#pragma mark - Renders
+
+// For eyes: List (header style 0, groups of 6, a selection, the playing row) and Rows with the four covers and the option
+// on, light and dark, as PNGs in the test build folder. Opaque, as a panel with no glass draws.
+void writeRenders() {
+    g_context = "renders";
+    NSArray<NSImage *> *washed = covers(true);
+    const NSSize size = NSMakeSize(520, 720);
+    const NSRect slice = NSMakeRect(0, 0, size.width, size.height);
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        const std::string suffix = std::string("-") + appearanceLabel(appearance) + ".png";
+        HostedView list = listHost(withColors(settings(), true), washed, 48, 6, size);
+        [list.view applySelection:[NSIndexSet indexSetWithIndex:8]];
+        list.view.playingIndex = 2;
+        CHECK(writePNG(drawSlice(list.view, slice, appearance), "album-colors-list" + suffix), "List written");
+        HostedView inlineList = listHost(withColors(settings(2), true), washed, 48, 6, size, @[@1, @1, @1, @1, @1, @1, @1, @1]);
+        CHECK(writePNG(drawSlice(inlineList.view, slice, appearance), "album-colors-list-inline" + suffix), "Inline written");
+        HostedView rows = styledHost(rowsSettings(true), washed, 8, 3, size);
+        [rows.view applySelection:[NSIndexSet indexSetWithIndex:4]];
+        rows.view.playingIndex = 1;
+        CHECK(writePNG(drawSlice(rows.view, slice, appearance), "album-colors-rows" + suffix), "Rows written");
+    }
+    printf("    renders in %s/album-colors-*.png\n", g_outDir.c_str());
+}
+
+}  // namespace
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        startAppKitWithNoWindow();
+        if (argc > 0) {
+            const std::string self = argv[0];
+            const size_t slash = self.rfind('/');
+            if (slash != std::string::npos) g_outDir = self.substr(0, slash);
+        }
+        testOffIsByteIdentical();
+        testArrivals();
+        testListBands();
+        testListRowsOverTheWash();
+        testInlineSpacing();
+        testGlass();
+        testRows();
+        testOffGridIsByteIdentical();
+        testGrid();
+        writeRenders();
+    }
+    TEST_MAIN_END();
+}

@@ -228,6 +228,24 @@ Each load's abort lives with its track in a `GateHeld`, owned by the worker's bl
 pointer, so no hop to main holds a place in the gate. The block doing the aborts holds strong ones, so
 on_quit's wait covers it. A lane block returns at once on the flag, which gives up its ticket.
 
+## Album colors (P13 S1, experimental)
+
+With the option on, each decoded cover carries the wash its group is tinted with (`src/Core/ArtWash.h`):
+- **Where it's worked out.** In `artDecode` (`ArtImage.mm`), the one producer for a store hit and a miss, off main, after the
+  resize: `ArtPalette.h` (a copy of Album Art's unit) samples the decoded pixels at 32 x 32 in sRGB. A valid palette's dark and
+  light washes ride on the NSImage as an associated object, attached before the image is handed over; no pixel changes. A hit
+  and a miss decode the same bytes, so they get the same colour; a stand-in carries its own decode's.
+- **Only while it's on.** `washWanted()` is one relaxed atomic, which the cache sets from the stored key when it's made, and
+  `-setAlbumColorsWanted:` when a panel sees the option flip. Off, a decode pays that one load. The first flip to on clears
+  the memory cache once (`clearCache`: memory, what's on its way and the known-missing covers; the store stays), so covers
+  come back from the store with washes after a moment on placeholders. Off again leaves the washes on the images, undrawn.
+- **Its lifetime is the image's.** Budget evictions, clears and recheck invalidations need nothing of their own, and the view
+  asks the data source for nothing new: `washOf` on the cover it already looked up.
+- **What a cover's arrival redraws.** While washes are drawn, List and Rows redraw the visible rect and mark the full width
+  outside it, as Grid always has, so a group's wash appears with its cover. With the option off, the art column as before.
+- **Probe runs.** `pin_settings` pins `album_colors` to 0 unless a plan gives it, so a daily profile with the option on can't
+  wash the shots ("Plan file" in `docs/OPEN_PATH_PROBE.md`).
+
 ## What it costs
 
 - **A load can't be stopped once it's started** (D64). It keeps its slot until it's back, so a fast flick over a slow mount can

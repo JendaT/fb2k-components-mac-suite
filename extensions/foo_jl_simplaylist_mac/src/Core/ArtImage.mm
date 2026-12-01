@@ -6,6 +6,7 @@
 //
 
 #import "ArtImage.h"
+#import "ArtWash.h"
 
 namespace simplaylist::art {
 
@@ -171,7 +172,22 @@ NSImage *artFromBytes(NSData *bytes) {
 
 NSImage *artDecode(NSData *payload, CGFloat maxSize) {
     NSImage *source = artFromBytes(payload);
-    return source ? artResize(source, maxSize) : nil;
+    NSImage *decoded = source ? artResize(source, maxSize) : nil;
+    // Album colours (ArtWash.h): only while the option is on, from the pixels just drawn, before anyone else has the
+    // image. Core Graphics converts the rep's calibrated RGB into the palette's sRGB sample. No pixel changes.
+    if (decoded && washWanted()) {
+        @try {
+            for (NSImageRep *rep in decoded.representations) {
+                if (![rep isKindOfClass:[NSBitmapImageRep class]]) continue;
+                const palette::Palette colours = palette::paletteFromImage(((NSBitmapImageRep *)rep).CGImage);
+                if (colours.valid) attachWash(decoded, washFromPalette(colours));
+                break;
+            }
+        } @catch (NSException *) {
+            // The cover still shows, with no wash.
+        }
+    }
+    return decoded;
 }
 
 }  // namespace simplaylist::art

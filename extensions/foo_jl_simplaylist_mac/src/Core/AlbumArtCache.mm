@@ -15,10 +15,12 @@
 #include <unordered_set>
 #include <utility>
 #import "ArtImage.h"
+#import "ArtWash.h"
 #include "ArtBudget.h"
 #include "ArtNegatives.h"
 #include "ArtPathPolicy.h"
 #include "ArtStore.h"
+#include "ConfigHelper.h"
 #include "OpenPathTimers.h"
 #include "ShutdownGate.h"
 #import "SimPlaylistNotifications.h"
@@ -535,6 +537,11 @@ static AlbumArtCache *g_sharedCache = nil;
 
         _lane = dispatch_queue_create("simplaylist.artstore", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
         _store = &simplaylist::artStore();
+
+        // Album colors (ArtWash.h): with the option already on at launch, the first decodes carry their washes and
+        // nothing is cleared. On main, as the cache is made there.
+        simplaylist::art::setWashWanted(simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
+                                                                          simplaylist_config::kDefaultAlbumColors));
 
         // When a volume mounts, forget what's known about missing art, so that cover
         // art that was missed because the drive wasn't ready (e.g. at startup) is
@@ -1149,6 +1156,21 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     _negatives.clear();
     _generation.fetch_add(1, std::memory_order_acq_rel);
     [self postArtChangedForCover:nullptr];
+}
+
+- (void)setAlbumColorsWanted:(BOOL)wanted {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    if (!wanted) {
+        // What's decoded keeps its wash, and the view draws none.
+        simplaylist::art::setWashWanted(false);
+        return;
+    }
+    if (simplaylist::art::washWanted()) return;
+    simplaylist::art::setWashWanted(true);
+    // Once, whichever panel saw the flip first: memory and what's on its way go, the store stays, so covers come back
+    // from it decoded with their washes. A decode under way when this runs is from before the clear's epoch and
+    // generation, and is dropped.
+    [self clearCache];
 }
 
 // Every read and recheck from before this has its epoch out of date by the time this gets to the lane. A load has no

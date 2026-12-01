@@ -105,9 +105,35 @@ struct GridViewState {
     NSRect dropCaret = NSZeroRect;
 };
 
+// Album colors (P13 S1, experimental): one List or Rows draw's covers, by group, each looked up once. The wash pass fills it
+// before the rows, and the covers pass reads it after them, so a draw with album colors on asks the data source for no
+// cover twice. Only while album colors are on: with them off the covers pass looks each up as it always has.
+struct GroupCovers {
+    NSInteger first = 0;           // the first group's index
+    std::vector<NSImage *> images; // one a group from first on; nil for none, or an estimated group
+    bool holds(NSInteger group) const {
+        return group >= first && group - first < (NSInteger)images.size();
+    }
+    NSImage *at(NSInteger group) const {
+        return holds(group) ? images[(size_t)(group - first)] : nil;
+    }
+};
+
 }  // namespace simplaylist
 
 @interface SimPlaylistView ()
+// Album colors (P13 S1), each only while albumColors is on, in SimPlaylistView.mm for every style:
+// - whether the draw's appearance is a dark one, which picks the dark scheme's wash (Core/ArtWash.h);
+// - the wash band: the cover's wash for that appearance, if it has one, as one gradient, SourceOver, clipped to the band
+//   and the dirty rect, at topAlpha at the band's top and falling straight to floorAlpha 160 points down (or at the band's
+//   end, if that's nearer), flat after;
+// - what a cover's arrival redraws while washes are drawn: the visible rect on whole device pixels, as Grid's arrivals
+//   always have; and the full width above and below it marked, as Grid marks it.
+- (BOOL)drawsDarkAppearance;
+- (void)fillWashOfCover:(NSImage *)cover band:(NSRect)band dirtyRect:(NSRect)dirtyRect dark:(BOOL)dark;  // cover may be nil
+- (NSRect)albumColorsRedrawRect;
+- (void)albumColorsMarkOutsideView;
+
 // From the settings the view takes, styled as the controller gives them (DisplayStyle.h's styledViewSettings). List until
 // a style can draw. Change only through -applySettings:.
 @property (nonatomic, assign) simplaylist::DisplayStyle displayStyle;

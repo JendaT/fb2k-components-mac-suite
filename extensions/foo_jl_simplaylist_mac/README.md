@@ -8,6 +8,8 @@
 
 A streamlined playlist view with album grouping and cover art display.
 
+Experimental: **Album colors** tints each album group with a color from its cover, strongest at the group's top (off by default; Preferences › Display Style › Panel, or the Display Style menu). It needs album art shown, and turning it on reloads the covers once.
+
 ## Building from Source
 
 ### Requirements

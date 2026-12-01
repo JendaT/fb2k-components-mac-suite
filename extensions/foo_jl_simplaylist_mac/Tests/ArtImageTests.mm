@@ -3,17 +3,25 @@
 //  foo_simplaylist_mac
 //
 //  A cover's pixels through the store's formats: that a hit shows what a miss shows, and that going
-//  through JPEG doesn't shift the colours.
+//  through JPEG doesn't shift the colours. Album colors (P13 S1, Core/ArtWash.h): a decode attaches no
+//  wash while they aren't wanted, and while they are, a coloured cover's wash at its hue, a grey cover's
+//  neutral one, none for a cover with too few opaque pixels, the same pixels either way, and a hit's wash
+//  the miss's.
 //
+// TEST_FRAMEWORKS: CoreGraphics
 // TEST_DEPS: src/Core/ArtStore.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <Cocoa/Cocoa.h>
 #import "../src/Core/ArtImage.h"
+#import "../src/Core/ArtWash.h"
 #include "../src/Core/ArtSize.h"
 #import "TestHarness.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <string>
 
@@ -370,6 +378,80 @@ void testDrawThatRaises() {
 
 }  // namespace
 
+// A flat colour with an opaque square of `opaque` pixels a side in its middle and the rest clear, as PNG bytes.
+NSData *flatFile(int side, int opaque, unsigned char r, unsigned char g, unsigned char b) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:side pixelsHigh:side
+                                                                 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    const int from = (side - opaque) / 2;
+    for (int y = 0; y < side; y++) {
+        for (int x = 0; x < side; x++) {
+            unsigned char *p = rep.bitmapData + y * rep.bytesPerRow + x * 4;
+            const bool in = x >= from && x < from + opaque && y >= from && y < from + opaque;
+            p[0] = in ? r : 0;
+            p[1] = in ? g : 0;
+            p[2] = in ? b : 0;
+            p[3] = in ? 255 : 0;
+        }
+    }
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
+double hueOf(const WashColor &c) {
+    double h = 0;
+    simplaylist::palette::toOKLCh(simplaylist::palette::RGB{c.r, c.g, c.b}, nullptr, nullptr, &h);
+    return h;
+}
+
+void testAlbumColorsWash() {
+    g_context = "album colors";
+    NSData *red = flatFile(128, 128, 220, 30, 30);
+    NSData *teal = opaqueFile(96, 96);  // a soft picture: valid either way
+    NSData *grey = flatFile(64, 64, 128, 128, 128);
+    NSData *speck = flatFile(128, 8, 220, 30, 30);  // 8 x 8 opaque of 128: about 2 x 2 of the 32 x 32 samples, under 16
+    ArtWash wash;
+
+    setWashWanted(false);
+    NSImage *plain = artDecode(red, 64);
+    CHECK(plain != nil && !washOf(plain, &wash), "not wanted: no wash");
+    CHECK(!washOf(artDecode(teal, 64), nullptr), "not wanted: none for any cover");
+
+    setWashWanted(true);
+    CHECK(washWanted(), "wanted reads back");
+    NSImage *washed = artDecode(red, 64);
+    CHECK(washed != nil && washOf(washed, &wash), "wanted: a coloured cover carries a wash");
+    CHECK(samePixels(plain, washed), "the same pixels with and without it");
+    double redHue = 0;
+    simplaylist::palette::toOKLCh(simplaylist::palette::RGB{220 / 255.0, 30 / 255.0, 30 / 255.0}, nullptr, nullptr, &redHue);
+    const double darkDistance = std::fabs(hueOf(wash.dark) - redHue);
+    const double lightDistance = std::fabs(hueOf(wash.light) - redHue);
+    CHECK(std::min(darkDistance, 360 - darkDistance) < 8 && std::min(lightDistance, 360 - lightDistance) < 8,
+          "both washes at the cover's hue");
+    CHECK(wash.dark.topAlpha > 0 && wash.dark.topAlpha <= 0.22 && wash.light.topAlpha > 0 && wash.light.topAlpha <= 0.18,
+          "the tops under their caps");
+    CHECK(std::fabs(wash.dark.floorAlpha - 0.35 * wash.dark.topAlpha) < 1e-9, "the floor 0.35 of the top");
+    CHECK(washOf(artDecode(teal, 64), nullptr), "a soft picture carries one too");
+
+    ArtWash neutral;
+    CHECK(washOf(artDecode(grey, 64), &neutral), "a grey cover carries a neutral wash");
+    CHECK(neutral.dark.topAlpha < wash.dark.topAlpha && std::fabs(neutral.dark.r - neutral.dark.g) < 1e-6,
+          "grey, at half the alpha");
+    NSImage *small = artDecode(speck, 64);
+    CHECK(small != nil && !washOf(small, nullptr), "too few opaque pixels: an invalid palette, no wash");
+
+    // A hit decodes the store's bytes, as a miss does: the same colour.
+    ArtKind kind = ArtKind::NoArt;
+    NSData *stored = artEncode(artForStore(artFromBytes(red)), &kind);
+    ArtWash missWash, hitWash;
+    CHECK(washOf(artDecode(stored, 64), &missWash) && washOf(artDecode(stored, 64), &hitWash) &&
+              std::memcmp(&missWash, &hitWash, sizeof missWash) == 0,
+          "the same bytes give the same wash, bit for bit");
+
+    CHECK(!washOf(nil, &wash), "nil has none");
+    CHECK(!washOf([[NSImage alloc] initWithSize:NSMakeSize(4, 4)], &wash), "an image nobody attached one to has none");
+    setWashWanted(false);
+}
+
 int main() {
     @autoreleasepool {
         testSizes();
@@ -380,6 +462,7 @@ int main() {
         testGarbage();
         testWontRender();
         testDrawThatRaises();
+        testAlbumColorsWash();
     }
     TEST_MAIN_END();
 }

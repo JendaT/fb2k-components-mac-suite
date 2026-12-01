@@ -10,6 +10,7 @@
 #include "../Core/OpenPathTimers.h"
 
 NSString *const SimPlaylistStyleMenuLayoutTitle = @"Set by the layout";
+NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @"Album Colors (Experimental)";
 
 @interface SimPlaylistStyleMenu ()
 @property (nonatomic, readwrite, weak, nullable) NSMenu *lastMenu;
@@ -98,8 +99,28 @@ NSString *const SimPlaylistStyleMenuLayoutTitle = @"Set by the layout";
         option.state = host && simplaylist::choiceMatches(settings, choice) ? NSControlStateValueOn : NSControlStateValueOff;
         [menu addItem:option];
     }
+    // The one toggle that isn't a style option (P13 S1): no represented object, so it's no choice to the preview, and
+    // enabled whatever the layout fixes, as album colors aren't a style.
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *albumColors = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuAlbumColorsTitle
+                                                         action:@selector(albumColorsItemClicked:)
+                                                  keyEquivalent:@""];
+    albumColors.target = self;
+    albumColors.enabled = host != nil;
+    albumColors.state = host && settings.albumColors ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:albumColors];
     self.lastMenu = menu;
     return menu;
+}
+
+- (void)albumColorsItemClicked:(NSMenuItem *)sender {
+    id<SimPlaylistStyleMenuHost> host = _host;
+    if (!host) return;
+    // As an option's action: what the pointer rested on is no longer the question. The revert the close asked for still
+    // comes, and finds the settings as now stored, album colors included.
+    [self cancelWaitingPreview];
+    // The other state of what the item showed when the menu was built.
+    [host styleMenuSetAlbumColors:sender.state != NSControlStateValueOn];
 }
 
 // An option's index in kDisplayStyleChoices, -1 for anything else: a title, a separator, an item from elsewhere, nil.

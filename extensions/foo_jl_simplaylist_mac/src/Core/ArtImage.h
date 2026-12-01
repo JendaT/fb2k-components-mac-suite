@@ -41,7 +41,8 @@ NSData *artEncode(NSImage *resized, ArtKind *kindOut);
 NSImage *artFromBytes(NSData *bytes);
 
 // Encoded bytes to the image for a panel at this size, with the decode paid for here. nil if they
-// can't be rendered.
+// can't be rendered. While album colours are wanted (ArtWash.h's washWanted), the image carries its cover's wash, unless
+// its palette is invalid; otherwise none, and the decode is as before.
 NSImage *artDecode(NSData *payload, CGFloat maxSize);
 
 }  // namespace simplaylist::art

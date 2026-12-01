@@ -23,6 +23,7 @@
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
 #import "SimPlaylistRowProvider.h"
+#import "../Core/AlbumArtCache.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/DisplayStyle.h"
@@ -35,6 +36,7 @@
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Core/StylePreview.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
@@ -519,6 +521,12 @@
 
     // Handle glass background toggle without requiring restart
     [self applyBackground];
+
+    // Album colors (experimental): the first panel to see it turn on has the art cache work the washes out from then on
+    // and reload the covers once; the view has taken the flag and asked for its redraw.
+    if (previous.albumColors != _settings.albumColors && !simplaylist::hostIsShuttingDown()) {
+        [[AlbumArtCache sharedCache] setAlbumColorsWanted:_settings.albumColors];
+    }
 
     if (previous.showGroupDuration != _settings.showGroupDuration) {
         _panel.pushDurations(_session->raw());

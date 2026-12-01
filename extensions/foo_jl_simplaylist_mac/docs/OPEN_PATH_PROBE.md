@@ -2786,11 +2786,12 @@ config reads ask for it (`simplaylist_config::getSharedConfigInt`): the sandbox 
 holds, a run is in mode 0. From Z1 (p8-design L4) it also takes `display_size`, which the probe pins to Normal (1) unless
 the plan gives it, so a row size changed in the daily profile can't move listops or the timings after a new clone (base holds
 Normal, so nothing draws otherwise). From Z5 (p8-design P8-11) it also takes `welcome_seen`, which the probe pins to 1 (the
-welcome sheet answered) unless the plan gives it ("Welcome sheet"), and a JSON `null` for any of these keys unpins it, so that
-key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
+welcome sheet answered) unless the plan gives it ("Welcome sheet"). From P13 S1 it also takes `album_colors`, which the probe
+pins to 0 (off) unless the plan gives it, so a daily profile with album colors on can't wash the shots, and a plan that pins it
+1 runs with them on. A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
 overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
 `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size= jl.browsing.enabled= display_size= welcome_seen=` at the plan's start, in every armed launch, each a number, or
+grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
@@ -4692,7 +4693,8 @@ shell_trial file=saved|state|edited vh=<sha256>|none|error bytes=<n>|-
   line of its own: `probe_sandbox.sh`'s `SPL_CENSUS_KEYS` for SimPlaylist (every key `src/Core/ConfigHelper.h` names,
   `probe_report_check.py` holds the two to one set, then `schema`, `welcome_seen` (which `ConfigHelper.h` names from Z5, kept
   after `schema` so the lines keep their order) and the two retired keys 1.6.x left,
-  `subgroup_height` and `active_preset_index`, then `preset_album_artist_added`, P11-2's flag), and the four suite keys of `shared/JLPlayRouterCore.h` for jl. `table` is the
+  `subgroup_height` and `active_preset_index`, then `preset_album_artist_added`, P11-2's flag, then `album_colors`, P13 S1's
+  option), and the four suite keys of `shared/JLPlayRouterCore.h` for jl. `table` is the
   tables it's in, `vh` the sha256 of its rows, each its table and value (Python's `repr`) and sorted, `none` with no row. A
   **family** is the rest, by counts and hashes only, never a name, as its names hold playlist GUIDs and names: `anchors`
   (`scroll_anchor.g.<GUID>`), `v1anchors` (`scroll_anchor.<sanitized name>`, 1.6.x's), `v1cache` (`group_cache.<sanitized

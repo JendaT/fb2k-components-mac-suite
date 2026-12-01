@@ -134,6 +134,7 @@ extern NSString *const SimPlaylistPrefsShellRestartId;           // [Restart foo
 - (void)rowsGroupHeadersChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
 - (void)glassBackgroundChanged:(id)sender;
+- (void)albumColorsChanged:(id)sender;
 - (void)showWelcomeSheet:(id)sender;
 - (void)displaySizeChanged:(id)sender;
 - (void)nowPlayingShadingChanged:(id)sender;
@@ -242,6 +243,7 @@ typedef struct {
 @property (nonatomic, readonly) NSPopUpButton *headerAccentPopup;
 // Display Style: Panel
 @property (nonatomic, readonly) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, readonly) NSButton *albumColorsCheckbox;  // experimental (P13 S1)
 @property (nonatomic, readonly) NSButton *welcomeSheetButton;
 // Track Lines
 @property (nonatomic, readonly) NSPopUpButton *displaySizePopup;

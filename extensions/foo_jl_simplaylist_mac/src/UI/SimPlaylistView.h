@@ -97,6 +97,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
 @property (nonatomic, readonly) BOOL glassBackground;  // No fill of its own: glass mode, or hosted by the shell
 @property (nonatomic, readonly) NSInteger inlineAlbumSpacing;  // Inline style: empty rows between albums (0-2)
+// Album colors (P13 S1, experimental, off by default): each album group washed in a colour from its cover, which the cover
+// image carries (Core/ArtWash.h); a cover with none, the placeholder, or a List with no art column draws no wash. List and
+// Rows wash each group's band across the full width, Grid the open group's block; the playing and echo rows' tints go
+// SourceOver so the wash shows through; a cover's arrival redraws the whole visible rect. With it off every draw is as
+// before.
+@property (nonatomic, readonly) BOOL albumColors;
 
 // Row decorator providers (intake doc 04 Part A). Set once by the controller
 // at panel init. When NO (zero providers registered — the common case) the

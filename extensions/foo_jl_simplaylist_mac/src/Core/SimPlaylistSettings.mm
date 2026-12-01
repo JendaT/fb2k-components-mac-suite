@@ -32,7 +32,7 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b) {
     // Fails on a new field, whose diff line would otherwise be easy to forget: give it a
     // class here and a row in Tests/SimPlaylistSettingsTests.mm, then update the number.
-    static_assert(sizeof(SimPlaylistSettings) == 184, "A settings field changed: see the comment above");
+    static_assert(sizeof(SimPlaylistSettings) == 192, "A settings field changed: see the comment above");
 
     unsigned classes = 0;
     if (a.headerPattern != b.headerPattern ||
@@ -58,6 +58,7 @@ unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b
         a.glass != b.glass ||
         a.debugRendering != b.debugRendering ||
         a.dragToFinderMove != b.dragToFinderMove ||
+        a.albumColors != b.albumColors ||
         a.queueStyle != b.queueStyle ||
         a.displaySize != b.displaySize ||
         a.groupHeaderSpacing != b.groupHeaderSpacing ||

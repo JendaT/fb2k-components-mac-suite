@@ -21,7 +21,12 @@
 //  title and a separator, that style's options enabled with the check mark on the one the host's settings show, the other
 //  two styles' options disabled; an enabled option still commits through the host; and no live preview: open, highlight,
 //  close and return ask nothing of the host's preview, and nothing waits to be flushed. A host whose value isn't a style
-//  gets the menu as without one. Run by Scripts/build.sh.
+//  gets the menu as without one.
+//
+//  The album colors toggle (P13 S1), the one item after the sections that isn't a style option: after a separator, enabled
+//  with a host (jl_style or not), checked exactly while the host's settings have album colors on, no represented object
+//  and so no choice to the preview (a highlight previews the stored settings); choosing it tells the host the other state
+//  of what it showed, once, and commits nothing; after a close, the revert still comes. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistStyleMenu.mm
 // TEST_FRAMEWORKS: AppKit
@@ -49,6 +54,8 @@ using namespace simplaylist;
     // What styleMenuLayoutStyle answers: -1 for no jl_style.
     NSInteger _layoutStyle;
     std::vector<NSInteger> _commits;
+    // Each album colors toggle the host was told, in order.
+    std::vector<bool> _albumColors;
     // What the menu asked of the live preview, in order: "begin", "preview <choice>", "revert", "end".
     std::vector<std::string> _preview;
 }
@@ -70,6 +77,10 @@ using namespace simplaylist;
 
 - (void)styleMenuCommitChoice:(NSInteger)choice {
     _commits.push_back(choice);
+}
+
+- (void)styleMenuSetAlbumColors:(BOOL)on {
+    _albumColors.push_back(on);
 }
 
 - (void)styleMenuBeginPreview {
@@ -115,7 +126,8 @@ std::string titlesOf(NSMenu *menu) {
 const char *const kExpectedTitles =
     "List (Classic SimPlaylist) | Above tracks | Album art aligned | Inline (no header row) | Under album art | - | "
     "Rows (Experimental) | With Group Headers | Without Group Headers | - | "
-    "Grid (Prototype) | Small Tiles | Medium Tiles | Large Tiles";
+    "Grid (Prototype) | Small Tiles | Medium Tiles | Large Tiles | - | "
+    "Album Colors (Experimental)";
 
 // The option items, in order: those with a represented object.
 std::vector<NSMenuItem *> optionsOf(NSMenu *menu) {
@@ -151,6 +163,15 @@ void testOrderAndSections() {
     for (NSMenuItem *item in menu.itemArray) {
         if (item.isSeparatorItem) continue;
         g_context = std::string("item ") + item.title.UTF8String;
+        if ([item.title isEqualToString:SimPlaylistStyleMenuAlbumColorsTitle]) {
+            CHECK(item.enabled, "the album colors toggle is enabled");
+            CHECK(item.target == styleMenu && item.action == @selector(albumColorsItemClicked:), "its own action");
+            CHECK(item.representedObject == nil, "no index in kDisplayStyleChoices");
+            CHECK_EQ(item.indentationLevel, 0, "not indented: it's under no section");
+            CHECK(item.state == NSControlStateValueOff, "unchecked: album colors are off by default");
+            CHECK(item == menu.itemArray.lastObject, "the last item");
+            continue;
+        }
         if (!item.representedObject) {
             titles++;
             CHECK(!item.enabled, "a section title is disabled");
@@ -218,6 +239,14 @@ void testCheckMark() {
     host->_settings.rowsGroupHeaders = 1;
     CHECK_STR(checkedOf([styleMenu standaloneMenu]), "With Group Headers", "Rows' option only");
 
+    g_context = "check mark: album colors on";
+    host->_settings = SimPlaylistSettings{};
+    host->_settings.albumColors = true;
+    CHECK_STR(checkedOf([styleMenu standaloneMenu]), "Above tracks | Album Colors (Experimental)",
+              "the style's option and the toggle");
+    CHECK_STR(checkedOf([styleMenu displayStyleItem].submenu), "Above tracks | Album Colors (Experimental)", "in the submenu too");
+    host->_settings = SimPlaylistSettings{};
+
     g_context = "check mark: no host";
     SimPlaylistStyleMenu *orphan = nil;
     @autoreleasepool {
@@ -227,6 +256,7 @@ void testCheckMark() {
     NSMenu *menu = [orphan standaloneMenu];
     CHECK_STR(titlesOf(menu), kExpectedTitles, "the same items");
     CHECK_STR(checkedOf(menu), "", "no check mark");
+    CHECK(!menu.itemArray.lastObject.enabled, "the album colors toggle disabled: nothing would take it");
 }
 
 void testCommit() {
@@ -498,6 +528,72 @@ void testLayoutStyle() {
     }
 }
 
+// The item with that title, or nil.
+NSMenuItem *itemTitled(NSMenu *menu, NSString *title) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.title isEqualToString:title]) return item;
+    }
+    return nil;
+}
+
+void testAlbumColorsToggle() {
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+
+    g_context = "album colors: off, chosen";
+    NSMenu *menu = [styleMenu standaloneMenu];
+    NSMenuItem *toggle = itemTitled(menu, SimPlaylistStyleMenuAlbumColorsTitle);
+    CHECK(toggle != nil, "in the menu");
+    NSMenuItem *before = [menu itemAtIndex:[menu indexOfItem:toggle] - 1];
+    CHECK(before.isSeparatorItem, "after a separator");
+    [menu performActionForItemAtIndex:[menu indexOfItem:toggle]];
+    CHECK_EQ(host->_albumColors.size(), 1, "the host told once");
+    if (!host->_albumColors.empty()) CHECK(host->_albumColors[0], "to turn them on");
+    CHECK_EQ(host->_commits.size(), 0, "no style choice committed");
+
+    g_context = "album colors: on, chosen";
+    host->_settings.albumColors = true;
+    host->_albumColors.clear();
+    NSMenu *submenu = [styleMenu displayStyleItem].submenu;
+    NSMenuItem *checked = itemTitled(submenu, SimPlaylistStyleMenuAlbumColorsTitle);
+    CHECK(checked.state == NSControlStateValueOn, "checked in the submenu");
+    [submenu performActionForItemAtIndex:[submenu indexOfItem:checked]];
+    CHECK_EQ(host->_albumColors.size(), 1, "the host told once");
+    if (!host->_albumColors.empty()) CHECK(!host->_albumColors[0], "to turn them off");
+
+    g_context = "album colors: no choice to the preview";
+    host->_preview.clear();
+    menu = [styleMenu standaloneMenu];
+    toggle = itemTitled(menu, SimPlaylistStyleMenuAlbumColorsTitle);
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menu:menu willHighlightItem:toggle];
+    [styleMenu flushPendingPreview];
+    CHECK_STR(joined(host->_preview), "begin, preview -1", "resting on it previews the stored settings");
+
+    g_context = "album colors: chosen after the close";
+    host->_preview.clear();
+    host->_albumColors.clear();
+    const std::vector<NSMenuItem *> options = optionsOf(menu);
+    [styleMenu menu:menu willHighlightItem:options[5]];
+    [styleMenu menuDidClose:menu];
+    [menu performActionForItemAtIndex:[menu indexOfItem:toggle]];
+    spin(0.2);
+    CHECK_STR(joined(host->_preview), "revert", "the highlight dropped, and the revert still comes");
+    CHECK_EQ(host->_albumColors.size(), 1, "the toggle told");
+
+    g_context = "album colors: with a layout style";
+    host->_layoutStyle = kDisplayStyleRows;
+    host->_settings = SimPlaylistSettings{};
+    host->_settings.displayStyle = kDisplayStyleRows;
+    host->_settings.albumColors = true;
+    menu = [styleMenu standaloneMenu];
+    toggle = itemTitled(menu, SimPlaylistStyleMenuAlbumColorsTitle);
+    CHECK(toggle.enabled && toggle.state == NSControlStateValueOn, "enabled and checked: album colors aren't a style");
+    host->_albumColors.clear();
+    [menu performActionForItemAtIndex:[menu indexOfItem:toggle]];
+    CHECK(host->_albumColors.size() == 1 && !host->_albumColors[0], "and it tells the host");
+}
+
 }  // namespace
 
 int main() {
@@ -513,6 +609,7 @@ int main() {
         testCloseAndRevert();
         testEndAfterReturn();
         testLayoutStyle();
+        testAlbumColorsToggle();
     }
     TEST_MAIN_END();
 }

@@ -17393,6 +17393,8 @@ void runNextTrial() {
 // Z1 (p8-design L4): display_size too, Normal unless the plan pins it, so a row size changed in the daily profile can't move
 // listops or the timings after a new clone. Base holds Normal, so every run draws as it did before.
 // Z5 (p8-design P8-11): welcome_seen too, 1 (answered) unless the plan pins it, so no run sees the welcome sheet by chance.
+// P13 S1: album_colors too, 0 (off) unless the plan pins it, so a daily profile with album colors on can't wash the shots,
+// and a plan that pins it 1 runs with them on (the flick and return trials with colors on).
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
@@ -17403,6 +17405,7 @@ void pinStyleSettings(id field) {
         {jl_router::kModeKey, 0},
         {simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize},
         {simplaylist_config::kWelcomeSeen, simplaylist::kWelcomeSheetVersion},
+        {simplaylist_config::kAlbumColors, simplaylist_config::kDefaultAlbumColors ? 1 : 0},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");

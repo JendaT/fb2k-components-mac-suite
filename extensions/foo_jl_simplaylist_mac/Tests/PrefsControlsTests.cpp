@@ -59,6 +59,7 @@ const Expected kExpected[] = {
     {"rows_group_headers", simplaylist_config::kDefaultRowsGroupHeaders, Kind::Popup, Notify::Settings},
     {"grid_tile_size", simplaylist_config::kDefaultGridTileSize, Kind::Popup, Notify::Settings},
     {"album_art_size", simplaylist_config::kDefaultAlbumArtSize, Kind::Slider, Notify::Settings},
+    {"album_colors", simplaylist_config::kDefaultAlbumColors, Kind::Checkbox, Notify::Settings},
 };
 
 }  // namespace
@@ -66,7 +67,7 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 23, "23 controls: 22 from the design's list and album_art_size (N14)");
+    CHECK_EQ(kPrefsControlCount, 24, "24 controls: 22 from the design's list, album_art_size (N14) and album_colors (P13 S1)");
 
     std::set<std::string> ids;
     std::set<std::string> keys;
@@ -99,6 +100,7 @@ int main() {
     CHECK_EQ(prefsControlById("now_playing_shading")->defaultValue, 1, "highlight on");
     CHECK_EQ(prefsControlById("album_art_size")->defaultValue, 64, "64 px");
     CHECK_EQ(prefsControlById("drag_to_finder_move")->defaultValue, 0, "copy by default");
+    CHECK_EQ(prefsControlById("album_colors")->defaultValue, 0, "album colors off: opt-in");
 
     g_context = "lookup";
     for (const PrefsControl &control : kPrefsControls) {

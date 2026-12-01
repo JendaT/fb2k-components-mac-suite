@@ -18,6 +18,11 @@
 //  cancels, so a menu opened again at once keeps its live preview. The host does it all on the panel itself: nothing is
 //  stored until an option is chosen.
 //
+//  After the sections, a separator and the one toggle that isn't a style option: "Album Colors (Experimental)" (P13 S1),
+//  checked while the host's settings have album colors on, in every panel, jl_style or not. Choosing it tells the host to
+//  store the other state (styleMenuSetAlbumColors:). It has no index in kDisplayStyleChoices: resting on it previews the
+//  stored settings, as a title does.
+//
 //  A panel whose layout line fixes its style (jl_style, p7-design D221; the host's styleMenuLayoutStyle) gets the same items
 //  under a disabled "Set by the layout" title and a separator: that style's options stay enabled, with the check mark on the
 //  one the host's settings show, and the other two styles' options are disabled. Its menus ask nothing of the live preview:
@@ -42,6 +47,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSInteger)styleMenuLayoutStyle;
 // An option was chosen: its index in kDisplayStyleChoices.
 - (void)styleMenuCommitChoice:(NSInteger)choice;
+// The album colors toggle was chosen: store album colors on or off and tell every panel.
+- (void)styleMenuSetAlbumColors:(BOOL)on;
 // A menu built here opened: begin the live preview, or carry on with the one under way.
 - (void)styleMenuBeginPreview;
 // Resting on an option: show it, by its index in kDisplayStyleChoices; -1 shows the settings as stored.
@@ -56,6 +63,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The title of the item above the sections in a panel whose layout fixes its style.
 extern NSString *const SimPlaylistStyleMenuLayoutTitle;
+// The album colors toggle's title, after the sections.
+extern NSString *const SimPlaylistStyleMenuAlbumColorsTitle;
 
 // The delegate of every menu it builds: AppKit calls menuWillOpen:, menu:willHighlightItem: and menuDidClose:.
 @interface SimPlaylistStyleMenu : NSObject <NSMenuDelegate>

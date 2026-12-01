@@ -22,7 +22,7 @@ namespace {
 
 // Every field, so a new one stops this compiling, next to the comparison it needs a line in. The same size as the checks in
 // SimPlaylistSettings.mm and its test.
-static_assert(sizeof(SimPlaylistSettings) == 184, "A settings field changed: compare it below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 192, "A settings field changed: compare it below, then update this");
 
 void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings &want, const char *file, int line) {
     struct Mismatch {
@@ -54,8 +54,9 @@ void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings
         {"glass", got.glass == want.glass},
         {"debugRendering", got.debugRendering == want.debugRendering},
         {"dragToFinderMove", got.dragToFinderMove == want.dragToFinderMove},
+        {"albumColors", got.albumColors == want.albumColors},
     };
-    static_assert(sizeof(fields) / sizeof(fields[0]) == 24, "a line per field");
+    static_assert(sizeof(fields) / sizeof(fields[0]) == 25, "a line per field");
     for (const Mismatch &field : fields) {
         g_checks++;
         if (!field.same) FAIL_AT(file, line, "%s differs", field.field);
@@ -91,6 +92,7 @@ SimPlaylistSettings loaded(long displaySize, long headerStyle, long spacing, dou
     s.glass = true;
     s.debugRendering = true;
     s.dragToFinderMove = true;
+    s.albumColors = true;
     return s;
 }
 

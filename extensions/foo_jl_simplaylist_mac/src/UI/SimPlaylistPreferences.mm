@@ -76,6 +76,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
 @property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;  // in the spacing slot instead of the above for Inline
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, strong) NSButton *albumColorsCheckbox;
 @property (nonatomic, strong) NSButton *debugRenderingCheckbox;
 @property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, strong) NSButton *preserveQueueCheckbox;
@@ -204,6 +205,7 @@ static std::string shellProfileForDisplay() {
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
     _gridTileSizePopup = c.gridTileSizePopup;
     _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
+    _albumColorsCheckbox = c.albumColorsCheckbox;
     _displaySizePopup = c.displaySizePopup;
     _nowPlayingShadingCheckbox = c.nowPlayingShadingCheckbox;
     _dimParenthesesCheckbox = c.dimParenthesesCheckbox;
@@ -350,6 +352,11 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kGlassBackground,
         simplaylist_config::kDefaultGlassBackground);
     _glassBackgroundCheckbox.state = glassBackground ? NSControlStateValueOn : NSControlStateValueOff;
+
+    // Load album colors (experimental)
+    const bool albumColors = simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
+                                                               simplaylist_config::kDefaultAlbumColors);
+    _albumColorsCheckbox.state = albumColors ? NSControlStateValueOn : NSControlStateValueOff;
 
     // Load debug rendering
     bool debugRendering = simplaylist_config::getConfigBool(
@@ -966,6 +973,15 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
     // Applied by -handleSettingsChanged:, which toggles the background subview in
     // place; the root view isn't replaced.
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                        object:nil];
+}
+
+// Applied by every panel's -handleSettingsChanged:: a redraw, and the first panel to see it turn on has the art cache
+// reload the covers with their washes.
+- (void)albumColorsChanged:(id)sender {
+    const bool enabled = (_albumColorsCheckbox.state == NSControlStateValueOn);
+    simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, enabled);
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
