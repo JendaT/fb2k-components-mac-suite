@@ -1,0 +1,123 @@
+//
+//  MVCoordinator.mm
+//  foo_jl_milkvanced_mac
+//
+
+#import "MVCoordinator.h"
+#import "MVConfig.h"
+#import "../UI/MVVisualizerView.h"
+#import <objc/runtime.h>
+
+#include "../Core/RendererSelectCore.h"
+
+#include <vector>
+
+static NSString *const kMVElsewhereMessage = @"Visualizer is showing elsewhere";
+static NSString *const kMVShowHereTitle = @"Show Here";
+
+static const void *kMVShownSeqKey = &kMVShownSeqKey;
+
+// In a window, not hidden, window on screen, not miniaturised and not fully occluded.
+static BOOL MVViewIsVisible(NSView *v) {
+    NSWindow *w = v.window;
+    if (!w || v.isHiddenOrHasHiddenAncestor) return NO;
+    if (!w.isVisible || w.isMiniaturized) return NO;
+    return (w.occlusionState & NSWindowOcclusionStateVisible) != 0;
+}
+
+@implementation MVCoordinator {
+    NSHashTable<MVVisualizerView *> *_views;   // weak
+    __weak MVVisualizerView *_active;
+    uint64_t _seq;
+}
+
++ (instancetype)shared {
+    static MVCoordinator *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ shared = [[MVCoordinator alloc] init]; });
+    return shared;
+}
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _views = [NSHashTable weakObjectsHashTable];
+    }
+    return self;
+}
+
+static BOOL MVCoordinatorUsable(void) {
+    if (g_mvShutDown.load()) return NO;
+    NSCAssert(NSThread.isMainThread, @"MVCoordinator is main-thread only");
+    return NSThread.isMainThread;
+}
+
+- (void)mv_bump:(MVVisualizerView *)v {
+    objc_setAssociatedObject(v, kMVShownSeqKey, @(++_seq), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void)viewBecameVisible:(MVVisualizerView *)v {
+    if (!v || !MVCoordinatorUsable()) return;
+    [_views addObject:v];
+    [self mv_bump:v];
+    [self mv_reconcile];
+}
+
+- (void)viewWentAway:(MVVisualizerView *)v {
+    if (!v || !MVCoordinatorUsable()) return;
+    [_views removeObject:v];
+    if (_active == v) _active = nil;
+    if (v.isActiveRenderer) [v setActiveRenderer:NO];
+    [v showOverlayMessage:nil buttonTitle:nil action:nil];
+    [self mv_reconcile];
+}
+
+- (void)claim:(MVVisualizerView *)v {
+    if (!v || !MVCoordinatorUsable()) return;
+    [_views addObject:v];
+    [self mv_bump:v];
+    [self mv_reconcile];
+}
+
+- (void)viewVisibilityChanged:(MVVisualizerView *)v {
+    if (!MVCoordinatorUsable()) return;
+    if (v && ![_views containsObject:v]) return;   // not shown yet (or went away)
+    [self mv_reconcile];
+}
+
+- (void)mv_reconcile {
+    NSArray<MVVisualizerView *> *views = _views.allObjects;
+    std::vector<milk::RendererCandidate> candidates;
+    candidates.reserve(views.count);
+    int current = -1;
+    for (NSUInteger i = 0; i < views.count; i++) {
+        MVVisualizerView *v = views[i];
+        NSNumber *seq = objc_getAssociatedObject(v, kMVShownSeqKey);
+        candidates.push_back({(bool)MVViewIsVisible(v), seq.unsignedLongLongValue});
+        if (v == _active) current = (int)i;
+    }
+    int winner = milk::pickActiveRenderer(candidates, current);
+    MVVisualizerView *active = winner >= 0 ? views[(NSUInteger)winner] : nil;
+    _active = active;
+
+    // Deactivate first so two views never render at once.
+    for (MVVisualizerView *v in views) {
+        if (v == active) continue;
+        if (v.isActiveRenderer) [v setActiveRenderer:NO];
+        if (active) {
+            __weak MVVisualizerView *weakView = v;
+            [v showOverlayMessage:kMVElsewhereMessage buttonTitle:kMVShowHereTitle action:^{
+                MVVisualizerView *strong = weakView;
+                if (strong) [[MVCoordinator shared] claim:strong];
+            }];
+        } else {
+            [v showOverlayMessage:nil buttonTitle:nil action:nil];
+        }
+    }
+    if (active) {
+        // nil external message restores the view's own state (no-presets note or nothing).
+        [active showOverlayMessage:nil buttonTitle:nil action:nil];
+        if (!active.isActiveRenderer) [active setActiveRenderer:YES];
+    }
+}
+
+@end
