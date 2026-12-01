@@ -14,6 +14,7 @@
 
 static const CGFloat kArrowWidth = 32.0;
 static const CGFloat kArrowChevronSize = 16.0;
+static const CGFloat kArrowShadeRadius = 24.0;  // reaches the widget edge (16 to the content edge + 8 padding)
 static const CGFloat kTrackArtSize = 36.0;
 // Layout constants owned by WidgetLayoutMath.h (single source of truth)
 static const CGFloat kTrackRowHeight = WidgetLayout::kTrackRowHeight;
@@ -58,9 +59,37 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 @property (nonatomic, assign) BOOL isAnimatingTransition;
 // Glass effect
 @property (nonatomic, strong, nullable) NSVisualEffectView *glassEffectView;
+// Draws the widget content (see ScrobbleWidgetCanvasView)
+@property (nonatomic, strong) NSView *canvasView;
 // Scroll state
 @property (nonatomic, assign) CGFloat contentScrollOffset;   // Current scroll offset (0 = top)
 @property (nonatomic, assign) CGFloat contentTotalHeight;    // Total content height (for scroll bounds)
+- (void)drawCanvasRect:(NSRect)dirtyRect;
+@end
+
+// Draws the widget's content on behalf of ScrobbleWidgetView. A view's own
+// drawRect: output always renders below its subviews, so the glass background
+// subview used to cover everything the widget drew; drawing in a subview lets
+// the glass sit underneath it.
+@interface ScrobbleWidgetCanvasView : NSView
+@property (nonatomic, weak) ScrobbleWidgetView *owner;
+@end
+
+@implementation ScrobbleWidgetCanvasView
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+// Mouse handling (tracking area, menus, scrolling) stays on the widget view
+- (NSView *)hitTest:(NSPoint)point {
+    return nil;
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    [self.owner drawCanvasRect:dirtyRect];
+}
+
 @end
 
 @implementation ScrobbleWidgetView
@@ -87,6 +116,12 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
         _contentScrollOffset = 0;
         _contentTotalHeight = 0;
         self.wantsLayer = YES;
+
+        ScrobbleWidgetCanvasView *canvas = [[ScrobbleWidgetCanvasView alloc] initWithFrame:self.bounds];
+        canvas.owner = self;
+        canvas.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [self addSubview:canvas];
+        _canvasView = canvas;
 
         // Use minimum priorities so the view doesn't resist being resized by the layout system
         [self setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -149,7 +184,7 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
             _glassEffectView.material = NSVisualEffectMaterialSidebar;
             _glassEffectView.state = NSVisualEffectStateActive;
         }
-        [self addSubview:_glassEffectView positioned:NSWindowBelow relativeTo:nil];
+        [self addSubview:_glassEffectView positioned:NSWindowBelow relativeTo:_canvasView];
     } else {
         [_glassEffectView removeFromSuperview];
     }
@@ -675,9 +710,20 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     return YES;  // Use top-left origin for easier layout
 }
 
-- (void)drawRect:(NSRect)dirtyRect {
-    [super drawRect:dirtyRect];
+// The canvas subview does the drawing; forward every redraw request (from
+// this view and from the controller) to it
+- (void)setNeedsDisplay:(BOOL)needsDisplay {
+    [super setNeedsDisplay:needsDisplay];
+    [_canvasView setNeedsDisplay:needsDisplay];
+}
 
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    [super setNeedsDisplayInRect:rect];
+    [_canvasView setNeedsDisplayInRect:rect];
+}
+
+// Called from the canvas's drawRect:; its bounds match this view's
+- (void)drawCanvasRect:(NSRect)dirtyRect {
     // Log first draw to help diagnose sizing issues
     static BOOL firstDraw = YES;
     if (firstDraw) {
@@ -1223,21 +1269,22 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 }
 
 - (void)drawArrowInRect:(NSRect)rect direction:(int)direction hovered:(BOOL)hovered alpha:(CGFloat)alpha {
-    // Semi-transparent gradient background
-    CGFloat bgAlpha = alpha * (hovered ? 0.6 : 0.4);
-    NSColor *bgColor = [[NSColor blackColor] colorWithAlphaComponent:bgAlpha];
-    NSColor *clearColor = [[NSColor blackColor] colorWithAlphaComponent:0];
-    NSGradient *gradient;
-    if (direction < 0) {
-        gradient = [[NSGradient alloc] initWithStartingColor:bgColor endingColor:clearColor];
-    } else {
-        gradient = [[NSGradient alloc] initWithStartingColor:clearColor endingColor:bgColor];
-    }
-    [gradient drawInRect:rect angle:0];
-
-    // Chevron
     CGFloat centerX = rect.origin.x + rect.size.width / 2;
     CGFloat centerY = rect.origin.y + rect.size.height / 2;
+
+    // Soft radial shade behind the chevron only; the click target is still
+    // the full-height strip
+    CGFloat bgAlpha = alpha * (hovered ? 0.7 : 0.5);
+    NSColor *shade = [NSColor blackColor];
+    NSGradient *gradient = [[NSGradient alloc] initWithColorsAndLocations:
+        [shade colorWithAlphaComponent:bgAlpha], 0.0,
+        [shade colorWithAlphaComponent:bgAlpha * 0.5], 0.5,
+        [shade colorWithAlphaComponent:0], 1.0,
+        nil];
+    NSPoint center = NSMakePoint(centerX, centerY);
+    [gradient drawFromCenter:center radius:0 toCenter:center radius:kArrowShadeRadius options:0];
+
+    // Chevron
     CGFloat size = kArrowChevronSize;
 
     NSBezierPath *arrow = [NSBezierPath bezierPath];
