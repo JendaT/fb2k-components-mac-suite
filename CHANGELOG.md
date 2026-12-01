@@ -755,6 +755,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Visualizer window**: View → "Visualizer Window" or ShellVanced ⇧⌥⌘V opens a standalone, full-screen capable window (Esc leaves full screen, ⌘W closes); panels show "Open in Window" on hover and "Bring Back" while it is open.
 - **Beat changes**: Once the auto-advance interval is up, the next strong beat starts the (always blended) change; 5 s later it changes anyway. Toggle in Preferences.
 - **Blend length**: Preset blends last 5 s by default, adjustable 1-10 s in Preferences.
+- **Similar presets**: Changes stay within the current style folder until all of it has been shown, then a sibling style, then another category; toggle "Keep to similar presets" in Preferences (on by default).
 
 #### Changed
 - **Transitions**: Only soft blend, warp and zoom-blur transitions; the circle, plasma and sweep wipes are gone.

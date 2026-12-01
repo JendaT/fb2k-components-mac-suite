@@ -18,6 +18,7 @@ const char *const kPrefix = "foo_jl_milkvanced.";
 const char *const kPresetFolder = "preset_folder";       // string, "" = default
 const char *const kAutoAdvance  = "auto_advance_seconds"; // double
 const char *const kShuffle      = "shuffle";              // bool as int
+const char *const kSimilar      = "similar_presets";      // bool as int
 const char *const kLastPreset   = "last_preset";          // string
 const char *const kChangeOnBeat = "change_on_beat";       // bool as int
 const char *const kBlend        = "blend_seconds";        // double
@@ -111,6 +112,23 @@ void MVSetShuffle(BOOL shuffle) {
     try {
         auto s = store();
         if (s.is_valid()) s->setConfigInt(fullKey(kShuffle).c_str(), shuffle ? 1 : 0);
+    } catch (...) {}
+    postChange();
+}
+
+BOOL MVSimilarPresets(void) {
+    try {
+        auto s = store();
+        if (s.is_valid()) return s->getConfigInt(fullKey(kSimilar).c_str(), 1) != 0;
+    } catch (...) {}
+    return YES;
+}
+
+void MVSetSimilarPresets(BOOL on) {
+    if (on == MVSimilarPresets()) return;
+    try {
+        auto s = store();
+        if (s.is_valid()) s->setConfigInt(fullKey(kSimilar).c_str(), on ? 1 : 0);
     } catch (...) {}
     postChange();
 }

@@ -17,6 +17,8 @@ MilkVanced ships without presets. A good collection:
 
 The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s), shuffle, beat changes and blend length.
 
+With "Keep to similar presets" on (default), changes stay within the current preset's folder (its style in packs sorted like cream-of-the-crop) until all of it has been shown, then move to a sibling folder in the same category before another one.
+
 ## Transitions
 
 - **Beat changes**: on by default. Auto-advance decides when a change is due; the first strong beat after that starts the blend, and if none comes it changes 5 seconds later anyway (like MilkDrop).

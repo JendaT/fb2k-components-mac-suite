@@ -45,8 +45,9 @@ inline std::vector<std::string> sortPresetPaths(std::vector<std::string> paths) 
 
 struct PresetCycle {
     explicit PresetCycle(std::vector<std::string> sortedPaths, uint32_t seed)
-        : paths_(std::move(sortedPaths)), failed_(paths_.size(), false), rng_(seed) {
+        : paths_(std::move(sortedPaths)), failed_(paths_.size(), false), shown_(paths_.size(), false), rng_(seed) {
         current_ = paths_.empty() ? -1 : 0;
+        buildFolders();
     }
 
     bool empty() const { return paths_.empty(); }
@@ -61,18 +62,25 @@ struct PresetCycle {
         return true;
     }
     void setShuffle(bool on) { shuffle_ = on; history_.clear(); }
+    // Similar mode: stay in the current preset's folder (its "style") until every
+    // preset there has been shown, then move to a sibling folder before another one.
+    void setSimilar(bool on) { similar_ = on; }
+    bool similar() const { return similar_; }
+    size_t folderCount() const { return folders_.size(); }
+    int folderOf(int idx) const { return (idx >= 0 && idx < (int)folderOf_.size()) ? folderOf_[idx] : -1; }
     void setLocked(bool on) { locked_ = on; }
     bool locked() const { return locked_; }
 
     int next() {
         if (paths_.empty()) return -1;
+        if (similar_) return pickSimilar();
         if (shuffle_) return pickRandom(true);
         return step(+1, true);
     }
 
     int previous() {
         if (paths_.empty()) return -1;
-        if (shuffle_) {
+        if (shuffle_ || similar_) {
             while (!history_.empty()) {
                 int idx = history_.back();
                 history_.pop_back();
@@ -86,6 +94,13 @@ struct PresetCycle {
     }
 
     int random() {
+        if (paths_.empty()) return -1;
+        if (similar_) return pickSimilar();
+        return pickRandom(true);
+    }
+
+    // A random preset from the whole list regardless of similar mode (initial pick).
+    int randomAny() {
         if (paths_.empty()) return -1;
         return pickRandom(true);
     }
@@ -124,7 +139,7 @@ private:
         for (int i = 1; i <= n; i++) {
             int idx = (((start + dir * i) % n) + n) % n;
             if (!failed_[idx]) {
-                if (recordHistory && shuffle_) history_.push_back(current_);
+                if (recordHistory && shuffle_) pushHistory(current_);
                 current_ = idx;
                 return current_;
             }
@@ -143,17 +158,128 @@ private:
         }
         std::uniform_int_distribution<size_t> d(0, cands.size() - 1);
         int idx = cands[d(rng_)];
-        if (recordHistory && current_ >= 0) history_.push_back(current_);
+        if (recordHistory && current_ >= 0) pushHistory(current_);
         current_ = idx;
+        return current_;
+    }
+
+    static constexpr size_t kMaxHistory = 1000;
+    void pushHistory(int idx) {
+        if (history_.size() >= kMaxHistory) history_.erase(history_.begin(), history_.begin() + (history_.size() - kMaxHistory + 1));
+        history_.push_back(idx);
+    }
+
+    static std::string parentDir(const std::string &p) {
+        size_t s = p.find_last_of('/');
+        return s == std::string::npos ? std::string() : p.substr(0, s);
+    }
+
+    // Folder ids follow first appearance in the sorted list, i.e. alphabetical order.
+    void buildFolders() {
+        std::vector<std::string> folderPaths, groupPaths;
+        folderOf_.resize(paths_.size());
+        for (size_t i = 0; i < paths_.size(); i++) {
+            std::string dir = parentDir(paths_[i]);
+            int id = -1;
+            for (int f = (int)folderPaths.size() - 1; f >= 0; f--)
+                if (folderPaths[f] == dir) { id = f; break; }
+            if (id < 0) {
+                id = (int)folderPaths.size();
+                folderPaths.push_back(dir);
+                folders_.emplace_back();
+                std::string group = parentDir(dir);
+                int g = -1;
+                for (int k = 0; k < (int)groupPaths.size(); k++)
+                    if (groupPaths[k] == group) { g = k; break; }
+                if (g < 0) { g = (int)groupPaths.size(); groupPaths.push_back(group); }
+                groupOf_.push_back(g);
+            }
+            folderOf_[i] = id;
+            folders_[id].push_back((int)i);
+        }
+    }
+
+    bool usable(int i) const { return !failed_[i] && !shown_[i] && i != current_; }
+
+    bool folderHasUnshown(int f) const {
+        for (int i : folders_[f]) if (usable(i)) return true;
+        return false;
+    }
+
+    // Another folder with unshown presets: siblings (same parent) first, then any.
+    // Random choice when shuffling, otherwise the next one in alphabetical order.
+    int pickOtherFolder(int from) {
+        int nf = (int)folders_.size();
+        for (int pass = 0; pass < 2; pass++) {
+            std::vector<int> cands;
+            for (int k = 1; k < nf; k++) {
+                int f = (from + k) % nf;
+                if (pass == 0 && groupOf_[f] != groupOf_[from]) continue;
+                if (folderHasUnshown(f)) cands.push_back(f);
+            }
+            if (cands.empty()) continue;
+            if (!shuffle_) return cands.front();
+            std::uniform_int_distribution<size_t> d(0, cands.size() - 1);
+            return cands[d(rng_)];
+        }
+        return -1;
+    }
+
+    int pickInFolder(int f) {
+        std::vector<int> cands;
+        const auto &m = folders_[f];
+        if (!shuffle_ && folderOf(current_) == f) {
+            // Alphabetical: continue after the current preset, wrapping.
+            size_t pos = 0;
+            for (size_t k = 0; k < m.size(); k++) if (m[k] == current_) { pos = k; break; }
+            for (size_t k = 1; k <= m.size(); k++) {
+                int i = m[(pos + k) % m.size()];
+                if (usable(i)) return i;
+            }
+            return -1;
+        }
+        for (int i : m) if (usable(i)) cands.push_back(i);
+        if (cands.empty()) return -1;
+        if (!shuffle_) return cands.front();
+        std::uniform_int_distribution<size_t> d(0, cands.size() - 1);
+        return cands[d(rng_)];
+    }
+
+    int pickSimilar() {
+        if (current_ >= 0 && current_ < (int)paths_.size()) shown_[current_] = true;
+        int f = current_ >= 0 ? folderOf_[current_] : 0;
+        int idx = pickInFolder(f);
+        if (idx < 0) {
+            int other = pickOtherFolder(f);
+            if (other < 0) {
+                // Everything shown: start a new run, moving on rather than repeating this folder.
+                std::fill(shown_.begin(), shown_.end(), false);
+                if (current_ >= 0) shown_[current_] = true;
+                other = pickOtherFolder(f);
+            }
+            idx = other >= 0 ? pickInFolder(other) : pickInFolder(f);
+        }
+        if (idx < 0) {
+            if (current_ >= 0 && !failed_[current_]) return current_;
+            return -1;
+        }
+        if (current_ >= 0) pushHistory(current_);
+        current_ = idx;
+        shown_[idx] = true;
         return current_;
     }
 
     std::vector<std::string> paths_;
     std::vector<bool> failed_;
+    std::vector<bool> shown_;
     std::vector<int> history_;
+    std::vector<int> folderOf_;               // preset -> folder id
+    std::vector<std::vector<int>> folders_;   // folder id -> preset indices (alphabetical)
+    std::vector<int> groupOf_;                // folder id -> parent-folder id
     std::mt19937 rng_;
     int current_ = -1;
     bool shuffle_ = false;
+    bool similar_ = false;
     bool locked_ = false;
 };
 

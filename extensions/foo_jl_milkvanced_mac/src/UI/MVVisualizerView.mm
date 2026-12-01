@@ -948,6 +948,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _cycle = std::make_unique<milk::PresetCycle>(*sorted, seed);
     _shuffle = MVShuffle();
     _cycle->setShuffle(_shuffle);
+    _cycle->setSimilar(MVSimilarPresets());
     _cycle->setLocked(g_presetLocked);
 
     if (_cycle->empty()) {
@@ -968,7 +969,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
         if (keep >= 0 && _cycle->setCurrent(keep)) return;   // still showing a preset from the new list
     }
     int last = _cycle->indexOf(MVLastPreset().UTF8String ?: "");
-    int idx = (last >= 0 && _cycle->setCurrent(last)) ? last : (_shuffle ? _cycle->random() : _cycle->current());
+    int idx = (last >= 0 && _cycle->setCurrent(last)) ? last : (_shuffle ? _cycle->randomAny() : _cycle->current());
     if (!_pm || !_isActiveRenderer) {
         _needsInitialLoad = YES;   // the first layer draw creates projectM and loads it
         return;
@@ -987,6 +988,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
         _shuffle = shuffle;
         if (_cycle) _cycle->setShuffle(shuffle);
     }
+    if (_cycle) _cycle->setSimilar(MVSimilarPresets());
     if (_cgl && _pm) {
         ScopedCGL lock(_cgl);
         [self mv_applyTransitionSettings];

@@ -23,6 +23,7 @@ static const double kMVMaxAdvance = 300.0;
     NSTextField *_secondsField;
     NSStepper *_stepper;
     NSButton *_shuffleCheck;
+    NSButton *_similarCheck;
     NSButton *_beatCheck;
     NSTextField *_blendField;
     NSStepper *_blendStepper;
@@ -42,7 +43,7 @@ static const double kMVMaxAdvance = 300.0;
 - (NSString *)preferencesTitle { return @"MilkVanced"; }
 
 - (void)loadView {
-    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 270)];
+    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 298)];
     [self buildUI];
     [self refresh];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(configChanged:)
@@ -95,6 +96,11 @@ static const double kMVMaxAdvance = 300.0;
     [self.view addSubview:_shuffleCheck];
     y += 28;
 
+    _similarCheck = [NSButton checkboxWithTitle:@"Keep to similar presets" target:self action:@selector(similarChanged:)];
+    _similarCheck.frame = NSMakeRect(x + JLPrefsLabelWidth, y, 250, 20);
+    [self.view addSubview:_similarCheck];
+    y += 28;
+
     _beatCheck = [NSButton checkboxWithTitle:@"Change preset on the beat" target:self action:@selector(beatChanged:)];
     _beatCheck.frame = NSMakeRect(x + JLPrefsLabelWidth, y, 250, 20);
     [self.view addSubview:_beatCheck];
@@ -135,6 +141,7 @@ static const double kMVMaxAdvance = 300.0;
         _secondsField.integerValue = (NSInteger)llround(s);
     _stepper.doubleValue = s;
     _shuffleCheck.state = MVShuffle() ? NSControlStateValueOn : NSControlStateValueOff;
+    _similarCheck.state = MVSimilarPresets() ? NSControlStateValueOn : NSControlStateValueOff;
     _beatCheck.state = MVChangeOnBeat() ? NSControlStateValueOn : NSControlStateValueOff;
     double b = MVBlendSeconds();
     if (force || !_blendField.currentEditor)
@@ -189,6 +196,10 @@ static const double kMVMaxAdvance = 300.0;
 
 - (void)shuffleChanged:(id)sender {
     MVSetShuffle(_shuffleCheck.state == NSControlStateValueOn);
+}
+
+- (void)similarChanged:(id)sender {
+    MVSetSimilarPresets(_similarCheck.state == NSControlStateValueOn);
 }
 
 - (void)chooseFolder:(id)sender {

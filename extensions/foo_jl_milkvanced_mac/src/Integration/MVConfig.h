@@ -32,6 +32,9 @@ void MVSetAutoAdvanceSeconds(double seconds);
 BOOL MVShuffle(void);   // default YES
 void MVSetShuffle(BOOL shuffle);
 
+BOOL MVSimilarPresets(void);   // default YES: keep to the current style folder before moving on
+void MVSetSimilarPresets(BOOL on);
+
 // Change preset on beats (projectM hard-cut detection), blended. Default YES.
 BOOL MVChangeOnBeat(void);
 void MVSetChangeOnBeat(BOOL on);

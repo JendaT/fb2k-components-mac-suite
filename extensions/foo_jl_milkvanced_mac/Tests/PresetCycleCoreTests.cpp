@@ -1,5 +1,6 @@
 #include "TestHarness.h"
 #include "../src/Core/PresetCycleCore.h"
+#include <algorithm>
 #include <vector>
 #include <string>
 
@@ -64,5 +65,119 @@ int main() {
     r.skipFailed(1);
     CHECK(!r.setCurrent(1), "failed not selectable");
     CHECK(r.setCurrent(0) && r.next() == 2, "next from jumped index skips failed");
+
+    // Similar mode: P/<Category>/<Style>/<preset>.
+    // 0-2 A/x, 3-4 A/y, 5-6 B/z (sorted order).
+    const std::vector<std::string> pack = {
+        "P/A/x/1.milk","P/A/x/2.milk","P/A/x/3.milk",
+        "P/A/y/1.milk","P/A/y/2.milk",
+        "P/B/z/1.milk","P/B/z/2.milk"};
+    auto folderOfIdx = [](int i) { return i <= 2 ? 0 : (i <= 4 ? 1 : 2); };
+
+    g_context = "similar-grouping";
+    {
+        milk::PresetCycle q(pack, 1);
+        CHECK(q.folderCount() == 3, "three folders");
+        CHECK(q.folderOf(0) == 0 && q.folderOf(4) == 1 && q.folderOf(6) == 2, "folder ids");
+    }
+
+    g_context = "similar-shuffle";
+    for (uint32_t seed = 1; seed <= 40; seed++) {
+        milk::PresetCycle q(pack, seed);
+        q.setShuffle(true);
+        q.setSimilar(true);
+        q.setCurrent(0);
+        std::vector<int> seq = {0};
+        for (int i = 0; i < 6; i++) seq.push_back(q.next());
+        std::vector<int> sorted = seq;
+        std::sort(sorted.begin(), sorted.end());
+        CHECK(sorted == std::vector<int>({0,1,2,3,4,5,6}), "no repeats within a run");
+        CHECK(folderOfIdx(seq[1]) == 0 && folderOfIdx(seq[2]) == 0, "stays in folder until exhausted");
+        CHECK(folderOfIdx(seq[3]) == 1 && folderOfIdx(seq[4]) == 1, "sibling folder before another category");
+        CHECK(folderOfIdx(seq[5]) == 2 && folderOfIdx(seq[6]) == 2, "other category last");
+        int after = q.next();
+        CHECK(after >= 0 && after != seq[6], "continues after everything shown");
+        CHECK(folderOfIdx(after) != 2, "new run moves on rather than repeating the folder");
+    }
+
+    g_context = "similar-random";
+    {
+        milk::PresetCycle q(pack, 5);
+        q.setShuffle(true);
+        q.setSimilar(true);
+        q.setCurrent(3);
+        int a = q.random();
+        CHECK(a == 4, "R stays in folder");
+        int b = q.random();
+        CHECK(folderOfIdx(b) == 0, "then sibling folder");
+    }
+
+    g_context = "similar-sequential";
+    {
+        milk::PresetCycle q(pack, 1);
+        q.setSimilar(true);
+        q.setCurrent(1);
+        std::vector<int> seq;
+        for (int i = 0; i < 6; i++) seq.push_back(q.next());
+        CHECK(seq == std::vector<int>({2,0,3,4,5,6}), "alphabetical within folder, then next folder");
+    }
+
+    g_context = "similar-failed";
+    {
+        milk::PresetCycle q(pack, 3);
+        q.setShuffle(true);
+        q.setSimilar(true);
+        q.skipFailed(2);          // marks 2, moves to 3
+        q.setCurrent(0);
+        for (int i = 0; i < 30; i++) CHECK(q.next() != 2, "failed preset skipped");
+    }
+
+    g_context = "similar-single-folder";
+    {
+        milk::PresetCycle q({"P/s/a.milk","P/s/b.milk","P/s/c.milk"}, 9);
+        q.setShuffle(true);
+        q.setSimilar(true);
+        std::vector<int> seq = {q.current()};
+        seq.push_back(q.next());
+        seq.push_back(q.next());
+        std::vector<int> sorted = seq;
+        std::sort(sorted.begin(), sorted.end());
+        CHECK(sorted == std::vector<int>({0,1,2}), "single folder covers all without repeats");
+        for (int i = 0; i < 20; i++) { int before = q.current(); CHECK(q.next() != before, "keeps going"); }
+        milk::PresetCycle s2({"P/s/a.milk","P/s/b.milk","P/s/c.milk"}, 9);
+        s2.setSimilar(true);
+        CHECK(s2.next() == 1 && s2.next() == 2 && s2.next() == 0, "single folder sequential");
+    }
+
+    g_context = "similar-off";
+    {
+        milk::PresetCycle q(pack, 1);
+        q.setSimilar(false);
+        q.setCurrent(2);
+        CHECK(q.next() == 3 && q.next() == 4 && q.previous() == 3, "old sequential behaviour");
+        milk::PresetCycle a(pack, 11), b(pack, 11);
+        a.setShuffle(true); b.setShuffle(true);
+        b.setSimilar(true); b.setSimilar(false);
+        bool same = true;
+        for (int i = 0; i < 30; i++) same = same && (a.next() == b.next());
+        CHECK(same, "similar off matches plain shuffle");
+    }
+
+    g_context = "similar-previous";
+    {
+        milk::PresetCycle q(pack, 4);
+        q.setShuffle(true);
+        q.setSimilar(true);
+        int p0 = q.current(); int p1 = q.next(); int p2 = q.next();
+        CHECK(q.previous() == p1, "prev history 1");
+        CHECK(q.previous() == p0, "prev history 2");
+        (void)p2;
+        milk::PresetCycle s2(pack, 4);
+        s2.setSimilar(true);
+        s2.setCurrent(3);
+        int n1 = s2.next(); int n2 = s2.next();
+        CHECK(s2.previous() == n1, "sequential similar prev walks history");
+        (void)n2;
+    }
     TEST_MAIN_END();
 }
