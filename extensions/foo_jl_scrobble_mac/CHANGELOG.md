@@ -2,6 +2,19 @@
 
 All notable changes to foo_jl_scrobble (Last.fm Scrobbler) will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names, ready to copy.
+
+### Changed
+- **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
+- **About**: Shows the layout element name (`lastfm_scrobbler`) and the preferences path; the copyright notice is replaced by the MIT license line.
+- **Preferences title**: Same size as foobar2000's own page titles.
+
+### Fixed
+- **Glass background**: The widget no longer goes blank once the style-switch animation ends.
+
 ## [1.4.1] - 2026-10-12
 
 ### Changed
