@@ -734,3 +734,10 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Spotify photos**: Artist photos from Spotify load again; album lookups follow Spotify's February 2026 limit of 10 per request
 - **Compilation artists**: Artists you only have on a VA compilation get their Spotify photo when that compilation lists their track
 - **Artist photos**: Spotify is now the preferred source, with a decision log (photo-log.txt), a 120/day Spotify request budget, lazy album reads and a photo-check command-line tool
+
+## MilkVanced
+
+### [0.1.0] - Unreleased
+
+#### Added
+- **MilkVanced**: New component; bundles projectM 4.1.8.

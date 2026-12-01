@@ -64,3 +64,7 @@
 // ShellVanced (streaming-style shell)
 #define SHELLVANCED_VERSION "0.1.0"
 #define SHELLVANCED_VERSION_INT 010
+
+// MilkVanced (MilkDrop visualizer, bundles libprojectM)
+#define MILKVANCED_VERSION "0.1.0"
+#define MILKVANCED_VERSION_INT 010

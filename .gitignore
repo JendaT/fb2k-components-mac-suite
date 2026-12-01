@@ -61,6 +61,10 @@ sdk_config.sh
 
 # Worktree-specific files
 BACKLOG.md
+
+# Third-party sources and builds fetched by build scripts
+extensions/foo_jl_milkvanced_mac/third_party/
+
 # Local development symlinks
 extensions/*/src/Integration/JLConstraintDebugger.*
 

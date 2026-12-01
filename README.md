@@ -17,6 +17,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [LibVanced](#libvanced) | Hierarchical tree library browser | 1.0.0 | [📖](extensions/foo_jl_libvanced_mac/README.md) |
 | [PlayVanced](#playvanced) | Now Playing bar with transport controls | 1.1.0 | [📖](extensions/foo_jl_playvanced_mac/README.md) |
 | [ShellVanced](#shellvanced) | Streaming-style shell: sidebar library, artist pages, hosted album/playlist views | 0.1.0 | [📖](extensions/foo_jl_shellvanced_mac/README.md) |
+| [MilkVanced](#milkvanced) | MilkDrop visualizer powered by projectM | 0.1.0 | [📖](extensions/foo_jl_milkvanced_mac/README.md) |
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.0 | – |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
 
@@ -177,6 +178,12 @@ Now Playing bar with transport controls, progress, volume, and album art.
 ### ShellVanced
 
 Spotify-style shell in one layout element: a "Your Library" sidebar (playlists and artists), hosted AlbumViewVanced and SimPlaylist pages, artist pages with Deezer photos, and back/forward navigation. See [docs/shellvanced.md](docs/shellvanced.md) for the recommended layout and shortcuts.
+
+---
+
+### MilkVanced
+
+MilkDrop visualizer that renders presets with a bundled [libprojectM](https://github.com/projectM-visualizer/projectm) 4.1.8 (LGPL 2.1). Early work in progress.
 
 ---
 
