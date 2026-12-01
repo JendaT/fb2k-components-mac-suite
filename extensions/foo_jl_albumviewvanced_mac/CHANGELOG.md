@@ -9,6 +9,7 @@
 - **Open-album handler**: Hosts (ShellVanced) can open an album page on click; double-click plays, cards stay draggable.
 
 ### Changed
+- **Album stars**: Display-only, showing the average of the rated tracks; rate tracks individually (clicking an album's stars no longer rates every track).
 - **Context menu**: Replaces "Add to Now Playing" / "Add to Playback Queue" with the unified actions; duplicate foobar entries hidden.
 - **Q key**: Adds the album or track to the end of the up-next list.
 

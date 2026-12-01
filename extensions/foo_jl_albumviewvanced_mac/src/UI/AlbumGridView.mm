@@ -691,7 +691,6 @@ typedef struct {
     CGFloat contentW = contentWidthForView(w);
     NSInteger cols = columnsForWidth(contentW, _thumbnailSize);
     CGFloat cw = cellWidth(contentW, cols);
-    CGFloat thumbSize = cw;
     CGFloat ch = cellTotalHeight(cw);
     NSInteger albumCount = (NSInteger)_albums.count;
 
@@ -700,21 +699,7 @@ typedef struct {
         rowEnd = [self rowEndForStart:rowStart cols:cols count:albumCount];
         y += [self sectionHeaderHeightBeforeRow:rowStart];
 
-        for (NSInteger i = rowStart; i < rowEnd; i++) {
-            NSInteger col = i - rowStart;
-            CGFloat x = kContentInsetLeft + col * (cw + kCellPadding);
-            CGFloat textX = x + 2;
-            CGFloat textW = cw - 4;
-            CGFloat textY = y + thumbSize + 3;
-            NSRect ratingRect = NSMakeRect(textX + textW - kRatingWidth, textY + 27, kRatingWidth, 15);
-            NSInteger rating = [self ratingValueForPoint:point inRect:ratingRect];
-            if (rating > 0) {
-                result.albumIndex = i;
-                result.rating = rating;
-                return result;
-            }
-        }
-
+        // Album card stars are display-only (average of the rated tracks); only track rows are clickable.
         y += ch;
 
         if (_expandedAlbumIndex != NSNotFound &&

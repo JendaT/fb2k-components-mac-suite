@@ -670,6 +670,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Open-album handler**: Click opens an album page in ShellVanced; double-click plays
 
 #### Changed
+- **Album stars**: Display-only average of rated tracks; rate tracks individually
 - **Context menu**: Unified actions replace "Add to Now Playing" / "Add to Playback Queue"; duplicate foobar entries hidden
 
 #### Fixed
