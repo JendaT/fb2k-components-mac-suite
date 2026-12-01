@@ -683,6 +683,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [Unreleased]
 
 #### Added
+- **Track info click**: Title opens the album page and artist the artist page in ShellVanced; hover accents only the line under the pointer
 - **Full screen button**: Last button at the right end toggles Now Playing full screen; lit while active; hidden without ShellVanced
 - **Now Playing view button**: Button at the right end of the bar toggles the Now Playing view; lit while shown; hidden when ShellVanced isn't in the layout
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
@@ -704,6 +705,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
+- **PlayVanced bar click**: Title opens the playing track's album page, artist its artist page; unresolved falls back to Albums
 - **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced pages and its own album and playlist pages
 - **Playlists**: Open, play into Now Playing, create (⌘N), rename, delete, drop to append
 - **Artists**: Artist page with Deezer photo header, Play / Shuffle, albums plus "Appears on"
