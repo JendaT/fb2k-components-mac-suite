@@ -588,7 +588,7 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 - **Text**: title, artist and album update on tag edits and radio stream titles.
 
 #### Changed
-- **Default view**: Hero is the default for every panel that hasn't chosen one; Classic View is in the right-click menu.
+- **Default view**: Hero is the default for every panel that hasn't chosen one, `type=` panels included (add `view=classic` to keep a front + back pair); Classic View is in the right-click menu.
 
 #### Fixed
 - **Quit**: no crash when foobar2000 quits right after a track change.

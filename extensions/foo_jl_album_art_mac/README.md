@@ -81,13 +81,16 @@ panel is created again (a restart or a layout reload).
 
 ### Dual Panel Layout (Front + Back Cover)
 
-A common use case is displaying front and back cover side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them):
+A common use case is displaying front and back cover side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them). Use the Classic view for it: in Hero, `type=` is only the image a panel starts on, and the Slideshow moves both panels on through the track's images.
 
 ```
 splitter vertical
-  albumart_ext type=front
-  albumart_ext type=back
+  albumart_ext type=front view=classic
+  albumart_ext type=back view=classic
 ```
+
+An existing pair without `view=classic` shows Hero in both panels, as every
+panel that never chose a view does.
 
 ### Interaction
 

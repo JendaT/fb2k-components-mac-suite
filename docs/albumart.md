@@ -84,7 +84,7 @@ credentials (see the component README for setup).
 
 ### Per-Panel Artwork Type
 
-Each Album Art panel shows its own artwork type, so several panels can show different artwork at once. A type picked from the context menu lasts until foobar2000 restarts or the layout is reloaded; set a lasting one with the `type=` layout parameter.
+In the Classic view each Album Art panel shows its own artwork type, so several panels can show different artwork at once. A type picked from the context menu lasts until foobar2000 restarts or the layout is reloaded; set a lasting one with the `type=` layout parameter. In Hero, `type=` is only the image a track starts on and the Slideshow steps on from it, so a panel that must stay on its type needs `view=classic` as well.
 
 ### Layout Parameters
 
@@ -102,12 +102,12 @@ albumart_ext view=classic       # Classic view for this panel
 
 ### Dual Panel Setup
 
-Display multiple artwork types side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them):
+Display multiple artwork types side by side (`splitter vertical` places its children side by side, `splitter horizontal` stacks them). Each panel needs `view=classic`: Hero, the default, shows every image of the track in turn.
 
 ```
 splitter vertical
-  albumart_ext type=front
-  albumart_ext type=back
+  albumart_ext type=front view=classic
+  albumart_ext type=back view=classic
 ```
 
 <!-- Screenshot: Dual panel showing front and back -->
@@ -143,8 +143,8 @@ splitter horizontal
 **Front and back covers side by side:**
 ```
 splitter vertical style=thin
-  albumart_ext type=front
-  albumart_ext type=back
+  albumart_ext type=front view=classic
+  albumart_ext type=back view=classic
 ```
 
 **Complete layout with all components:**
@@ -153,8 +153,8 @@ splitter horizontal
   waveform-seekbar
   splitter vertical
     splitter horizontal style=thin
-      albumart_ext type=front
-      albumart_ext type=back
+      albumart_ext type=front view=classic
+      albumart_ext type=back view=classic
     simplaylist
 ```
 
