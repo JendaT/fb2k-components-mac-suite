@@ -710,6 +710,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
+- **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; click still rates.
 - **Visualizer button support**: Notifications `fb2k.toggleVisualizerView`, `fb2k.visualizerViewQuery`, `fb2k.visualizerViewDidChange` for PlayVanced's bar button.
 - **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced pages and its own album and playlist pages
 - **Playlists**: Open, play into Now Playing, create (⌘N), rename, delete, drop to append
@@ -733,6 +734,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
 
 #### Fixed
+- **Album page ratings**: Rating column re-reads when the page shows, the window refocuses and after rating, so it matches the bar.
 - **PlayVanced bar click**: Title opens the playing track's album page, artist its artist page; unresolved falls back to Albums
 - **Bar click from a playlist page**: The playing track's playlist no longer flashes before the album/artist page; Back returns to the page you were on
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)

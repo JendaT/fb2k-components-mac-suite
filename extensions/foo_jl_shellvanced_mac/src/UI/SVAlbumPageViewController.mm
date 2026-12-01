@@ -418,21 +418,48 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     items.add_item(_handles[(t_size)row]);
     BOOL ok = NO;
     try { ok = SVSetRating(items, star == _ratings[(size_t)row] ? 0 : star); } catch (...) {}
-    if (!ok) NSBeep();   // the metadb callback refreshes the row on success
+    if (!ok) { NSBeep(); return; }
+    __weak SVAlbumPageViewController *weakSelf = self;
+    for (NSNumber *delay in @[@0.15, @0.8])
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf sv_refreshAllRatings];
+        });
+}
+
+- (void)viewDidAppear {
+    [super viewDidAppear];
+    [self sv_refreshAllRatings];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidBecomeKeyNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(sv_refreshAllRatings)
+                                                 name:NSWindowDidBecomeKeyNotification object:self.view.window];
+}
+
+- (void)viewDidDisappear {
+    [super viewDidDisappear];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidBecomeKeyNotification object:nil];
 }
 
 // Re-reads the rating of this album's handles among `items` and reloads only the changed rows.
 - (void)sv_metadbChanged:(metadb_handle_list_cref)items {
-    if (!_ratingColumnAdded || SVPlaylistPageIsShutDown() || _handles.get_count() == 0) return;
-    if (_ratings.size() != _handles.get_count()) return;
     std::unordered_set<const void *> changed;
     for (t_size i = 0; i < items.get_count(); i++) changed.insert(items[i].get_ptr());
+    [self sv_refreshRatings:&changed];
+}
+
+// Ratings live in foobar's playback statistics, which do not always raise a metadb change
+// (the bar sets them too): also re-read the whole album when the page shows, the window
+// regains focus, and shortly after a rating is set here.
+- (void)sv_refreshAllRatings { [self sv_refreshRatings:nullptr]; }
+
+- (void)sv_refreshRatings:(const std::unordered_set<const void *> *)only {
+    if (!_ratingColumnAdded || SVPlaylistPageIsShutDown() || _handles.get_count() == 0) return;
+    if (_ratings.size() != _handles.get_count()) return;
     NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
     try {
         auto script = titleformat_compiler::get()->compile_force("[%rating%]");
         pfc::string8 out;
         for (t_size i = 0; i < _handles.get_count(); i++) {
-            if (!changed.count(_handles[i].get_ptr())) continue;
+            if (only && !only->count(_handles[i].get_ptr())) continue;
             out.reset();
             _handles[i]->format_title(nullptr, out, script, nullptr);
             const NSInteger r = playlistpage::parseRating(out.c_str());
@@ -463,6 +490,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     // Same album (same edition) already shown: nothing to reload, but a cover dropped by a
     // token bump (page left mid-load) is fetched again.
     if ([_key isEqualToString:key] && _handles.get_count() > 0) {
+        [self sv_refreshAllRatings];
         if (!_cover.image) [self loadCoverForHandle:_handles[0] token:[self bumpToken]];
         return;
     }

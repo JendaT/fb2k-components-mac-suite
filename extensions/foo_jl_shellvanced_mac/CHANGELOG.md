@@ -3,6 +3,7 @@
 ## [0.1.0] - Unreleased
 
 ### Added
+- **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; click still rates.
 - **Visualizer button support**: Answers PlayVanced's `fb2k.toggleVisualizerView`/`fb2k.visualizerViewQuery` and posts `fb2k.visualizerViewDidChange` {visible, available}.
 - **Scaffold**: Initial component with the `ShellVanced` layout element.
 - **Element hosting**: Embeds AlbumViewVanced via its ui_element; shows a placeholder when it isn't installed.
@@ -27,6 +28,9 @@
 - **Library search shortcut**: ⌘⇧F opens and focuses "Search in Your Library" from any page (shows the sidebar if hidden); ⌘F stays page search.
 - **Visualizer page**: ⌥⌘V opens the MilkVanced visualizer page (placeholder without MilkVanced); again goes back; never restored at launch.
 - **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
+
+### Fixed
+- **Album page ratings**: Rating column re-reads when the page shows, the window refocuses and after rating, so it matches the bar.
 
 ### Removed
 - **Key dump**: Spike logging of foobar's main-menu shortcuts.

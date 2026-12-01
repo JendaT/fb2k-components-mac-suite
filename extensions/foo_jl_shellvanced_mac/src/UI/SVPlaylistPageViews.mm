@@ -286,6 +286,8 @@ static const CGFloat kSVRatingStarSlot = 14.0;   // per-star click/draw slot
 
 @implementation SVPlaylistRatingCell {
     NSArray<NSImageView *> *_stars;
+    NSTrackingArea *_starTracking;
+    NSInteger _hoverStar;   // 0: none; else 1-5 under the pointer (preview only, nothing is saved)
 }
 - (instancetype)initWithFrame:(NSRect)frame {
     if ((self = [super initWithFrame:frame])) {
@@ -332,12 +334,39 @@ static const CGFloat kSVRatingStarSlot = 14.0;   // per-star click/draw slot
                               : [NSColor tertiaryLabelColor];
     for (NSInteger i = 0; i < kSVRatingStars; i++) {
         NSImageView *iv = _stars[i];
-        const BOOL lit = i < _rating;
+        const BOOL hovering = _hoverStar > 0;
+        const BOOL lit = i < (hovering ? _hoverStar : _rating);
         iv.image = lit ? filled : empty;
-        iv.contentTintColor = lit ? on : off;
+        // Same look as the PlayVanced bar: the preview fills in the accent colour at 75%.
+        iv.contentTintColor = lit ? (hovering ? [(emphasized ? [NSColor alternateSelectedControlTextColor] : [NSColor controlAccentColor]) colorWithAlphaComponent:0.75] : on) : off;
     }
     self.toolTip = _rating > 0 ? [NSString stringWithFormat:@"Rating: %ld of 5", (long)_rating] : @"Not rated";
 }
+- (NSRect)starsRect { return NSMakeRect(2, 0, kSVRatingStars * kSVRatingStarSlot, NSHeight(self.bounds)); }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_starTracking) [self removeTrackingArea:_starTracking];
+    _starTracking = [[NSTrackingArea alloc] initWithRect:[self starsRect]
+        options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved | NSTrackingActiveInKeyWindow
+        owner:self userInfo:nil];
+    [self addTrackingArea:_starTracking];
+}
+- (void)resetCursorRects { [self addCursorRect:[self starsRect] cursor:[NSCursor pointingHandCursor]]; }
+- (void)setHoverStar:(NSInteger)star {
+    if (star == _hoverStar) return;
+    _hoverStar = star;
+    [self updateStars];   // two image swaps; no table reload
+}
+- (void)updateHoverWithEvent:(NSEvent *)event {
+    const CGFloat x = [self convertPoint:event.locationInWindow fromView:nil].x - 2;
+    const NSInteger star = (x < 0 || x >= kSVRatingStars * kSVRatingStarSlot) ? 0 : (NSInteger)(x / kSVRatingStarSlot) + 1;
+    [self setHoverStar:star];
+}
+- (void)mouseEntered:(NSEvent *)event { [self updateHoverWithEvent:event]; }
+- (void)mouseMoved:(NSEvent *)event { [self updateHoverWithEvent:event]; }
+- (void)mouseExited:(NSEvent *)event { [self setHoverStar:0]; }
+- (void)prepareForReuse { [super prepareForReuse]; _hoverStar = 0; }   // rows are reused while scrolling
+- (void)viewDidMoveToWindow { [super viewDidMoveToWindow]; if (!self.window) _hoverStar = 0; }
 // Stars are one control: clicks land on the cell, not the image views.
 - (NSView *)hitTest:(NSPoint)point { return [super hitTest:point] ? self : nil; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return NO; }   // a click that activates the window never rates
