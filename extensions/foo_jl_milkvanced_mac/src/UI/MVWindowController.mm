@@ -125,6 +125,7 @@ static BOOL MVWindowUsable(MVWindowController *self_) {
     if (_view) {
         if (w.isMiniaturized) [w deminiaturize:nil];
         [w makeKeyAndOrderFront:nil];
+        [w makeFirstResponder:_view];   // opening the window is deliberate: preset keys go to it
         return;
     }
     NSView *content = w.contentView;
@@ -132,6 +133,7 @@ static BOOL MVWindowUsable(MVWindowController *self_) {
     w.contentView = _view;
     [w makeKeyAndOrderFront:nil];
     [MVCoordinator shared].windowView = _view;   // window wins; panels show "Bring Back"
+    [w makeFirstResponder:_view];
 }
 
 - (void)closeWindow {

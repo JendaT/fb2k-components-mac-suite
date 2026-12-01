@@ -59,9 +59,12 @@ NSString *defaultFolder() {
 NSString *MVPresetFolder(void) {
     NSString *path = getString(kPresetFolder);
     if (path.length == 0) path = defaultFolder();
-    path = path.stringByExpandingTildeInPath;
-    BOOL isDir = NO;
-    if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDir]) {
+    return path.stringByExpandingTildeInPath;
+}
+
+NSString *MVEnsurePresetFolder(void) {
+    NSString *path = MVPresetFolder();
+    if ([path isEqualToString:defaultFolder()] && ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
         [[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil];
     }
     return path;
@@ -113,6 +116,5 @@ NSString *MVLastPreset(void) { return getString(kLastPreset); }
 
 void MVSetLastPreset(NSString *path) {
     if ([path ?: @"" isEqualToString:getString(kLastPreset)]) return;
-    setString(kLastPreset, path);
-    postChange();
+    setString(kLastPreset, path);   // internal bookkeeping: no change notification
 }

@@ -16,11 +16,14 @@ NS_ASSUME_NONNULL_BEGIN
 // Set by initquit::on_quit; nothing touches foobar2000 services afterwards.
 extern std::atomic<bool> g_mvShutDown;
 
-// Posted (main thread, no userInfo) when a setter changes a value.
+// Posted (main thread, no userInfo) when a user-facing setter changes a value
+// (not for the last-preset bookkeeping).
 extern NSString *const MVConfigDidChangeNotification;
 
-// Default ~/Library/foobar2000-v2/milkvanced-presets/; created if missing.
+// Default ~/Library/foobar2000-v2/milkvanced-presets/. Does not touch the filesystem.
 NSString *MVPresetFolder(void);
+// Same path; creates the folder first when it is the default one and missing (scan start).
+NSString *MVEnsurePresetFolder(void);
 void MVSetPresetFolder(NSString *path);
 
 double MVAutoAdvanceSeconds(void);   // default 20

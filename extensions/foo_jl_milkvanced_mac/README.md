@@ -6,11 +6,40 @@
 
 ---
 
-MilkDrop visualizer for foobar2000 macOS, rendering presets with libprojectM 4.1.8. Early work in progress: this version only loads the bundled library and logs `[MilkVanced] projectM <version>` to the console at startup.
+MilkDrop visualizer for foobar2000 macOS. It renders MilkDrop presets with the bundled libprojectM 4.1.8, driven by the music that is playing.
 
-## Visualizer window
+## Presets
 
-View → "Visualizer Window" (or ⇧⌥⌘V in ShellVanced) opens or closes a standalone "Visualizer" window. It can go full screen (Esc leaves full screen, ⌘W closes) and reopens where it was last placed. While it is open it is the only view that renders: panels show "Visualizer is open in its own window" with "Bring Back", which closes it. Panels show an "Open in Window" button at the bottom right while the pointer is over them.
+MilkVanced ships without presets. A good collection:
+
+1. Open https://github.com/projectM-visualizer/presets-cream-of-the-crop and choose Code → Download ZIP.
+2. Unzip it into the preset folder, keeping the subfolders.
+
+The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s) and shuffle.
+
+## Where it shows
+
+- **Panel**: the "MilkVanced" layout element.
+- **ShellVanced**: ⌥⌘V opens the Visualizer page.
+- **Window**: ⇧⌥⌘V in ShellVanced or View → "Visualizer Window" opens a standalone window. It can go full screen (Esc leaves full screen, ⌘W closes) and reopens where it was last placed.
+
+Only one copy renders at a time: the window while it is open, otherwise the most recently shown panel or page. The others show a message with a button to bring rendering there. Panels show "Open in Window" at the bottom right while the pointer is over them.
+
+## Keys
+
+When the visualizer has focus (click it to focus):
+
+| Key | Action |
+|-----|--------|
+| → | Next preset |
+| ← | Previous preset |
+| R | Random preset |
+| L | Lock or unlock the current preset |
+
+## Rendering
+
+- Rendering stops while the visualizer is hidden, minimised or covered.
+- On pause or stop the visuals settle for about 3 seconds, then freeze dimmed.
 
 ## Requirements
 
@@ -19,7 +48,7 @@ View → "Visualizer Window" (or ⇧⌥⌘V in ShellVanced) opens or closes a st
 
 ## Building
 
-Needs CMake (`brew install cmake`). The first build downloads the projectM 4.1.8 release tarball from GitHub and builds it into `third_party/install` (host architecture only); later builds are offline.
+Needs CMake (`brew install cmake`). `Scripts/build_projectm.sh` (run by the build) downloads the projectM 4.1.8 release tarball once and builds it into `third_party/install` for the host architecture; later builds are offline.
 
 ```bash
 ./Scripts/build.sh --regenerate --install

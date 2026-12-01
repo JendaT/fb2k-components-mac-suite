@@ -16,6 +16,7 @@
 #import "../Integration/MVConfig.h"
 #import <QuartzCore/QuartzCore.h>
 #import <OpenGL/OpenGL.h>
+#import <OpenGL/gl3.h>
 #include "../fb2k_sdk.h"
 #include "../Core/PresetCycleCore.h"
 #include "../Core/RenderGateCore.h"
@@ -26,6 +27,7 @@
 #include <projectM-4/parameters.h>
 #include <projectM-4/render_opengl.h>
 
+#include <mach/mach_time.h>
 #include <memory>
 #include <mutex>
 
@@ -39,6 +41,7 @@ const double kNameShowSeconds = 2.0;
 const double kNameFadeSeconds = 0.3;
 const double kHousekeepingInterval = 0.5;
 const size_t kSilenceFrames = 735;             // 1/60 s at 44.1 kHz
+const double kMinFrameIntervalSeconds = 0.015; // caps display requests at ~60 Hz (ProMotion ticks at 120)
 
 NSHashTable<MVVisualizerView *> *g_liveViews = nil;   // weak; for on_quit
 
@@ -88,18 +91,18 @@ NSAttributedString *shadowedString(NSString *text, NSFont *font, NSTextAlignment
 } // namespace
 
 @interface MVVisualizerView ()
-- (void)mv_tickFromDisplayLink;
+- (void)mv_tickFromDisplayLink:(uint64_t)hostTime;
 - (void)mv_shutdown;
 - (void)mv_presetFailed:(const char *)file message:(const char *)message;
 @end
 
-static CVReturn MVDisplayLinkCallback(CVDisplayLinkRef, const CVTimeStamp *, const CVTimeStamp *,
+static CVReturn MVDisplayLinkCallback(CVDisplayLinkRef, const CVTimeStamp *, const CVTimeStamp *outputTime,
                                       CVOptionFlags, CVOptionFlags *, void *userData) {
     LinkContext *ctx = static_cast<LinkContext *>(userData);
     std::lock_guard<std::mutex> g(ctx->lock);
     if (!ctx->view || g_mvShutDown.load()) return kCVReturnSuccess;
     @autoreleasepool {
-        [ctx->view mv_tickFromDisplayLink];
+        [ctx->view mv_tickFromDisplayLink:(outputTime ? outputTime->hostTime : mach_absolute_time())];
     }
     return kCVReturnSuccess;
 }
@@ -122,6 +125,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     BOOL _frozenShown;
     std::atomic<bool> _stateCheckPending;
     std::atomic<bool> _displayPending;  // a display request from the link is queued on main
+    uint64_t _lastPostedHostTime;       // link thread only (serialised by LinkContext::lock)
+    uint64_t _minFrameHostTicks;        // set once in init
 
     std::mutex _inputsLock;
     ViewInputs _inputs;            // guarded by _inputsLock
@@ -179,6 +184,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _silence.assign(kSilenceFrames * 2, 0.0f);
         _stateCheckPending.store(false);
         _displayPending.store(false);
+        _lastPostedHostTime = 0;
+        _minFrameHostTicks = (uint64_t)(kMinFrameIntervalSeconds * CVGetHostClockFrequency());
         _windowObservers = [NSMutableArray array];
         _feed = [[MVAudioFeed alloc] init];
         __weak MVVisualizerView *weakSelf = self;
@@ -386,7 +393,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 - (void)keyDown:(NSEvent *)event {
     NSEventModifierFlags mods = event.modifierFlags &
         (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption);
-    if (self.window.firstResponder != self || mods != 0 || !_cycle || _cycle->empty()) {
+    if (!_isActiveRenderer || self.window.firstResponder != self || mods != 0 || !_cycle || _cycle->empty()) {
         [super keyDown:event];
         return;
     }
@@ -411,7 +418,6 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)setActiveRenderer:(BOOL)active {
     _isActiveRenderer = active;
-    if (active && self.window) [self.window makeFirstResponder:self];
     [self mv_updateRenderState];
 }
 
@@ -469,32 +475,48 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)reshape {
     [super reshape];
-    if (!_cgl) return;
-    CGLLockContext(_cgl);
-    if (_pm) {
-        NSSize px = [self convertRectToBacking:self.bounds].size;
-        projectm_set_window_size(_pm, (size_t)MAX(px.width, 1.0), (size_t)MAX(px.height, 1.0));
-    }
-    CGLUnlockContext(_cgl);
+    [self mv_updateProjectMSize];
+}
+
+// Backing scale changes (Retina <-> non-Retina display) resize the drawable without a bounds change.
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    [self mv_updateProjectMSize];
+    [self setNeedsDisplay:YES];
+}
+
+// Main thread. Sizes projectM to the current backing pixel size.
+- (void)mv_updateProjectMSize {
+    if (!_cgl || !_pm) return;
+    NSSize px = [self convertRectToBacking:self.bounds].size;
+    ScopedCGL lock(_cgl);
+    if (_pm) projectm_set_window_size(_pm, (size_t)MAX(px.width, 1.0), (size_t)MAX(px.height, 1.0));
 }
 
 // Called by the view's NSOpenGLLayer on the main thread inside its draw pass; the layer
-// presents the result. Off draws nothing new.
+// presents the result. Off clears to black so the presented buffer is defined.
 - (void)drawRect:(NSRect)dirtyRect {
     if (_shutDown) return;
     milk::RenderState state = [self mv_currentState];
-    if (state == milk::RenderState::Off) return;
+    if (state == milk::RenderState::Off) {
+        if (_cgl) {
+            ScopedCGL lock(_cgl);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        return;
+    }
     [self mv_drawFrameWithState:state];
 }
 
+// Rebuilds projectM's texture manager (GL calls), so the context must be current.
 - (void)mv_applyTextureSearchPath {
     if (!_cgl || !_scannedFolder) return;
-    CGLLockContext(_cgl);
+    ScopedCGL lock(_cgl);
     if (_pm) {
         const char *paths[] = { _scannedFolder.fileSystemRepresentation };
         projectm_set_texture_search_paths(_pm, paths, 1);
     }
-    CGLUnlockContext(_cgl);
 }
 
 #pragma mark - Render gate
@@ -568,13 +590,17 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 #pragma mark - Rendering
 
 // Display link thread (LinkContext lock held): clock only, no GL work.
-- (void)mv_tickFromDisplayLink {
+- (void)mv_tickFromDisplayLink:(uint64_t)hostTime {
     milk::RenderState state = [self mv_currentState];
     if (state == milk::RenderState::Off) {
         [self mv_requestStateCheck];
         return;
     }
+    // ~60 Hz cap: on 120 Hz displays every other tick is skipped.
+    if (_lastPostedHostTime != 0 && hostTime > _lastPostedHostTime &&
+        hostTime - _lastPostedHostTime < _minFrameHostTicks) return;
     if (_displayPending.exchange(true)) return;   // previous request not yet handled
+    _lastPostedHostTime = hostTime;
     __weak MVVisualizerView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         MVVisualizerView *s = weakSelf;
@@ -663,6 +689,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)mv_screenChanged {
     if (_link && _cgl) CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(_link, _cgl, self.pixelFormat.CGLPixelFormatObj);
+    [self mv_updateProjectMSize];
     [self mv_updateRenderState];
 }
 
@@ -678,7 +705,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)reloadPresets {
     if (_shutDown || g_mvShutDown.load()) return;
-    NSString *folder = MVPresetFolder();
+    NSString *folder = MVEnsurePresetFolder();
     _scannedFolder = folder;
     NSUInteger generation = ++_scanGeneration;
     __weak MVVisualizerView *weakSelf = self;
