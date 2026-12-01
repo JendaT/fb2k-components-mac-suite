@@ -15,8 +15,9 @@
 //    It is shown again (frame kept, autosave back) when Compact is left, the
 //    last shell leaves the window, the window closes, or foobar2000 quits.
 //    A toolbar object the shell didn't hide is never touched.
-//  - Yield: if the toolbar becomes visible while the shell has it hidden
-//    (foobar2000's View menu), the shell stops hiding it and Compact acts as
+//  - Yield: if a toolbar becomes visible while Compact is in effect
+//    (foobar2000's View menu, whether the shell hid it or the user had hidden
+//    it before Compact), the shell stops hiding it and Compact acts as
 //    Full-bleed until Compact is applied anew (a Preferences change or a new
 //    shell); the stored setting stays Compact.
 //

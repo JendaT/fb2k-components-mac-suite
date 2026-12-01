@@ -280,18 +280,22 @@ static const char* JLShellTitlebarName(jlshell::Titlebar titlebar) {
     if ([keep measure]) [keep postChange];
 }
 
-/// Don't fight: a toolbar visible again while the record has it hidden
-/// (foobar2000's View menu) means the shell stops hiding it.
+/// Don't fight: a toolbar visible under Compact means Compact yields, the
+/// shell's own hidden one shown again (foobar2000's View menu) or one it
+/// never hid (hidden by the user before Compact, then shown; or set up by
+/// foobar2000 after the request).
 - (void)noticeToolbarShownByHost {
-    if (!_hiddenByShell) return;
     NSWindow* window = _window;
-    NSToolbar* toolbar = _hiddenToolbar;
     NSToolbar* current = window.toolbar;
-    if (toolbar && current == toolbar && !toolbar.visible) return;  // still hidden
-    _hiddenByShell = NO;
-    _hiddenToolbar = nil;
-    toolbar.autosavesConfiguration = _savedAutosaves;
-    if (!current.visible) return;  // replaced or removed, nothing shown: nothing to yield to
+    if (_hiddenByShell) {
+        NSToolbar* toolbar = _hiddenToolbar;
+        if (toolbar && current == toolbar && !toolbar.visible) return;  // still hidden
+        _hiddenByShell = NO;
+        _hiddenToolbar = nil;
+        toolbar.autosavesConfiguration = _savedAutosaves;
+    }
+    // Nothing shown, not Compact (or yielded already), or the quit restore showed it.
+    if (!current.visible || !self.isCompact || JLShellIsQuitting()) return;
     _ledger.yieldCompact();
     _applied = self.effectiveTitlebar;
     JLShellLog(@"chrome: toolbar shown by foobar2000; compact yields");
