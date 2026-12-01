@@ -89,6 +89,26 @@ NSAttributedString *shadowedString(NSString *text, NSFont *font, NSTextAlignment
     }];
 }
 
+// TEMPORARY render diagnostics (main thread only). At most 4 lines per second.
+void mvDiag(NSString *line) {
+    static double windowStart = 0;
+    static int inWindow = 0;
+    double now = CACurrentMediaTime();
+    if (now - windowStart >= 1.0) { windowStart = now; inWindow = 0; }
+    if (++inWindow > 4 || g_mvShutDown.load()) return;
+    FB2K_console_formatter() << "[MilkVanced diag] " << (line.UTF8String ?: "");
+}
+
+const char *mvStateName(milk::RenderState s) {
+    switch (s) {
+        case milk::RenderState::Off: return "Off";
+        case milk::RenderState::Render: return "Render";
+        case milk::RenderState::Settle: return "Settle";
+        case milk::RenderState::Frozen: return "Frozen";
+    }
+    return "?";
+}
+
 } // namespace
 
 @interface MVVisualizerView ()
@@ -166,6 +186,12 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     NSMutableArray<id> *_windowObservers;
     id _configObserver;
     BOOL _shutDown;
+
+    // TEMPORARY diagnostics (main thread)
+    int _diagDraws, _diagLoads, _diagFails;
+    int _diagLastState;
+    BOOL _diagTickLogged, _diagNoDrawLogged;
+    double _diagCreatedAt;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -190,6 +216,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _frameHostTicks = (uint64_t)(kFrameIntervalSeconds * CVGetHostClockFrequency());
         _toleranceHostTicks = (uint64_t)(kFrameToleranceSeconds * CVGetHostClockFrequency());
         _windowObservers = [NSMutableArray array];
+        _diagLastState = -1;
+        _diagCreatedAt = CACurrentMediaTime();
         _feed = [[MVAudioFeed alloc] init];
         __weak MVVisualizerView *weakSelf = self;
         _feed.onPlaybackStateChange = ^{ [weakSelf mv_updateRenderState]; };
@@ -420,6 +448,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 #pragma mark - Active renderer
 
 - (void)setActiveRenderer:(BOOL)active {
+    if (active != _isActiveRenderer) mvDiag([NSString stringWithFormat:@"setActiveRenderer %d -> %d", (int)_isActiveRenderer, (int)active]);
     _isActiveRenderer = active;
     [self mv_updateRenderState];
 }
@@ -432,6 +461,14 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     GLint swap = 1;
     [ctx setValues:&swap forParameter:NSOpenGLContextParameterSwapInterval];
     if (!_cgl) _cgl = CGLRetainContext(ctx.CGLContextObj);
+    {
+        NSSize px = [self convertRectToBacking:self.bounds].size;
+        CALayer *layer = self.layer;
+        void *layerCtx = [layer isKindOfClass:[NSOpenGLLayer class]] ? ((NSOpenGLLayer *)layer).openGLContext.CGLContextObj : NULL;
+        mvDiag([NSString stringWithFormat:@"prepareOpenGL: backing %.0fx%.0f _cgl=%p view.ctx=%p current=%p layer=%@ layer.ctx=%p",
+                px.width, px.height, _cgl, ctx.CGLContextObj, CGLGetCurrentContext(),
+                layer ? NSStringFromClass([layer class]) : @"nil", layerCtx]);
+    }
 
     if (_shutDown || g_mvShutDown.load()) return;
 
@@ -450,6 +487,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         }
     }
     if (!_pm) FB2K_console_formatter() << "[MilkVanced] projectM could not initialise OpenGL";
+    mvDiag(_pm ? @"projectM created ok" : @"projectM create FAILED");
     [self mv_applyTextureSearchPath];
 
     if (!_link) {
@@ -501,6 +539,18 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 - (void)drawRect:(NSRect)dirtyRect {
     if (_shutDown) return;
     milk::RenderState state = [self mv_currentState];
+    if (_diagDraws < 3) {
+        _diagDraws++;
+        CGLContextObj cur = CGLGetCurrentContext();
+        GLint fbo = -1, vp[4] = {0, 0, 0, 0};
+        if (cur) {
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+            glGetIntegerv(GL_VIEWPORT, vp);
+        }
+        NSSize px = [self convertRectToBacking:self.bounds].size;
+        mvDiag([NSString stringWithFormat:@"drawRect #%d: state=%s pm=%d current=%p _cgl=%p same=%d entryDrawFBO=%d viewport=%dx%d backing %.0fx%.0f",
+                _diagDraws, mvStateName(state), _pm != NULL, cur, _cgl, cur == _cgl, fbo, vp[2], vp[3], px.width, px.height]);
+    }
     if (state == milk::RenderState::Off) {
         if (_cgl) {
             ScopedCGL lock(_cgl);
@@ -555,6 +605,18 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _inputs.isActiveRenderer = _isActiveRenderer;
     }
     milk::RenderState state = [self mv_currentState];
+    if ((int)state != _diagLastState) {
+        ViewInputs v;
+        {
+            std::lock_guard<std::mutex> g(_inputsLock);
+            v = _inputs;
+        }
+        mvDiag([NSString stringWithFormat:@"render state %s -> %s (window=%d hidden=%d mini=%d occluded=%d active=%d playing=%d pm=%d link=%d)",
+                _diagLastState < 0 ? "none" : mvStateName((milk::RenderState)_diagLastState), mvStateName(state),
+                v.hasWindow, v.viewHidden, v.windowMiniaturized, v.windowOccluded, v.isActiveRenderer,
+                (int)_feed.playing, _pm != NULL, _link != NULL]);
+        _diagLastState = (int)state;
+    }
     _feed.pulling = (state == milk::RenderState::Render);
     switch (state) {
         case milk::RenderState::Render:
@@ -562,7 +624,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
             _frozenShown = NO;
             _dimView.hidden = YES;
             if (!_linkRunning && _link && _pm) {
-                CVDisplayLinkStart(_link);
+                CVReturn r = CVDisplayLinkStart(_link);
+                mvDiag([NSString stringWithFormat:@"display link start (CVReturn %d)", (int)r]);
                 _linkRunning = YES;
             }
             break;
@@ -577,7 +640,10 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 }
 
 - (void)mv_stopLink {
-    if (_linkRunning && _link) CVDisplayLinkStop(_link);
+    if (_linkRunning && _link) {
+        CVDisplayLinkStop(_link);
+        mvDiag(@"display link stop");
+    }
     _linkRunning = NO;
 }
 
@@ -614,6 +680,12 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         if (s->_shutDown) return;
         milk::RenderState now = [s mv_currentState];
         if (now == milk::RenderState::Render || now == milk::RenderState::Settle) {
+            if (!s->_diagTickLogged) {
+                s->_diagTickLogged = YES;
+                mvDiag([NSString stringWithFormat:@"first display request from link (layer=%@ hidden=%d bounds %.0fx%.0f)",
+                        s.layer ? NSStringFromClass([s.layer class]) : @"nil", (int)s.isHiddenOrHasHiddenAncestor,
+                        s.bounds.size.width, s.bounds.size.height]);
+            }
             [s setNeedsDisplay:YES];
         } else {
             [s mv_updateRenderState];   // Frozen -> final display + stop; Off -> stop
@@ -700,6 +772,12 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)mv_housekeeping {
     if (_shutDown) return;
+    if (_diagDraws == 0 && !_diagNoDrawLogged && CACurrentMediaTime() - _diagCreatedAt > 5.0) {
+        _diagNoDrawLogged = YES;
+        mvDiag([NSString stringWithFormat:@"no drawRect after 5 s (state=%s pm=%d cgl=%p link=%d running=%d layer=%@)",
+                mvStateName([self mv_currentState]), _pm != NULL, _cgl, _link != NULL, (int)_linkRunning,
+                self.layer ? NSStringFromClass([self.layer class]) : @"nil"]);
+    }
     if (![self mv_isAnimating] || !_cycle || _cycle->empty()) return;
     _secondsOnPreset += kHousekeepingInterval;
     if (_cycle->shouldAutoAdvance(_secondsOnPreset, MVAutoAdvanceSeconds()))
@@ -746,6 +824,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
     uint32_t seed = (uint32_t)(uint64_t)([NSDate date].timeIntervalSince1970 * 1000.0);
     _cycle = std::make_unique<milk::PresetCycle>(*sorted, seed);
+    mvDiag([NSString stringWithFormat:@"scan: %zu presets in %@ (pm=%d)", sorted->size(), folder, _pm != NULL]);
     _shuffle = MVShuffle();
     _cycle->setShuffle(_shuffle);
 
@@ -821,6 +900,11 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     } else {
         _syncFailed = YES;
     }
+    if (_diagLoads < 5) {
+        _diagLoads++;
+        mvDiag([NSString stringWithFormat:@"preset load #%d %@: %@%@", _diagLoads, path.lastPathComponent,
+                _syncFailed ? @"FAILED " : @"ok", _syncFailMessage ?: @""]);
+    }
     return !_syncFailed;
 }
 
@@ -836,6 +920,11 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 // Called by projectM under the CGL lock on the main thread: synchronously inside
 // mv_loadPath, or for errors surfacing later during a drawRect frame.
 - (void)mv_presetFailed:(const char *)file message:(const char *)message {
+    if (_diagFails < 5 && NSThread.isMainThread) {
+        _diagFails++;
+        mvDiag([NSString stringWithFormat:@"failure callback #%d (sync=%d): %s: %s", _diagFails, (int)_loadingSync,
+                file ?: "", message ?: ""]);
+    }
     if (_loadingSync) {
         _syncFailed = YES;
         _syncFailMessage = [NSString stringWithUTF8String:message ?: ""] ?: @"";
