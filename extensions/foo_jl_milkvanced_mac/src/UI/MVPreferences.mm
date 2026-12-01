@@ -7,6 +7,7 @@
 #include "../fb2k_sdk.h"
 #import "../Integration/MVConfig.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../Core/TransitionCore.h"
 
 static const double kMVMinAdvance = 5.0;
 static const double kMVMaxAdvance = 300.0;
@@ -22,6 +23,9 @@ static const double kMVMaxAdvance = 300.0;
     NSTextField *_secondsField;
     NSStepper *_stepper;
     NSButton *_shuffleCheck;
+    NSButton *_beatCheck;
+    NSTextField *_blendField;
+    NSStepper *_blendStepper;
 }
 @end
 
@@ -38,7 +42,7 @@ static const double kMVMaxAdvance = 300.0;
 - (NSString *)preferencesTitle { return @"MilkVanced"; }
 
 - (void)loadView {
-    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 220)];
+    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 270)];
     [self buildUI];
     [self refresh];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(configChanged:)
@@ -89,7 +93,30 @@ static const double kMVMaxAdvance = 300.0;
     _shuffleCheck = [NSButton checkboxWithTitle:@"Shuffle presets" target:self action:@selector(shuffleChanged:)];
     _shuffleCheck.frame = NSMakeRect(x + JLPrefsLabelWidth, y, 250, 20);
     [self.view addSubview:_shuffleCheck];
-    y += 36;
+    y += 28;
+
+    _beatCheck = [NSButton checkboxWithTitle:@"Change preset on the beat" target:self action:@selector(beatChanged:)];
+    _beatCheck.frame = NSMakeRect(x + JLPrefsLabelWidth, y, 250, 20);
+    [self.view addSubview:_beatCheck];
+    y += 32;
+
+    NSTextField *blendLabel = JLCreateLabel(@"Blend (s):");
+    blendLabel.frame = NSMakeRect(x, y + 2, JLPrefsLabelWidth, 17);
+    [self.view addSubview:blendLabel];
+    _blendField = [[NSTextField alloc] initWithFrame:NSMakeRect(x + JLPrefsLabelWidth, y, 60, 22)];
+    _blendField.delegate = self;
+    _blendField.target = self;
+    _blendField.action = @selector(blendCommitted:);
+    [self.view addSubview:_blendField];
+    _blendStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(x + JLPrefsLabelWidth + 64, y - 1, 19, 27)];
+    _blendStepper.minValue = milk::kBlendMinSeconds;
+    _blendStepper.maxValue = milk::kBlendMaxSeconds;
+    _blendStepper.increment = 0.5;
+    _blendStepper.valueWraps = NO;
+    _blendStepper.target = self;
+    _blendStepper.action = @selector(blendStepperChanged:);
+    [self.view addSubview:_blendStepper];
+    y += 40;
 
     NSTextField *note = JLCreateHelperText(@"Get presets: https://github.com/projectM-visualizer/presets-cream-of-the-crop");
     note.selectable = YES;
@@ -108,6 +135,11 @@ static const double kMVMaxAdvance = 300.0;
         _secondsField.integerValue = (NSInteger)llround(s);
     _stepper.doubleValue = s;
     _shuffleCheck.state = MVShuffle() ? NSControlStateValueOn : NSControlStateValueOff;
+    _beatCheck.state = MVChangeOnBeat() ? NSControlStateValueOn : NSControlStateValueOff;
+    double b = MVBlendSeconds();
+    if (force || !_blendField.currentEditor)
+        _blendField.stringValue = [NSString stringWithFormat:@"%.1f", b];
+    _blendStepper.doubleValue = b;
 }
 
 - (void)configChanged:(NSNotification *)n { [self refresh]; }
@@ -125,9 +157,26 @@ static const double kMVMaxAdvance = 300.0;
     [self refreshForce:YES];
 }
 
+- (void)commitBlend {
+    MVSetBlendSeconds(round(_blendField.doubleValue * 10.0) / 10.0);   // clamped to 1-10 by the setter
+    [self refreshForce:YES];
+}
+
 - (void)controlTextDidEndEditing:(NSNotification *)obj {
     if (obj.object == _folderField) [self commitFolder];
     else if (obj.object == _secondsField) [self commitSeconds];
+    else if (obj.object == _blendField) [self commitBlend];
+}
+
+- (void)blendCommitted:(id)sender { [self commitBlend]; }
+
+- (void)blendStepperChanged:(id)sender {
+    MVSetBlendSeconds(_blendStepper.doubleValue);
+    [self refreshForce:YES];
+}
+
+- (void)beatChanged:(id)sender {
+    MVSetChangeOnBeat(_beatCheck.state == NSControlStateValueOn);
 }
 
 - (void)folderCommitted:(id)sender { [self commitFolder]; }

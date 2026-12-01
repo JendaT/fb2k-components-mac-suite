@@ -25,6 +25,7 @@
 #include "../fb2k_sdk.h"
 #include "../Core/PresetCycleCore.h"
 #include "../Core/RenderGateCore.h"
+#include "../Core/TransitionCore.h"
 
 #include <projectM-4/audio.h>
 #include <projectM-4/callbacks.h>
@@ -40,7 +41,6 @@
 
 namespace {
 
-const double kSoftCutSeconds = 2.7;
 const double kPresetDurationSeconds = 1.0e6;   // auto-advance is driven by PresetCycle, not projectM
 const double kNameShowSeconds = 2.0;
 const double kNameFadeSeconds = 0.3;
@@ -50,6 +50,7 @@ const double kFrameIntervalSeconds = 1.0 / 60.0; // display requests capped at ~
 const double kFrameToleranceSeconds = 0.002;     // tick jitter allowance, so 60 Hz never halves
 
 NSHashTable<MVVisualizerView *> *g_liveViews = nil;   // weak; for on_quit
+bool g_presetLocked = false;   // main thread; shared, so the lock follows the active renderer
 
 // Render-gate inputs owned by the view (playback state comes from the feed's atomics).
 struct ViewInputs {
@@ -100,6 +101,7 @@ NSAttributedString *shadowedString(NSString *text, NSFont *font, NSTextAlignment
 - (void)mv_tickFromDisplayLink:(uint64_t)hostTime;
 - (void)mv_shutdown;
 - (void)mv_presetFailed:(const char *)file message:(const char *)message;
+- (void)mv_presetSwitchRequested:(bool)isHardCut;
 // MVGLLayer callbacks (main thread)
 - (void)mv_layerCreatedContext:(CGLContextObj)ctx;
 - (void)mv_layerReleasingContext:(CGLContextObj)ctx;
@@ -186,6 +188,10 @@ static CVReturn MVDisplayLinkCallback(CVDisplayLinkRef, const CVTimeStamp *, con
 
 static void MVPresetSwitchFailed(const char *file, const char *message, void *userData) {
     [(__bridge MVVisualizerView *)userData mv_presetFailed:file message:message];
+}
+
+static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
+    [(__bridge MVVisualizerView *)userData mv_presetSwitchRequested:isHardCut];
 }
 
 @implementation MVVisualizerView {
@@ -318,6 +324,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     if (!_cgl || !_pm) return;
     ScopedCGL lock(_cgl);
     projectm_set_preset_switch_failed_event_callback(_pm, NULL, NULL);
+    projectm_set_preset_switch_requested_event_callback(_pm, NULL, NULL);
     projectm_destroy(_pm);
     _pm = NULL;
     _pmWidth = _pmHeight = 0;
@@ -527,8 +534,9 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     if ([chars isEqualToString:@"r"]) {
         [self mv_loadIndex:_cycle->random() smooth:smooth];
     } else if ([chars isEqualToString:@"l"]) {
-        _cycle->setLocked(!_cycle->locked());
-        [self mv_flashText:_cycle->locked() ? @"Preset locked" : @"Preset unlocked"];
+        g_presetLocked = !g_presetLocked;
+        _cycle->setLocked(g_presetLocked);
+        [self mv_flashText:g_presetLocked ? @"Preset locked" : @"Preset unlocked"];
     } else {
         [super keyDown:event];
     }
@@ -537,8 +545,30 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 #pragma mark - Active renderer
 
 - (void)setActiveRenderer:(BOOL)active {
+    BOOL activating = active && !_isActiveRenderer;
     _isActiveRenderer = active;
+    if (activating) [self mv_adoptSharedPreset];
     [self mv_updateRenderState];
+}
+
+// Main thread. The preset follows the renderer: a view taking over shows the shared
+// current preset (MVLastPreset, recorded by every load) with an instant switch, continues
+// the cycle from there and adopts the shared lock. Inactive views never load presets.
+- (void)mv_adoptSharedPreset {
+    if (_shutDown || !_cycle || _cycle->empty()) return;
+    _cycle->setLocked(g_presetLocked);
+    NSString *shared = MVLastPreset();
+    int idx = _cycle->indexOf(shared.UTF8String ?: "");
+    BOOL adopt = idx >= 0 && milk::shouldAdoptSharedPreset((_currentPresetPath ?: @"").UTF8String ?: "",
+                                                           shared.UTF8String ?: "") &&
+                 _cycle->setCurrent(idx);
+    if (!adopt && !_needsInitialLoad) return;
+    if (!_pm) {
+        _needsInitialLoad = YES;   // the first layer draw creates projectM and loads it
+        return;
+    }
+    _needsInitialLoad = NO;
+    [self mv_loadIndex:_cycle->current() smooth:NO];
 }
 
 #pragma mark - Layer callbacks (main thread)
@@ -613,10 +643,11 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 - (void)mv_createProjectMWidth:(size_t)w height:(size_t)h {
     _pm = projectm_create();
     if (_pm) {
-        projectm_set_soft_cut_duration(_pm, kSoftCutSeconds);
         projectm_set_preset_duration(_pm, kPresetDurationSeconds);
-        projectm_set_hard_cut_enabled(_pm, false);
+        projectm_set_hard_cut_duration(_pm, milk::kBeatMinGapSeconds);
+        [self mv_applyTransitionSettings];
         projectm_set_preset_switch_failed_event_callback(_pm, MVPresetSwitchFailed, (__bridge void *)self);
+        projectm_set_preset_switch_requested_event_callback(_pm, MVPresetSwitchRequested, (__bridge void *)self);
         projectm_set_window_size(_pm, w, h);
         _pmWidth = w;
         _pmHeight = h;
@@ -632,6 +663,13 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         __weak MVVisualizerView *weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_initialLoad]; });
     }
+}
+
+// Context current and locked (inside a layer draw, or under ScopedCGL).
+- (void)mv_applyTransitionSettings {
+    if (!_pm) return;
+    projectm_set_soft_cut_duration(_pm, MVBlendSeconds());
+    projectm_set_hard_cut_enabled(_pm, MVChangeOnBeat() ? true : false);
 }
 
 - (void)mv_initialLoad {
@@ -910,6 +948,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     _cycle = std::make_unique<milk::PresetCycle>(*sorted, seed);
     _shuffle = MVShuffle();
     _cycle->setShuffle(_shuffle);
+    _cycle->setLocked(g_presetLocked);
 
     if (_cycle->empty()) {
         _presetMessage = [NSString stringWithFormat:@"No presets yet — put MilkDrop presets (.milk) in %@",
@@ -930,7 +969,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     }
     int last = _cycle->indexOf(MVLastPreset().UTF8String ?: "");
     int idx = (last >= 0 && _cycle->setCurrent(last)) ? last : (_shuffle ? _cycle->random() : _cycle->current());
-    if (!_pm) {
+    if (!_pm || !_isActiveRenderer) {
         _needsInitialLoad = YES;   // the first layer draw creates projectM and loads it
         return;
     }
@@ -947,6 +986,10 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     if (shuffle != _shuffle) {
         _shuffle = shuffle;
         if (_cycle) _cycle->setShuffle(shuffle);
+    }
+    if (_cgl && _pm) {
+        ScopedCGL lock(_cgl);
+        [self mv_applyTransitionSettings];
     }
 }
 
@@ -1005,6 +1048,23 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     NSString *path = [NSString stringWithUTF8String:file ?: ""];
     __weak MVVisualizerView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_handleLateFailure:path]; });
+}
+
+// Called by projectM inside render_frame (main thread, during the layer draw). Preset
+// loads take the context lock themselves, so the change is deferred to the next turn.
+- (void)mv_presetSwitchRequested:(bool)isHardCut {
+    if (!isHardCut) return;   // timed switches come from PresetCycle, not projectM
+    __weak MVVisualizerView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf mv_beatChange]; });
+}
+
+// A beat: blend to the next preset. Resets the auto-advance timer (mv_presetDidLoad).
+- (void)mv_beatChange {
+    if (_shutDown || g_mvShutDown.load() || !_cycle) return;
+    if (!milk::acceptBeatChange(MVChangeOnBeat(), _isActiveRenderer && [self mv_isAnimating], !_cycle->empty(),
+                                g_presetLocked))
+        return;
+    [self mv_loadIndex:_cycle->next() smooth:YES];
 }
 
 - (void)mv_handleLateFailure:(NSString *)path {

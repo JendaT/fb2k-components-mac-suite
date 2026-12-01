@@ -32,6 +32,14 @@ void MVSetAutoAdvanceSeconds(double seconds);
 BOOL MVShuffle(void);   // default YES
 void MVSetShuffle(BOOL shuffle);
 
+// Change preset on beats (projectM hard-cut detection), blended. Default YES.
+BOOL MVChangeOnBeat(void);
+void MVSetChangeOnBeat(BOOL on);
+
+// Preset blend (soft cut) length in seconds, clamped to 1-10. Default 5.
+double MVBlendSeconds(void);
+void MVSetBlendSeconds(double seconds);
+
 NSString *MVLastPreset(void);   // full path, "" when none
 void MVSetLastPreset(NSString *path);
 

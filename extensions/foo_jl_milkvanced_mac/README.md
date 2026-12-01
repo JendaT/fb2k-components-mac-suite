@@ -15,7 +15,13 @@ MilkVanced ships without presets. A good collection:
 1. Open https://github.com/projectM-visualizer/presets-cream-of-the-crop and choose Code → Download ZIP.
 2. Unzip it into the preset folder, keeping the subfolders.
 
-The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s) and shuffle.
+The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s), shuffle, beat changes and blend length.
+
+## Transitions
+
+- **Beat changes**: on by default, strong beats switch to the next preset, at most every 10 seconds. Auto-advance then only fires when no beat change happened for its interval.
+- **Blending**: every automatic change blends over the blend length (default 5 s, 1-10 s), using soft blend, warp or zoom-blur transitions only.
+- **Handover**: when rendering moves to another view (window closed, "Show Here"), it continues from the preset that was showing.
 
 ## Where it shows
 
@@ -60,4 +66,4 @@ The component bundles `libprojectM-4.dylib` in `Contents/Frameworks`.
 
 MilkVanced is MIT licensed. libprojectM is LGPL 2.1; its licence ships as `Resources/projectM-LICENSE.txt`.
 
-Modified libprojectM file (LGPL 2.1 §2): `src/libprojectM/ProjectM.cpp` — `RenderFrame` draws its final image into the framebuffer bound by the caller instead of framebuffer 0, so it can render into a `CAOpenGLLayer`. The change is `patches/projectm-4.1.8-target-framebuffer.patch`.
+Modified libprojectM files (LGPL 2.1 §2): `src/libprojectM/ProjectM.cpp` — `RenderFrame` draws its final image into the framebuffer bound by the caller instead of framebuffer 0, so it can render into a `CAOpenGLLayer`. The change is `patches/projectm-4.1.8-target-framebuffer.patch`. `src/libprojectM/Renderer/TransitionShaderManager.cpp` — only the SimpleBlend, Warp and ZoomBlur transition shaders are compiled and offered (`patches/projectm-4.1.8-soft-transitions.patch`).

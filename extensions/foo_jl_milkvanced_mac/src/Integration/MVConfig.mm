@@ -5,6 +5,7 @@
 
 #import "MVConfig.h"
 #include "../fb2k_sdk.h"
+#include "../Core/TransitionCore.h"
 #include <string>
 
 std::atomic<bool> g_mvShutDown{false};
@@ -18,6 +19,8 @@ const char *const kPresetFolder = "preset_folder";       // string, "" = default
 const char *const kAutoAdvance  = "auto_advance_seconds"; // double
 const char *const kShuffle      = "shuffle";              // bool as int
 const char *const kLastPreset   = "last_preset";          // string
+const char *const kChangeOnBeat = "change_on_beat";       // bool as int
+const char *const kBlend        = "blend_seconds";        // double
 
 const double kDefaultAutoAdvance = 20.0;
 
@@ -108,6 +111,42 @@ void MVSetShuffle(BOOL shuffle) {
     try {
         auto s = store();
         if (s.is_valid()) s->setConfigInt(fullKey(kShuffle).c_str(), shuffle ? 1 : 0);
+    } catch (...) {}
+    postChange();
+}
+
+BOOL MVChangeOnBeat(void) {
+    try {
+        auto s = store();
+        if (s.is_valid()) return s->getConfigInt(fullKey(kChangeOnBeat).c_str(), 1) != 0;
+    } catch (...) {}
+    return YES;
+}
+
+void MVSetChangeOnBeat(BOOL on) {
+    if (on == MVChangeOnBeat()) return;
+    try {
+        auto s = store();
+        if (s.is_valid()) s->setConfigInt(fullKey(kChangeOnBeat).c_str(), on ? 1 : 0);
+    } catch (...) {}
+    postChange();
+}
+
+double MVBlendSeconds(void) {
+    try {
+        auto s = store();
+        if (s.is_valid())
+            return milk::clampBlendSeconds(s->getConfigFloat(fullKey(kBlend).c_str(), milk::kBlendDefaultSeconds));
+    } catch (...) {}
+    return milk::kBlendDefaultSeconds;
+}
+
+void MVSetBlendSeconds(double seconds) {
+    seconds = milk::clampBlendSeconds(seconds);
+    if (seconds == MVBlendSeconds()) return;
+    try {
+        auto s = store();
+        if (s.is_valid()) s->setConfigFloat(fullKey(kBlend).c_str(), seconds);
     } catch (...) {}
     postChange();
 }

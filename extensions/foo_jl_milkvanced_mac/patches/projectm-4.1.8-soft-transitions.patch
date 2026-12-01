@@ -1,0 +1,15 @@
+--- a/src/libprojectM/Renderer/TransitionShaderManager.cpp
++++ b/src/libprojectM/Renderer/TransitionShaderManager.cpp
+@@ -8,10 +8,8 @@
+ namespace Renderer {
+ 
+ TransitionShaderManager::TransitionShaderManager()
+-    : m_transitionShaders({CompileTransitionShader(kTransitionShaderBuiltInCircleGlsl330),
+-                           CompileTransitionShader(kTransitionShaderBuiltInPlasmaGlsl330),
+-                           CompileTransitionShader(kTransitionShaderBuiltInSimpleBlendGlsl330),
+-                           CompileTransitionShader(kTransitionShaderBuiltInSweepGlsl330),
++    // MilkVanced patch: only the soft transitions (no Circle, Plasma or Sweep wipes).
++    : m_transitionShaders({CompileTransitionShader(kTransitionShaderBuiltInSimpleBlendGlsl330),
+                            CompileTransitionShader(kTransitionShaderBuiltInWarpGlsl330),
+                            CompileTransitionShader(kTransitionShaderBuiltInZoomBlurGlsl330)})
+     , m_mersenneTwister(m_randomDevice())
