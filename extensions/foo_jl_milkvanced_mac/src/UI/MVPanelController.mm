@@ -54,7 +54,6 @@
     MVVisualizerView *_visualizerView;
     NSMutableArray<id> *_windowObservers;
     BOOL _reportedVisible;
-    int _diagSyncs;   // TEMPORARY diagnostics
 }
 
 - (instancetype)initWithParams:(NSDictionary<NSString *, NSString *> *)params {
@@ -111,13 +110,6 @@
 - (void)mv_sync:(NSString *)reason {
     if (g_mvShutDown.load() || !_visualizerView) return;
     BOOL shown = [self mv_isShown];
-    if (_diagSyncs < 30 && shown != _reportedVisible) {
-        _diagSyncs++;
-        FB2K_console_formatter() << "[MilkVanced diag] panel sync (" << reason.UTF8String << "): shown=" << (int)shown
-                                 << " reported=" << (int)_reportedVisible << " window=" << (self.view.window != nil)
-                                 << " rootHidden=" << (int)self.view.hidden
-                                 << " hiddenOrAncestor=" << (int)self.view.isHiddenOrHasHiddenAncestor;
-    }
     if (shown && !_reportedVisible) {
         _reportedVisible = YES;
         [[MVCoordinator shared] viewBecameVisible:_visualizerView];
