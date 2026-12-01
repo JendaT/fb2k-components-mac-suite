@@ -25,6 +25,7 @@
 - **Album page ratings**: Rating column with clickable stars (click the current rating to clear); updates when a rating changes elsewhere.
 - **Library search shortcut**: ⌘⇧F opens and focuses "Search in Your Library" from any page (shows the sidebar if hidden); ⌘F stays page search.
 - **Visualizer page**: ⌥⌘V opens the MilkVanced visualizer page (placeholder without MilkVanced); again goes back; never restored at launch.
+- **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
 
 ### Removed
 - **Key dump**: Spike logging of foobar's main-menu shortcuts.

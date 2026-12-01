@@ -1176,6 +1176,12 @@ static NSView *SVMakePlaceholder(NSString *text) {
         if (typing) return NO;   // leave ⌥⌘V to the field being edited
         [self toggleVisualizer];
         return YES;
+    } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagShift) &&
+               [key isEqualToString:@"v"]) {
+        if (typing) return NO;
+        // ⇧⌥⌘V: MilkVanced toggles its standalone visualizer window.
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"fb2k.toggleVisualizerWindow" object:nil];
+        return YES;
     } else if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagControl) && [key isEqualToString:@"s"]) {
         [self toggleSidebar:nil];
         return YES;

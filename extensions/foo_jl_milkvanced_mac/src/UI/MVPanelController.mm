@@ -14,6 +14,7 @@
 
 #import "MVPanelController.h"
 #import "MVVisualizerView.h"
+#import "MVWindowController.h"
 #import "../Integration/MVConfig.h"
 #import "../Integration/MVCoordinator.h"
 
@@ -76,6 +77,7 @@
     root.owner = self;
     _visualizerView = [[MVVisualizerView alloc] initWithFrame:root.bounds];
     _visualizerView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    _visualizerView.onOpenInWindow = ^{ [[MVWindowController shared] showWindow]; };
     [root addSubview:_visualizerView];
     self.view = root;
 }

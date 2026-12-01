@@ -3,6 +3,7 @@
 #include "../../../../shared/version.h"
 #import "../UI/MVVisualizerView.h"
 #import "../UI/MVPanelController.h"
+#import "../UI/MVWindowController.h"
 
 #include <projectM-4/core.h>
 #include <projectM-4/memory.h>
@@ -64,10 +65,15 @@ namespace {
             char* version = projectm_get_version_string();
             FB2K_console_formatter() << "[MilkVanced] projectM " << (version ? version : "?");
             projectm_free_string(version);
+            [[MVWindowController shared] install];   // fb2k.toggleVisualizerWindow (ShellVanced ⇧⌥⌘V)
         }
 
         // Before services die: stop display links, destroy projectM, release the visualisation streams.
-        void on_quit() override { MVVisualizerShutdownAll(); }
+        // The window's view goes first so no panel is handed rendering mid-quit.
+        void on_quit() override {
+            [[MVWindowController shared] shutdown];
+            MVVisualizerShutdownAll();
+        }
     };
 
     FB2K_SERVICE_FACTORY(milkvanced_init);

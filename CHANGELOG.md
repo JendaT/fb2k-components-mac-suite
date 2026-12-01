@@ -727,6 +727,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Now Playing full screen**: Toggled from the full screen button at the end of the PlayVanced bar (opens Now Playing if needed); hides the sidebar and enters full screen; button again, Esc or leaving the page restores it.
 - **Album page ratings**: Rating column with clickable stars (click the current rating to clear); updates when a rating changes elsewhere.
 - **Visualizer page**: ⌥⌘V opens the MilkVanced visualizer page (placeholder without MilkVanced); again goes back; never restored at launch.
+- **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
 
 #### Fixed
 - **Quit crash**: ⌘Q no longer crashes (playlist callback unregistered while foobar is still up)
@@ -746,3 +747,4 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 #### Added
 - **MilkVanced**: New component; bundles projectM 4.1.8.
+- **Visualizer window**: View → "Visualizer Window" or ShellVanced ⇧⌥⌘V opens a standalone, full-screen capable window (Esc leaves full screen, ⌘W closes); panels show "Open in Window" on hover and "Bring Back" while it is open.

@@ -42,6 +42,7 @@ The **Albums** item is pinned above the scrolling library list. 🔍 in the "You
 | ⌘N | New playlist (inline rename) |
 | ⌃⌘S | Toggle sidebar |
 | ⌥⌘V | Visualizer page: open, or go back when it is open |
+| ⇧⌥⌘V | MilkVanced standalone visualizer window: open or close (posts `fb2k.toggleVisualizerWindow`) |
 | Esc | Now Playing: leave full screen focus mode first, then close the page |
 | Space, ⌘←/→, ⌘↑/↓, ⌘S, ⌘R, ⌥⌘U | Playback shortcuts (PlayVanced) |
 

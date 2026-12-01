@@ -29,5 +29,13 @@ int main() {
     CHECK_EQ(pickActiveRenderer({{false, 1}, {false, 2}}, 5), -1, "out-of-range current -> none");
     CHECK_EQ(pickActiveRenderer({{false, 1}, {false, 2}}, -1), -1, "no current -> none");
 
+    g_context = "window open";
+    CHECK_EQ(pickActiveRenderer({{true, 9}, {true, 1}}, 0, 1), 1, "window wins over a newer visible panel");
+    CHECK_EQ(pickActiveRenderer({{true, 9}, {false, 1}}, 0, 1), 1,
+             "miniaturised/occluded window still holds it (no panel takeover)");
+    CHECK_EQ(pickActiveRenderer({{true, 1}}, -1, 0), 0, "window alone");
+    CHECK_EQ(pickActiveRenderer({{true, 1}, {true, 2}}, 1, 5), 1, "out-of-range window index ignored");
+    CHECK_EQ(pickActiveRenderer({{true, 1}, {true, 2}}, 0, -1), 1, "window closed -> most recent visible");
+
     TEST_MAIN_END();
 }

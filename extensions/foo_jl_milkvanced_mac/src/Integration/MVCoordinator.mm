@@ -6,6 +6,7 @@
 #import "MVCoordinator.h"
 #import "MVConfig.h"
 #import "../UI/MVVisualizerView.h"
+#import "../UI/MVWindowController.h"
 #import <objc/runtime.h>
 
 #include "../Core/RendererSelectCore.h"
@@ -14,6 +15,8 @@
 
 static NSString *const kMVElsewhereMessage = @"Visualizer is showing elsewhere";
 static NSString *const kMVShowHereTitle = @"Show Here";
+static NSString *const kMVInWindowMessage = @"Visualizer is open in its own window";
+static NSString *const kMVBringBackTitle = @"Bring Back";
 
 static const void *kMVShownSeqKey = &kMVShownSeqKey;
 static const void *kMVSentinelKey = &kMVSentinelKey;
@@ -104,6 +107,24 @@ static BOOL MVCoordinatorUsable(void) {
     [self mv_reconcile];
 }
 
+- (void)setWindowView:(MVVisualizerView *)windowView {
+    if (!MVCoordinatorUsable()) return;
+    MVVisualizerView *old = _windowView;
+    if (old == windowView) return;
+    _windowView = windowView;
+    if (old) {
+        [_views removeObject:old];
+        if (_active == old) _active = nil;
+        if (old.isActiveRenderer) [old setActiveRenderer:NO];
+        [old showOverlayMessage:nil buttonTitle:nil action:nil];
+    }
+    if (windowView) {
+        [_views addObject:windowView];
+        [self mv_bump:windowView];
+    }
+    [self mv_reconcile];
+}
+
 - (void)viewVisibilityChanged:(MVVisualizerView *)v {
     if (!MVCoordinatorUsable()) return;
     if (v && ![_views containsObject:v]) return;   // not shown yet (or went away)
@@ -115,13 +136,16 @@ static BOOL MVCoordinatorUsable(void) {
     std::vector<milk::RendererCandidate> candidates;
     candidates.reserve(views.count);
     int current = -1;
+    int windowIndex = -1;
+    MVVisualizerView *windowView = _windowView;
     for (NSUInteger i = 0; i < views.count; i++) {
         MVVisualizerView *v = views[i];
         NSNumber *seq = objc_getAssociatedObject(v, kMVShownSeqKey);
         candidates.push_back({(bool)MVViewIsVisible(v), seq.unsignedLongLongValue});
         if (v == _active) current = (int)i;
+        if (v == windowView) windowIndex = (int)i;
     }
-    int winner = milk::pickActiveRenderer(candidates, current);
+    int winner = milk::pickActiveRenderer(candidates, current, windowIndex);
     MVVisualizerView *active = winner >= 0 ? views[(NSUInteger)winner] : nil;
     _active = active;
 
@@ -129,7 +153,12 @@ static BOOL MVCoordinatorUsable(void) {
     for (MVVisualizerView *v in views) {
         if (v == active) continue;
         if (v.isActiveRenderer) [v setActiveRenderer:NO];
-        if (active) {
+        if (windowIndex >= 0) {
+            // While the window is open it owns rendering; "Bring Back" closes it.
+            [v showOverlayMessage:kMVInWindowMessage buttonTitle:kMVBringBackTitle action:^{
+                [[MVWindowController shared] closeWindow];
+            }];
+        } else if (active) {
             __weak MVVisualizerView *weakView = v;
             [v showOverlayMessage:kMVElsewhereMessage buttonTitle:kMVShowHereTitle action:^{
                 MVVisualizerView *strong = weakView;

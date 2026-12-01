@@ -152,6 +152,8 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     NSString *_externalButtonTitle;
     NSString *_presetMessage;
     NSButton *_openButton;
+    NSTrackingArea *_hoverArea;
+    BOOL _hovering;
 
     NSTimer *_housekeeping;
     NSMutableArray<id> *_windowObservers;
@@ -289,7 +291,7 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         [_messageStack.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-20],
         [_messageLabel.widthAnchor constraintLessThanOrEqualToConstant:420],
 
-        [_openButton.topAnchor constraintEqualToAnchor:self.topAnchor constant:8],
+        [_openButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-8],
         [_openButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
     ]];
 }
@@ -321,7 +323,34 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
 
 - (void)setOnOpenInWindow:(void (^)(void))onOpenInWindow {
     _onOpenInWindow = [onOpenInWindow copy];
-    _openButton.hidden = (_onOpenInWindow == nil);
+    [self mv_updateOpenButton];
+}
+
+// "Open in Window" (bottom right) shows only while the pointer is over the view.
+- (void)mv_updateOpenButton {
+    _openButton.hidden = !(_onOpenInWindow && _hovering);
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (!_hoverArea) {
+        _hoverArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                  options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways |
+                                                          NSTrackingInVisibleRect
+                                                    owner:self
+                                                 userInfo:nil];
+        [self addTrackingArea:_hoverArea];
+    }
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    _hovering = YES;
+    [self mv_updateOpenButton];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    _hovering = NO;
+    [self mv_updateOpenButton];
 }
 
 - (void)mv_openInWindowClicked:(id)sender {

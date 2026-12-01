@@ -7,6 +7,9 @@
 //  "Visualizer is showing elsewhere" with a "Show Here" button that claims it.
 //  Main thread only. After g_mvShutDown every method is a no-op.
 //  Views are held weakly; a view that disappears without viewWentAway is dropped.
+//  While the standalone window is open (windowView set) its view always renders, even
+//  when the window is miniaturised or occluded (then nobody draws); every other view
+//  shows "Visualizer is open in its own window" with "Bring Back", which closes it.
 //
 
 #pragma once
@@ -30,7 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Window occlusion / miniaturise changed: re-evaluates without changing the shown order.
 - (void)viewVisibilityChanged:(MVVisualizerView *)v;
 
-// Task 7: the detached visualizer window's view.
+// The standalone window's view: set when the window opens, nil when it closes
+// (the most recently shown visible view then resumes).
 @property (nonatomic, weak, nullable) MVVisualizerView *windowView;
 
 @end

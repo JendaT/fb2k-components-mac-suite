@@ -22,7 +22,12 @@ struct RendererCandidate {
 // The visible candidate with the highest shownSeq wins (earliest index on a tie).
 // With no visible candidate the current one (if still a valid index) is kept, so an
 // all-hidden moment doesn't churn the active view; it draws nothing while hidden anyway.
-inline int pickActiveRenderer(const std::vector<RendererCandidate> &candidates, int current) {
+// windowIndex: the standalone window's view while that window is open (-1 = closed). It
+// always wins, visible or not: a miniaturised or occluded window draws nothing itself,
+// and no panel takes over while the window is open.
+inline int pickActiveRenderer(const std::vector<RendererCandidate> &candidates, int current,
+                              int windowIndex = -1) {
+    if (windowIndex >= 0 && (size_t)windowIndex < candidates.size()) return windowIndex;
     int best = -1;
     for (size_t i = 0; i < candidates.size(); i++) {
         if (!candidates[i].visible) continue;

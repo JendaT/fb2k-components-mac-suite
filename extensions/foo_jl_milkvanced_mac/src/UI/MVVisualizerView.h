@@ -31,7 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
                buttonTitle:(nullable NSString *)title
                     action:(nullable void (^)(void))action;
 
-// "Open in Window" button (top right), shown only when set.
+// "Open in Window" button (bottom right), shown on hover only when set.
 @property (nonatomic, copy, nullable) void (^onOpenInWindow)(void);
 
 @end
