@@ -37,6 +37,11 @@ void MVSetShuffle(BOOL shuffle);
 BOOL MVSimilarPresets(void);   // default YES: keep to the current style folder before moving on
 void MVSetSimilarPresets(BOOL on);
 
+// What "similar" means: 0 = style folder (default), 1 = preset settings (experimental).
+typedef NS_ENUM(NSInteger, MVSimilarByMode) { MVSimilarByFolder = 0, MVSimilarBySettings = 1 };
+MVSimilarByMode MVSimilarBy(void);
+void MVSetSimilarBy(MVSimilarByMode mode);
+
 // Change preset on beats (projectM hard-cut detection), blended. Default YES.
 BOOL MVChangeOnBeat(void);
 void MVSetChangeOnBeat(BOOL on);

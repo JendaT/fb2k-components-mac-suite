@@ -26,6 +26,7 @@ static const double kMVMaxAdvance = 300.0;
     NSStepper *_randStepper;
     NSButton *_shuffleCheck;
     NSButton *_similarCheck;
+    NSPopUpButton *_similarByPopup;
     NSButton *_beatCheck;
     NSTextField *_blendField;
     NSStepper *_blendStepper;
@@ -45,7 +46,7 @@ static const double kMVMaxAdvance = 300.0;
 - (NSString *)preferencesTitle { return @"MilkVanced"; }
 
 - (void)loadView {
-    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 330)];
+    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 362)];
     [self buildUI];
     [self refresh];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(configChanged:)
@@ -119,7 +120,17 @@ static const double kMVMaxAdvance = 300.0;
     _similarCheck = [NSButton checkboxWithTitle:@"Keep to similar presets" target:self action:@selector(similarChanged:)];
     _similarCheck.frame = NSMakeRect(x + JLPrefsLabelWidth, y, 250, 20);
     [self.view addSubview:_similarCheck];
-    y += 28;
+    y += 26;
+
+    NSTextField *byLabel = JLCreateLabel(@"Similar by:");
+    byLabel.frame = NSMakeRect(x + JLPrefsLabelWidth + 18, y + 3, 70, 17);
+    [self.view addSubview:byLabel];
+    _similarByPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x + JLPrefsLabelWidth + 90, y, 160, 24) pullsDown:NO];
+    [_similarByPopup addItemsWithTitles:@[@"Style folder", @"Preset settings"]];
+    _similarByPopup.target = self;
+    _similarByPopup.action = @selector(similarByChanged:);
+    [self.view addSubview:_similarByPopup];
+    y += 34;
 
     _beatCheck = [NSButton checkboxWithTitle:@"Change preset on the beat" target:self action:@selector(beatChanged:)];
     _beatCheck.frame = NSMakeRect(x + JLPrefsLabelWidth, y, 250, 20);
@@ -166,6 +177,8 @@ static const double kMVMaxAdvance = 300.0;
     _randStepper.doubleValue = r;
     _shuffleCheck.state = MVShuffle() ? NSControlStateValueOn : NSControlStateValueOff;
     _similarCheck.state = MVSimilarPresets() ? NSControlStateValueOn : NSControlStateValueOff;
+    [_similarByPopup selectItemAtIndex:(MVSimilarBy() == MVSimilarBySettings) ? 1 : 0];
+    _similarByPopup.enabled = MVSimilarPresets();
     _beatCheck.state = MVChangeOnBeat() ? NSControlStateValueOn : NSControlStateValueOff;
     double b = MVBlendSeconds();
     if (force || !_blendField.currentEditor)
@@ -237,6 +250,11 @@ static const double kMVMaxAdvance = 300.0;
 
 - (void)similarChanged:(id)sender {
     MVSetSimilarPresets(_similarCheck.state == NSControlStateValueOn);
+    [self refresh];
+}
+
+- (void)similarByChanged:(id)sender {
+    MVSetSimilarBy(_similarByPopup.indexOfSelectedItem == 1 ? MVSimilarBySettings : MVSimilarByFolder);
 }
 
 - (void)chooseFolder:(id)sender {

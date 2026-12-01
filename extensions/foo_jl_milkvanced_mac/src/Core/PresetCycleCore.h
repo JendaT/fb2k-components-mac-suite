@@ -11,6 +11,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -66,6 +67,25 @@ struct PresetCycle {
     // preset there has been shown, then move to a sibling folder before another one.
     void setSimilar(bool on) { similar_ = on; }
     bool similar() const { return similar_; }
+
+    // Experimental: with similar on and bySettings set, next()/random() pick among the
+    // kSettingsCandidates unshown presets whose features are nearest the current one
+    // (same-folder presets get kSameFolderBonus off their distance), at random.
+    // Falls back to folder mode until setFeatures() has been given a matching table.
+    static constexpr size_t kSettingsCandidates = 5;
+    static constexpr float kSameFolderBonus = 0.5f;
+    void setSimilarBySettings(bool on) { bySettings_ = on; }
+    bool similarBySettings() const { return bySettings_; }
+    // table: size() x dims floats (row i = preset i); ignored when the size does not match.
+    bool setFeatures(std::vector<float> table, size_t dims) {
+        if (dims == 0 || table.size() != paths_.size() * dims) return false;
+        features_ = std::move(table);
+        dims_ = dims;
+        return true;
+    }
+    bool hasFeatures() const { return dims_ > 0 && !paths_.empty(); }
+    // Test hook: picks an index in [0, n) among the nearest candidates (default: rng).
+    void setCandidateChooser(std::function<size_t(size_t)> chooser) { chooser_ = std::move(chooser); }
     size_t folderCount() const { return folders_.size(); }
     int folderOf(int idx) const { return (idx >= 0 && idx < (int)folderOf_.size()) ? folderOf_[idx] : -1; }
     void setLocked(bool on) { locked_ = on; }
@@ -73,7 +93,7 @@ struct PresetCycle {
 
     int next() {
         if (paths_.empty()) return -1;
-        if (similar_) return pickSimilar();
+        if (similar_) return bySettingsActive() ? pickBySettings() : pickSimilar();
         if (shuffle_) return pickRandom(true);
         return step(+1, true);
     }
@@ -95,7 +115,7 @@ struct PresetCycle {
 
     int random() {
         if (paths_.empty()) return -1;
-        if (similar_) return pickSimilar();
+        if (similar_) return bySettingsActive() ? pickBySettings() : pickSimilar();
         return pickRandom(true);
     }
 
@@ -269,6 +289,44 @@ private:
         return current_;
     }
 
+    bool bySettingsActive() const { return bySettings_ && hasFeatures() && current_ >= 0; }
+
+    float settingsDistance(int a, int b) const {
+        const float *pa = &features_[(size_t)a * dims_], *pb = &features_[(size_t)b * dims_];
+        float d = 0;
+        for (size_t k = 0; k < dims_; k++) { float t = pa[k] - pb[k]; d += t * t; }
+        if (folderOf_[a] == folderOf_[b]) d -= kSameFolderBonus;
+        return d;
+    }
+
+    int pickBySettings() {
+        shown_[current_] = true;
+        std::vector<std::pair<float, int>> cands;
+        auto collect = [&] {
+            cands.clear();
+            for (int i = 0; i < (int)paths_.size(); i++)
+                if (usable(i)) cands.push_back({settingsDistance(current_, i), i});
+        };
+        collect();
+        if (cands.empty()) {
+            // Everything shown: start a new run.
+            std::fill(shown_.begin(), shown_.end(), false);
+            shown_[current_] = true;
+            collect();
+        }
+        if (cands.empty()) return failed_[current_] ? -1 : current_;
+        size_t k = std::min(kSettingsCandidates, cands.size());
+        std::partial_sort(cands.begin(), cands.begin() + (long)k, cands.end());
+        size_t pick = 0;
+        if (chooser_) pick = std::min(chooser_(k), k - 1);
+        else { std::uniform_int_distribution<size_t> d(0, k - 1); pick = d(rng_); }
+        int idx = cands[pick].second;
+        pushHistory(current_);
+        current_ = idx;
+        shown_[idx] = true;
+        return current_;
+    }
+
     std::vector<std::string> paths_;
     std::vector<bool> failed_;
     std::vector<bool> shown_;
@@ -280,7 +338,11 @@ private:
     int current_ = -1;
     bool shuffle_ = false;
     bool similar_ = false;
+    bool bySettings_ = false;
     bool locked_ = false;
+    std::vector<float> features_;             // paths_.size() x dims_ (empty until loaded)
+    size_t dims_ = 0;
+    std::function<size_t(size_t)> chooser_;
 };
 
 } // namespace milk

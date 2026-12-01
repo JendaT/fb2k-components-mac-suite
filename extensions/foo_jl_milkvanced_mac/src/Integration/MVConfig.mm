@@ -19,6 +19,7 @@ const char *const kPresetFolder = "preset_folder";       // string, "" = default
 const char *const kAutoAdvance  = "auto_advance_seconds"; // double
 const char *const kShuffle      = "shuffle";              // bool as int
 const char *const kSimilar      = "similar_presets";      // bool as int
+const char *const kSimilarBy    = "similar_by";           // int: 0 folder, 1 settings
 const char *const kLastPreset   = "last_preset";          // string
 const char *const kChangeOnBeat = "change_on_beat";       // bool as int
 const char *const kBlend        = "blend_seconds";        // double
@@ -150,6 +151,24 @@ void MVSetSimilarPresets(BOOL on) {
     try {
         auto s = store();
         if (s.is_valid()) s->setConfigInt(fullKey(kSimilar).c_str(), on ? 1 : 0);
+    } catch (...) {}
+    postChange();
+}
+
+MVSimilarByMode MVSimilarBy(void) {
+    try {
+        auto s = store();
+        if (s.is_valid()) return s->getConfigInt(fullKey(kSimilarBy).c_str(), 0) == 1 ? MVSimilarBySettings : MVSimilarByFolder;
+    } catch (...) {}
+    return MVSimilarByFolder;
+}
+
+void MVSetSimilarBy(MVSimilarByMode mode) {
+    if (mode != MVSimilarBySettings) mode = MVSimilarByFolder;
+    if (mode == MVSimilarBy()) return;
+    try {
+        auto s = store();
+        if (s.is_valid()) s->setConfigInt(fullKey(kSimilarBy).c_str(), (int64_t)mode);
     } catch (...) {}
     postChange();
 }

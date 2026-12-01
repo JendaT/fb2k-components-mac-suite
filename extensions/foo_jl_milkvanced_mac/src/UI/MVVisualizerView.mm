@@ -24,6 +24,7 @@
 #import <OpenGL/gl3.h>
 #include "../fb2k_sdk.h"
 #include "../Core/PresetCycleCore.h"
+#include "../Core/PresetFeaturesCore.h"
 #include "../Core/RenderGateCore.h"
 #include "../Core/TransitionCore.h"
 
@@ -231,6 +232,8 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     std::unique_ptr<milk::PresetCycle> _cycle;
     NSString *_scannedFolder;
     NSUInteger _scanGeneration;
+    std::shared_ptr<std::vector<std::string>> _scanPaths;   // the list behind _cycle
+    BOOL _featuresPending;      // a feature extraction for _scanGeneration is running
     BOOL _shuffle;
     NSString *_currentPresetPath;
     double _secondsOnPreset;
@@ -956,7 +959,11 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _shuffle = MVShuffle();
     _cycle->setShuffle(_shuffle);
     _cycle->setSimilar(MVSimilarPresets());
+    _cycle->setSimilarBySettings(MVSimilarBy() == MVSimilarBySettings);
     _cycle->setLocked(g_presetLocked);
+    _scanPaths = sorted;
+    _featuresPending = NO;
+    [self mv_requestFeaturesIfNeeded];
 
     if (_cycle->empty()) {
         _presetMessage = [NSString stringWithFormat:@"No presets yet — put MilkDrop presets (.milk) in %@",
@@ -984,6 +991,53 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     [self mv_loadIndex:idx smooth:(_currentPresetPath != nil)];
 }
 
+// Similar-by-settings: reads the start of every preset on a background queue and
+// hands the normalised feature table to the cycle. Until then it uses folders.
+- (void)mv_requestFeaturesIfNeeded {
+    if (!_cycle || _cycle->empty() || _cycle->hasFeatures() || _featuresPending || !_scanPaths) return;
+    if (!_cycle->similar() || !_cycle->similarBySettings()) return;
+    _featuresPending = YES;
+    NSUInteger generation = _scanGeneration;
+    auto paths = _scanPaths;
+    __weak MVVisualizerView *weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        uint64_t t0 = mach_absolute_time();
+        std::vector<milk::PresetFeatures> feats(paths->size());
+        std::string buf;
+        for (size_t i = 0; i < paths->size(); i++) {
+            if (g_mvShutDown.load()) return;
+            FILE *f = fopen((*paths)[i].c_str(), "rb");
+            if (!f) continue;   // neutral row
+            buf.resize(milk::kFeatureReadBytes);
+            size_t n = fread(&buf[0], 1, buf.size(), f);
+            fclose(f);
+            buf.resize(n);
+            feats[i] = milk::parsePresetFeatures(buf);
+        }
+        auto table = std::make_shared<std::vector<float>>(milk::normalizePresetFeatures(feats));
+        mach_timebase_info_data_t tb;
+        mach_timebase_info(&tb);
+        double ms = (double)(mach_absolute_time() - t0) * tb.numer / tb.denom / 1.0e6;
+        size_t count = paths->size();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MVVisualizerView *strongSelf = weakSelf;
+            if (strongSelf) [strongSelf mv_applyFeatures:table generation:generation count:count ms:ms];
+        });
+    });
+}
+
+- (void)mv_applyFeatures:(std::shared_ptr<std::vector<float>>)table
+              generation:(NSUInteger)generation
+                   count:(size_t)count
+                      ms:(double)ms {
+    if (generation != _scanGeneration || _shutDown || g_mvShutDown.load()) return;   // a rescan took over
+    _featuresPending = NO;
+    if (!_cycle || _cycle->size() != count) return;
+    _cycle->setFeatures(std::move(*table), milk::kFeatureCount);
+    FB2K_console_formatter() << "[MilkVanced] Preset settings read for " << (unsigned)count
+                             << " presets in " << (unsigned)llround(ms) << " ms";
+}
+
 - (void)mv_configChanged {
     if (_shutDown || g_mvShutDown.load()) return;
     if (![MVPresetFolder() isEqualToString:_scannedFolder ?: @""]) {
@@ -995,7 +1049,11 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
         _shuffle = shuffle;
         if (_cycle) _cycle->setShuffle(shuffle);
     }
-    if (_cycle) _cycle->setSimilar(MVSimilarPresets());
+    if (_cycle) {
+        _cycle->setSimilar(MVSimilarPresets());
+        _cycle->setSimilarBySettings(MVSimilarBy() == MVSimilarBySettings);
+        [self mv_requestFeaturesIfNeeded];
+    }
     if (_cgl && _pm) {
         ScopedCGL lock(_cgl);
         [self mv_applyTransitionSettings];
