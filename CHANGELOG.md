@@ -993,6 +993,9 @@ First release, contributed by @Scannou (#45).
 - **CPU after stop**: The meter stops measuring and redrawing once every reading has fallen back (@Scannou, #65).
 - **Bars after stop**: Bars and hold markers fall all the way before redrawing stops (@Scannou, #65).
 
+#### Changed
+- **Analog faces**: Drawn once; each frame redraws only the needles and the peak LED (@Scannou, #66).
+
 ### [0.1.0] - 2026-11-17
 
 First release, contributed by @Scannou (#56).

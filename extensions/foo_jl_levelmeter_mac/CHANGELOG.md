@@ -10,6 +10,9 @@ All notable changes to Level Meter will be documented in this file.
 - **CPU after stop**: Once every reading has fallen back, the meter stops measuring and redrawing until audio arrives again.
 - **Bars after stop**: Bars and hold markers fall all the way down before redrawing stops, instead of freezing part-way after 4 s.
 
+### Changed
+- **Analog faces**: The face, scales and glass are drawn once; each frame redraws only the needles and the peak LED, about a tenth of the drawing time per frame.
+
 ## [0.1.0] - 2026-11-17
 
 First release, contributed by @Scannou (#56).
