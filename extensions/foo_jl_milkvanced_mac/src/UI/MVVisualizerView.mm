@@ -644,7 +644,6 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _pm = projectm_create();
     if (_pm) {
         projectm_set_preset_duration(_pm, kPresetDurationSeconds);
-        projectm_set_hard_cut_duration(_pm, milk::kBeatMinGapSeconds);
         [self mv_applyTransitionSettings];
         projectm_set_preset_switch_failed_event_callback(_pm, MVPresetSwitchFailed, (__bridge void *)self);
         projectm_set_preset_switch_requested_event_callback(_pm, MVPresetSwitchRequested, (__bridge void *)self);
@@ -670,6 +669,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     if (!_pm) return;
     projectm_set_soft_cut_duration(_pm, MVBlendSeconds());
     projectm_set_hard_cut_enabled(_pm, MVChangeOnBeat() ? true : false);
+    projectm_set_hard_cut_duration(_pm, MVAutoAdvanceSeconds());   // beats only count once a change is due
 }
 
 - (void)mv_initialLoad {
@@ -902,7 +902,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     if (_shutDown) return;
     if (![self mv_isAnimating] || !_cycle || _cycle->empty()) return;
     _secondsOnPreset += kHousekeepingInterval;
-    if (_cycle->shouldAutoAdvance(_secondsOnPreset, MVAutoAdvanceSeconds()))
+    if (_cycle->shouldAutoAdvance(_secondsOnPreset, milk::autoAdvanceDeadline(MVAutoAdvanceSeconds(), MVChangeOnBeat())))
         [self mv_loadIndex:_cycle->next() smooth:YES];
 }
 
@@ -1062,7 +1062,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
 - (void)mv_beatChange {
     if (_shutDown || g_mvShutDown.load() || !_cycle) return;
     if (!milk::acceptBeatChange(MVChangeOnBeat(), _isActiveRenderer && [self mv_isAnimating], !_cycle->empty(),
-                                g_presetLocked))
+                                g_presetLocked, _secondsOnPreset, MVAutoAdvanceSeconds()))
         return;
     [self mv_loadIndex:_cycle->next() smooth:YES];
 }

@@ -16,18 +16,26 @@ namespace milk {
 constexpr double kBlendMinSeconds = 1.0;
 constexpr double kBlendMaxSeconds = 10.0;
 constexpr double kBlendDefaultSeconds = 5.0;
-constexpr double kBeatMinGapSeconds = 10.0;   // projectM hard_cut_duration: minimum gap between beat changes
+constexpr double kBeatGraceSeconds = 5.0;     // with beat changes on: change anyway this long after the interval if no beat came
 
 inline double clampBlendSeconds(double s) {
     if (!std::isfinite(s)) return kBlendDefaultSeconds;
     return s < kBlendMinSeconds ? kBlendMinSeconds : (s > kBlendMaxSeconds ? kBlendMaxSeconds : s);
 }
 
+// MilkDrop-style timing: the auto-advance interval decides WHEN a change is due; with beat
+// changes on, the first strong beat after that picks the moment (projectM hard_cut_duration is
+// set to the interval), and the timer only forces it kBeatGraceSeconds later if no beat came.
+inline double autoAdvanceDeadline(double intervalSeconds, bool changeOnBeat) {
+    return changeOnBeat ? intervalSeconds + kBeatGraceSeconds : intervalSeconds;
+}
+
 // A beat (projectM hard cut) request becomes a blended preset change only when the
-// setting is on, the view is the animating active renderer, presets exist and the
-// preset is not locked. The minimum gap is enforced by projectM (kBeatMinGapSeconds).
-inline bool acceptBeatChange(bool changeOnBeat, bool activeAndAnimating, bool hasPresets, bool locked) {
-    return changeOnBeat && activeAndAnimating && hasPresets && !locked;
+// setting is on, the view is the animating active renderer, presets exist, the preset is
+// not locked and the interval has elapsed on the current preset.
+inline bool acceptBeatChange(bool changeOnBeat, bool activeAndAnimating, bool hasPresets, bool locked,
+                             double secondsOnPreset, double intervalSeconds) {
+    return changeOnBeat && activeAndAnimating && hasPresets && !locked && secondsOnPreset >= intervalSeconds;
 }
 
 // A view taking over rendering adopts the shared current preset when it shows a different one.

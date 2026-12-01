@@ -19,7 +19,7 @@ The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on 
 
 ## Transitions
 
-- **Beat changes**: on by default, strong beats switch to the next preset, at most every 10 seconds. Auto-advance then only fires when no beat change happened for its interval.
+- **Beat changes**: on by default. Auto-advance decides when a change is due; the first strong beat after that starts the blend, and if none comes it changes 5 seconds later anyway (like MilkDrop).
 - **Blending**: every automatic change blends over the blend length (default 5 s, 1-10 s), using soft blend, warp or zoom-blur transitions only.
 - **Handover**: when rendering moves to another view (window closed, "Show Here"), it continues from the preset that was showing.
 

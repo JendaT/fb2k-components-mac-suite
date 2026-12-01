@@ -11,11 +11,14 @@ int main() {
     CHECK(milk::clampBlendSeconds(std::numeric_limits<double>::quiet_NaN()) == 5.0, "blend NaN -> default");
     CHECK(milk::clampBlendSeconds(std::numeric_limits<double>::infinity()) == 5.0, "blend inf -> default");
 
-    CHECK(milk::acceptBeatChange(true, true, true, false), "beat accepted");
-    CHECK(!milk::acceptBeatChange(false, true, true, false), "beat off");
-    CHECK(!milk::acceptBeatChange(true, false, true, false), "beat inactive");
-    CHECK(!milk::acceptBeatChange(true, true, false, false), "beat no presets");
-    CHECK(!milk::acceptBeatChange(true, true, true, true), "beat locked");
+    CHECK(milk::acceptBeatChange(true, true, true, false, 20.0, 20.0), "beat accepted when due");
+    CHECK(!milk::acceptBeatChange(true, true, true, false, 12.0, 20.0), "beat before interval ignored");
+    CHECK(!milk::acceptBeatChange(false, true, true, false, 30.0, 20.0), "beat off");
+    CHECK(!milk::acceptBeatChange(true, false, true, false, 30.0, 20.0), "beat inactive");
+    CHECK(!milk::acceptBeatChange(true, true, false, false, 30.0, 20.0), "beat no presets");
+    CHECK(!milk::acceptBeatChange(true, true, true, true, 30.0, 20.0), "beat locked");
+    CHECK(milk::autoAdvanceDeadline(20.0, true) == 25.0, "beat on: timer forces after grace");
+    CHECK(milk::autoAdvanceDeadline(20.0, false) == 20.0, "beat off: plain interval");
 
     CHECK(milk::shouldAdoptSharedPreset("/a.milk", "/b.milk"), "adopt different");
     CHECK(milk::shouldAdoptSharedPreset("", "/b.milk"), "adopt when none shown");

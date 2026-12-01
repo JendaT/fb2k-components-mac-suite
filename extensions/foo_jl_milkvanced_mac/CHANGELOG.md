@@ -7,7 +7,7 @@
 - **Panel element**: "MilkVanced" layout element; only the most recently shown panel renders, others offer "Show Here".
 - **Preferences**: "MilkVanced" page with preset folder, auto-advance (5-300 s) and shuffle.
 - **Visualizer window**: View → "Visualizer Window" or ShellVanced ⇧⌥⌘V opens a standalone, full-screen capable window (Esc leaves full screen, ⌘W closes); panels show "Open in Window" on hover and "Bring Back" while it is open.
-- **Beat changes**: Presets change on strong beats (at most every 10 s), always blended; auto-advance only kicks in when no beat change happened. Toggle in Preferences.
+- **Beat changes**: Once the auto-advance interval is up, the next strong beat starts the (always blended) change; 5 s later it changes anyway. Toggle in Preferences.
 - **Blend length**: Preset blends last 5 s by default, adjustable 1-10 s in Preferences.
 
 ### Changed
