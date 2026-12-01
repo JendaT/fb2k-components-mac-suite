@@ -41,7 +41,8 @@ const double kNameShowSeconds = 2.0;
 const double kNameFadeSeconds = 0.3;
 const double kHousekeepingInterval = 0.5;
 const size_t kSilenceFrames = 735;             // 1/60 s at 44.1 kHz
-const double kMinFrameIntervalSeconds = 0.015; // caps display requests at ~60 Hz (ProMotion ticks at 120)
+const double kFrameIntervalSeconds = 1.0 / 60.0; // display requests capped at ~60 Hz on faster displays
+const double kFrameToleranceSeconds = 0.002;     // tick jitter allowance, so 60 Hz never halves
 
 NSHashTable<MVVisualizerView *> *g_liveViews = nil;   // weak; for on_quit
 
@@ -125,8 +126,9 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
     BOOL _frozenShown;
     std::atomic<bool> _stateCheckPending;
     std::atomic<bool> _displayPending;  // a display request from the link is queued on main
-    uint64_t _lastPostedHostTime;       // link thread only (serialised by LinkContext::lock)
-    uint64_t _minFrameHostTicks;        // set once in init
+    uint64_t _nextDueHostTime;          // link thread only (serialised by LinkContext::lock)
+    uint64_t _frameHostTicks;           // set once in init
+    uint64_t _toleranceHostTicks;       // set once in init
 
     std::mutex _inputsLock;
     ViewInputs _inputs;            // guarded by _inputsLock
@@ -184,8 +186,9 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         _silence.assign(kSilenceFrames * 2, 0.0f);
         _stateCheckPending.store(false);
         _displayPending.store(false);
-        _lastPostedHostTime = 0;
-        _minFrameHostTicks = (uint64_t)(kMinFrameIntervalSeconds * CVGetHostClockFrequency());
+        _nextDueHostTime = 0;
+        _frameHostTicks = (uint64_t)(kFrameIntervalSeconds * CVGetHostClockFrequency());
+        _toleranceHostTicks = (uint64_t)(kFrameToleranceSeconds * CVGetHostClockFrequency());
         _windowObservers = [NSMutableArray array];
         _feed = [[MVAudioFeed alloc] init];
         __weak MVVisualizerView *weakSelf = self;
@@ -596,11 +599,13 @@ static void MVPresetSwitchFailed(const char *file, const char *message, void *us
         [self mv_requestStateCheck];
         return;
     }
-    // ~60 Hz cap: on 120 Hz displays every other tick is skipped.
-    if (_lastPostedHostTime != 0 && hostTime > _lastPostedHostTime &&
-        hostTime - _lastPostedHostTime < _minFrameHostTicks) return;
+    // ~60 Hz cap via a deadline: 120 Hz posts every other tick, 75-144 Hz stay near 60 fps,
+    // 60 Hz and slower post every tick (the tolerance absorbs timestamp jitter).
+    if (_nextDueHostTime != 0 && hostTime + _toleranceHostTicks < _nextDueHostTime) return;
     if (_displayPending.exchange(true)) return;   // previous request not yet handled
-    _lastPostedHostTime = hostTime;
+    uint64_t due = _nextDueHostTime;
+    if (due == 0 || hostTime > due + _frameHostTicks) due = hostTime;   // first tick / fell behind
+    _nextDueHostTime = due + _frameHostTicks;
     __weak MVVisualizerView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         MVVisualizerView *s = weakSelf;
