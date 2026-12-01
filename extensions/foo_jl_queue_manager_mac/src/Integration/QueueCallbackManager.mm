@@ -247,6 +247,7 @@ void QueueCallbackManager::saveQueueState() {
             queue_config::setConfigInt(queue_config::kKeySavedPlaybackPosition, 0);
             queue_config::setConfigString(queue_config::kKeySavedPlayingPlaylist, "");
             queue_config::setConfigInt(queue_config::kKeySavedPlayingPlaylistItem, -1);
+            queue_config::setConfigString(queue_config::kKeySavedContinuationPlaylist, "");
             return;
         }
 
@@ -282,6 +283,15 @@ void QueueCallbackManager::saveQueueState() {
                                       haveLocation ? playingPlaylistName.c_str() : "");
         queue_config::setConfigInt(queue_config::kKeySavedPlayingPlaylistItem,
                                    haveLocation ? (int64_t)playingPlaylistItem : -1);
+
+        // Continuation playlist as it is now: it may have changed since the track started.
+        pfc::string8 continuationName;
+        if (hasPlaying) {
+            auto pm = playlist_manager::get();
+            const t_size playing = pm->get_playing_playlist();
+            if (playing == SIZE_MAX || !pm->playlist_get_name(playing, continuationName)) continuationName.reset();
+        }
+        queue_config::setConfigString(queue_config::kKeySavedContinuationPlaylist, continuationName.c_str());
 
         console::info("[Queue Manager] Queue state saved");
     } catch (...) {
@@ -348,6 +358,17 @@ void QueueCallbackManager::restoreQueueState() {
             }
         }
 
+        // Where playback continues after the queue: the playing playlist at shutdown, else the
+        // track's own playlist.
+        t_size continuePlaylist = resumePlaylist;
+        if (playingIdx >= 0) {
+            pfc::string8 contName = queue_config::getConfigString(queue_config::kKeySavedContinuationPlaylist, "");
+            if (!contName.is_empty()) {
+                t_size pl = pm->find_playlist(contName.c_str());
+                if (pl != SIZE_MAX) continuePlaylist = pl;
+            }
+        }
+
         // Add all items (including the previously-playing track) to the queue
         int itemsAdded = 0;
         for (size_t i = 0; i < paths.size(); ++i) {
@@ -371,10 +392,10 @@ void QueueCallbackManager::restoreQueueState() {
             double posToSeek = savedPosition;
             dispatch_async(dispatch_get_main_queue(), ^{
                 try {
-                    if (resumePlaylist != SIZE_MAX) {
+                    if (continuePlaylist != SIZE_MAX) {
                         auto pm2 = playlist_manager::get();
-                        if (resumePlaylist < pm2->get_playlist_count())
-                            pm2->set_playing_playlist(resumePlaylist);
+                        if (continuePlaylist < pm2->get_playlist_count())
+                            pm2->set_playing_playlist(continuePlaylist);
                     }
                     auto pc = playback_control::get();
                     pc->start(playback_control::track_command_play, true);
@@ -398,6 +419,7 @@ void QueueCallbackManager::restoreQueueState() {
         }
 
         // Clear saved state
+        queue_config::setConfigString(queue_config::kKeySavedContinuationPlaylist, "");
         queue_config::setConfigString(queue_config::kKeySavedPlayingPlaylist, "");
         queue_config::setConfigInt(queue_config::kKeySavedPlayingPlaylistItem, -1);
         queue_config::setConfigString(queue_config::kKeySavedQueuePaths, "");

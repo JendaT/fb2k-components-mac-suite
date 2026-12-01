@@ -22,6 +22,9 @@ static const char* const kKeySavedPlaybackPosition = "saved_playback_position";
 // so resume continues in that playlist instead of a detached queue item.
 static const char* const kKeySavedPlayingPlaylist = "saved_playing_playlist";
 static const char* const kKeySavedPlayingPlaylistItem = "saved_playing_playlist_item";
+// The playing playlist at shutdown (where playback continues after the queue). Differs from
+// the track's playlist when Play Next / Add to Queue moved continuation (e.g. to "Now Playing").
+static const char* const kKeySavedContinuationPlaylist = "saved_continuation_playlist";
 
 // Default values
 static const char* const kDefaultVisibleColumns = "queue_index,artist_title,duration";
