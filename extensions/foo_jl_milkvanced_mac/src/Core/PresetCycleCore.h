@@ -52,6 +52,14 @@ struct PresetCycle {
     bool empty() const { return paths_.empty(); }
     size_t size() const { return paths_.size(); }
     int current() const { return current_; }
+    const std::string &pathAt(int idx) const { static const std::string none; return (idx >= 0 && idx < (int)paths_.size()) ? paths_[idx] : none; }
+    // Jumps to idx (e.g. restoring the last preset); false if out of range or failed.
+    bool setCurrent(int idx) {
+        if (idx < 0 || idx >= (int)paths_.size() || failed_[idx]) return false;
+        current_ = idx;
+        history_.clear();
+        return true;
+    }
     void setShuffle(bool on) { shuffle_ = on; history_.clear(); }
     void setLocked(bool on) { locked_ = on; }
     bool locked() const { return locked_; }

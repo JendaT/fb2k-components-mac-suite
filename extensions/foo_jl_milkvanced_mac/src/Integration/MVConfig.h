@@ -1,0 +1,35 @@
+//
+//  MVConfig.h
+//  foo_jl_milkvanced_mac
+//
+//  Persistent MilkVanced settings (fb2k::configStore; cfg_var does not persist
+//  on macOS v2). Main thread only.
+//
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+#include <atomic>
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Set by initquit::on_quit; nothing touches foobar2000 services afterwards.
+extern std::atomic<bool> g_mvShutDown;
+
+// Posted (main thread, no userInfo) when a setter changes a value.
+extern NSString *const MVConfigDidChangeNotification;
+
+// Default ~/Library/foobar2000-v2/milkvanced-presets/; created if missing.
+NSString *MVPresetFolder(void);
+void MVSetPresetFolder(NSString *path);
+
+double MVAutoAdvanceSeconds(void);   // default 20
+void MVSetAutoAdvanceSeconds(double seconds);
+
+BOOL MVShuffle(void);   // default YES
+void MVSetShuffle(BOOL shuffle);
+
+NSString *MVLastPreset(void);   // full path, "" when none
+void MVSetLastPreset(NSString *path);
+
+NS_ASSUME_NONNULL_END

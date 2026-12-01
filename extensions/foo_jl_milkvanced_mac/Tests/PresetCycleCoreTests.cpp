@@ -55,5 +55,14 @@ int main() {
     CHECK(h.previous() == p1, "shuffle prev history 1");
     CHECK(h.previous() == p0, "shuffle prev history 2");
     (void)p2;
+
+    g_context = "setCurrent";
+    milk::PresetCycle r({"a","b","c"}, 1);
+    CHECK(r.setCurrent(2) && r.current() == 2, "jump");
+    CHECK(r.pathAt(2) == "c" && r.pathAt(9).empty(), "pathAt");
+    CHECK(!r.setCurrent(3) && !r.setCurrent(-1) && r.current() == 2, "out of range keeps current");
+    r.skipFailed(1);
+    CHECK(!r.setCurrent(1), "failed not selectable");
+    CHECK(r.setCurrent(0) && r.next() == 2, "next from jumped index skips failed");
     TEST_MAIN_END();
 }

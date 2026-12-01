@@ -1,6 +1,7 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "../../../../shared/version.h"
+#import "../UI/MVVisualizerView.h"
 
 #include <projectM-4/core.h>
 #include <projectM-4/memory.h>
@@ -24,7 +25,8 @@ namespace {
             projectm_free_string(version);
         }
 
-        void on_quit() override {}
+        // Before services die: stop display links, destroy projectM, release the visualisation streams.
+        void on_quit() override { MVVisualizerShutdownAll(); }
     };
 
     FB2K_SERVICE_FACTORY(milkvanced_init);
