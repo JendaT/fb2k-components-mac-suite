@@ -10,6 +10,7 @@
 - **Beat changes**: Once the auto-advance interval is up, the next strong beat starts the (always blended) change; 5 s later it changes anyway. Toggle in Preferences.
 - **Blend length**: Preset blends last 5 s by default, adjustable 1-10 s in Preferences.
 - **Similar presets**: Changes stay within the current style folder until all of it has been shown, then a sibling style, then another category; toggle "Keep to similar presets" in Preferences (on by default).
+- **MilkDrop timing**: Auto-advance defaults to 16 s plus a random 0-10 s per preset ("Random extra" in Preferences, 0-30 s); → ← R changes blend over 1.7 s.
 
 ### Changed
 - **Transitions**: Only soft blend, warp and zoom-blur transitions; the circle, plasma and sweep wipes are gone.

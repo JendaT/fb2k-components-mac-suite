@@ -20,6 +20,20 @@ int main() {
     CHECK(milk::autoAdvanceDeadline(20.0, true) == 25.0, "beat on: timer forces after grace");
     CHECK(milk::autoAdvanceDeadline(20.0, false) == 20.0, "beat off: plain interval");
 
+    g_context = "due";
+    CHECK(milk::kAutoAdvanceDefaultSeconds == 16.0 && milk::kAutoAdvanceRandomDefaultSeconds == 10.0, "MilkDrop defaults");
+    CHECK(milk::presetDueSeconds(16.0, 10.0, 0.0) == 16.0, "no extra at draw 0");
+    CHECK(milk::presetDueSeconds(16.0, 10.0, 1.0) == 26.0, "full extra at draw 1");
+    CHECK(milk::presetDueSeconds(16.0, 10.0, 0.5) == 21.0, "half extra");
+    CHECK(milk::presetDueSeconds(16.0, 0.0, 0.7) == 16.0, "random extra off");
+    CHECK(milk::presetDueSeconds(16.0, 10.0, 2.0) == 26.0 && milk::presetDueSeconds(16.0, 10.0, -1.0) == 16.0, "draw clamped");
+    CHECK(milk::presetDueSeconds(16.0, 99.0, 1.0) == 46.0, "extra clamps to 30");
+    CHECK(milk::presetDueSeconds(16.0, 10.0, std::numeric_limits<double>::quiet_NaN()) == 16.0, "NaN draw");
+    CHECK(milk::clampAutoAdvanceRandomSeconds(-3) == 0.0 && milk::clampAutoAdvanceRandomSeconds(std::numeric_limits<double>::quiet_NaN()) == 10.0, "random clamp");
+    double due = milk::presetDueSeconds(16.0, 10.0, 0.3);
+    CHECK(milk::autoAdvanceDeadline(due, true) == due + milk::kBeatGraceSeconds, "grace after due time");
+    CHECK(!milk::acceptBeatChange(true, true, true, false, 17.0, due) && milk::acceptBeatChange(true, true, true, false, due, due), "beat waits for due time");
+
     CHECK(milk::shouldAdoptSharedPreset("/a.milk", "/b.milk"), "adopt different");
     CHECK(milk::shouldAdoptSharedPreset("", "/b.milk"), "adopt when none shown");
     CHECK(!milk::shouldAdoptSharedPreset("/a.milk", "/a.milk"), "same preset");

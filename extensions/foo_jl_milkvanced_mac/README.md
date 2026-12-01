@@ -15,14 +15,15 @@ MilkVanced ships without presets. A good collection:
 1. Open https://github.com/projectM-visualizer/presets-cream-of-the-crop and choose Code → Download ZIP.
 2. Unzip it into the preset folder, keeping the subfolders.
 
-The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s), shuffle, beat changes and blend length.
+The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s), its random extra, shuffle, beat changes and blend length.
 
 With "Keep to similar presets" on (default), changes stay within the current preset's folder (its style in packs sorted like cream-of-the-crop) until all of it has been shown, then move to a sibling folder in the same category before another one.
 
 ## Transitions
 
+- **Timing**: like MilkDrop 2, a change is due after the auto-advance interval (default 16 s) plus a random extra of up to 10 s, drawn again for each preset (0-30 s in Preferences).
 - **Beat changes**: on by default. Auto-advance decides when a change is due; the first strong beat after that starts the blend, and if none comes it changes 5 seconds later anyway (like MilkDrop).
-- **Blending**: every automatic change blends over the blend length (default 5 s, 1-10 s), using soft blend, warp or zoom-blur transitions only.
+- **Blending**: every automatic change blends over the blend length (default 5 s, 1-10 s), using soft blend, warp or zoom-blur transitions only. MilkDrop used 2.7 s; set Blend there for its feel. Changes from → ← R blend over 1.7 s (MilkDrop's user blend).
 - **Handover**: when rendering moves to another view (window closed, "Show Here"), it continues from the preset that was showing.
 
 ## Where it shows

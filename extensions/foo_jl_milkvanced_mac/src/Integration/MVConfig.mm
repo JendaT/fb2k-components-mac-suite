@@ -22,8 +22,9 @@ const char *const kSimilar      = "similar_presets";      // bool as int
 const char *const kLastPreset   = "last_preset";          // string
 const char *const kChangeOnBeat = "change_on_beat";       // bool as int
 const char *const kBlend        = "blend_seconds";        // double
+const char *const kAdvanceRand  = "auto_advance_random_seconds"; // double
 
-const double kDefaultAutoAdvance = 20.0;
+const double kDefaultAutoAdvance = milk::kAutoAdvanceDefaultSeconds;
 
 std::string fullKey(const char *key) { return std::string(kPrefix) + key; }
 
@@ -95,6 +96,26 @@ void MVSetAutoAdvanceSeconds(double seconds) {
     try {
         auto s = store();
         if (s.is_valid()) s->setConfigFloat(fullKey(kAutoAdvance).c_str(), seconds);
+    } catch (...) {}
+    postChange();
+}
+
+double MVAutoAdvanceRandomSeconds(void) {
+    try {
+        auto s = store();
+        if (s.is_valid())
+            return milk::clampAutoAdvanceRandomSeconds(
+                s->getConfigFloat(fullKey(kAdvanceRand).c_str(), milk::kAutoAdvanceRandomDefaultSeconds));
+    } catch (...) {}
+    return milk::kAutoAdvanceRandomDefaultSeconds;
+}
+
+void MVSetAutoAdvanceRandomSeconds(double seconds) {
+    seconds = milk::clampAutoAdvanceRandomSeconds(seconds);
+    if (seconds == MVAutoAdvanceRandomSeconds()) return;
+    try {
+        auto s = store();
+        if (s.is_valid()) s->setConfigFloat(fullKey(kAdvanceRand).c_str(), seconds);
     } catch (...) {}
     postChange();
 }

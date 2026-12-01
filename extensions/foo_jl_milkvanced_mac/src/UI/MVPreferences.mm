@@ -22,6 +22,8 @@ static const double kMVMaxAdvance = 300.0;
     NSTextField *_folderField;
     NSTextField *_secondsField;
     NSStepper *_stepper;
+    NSTextField *_randField;
+    NSStepper *_randStepper;
     NSButton *_shuffleCheck;
     NSButton *_similarCheck;
     NSButton *_beatCheck;
@@ -43,7 +45,7 @@ static const double kMVMaxAdvance = 300.0;
 - (NSString *)preferencesTitle { return @"MilkVanced"; }
 
 - (void)loadView {
-    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 298)];
+    self.view = [[MVPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 520, 330)];
     [self buildUI];
     [self refresh];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(configChanged:)
@@ -89,6 +91,24 @@ static const double kMVMaxAdvance = 300.0;
     _stepper.target = self;
     _stepper.action = @selector(stepperChanged:);
     [self.view addSubview:_stepper];
+    y += 32;
+
+    NSTextField *randLabel = JLCreateLabel(@"Random extra (s):");
+    randLabel.frame = NSMakeRect(x, y + 2, JLPrefsLabelWidth, 17);
+    [self.view addSubview:randLabel];
+    _randField = [[NSTextField alloc] initWithFrame:NSMakeRect(x + JLPrefsLabelWidth, y, 60, 22)];
+    _randField.delegate = self;
+    _randField.target = self;
+    _randField.action = @selector(randCommitted:);
+    [self.view addSubview:_randField];
+    _randStepper = [[NSStepper alloc] initWithFrame:NSMakeRect(x + JLPrefsLabelWidth + 64, y - 1, 19, 27)];
+    _randStepper.minValue = milk::kAutoAdvanceRandomMinSeconds;
+    _randStepper.maxValue = milk::kAutoAdvanceRandomMaxSeconds;
+    _randStepper.increment = 1;
+    _randStepper.valueWraps = NO;
+    _randStepper.target = self;
+    _randStepper.action = @selector(randStepperChanged:);
+    [self.view addSubview:_randStepper];
     y += 32;
 
     _shuffleCheck = [NSButton checkboxWithTitle:@"Shuffle presets" target:self action:@selector(shuffleChanged:)];
@@ -140,6 +160,10 @@ static const double kMVMaxAdvance = 300.0;
     if (force || !_secondsField.currentEditor)
         _secondsField.integerValue = (NSInteger)llround(s);
     _stepper.doubleValue = s;
+    double r = MVAutoAdvanceRandomSeconds();
+    if (force || !_randField.currentEditor)
+        _randField.integerValue = (NSInteger)llround(r);
+    _randStepper.doubleValue = r;
     _shuffleCheck.state = MVShuffle() ? NSControlStateValueOn : NSControlStateValueOff;
     _similarCheck.state = MVSimilarPresets() ? NSControlStateValueOn : NSControlStateValueOff;
     _beatCheck.state = MVChangeOnBeat() ? NSControlStateValueOn : NSControlStateValueOff;
@@ -164,6 +188,18 @@ static const double kMVMaxAdvance = 300.0;
     [self refreshForce:YES];
 }
 
+- (void)commitRand {
+    MVSetAutoAdvanceRandomSeconds(round(_randField.doubleValue));   // clamped to 0-30 by the setter
+    [self refreshForce:YES];
+}
+
+- (void)randCommitted:(id)sender { [self commitRand]; }
+
+- (void)randStepperChanged:(id)sender {
+    MVSetAutoAdvanceRandomSeconds(_randStepper.doubleValue);
+    [self refreshForce:YES];
+}
+
 - (void)commitBlend {
     MVSetBlendSeconds(round(_blendField.doubleValue * 10.0) / 10.0);   // clamped to 1-10 by the setter
     [self refreshForce:YES];
@@ -173,6 +209,7 @@ static const double kMVMaxAdvance = 300.0;
     if (obj.object == _folderField) [self commitFolder];
     else if (obj.object == _secondsField) [self commitSeconds];
     else if (obj.object == _blendField) [self commitBlend];
+    else if (obj.object == _randField) [self commitRand];
 }
 
 - (void)blendCommitted:(id)sender { [self commitBlend]; }

@@ -234,6 +234,8 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     BOOL _shuffle;
     NSString *_currentPresetPath;
     double _secondsOnPreset;
+    double _presetRandomUnit;   // per-preset draw in [0, 1] for the random auto-advance extra
+    BOOL _userBlend;            // the load in progress was triggered by a key
     BOOL _needsInitialLoad;
     BOOL _loadingSync;             // inside projectm_load_preset_file on the main thread
     BOOL _syncFailed;
@@ -526,13 +528,13 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     }
     BOOL smooth = [self mv_isAnimating];
     switch (event.keyCode) {
-        case 124: [self mv_loadIndex:_cycle->next() smooth:smooth]; return;       // right arrow
-        case 123: [self mv_loadIndex:_cycle->previous() smooth:smooth]; return;   // left arrow
+        case 124: [self mv_userLoadIndex:_cycle->next() smooth:smooth]; return;       // right arrow
+        case 123: [self mv_userLoadIndex:_cycle->previous() smooth:smooth]; return;   // left arrow
         default: break;
     }
     NSString *chars = event.charactersIgnoringModifiers.lowercaseString;
     if ([chars isEqualToString:@"r"]) {
-        [self mv_loadIndex:_cycle->random() smooth:smooth];
+        [self mv_userLoadIndex:_cycle->random() smooth:smooth];
     } else if ([chars isEqualToString:@"l"]) {
         g_presetLocked = !g_presetLocked;
         _cycle->setLocked(g_presetLocked);
@@ -669,7 +671,12 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     if (!_pm) return;
     projectm_set_soft_cut_duration(_pm, MVBlendSeconds());
     projectm_set_hard_cut_enabled(_pm, MVChangeOnBeat() ? true : false);
-    projectm_set_hard_cut_duration(_pm, MVAutoAdvanceSeconds());   // beats only count once a change is due
+    projectm_set_hard_cut_duration(_pm, [self mv_presetDueSeconds]);   // beats only count once a change is due
+}
+
+// When the current preset's change is due: interval + its random extra (MilkDrop 2 timing).
+- (double)mv_presetDueSeconds {
+    return milk::presetDueSeconds(MVAutoAdvanceSeconds(), MVAutoAdvanceRandomSeconds(), _presetRandomUnit);
 }
 
 - (void)mv_initialLoad {
@@ -902,7 +909,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     if (_shutDown) return;
     if (![self mv_isAnimating] || !_cycle || _cycle->empty()) return;
     _secondsOnPreset += kHousekeepingInterval;
-    if (_cycle->shouldAutoAdvance(_secondsOnPreset, milk::autoAdvanceDeadline(MVAutoAdvanceSeconds(), MVChangeOnBeat())))
+    if (_cycle->shouldAutoAdvance(_secondsOnPreset, milk::autoAdvanceDeadline([self mv_presetDueSeconds], MVChangeOnBeat())))
         [self mv_loadIndex:_cycle->next() smooth:YES];
 }
 
@@ -995,6 +1002,13 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     }
 }
 
+// Key-triggered load: blends over MilkDrop's shorter user blend time.
+- (void)mv_userLoadIndex:(int)idx smooth:(BOOL)smooth {
+    _userBlend = YES;
+    [self mv_loadIndex:idx smooth:smooth];
+    _userBlend = NO;
+}
+
 // Main thread (outside a layer draw). Loads idx, skipping presets that fail to load.
 - (void)mv_loadIndex:(int)idx smooth:(BOOL)smooth {
     if (!_cycle || _shutDown) return;
@@ -1022,6 +1036,8 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _syncFailed = NO;
     _syncFailMessage = nil;
     _loadingSync = YES;
+    // projectM reads the soft-cut duration when the transition starts (inside this load).
+    projectm_set_soft_cut_duration(_pm, _userBlend ? milk::kUserBlendSeconds : MVBlendSeconds());
     projectm_load_preset_file(_pm, path.fileSystemRepresentation, smooth ? true : false);
     _loadingSync = NO;
     return !_syncFailed;
@@ -1030,6 +1046,11 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
 - (void)mv_presetDidLoad:(NSString *)path {
     _currentPresetPath = path;
     _secondsOnPreset = 0;
+    _presetRandomUnit = arc4random_uniform(1000001) / 1000000.0;
+    if (_cgl && _pm) {
+        ScopedCGL lock(_cgl);
+        projectm_set_hard_cut_duration(_pm, [self mv_presetDueSeconds]);
+    }
     MVSetLastPreset(path);
     [self mv_flashText:path.lastPathComponent.stringByDeletingPathExtension];
     // A frozen view repaints its still frame with the new preset.
@@ -1064,7 +1085,7 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
 - (void)mv_beatChange {
     if (_shutDown || g_mvShutDown.load() || !_cycle) return;
     if (!milk::acceptBeatChange(MVChangeOnBeat(), _isActiveRenderer && [self mv_isAnimating], !_cycle->empty(),
-                                g_presetLocked, _secondsOnPreset, MVAutoAdvanceSeconds()))
+                                g_presetLocked, _secondsOnPreset, [self mv_presetDueSeconds]))
         return;
     [self mv_loadIndex:_cycle->next() smooth:YES];
 }

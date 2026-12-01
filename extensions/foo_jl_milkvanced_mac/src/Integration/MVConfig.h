@@ -26,8 +26,10 @@ NSString *MVPresetFolder(void);
 NSString *MVEnsurePresetFolder(void);
 void MVSetPresetFolder(NSString *path);
 
-double MVAutoAdvanceSeconds(void);   // default 20
+double MVAutoAdvanceSeconds(void);   // default 16 (MilkDrop 2)
 void MVSetAutoAdvanceSeconds(double seconds);
+double MVAutoAdvanceRandomSeconds(void);   // default 10: random 0..this extra per preset (clamped 0-30)
+void MVSetAutoAdvanceRandomSeconds(double seconds);
 
 BOOL MVShuffle(void);   // default YES
 void MVSetShuffle(BOOL shuffle);
