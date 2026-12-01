@@ -154,6 +154,14 @@ enum Change : unsigned {
 /// the mode.
 unsigned diff(const ShellPlan& built, const ShellPlan& target);
 
+/// Whether a live apply from `built` to `target` (`changes` = their diff)
+/// keeps Playback Controls' column footer where it is (P13b): the same
+/// column and controls, and that column's side not rebuilt for another
+/// element. A footer not kept leaves before the side steps and goes on the
+/// target's column after them, also when neither Band nor Controls is set
+/// (a sidebar choice in Preferences rebuilds the side holding it).
+bool footerKept(const ShellPlan& built, const ShellPlan& target, unsigned changes);
+
 /// Comma-separated change names in apply order, "none" for 0.
 std::string describeChanges(unsigned changes);
 

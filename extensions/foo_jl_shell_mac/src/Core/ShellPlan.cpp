@@ -239,6 +239,12 @@ unsigned diff(const ShellPlan& built, const ShellPlan& target) {
     return changes;
 }
 
+bool footerKept(const ShellPlan& built, const ShellPlan& target, unsigned changes) {
+    const bool sideRebuilt = (target.controlsColumn == Column::Sidebar && (changes & SidebarElement)) ||
+                             (target.controlsColumn == Column::Inspector && (changes & InspectorElement));
+    return target.controlsColumn == built.controlsColumn && target.controls == built.controls && !sideRebuilt;
+}
+
 std::string describeChanges(unsigned changes) {
     static const struct {
         Change flag;

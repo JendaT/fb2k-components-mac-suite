@@ -14,7 +14,7 @@ All notable changes to JL Shell will be documented in this file.
 - **Visualisation modes**: Spectrum and Vectorscope, Spectrogram in the pane, or Spectrogram over the playlist with Spectrum and Vectorscope below; right-click the pane button or a gap between the panels to switch; the mode is remembered, a page switcher click over the Spectrogram folds the pane, and the Spectrogram modes need Spectrogram installed.
 - **Look variants**: Large corners and Clear glass in Preferences, switched live; Clear makes the panels and the player bar more see-through, not the window's blurred background; Increase Contrast keeps Frosted.
 - **Playlist choices**: Preferences can put foobar2000's own playlist in the Playlist page and its playlist list in the sidebar.
-- **Playback controls placement**: in Waveform on top, the controls can sit at the bottom of the sidebar, middle column or inspector instead of the full-width bar.
+- **Playback controls placement**: in Waveform on top, the controls can sit at the bottom of the sidebar, middle column or inspector instead of the full-width bar, and stay there when Preferences changes the sidebar's element.
 
 ### Changed
 - **Layout line**: Region keys (`sidebar=`, `pages=`, `titles=`, `inspector=`, `controls=`, `seekbar=`) count only under "From the layout line"; `chrome=` is ignored, full-bleed is in Preferences; `mode=tabs` reads the line as before and, of the Preferences, only the Playlist page.

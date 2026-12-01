@@ -765,10 +765,7 @@ static void JLShellShowPreferences(void) {
 - (void)detachControlsFor:(const jlshell::ShellPlan&)target changes:(unsigned)changes {
     const jlshell::Column built = _plan.controlsColumn;
     const jlshell::Column next = target.controlsColumn;
-    const BOOL sideRebuilt = (next == jlshell::Column::Sidebar && (changes & jlshell::SidebarElement)) ||
-                             (next == jlshell::Column::Inspector && (changes & jlshell::InspectorElement));
-    const BOOL keeps = next == built && target.controls == _plan.controls && !sideRebuilt;
-    if (_footerBand && !keeps) [self detachControlsFooter];
+    if (_footerBand && !jlshell::footerKept(_plan, target, changes)) [self detachControlsFooter];
     for (int i = 0; i < 2; ++i) {
         const BOOL inspector = i == 1;
         const jlshell::Column column = inspector ? jlshell::Column::Inspector : jlshell::Column::Sidebar;
@@ -858,7 +855,13 @@ static void JLShellShowPreferences(void) {
     // Elements or edges: Playback Controls and the seekbar come back in their
     // new slots (a band whose regions stay is kept); the controls' footer
     // goes on its column. The pages and sides are untouched.
-    if (changes & (jlshell::Band | jlshell::Controls)) [self applyBandsAndControls:target changes:changes];
+    if (changes & (jlshell::Band | jlshell::Controls)) {
+        [self applyBandsAndControls:target changes:changes];
+    } else if (!jlshell::footerKept(_plan, target, changes)) {
+        // The side holding the footer was rebuilt above for another element
+        // (the sidebar chosen in Preferences): the footer goes on the new one.
+        [self attachControlsFooterForPlan:target];
+    }
     // The pane's panels: kept where the element stays, parked when a mode
     // switch takes a kept one out, the pane item gone with an empty list,
     // created folded from none; the overlay created, shown or hidden.

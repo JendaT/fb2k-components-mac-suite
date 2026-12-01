@@ -2,7 +2,7 @@
 //  ShellPlanTests.cpp
 //  foo_jl_shell
 //
-//  Standalone unit tests for jlshell::makePlan and jlshell::diff: the
+//  Standalone unit tests for jlshell::makePlan, diff and footerKept: the
 //  precedence rules of D347/D348 and what a live change rebuilds.
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
@@ -918,6 +918,97 @@ static void testControlsDiff() {
     CHECK(describeChanges(diff(sidebar, middle)) == "controls");
 }
 
+static void testFooterKept() {
+    const LayoutParams none = parseLayoutParams({});
+    const auto all = resolverMissing();
+    const ShellPlan bar = makePlan(waveTopWith(ControlsPlace::Bar), none, all);
+    const ShellPlan sidebar = makePlan(waveTopWith(ControlsPlace::Sidebar), none, all);
+    const ShellPlan middle = makePlan(waveTopWith(ControlsPlace::Middle), none, all);
+    const auto kept = [](const ShellPlan& built, const ShellPlan& target) {
+        return footerKept(built, target, diff(built, target));
+    };
+    // The sidebar chosen in Preferences while it holds the controls: neither
+    // Band nor Controls, but the side is rebuilt, so the footer leaves and
+    // goes on the new side. Back again too.
+    ShellSettings picker = waveTopWith(ControlsPlace::Sidebar);
+    picker.sidebarElement = "playlist-picker";
+    const ShellPlan pickerPlan = makePlan(picker, none, all);
+    CHECK(pickerPlan.controlsColumn == Column::Sidebar);
+    CHECK((diff(sidebar, pickerPlan) & (Band | Controls)) == 0);
+    CHECK(!kept(sidebar, pickerPlan));
+    CHECK(!kept(pickerPlan, sidebar));
+    // The same choice with the footer in the middle or the inspector: kept.
+    for (ControlsPlace place : {ControlsPlace::Middle, ControlsPlace::Inspector}) {
+        ShellSettings s = waveTopWith(place);
+        const ShellPlan before = makePlan(s, none, all);
+        s.sidebarElement = "playlist-picker";
+        CHECK(kept(before, makePlan(s, none, all)));
+    }
+    // An inspector rebuilt while it holds them (a hand-made plan: no setting
+    // changes the inspector's element under Waveform on top).
+    const ShellPlan inspector = makePlan(waveTopWith(ControlsPlace::Inspector), none, all);
+    ShellPlan otherInspector = inspector;
+    otherInspector.inspector = Region{"lyrics"};
+    CHECK(!kept(inspector, otherInspector));
+    // What leaves the holding side alone keeps it: the other side, the
+    // drawers, the pane mode, the look.
+    ShellSettings s = waveTopWith(ControlsPlace::Sidebar);
+    s.inspector = false;
+    CHECK(kept(sidebar, makePlan(s, none, all)));
+    s = waveTopWith(ControlsPlace::Sidebar);
+    s.sidebarDrawer = {"queue_manager"};
+    s.paneMode = PaneMode::Spectrogram;
+    s.look = Look::Solid;
+    CHECK(kept(sidebar, makePlan(s, none, all)));
+    // A move or the bar: not kept (Band or Controls attach it).
+    CHECK(!kept(sidebar, middle));
+    CHECK(!kept(bar, sidebar));
+    CHECK(!kept(sidebar, bar));
+    // No footer on either side: nothing to keep or attach.
+    CHECK(kept(bar, bar));
+
+    // Over every pair of settings: a footer not kept without Band or Controls
+    // (the step that attaches it is skipped then) always has a shown side to
+    // go on, the one rebuilt for another element; a kept footer's column is
+    // the one it was in.
+    int pairs = 0, rebuilt = 0;
+    std::vector<ShellSettings> settings;
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        for (ControlsPlace place : {ControlsPlace::Bar, ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
+            for (int sides = 0; sides < 4; ++sides) {
+                for (const ElementChoice& choice : sidebarElementChoices()) {
+                    ShellSettings one;
+                    one.preset = preset;
+                    one.controlsPlace = place;
+                    one.sidebar = (sides & 1) != 0;
+                    one.inspector = (sides & 2) != 0;
+                    one.sidebarElement = choice.element;
+                    settings.push_back(one);
+                }
+            }
+        }
+    }
+    for (const ShellSettings& from : settings) {
+        const ShellPlan built = makePlan(from, none, all);
+        for (const ShellSettings& to : settings) {
+            const ShellPlan target = makePlan(to, none, all);
+            const unsigned changes = diff(built, target);
+            if (footerKept(built, target, changes)) {
+                CHECK(target.controlsColumn == built.controlsColumn);
+            } else if (!(changes & (Band | Controls))) {
+                CHECK((target.controlsColumn == Column::Sidebar && (changes & SidebarElement) && target.sidebar &&
+                       target.sidebarShown) ||
+                      (target.controlsColumn == Column::Inspector && (changes & InspectorElement) && target.inspector &&
+                       target.inspectorShown));
+                ++rebuilt;
+            }
+            ++pairs;
+        }
+    }
+    CHECK(pairs == 96 * 96);
+    CHECK(rebuilt > 0);  // the sidebar choice under Waveform on top is among the pairs
+}
+
 static void testColumnName() {
     CHECK(std::strcmp(columnName(Column::Sidebar), "sidebar") == 0);
     CHECK(std::strcmp(columnName(Column::Middle), "middle") == 0);
@@ -1110,6 +1201,7 @@ int main() {
     testControlsAbsentGivesNoPlace();
     testControlsInvariant();
     testControlsDiff();
+    testFooterKept();
     testColumnName();
     testDiffFromSettings();
     testDiffEachFlagAlone();
