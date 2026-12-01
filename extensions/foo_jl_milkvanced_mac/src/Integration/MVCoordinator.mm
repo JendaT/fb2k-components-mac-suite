@@ -16,6 +16,24 @@ static NSString *const kMVElsewhereMessage = @"Visualizer is showing elsewhere";
 static NSString *const kMVShowHereTitle = @"Show Here";
 
 static const void *kMVShownSeqKey = &kMVShownSeqKey;
+static const void *kMVSentinelKey = &kMVSentinelKey;
+
+@interface MVCoordinator ()
+- (void)mv_registeredViewDeallocated;
+@end
+
+// Attached to each registered view; its dealloc runs when the view is freed, so a view
+// that vanishes without viewWentAway still triggers a reconcile (async, on main).
+@interface MVViewDeallocSentinel : NSObject
+@end
+
+@implementation MVViewDeallocSentinel
+- (void)dealloc {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[MVCoordinator shared] mv_registeredViewDeallocated];
+    });
+}
+@end
 
 // In a window, not hidden, window on screen, not miniaturised and not fully occluded.
 static BOOL MVViewIsVisible(NSView *v) {
@@ -51,7 +69,15 @@ static BOOL MVCoordinatorUsable(void) {
     return NSThread.isMainThread;
 }
 
+- (void)mv_registeredViewDeallocated {
+    if (!MVCoordinatorUsable()) return;
+    [self mv_reconcile];
+}
+
 - (void)mv_bump:(MVVisualizerView *)v {
+    if (!objc_getAssociatedObject(v, kMVSentinelKey))
+        objc_setAssociatedObject(v, kMVSentinelKey, [[MVViewDeallocSentinel alloc] init],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(v, kMVShownSeqKey, @(++_seq), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 

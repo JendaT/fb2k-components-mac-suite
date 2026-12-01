@@ -4,7 +4,9 @@
 //
 //  Visibility reports to MVCoordinator:
 //  - viewDidAppear / root unhidden        -> viewBecameVisible: (newest shown view)
+//  - root moved into a window             -> viewBecameVisible:
 //  - viewDidDisappear / root hidden       -> viewWentAway:
+//  - root left its window / dealloc       -> viewWentAway:
 //  - window occlusion / (de)miniaturise   -> viewVisibilityChanged: (re-evaluate only)
 //  ShellVanced switches pages by hiding them, which NSViewController doesn't report,
 //  so the root view forwards viewDidHide / viewDidUnhide (sent for hidden ancestors too).
@@ -60,6 +62,9 @@
 
 - (void)dealloc {
     [self mv_removeWindowObservers];
+    // Released without a disappear callback (layout edit / re-instantiate): hand over now.
+    // _visualizerView is still retained here; no weak reference to self is formed.
+    if (_visualizerView && NSThread.isMainThread) [self mv_reportGone];
 }
 
 - (MVVisualizerView *)visualizerView {
@@ -103,7 +108,11 @@
 
 - (void)mv_rootDidMoveToWindow:(NSWindow *)window {
     [self mv_removeWindowObservers];
-    if (!window || g_mvShutDown.load()) return;
+    if (g_mvShutDown.load()) return;
+    if (!window) {
+        [self mv_reportGone];   // removed from its window without viewDidDisappear
+        return;
+    }
     __weak MVPanelController *weakSelf = self;
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     for (NSNotificationName name in @[NSWindowDidChangeOcclusionStateNotification,
@@ -112,6 +121,7 @@
         [_windowObservers addObject:[nc addObserverForName:name object:window queue:[NSOperationQueue mainQueue]
                                                 usingBlock:^(NSNotification *) { [weakSelf mv_windowVisibilityChanged]; }]];
     }
+    [self mv_reportShown];   // hosts that don't send viewDidAppear
 }
 
 - (void)mv_windowVisibilityChanged {
