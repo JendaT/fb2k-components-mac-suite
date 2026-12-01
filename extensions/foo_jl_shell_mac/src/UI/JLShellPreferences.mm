@@ -99,6 +99,18 @@ NSString* const kDrawersHelp =
 NSString* const kPaneHelp =
     @"Open or close it with the button at the top right of the playlist; right-click the button to show "
     @"Spectrogram in it or over the playlist. Drag the gap above it to resize.";
+// The titlebar choices (P13c), in enum order: the item tag is the
+// jlshell::Titlebar value; each with the helper shown under the pop-up.
+const struct {
+    jlshell::Titlebar titlebar;
+    NSString* title;
+    NSString* help;
+} kTitlebarChoices[] = {
+    {jlshell::Titlebar::Standard, @"Standard", @"The panels start below foobar2000's title bar and toolbar."},
+    {jlshell::Titlebar::FullBleed, @"Full-bleed", @"The background runs under the titlebar; the window title is hidden."},
+    {jlshell::Titlebar::Compact, @"Compact", @"Like Full-bleed, with foobar2000's toolbar hidden while Compact is on."},
+};
+
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
 NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
 NSString* const kIncreaseContrastNote = @"Increase contrast is on in System Settings, so Frosted is used.";
@@ -161,7 +173,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSTextField* _glassHelper;
     NSButton* _standardCornersRadio;
     NSButton* _largeCornersRadio;
-    NSButton* _fullBleedCheckbox;
+    NSPopUpButton* _titlebarPopup;  // items tagged with their jlshell::Titlebar
+    NSTextField* _titlebarHelper;
     BOOL _sidebarInstalled;
     BOOL _inspectorInstalled;
     CGFloat _y;  // layout cursor: the bottom of what is placed so far
@@ -304,9 +317,16 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _standardCornersRadio = cornerRadios[0];
     _largeCornersRadio = cornerRadios[1];
 
-    _fullBleedCheckbox = [self addCheckbox:@"Full-bleed titlebar" action:@selector(fullBleedChanged:)];
-    [self addHelperBelow:_fullBleedCheckbox x:kControlX width:kControlHelperWidth
-                   texts:@[@"The background runs under the titlebar; the window title is hidden."] maxLines:2];
+    // The titlebar (P13c), its helper following the choice.
+    std::vector<jlshell::ElementChoice> titlebars;
+    NSMutableArray<NSString*>* titlebarHelps = [NSMutableArray array];
+    for (const auto& choice : kTitlebarChoices) {
+        titlebars.push_back({jlshell::titlebarToStored(choice.titlebar), choice.title.UTF8String});
+        [titlebarHelps addObject:choice.help];
+    }
+    _titlebarPopup = [self addChoicePopup:@"Titlebar" choices:titlebars action:@selector(titlebarChanged:)];
+    _titlebarHelper = [self addHelperBelow:_titlebarPopup x:JLPrefsLeftMargin width:kWideHelperWidth
+                                     texts:titlebarHelps maxLines:3];
 }
 
 - (void)addSectionHeader:(NSString*)text {
@@ -454,7 +474,8 @@ NSInteger drawerTagOfElement(const std::string& element) {
     [_controlsPopup selectItemWithTag:(NSInteger)s.controlsPlace];
     _sidebarCheckbox.state = s.sidebar ? NSControlStateValueOn : NSControlStateValueOff;
     _inspectorCheckbox.state = s.inspector ? NSControlStateValueOn : NSControlStateValueOff;
-    _fullBleedCheckbox.state = s.fullBleed ? NSControlStateValueOn : NSControlStateValueOff;
+    [_titlebarPopup selectItemWithTag:(NSInteger)s.titlebar];
+    [self updateTitlebarHelper:s.titlebar];
     _glassRadio.state = s.look == jlshell::Look::Glass ? NSControlStateValueOn : NSControlStateValueOff;
     _solidRadio.state = s.look == jlshell::Look::Solid ? NSControlStateValueOn : NSControlStateValueOff;
     [self updateStyleHelper];
@@ -578,6 +599,13 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _clearRadio.enabled = enabled;
     _glassHelper.hidden =
         jlshell::glassNote(look, reduceTransparency, JLShellIncreaseContrast()) != jlshell::LookNote::IncreaseContrast;
+}
+
+/// The helper under the Titlebar pop-up names what the choice does.
+- (void)updateTitlebarHelper:(jlshell::Titlebar)titlebar {
+    for (const auto& choice : kTitlebarChoices) {
+        if (choice.titlebar == titlebar) _titlebarHelper.stringValue = choice.help;
+    }
 }
 
 - (jlshell::Preset)selectedPreset {
@@ -706,9 +734,19 @@ NSInteger drawerTagOfElement(const std::string& element) {
     jlshell_config::postSettingsChanged();
 }
 
-- (void)fullBleedChanged:(id)sender {
-    jlshell_config::saveBool(jlshell::keys::kFullBleed, _fullBleedCheckbox.state == NSControlStateValueOn);
-    jlshell_config::postSettingsChanged();
+/// Writes titlebar, and full_bleed beside it so an older build reads
+/// something close; picking the choice in effect writes nothing.
+- (void)titlebarChanged:(NSPopUpButton*)sender {
+    for (const auto& choice : kTitlebarChoices) {
+        if ((NSInteger)choice.titlebar != sender.selectedTag) continue;
+        [self updateTitlebarHelper:choice.titlebar];
+        if (choice.titlebar != jlshell_config::loadSettings().titlebar) {
+            jlshell_config::saveString(jlshell::keys::kTitlebar, jlshell::titlebarToStored(choice.titlebar));
+            jlshell_config::saveBool(jlshell::keys::kFullBleed, jlshell::fullBleedFlagFor(choice.titlebar));
+            jlshell_config::postSettingsChanged();
+        }
+        return;
+    }
 }
 
 - (void)showComponentInfo:(NSButton*)sender {

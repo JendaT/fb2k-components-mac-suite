@@ -24,7 +24,8 @@
 //  - window mode: the Preferences page (Display > JL Shell) picks the layout
 //    preset, where Playback Controls sits under "Waveform on top" (the bar,
 //    or a footer at the bottom of a column, P13b), the sides, the sidebar's
-//    and the Playlist page's elements, the look, full-bleed, the
+//    and the Playlist page's elements, the look, the titlebar (Standard,
+//    Full-bleed or Compact, UI/JLShellWindowChrome.h), the
 //    visualisations and the drawers' tabs; the layout
 //    line's region parameters count only under "From the layout line".
 //    Changes apply live; only the parts that changed are rebuilt.
@@ -45,7 +46,7 @@
 //    inspector_drawer=<element,...|none>  default the Preferences list (tabs: ignored)
 //    meter=1|0                   default 0; 1 turns on the diagnostics (frame
 //                                meter, page CPU, census, log file)
-//    chrome=                     retired: ignored, full-bleed is in Preferences
+//    chrome=                     retired: ignored, the titlebar is in Preferences
 //
 
 #pragma once

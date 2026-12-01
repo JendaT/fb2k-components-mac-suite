@@ -18,7 +18,7 @@
 //    Preferences choices (P12-9, D388) in place of plorg and simplaylist, in
 //    every preset; a line's sidebar= or pages= still wins under "From the
 //    layout line". The page keeps its built-in title, Playlist;
-//  - look, full-bleed and the pane come from Preferences in every preset,
+//  - look, the titlebar and the pane come from Preferences in every preset,
 //    and so do the look variants (corner radius, glass style; P12-6).
 //  - under "Waveform on top" Playback Controls sits where Preferences put it
 //    (P13b, D400-D401): in the bar along the bottom, or in a footer at the
@@ -40,7 +40,7 @@
 //  Tabs mode reads the line as 0.2.0 did and, of the Preferences, only the
 //  Playlist page's element, which stands in for simplaylist in the default
 //  pages (no pages= in the line). It has no drawers and no pane; its look is
-//  Standard corners and Frosted glass.
+//  Standard corners and Frosted glass, and its titlebar Standard.
 //
 
 #pragma once
@@ -108,7 +108,7 @@ struct ShellPlan {
     Look look = Look::Glass;
     Corners corners = Corners::Standard;  // window mode; tabs mode keeps Standard
     GlassStyle glass = GlassStyle::Frosted;  // window mode; tabs mode keeps Frosted
-    bool fullBleed = false;
+    Titlebar titlebar = Titlebar::Standard;  // window mode; tabs mode keeps Standard
     /// Diagnostics only (not compared by diff): default elements, pane
     /// candidates and drawer tabs left out because they don't resolve, and
     /// drawer tabs left out because they are shown elsewhere.
@@ -147,7 +147,8 @@ enum Change : unsigned {
     Controls = 2048,
 };
 
-/// The parts of `target` that differ from `built`. Restyle: the look, the
+/// The parts of `target` that differ from `built`. Chrome: the titlebar.
+/// Restyle: the look, the
 /// corners or the glass style. Band: either element or either edge changed.
 /// Controls: the column holding the controls changed (an edge change, to or
 /// from the bar, sets Band too). Pane: the pane, the overlay, paneKeep or

@@ -67,7 +67,7 @@ static void testBarBottomDefaults() {
     CHECK((p.pane == Names{"spectrum", "vectorscope"}));
     CHECK(p.look == Look::Glass);
     CHECK(p.corners == Corners::Standard && p.glass == GlassStyle::Frosted);
-    CHECK(p.fullBleed);
+    CHECK(p.titlebar == Titlebar::FullBleed);
     CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
     CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
     CHECK(p.paneMode == PaneMode::Vis);
@@ -191,12 +191,16 @@ static void testPreferencesApplyInEveryWindowPreset() {
         s.look = Look::Solid;
         s.corners = Corners::Large;
         s.glass = GlassStyle::Clear;
-        s.fullBleed = false;
+        s.titlebar = Titlebar::Standard;
         s.vis = {"vectorscope"};
         const ShellPlan p = makePlan(s, parseLayoutParams({{"chrome", "fullbleed"}}), resolverMissing());
         CHECK(p.look == Look::Solid);
         CHECK(p.corners == Corners::Large && p.glass == GlassStyle::Clear);
-        CHECK(!p.fullBleed);
+        CHECK(p.titlebar == Titlebar::Standard);
+        for (Titlebar t : {Titlebar::FullBleed, Titlebar::Compact}) {
+            s.titlebar = t;
+            CHECK(makePlan(s, parseLayoutParams({{"chrome", "standard"}}), resolverMissing()).titlebar == t);
+        }
         CHECK((p.pane == Names{"vectorscope"}));
     }
     ShellSettings none;
@@ -218,6 +222,7 @@ static void testTabsModeAsIn020() {
     s.sidebar = false;
     s.corners = Corners::Large;
     s.glass = GlassStyle::Clear;
+    s.titlebar = Titlebar::Compact;  // tabs mode keeps foobar2000's titlebar (P13c)
 
     const ShellPlan p = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), resolverMissing({"spectrum"}));
     CHECK(p.tabs);
@@ -231,7 +236,7 @@ static void testTabsModeAsIn020() {
     CHECK(p.paneMode == PaneMode::Vis && p.paneVis.empty() && p.overlay.empty() && p.paneKeep.empty());
     CHECK(!p.spectrogramAvailable);
     CHECK(p.sidebarDrawer.empty() && p.inspectorDrawer.empty());
-    CHECK(!p.fullBleed);
+    CHECK(p.titlebar == Titlebar::Standard);
     CHECK(p.look == Look::Glass);
     CHECK(p.corners == Corners::Standard && p.glass == GlassStyle::Frosted);  // the look variants are window mode's (D371)
     CHECK(p.leftOut.empty());
@@ -1082,8 +1087,12 @@ static void testDiffFromSettings() {
     CHECK(diff(b, bScope) == Pane);
 
     ShellSettings bleed;
-    bleed.fullBleed = false;
+    bleed.titlebar = Titlebar::Standard;
     CHECK(diff(base, makePlan(bleed, none, all)) == Chrome);
+    ShellSettings compact;
+    compact.titlebar = Titlebar::Compact;
+    CHECK(diff(base, makePlan(compact, none, all)) == Chrome);
+    CHECK(diff(makePlan(bleed, none, all), makePlan(compact, none, all)) == Chrome);
 
     // Preset -> layout line with the same names: nothing to rebuild, but only
     // from bar_bottom with both side checkboxes on and every default resolving.
@@ -1123,7 +1132,8 @@ static void testDiffEachFlagAlone() {
     const ShellPlan base = makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing());
     ShellPlan p;
 
-    p = base; p.fullBleed = !p.fullBleed;                 CHECK(diff(base, p) == Chrome);
+    p = base; p.titlebar = Titlebar::Standard;            CHECK(diff(base, p) == Chrome);
+    p = base; p.titlebar = Titlebar::Compact;             CHECK(diff(base, p) == Chrome);
     p = base; p.look = Look::Solid;                       CHECK(diff(base, p) == Restyle);
     p = base; p.corners = Corners::Large;                 CHECK(diff(base, p) == Restyle);
     p = base; p.glass = GlassStyle::Clear;                CHECK(diff(base, p) == Restyle);

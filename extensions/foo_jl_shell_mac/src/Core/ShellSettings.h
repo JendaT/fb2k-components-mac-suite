@@ -30,13 +30,19 @@ enum class GlassStyle { Frosted, Clear };
 /// the full-width bar along the bottom, or a footer at the bottom of the
 /// sidebar, the middle column or the inspector. The other presets ignore it.
 enum class ControlsPlace { Bar, Sidebar, Middle, Inspector };
+/// The host window's titlebar (P13c, D402-D404): Standard (foobar2000's
+/// title bar and toolbar, the panels below them); FullBleed (the background
+/// runs under a transparent titlebar, the title hidden); Compact (FullBleed
+/// with foobar2000's toolbar hidden, the panels reaching the window top).
+enum class Titlebar { Standard, FullBleed, Compact };
 
 /// Stored setting names, without the "foo_jl_shell." prefix ShellConfig adds.
 namespace keys {
 inline constexpr const char* kLayoutPreset = "layout_preset";   // string: bar_bottom, wave_top, layout_line
 inline constexpr const char* kShowSidebar = "show_sidebar";     // int 0/1
 inline constexpr const char* kShowInspector = "show_inspector"; // int 0/1
-inline constexpr const char* kFullBleed = "full_bleed";         // int 0/1
+inline constexpr const char* kFullBleed = "full_bleed";         // int 0/1: read only when titlebar is absent or unknown
+inline constexpr const char* kTitlebar = "titlebar";            // string: standard, full_bleed, compact
 inline constexpr const char* kAppearance = "appearance";        // string: glass, solid
 inline constexpr const char* kVisElements = "vis_elements";     // string: comma list, or "none"
 inline constexpr const char* kSidebarDrawer = "sidebar_drawer";     // string: drawer candidates in tab order, or "none"
@@ -136,7 +142,8 @@ const std::vector<ElementChoice>& playlistElementChoices();
 struct ShellSettings {
     Preset preset = Preset::BarBottom;
     Look look = Look::Glass;
-    bool sidebar = true, inspector = true, fullBleed = true;
+    bool sidebar = true, inspector = true;
+    Titlebar titlebar = Titlebar::FullBleed;
     std::vector<std::string> vis{"spectrum", "vectorscope"};  // candidate order, no duplicates
     /// Drawer candidates in tab order: no duplicates, at most kDrawerTabsMax.
     std::vector<std::string> sidebarDrawer = defaultSidebarDrawer();
@@ -161,6 +168,8 @@ struct ShellSettings {
 /// order, without duplicates, at most kDrawerTabsMax; a list with no
 /// candidate reads as the default. sidebar_element and playlist_element are
 /// enum values too, each one of its choices' elements; so is controls_place.
+/// titlebar: a valid value wins; otherwise the legacy full_bleed decides,
+/// "0" Standard, "1" FullBleed, absent or anything else FullBleed.
 ShellSettings parseSettings(const std::map<std::string, std::string>& stored);
 
 const char* presetToStored(Preset preset);
@@ -169,6 +178,10 @@ const char* paneModeToStored(PaneMode mode);
 const char* cornersToStored(Corners corners);
 const char* glassStyleToStored(GlassStyle glass);
 const char* controlsPlaceToStored(ControlsPlace place);
+const char* titlebarToStored(Titlebar titlebar);
+/// The legacy full_bleed value Preferences writes beside titlebar, so an
+/// older build reads something close: 0 for Standard, 1 otherwise.
+bool fullBleedFlagFor(Titlebar titlebar);
 /// "none" when empty, otherwise the names joined with commas (also the
 /// drawer lists' stored form).
 std::string visToStored(const std::vector<std::string>& vis);

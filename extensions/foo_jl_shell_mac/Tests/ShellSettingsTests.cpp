@@ -30,7 +30,7 @@ using Names = std::vector<std::string>;
 
 static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
     return a.preset == b.preset && a.look == b.look && a.sidebar == b.sidebar &&
-           a.inspector == b.inspector && a.fullBleed == b.fullBleed && a.vis == b.vis &&
+           a.inspector == b.inspector && a.titlebar == b.titlebar && a.vis == b.vis &&
            a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode &&
            a.corners == b.corners && a.glass == b.glass && a.sidebarElement == b.sidebarElement &&
            a.playlistElement == b.playlistElement && a.controlsPlace == b.controlsPlace;
@@ -42,7 +42,8 @@ static void testDefaults() {
     CHECK(s.look == Look::Glass);
     CHECK(s.sidebar);
     CHECK(s.inspector);
-    CHECK(s.fullBleed);
+    // Existing installs keep the full-bleed titlebar (D402: default unchanged).
+    CHECK(s.titlebar == Titlebar::FullBleed);
     CHECK((s.vis == Names{"spectrum", "vectorscope"}));
     CHECK((s.sidebarDrawer == Names{"queue_manager", "albumlist"}));
     CHECK((s.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
@@ -67,10 +68,10 @@ static void testKnownValues() {
     CHECK(!parseSettings({{keys::kShowSidebar, "0"}}).sidebar);
     CHECK(parseSettings({{keys::kShowSidebar, "1"}}).sidebar);
     CHECK(!parseSettings({{keys::kShowInspector, "0"}}).inspector);
-    CHECK(!parseSettings({{keys::kFullBleed, "0"}}).fullBleed);
+    CHECK(parseSettings({{keys::kFullBleed, "0"}}).titlebar == Titlebar::Standard);
     // One key never moves another.
     const ShellSettings s = parseSettings({{keys::kShowSidebar, "0"}});
-    CHECK(s.inspector && s.fullBleed && s.preset == Preset::BarBottom);
+    CHECK(s.inspector && s.titlebar == Titlebar::FullBleed && s.preset == Preset::BarBottom);
 }
 
 static void testUnknownValues() {
@@ -88,6 +89,7 @@ static void testUnknownValues() {
         {keys::kGlass, "CLEAR"},           // values are exact
         {keys::kSidebarElement, "Playlist-Picker"},  // values are exact
         {keys::kPlaylistElement, "Playlist"},        // values are exact
+        {keys::kTitlebar, "Compact"},                // values are exact
         {"unrelated", "1"},
     });
     CHECK(sameSettings(s, ShellSettings()));
@@ -142,7 +144,7 @@ static void testRoundTrip() {
     s.look = Look::Solid;
     s.sidebar = false;
     s.inspector = true;
-    s.fullBleed = false;
+    s.titlebar = Titlebar::Compact;
     s.vis = {"vectorscope"};
     s.sidebarDrawer = {"albumlist"};
     s.inspectorDrawer = {};
@@ -157,7 +159,8 @@ static void testRoundTrip() {
         {keys::kAppearance, lookToStored(s.look)},
         {keys::kShowSidebar, s.sidebar ? "1" : "0"},
         {keys::kShowInspector, s.inspector ? "1" : "0"},
-        {keys::kFullBleed, s.fullBleed ? "1" : "0"},
+        {keys::kFullBleed, fullBleedFlagFor(s.titlebar) ? "1" : "0"},
+        {keys::kTitlebar, titlebarToStored(s.titlebar)},
         {keys::kVisElements, visToStored(s.vis)},
         {keys::kSidebarDrawer, visToStored(s.sidebarDrawer)},
         {keys::kInspectorDrawer, visToStored(s.inspectorDrawer)},
@@ -173,13 +176,78 @@ static void testRoundTrip() {
 
 static void testKeyTable() {
     const auto& table = settingKeys();
-    CHECK(table.size() == 14);
+    CHECK(table.size() == 15);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
         CHECK(std::strchr(key.name, '.') == nullptr);  // the prefix is added once, by ShellConfig
     }
     CHECK(ints == 3);
+}
+
+// --- titlebar (P13c, D402-D404) -------------------------------------------
+
+static void testTitlebarMatrix() {
+    CHECK(std::strcmp(keys::kTitlebar, "titlebar") == 0);
+    bool found = false;
+    for (const SettingKey& key : settingKeys()) {
+        if (std::strcmp(key.name, keys::kTitlebar) == 0) found = !key.isInt;
+    }
+    CHECK(found);  // a setting, stored as a string
+
+    // full_bleed absent, "0", "1" and unknown, for each titlebar value.
+    const char* const legacy[] = {nullptr, "0", "1", "yes"};
+    for (const char* bleed : legacy) {
+        Stored base;
+        if (bleed) base[keys::kFullBleed] = bleed;
+        // No titlebar key, or one that isn't valid: the legacy int decides,
+        // "0" Standard, anything else (absent included) FullBleed.
+        const Titlebar fallback = (bleed && std::strcmp(bleed, "0") == 0) ? Titlebar::Standard : Titlebar::FullBleed;
+        CHECK(parseSettings(base).titlebar == fallback);
+        for (const char* unknown : {"", "Compact", "fullbleed", "full-bleed", "none", "1"}) {
+            Stored stored = base;
+            stored[keys::kTitlebar] = unknown;
+            CHECK(parseSettings(stored).titlebar == fallback);
+        }
+        // A valid value wins, trimmed.
+        const struct {
+            const char* text;
+            Titlebar titlebar;
+        } valid[] = {
+            {"standard", Titlebar::Standard},
+            {"full_bleed", Titlebar::FullBleed},
+            {"compact", Titlebar::Compact},
+            {" compact\t", Titlebar::Compact},
+            {"\tstandard ", Titlebar::Standard},
+        };
+        for (const auto& entry : valid) {
+            Stored stored = base;
+            stored[keys::kTitlebar] = entry.text;
+            CHECK(parseSettings(stored).titlebar == entry.titlebar);
+        }
+    }
+}
+
+static void testTitlebarRoundTrip() {
+    for (Titlebar t : {Titlebar::Standard, Titlebar::FullBleed, Titlebar::Compact}) {
+        CHECK(parseSettings({{keys::kTitlebar, titlebarToStored(t)}}).titlebar == t);
+        // As Preferences writes it: both keys.
+        const Stored both{{keys::kTitlebar, titlebarToStored(t)}, {keys::kFullBleed, fullBleedFlagFor(t) ? "1" : "0"}};
+        CHECK(parseSettings(both).titlebar == t);
+        // An older build reads only full_bleed: Standard stays Standard,
+        // Compact reads as Full-bleed.
+        const Stored legacyOnly{{keys::kFullBleed, fullBleedFlagFor(t) ? "1" : "0"}};
+        CHECK(parseSettings(legacyOnly).titlebar == (t == Titlebar::Standard ? Titlebar::Standard : Titlebar::FullBleed));
+    }
+    CHECK(std::strcmp(titlebarToStored(Titlebar::Standard), "standard") == 0);
+    CHECK(std::strcmp(titlebarToStored(Titlebar::FullBleed), "full_bleed") == 0);
+    CHECK(std::strcmp(titlebarToStored(Titlebar::Compact), "compact") == 0);
+    CHECK(!fullBleedFlagFor(Titlebar::Standard));
+    CHECK(fullBleedFlagFor(Titlebar::FullBleed));
+    CHECK(fullBleedFlagFor(Titlebar::Compact));
+    // One key never moves another.
+    const ShellSettings s = parseSettings({{keys::kTitlebar, "compact"}});
+    CHECK(s.preset == Preset::BarBottom && s.look == Look::Glass && s.sidebar && s.inspector);
 }
 
 static void testCandidates() {
@@ -589,6 +657,8 @@ int main() {
     testVisDeduplication();
     testRoundTrip();
     testKeyTable();
+    testTitlebarMatrix();
+    testTitlebarRoundTrip();
     testCandidates();
     testStateKeysAreNotSettings();
     testDrawerKeys();

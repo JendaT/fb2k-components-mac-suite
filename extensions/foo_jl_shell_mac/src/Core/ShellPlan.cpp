@@ -191,7 +191,7 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
     plan.look = settings.look;
     plan.corners = settings.corners;
     plan.glass = settings.glass;
-    plan.fullBleed = settings.fullBleed;
+    plan.titlebar = settings.titlebar;
     return plan;
 }
 
@@ -216,7 +216,7 @@ const char* columnName(Column column) {
 
 unsigned diff(const ShellPlan& built, const ShellPlan& target) {
     unsigned changes = 0;
-    if (built.fullBleed != target.fullBleed) changes |= Chrome;
+    if (built.titlebar != target.titlebar) changes |= Chrome;
     if (built.look != target.look || built.corners != target.corners || built.glass != target.glass) {
         changes |= Restyle;
     }

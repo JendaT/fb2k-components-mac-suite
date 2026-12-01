@@ -15,6 +15,7 @@
 #import "JLShellSlot.h"
 #import "JLShellTheme.h"
 #import "JLShellTransport.h"
+#import "JLShellWindowChrome.h"
 
 #include "../Core/ShellGeometry.h"
 #include "../Core/ShellLayoutParams.h"
@@ -171,27 +172,30 @@ static void JLShellShowPreferences(void) {
 @end
 
 /// Root view: reports window resizes to the frame meter, offers the shell
-/// menu on a right-click nothing else handles and, when asked, switches the
-/// host window to a full-bleed titlebar, restoring it when the shell leaves
-/// the window or full-bleed is turned off.
+/// menu on a right-click nothing else handles and asks the host window for
+/// the shell's titlebar (UI/JLShellWindowChrome.h): a request while in a
+/// window with Full-bleed or Compact, released when the shell leaves the
+/// window, is deallocated or asks for Standard.
 @interface JLShellRootView : NSView
 @property (nonatomic, weak, nullable) id<JLShellRootViewDelegate> delegate;
 @property (nonatomic, strong, nullable) JLShellFrameMeter* meter;
-@property (nonatomic) BOOL fullBleed;
+/// What this shell asks its window for (window mode); Standard asks nothing.
+@property (nonatomic) jlshell::Titlebar titlebar;
+/// Requests `titlebar` (Standard: releases the request).
 - (void)applyChrome;
 - (void)restoreChrome;
 @end
 
 @implementation JLShellRootView {
-    __weak NSWindow* _chromeWindow;
-    BOOL _addedFullSizeContent;
-    BOOL _savedTitlebarTransparent;
-    NSWindowTitleVisibility _savedTitleVisibility;
+    __weak NSWindow* _chromeWindow;  // the window holding this shell's request
+    uint64_t _chromeOwner;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     if ((self = [super initWithFrame:frameRect])) {
         JLShellMakeFlexible(self);
+        _titlebar = jlshell::Titlebar::Standard;
+        _chromeOwner = JLShellNextChromeOwner();
     }
     return self;
 }
@@ -223,33 +227,27 @@ static void JLShellShowPreferences(void) {
     [super viewDidMoveToWindow];
     NSWindow* window = self.window;
     if (!window) return;
-    if (self.fullBleed) [self applyChrome];
+    if (self.titlebar != jlshell::Titlebar::Standard) [self applyChrome];
     [self.delegate shellRootViewDidMoveToWindow:window];
 }
 
 - (void)applyChrome {
     NSWindow* window = self.window;
-    if (!window || _chromeWindow == window) return;
+    if (!window) return;
+    if (_titlebar == jlshell::Titlebar::Standard) {
+        [self restoreChrome];
+        return;
+    }
+    if (_chromeWindow && _chromeWindow != window) [self restoreChrome];
     _chromeWindow = window;
-    _addedFullSizeContent = (window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0;
-    _savedTitlebarTransparent = window.titlebarAppearsTransparent;
-    _savedTitleVisibility = window.titleVisibility;
-    window.styleMask |= NSWindowStyleMaskFullSizeContentView;
-    window.titlebarAppearsTransparent = YES;
-    window.titleVisibility = NSWindowTitleHidden;
-    JLShellLog(@"chrome: full-bleed titlebar on");
+    [JLShellWindowChrome requestOnWindow:window owner:_chromeOwner titlebar:_titlebar];
 }
 
 - (void)restoreChrome {
     NSWindow* window = _chromeWindow;
     _chromeWindow = nil;
     if (!window) return;
-    // Undo only what the shell changed; the window may have gained other
-    // style bits (full screen) in the meantime.
-    if (_addedFullSizeContent) window.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
-    window.titlebarAppearsTransparent = _savedTitlebarTransparent;
-    window.titleVisibility = _savedTitleVisibility;
-    JLShellLog(@"chrome: restored");
+    [[JLShellWindowChrome chromeOfWindow:window] releaseOwner:_chromeOwner];
 }
 
 - (NSMenu*)menuForEvent:(NSEvent*)event {
@@ -315,6 +313,7 @@ static void JLShellShowPreferences(void) {
     BOOL _widthRetryPending;
     BOOL _applyPending;
     BOOL _openPaneAfterApply; // a pane mode chosen from a menu opens the pane once applied
+    BOOL _chromeLogPending;   // meter=1: a measurement line is scheduled
 }
 
 - (instancetype)initWithParameters:(NSDictionary<NSString*, NSString*>*)parameters {
@@ -348,7 +347,7 @@ static void JLShellShowPreferences(void) {
     _plan = jlshell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     _holdingColumn = _plan.controlsColumn;
     _look = [self currentLookFor:_plan];
-    root.fullBleed = _plan.fullBleed;
+    root.titlebar = _plan.titlebar;
 
     if (_plan.meter) {
         JLShellEnableFileLog();
@@ -388,6 +387,11 @@ static void JLShellShowPreferences(void) {
                                                name:JLShellSettingsChangedNotification
                                              object:nil];
     if (!_plan.tabs) {
+        // The window's titlebar (Compact's toolbar, a yield) and its buttons.
+        [NSNotificationCenter.defaultCenter addObserver:self
+                                               selector:@selector(windowChromeChanged:)
+                                                   name:JLShellWindowChromeDidChangeNotification
+                                                 object:nil];
         // Reduce Transparency switches the look; Increase Contrast the hairline.
         [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
                                                            selector:@selector(accessibilityDisplayOptionsChanged:)
@@ -413,7 +417,7 @@ static void JLShellShowPreferences(void) {
     NSString* mode = _plan.tabs ? @"tabs mode"
                                 : [NSString stringWithFormat:@"window mode, preset=%s, look=%@",
                                    jlshell::presetToStored(_preset), JLShellLookText(_plan, _look)];
-    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ pane mode=%@ drawers sidebar=%@ inspector=%@ full-bleed=%@ meter=%@",
+    JLShellLog([NSString stringWithFormat:@"%s starting (%@): sidebar=%@%@ pages=%@ inspector=%@%@ controls=%@ seekbar=%@ pane=%@ pane mode=%@ drawers sidebar=%@ inspector=%@ titlebar=%s meter=%@",
                 SHELL_VERSION, mode,
                 JLShellRegionText(_plan.sidebar), (_plan.sidebar && !_plan.sidebarShown) ? @" (hidden)" : @"",
                 pages.count ? [pages componentsJoinedByString:@","] : @"none",
@@ -422,7 +426,7 @@ static void JLShellShowPreferences(void) {
                 JLShellBandRegionText(_plan.seekbar, _plan.seekbarEdge), JLShellListText(_plan.pane),
                 [self paneModeText],
                 JLShellListText(_plan.sidebarDrawer), JLShellListText(_plan.inspectorDrawer),
-                _plan.fullBleed ? @"on" : @"off", _plan.meter ? @"on" : @"off"]);
+                jlshell::titlebarToStored(_plan.titlebar), _plan.meter ? @"on" : @"off"]);
 
     if (_plan.meter) {
         // What the core actually passes (user keys only, or more?).
@@ -439,7 +443,7 @@ static void JLShellShowPreferences(void) {
     }
 
     if (!_plan.tabs) {
-        if (_layout.chromeGiven) JLShellLog(@"chrome= is ignored; full-bleed is in Preferences");
+        if (_layout.chromeGiven) JLShellLog(@"chrome= is ignored; the titlebar is in Preferences");
         if (_preset != jlshell::Preset::LayoutLine && jlshell::hasRegionKeys(_layout)) {
             JLShellLog(@"layout line region settings ignored: preset is not From the layout line");
         }
@@ -833,7 +837,7 @@ static void JLShellShowPreferences(void) {
 
     // Apply order: Chrome, Restyle, controls detach, Sidebar, Inspector,
     // drawers, Pages, bands and controls, Pane.
-    if (changes & jlshell::Chrome) [self applyFullBleed:target.fullBleed];
+    if (changes & jlshell::Chrome) [self applyTitlebar:target.titlebar];
     if (changes & jlshell::Restyle) [self applyLook:target];
     const unsigned controlsDetach = jlshell::Controls | jlshell::Band | jlshell::SidebarShown | jlshell::SidebarElement |
                                     jlshell::InspectorShown | jlshell::InspectorElement;
@@ -881,9 +885,9 @@ static void JLShellShowPreferences(void) {
         _openPaneAfterApply = NO;
         if (_column.hasPane && !_column.paneOpen) [_column togglePane:nil];
     }
-    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ full-bleed=%@ controls=%@ pane mode=%@ pane=%@)",
+    JLShellLog([NSString stringWithFormat:@"apply: %s (preset=%s look=%@ titlebar=%s controls=%@ pane mode=%@ pane=%@)",
                 jlshell::describeChanges(changes).c_str(), jlshell::presetToStored(settings.preset),
-                JLShellLookText(target, _look), target.fullBleed ? @"on" : @"off",
+                JLShellLookText(target, _look), jlshell::titlebarToStored(target.titlebar),
                 JLShellControlsText(target, _preset, _controlsPlace), [self paneModeText], [self paneStateText]]);
     // As on the start line, whenever the list changes ("none" once it empties).
     if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
@@ -977,14 +981,51 @@ static void JLShellShowPreferences(void) {
     }
 }
 
-- (void)applyFullBleed:(BOOL)on {
+/// The shell's titlebar request: a new one (it becomes the window's latest,
+/// and a Compact one re-arms after a yield), or none for Standard.
+- (void)applyTitlebar:(jlshell::Titlebar)titlebar {
     JLShellRootView* root = (JLShellRootView*)self.view;
-    root.fullBleed = on;
-    if (on) {
-        [root applyChrome];
-    } else {
-        [root restoreChrome];
-    }
+    root.titlebar = titlebar;
+    [root applyChrome];
+}
+
+/// The window's titlebar or its measurements changed (UI/JLShellWindowChrome.h).
+- (void)windowChromeChanged:(NSNotification*)notification {
+    if (notification.object != self.view.window || _plan.tabs) return;
+    if (_plan.meter) [self scheduleChromeMeasurementLog];
+}
+
+/// meter=1: one line per change, a turn later so the layout has settled:
+/// the record's measurements, the root's safe-area top and the window
+/// buttons in root coordinates (y from the root's top).
+- (void)scheduleChromeMeasurementLog {
+    if (_chromeLogPending) return;
+    _chromeLogPending = YES;
+    __weak JLShellController* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        JLShellController* strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_chromeLogPending = NO;
+        [strongSelf logChromeMeasurements];
+    });
+}
+
+- (NSString*)rootRectText:(NSRect)windowRect {
+    if (NSIsEmptyRect(windowRect)) return @"none";
+    NSView* root = self.view;
+    const NSRect r = [root convertRect:windowRect fromView:nil];
+    const CGFloat top = root.isFlipped ? NSMinY(r) : NSHeight(root.bounds) - NSMaxY(r);
+    return [NSString stringWithFormat:@"x %.0f-%.0f y %.0f-%.0f", NSMinX(r), NSMaxX(r), top, top + NSHeight(r)];
+}
+
+- (void)logChromeMeasurements {
+    NSView* root = self.view;
+    JLShellWindowChrome* chrome = root.window ? [JLShellWindowChrome chromeOfWindow:root.window] : nil;
+    if (!chrome) return;
+    [root.window layoutIfNeeded];
+    JLShellLog([NSString stringWithFormat:@"chrome measured: %@; root safe area top %.0f; buttons in root: close %@, miniaturize %@, zoom %@",
+                [chrome measurementText], root.safeAreaInsets.top, [self rootRectText:chrome.closeButtonFrame],
+                [self rootRectText:chrome.miniaturizeButtonFrame], [self rootRectText:chrome.zoomButtonFrame]]);
 }
 
 - (void)applySide:(BOOL)inspector target:(const jlshell::ShellPlan&)target elementChanged:(BOOL)elementChanged {

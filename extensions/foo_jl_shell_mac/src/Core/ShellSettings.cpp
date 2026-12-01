@@ -80,6 +80,7 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kShowSidebar, true},
         {keys::kShowInspector, true},
         {keys::kFullBleed, true},
+        {keys::kTitlebar, false},
         {keys::kAppearance, false},
         {keys::kVisElements, false},
         {keys::kSidebarDrawer, false},
@@ -219,6 +220,19 @@ const char* controlsPlaceToStored(ControlsPlace place) {
     return "bar";
 }
 
+const char* titlebarToStored(Titlebar titlebar) {
+    switch (titlebar) {
+        case Titlebar::Standard: return "standard";
+        case Titlebar::Compact: return "compact";
+        case Titlebar::FullBleed: break;
+    }
+    return "full_bleed";
+}
+
+bool fullBleedFlagFor(Titlebar titlebar) {
+    return titlebar != Titlebar::Standard;
+}
+
 std::string joinedTitles(const std::vector<std::string>& titles) {
     std::string out;
     for (size_t i = 0; i < titles.size(); ++i) {
@@ -287,7 +301,14 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
 
     settings.sidebar = readBool(stored, keys::kShowSidebar, settings.sidebar);
     settings.inspector = readBool(stored, keys::kShowInspector, settings.inspector);
-    settings.fullBleed = readBool(stored, keys::kFullBleed, settings.fullBleed);
+    // The titlebar choice; without a valid one, the legacy full_bleed int.
+    settings.titlebar = readBool(stored, keys::kFullBleed, true) ? Titlebar::FullBleed : Titlebar::Standard;
+    if (const std::string* value = findValue(stored, keys::kTitlebar)) {
+        const std::string text = trimmed(*value);
+        if (text == "standard") settings.titlebar = Titlebar::Standard;
+        else if (text == "full_bleed") settings.titlebar = Titlebar::FullBleed;
+        else if (text == "compact") settings.titlebar = Titlebar::Compact;
+    }
 
     if (const std::string* value = findValue(stored, keys::kVisElements)) {
         const std::string text = trimmed(*value);

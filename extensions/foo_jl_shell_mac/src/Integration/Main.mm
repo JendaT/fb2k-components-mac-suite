@@ -9,6 +9,7 @@
 
 #import "../UI/JLShellController.h"
 #import "../UI/JLShellHost.h"
+#import "../UI/JLShellWindowChrome.h"
 #include <foobar2000/SDK/foobar2000.h>
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
@@ -66,5 +67,19 @@ public:
 };
 
 FB2K_SERVICE_FACTORY(jl_shell_ui_element);
+
+/// On quit, the toolbars Compact hid are shown again before foobar2000
+/// saves its window state, and shells drop their service callbacks.
+class jl_shell_initquit : public initquit {
+public:
+    void on_init() override {}
+    void on_quit() override {
+        @autoreleasepool {
+            JLShellBeginQuit();
+        }
+    }
+};
+
+FB2K_SERVICE_FACTORY(jl_shell_initquit);
 
 } // namespace
