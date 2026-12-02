@@ -152,13 +152,14 @@ inline CGFloat pillWidthForTextWidth(CGFloat textWidth) {
     return kPillPadH + textWidth + 4 + kPillChevronWidth + kPillPadH;
 }
 
-/// Header row: [profile] [centered pills] [reload] [link].
+/// Header row: [profile] [pills] [slideshow] [reload] [link].
 /// Text widths are measured by the caller (fonts are AppKit); unused
 /// pill rects come back as NSZeroRect.
 struct HeaderGeometry {
     NSRect profileImageRect;
     NSRect linkButtonRect;
     NSRect reloadButtonRect;
+    NSRect slideshowButtonRect;
     NSRect viewModePillRect;
     NSRect periodPillRect;       // charts mode only
     NSRect typePillRect;         // charts mode only
@@ -177,11 +178,16 @@ inline HeaderGeometry headerGeometry(CGFloat topY, CGFloat width, bool chartsMod
                                   kHeaderButtonSize, kHeaderButtonSize);
     h.reloadButtonRect = NSMakeRect(h.linkButtonRect.origin.x - kHeaderButtonSize - kHeaderButtonGap,
                                     buttonY, kHeaderButtonSize, kHeaderButtonSize);
+    h.slideshowButtonRect = NSMakeRect(h.reloadButtonRect.origin.x - kHeaderButtonSize - kHeaderButtonGap,
+                                       buttonY, kHeaderButtonSize, kHeaderButtonSize);
 
-    // Pills are centered in the space between profile image and buttons
+    // Pills are centered in the space between profile image and buttons.
+    // When they don't fit, the row starts at the nav area and runs right
+    // (under the buttons, which draw and hit-test first) rather than over
+    // the profile image.
     CGFloat navAreaStart = kPadding + kProfileImageSize + kHeaderSpacing;
     CGFloat navAreaWidth = width - kProfileImageSize - kHeaderSpacing -
-                           (kHeaderButtonSize * 2 + kHeaderButtonGap) - kHeaderSpacing;
+                           (kHeaderButtonSize * 3 + kHeaderButtonGap * 2) - kHeaderSpacing;
     CGFloat navAreaCenterX = navAreaStart + navAreaWidth / 2;
     CGFloat pillY = topY + kHeaderRowHeight / 2 - kPillHeight / 2;
 
@@ -195,7 +201,7 @@ inline HeaderGeometry headerGeometry(CGFloat topY, CGFloat width, bool chartsMod
         CGFloat periodPillWidth = pillWidthForTextWidth(periodTextWidth);
         CGFloat typePillWidth = pillWidthForTextWidth(typeTextWidth);
         CGFloat totalWidth = viewModePillWidth + kPillGap + periodPillWidth + kPillGap + typePillWidth;
-        CGFloat startX = navAreaCenterX - totalWidth / 2;
+        CGFloat startX = MAX(navAreaStart, navAreaCenterX - totalWidth / 2);
 
         h.viewModePillRect = NSMakeRect(startX, pillY, viewModePillWidth, kPillHeight);
         h.periodPillRect = NSMakeRect(NSMaxX(h.viewModePillRect) + kPillGap, pillY,
@@ -206,7 +212,7 @@ inline HeaderGeometry headerGeometry(CGFloat topY, CGFloat width, bool chartsMod
         // [Tracks v] [Show: 10 v]
         CGFloat countPillWidth = pillWidthForTextWidth(trackCountTextWidth);
         CGFloat totalWidth = viewModePillWidth + kPillGap + countPillWidth;
-        CGFloat startX = navAreaCenterX - totalWidth / 2;
+        CGFloat startX = MAX(navAreaStart, navAreaCenterX - totalWidth / 2);
 
         h.viewModePillRect = NSMakeRect(startX, pillY, viewModePillWidth, kPillHeight);
         h.trackCountPillRect = NSMakeRect(NSMaxX(h.viewModePillRect) + kPillGap, pillY,
