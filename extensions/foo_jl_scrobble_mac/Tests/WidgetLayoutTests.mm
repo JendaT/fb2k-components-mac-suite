@@ -3,13 +3,15 @@
 //  foo_jl_scrobble_mac
 //
 //  Unit tests for WidgetLayoutMath (album size solver, grid/bubble
-//  geometry, aspect-fill crop, scroll clamping, footer text).
+//  geometry, aspect-fill crop, scroll clamping, footer text) and
+//  WidgetSlideshow (next screen, screen mask, intervals).
 //  Compiled standalone (Foundation only); gating phase of
 //  Scripts/build.sh.
 //
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/WidgetLayoutMath.h"
+#import "../src/Core/WidgetSlideshow.h"
 
 #include <string>
 
@@ -175,6 +177,15 @@ int main(void) {
         CHECK_NEAR(NSMaxX(h.linkButtonRect), kPadding + 500, "link at right edge");
         CHECK_NEAR(NSMaxX(h.reloadButtonRect), h.linkButtonRect.origin.x - kHeaderButtonGap,
                    "reload left of link");
+        CHECK_NEAR(NSMaxX(h.slideshowButtonRect), h.reloadButtonRect.origin.x - kHeaderButtonGap,
+                   "slideshow left of reload");
+        CHECK_NEAR(h.slideshowButtonRect.size.width, kHeaderButtonSize, "slideshow button size");
+        CHECK_NEAR(h.slideshowButtonRect.origin.y, h.reloadButtonRect.origin.y,
+                   "buttons share a row");
+        CHECK(!NSIntersectsRect(h.slideshowButtonRect, h.reloadButtonRect) &&
+              !NSIntersectsRect(h.reloadButtonRect, h.linkButtonRect) &&
+              !NSIntersectsRect(h.slideshowButtonRect, h.linkButtonRect),
+              "button rects don't overlap");
 
         CHECK_NEAR(h.viewModePillRect.size.width, pillWidthForTextWidth(40), "view mode width");
         CHECK_NEAR(h.periodPillRect.size.width, pillWidthForTextWidth(45), "period width");
@@ -189,9 +200,11 @@ int main(void) {
         // Pills centered in the nav area between profile and buttons
         CGFloat navStart = kPadding + kProfileImageSize + kHeaderSpacing;
         CGFloat navWidth = 500 - kProfileImageSize - kHeaderSpacing -
-                           (kHeaderButtonSize * 2 + kHeaderButtonGap) - kHeaderSpacing;
+                           (kHeaderButtonSize * 3 + kHeaderButtonGap * 2) - kHeaderSpacing;
         CGFloat pillsCenter = (h.viewModePillRect.origin.x + NSMaxX(h.typePillRect)) / 2;
         CHECK_NEAR(pillsCenter, navStart + navWidth / 2, "pill row centered in nav area");
+        CHECK(NSMaxX(h.typePillRect) <= h.slideshowButtonRect.origin.x,
+              "pills end before the buttons at 500pt");
 
         CHECK_NEAR(h.headerEndY, kPadding + kHeaderRowHeight + kHeaderSpacing, "header end");
 
@@ -208,6 +221,119 @@ int main(void) {
         CHECK_NEAR(h.trackCountPillRect.size.width, pillWidthForTextWidth(52), "count pill width");
         CHECK_NEAR(h.trackCountPillRect.origin.x, NSMaxX(h.viewModePillRect) + kPillGap,
                    "count pill follows view mode pill");
+    }
+
+    // --- Header geometry: narrow width keeps pills off the profile image ---
+    {
+        g_context = "header-narrow";
+        CGFloat navStart = kPadding + kProfileImageSize + kHeaderSpacing;
+
+        // Charts pills (221pt) are wider than the 90pt nav area at width 200
+        HeaderGeometry h = headerGeometry(kPadding, 200, true, 40, 45, 44, 0);
+        CHECK_NEAR(h.viewModePillRect.origin.x, navStart, "charts row clamped to nav start");
+        CHECK(h.viewModePillRect.origin.x >= NSMaxX(h.profileImageRect),
+              "charts row right of the profile image");
+        CHECK_NEAR(h.typePillRect.origin.x, NSMaxX(h.periodPillRect) + kPillGap,
+                   "clamped row keeps its spacing");
+        CHECK_NEAR(NSMaxX(h.linkButtonRect), kPadding + 200, "link still at right edge");
+
+        HeaderGeometry t = headerGeometry(kPadding, 200, false, 40, 0, 0, 52);
+        CHECK_NEAR(t.viewModePillRect.origin.x, navStart, "tracks row clamped to nav start");
+
+        // Pills that fit stay centered
+        HeaderGeometry fits = headerGeometry(kPadding, 200, false, 10, 0, 0, 10);
+        CGFloat navWidth = 200 - kProfileImageSize - kHeaderSpacing -
+                           (kHeaderButtonSize * 3 + kHeaderButtonGap * 2) - kHeaderSpacing;
+        CGFloat center = (fits.viewModePillRect.origin.x + NSMaxX(fits.trackCountPillRect)) / 2;
+        CHECK_NEAR(center, navStart + navWidth / 2, "narrow pills that fit stay centered");
+    }
+
+    // --- Slideshow: next screen ---
+    {
+        using namespace WidgetSlideshow;
+        g_context = "slideshow-next";
+        int all = kAllScreensMask;
+
+        CHECK(nextScreen(RecentTracks, all, true) == TopAlbums, "tracks -> albums");
+        CHECK(nextScreen(TopAlbums, all, true) == TopArtists, "albums -> artists");
+        CHECK(nextScreen(TopArtists, all, true) == TopTracks, "artists -> top tracks");
+        CHECK(nextScreen(TopTracks, all, true) == RecentTracks, "wraps to recent tracks");
+
+        // Single screen: nothing else qualifies
+        CHECK(nextScreen(TopArtists, screenBit(TopArtists), true) == TopArtists,
+              "single screen stays");
+
+        // Gaps are skipped
+        int gaps = screenBit(RecentTracks) | screenBit(TopTracks);
+        CHECK(nextScreen(RecentTracks, gaps, true) == TopTracks, "skips unchecked screens");
+        CHECK(nextScreen(TopTracks, gaps, true) == RecentTracks, "gap wrap");
+
+        // Current screen not in the mask
+        CHECK(nextScreen(TopAlbums, gaps, true) == TopTracks, "current not in mask");
+        CHECK(nextScreen(TopArtists, screenBit(TopAlbums), true) == TopAlbums,
+              "moves to the only checked screen");
+
+        // Charts disallowed (Show Stats off)
+        CHECK(nextScreen(TopAlbums, all, false) == RecentTracks, "charts skipped");
+        CHECK(nextScreen(RecentTracks, all, false) == RecentTracks,
+              "only recent tracks left: stays");
+        CHECK(nextScreen(RecentTracks, screenBit(TopAlbums) | screenBit(TopTracks), false) ==
+              RecentTracks, "no screen qualifies: stays");
+        CHECK(nextScreen(TopArtists, screenBit(TopAlbums), false) == TopArtists,
+              "no screen qualifies on a chart screen: stays");
+    }
+
+    // --- Slideshow: screen mapping and mask ---
+    {
+        using namespace WidgetSlideshow;
+        g_context = "slideshow-mask";
+
+        CHECK(screenFor(true, 2) == RecentTracks, "tracks mode ignores chart type");
+        CHECK(screenFor(false, 0) == TopAlbums, "albums");
+        CHECK(screenFor(false, 1) == TopArtists, "artists");
+        CHECK(screenFor(false, 2) == TopTracks, "top tracks");
+        CHECK(screenFor(false, 7) == TopAlbums, "out-of-range type falls back to albums");
+        CHECK(chartTypeForScreen(TopArtists) == 1, "screen -> chart type");
+        CHECK(isChartScreen(TopAlbums) && !isChartScreen(RecentTracks), "chart screen test");
+
+        CHECK(toggledMask(kAllScreensMask, TopArtists) == 0xB, "uncheck one");
+        CHECK(toggledMask(0xB, TopArtists) == kAllScreensMask, "check it again");
+        CHECK(toggledMask(screenBit(TopTracks), TopTracks) == screenBit(TopTracks),
+              "last checked screen stays checked");
+        CHECK(toggledMask(screenBit(TopTracks), RecentTracks) ==
+              (screenBit(TopTracks) | screenBit(RecentTracks)), "check a second screen");
+        CHECK(toggledMask(0x3, 9) == 0x3, "unknown screen ignored");
+
+        CHECK(sanitizeMask(0) == kAllScreensMask, "empty mask means all");
+        CHECK(sanitizeMask(0x5) == 0x5, "valid mask kept");
+        CHECK(sanitizeMask(0x30) == kAllScreensMask, "unknown bits only means all");
+        CHECK(sanitizeMask(0x32) == 0x2, "unknown bits dropped");
+        CHECK(sanitizeMask(-1) == kAllScreensMask, "negative keeps known bits");
+    }
+
+    // --- Slideshow: intervals ---
+    {
+        using namespace WidgetSlideshow;
+        g_context = "slideshow-interval";
+
+        CHECK(kSlideshowIntervalCount == 12, "twelve choices");
+        CHECK(sanitizeInterval(30) == 30, "default kept");
+        CHECK(sanitizeInterval(5) == 5, "shortest kept");
+        CHECK(sanitizeInterval(3600) == 3600, "hour kept");
+        CHECK(sanitizeInterval(0) == kDefaultInterval, "zero -> default");
+        CHECK(sanitizeInterval(7) == kDefaultInterval, "unlisted -> default");
+        CHECK(sanitizeInterval(-60) == kDefaultInterval, "negative -> default");
+        CHECK(kDefaultInterval == 30, "default is 30 s");
+
+        CHECK_EQSTR(intervalLabel(5), @"5 s", "5 s");
+        CHECK_EQSTR(intervalLabel(30), @"30 s", "30 s");
+        CHECK_EQSTR(intervalLabel(60), @"1 min", "1 min");
+        CHECK_EQSTR(intervalLabel(240), @"4 min", "4 min");
+        CHECK_EQSTR(intervalLabel(600), @"10 min", "10 min");
+        CHECK_EQSTR(intervalLabel(3600), @"1 hour", "1 hour");
+        for (int i = 0; i < kSlideshowIntervalCount; i++) {
+            CHECK(intervalLabel(kSlideshowIntervals[i]).length > 0, "every choice has a label");
+        }
     }
 
     // --- Content geometry: track rows with scrolling ---
