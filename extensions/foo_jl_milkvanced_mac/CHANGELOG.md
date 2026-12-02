@@ -12,6 +12,7 @@
 - **Similar presets**: Changes stay within the current style folder until all of it has been shown, then a sibling style, then another category; toggle "Keep to similar presets" in Preferences (on by default).
 - **Similar by settings (experimental)**: "Similar by: Preset settings" in Preferences picks the next preset among the 5 whose base settings (motion, echo, colour, waves, shapes, shaders) are closest to the current one.
 - **Shown presets remembered**: Similar and shuffle changes skip presets already shown in earlier sessions until the whole pack has been seen (kept in milkvanced-shown.bin; starts fresh when the preset folder changes).
+- **Missing textures**: Presets whose shaders use image textures that aren't installed are skipped; the console reports how many, and adding the textures brings them back after a restart.
 - **MilkDrop timing**: Auto-advance defaults to 16 s plus a random 0-10 s per preset ("Random extra" in Preferences, 0-30 s); → ← R changes blend over 1.7 s.
 
 ### Changed

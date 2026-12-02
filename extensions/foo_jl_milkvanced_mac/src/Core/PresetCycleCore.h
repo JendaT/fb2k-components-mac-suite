@@ -88,6 +88,31 @@ struct PresetCycle {
     void setCandidateChooser(std::function<size_t(size_t)> chooser) { chooser_ = std::move(chooser); }
     size_t folderCount() const { return folders_.size(); }
     int folderOf(int idx) const { return (idx >= 0 && idx < (int)folderOf_.size()) ? folderOf_[idx] : -1; }
+    // Presets that must never be picked (e.g. missing textures); skipped exactly like
+    // failed ones. Ignored (returns 0) when it would leave nothing usable or the size
+    // does not match. Moves the current index off an excluded preset. Returns the count.
+    size_t setExcluded(const std::vector<bool> &flags) {
+        if (flags.size() != paths_.size()) return 0;
+        size_t count = 0;
+        bool anyUsable = false;
+        for (size_t i = 0; i < flags.size(); i++) {
+            if (flags[i]) count++;
+            else if (!failed_[i]) anyUsable = true;
+        }
+        if (count == 0 || !anyUsable) return 0;
+        excluded_ = flags;
+        for (size_t i = 0; i < flags.size(); i++) if (flags[i]) failed_[i] = true;
+        if (current_ >= 0 && failed_[current_]) {
+            int n = (int)paths_.size();
+            for (int k = 1; k <= n; k++) {
+                int idx = (current_ + k) % n;
+                if (!failed_[idx]) { current_ = idx; break; }
+            }
+        }
+        return count;
+    }
+    bool isExcluded(int idx) const { return idx >= 0 && idx < (int)excluded_.size() && excluded_[idx]; }
+
     // Shown set (persisted across restarts by the caller). Used by similar mode and
     // shuffle/random picks; shownVersion() changes whenever the set does.
     std::vector<int> shownIndices() const {
@@ -360,7 +385,8 @@ private:
     }
 
     std::vector<std::string> paths_;
-    std::vector<bool> failed_;
+    std::vector<bool> failed_;                // load failures and excluded presets
+    std::vector<bool> excluded_;              // setExcluded() flags (empty when none)
     std::vector<bool> shown_;
     std::vector<int> history_;
     std::vector<int> folderOf_;               // preset -> folder id

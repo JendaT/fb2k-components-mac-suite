@@ -26,6 +26,7 @@
 #include "../Core/PresetCycleCore.h"
 #include "../Core/PresetFeaturesCore.h"
 #include "../Core/ShownStoreCore.h"
+#include "../Core/TextureCheckCore.h"
 #include "../Core/RenderGateCore.h"
 #include "../Core/TransitionCore.h"
 
@@ -66,6 +67,27 @@ struct ShownState {
 };
 ShownState g_shown;
 const double kShownSaveInterval = 30.0;
+
+// Everything the background scan hands to the main thread.
+struct ScanResult {
+    std::shared_ptr<std::vector<std::string>> paths;   // sorted
+    std::vector<uint64_t> hashes;                      // stable hash per path
+    uint64_t folderHash = 0;
+    std::vector<uint64_t> stored;                      // shown hashes from the file
+    std::vector<bool> missingTextures;                 // per path: samples an image that isn't installed
+    std::vector<float> features;                       // normalised table, only when requested
+};
+
+// Reads a preset whole (capped) into buf; false when unreadable.
+bool MVReadPreset(const std::string &path, std::string &buf, size_t cap) {
+    FILE *f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    buf.resize(cap);
+    size_t n = fread(&buf[0], 1, cap, f);
+    fclose(f);
+    buf.resize(n);
+    return true;
+}
 
 // Writes atomically (temp file + rename). Plain file I/O: safe after on_quit.
 void MVSaveShown(bool force) {
@@ -955,9 +977,11 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _scannedFolder = folder;
     NSUInteger generation = ++_scanGeneration;
     NSString *shownPath = MVShownFilePath();
+    BOOL wantFeatures = MVSimilarPresets() && MVSimilarBy() == MVSimilarBySettings;
     __weak MVVisualizerView *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         auto paths = std::make_shared<std::vector<std::string>>();
+        milk::TextureIndex textures;
         NSURL *root = [NSURL fileURLWithPath:folder isDirectory:YES];
         NSDirectoryEnumerator *e = [[NSFileManager defaultManager]
                        enumeratorAtURL:root
@@ -966,38 +990,57 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
                           errorHandler:^BOOL(NSURL *, NSError *) { return YES; }];
         for (NSURL *url in e) {
             NSString *ext = url.pathExtension.lowercaseString;
-            if (![ext isEqualToString:@"milk"] && ![ext isEqualToString:@"prjm"]) continue;
+            BOOL preset = [ext isEqualToString:@"milk"] || [ext isEqualToString:@"prjm"];
+            const char *p = url.path.UTF8String;
+            if (!p) continue;
+            std::string texBase = preset ? std::string() : milk::textureBaseName(p);
+            if (!preset && texBase.empty()) continue;
             NSNumber *isFile = nil;
             [url getResourceValue:&isFile forKey:NSURLIsRegularFileKey error:nil];
             if (!isFile.boolValue) continue;
-            const char *p = url.path.UTF8String;
-            if (p) paths->push_back(p);
+            if (preset) paths->push_back(p);
+            else textures.add(texBase);   // same files projectM's texture search finds
         }
-        auto sorted = std::make_shared<std::vector<std::string>>(milk::sortPresetPaths(std::move(*paths)));
+        auto r = std::make_shared<ScanResult>();
+        r->paths = std::make_shared<std::vector<std::string>>(milk::sortPresetPaths(std::move(*paths)));
         std::string folderUTF8 = folder.UTF8String ?: "";
-        auto hashes = std::make_shared<std::vector<uint64_t>>(milk::presetPathHashes(*sorted, folderUTF8));
-        uint64_t folderHash = milk::fnv1a64(folderUTF8);
-        auto stored = std::make_shared<std::vector<uint64_t>>();
+        r->hashes = milk::presetPathHashes(*r->paths, folderUTF8);
+        r->folderHash = milk::fnv1a64(folderUTF8);
         NSData *file = [NSData dataWithContentsOfFile:shownPath];
-        if (file.length) milk::deserializeShown(std::string((const char *)file.bytes, file.length), folderHash, *stored);
+        if (file.length) milk::deserializeShown(std::string((const char *)file.bytes, file.length), r->folderHash, r->stored);
+
+        // One read per preset: missing textures (whole file) and, when wanted, settings features.
+        const auto &list = *r->paths;
+        r->missingTextures.assign(list.size(), false);
+        std::vector<milk::PresetFeatures> feats(wantFeatures ? list.size() : 0);
+        std::string buf;
+        for (size_t i = 0; i < list.size(); i++) {
+            if (g_mvShutDown.load()) return;
+            if (!MVReadPreset(list[i], buf, milk::kTextureCheckMaxBytes)) continue;
+            r->missingTextures[i] = milk::presetNeedsMissingTexture(buf, textures);
+            if (wantFeatures)
+                feats[i] = milk::parsePresetFeatures(buf.size() > milk::kFeatureReadBytes ? buf.substr(0, milk::kFeatureReadBytes) : buf);
+        }
+        if (wantFeatures) r->features = milk::normalizePresetFeatures(feats);
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf mv_applyScan:sorted hashes:hashes folderHash:folderHash stored:stored
-                        generation:generation folder:folder];
+            [weakSelf mv_applyScan:r generation:generation folder:folder];
         });
     });
 }
 
-- (void)mv_applyScan:(std::shared_ptr<std::vector<std::string>>)sorted
-              hashes:(std::shared_ptr<std::vector<uint64_t>>)hashes
-          folderHash:(uint64_t)folderHash
-              stored:(std::shared_ptr<std::vector<uint64_t>>)stored
+- (void)mv_applyScan:(std::shared_ptr<ScanResult>)r
           generation:(NSUInteger)generation
               folder:(NSString *)folder {
     if (generation != _scanGeneration || _shutDown || g_mvShutDown.load()) return;
     [self mv_applyTextureSearchPath];
 
     uint32_t seed = (uint32_t)(uint64_t)([NSDate date].timeIntervalSince1970 * 1000.0);
+    auto sorted = r->paths;
     _cycle = std::make_unique<milk::PresetCycle>(*sorted, seed);
+    size_t skipped = _cycle->setExcluded(r->missingTextures);
+    if (skipped > 0)
+        FB2K_console_formatter() << "[MilkVanced] Skipping " << (unsigned)skipped << " presets with missing textures";
+    if (!r->features.empty()) _cycle->setFeatures(std::move(r->features), milk::kFeatureCount);
     _shuffle = MVShuffle();
     _cycle->setShuffle(_shuffle);
     _cycle->setSimilar(MVSimilarPresets());
@@ -1005,13 +1048,13 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
     _cycle->setLocked(g_presetLocked);
     _scanPaths = sorted;
     _featuresPending = NO;
-    _pathHashes = hashes;
-    _folderHash = folderHash;
-    if (!g_shown.loaded || g_shown.folderHash != folderHash) {
+    _pathHashes = std::make_shared<std::vector<uint64_t>>(std::move(r->hashes));
+    _folderHash = r->folderHash;
+    if (!g_shown.loaded || g_shown.folderHash != _folderHash) {
         // First list for this folder: take the file (empty when it was for another folder).
         g_shown.loaded = true;
-        g_shown.folderHash = folderHash;
-        g_shown.hashes = *stored;
+        g_shown.folderHash = _folderHash;
+        g_shown.hashes = r->stored;
         g_shown.dirty = false;
     }
     [self mv_importShown];
@@ -1035,7 +1078,10 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
         if (keep >= 0 && _cycle->setCurrent(keep)) return;   // still showing a preset from the new list
     }
     int last = _cycle->indexOf(MVLastPreset().UTF8String ?: "");
-    int idx = (last >= 0 && _cycle->setCurrent(last)) ? last : (_shuffle ? _cycle->randomAny() : _cycle->current());
+    int idx;
+    if (last >= 0 && _cycle->setCurrent(last)) idx = last;
+    else if (last >= 0 && _cycle->isExcluded(last)) idx = _cycle->skipFailed(last);   // next usable one
+    else idx = _shuffle ? _cycle->randomAny() : _cycle->current();
     if (!_pm || !_isActiveRenderer) {
         _needsInitialLoad = YES;   // the first layer draw creates projectM and loads it
         return;
