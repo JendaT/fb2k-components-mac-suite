@@ -4,8 +4,11 @@
 # copy here) is deliberate: a hand-copied duplicate drifts, and two runtime-only
 # defects have already escaped a `bash -n` check - `declare -A` on bash 3.2, and
 # a trailing && that made the script exit non-zero on success. The rendered
-# script runs under /bin/sh, as in production (bash 3.2 in POSIX mode, which
-# differs from plain bash, e.g. a failed `exec` redirection ends the shell).
+# script runs as `/bin/sh -c "<script>"`, exactly as NSTask launches it (bash
+# 3.2 in POSIX mode, which differs from plain bash, e.g. a failed `exec`
+# redirection ends the shell). -c matters too: `command exec 9>>file` made the
+# later `exit` spin forever under -c only, while a script file exited cleanly
+# (2026-12-02). runhelper's watchdog turns a hang into a failure.
 set -u
 SRC="${1:-src/Core/VolumeSyncService.mm}"
 T="$(mktemp -d -t plorgmig)"
@@ -45,6 +48,21 @@ s = s.replace('%%', '%')
 s = s.replace('pgrep -x foobar2000', 'pgrep -x plorgfaketest')
 sys.stdout.write(s)
 PY
+}
+
+runhelper() { # runhelper <script> [timeout_s]: run as production does, fail on a hang
+  local lim=$(( ${2:-180} * 10 )) n=0 p
+  /bin/sh -c "$(cat "$1")" & p=$!
+  while kill -0 "$p" 2>/dev/null; do
+    n=$((n+1))
+    if [ "$n" -gt "$lim" ]; then
+      kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
+      echo "  helper $(basename "$1") did not exit within ${2:-180} s: killed" >&2
+      return 124
+    fi
+    sleep 0.1
+  done
+  wait "$p"
 }
 
 mkdb() { # mkdb <path> <nrows>
@@ -89,7 +107,7 @@ BEFORE_SUM=$(sqlite3 "$DB" "SELECT count(*) FROM metadb;")
 sleep 2 & GONE=$!
 touch "$T/mark"
 render "$DB" "$T/m.sql" "$T/m.log" "$T/mark" "$GONE" 120 > "$T/s1.sh"
-/bin/sh "$T/s1.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s1.sh"; ck "exit status" "$?" "0"
 ck "rows migrated to NEW" "$(sqlite3 "$DB" "SELECT count(*) FROM metadb WHERE name LIKE '%NEWNEWNE%';")" "3000"
 ck "no rows left on OLD" "$(sqlite3 "$DB" "SELECT count(*) FROM metadb WHERE name LIKE '%OLDOLDOLD%';")" "0"
 ck "pre-existing live row NOT clobbered" "$(sqlite3 "$DB" "SELECT hex(info) FROM metadb WHERE name='mac-volume://NEWNEWNE-1111-1111-1111-111111111111/t1';")" "DEADBEEF"
@@ -111,7 +129,7 @@ sleep 1 & GONE2=$!
 FAKE=$(start_fake 6)
 touch "$T/mark2"
 render "$DB2" "$T/m2.sql" "$T/m2.log" "$T/mark2" "$GONE2" 3 > "$T/s2.sh"
-/bin/sh "$T/s2.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s2.sh"; ck "exit status" "$?" "0"
 ck "live DB untouched (still on OLD)" "$(sqlite3 "$DB2" "SELECT count(*) FROM metadb WHERE name LIKE '%OLDOLDOLD%';")" "100"
 ck "log says skipped" "$(grep -c 'Migration SKIPPED' "$T/m2.log")" "1"
 ck "no work file left" "$([ -e "$DB2.plorg-work" ] && echo yes || echo no)" "no"
@@ -128,7 +146,7 @@ render "$DB3" "$T/m3.sql" "$T/m3.log" "$T/mark3" "$GONE3" 120 > "$T/s3.sh"
 # as soon as the working copy appears, launch a real foobar2000-named process
 ( n=0; while [ ! -e "$DB3.plorg-work" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done; "$FAKEDIR/plorgfaketest" 8 & echo $! > "$T/f3.pid" ) &
 RACE=$!
-/bin/sh "$T/s3.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s3.sh"; ck "exit status" "$?" "0"
 wait "$RACE" 2>/dev/null
 ck "live DB untouched (still on OLD)" "$(sqlite3 "$DB3" "SELECT count(*) FROM metadb WHERE name LIKE '%OLDOLDOLD%';")" "12000"
 ck "live DB still readable" "$(sqlite3 "$DB3" 'PRAGMA quick_check;')" "ok"
@@ -147,7 +165,7 @@ touch "$T/mark4"
 render "$DB4" "$T/m4.sql" "$T/m4.log" "$T/mark4" "$GONE4" 120 > "$T/s4.sh"
 ( n=0; while [ ! -e "$DB4.plorg-work" ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n+1)); done; sleep 0.2; printf 'x' >> "$DB4" ) &
 RACE4=$!
-/bin/sh "$T/s4.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s4.sh"; ck "exit status" "$?" "0"
 wait "$RACE4" 2>/dev/null
 ck "log says swap skipped" "$(grep -c 'Swap SKIPPED' "$T/m4.log")" "1"
 ck "work copy discarded" "$([ -e "$DB4.plorg-work" ] && echo yes || echo no)" "no"
@@ -160,7 +178,7 @@ DB5="$T/db5.sqlite"; mkdb "$DB5" 100; mksql "$T/m5.sql"
 sleep 1 & GONE5=$!
 render "$DB5" "$T/m5.sql" "$T/m5.log" "$T/nomark5" "$GONE5" 120 \
   | sed 's|^avail=.*|avail=1|' > "$T/s5.sh"
-/bin/sh "$T/s5.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s5.sh"; ck "exit status" "$?" "0"
 ck "live DB untouched" "$(sqlite3 "$DB5" "SELECT count(*) FROM metadb WHERE name LIKE '%OLDOLDOLD%';")" "100"
 ck "log says skipped for space" "$(grep -c 'free to stage a copy' "$T/m5.log")" "1"
 
@@ -180,7 +198,7 @@ SIZE_BEFORE=$(stat -f%z "$DB6")
 sleep 1 & GONE6=$!
 touch "$T/mark6"
 render "$DB6" "$T/m6.sql" "$T/m6.log" "$T/mark6" "$GONE6" 120 > "$T/s6.sh"
-/bin/sh "$T/s6.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s6.sh"; ck "exit status" "$?" "0"
 ck "log reports compaction" "$(grep -c 'Compacted the working copy' "$T/m6.log")" "1"
 ck "file actually shrank" "$([ "$(stat -f%z "$DB6")" -lt "$SIZE_BEFORE" ] && echo yes || echo no)" "yes"
 ck "free pages reclaimed" "$([ "$(sqlite3 "$DB6" 'PRAGMA freelist_count;')" -lt "$FL" ] && echo yes || echo no)" "yes"
@@ -194,7 +212,7 @@ echo "=============================================================="
 DB7="$T/db7.sqlite"; mkdb "$DB7" 2000; mksql "$T/m7.sql"
 sleep 1 & GONE7=$!
 render "$DB7" "$T/m7.sql" "$T/m7.log" "$T/nomark7" "$GONE7" 120 > "$T/s7.sh"
-/bin/sh "$T/s7.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s7.sh"; ck "exit status" "$?" "0"
 ck "no compaction attempted" "$(grep -c 'Compacted the working copy' "$T/m7.log")" "0"
 ck "rows still migrated" "$(sqlite3 "$DB7" "SELECT count(*) FROM metadb WHERE name LIKE '%NEWNEWNE%';")" "2000"
 
@@ -222,8 +240,8 @@ DB8="$T/db8.sqlite"; mkdb "$DB8" 12000; mksql "$T/m8a.sql" slow; mksql "$T/m8b.s
 sleep 1 & GONE8=$!
 render "$DB8" "$T/m8a.sql" "$T/m8a.log" "$T/nomark8a" "$GONE8" 120 "$T/l8.lock" 60 > "$T/s8a.sh"
 render "$DB8" "$T/m8b.sql" "$T/m8b.log" "$T/nomark8b" "$GONE8" 120 "$T/l8.lock" 60 > "$T/s8b.sh"
-/bin/sh "$T/s8a.sh" & H8A=$!
-/bin/sh "$T/s8b.sh" & H8B=$!
+runhelper "$T/s8a.sh" & H8A=$!
+runhelper "$T/s8b.sh" & H8B=$!
 wait "$H8A"; ck "helper A exit status" "$?" "0"
 wait "$H8B"; ck "helper B exit status" "$?" "0"
 pair_checks "$DB8" "$T/m8a.log" "$T/m8b.log" 12000
@@ -239,7 +257,7 @@ HOLD9=$!
 sleep 1 & GONE9=$!
 touch "$T/mark9"
 render "$DB9" "$T/m9.sql" "$T/m9.log" "$T/mark9" "$GONE9" 120 "$T/l9.lock" 2 > "$T/s9.sh"
-/bin/sh "$T/s9.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s9.sh"; ck "exit status" "$?" "0"
 ck "log says it waited" "$(grep -c 'Waiting for another plorg migrator' "$T/m9.log")" "1"
 ck "log says it gave up on the lock" "$(grep -c 'still held the lock' "$T/m9.log")" "1"
 ck "never staged a copy" "$(grep -c 'Staged a' "$T/m9.log")" "0"
@@ -259,7 +277,7 @@ mkdir "$T/l10.lock.d"; echo "$DEAD10" > "$T/l10.lock.d/pid"
 sleep 1 & GONE10=$!
 render "$DB10" "$T/m10.sql" "$T/m10.log" "$T/nomark10" "$GONE10" 120 "$T/l10.lock" 10 | no_lockf > "$T/s10.sh"
 ck "seam: script no longer calls lockf" "$(grep -c '/usr/bin/lockf' "$T/s10.sh")" "0"
-/bin/sh "$T/s10.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s10.sh"; ck "exit status" "$?" "0"
 ck "log says stale lock taken over" "$(grep -c 'Took over a stale plorg migrator lock' "$T/m10.log")" "1"
 ck "migration completed" "$(grep -c 'Swap complete and verified' "$T/m10.log")" "1"
 ck "rows migrated to NEW" "$(nrows "$DB10" NEWNEWNE)" "500"
@@ -276,7 +294,7 @@ mkdir "$T/l11.lock.d"; echo "$LIVE11" > "$T/l11.lock.d/pid"
 sleep 1 & GONE11=$!
 touch "$T/mark11"
 render "$DB11" "$T/m11.sql" "$T/m11.log" "$T/mark11" "$GONE11" 120 "$T/l11.lock" 2 | no_lockf > "$T/s11.sh"
-/bin/sh "$T/s11.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s11.sh"; ck "exit status" "$?" "0"
 ck "log says it waited" "$(grep -c 'Waiting for another plorg migrator' "$T/m11.log")" "1"
 ck "log says it gave up on the lock" "$(grep -c 'still held the lock' "$T/m11.log")" "1"
 ck "live DB untouched (still on OLD)" "$(nrows "$DB11" OLDOLDOLD)" "100"
@@ -293,8 +311,8 @@ DB12="$T/db12.sqlite"; mkdb "$DB12" 12000; mksql "$T/m12a.sql" slow; mksql "$T/m
 sleep 1 & GONE12=$!
 render "$DB12" "$T/m12a.sql" "$T/m12a.log" "$T/nomark12a" "$GONE12" 120 "$T/l12.lock" 60 | no_lockf > "$T/s12a.sh"
 render "$DB12" "$T/m12b.sql" "$T/m12b.log" "$T/nomark12b" "$GONE12" 120 "$T/l12.lock" 60 | no_lockf > "$T/s12b.sh"
-/bin/sh "$T/s12a.sh" & H12A=$!
-/bin/sh "$T/s12b.sh" & H12B=$!
+runhelper "$T/s12a.sh" & H12A=$!
+runhelper "$T/s12b.sh" & H12B=$!
 wait "$H12A"; ck "helper A exit status" "$?" "0"
 wait "$H12B"; ck "helper B exit status" "$?" "0"
 pair_checks "$DB12" "$T/m12a.log" "$T/m12b.log" 12000
@@ -311,7 +329,7 @@ sleep 1 & GONE13=$!
 render "$DB13" "$T/m13.sql" "$T/m13.log" "$T/nomark13" "$GONE13" 120 \
   | sed 's|^if \[ -e "\$WORK-journal" \]; then$|: > "$WORK-journal"; &|' > "$T/s13.sh"
 ck "seam applied" "$(grep -c '^: > "$WORK-journal"; if' "$T/s13.sh")" "1"
-/bin/sh "$T/s13.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s13.sh"; ck "exit status" "$?" "0"
 ck "log says swap skipped for the journal" "$(grep -c 'Swap SKIPPED: the working copy has a leftover rollback journal' "$T/m13.log")" "1"
 ck "live DB untouched (still on OLD)" "$(nrows "$DB13" OLDOLDOLD)" "500"
 ck "live DB still readable" "$(sqlite3 "$DB13" 'PRAGMA quick_check;')" "ok"
@@ -329,7 +347,7 @@ sleep 1 & GONE14=$!
 render "$DB14" "$T/m14.sql" "$T/m14.log" "$T/nomark14" "$GONE14" 120 \
   | sed 's|^if \[ "\$(work_fingerprint)" != "\$WFP" \]; then$|printf x >> "$WORK"; &|' > "$T/s14.sh"
 ck "seam applied" "$(grep -c '^printf x >> "$WORK"; if' "$T/s14.sh")" "1"
-/bin/sh "$T/s14.sh"; ck "exit status" "$?" "0"
+runhelper "$T/s14.sh"; ck "exit status" "$?" "0"
 ck "log says swap skipped for the changed copy" "$(grep -c 'Swap SKIPPED: the working copy changed after its integrity check' "$T/m14.log")" "1"
 ck "original put back (still on OLD)" "$(nrows "$DB14" OLDOLDOLD)" "500"
 ck "live DB still readable" "$(sqlite3 "$DB14" 'PRAGMA quick_check;')" "ok"

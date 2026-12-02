@@ -1338,11 +1338,14 @@ public:
         @"sleep 1\n"
         // The lock, taken only now that our own fb2k is gone. 75 is lockf's
         // EX_TEMPFAIL (held elsewhere); any other failure means lockf cannot lock
-        // an fd here, so the mkdir lock is used instead. "command exec" keeps a
-        // failed redirection from killing the script in sh mode.
+        // an fd here, so the mkdir lock is used instead. A failed `exec`
+        // redirection ends a POSIX shell, so a subshell tries the open first.
+        // Never `command exec` here: under `/bin/sh -c` (bash 3.2, how NSTask
+        // runs this) it makes the script's later `exit` spin at 100% CPU
+        // forever, still holding the lock (2026-12-02).
         @"LOCKWAIT=%d\n"
         @"rc=1\n"
-        @"if [ -x /usr/bin/lockf ] && { command exec 9>>\"$LOCK\"; } 2>/dev/null; then\n"
+        @"if [ -x /usr/bin/lockf ] && ( exec 9>>\"$LOCK\" ) 2>/dev/null && { exec 9>>\"$LOCK\"; } 2>/dev/null; then\n"
         @"  /usr/bin/lockf -s -t 0 9; rc=$?\n"
         @"  if [ \"$rc\" -eq 75 ]; then\n"
         @"    note \"Waiting for another plorg migrator to finish (up to $LOCKWAIT s).\"\n"
