@@ -582,15 +582,19 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 ### [Unreleased]
 
 #### Added
+- **Slideshow**: Header button cycles through Recent Tracks and the top charts; right-click sets interval and screens.
 - **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names.
 
 #### Changed
+- **Reload icon**: Now the standard macOS refresh symbol.
 - **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
+- **Empty and error screens**: Header row stays visible above the message.
 - **About**: Shows the layout element name and preferences path; MIT license line replaces the copyright notice.
 - **Preferences title**: Same size as foobar2000's own page titles.
 
 #### Fixed
 - **Glass background**: The widget no longer goes blank once the style-switch animation ends.
+- **Fast switching**: A late reply no longer overwrites the screen now shown.
 
 ### [1.4.1] - 2026-10-12
 
