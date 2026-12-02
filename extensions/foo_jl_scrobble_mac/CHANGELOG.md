@@ -5,15 +5,23 @@ All notable changes to foo_jl_scrobble (Last.fm Scrobbler) will be documented in
 ## [Unreleased]
 
 ### Added
+- **Slideshow**: New header button cycles through Recent Tracks, Top Albums, Top Artists and Top Tracks; right-click sets the interval (5 s to 1 hour) and which screens are included.
 - **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names, ready to copy.
 
 ### Changed
+- **Reload icon**: Now the standard macOS refresh symbol.
 - **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
+- **Empty and error screens**: The header row stays visible above the message.
+- **Narrow widgets**: Header pills no longer cover the profile image.
+- **Show Stats in Tracks view**: Turning it off no longer replaces the recent tracks with "No listening data yet".
 - **About**: Shows the layout element name (`lastfm_scrobbler`) and the preferences path; the copyright notice is replaced by the MIT license line.
 - **Preferences title**: Same size as foobar2000's own page titles.
 
 ### Fixed
 - **Glass background**: The widget no longer goes blank once the style-switch animation ends.
+- **Fast switching**: A late reply no longer overwrites the screen now shown.
+- **Refresh in Tracks view**: Refresh Now and Chart Period no longer load charts while Recent Tracks is shown.
+- **Reload hover**: No longer stays highlighted after the pointer leaves the widget.
 
 ## [1.4.1] - 2026-10-12
 
