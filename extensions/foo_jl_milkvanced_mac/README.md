@@ -14,6 +14,7 @@ MilkVanced ships without presets. A good collection:
 
 1. Open https://github.com/projectM-visualizer/presets-cream-of-the-crop and choose Code → Download ZIP.
 2. Unzip it into the preset folder, keeping the subfolders.
+3. Many presets (about 1 in 5 in that pack) draw with image textures and show black or very dark without them. Download https://github.com/projectM-visualizer/presets-milkdrop-texture-pack the same way and put its `textures` folder inside the preset folder (any subfolder works; it is searched recursively). It covers about 80% of them; the rest use textures from individual authors that aren't in any common pack.
 
 The default folder is `~/Library/foobar2000-v2/milkvanced-presets/` (created on first use). Change it in Preferences → MilkVanced, which also sets auto-advance (5-300 s), its random extra, shuffle, beat changes and blend length.
 
