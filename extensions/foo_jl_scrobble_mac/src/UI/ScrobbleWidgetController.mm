@@ -430,6 +430,12 @@
 
     [[LastFmClient shared] fetchRecentTracks:auth.username limit:limit
         completion:^(NSArray<RecentTrack *> *tracks, NSError *error) {
+            // The widget moved on (to Charts or another count): leave it alone
+            if (self.currentViewMode != ScrobbleWidgetViewModeTracks ||
+                self.currentRecentTrackCount != limit) {
+                return;
+            }
+
             self.widgetView.isRefreshing = NO;
 
             if (error) {
@@ -466,6 +472,7 @@
         [[ScrobbleWidgetImageCache shared] downloadImageAtURL:url completion:^(NSImage *image) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf || !image) return;
+            if (strongSelf.currentViewMode != ScrobbleWidgetViewModeTracks) return;
             [strongSelf.loadedImages setObject:image forKey:url];
             strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
             [strongSelf.widgetView refreshDisplay];
@@ -516,6 +523,12 @@
     [_resultCache removeAllObjects];
 }
 
+/// True while the widget shows this chart (replies for others are only cached)
+- (BOOL)isShowingChartPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
+    return _currentViewMode == ScrobbleWidgetViewModeCharts &&
+           _currentPeriod == period && _currentType == type;
+}
+
 #pragma mark - Data Loading
 
 - (void)refreshStats {
@@ -527,6 +540,12 @@
 }
 
 - (void)refreshStatsKeepingContent:(BOOL)keepContent forceRefresh:(BOOL)forceRefresh {
+    // Recent Tracks has its own fetch; a chart reply would be ignored there
+    if (_currentViewMode == ScrobbleWidgetViewModeTracks) {
+        [self fetchRecentTracks];
+        return;
+    }
+
     if (!scrobble_config::isWidgetStatsEnabled()) {
         _widgetView.isRefreshing = NO;
         _widgetView.state = ScrobbleWidgetStateEmpty;
@@ -584,6 +603,15 @@
 
     // Fetch top items for current period and type
     LastFmTopAlbumsCompletion fetchCompletion = ^(NSArray<TopAlbum *> *albums, NSError *error) {
+        // The widget moved to another screen: cache the result (with its
+        // images) for later, but don't overwrite what is shown now
+        if (![self isShowingChartPeriod:fetchPeriod type:fetchType]) {
+            if (!error) {
+                [self loadAlbumImages:albums forPeriod:fetchPeriod type:fetchType];
+            }
+            return;
+        }
+
         // Clear refreshing state
         self.widgetView.isRefreshing = NO;
 
@@ -665,6 +693,8 @@
     }];
 }
 
+// Caches the result for its period/type and loads its images. The view
+// and _loadedImages are only touched while that chart is shown.
 - (void)loadAlbumImages:(NSArray<TopAlbum *> *)albums forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
     // Create cache entry for this fetch
     ScrobbleWidgetCacheEntry *cacheEntry = [[ScrobbleWidgetCacheEntry alloc] init];
@@ -675,6 +705,7 @@
 
     BOOL needsArtistScraping = (type == ScrobbleChartTypeArtists);
     BOOL needsAlbumImageForTracks = (type == ScrobbleChartTypeTracks);
+    NSMutableDictionary<NSURL*, NSImage*> *cachedImages = [NSMutableDictionary dictionary];
 
     for (TopAlbum *album in albums) {
         // For artists without API images, try scraping from website
@@ -695,35 +726,46 @@
         // Check cache first
         NSImage *cached = [[ScrobbleWidgetImageCache shared] cachedImageForURL:album.imageURL];
         if (cached) {
-            [_loadedImages setObject:cached forKey:album.imageURL];
+            cachedImages[album.imageURL] = cached;
             continue;
         }
 
         // Load asynchronously
-        NSURL *url = album.imageURL;
-        __weak typeof(self) weakSelf = self;
-        [[ScrobbleWidgetImageCache shared] downloadImageAtURL:url completion:^(NSImage *image) {
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf || !image) return;
-            [strongSelf.loadedImages setObject:image forKey:url];
-            strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
-            [strongSelf.widgetView refreshDisplay];
-
-            ScrobbleWidgetCacheEntry *entry = [strongSelf cachedEntryForPeriod:period type:type];
-            if (entry) {
-                entry.albumImages = [strongSelf.loadedImages copy];
-            }
-        }];
+        [self downloadChartImageAtURL:album.imageURL forPeriod:period type:type];
     }
 
-    // Update view with any cached images
-    if (_loadedImages.count > 0) {
-        _widgetView.albumImages = [_loadedImages copy];
-        [_widgetView refreshDisplay];
+    // Images already in the image cache
+    [self addChartImages:cachedImages forPeriod:period type:type];
+}
 
-        // Update cache entry with loaded images
-        cacheEntry.albumImages = [_loadedImages copy];
+/// Adds loaded images to the chart's cache entry, and to the view if that
+/// chart is shown. Merges, since scrape callbacks can arrive first.
+- (void)addChartImages:(NSDictionary<NSURL*, NSImage*> *)images
+             forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
+    if (images.count == 0) return;
+
+    ScrobbleWidgetCacheEntry *entry = [self cachedEntryForPeriod:period type:type];
+    if (entry) {
+        NSMutableDictionary<NSURL*, NSImage*> *merged =
+            entry.albumImages ? [entry.albumImages mutableCopy] : [NSMutableDictionary dictionary];
+        [merged addEntriesFromDictionary:images];
+        entry.albumImages = merged;
     }
+
+    if (![self isShowingChartPeriod:period type:type]) return;
+    [_loadedImages addEntriesFromDictionary:images];
+    _widgetView.albumImages = [_loadedImages copy];
+    [_widgetView refreshDisplay];
+}
+
+- (void)downloadChartImageAtURL:(NSURL *)url
+                      forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
+    __weak typeof(self) weakSelf = self;
+    [[ScrobbleWidgetImageCache shared] downloadImageAtURL:url completion:^(NSImage *image) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || !image) return;
+        [strongSelf addChartImages:@{url: image} forPeriod:period type:type];
+    }];
 }
 
 - (void)scrapeAndLoadArtistImage:(TopAlbum *)album forPeriod:(ScrobbleChartPeriod)period type:(ScrobbleChartType)type {
@@ -739,26 +781,12 @@
         // Check if already in cache
         NSImage *cached = [[ScrobbleWidgetImageCache shared] cachedImageForURL:imageURL];
         if (cached) {
-            [self.loadedImages setObject:cached forKey:imageURL];
-            self.widgetView.albumImages = [self.loadedImages copy];
-            [self.widgetView refreshDisplay];
+            [self addChartImages:@{imageURL: cached} forPeriod:period type:type];
             return;
         }
 
         // Load the image
-        __weak typeof(self) weakSelf2 = self;
-        [[ScrobbleWidgetImageCache shared] downloadImageAtURL:imageURL completion:^(NSImage *image) {
-            __strong typeof(weakSelf2) strongSelf = weakSelf2;
-            if (!strongSelf || !image) return;
-            [strongSelf.loadedImages setObject:image forKey:imageURL];
-            strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
-            [strongSelf.widgetView refreshDisplay];
-
-            ScrobbleWidgetCacheEntry *entry = [strongSelf cachedEntryForPeriod:period type:type];
-            if (entry) {
-                entry.albumImages = [strongSelf.loadedImages copy];
-            }
-        }];
+        [self downloadChartImageAtURL:imageURL forPeriod:period type:type];
     }];
 }
 
@@ -780,26 +808,12 @@
         // Check if already in cache
         NSImage *cached = [[ScrobbleWidgetImageCache shared] cachedImageForURL:imageURL];
         if (cached) {
-            [self.loadedImages setObject:cached forKey:imageURL];
-            self.widgetView.albumImages = [self.loadedImages copy];
-            [self.widgetView refreshDisplay];
+            [self addChartImages:@{imageURL: cached} forPeriod:period type:type];
             return;
         }
 
         // Load the image
-        __weak typeof(self) weakSelf2 = self;
-        [[ScrobbleWidgetImageCache shared] downloadImageAtURL:imageURL completion:^(NSImage *image) {
-            __strong typeof(weakSelf2) strongSelf = weakSelf2;
-            if (!strongSelf || !image) return;
-            [strongSelf.loadedImages setObject:image forKey:imageURL];
-            strongSelf.widgetView.albumImages = [strongSelf.loadedImages copy];
-            [strongSelf.widgetView refreshDisplay];
-
-            ScrobbleWidgetCacheEntry *entry = [strongSelf cachedEntryForPeriod:period type:type];
-            if (entry) {
-                entry.albumImages = [strongSelf.loadedImages copy];
-            }
-        }];
+        [self downloadChartImageAtURL:imageURL forPeriod:period type:type];
     }];
 }
 
@@ -1206,6 +1220,8 @@
 
 - (void)debouncedScrobbleRefresh {
     _scrobbleRefreshDebounceTimer = nil;
+    // Scheduled in Recent Tracks; skip if the widget has moved on or is hidden
+    if (_currentViewMode != ScrobbleWidgetViewModeTracks || !_isVisible) return;
     [self fetchRecentTracks];
 }
 
