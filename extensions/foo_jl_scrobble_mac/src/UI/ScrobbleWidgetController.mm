@@ -17,6 +17,7 @@
 #import "../LastFm/LastFmAuth.h"
 #import "../Services/ScrobbleService.h"
 #import "../Core/StreakValidity.h"
+#import "../Core/WidgetSlideshow.h"
 #import "ScrobbleColorUtils.h"
 
 // Image cache for album artwork with async downloading
@@ -129,6 +130,11 @@
 @property (nonatomic, strong, nullable) NSUUID *streakDiscoveryToken;
 // Debounce timer for post-scrobble recent tracks refresh
 @property (nonatomic, strong, nullable) NSTimer *scrobbleRefreshDebounceTimer;
+// Slideshow: settings and the one-shot countdown to the next screen
+@property (nonatomic, assign) BOOL slideshowEnabled;
+@property (nonatomic, assign) NSInteger slideshowInterval;
+@property (nonatomic, assign) NSInteger slideshowScreens;
+@property (nonatomic, strong, nullable) NSTimer *slideshowTimer;
 @end
 
 @implementation ScrobbleWidgetController
@@ -146,6 +152,8 @@
         _currentType = ScrobbleChartTypeAlbums;
         _currentViewMode = ScrobbleWidgetViewModeCharts;
         _currentRecentTrackCount = 10;
+        _slideshowInterval = WidgetSlideshow::kDefaultInterval;
+        _slideshowScreens = WidgetSlideshow::kAllScreensMask;
     }
     return self;
 }
@@ -159,6 +167,7 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_refreshTimer invalidate];
     [_scrobbleRefreshDebounceTimer invalidate];
+    [_slideshowTimer invalidate];
 }
 
 #pragma mark - View Lifecycle
@@ -184,6 +193,14 @@
     _widgetView.viewMode = _currentViewMode;
     _widgetView.viewModeTitle = [ScrobbleWidgetView titleForViewMode:_currentViewMode];
     _widgetView.recentTrackCount = _currentRecentTrackCount;
+
+    // Slideshow settings from config
+    _slideshowEnabled = scrobble_config::isWidgetSlideshowEnabled();
+    _slideshowInterval = WidgetSlideshow::sanitizeInterval(scrobble_config::getWidgetSlideshowInterval());
+    _slideshowScreens = WidgetSlideshow::sanitizeMask(scrobble_config::getWidgetSlideshowScreens());
+    _widgetView.slideshowActive = _slideshowEnabled;
+    _widgetView.slideshowInterval = _slideshowInterval;
+    _widgetView.slideshowScreens = _slideshowScreens;
 
     // Set display style from config
     std::string styleStr = scrobble_config::getWidgetDisplayStyle();
@@ -264,6 +281,8 @@
 
     // Start refresh timer
     [self startRefreshTimer];
+
+    [self reevaluateSlideshowTimer];
 }
 
 - (void)viewDidDisappear {
@@ -272,6 +291,7 @@
 
     // Stop refresh timer when not visible
     [self stopRefreshTimer];
+    [self stopSlideshowTimer];
 
     // Cancel debounce timer
     [_scrobbleRefreshDebounceTimer invalidate];
@@ -314,6 +334,78 @@
     }
 }
 
+#pragma mark - Slideshow
+
+- (BOOL)slideshowShouldRun {
+    return _slideshowEnabled && _isVisible && [[LastFmAuth shared] isAuthenticated];
+}
+
+// Fresh countdown when the slideshow should run; stopped otherwise
+- (void)scheduleSlideshowTick {
+    [self stopSlideshowTimer];
+    if (![self slideshowShouldRun]) return;
+
+    __weak typeof(self) weakSelf = self;
+    _slideshowTimer = [NSTimer scheduledTimerWithTimeInterval:_slideshowInterval
+                                                      repeats:NO
+                                                        block:^(NSTimer *timer) {
+        [weakSelf slideshowTimerFired];
+    }];
+}
+
+- (void)stopSlideshowTimer {
+    [_slideshowTimer invalidate];
+    _slideshowTimer = nil;
+}
+
+// Visibility or auth changed: start or stop, keeping a running countdown
+- (void)reevaluateSlideshowTimer {
+    if (![self slideshowShouldRun]) {
+        [self stopSlideshowTimer];
+    } else if (!_slideshowTimer) {
+        [self scheduleSlideshowTick];
+    }
+}
+
+// Manual navigation gives the new screen a full interval
+- (void)restartSlideshowCountdownIfRunning {
+    if (_slideshowTimer) {
+        [self scheduleSlideshowTick];
+    }
+}
+
+- (void)slideshowTimerFired {
+    _slideshowTimer = nil;
+    if (![self slideshowShouldRun]) return;
+
+    [self advanceSlideshow];
+    [self scheduleSlideshowTick];
+}
+
+- (void)advanceSlideshow {
+    bool tracksMode = (_currentViewMode == ScrobbleWidgetViewModeTracks);
+    int current = WidgetSlideshow::screenFor(tracksMode, (int)_currentType);
+    int next = WidgetSlideshow::nextScreen(current, (int)_slideshowScreens,
+                                           scrobble_config::isWidgetStatsEnabled());
+    if (next == current) return;
+
+    if (next == WidgetSlideshow::RecentTracks) {
+        [self switchToViewMode:ScrobbleWidgetViewModeTracks];
+        return;
+    }
+
+    ScrobbleChartType type = (ScrobbleChartType)WidgetSlideshow::chartTypeForScreen(next);
+    if (_currentViewMode == ScrobbleWidgetViewModeCharts) {
+        [self switchToType:type];
+    } else {
+        // Set the type first so switching to Charts fetches only once
+        _currentType = type;
+        _widgetView.currentType = type;
+        _widgetView.typeTitle = [ScrobbleWidgetView titleForType:type];
+        [self switchToViewMode:ScrobbleWidgetViewModeCharts];
+    }
+}
+
 #pragma mark - Notification Handlers
 
 - (void)authStateDidChange:(NSNotification *)notification {
@@ -322,6 +414,7 @@
         if ([[LastFmAuth shared] isAuthenticated]) {
             [self refreshStats];
         }
+        [self reevaluateSlideshowTimer];
     });
 }
 
@@ -835,11 +928,13 @@
         ? (ScrobbleChartPeriod)(ScrobbleChartPeriodCount - 1)
         : (ScrobbleChartPeriod)(_currentPeriod - 1);
     [self switchToPeriod:prev];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigateNextPeriod:(ScrobbleWidgetView *)view {
     ScrobbleChartPeriod next = (ScrobbleChartPeriod)((_currentPeriod + 1) % ScrobbleChartPeriodCount);
     [self switchToPeriod:next];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigatePreviousType:(ScrobbleWidgetView *)view {
@@ -847,19 +942,23 @@
         ? (ScrobbleChartType)(ScrobbleChartTypeCount - 1)
         : (ScrobbleChartType)(_currentType - 1);
     [self switchToType:prev];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigateNextType:(ScrobbleWidgetView *)view {
     ScrobbleChartType next = (ScrobbleChartType)((_currentType + 1) % ScrobbleChartTypeCount);
     [self switchToType:next];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectPeriod:(ScrobbleChartPeriod)period {
     [self switchToPeriod:period];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectType:(ScrobbleChartType)type {
     [self switchToType:type];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewOpenLastFmProfile:(ScrobbleWidgetView *)view {
@@ -929,10 +1028,12 @@
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectViewMode:(ScrobbleWidgetViewMode)mode {
     [self switchToViewMode:mode];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectTrackCount:(NSInteger)count {
     [self switchToTrackCount:count];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigatePreviousViewMode:(ScrobbleWidgetView *)view {
@@ -940,11 +1041,13 @@
         ? (ScrobbleWidgetViewMode)(ScrobbleWidgetViewModeCount - 1)
         : (ScrobbleWidgetViewMode)(_currentViewMode - 1);
     [self switchToViewMode:prev];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetViewNavigateNextViewMode:(ScrobbleWidgetView *)view {
     ScrobbleWidgetViewMode next = (ScrobbleWidgetViewMode)((_currentViewMode + 1) % ScrobbleWidgetViewModeCount);
     [self switchToViewMode:next];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didClickRecentTrackAtIndex:(NSInteger)index {
@@ -954,6 +1057,27 @@
     if (track.lastfmURL && [self isWebURL:track.lastfmURL]) {
         [[NSWorkspace sharedWorkspace] openURL:track.lastfmURL];
     }
+}
+
+- (void)widgetViewToggleSlideshow:(ScrobbleWidgetView *)view {
+    _slideshowEnabled = !_slideshowEnabled;
+    scrobble_config::setWidgetSlideshowEnabled(_slideshowEnabled);
+    _widgetView.slideshowActive = _slideshowEnabled;
+    [self scheduleSlideshowTick];  // stops it when turned off
+    [_widgetView refreshDisplay];
+}
+
+- (void)widgetView:(ScrobbleWidgetView *)view didSelectSlideshowInterval:(NSInteger)seconds {
+    _slideshowInterval = WidgetSlideshow::sanitizeInterval(seconds);
+    scrobble_config::setWidgetSlideshowInterval(_slideshowInterval);
+    _widgetView.slideshowInterval = _slideshowInterval;
+    [self restartSlideshowCountdownIfRunning];
+}
+
+- (void)widgetView:(ScrobbleWidgetView *)view didToggleSlideshowScreen:(NSInteger)screen {
+    _slideshowScreens = WidgetSlideshow::toggledMask((int)_slideshowScreens, (int)screen);
+    scrobble_config::setWidgetSlideshowScreens(_slideshowScreens);
+    _widgetView.slideshowScreens = _slideshowScreens;
 }
 
 - (void)widgetViewRequestsContextMenu:(ScrobbleWidgetView *)view atPoint:(NSPoint)point {
@@ -1051,14 +1175,17 @@
 
 - (void)menuSelectWeekly:(id)sender {
     [self switchToPage:ScrobbleChartPageWeekly];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)menuSelectMonthly:(id)sender {
     [self switchToPage:ScrobbleChartPageMonthly];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)menuSelectOverall:(id)sender {
     [self switchToPage:ScrobbleChartPageOverall];
+    [self restartSlideshowCountdownIfRunning];
 }
 
 - (void)menuSelectDefaultStyle:(id)sender {
