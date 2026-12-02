@@ -86,6 +86,10 @@ typedef ScrobbleChartPeriod ScrobbleChartPage;
 - (void)widgetViewNavigateNextViewMode:(ScrobbleWidgetView *)view;
 // Recent track click
 - (void)widgetView:(ScrobbleWidgetView *)view didClickRecentTrackAtIndex:(NSInteger)index;
+// Slideshow button (click) and its menu (right-click)
+- (void)widgetViewToggleSlideshow:(ScrobbleWidgetView *)view;
+- (void)widgetView:(ScrobbleWidgetView *)view didSelectSlideshowInterval:(NSInteger)seconds;
+- (void)widgetView:(ScrobbleWidgetView *)view didToggleSlideshowScreen:(NSInteger)screen;
 @end
 
 @interface ScrobbleWidgetView : NSView
@@ -145,6 +149,11 @@ typedef ScrobbleChartPeriod ScrobbleChartPage;
 
 // Loading overlay - keeps content visible while refreshing
 @property (nonatomic, assign) BOOL isRefreshing;
+
+// Slideshow (set by the controller; drives the button and its menu)
+@property (nonatomic, assign) BOOL slideshowActive;
+@property (nonatomic, assign) NSInteger slideshowInterval;  // seconds
+@property (nonatomic, assign) NSInteger slideshowScreens;   // WidgetSlideshow screen bit mask
 
 // Update UI with current data
 - (void)refreshDisplay;

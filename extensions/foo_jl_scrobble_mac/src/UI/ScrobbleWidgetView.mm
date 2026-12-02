@@ -11,6 +11,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "../Core/WidgetLayoutMath.h"
+#import "../Core/WidgetSlideshow.h"
 
 static const CGFloat kArrowWidth = 32.0;
 static const CGFloat kArrowChevronSize = 16.0;
@@ -42,6 +43,9 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 // Reload button
 @property (nonatomic, assign) NSRect reloadButtonRect;
 @property (nonatomic, assign) BOOL isOverReloadButton;
+// Slideshow button
+@property (nonatomic, assign) NSRect slideshowButtonRect;
+@property (nonatomic, assign) BOOL isOverSlideshowButton;
 // View mode pill
 @property (nonatomic, assign) NSRect viewModePillRect;
 @property (nonatomic, assign) BOOL isOverViewModePill;
@@ -113,6 +117,8 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
         _viewMode = ScrobbleWidgetViewModeCharts;
         _viewModeTitle = [ScrobbleWidgetView titleForViewMode:_viewMode];
         _recentTrackCount = 10;
+        _slideshowInterval = WidgetSlideshow::kDefaultInterval;
+        _slideshowScreens = WidgetSlideshow::kAllScreensMask;
         _contentScrollOffset = 0;
         _contentTotalHeight = 0;
         self.wantsLayer = YES;
@@ -332,6 +338,8 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     _hoveredAlbumIndex = -1;
     _hoveredTrackIndex = -1;
     _isOverProfileLink = NO;
+    _isOverReloadButton = NO;
+    _isOverSlideshowButton = NO;
     _isOverPeriodPill = NO;
     _isOverTypePill = NO;
     _isOverViewModePill = NO;
@@ -351,6 +359,7 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     BOOL wasOverPeriod = _isOverPeriodPill;
     BOOL wasOverType = _isOverTypePill;
     BOOL wasOverReload = _isOverReloadButton;
+    BOOL wasOverSlideshow = _isOverSlideshowButton;
     BOOL wasOverViewMode = _isOverViewModePill;
     BOOL wasOverTrackCount = _isOverTrackCountPill;
     BOOL wasOverLeftArrow = _isOverLeftArrow;
@@ -362,23 +371,32 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     // Check reload button
     _isOverReloadButton = !NSIsEmptyRect(_reloadButtonRect) && NSPointInRect(location, _reloadButtonRect);
 
+    // Check slideshow button
+    _isOverSlideshowButton = !NSIsEmptyRect(_slideshowButtonRect) &&
+        NSPointInRect(location, _slideshowButtonRect);
+
+    // Buttons win over pills that run under them at narrow widths
+    BOOL overButton = _isOverProfileLink || _isOverReloadButton || _isOverSlideshowButton;
+
     // Check view mode pill
-    _isOverViewModePill = !NSIsEmptyRect(_viewModePillRect) && NSPointInRect(location, _viewModePillRect);
+    _isOverViewModePill = !overButton &&
+        !NSIsEmptyRect(_viewModePillRect) && NSPointInRect(location, _viewModePillRect);
 
     // Check period pill (Charts mode only)
-    _isOverPeriodPill = (_viewMode == ScrobbleWidgetViewModeCharts) &&
+    _isOverPeriodPill = !overButton && (_viewMode == ScrobbleWidgetViewModeCharts) &&
         !NSIsEmptyRect(_periodPillRect) && NSPointInRect(location, _periodPillRect);
 
     // Check type pill (Charts mode only)
-    _isOverTypePill = (_viewMode == ScrobbleWidgetViewModeCharts) &&
+    _isOverTypePill = !overButton && (_viewMode == ScrobbleWidgetViewModeCharts) &&
         !NSIsEmptyRect(_typePillRect) && NSPointInRect(location, _typePillRect);
 
     // Check track count pill (Tracks mode only)
-    _isOverTrackCountPill = (_viewMode == ScrobbleWidgetViewModeTracks) &&
+    _isOverTrackCountPill = !overButton && (_viewMode == ScrobbleWidgetViewModeTracks) &&
         !NSIsEmptyRect(_trackCountPillRect) && NSPointInRect(location, _trackCountPillRect);
 
-    // Check content area arrow zones
-    if (!NSIsEmptyRect(_contentAreaRect) && NSPointInRect(location, _contentAreaRect)) {
+    // Check content area arrow zones (drawn only in the Ready state)
+    if (_state == ScrobbleWidgetStateReady &&
+        !NSIsEmptyRect(_contentAreaRect) && NSPointInRect(location, _contentAreaRect)) {
         _isOverLeftArrow = (location.x - _contentAreaRect.origin.x) < kArrowWidth;
         _isOverRightArrow = (_contentAreaRect.origin.x + _contentAreaRect.size.width - location.x) < kArrowWidth;
     } else {
@@ -413,7 +431,7 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     if (oldHoveredAlbum != _hoveredAlbumIndex || oldHoveredTrack != _hoveredTrackIndex ||
         wasOverProfileLink != _isOverProfileLink ||
         wasOverPeriod != _isOverPeriodPill || wasOverType != _isOverTypePill ||
-        wasOverReload != _isOverReloadButton ||
+        wasOverReload != _isOverReloadButton || wasOverSlideshow != _isOverSlideshowButton ||
         wasOverViewMode != _isOverViewModePill || wasOverTrackCount != _isOverTrackCountPill ||
         wasOverLeftArrow != _isOverLeftArrow || wasOverRightArrow != _isOverRightArrow) {
         [self setNeedsDisplay:YES];
@@ -427,6 +445,14 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     if (!NSIsEmptyRect(_profileLinkRect) && NSPointInRect(location, _profileLinkRect)) {
         if ([_delegate respondsToSelector:@selector(widgetViewOpenLastFmProfile:)]) {
             [_delegate widgetViewOpenLastFmProfile:self];
+        }
+        return;
+    }
+
+    // Slideshow button: click (ctrl-click included) toggles it
+    if (!NSIsEmptyRect(_slideshowButtonRect) && NSPointInRect(location, _slideshowButtonRect)) {
+        if ([_delegate respondsToSelector:@selector(widgetViewToggleSlideshow:)]) {
+            [_delegate widgetViewToggleSlideshow:self];
         }
         return;
     }
@@ -664,9 +690,80 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     }
 }
 
++ (NSString *)titleForSlideshowScreen:(NSInteger)screen {
+    switch (screen) {
+        case WidgetSlideshow::RecentTracks: return @"Recent Tracks";
+        case WidgetSlideshow::TopAlbums:    return @"Top Albums";
+        case WidgetSlideshow::TopArtists:   return @"Top Artists";
+        case WidgetSlideshow::TopTracks:    return @"Top Tracks";
+        default: return @"";
+    }
+}
+
+- (void)showSlideshowMenu {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Slideshow"];
+    // Needed so the disabled header and last-screen items stay disabled
+    menu.autoenablesItems = NO;
+
+    NSMenuItem *intervalHeader = [[NSMenuItem alloc] initWithTitle:@"Interval" action:nil keyEquivalent:@""];
+    intervalHeader.enabled = NO;
+    [menu addItem:intervalHeader];
+
+    for (int i = 0; i < WidgetSlideshow::kSlideshowIntervalCount; i++) {
+        int seconds = WidgetSlideshow::kSlideshowIntervals[i];
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:WidgetSlideshow::intervalLabel(seconds)
+                                                      action:@selector(selectSlideshowInterval:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = seconds;
+        item.state = (_slideshowInterval == seconds) ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:item];
+    }
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *screensHeader = [[NSMenuItem alloc] initWithTitle:@"Screens" action:nil keyEquivalent:@""];
+    screensHeader.enabled = NO;
+    [menu addItem:screensHeader];
+
+    int mask = (int)_slideshowScreens;
+    for (int screen = 0; screen < WidgetSlideshow::Count; screen++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[ScrobbleWidgetView titleForSlideshowScreen:screen]
+                                                      action:@selector(toggleSlideshowScreen:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = screen;
+        item.state = (mask & WidgetSlideshow::screenBit(screen)) ? NSControlStateValueOn : NSControlStateValueOff;
+        // The last checked screen can't be unchecked
+        item.enabled = (WidgetSlideshow::toggledMask(mask, screen) != mask);
+        [menu addItem:item];
+    }
+
+    NSPoint menuPoint = NSMakePoint(_slideshowButtonRect.origin.x, NSMaxY(_slideshowButtonRect));
+    [menu popUpMenuPositioningItem:nil atLocation:menuPoint inView:self];
+}
+
+- (void)selectSlideshowInterval:(NSMenuItem *)sender {
+    if ([_delegate respondsToSelector:@selector(widgetView:didSelectSlideshowInterval:)]) {
+        [_delegate widgetView:self didSelectSlideshowInterval:sender.tag];
+    }
+}
+
+- (void)toggleSlideshowScreen:(NSMenuItem *)sender {
+    if ([_delegate respondsToSelector:@selector(widgetView:didToggleSlideshowScreen:)]) {
+        [_delegate widgetView:self didToggleSlideshowScreen:sender.tag];
+    }
+}
+
 - (void)rightMouseDown:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+
+    if (!NSIsEmptyRect(_slideshowButtonRect) && NSPointInRect(point, _slideshowButtonRect)) {
+        [self showSlideshowMenu];
+        return;
+    }
+
     if ([_delegate respondsToSelector:@selector(widgetViewRequestsContextMenu:atPoint:)]) {
-        NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
         [_delegate widgetViewRequestsContextMenu:self atPoint:point];
     }
 }
@@ -741,19 +838,21 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 
     switch (_state) {
         case ScrobbleWidgetStateLoading:
+            [self clearGeometry];
             [self drawCenteredText:@"Loading..." color:[NSColor secondaryLabelColor]];
             break;
 
         case ScrobbleWidgetStateNotAuth:
+            [self clearGeometry];
             [self drawCenteredText:@"Not signed in to Last.fm" color:[NSColor secondaryLabelColor]];
             break;
 
         case ScrobbleWidgetStateEmpty:
-            [self drawCenteredText:@"No listening data yet" color:[NSColor secondaryLabelColor]];
+            [self drawMessageState:@"No listening data yet" color:[NSColor secondaryLabelColor]];
             break;
 
         case ScrobbleWidgetStateError:
-            [self drawCenteredText:(_errorMessage ?: @"Error loading data") color:[NSColor systemRedColor]];
+            [self drawMessageState:(_errorMessage ?: @"Error loading data") color:[NSColor systemRedColor]];
             break;
 
         case ScrobbleWidgetStateReady:
@@ -831,6 +930,7 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     _profileImageRect = header.profileImageRect;
     _profileLinkRect = header.linkButtonRect;
     _reloadButtonRect = header.reloadButtonRect;
+    _slideshowButtonRect = header.slideshowButtonRect;
     _viewModePillRect = header.viewModePillRect;
     _periodPillRect = header.periodPillRect;
     _typePillRect = header.typePillRect;
@@ -870,6 +970,47 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
         _albumRects = rects;
         [_trackRowRects removeAllObjects];
     }
+}
+
+// Loading and NotAuth draw no header or items: nothing may stay clickable
+// from an earlier state
+- (void)clearGeometry {
+    _profileImageRect = NSZeroRect;
+    _profileLinkRect = NSZeroRect;
+    _reloadButtonRect = NSZeroRect;
+    _slideshowButtonRect = NSZeroRect;
+    _viewModePillRect = NSZeroRect;
+    _periodPillRect = NSZeroRect;
+    _typePillRect = NSZeroRect;
+    _trackCountPillRect = NSZeroRect;
+    _contentAreaRect = NSZeroRect;
+    [_albumRects removeAllObjects];
+    [_trackRowRects removeAllObjects];
+    _isOverProfileLink = NO;
+    _isOverReloadButton = NO;
+    _isOverSlideshowButton = NO;
+    _isOverViewModePill = NO;
+    _isOverPeriodPill = NO;
+    _isOverTypePill = NO;
+    _isOverTrackCountPill = NO;
+}
+
+// Empty and Error: the header row stays usable (so the slideshow button and
+// pills never disappear), the message is centred in the content area below
+- (void)drawMessageState:(NSString *)text color:(NSColor *)color {
+    if (_username.length == 0) {
+        [self clearGeometry];
+        [self drawCenteredText:text color:color];
+        return;
+    }
+
+    [self computeGeometry];
+    // No items are drawn in these states
+    [_albumRects removeAllObjects];
+    [_trackRowRects removeAllObjects];
+
+    [self drawProfileSection];
+    [self drawCenteredText:text color:color inRect:_contentAreaRect];
 }
 
 - (void)drawReadyState {
@@ -927,12 +1068,6 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
         [circle fill];
     }
 
-    NSColor *linkColor = _isOverProfileLink ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor];
-    [self drawExternalLinkIconInRect:_profileLinkRect color:linkColor];
-
-    NSColor *reloadColor = _isOverReloadButton ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor];
-    [self drawReloadIconInRect:_reloadButtonRect color:reloadColor];
-
     NSDictionary *titleAttrs = @{
         NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
         NSForegroundColorAttributeName: [NSColor labelColor]
@@ -950,6 +1085,15 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
         [self drawPill:countText inRect:_trackCountPillRect
                  attrs:titleAttrs hovered:_isOverTrackCountPill];
     }
+
+    // Buttons after the pills: at narrow widths the pill row runs under them
+    NSColor *linkColor = _isOverProfileLink ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor];
+    [self drawExternalLinkIconInRect:_profileLinkRect color:linkColor];
+
+    NSColor *reloadColor = _isOverReloadButton ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor];
+    [self drawReloadIconInRect:_reloadButtonRect color:reloadColor];
+
+    [self drawSlideshowIconInRect:_slideshowButtonRect];
 }
 
 - (void)drawPill:(NSString *)text inRect:(NSRect)pill attrs:(NSDictionary *)attrs hovered:(BOOL)hovered {
@@ -986,47 +1130,49 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     [chevron stroke];
 }
 
+// Draws an SF Symbol at its natural size, centred in rect. Palette colours
+// go to the symbol's layers in order (play.rectangle.fill: glyph, then box).
+- (void)drawSymbolNamed:(NSString *)name description:(NSString *)description
+                 inRect:(NSRect)rect colors:(NSArray<NSColor *> *)colors {
+    if (NSIsEmptyRect(rect)) return;
+
+    NSImage *symbol = [NSImage imageWithSystemSymbolName:name accessibilityDescription:description];
+    if (!symbol) return;
+
+    NSImageSymbolConfiguration *config =
+        [NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium];
+    config = [config configurationByApplyingConfiguration:
+        [NSImageSymbolConfiguration configurationWithPaletteColors:colors]];
+    NSImage *image = [symbol imageWithSymbolConfiguration:config];
+    if (!image) return;
+
+    NSSize size = image.size;
+    NSRect drawRect = NSMakeRect(round(NSMidX(rect) - size.width / 2),
+                                 round(NSMidY(rect) - size.height / 2),
+                                 size.width, size.height);
+    [image drawInRect:drawRect
+             fromRect:NSZeroRect
+            operation:NSCompositingOperationSourceOver
+             fraction:1.0
+       respectFlipped:YES
+                hints:nil];
+}
+
 - (void)drawReloadIconInRect:(NSRect)rect color:(NSColor *)color {
-    // Draw a circular arrow (refresh icon)
-    CGFloat inset = 5.0;
-    NSRect iconRect = NSInsetRect(rect, inset, inset);
-    CGFloat cx = NSMidX(iconRect);
-    CGFloat cy = NSMidY(iconRect);
-    CGFloat radius = iconRect.size.width / 2 - 1;
+    [self drawSymbolNamed:@"arrow.clockwise" description:@"Reload" inRect:rect colors:@[color]];
+}
 
-    NSBezierPath *path = [NSBezierPath bezierPath];
-    path.lineWidth = 1.5;
-    path.lineCapStyle = NSLineCapStyleRound;
-
-    // Draw arc (about 270 degrees, leaving a gap for the arrow)
-    CGFloat startAngle = 45.0;   // degrees
-    CGFloat endAngle = 315.0;    // degrees
-    [path appendBezierPathWithArcWithCenter:NSMakePoint(cx, cy)
-                                     radius:radius
-                                 startAngle:startAngle
-                                   endAngle:endAngle
-                                  clockwise:NO];
-
-    [color setStroke];
-    [path stroke];
-
-    // Draw arrowhead at the end of the arc
-    CGFloat arrowAngle = endAngle * M_PI / 180.0;
-    CGFloat arrowX = cx + radius * cos(arrowAngle);
-    CGFloat arrowY = cy + radius * sin(arrowAngle);
-
-    CGFloat arrowSize = 3.0;
-    NSBezierPath *arrow = [NSBezierPath bezierPath];
-    arrow.lineWidth = 1.5;
-    arrow.lineCapStyle = NSLineCapStyleRound;
-    arrow.lineJoinStyle = NSLineJoinStyleRound;
-
-    // Arrow pointing in direction of arc travel (clockwise at this point)
-    [arrow moveToPoint:NSMakePoint(arrowX - arrowSize, arrowY + arrowSize)];
-    [arrow lineToPoint:NSMakePoint(arrowX, arrowY)];
-    [arrow lineToPoint:NSMakePoint(arrowX + arrowSize, arrowY + arrowSize)];
-
-    [arrow stroke];
+// Outline when off (accent on hover); when on, filled in the accent colour
+// with a white play glyph
+- (void)drawSlideshowIconInRect:(NSRect)rect {
+    if (_slideshowActive) {
+        [self drawSymbolNamed:@"play.rectangle.fill" description:@"Stop slideshow"
+                       inRect:rect colors:@[[NSColor whiteColor], [NSColor controlAccentColor]]];
+    } else {
+        NSColor *color = _isOverSlideshowButton ? [NSColor controlAccentColor] : [NSColor secondaryLabelColor];
+        [self drawSymbolNamed:@"play.rectangle" description:@"Start slideshow"
+                       inRect:rect colors:@[color]];
+    }
 }
 
 - (void)drawExternalLinkIconInRect:(NSRect)rect color:(NSColor *)color {
@@ -1543,6 +1689,19 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     NSSize size = [text sizeWithAttributes:attrs];
     CGFloat x = (self.bounds.size.width - size.width) / 2;
     CGFloat y = (self.bounds.size.height - size.height) / 2;
+
+    [text drawAtPoint:NSMakePoint(x, y) withAttributes:attrs];
+}
+
+- (void)drawCenteredText:(NSString *)text color:(NSColor *)color inRect:(NSRect)rect {
+    NSDictionary *attrs = @{
+        NSFontAttributeName: [NSFont systemFontOfSize:13],
+        NSForegroundColorAttributeName: color
+    };
+
+    NSSize size = [text sizeWithAttributes:attrs];
+    CGFloat x = NSMidX(rect) - size.width / 2;
+    CGFloat y = NSMidY(rect) - size.height / 2;
 
     [text drawAtPoint:NSMakePoint(x, y) withAttributes:attrs];
 }
