@@ -130,5 +130,27 @@ int main() {
             CHECK(!dup, "no local path in two albums");
         }
     }
+    g_context = "library order";
+    {
+        auto edition = [](const char* p1, const char* p2, const char* year) {
+            LocalAlbum l; l.title = "Replication"; l.artist = "armec"; l.year = year;
+            l.songs = {LS(p1, "One", 1), LS(p2, "Two", 2)};
+            return l;
+        };
+        LocalAlbum a = edition("/m/a/1.flac", "/m/a/2.flac", "2019");
+        LocalAlbum b = edition("/m/b/1.flac", "/m/b/2.flac", "2021");
+        auto ab = resolve({remoteAlbum()}, {a, b});
+        auto ba = resolve({remoteAlbum()}, {b, a});
+        CHECK(ab[0].tracks[0].path == ba[0].tracks[0].path, "same path in both orders");
+        CHECK(ab[0].tracks[1].path == ba[0].tracks[1].path, "same second path in both orders");
+        CHECK(ab[0].year == ba[0].year, "same year in both orders");
+
+        LocalAlbum twin = localAlbum({LS("/m/z.flac", "One", 1), LS("/m/y.flac", "One", 1)});
+        LocalAlbum twinRev = localAlbum({LS("/m/y.flac", "One", 1), LS("/m/z.flac", "One", 1)});
+        auto t1 = resolve({remoteAlbum()}, {twin});
+        auto t2 = resolve({remoteAlbum()}, {twinRev});
+        CHECK(t1[0].tracks[0].path == t2[0].tracks[0].path, "same title twice: same path in both orders");
+        CHECK(t1[0].tracks[0].path == "/m/y.flac", "the lower path wins");
+    }
     TEST_MAIN_END();
 }

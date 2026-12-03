@@ -4,6 +4,7 @@
 //
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -98,8 +99,21 @@ inline bool beats(const std::vector<RemoteAlbum>& remotes, const std::vector<bcm
 // Matches every remote album against the local ones and publishes the result. Returns nothing
 // as soon as `cancelled` says so.
 inline std::vector<Published> resolve(const std::vector<RemoteAlbum>& remotes,
-                                      const std::vector<LocalAlbum>& locals,
+                                      const std::vector<LocalAlbum>& unsortedLocals,
                                       const std::function<bool()>& cancelled = nullptr) {
+    // A fixed order, so the library's listing order never decides a tie: songs by path then
+    // subsong, albums by first song's path, title, year. Displayed values stay the album's own.
+    std::vector<LocalAlbum> locals = unsortedLocals;
+    for (LocalAlbum& l : locals)
+        std::stable_sort(l.songs.begin(), l.songs.end(), [](const LocalSong& a, const LocalSong& b) {
+            return a.path != b.path ? a.path < b.path : a.subsong < b.subsong;
+        });
+    std::stable_sort(locals.begin(), locals.end(), [](const LocalAlbum& a, const LocalAlbum& b) {
+        const std::string pa = a.songs.empty() ? std::string() : a.songs[0].path;
+        const std::string pb = b.songs.empty() ? std::string() : b.songs[0].path;
+        if (pa != pb) return pa < pb;
+        return a.title != b.title ? a.title < b.title : a.year < b.year;
+    });
     std::vector<bcmatch::Album> matchLocals;
     matchLocals.reserve(locals.size());
     for (const LocalAlbum& l : locals) {
