@@ -67,6 +67,14 @@ int main() {
         CHECK_EQ(matchAlbum(remote, {one}).localAlbum, -1, "different artist, 1 of 4");
     }
     {
+        Album remote = A("Compilation", "Various", {S("A"), S("B"), S("C"), S("D")});
+        Album other = A("Another Album", "Various", {S("A"), S("B"), S("C"), S("D")});
+        CHECK_EQ(matchAlbum(remote, {other}).localAlbum, -1, "different titles never match");
+        Album sameArtist = A("Different", "X", {S("A"), S("B")});
+        Album r2 = A("Original", "X", {S("A"), S("B")});
+        CHECK_EQ(matchAlbum(r2, {sameArtist}).localAlbum, -1, "different titles, same artist, all songs");
+    }
+    {
         Album remote = A("T", "X", {S("Remote name", 3, 200.0)});
         Album close = A("T", "X", {S("Local name", 3, 201.9)});
         Album far = A("T", "X", {S("Local name", 3, 202.5)});

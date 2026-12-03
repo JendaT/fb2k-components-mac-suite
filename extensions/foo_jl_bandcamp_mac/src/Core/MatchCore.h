@@ -145,7 +145,8 @@ inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& loca
         const bool sameTitle = albumKey(local.title) == remoteTitle;
         const bool exact = sameTitle && fold(local.artist) == remoteArtist;
         const bool halfOrMore = (size_t)sc.matches * 2 >= total;
-        const bool accepted = exact || (halfOrMore && (sameTitle || sc.matches >= 2));
+        // Titles must agree; then same artist with one song, or any artist with half the songs.
+        const bool accepted = sameTitle && (exact || halfOrMore);
         if (!accepted) continue;
         if (sc.matches > bestMatches || (sc.matches == bestMatches && exact && !bestExact)) {
             bestMatches = sc.matches;
