@@ -190,7 +190,7 @@ MilkDrop visualizer that renders presets with a bundled [libprojectM](https://gi
 
 ### Bandcamp
 
-Streams your Bandcamp purchases. Early work in progress.
+Streams your Bandcamp purchases and plays your local files where you have them. Its albums appear in AlbumViewVanced and ShellVanced.
 
 ---
 

@@ -798,11 +798,8 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
-- **Scaffold**: Initial component with version and about page.
-- **Matching core**: Matches a Bandcamp album to a local one by title, artist and songs.
-- **Link core**: `bandcamp://track/<id>` paths, bcbits.com-only redirects and signed-link renewal.
-- **Block core**: 256 KB block ranges, read-ahead and a thread-safe LRU block cache.
-- **Streaming**: Songs open from memory (shared 256 KB blocks, read-ahead, preload of the next song, link renewal, retries); aborts never mark a song as broken.
-- **Covers**: Album art for Bandcamp songs, cached on disk by cover id.
-- **Metadata hints**: Keep the bitrate and codec foobar2000 already holds; unchanged songs are skipped.
-- **Library matching**: Each purchased song plays the local file when the library has it, else the stream; shared service `jl_remote_albums` publishes the albums (rematch 2 s after library changes).
+- **Login**: Preferences > Tools > Bandcamp; stored only in the macOS Keychain.
+- **Collection**: Your purchases, cached on disk and refreshed in the background.
+- **Streaming**: Songs of an opened album and the next song are preloaded, so they start without the usual wait.
+- **Local files first**: A purchased song plays from your library when you have it, else it streams.
+- **Covers**: Album art for streamed songs.
