@@ -712,6 +712,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
+- **Show in Finder**: In the right-click menu of tracks on album and playlist pages.
 - **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; clicking a star now saves the rating (row selection no longer swallows the click) and shows it at once.
 - **Visualizer button support**: Notifications `fb2k.toggleVisualizerView`, `fb2k.visualizerViewQuery`, `fb2k.visualizerViewDidChange` for PlayVanced's bar button.
 - **Shell element**: Spotify-style sidebar ("Your Library": playlists, artists) hosting AlbumViewVanced pages and its own album and playlist pages

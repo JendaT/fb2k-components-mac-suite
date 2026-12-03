@@ -38,7 +38,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 /// The playlist page's row context menu: Play, Play Next, Add to Queue, Remove from Playlist,
-/// Add to Playlist ▸, Go to Album, Go to Artist, More ▸ (foobar2000's menu). Holds the target
+/// Add to Playlist ▸, Go to Album, Go to Artist, Show in Finder, More ▸ (foobar2000's menu). Holds the target
 /// tracks while the menu is open; page actions go back through the blocks.
 @interface SVPlaylistRowMenu : NSObject
 @property (nonatomic, copy, nullable) void (^onPlay)(const SVPlaylistPicks &picks);
@@ -65,6 +65,9 @@ NSString * _Nullable SVArtistTargetForTrack(const metadb_handle_ptr &h);
 
 /// {index, name} of every playlist except "Now Playing" and the one named `exclude`.
 std::vector<std::pair<t_size, std::string>> SVPlaylistAddTargets(const std::string& exclude);
+
+/// Selects the tracks' files in Finder; beeps when none exists on disk (streams, missing files).
+void SVShowInFinder(metadb_handle_list_cref handles);
 
 /// "New Playlist", "New Playlist (2)", ...: the first name no playlist uses.
 std::string SVPlaylistUniqueNewName();

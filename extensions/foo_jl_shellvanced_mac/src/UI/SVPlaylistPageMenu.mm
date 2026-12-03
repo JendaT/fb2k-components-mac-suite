@@ -252,6 +252,22 @@ NSString *SVArtistTargetForTrack(const metadb_handle_ptr &h) {
     } catch (...) { return nil; }
 }
 
+void SVShowInFinder(metadb_handle_list_cref handles) {
+    NSMutableOrderedSet<NSURL *> *urls = [NSMutableOrderedSet orderedSet];   // subsongs share a file
+    try {
+        for (t_size i = 0; i < handles.get_count(); i++) {
+            pfc::string8 native;
+            if (!filesystem::g_get_native_path(handles[i]->get_path(), native)) continue;
+            NSString *path = SVToNS(native.c_str());
+            if ([[NSFileManager defaultManager] fileExistsAtPath:path]) [urls addObject:[NSURL fileURLWithPath:path]];
+        }
+    } catch (...) {
+        console::info("[ShellVanced] show in Finder failed");
+    }
+    if (urls.count == 0) { NSBeep(); return; }
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:urls.array];
+}
+
 @implementation SVPlaylistRowMenu {
     SVPlaylistPicks _picks;
     metadb_handle_list _handles;   // == _picks.handles, captured when the menu opened
@@ -324,6 +340,7 @@ static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::
     [self addItem:@"Go to Album" action:@selector(goToAlbum:)
           enabled:canOpenAlbum && _handles.get_count() == 1 && !album.empty() to:menu];
     [self addItem:@"Go to Artist" action:@selector(goToArtist:) enabled:_artistTarget != nil to:menu];
+    [self addItem:@"Show in Finder" action:@selector(showInFinder:) enabled:YES to:menu];
     [menu addItem:[NSMenuItem separatorItem]];
 
     // foobar2000's menu is built only when the submenu opens (menuNeedsUpdate:).
@@ -398,6 +415,8 @@ static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::
         if (s && s.onOpenAlbum) s.onOpenAlbum(info);
     });
 }
+
+- (void)showInFinder:(id)sender { SVShowInFinder(_handles); }
 
 - (void)goToArtist:(id)sender {
     if (_artistTarget && self.onOpenArtist) self.onOpenArtist(_artistTarget);

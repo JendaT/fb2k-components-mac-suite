@@ -848,7 +848,9 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSMenuItem *play = [menu addItemWithTitle:@"Play" action:@selector(menuPlay:) keyEquivalent:@""];
     NSMenuItem *next = [menu addItemWithTitle:@"Play Next" action:@selector(menuPlayNext:) keyEquivalent:@""];
     NSMenuItem *add = [menu addItemWithTitle:@"Add to Queue" action:@selector(menuAddToQueue:) keyEquivalent:@""];
-    for (NSMenuItem *item in @[play, next, add]) {
+    [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *finder = [menu addItemWithTitle:@"Show in Finder" action:@selector(menuShowInFinder:) keyEquivalent:@""];
+    for (NSMenuItem *item in @[play, next, add, finder]) {
         item.target = self;
         item.representedObject = rows;
     }
@@ -879,6 +881,10 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 - (void)menuAddToQueue:(NSMenuItem *)sender {
     metadb_handle_list items = [self handlesAtRows:sender.representedObject];
     if (items.get_count()) [self queue:items next:NO];
+}
+
+- (void)menuShowInFinder:(NSMenuItem *)sender {
+    SVShowInFinder([self handlesAtRows:sender.representedObject]);
 }
 
 #pragma mark Table
