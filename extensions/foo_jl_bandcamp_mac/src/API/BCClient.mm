@@ -1,0 +1,313 @@
+//
+//  BCClient.mm
+//
+
+#import "BCClient.h"
+#import "BCCredentials.h"
+#import <CommonCrypto/CommonDigest.h>
+#import <Security/Security.h>
+#include "../Core/LinkCore.h"
+
+static NSString *const kBase = @"https://bandcamp.com/api/subsonic/rest/";
+static const NSTimeInterval kTimeout = 30;
+static const NSUInteger kMaxCallBytes = 64u * 1024 * 1024;
+static const NSUInteger kMaxRedirectBodyBytes = 256u * 1024;
+static const int kMaxRedirects = 3;
+static const int64_t kPollNanos = 50 * NSEC_PER_MSEC;
+
+#pragma mark - One request
+
+@interface BCRequest : NSObject
+@property (nonatomic, strong) NSURLSessionDataTask *task;
+@property (nonatomic, strong, nullable) NSHTTPURLResponse *response;
+@property (nonatomic, strong) NSMutableData *data;
+@property (nonatomic, strong, nullable) NSError *error;
+@property (nonatomic) NSUInteger maxBytes;
+@property (nonatomic) BOOL tooBig;
+@property (nonatomic, copy) void (^completion)(BCRequest *);
+@end
+@implementation BCRequest
+@end
+
+#pragma mark - Helpers
+
+static NSString *Hex(const unsigned char *bytes, size_t n) {
+    NSMutableString *s = [NSMutableString stringWithCapacity:n * 2];
+    for (size_t i = 0; i < n; i++) [s appendFormat:@"%02x", bytes[i]];
+    return s;
+}
+
+static NSString *NewSalt(void) {
+    unsigned char b[16];
+    if (SecRandomCopyBytes(kSecRandomDefault, sizeof b, b) != errSecSuccess) {
+        for (size_t i = 0; i < sizeof b; i++) b[i] = (unsigned char)arc4random_uniform(256);
+    }
+    return Hex(b, sizeof b);
+}
+
+static NSString *Md5Hex(NSString *s) {
+    NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char out[CC_MD5_DIGEST_LENGTH];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CC_MD5(d.bytes, (CC_LONG)d.length, out);  // Subsonic token auth requires MD5
+#pragma clang diagnostic pop
+    return Hex(out, sizeof out);
+}
+
+static NSString *QueryEscape(NSString *s) {
+    static NSCharacterSet *allowed;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        allowed = [NSCharacterSet characterSetWithCharactersInString:
+            @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+    });
+    return [s stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
+}
+
+static BCResult ResultForError(NSError *e) {
+    if (![e.domain isEqualToString:NSURLErrorDomain]) return BCResultServerError;
+    switch (e.code) {
+        case NSURLErrorNotConnectedToInternet:
+        case NSURLErrorNetworkConnectionLost:
+        case NSURLErrorCannotFindHost:
+        case NSURLErrorCannotConnectToHost:
+        case NSURLErrorDNSLookupFailed:
+        case NSURLErrorTimedOut:
+        case NSURLErrorInternationalRoamingOff:
+        case NSURLErrorDataNotAllowed:
+            return BCResultOffline;
+        default:
+            return BCResultServerError;
+    }
+}
+
+static BOOL IsRedirect(NSInteger s) { return s == 301 || s == 302 || s == 303 || s == 307 || s == 308; }
+
+// Location header made absolute against the request URL.
+static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
+    NSString *loc = r.response.allHeaderFields[@"Location"];
+    if (![loc isKindOfClass:NSString.class]) {
+        for (NSString *k in r.response.allHeaderFields)
+            if ([k caseInsensitiveCompare:@"Location"] == NSOrderedSame) { loc = r.response.allHeaderFields[k]; break; }
+    }
+    if (![loc isKindOfClass:NSString.class] || loc.length == 0) return nil;
+    return [NSURL URLWithString:loc relativeToURL:requestURL].absoluteURL.absoluteString;
+}
+
+#pragma mark - Client
+
+@interface BCClient () <NSURLSessionDataDelegate>
+@end
+
+@implementation BCClient {
+    NSURLSession *_session;
+    NSLock *_lock;
+    NSMutableDictionary<NSNumber *, BCRequest *> *_requests;
+}
+
++ (instancetype)shared {
+    static BCClient *c;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ c = [[BCClient alloc] init]; });
+    return c;
+}
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        _lock = [[NSLock alloc] init];
+        _requests = [NSMutableDictionary dictionary];
+        NSURLSessionConfiguration *cfg = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        cfg.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
+        cfg.HTTPShouldSetCookies = NO;
+        cfg.URLCache = nil;
+        cfg.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+        cfg.timeoutIntervalForRequest = kTimeout;
+        cfg.HTTPAdditionalHeaders = @{ @"User-Agent": @"foo_jl_bandcamp" };
+        NSOperationQueue *q = [[NSOperationQueue alloc] init];
+        q.maxConcurrentOperationCount = 1;
+        q.name = @"foo_jl_bandcamp.client";
+        _session = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:q];
+    }
+    return self;
+}
+
+#pragma mark Request plumbing
+
+- (BCRequest *)start:(NSURLRequest *)request maxBytes:(NSUInteger)maxBytes completion:(void (^)(BCRequest *))done {
+    BCRequest *r = [[BCRequest alloc] init];
+    r.data = [NSMutableData data];
+    r.maxBytes = maxBytes;
+    r.completion = done;
+    r.task = [_session dataTaskWithRequest:request];
+    [_lock lock];
+    _requests[@(r.task.taskIdentifier)] = r;
+    [_lock unlock];
+    [r.task resume];
+    return r;
+}
+
+- (BCRequest *)requestForTask:(NSURLSessionTask *)task {
+    [_lock lock];
+    BCRequest *r = _requests[@(task.taskIdentifier)];
+    [_lock unlock];
+    return r;
+}
+
+// Blocks until done; polls `cancelled` every 50 ms. nil when cancelled.
+- (BCRequest *)runBlocking:(NSURLRequest *)request maxBytes:(NSUInteger)maxBytes isCancelled:(BOOL (^)(void))cancelled {
+    if (cancelled && cancelled()) return nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    BCRequest *r = [self start:request maxBytes:maxBytes completion:^(BCRequest *) { dispatch_semaphore_signal(sem); }];
+    while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, kPollNanos)) != 0) {
+        if (cancelled && cancelled()) {
+            [r.task cancel];
+            return nil;
+        }
+    }
+    return r;
+}
+
+- (NSURLRequest *)requestForName:(NSString *)name params:(NSDictionary<NSString *, NSString *> *)params
+                        username:(NSString *)user password:(NSString *)pass {
+    NSString *salt = NewSalt();
+    NSMutableString *query = [NSMutableString stringWithFormat:@"u=%@&t=%@&s=%@&v=1.16.1&c=foo_jl_bandcamp&f=json",
+        QueryEscape(user), Md5Hex([pass stringByAppendingString:salt]), salt];
+    for (NSString *k in params) [query appendFormat:@"&%@=%@", QueryEscape(k), QueryEscape(params[k])];
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@.view?%@", kBase, QueryEscape(name), query]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.timeoutInterval = kTimeout;
+    req.HTTPShouldHandleCookies = NO;
+    return req;
+}
+
+#pragma mark Public
+
+- (void)call:(NSString *)name params:(NSDictionary<NSString *, NSString *> *)params
+  completion:(void (^)(BCResult, NSData *_Nullable))done {
+    NSString *u = BCCredentials.username, *p = BCCredentials.password;
+    if (u.length == 0 || p.length == 0) { done(BCResultBadLogin, nil); return; }
+    [self call:name params:params username:u password:p completion:done];
+}
+
+- (void)call:(NSString *)name params:(NSDictionary<NSString *, NSString *> *)params
+    username:(NSString *)username password:(NSString *)password
+  completion:(void (^)(BCResult, NSData *_Nullable))done {
+    NSURLRequest *req = [self requestForName:name params:params username:username password:password];
+    [self start:req maxBytes:kMaxCallBytes completion:^(BCRequest *r) {
+        if (r.error || r.tooBig || !r.response) { done(r.tooBig ? BCResultServerError : ResultForError(r.error), nil); return; }
+        done([BCResponseParser resultForStatus:r.response.statusCode data:r.data], r.data);
+    }];
+}
+
+- (BCResult)resolveRedirect:(NSString *)name songOrCoverId:(NSString *)identifier
+                        url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
+    *url = nil;
+    NSString *u = BCCredentials.username, *p = BCCredentials.password;
+    if (u.length == 0 || p.length == 0) return BCResultBadLogin;
+    NSURLRequest *req = [self requestForName:name params:@{ @"id": identifier } username:u password:p];
+    BCRequest *r = [self runBlocking:req maxBytes:kMaxRedirectBodyBytes isCancelled:cancelled];
+    if (!r) return BCResultServerError;
+    if (r.error && !r.tooBig) return ResultForError(r.error);
+    if (!r.response) return BCResultServerError;
+
+    const NSInteger status = r.response.statusCode;
+    if (IsRedirect(status)) {
+        NSString *target = RedirectTarget(r, req.URL);
+        if (!target || !bclink::redirectAllowed(target.UTF8String)) return BCResultServerError;
+        *url = target;
+        return BCResultOK;
+    }
+    if (r.tooBig) return BCResultServerError;
+    const BCResult res = [BCResponseParser resultForStatus:status data:r.data];
+    return res == BCResultOK ? BCResultServerError : res;  // an OK answer without a redirect is useless
+}
+
+- (BCResult)fetchURL:(NSString *)url first:(uint64_t)first last:(uint64_t)last
+                data:(NSData **)data totalSize:(uint64_t *)size httpStatus:(NSInteger *)status
+         isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil; *size = 0; *status = 0;
+    if (last < first) return BCResultServerError;
+    const uint64_t wanted = last - first + 1;
+    NSString *current = url;
+    for (int hop = 0; hop <= kMaxRedirects; hop++) {
+        if (!bclink::redirectAllowed(current.UTF8String ?: "")) return BCResultServerError;
+        NSURL *u = [NSURL URLWithString:current];
+        if (!u) return BCResultServerError;
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:u];
+        req.timeoutInterval = kTimeout;
+        req.HTTPShouldHandleCookies = NO;
+        [req setValue:[NSString stringWithFormat:@"bytes=%llu-%llu", first, last] forHTTPHeaderField:@"Range"];
+        [req setValue:@"identity" forHTTPHeaderField:@"Accept-Encoding"];
+
+        BCRequest *r = [self runBlocking:req maxBytes:(NSUInteger)wanted isCancelled:cancelled];
+        if (!r) return BCResultServerError;
+        if (r.response) *status = r.response.statusCode;
+        if (r.error && !r.tooBig) return ResultForError(r.error);
+        if (!r.response || r.tooBig) return BCResultServerError;
+
+        if (IsRedirect(r.response.statusCode)) {
+            NSString *target = RedirectTarget(r, u);
+            if (!target) return BCResultServerError;
+            current = target;
+            continue;
+        }
+        *data = [r.data copy];
+        NSString *range = r.response.allHeaderFields[@"Content-Range"];
+        if ([range isKindOfClass:NSString.class]) {
+            NSRange slash = [range rangeOfString:@"/" options:NSBackwardsSearch];
+            if (slash.location != NSNotFound) *size = (uint64_t)strtoull([range substringFromIndex:slash.location + 1].UTF8String, NULL, 10);
+        } else if (r.response.statusCode == 200) {
+            *size = r.data.length;
+        }
+        const NSInteger s = r.response.statusCode;
+        return (s == 200 || s == 206) ? BCResultOK : BCResultServerError;
+    }
+    return BCResultServerError;  // too many redirects
+}
+
+#pragma mark NSURLSessionDataDelegate
+
+// The redirect answer itself is what the caller wants to see.
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLRequest *)request
+ completionHandler:(void (^)(NSURLRequest *_Nullable))completionHandler {
+    completionHandler(nil);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
+didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    BCRequest *r = [self requestForTask:task];
+    if ([response isKindOfClass:NSHTTPURLResponse.class]) r.response = (NSHTTPURLResponse *)response;
+    if (response.expectedContentLength > 0 && (unsigned long long)response.expectedContentLength > r.maxBytes) {
+        r.tooBig = YES;
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+    BCRequest *r = [self requestForTask:task];
+    if (!r) return;
+    if (r.data.length + data.length > r.maxBytes) {
+        r.tooBig = YES;
+        [task cancel];
+        return;
+    }
+    [r.data appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    [_lock lock];
+    BCRequest *r = _requests[@(task.taskIdentifier)];
+    [_requests removeObjectForKey:@(task.taskIdentifier)];
+    [_lock unlock];
+    if (!r) return;
+    r.error = error;
+    void (^done)(BCRequest *) = r.completion;
+    r.completion = nil;
+    if (done) done(r);
+}
+
+@end

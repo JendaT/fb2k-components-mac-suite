@@ -35,6 +35,8 @@ uuid_product = generate_uuid
 uuid_src_group = generate_uuid
 uuid_core_group = generate_uuid
 uuid_ui_group = generate_uuid
+uuid_api_group = generate_uuid
+uuid_services_group = generate_uuid
 uuid_integration_group = generate_uuid
 uuid_resources_group = generate_uuid
 
@@ -57,13 +59,15 @@ uuid_pfc_lib_ref = generate_uuid
 
 core_files = Dir.glob("src/Core/*.{cpp,h,mm}").map { |f| File.basename(f) }
 ui_files = Dir.glob("src/UI/*.{cpp,h,mm}").map { |f| File.basename(f) }
+api_files = Dir.glob("src/API/*.{cpp,h,mm}").map { |f| File.basename(f) }
+services_files = Dir.glob("src/Services/*.{cpp,h,mm}").map { |f| File.basename(f) }
 integration_files = Dir.glob("src/Integration/*.{cpp,h,mm}").map { |f| File.basename(f) }
 resource_files = Dir.glob("Resources/*.xib").map { |f| File.basename(f) }
 
 file_uuids = {}
 file_ref_uuids = {}
 
-[core_files, ui_files, integration_files].flatten.each do |file|
+[core_files, api_files, services_files, ui_files, integration_files].flatten.each do |file|
   file_uuids[file] = generate_uuid
   file_ref_uuids[file] = generate_uuid
 end
@@ -77,6 +81,8 @@ uuid_infoplist = generate_uuid
 
 puts "Generating Xcode project structure..."
 puts "  Core files: #{core_files.join(', ')}"
+puts "  API files: #{api_files.join(', ')}"
+puts "  Services files: #{services_files.join(', ')}"
 puts "  UI files: #{ui_files.join(', ')}"
 puts "  Integration files: #{integration_files.join(', ')}"
 puts "  Resource files: #{resource_files.join(', ')}"
@@ -95,7 +101,7 @@ pbxproj_content = <<~PBXPROJ
 /* Begin PBXBuildFile section */
 PBXPROJ
 
-[['Core', core_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
+[['Core', core_files], ['API', api_files], ['Services', services_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     next if file.end_with?('.h')
     pbxproj_content += "\t\t#{file_uuids[file]} /* #{file} in Sources */ = {isa = PBXBuildFile; fileRef = #{file_ref_uuids[file]} /* #{file} */; };\n"
@@ -121,7 +127,7 @@ pbxproj_content += <<~PBXPROJ
 /* Begin PBXFileReference section */
 PBXPROJ
 
-[['Core', core_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
+[['Core', core_files], ['API', api_files], ['Services', services_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     file_type = if file.end_with?('.h')
       'sourcecode.c.h'
@@ -187,6 +193,8 @@ pbxproj_content += <<~PBXPROJ
 			isa = PBXGroup;
 			children = (
 				#{uuid_core_group} /* Core */,
+				#{uuid_api_group} /* API */,
+				#{uuid_services_group} /* Services */,
 				#{uuid_ui_group} /* UI */,
 				#{uuid_integration_group} /* Integration */,
 			);
@@ -205,6 +213,34 @@ end
 pbxproj_content += <<~PBXPROJ
 			);
 			path = Core;
+			sourceTree = "<group>";
+		};
+		#{uuid_api_group} /* API */ = {
+			isa = PBXGroup;
+			children = (
+PBXPROJ
+
+api_files.each do |file|
+  pbxproj_content += "\t\t\t\t#{file_ref_uuids[file]} /* #{file} */,\n"
+end
+
+pbxproj_content += <<~PBXPROJ
+			);
+			path = API;
+			sourceTree = "<group>";
+		};
+		#{uuid_services_group} /* Services */ = {
+			isa = PBXGroup;
+			children = (
+PBXPROJ
+
+services_files.each do |file|
+  pbxproj_content += "\t\t\t\t#{file_ref_uuids[file]} /* #{file} */,\n"
+end
+
+pbxproj_content += <<~PBXPROJ
+			);
+			path = Services;
 			sourceTree = "<group>";
 		};
 		#{uuid_ui_group} /* UI */ = {
@@ -348,7 +384,7 @@ pbxproj_content += <<~PBXPROJ
 			files = (
 PBXPROJ
 
-[['Core', core_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
+[['Core', core_files], ['API', api_files], ['Services', services_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     next if file.end_with?('.h')
     pbxproj_content += "\t\t\t\t#{file_uuids[file]} /* #{file} in Sources */,\n"
