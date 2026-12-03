@@ -1,0 +1,57 @@
+//
+//  BCStreamStore.h
+//  Shared memory of the songs being streamed: one signed link per song, 256 KB blocks cached
+//  (128 MB in total), simultaneous requests for a block share one download. Thread-safe.
+//  No foobar2000 SDK. No links, ids of the account or login details are ever logged.
+//
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+#import "../Core/BCResponseParser.h"
+#include "../Core/BlockCore.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// The two server calls the store needs. `BCClient` provides them in the component; tests use a fake.
+@protocol BCStreamSource <NSObject>
+/// Signed link for a song ("t:<digits>"). Blocking.
+- (BCResult)resolveLinkForSong:(NSString *)songId
+                           url:(NSString *_Nullable *_Nonnull)url
+                   isCancelled:(BOOL (^)(void))cancelled;
+/// Range request on a link. `data`, `totalSize` and `httpStatus` are set whenever an answer arrived.
+- (BCResult)fetchURL:(NSString *)url
+               first:(uint64_t)first
+                last:(uint64_t)last
+                data:(NSData *_Nullable *_Nonnull)data
+           totalSize:(uint64_t *)size
+          httpStatus:(NSInteger *)status
+         isCancelled:(BOOL (^)(void))cancelled;
+@end
+
+@interface BCStreamStore : NSObject   // thread-safe
+
+- (instancetype)initWithSource:(id<BCStreamSource>)source;
+
+/// Pause before each of the two retries of a failed block. Default 0.5 s.
+@property (atomic) NSTimeInterval retryDelay;
+/// Receives short failure messages (no links, no ids).
+@property (atomic, copy, nullable) void (^logger)(NSString *message);
+
+/// The file size as the server answers it (learned from the first block). NO on failure or cancel.
+- (BOOL)sizeForSong:(NSString *)songId size:(uint64_t *)size isCancelled:(BOOL (^)(void))cancelled;
+/// A block (`bcblock::kTailIndex` for the last 64 KB). Null on failure or cancel. A waiting caller's
+/// block goes ahead of read-ahead and preloads; reading a block schedules read-ahead of the next ones.
+- (bcblock::Data)blockForSong:(NSString *)songId index:(size_t)index isCancelled:(BOOL (^)(void))cancelled;
+/// Link, size, block 0 and tail of up to 30 songs, 2 at a time. Ignores paths that aren't
+/// `bandcamp://track/`; a newer call replaces the songs still waiting.
+- (void)preloadPaths:(NSArray<NSString *> *)paths;
+
+@end
+
+@interface BCStreamStore (Shared)
+/// Backed by `BCClient`, logging to foobar2000's console.
++ (instancetype)shared;
+@end
+
+NS_ASSUME_NONNULL_END

@@ -790,3 +790,6 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Matching core**: Matches a Bandcamp album to a local one by title, artist and songs.
 - **Link core**: `bandcamp://track/<id>` paths, bcbits.com-only redirects and signed-link renewal.
 - **Block core**: 256 KB block ranges, read-ahead and a thread-safe LRU block cache.
+- **Streaming**: Songs open from memory (shared 256 KB blocks, read-ahead, preload of the next song, link renewal, retries); aborts never mark a song as broken.
+- **Covers**: Album art for Bandcamp songs, cached on disk by cover id.
+- **Metadata hints**: Keep the bitrate and codec foobar2000 already holds; unchanged songs are skipped.

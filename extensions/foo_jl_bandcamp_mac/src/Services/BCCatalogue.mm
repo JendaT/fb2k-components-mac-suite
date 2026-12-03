@@ -40,8 +40,10 @@ static void HintSongs(NSArray<BCSong *> *songs) {
         auto db = metadb::get();
         for (BCSong *s in songs) {
             metadb_handle_ptr h = db->handle_create(s.path.UTF8String, 0);
+            // A forced hint replaces all the info held for the path, including the bitrate and codec
+            // learned in playback; build on what is held, and skip songs where nothing changes.
             file_info_impl info;
-            bcFillFileInfo(info, s);
+            if (!bcBuildHintInfo(info, h, s)) continue;
             t_filestats stats = filestats_invalid;
             if (s.size > 0) stats.m_size = (t_filesize)s.size;
             hints->add_hint_forced(h, info, stats, false);
