@@ -76,8 +76,11 @@ int main() {
     g_context = "other modifiers";
     {
         Gate g;
-        g.flagsChanged(false, 0.0);         // ⌘ plus Shift reported as not command-only
+        g.modifiersChanged(true, true, 0.0);    // ⌘ and Option pressed together
         CHECK(!g.visible(1.0), "command with another modifier does not start");
+        g.modifiersChanged(false, false, 2.0);
+        g.modifiersChanged(true, false, 3.0);
+        CHECK(g.visible(3.5), "and starts after everything was released");
 
         Gate h;
         h.modifiersChanged(true, true, 0.0);

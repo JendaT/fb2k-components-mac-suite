@@ -2,6 +2,7 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/UpNext.h"   // after the SDK include
 #import "../../../../shared/UIStyles.h"
+#import "../../../../shared/ShortcutHints.h"
 #include "../../../../shared/ArtistNames.h"
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellPlaylists.h"
@@ -278,11 +279,19 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 }
 @end
 
-// Icon + name: the pinned Albums / Bandcamp rows.
+// Icon + name: the pinned Albums / Bandcamp rows. While ⌘ is held a dim shortcut ("⌘1")
+// shows at the right end, like the key column of a menu. It floats over the row's free
+// space: the name keeps its place and its width, and the shortcut is left out when it
+// would not fit beside the name.
 @interface SVIconRowCellView : NSTableCellView
+- (void)setShortcutText:(NSString *)text;
+- (void)setHintsOn:(BOOL)on animated:(BOOL)animated;
 @end
 
-@implementation SVIconRowCellView
+@implementation SVIconRowCellView {
+    NSTextField *_hint;
+    BOOL _hintsOn;
+}
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
@@ -299,8 +308,18 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
         [name setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
         self.textField = name;
 
+        _hint = [NSTextField labelWithString:@""];
+        _hint.font = [NSFont systemFontOfSize:11];
+        _hint.alignment = NSTextAlignmentRight;
+        _hint.lineBreakMode = NSLineBreakByClipping;
+        _hint.translatesAutoresizingMaskIntoConstraints = NO;
+        _hint.alphaValue = 0.0;
+        [_hint setAccessibilityElement:NO];
+        [self updateHintColor];
+
         [self addSubview:icon];
         [self addSubview:name];
+        [self addSubview:_hint];   // above the name; no constraint ties the two together
 
         [NSLayoutConstraint activateConstraints:@[
             [icon.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
@@ -309,9 +328,67 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
             [name.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:6],
             [name.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [name.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            [_hint.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            [_hint.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         ]];
     }
     return self;
+}
+
+- (void)setShortcutText:(NSString *)text {
+    _hint.stringValue = text;
+    [self needsLayoutForHint];
+}
+
+- (void)needsLayoutForHint { self.needsLayout = YES; }
+
+// Readable on the accent fill of a selected row as well as on the plain sidebar.
+- (void)updateHintColor {
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        self->_hint.textColor = (self.backgroundStyle == NSBackgroundStyleEmphasized)
+            ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.78]
+            : [NSColor secondaryLabelColor];
+    }];
+}
+- (void)setBackgroundStyle:(NSBackgroundStyle)style {
+    [super setBackgroundStyle:style];
+    [self updateHintColor];
+}
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    [self updateHintColor];
+}
+
+- (BOOL)hintFits {
+    NSTextField *name = self.textField;
+    const CGFloat nameW = ceil([name.attributedStringValue size].width);
+    const CGFloat hintW = ceil([_hint.attributedStringValue size].width);
+    const CGFloat nameLeft = 6 + 18 + 6;   // icon inset + icon + gap, as constrained above
+    return nameLeft + nameW + 10 + hintW + 8 <= NSWidth(self.bounds);
+}
+
+- (void)applyHintAnimated:(BOOL)animated {
+    const CGFloat target = (_hintsOn && [self hintFits]) ? 1.0 : 0.0;
+    if (_hint.alphaValue == target && !animated) return;
+    if (!animated || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        [_hint.layer removeAllAnimations];
+        _hint.alphaValue = target;
+        return;
+    }
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = 0.12;
+        self->_hint.animator.alphaValue = target;
+    } completionHandler:nil];
+}
+
+- (void)setHintsOn:(BOOL)on animated:(BOOL)animated {
+    _hintsOn = on;
+    [self applyHintAnimated:animated];
+}
+
+- (void)layout {
+    [super layout];
+    [self applyHintAnimated:NO];   // the width may have changed (splitter drag)
 }
 @end
 
@@ -586,6 +663,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     NSScrollView *_homeScroll;       // fixed "Albums" (and "Bandcamp") rows above the list; never scrolls
     SVSidebarTableView *_homeTable;  // one- or two-row source list, so it looks and selects exactly like the list rows
     NSInteger _homeRowCount;         // 1, or 2 with the Bandcamp row
+    id _hintToken;                   // ⌘-held watcher (shared/ShortcutHints.h)
+    BOOL _hintsOn;                   // shortcuts currently shown on the pinned rows
     NSArray<SVSidebarItem *> *_items;
     LibraryFilter _filter;
     Destination _reflected;
@@ -713,6 +792,20 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                                                  name:SVPlaylistMosaicDidChangeNotification object:nil];
 
     [self rebuildItemsReloading:YES];
+
+    // Hold ⌘ for half a second: the pinned rows show their shortcuts (⌘1, ⌘2).
+    _hintToken = jl_install_shortcut_hints(root, ^(BOOL visible) {
+        [weakSelf setShortcutHintsVisible:visible];
+    });
+}
+
+- (void)setShortcutHintsVisible:(BOOL)visible {
+    if (_hintsOn == visible) return;
+    _hintsOn = visible;
+    for (NSInteger row = 0; row < _homeRowCount; row++) {
+        NSView *v = [_homeTable viewAtColumn:0 row:row makeIfNecessary:NO];
+        if ([v isKindOfClass:[SVIconRowCellView class]]) [(SVIconRowCellView *)v setHintsOn:visible animated:YES];
+    }
 }
 
 // Keep the single column as wide as the sidebar, whatever width the splitter gives it.
@@ -744,6 +837,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 }
 
 - (void)dealloc {
+    if (_hintToken) jl_remove_shortcut_hints(_hintToken);
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -1481,6 +1575,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
         const BOOL bandcamp = row == kHomeRowBandcamp;
         v.imageView.image = [NSImage imageWithSystemSymbolName:bandcamp ? @"cloud" : @"square.grid.2x2" accessibilityDescription:nil];
         v.textField.stringValue = bandcamp ? @"Bandcamp" : @"Albums";
+        [v setShortcutText:bandcamp ? @"\u2318" @"2" : @"\u2318" @"1"];
+        [v setHintsOn:_hintsOn animated:NO];
         v.textField.editable = NO;
         v.textField.selectable = NO;
         return v;

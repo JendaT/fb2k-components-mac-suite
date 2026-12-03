@@ -6,6 +6,10 @@
 //
 #pragma once
 
+// Not exported from any component, in every build configuration: two components built
+// from different versions of this header must not resolve to each other's code.
+#pragma GCC visibility push(hidden)
+
 namespace jlhints {
 
 // Hints show once ⌘ has been held alone for kDelay seconds, and go away when ⌘ is
@@ -56,3 +60,5 @@ private:
 };
 
 } // namespace jlhints
+
+#pragma GCC visibility pop

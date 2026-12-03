@@ -3,6 +3,7 @@
 ## [0.1.0] - Unreleased
 
 ### Added
+- **Shortcut hints**: Holding ⌘ for half a second shows a dim ⌘1 / ⌘2 at the right of the Albums and Bandcamp rows; the name never moves, and the hint is left out when the sidebar is too narrow.
 - **Bandcamp page**: With the Bandcamp component installed, a "Bandcamp" item under Albums (⌘2) opens your purchases in a second AlbumViewVanced; ⌘F focuses its search; restored at launch.
 - **Bandcamp artists**: Streamed-only songs join the artist list, so Bandcamp-only artists get a page and Play / Shuffle include streamed songs.
 - **Bandcamp albums**: Album pages open streamed albums, warm up their songs, and find them after a relaunch; the playing streamed song's title and artist open its album and artist page; Show in Finder is off for streamed songs.

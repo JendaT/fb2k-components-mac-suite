@@ -23,6 +23,10 @@
 #include <memory>
 #include "ShortcutHintCore.h"
 
+// Everything below is hidden from the component's exports in every build configuration
+// (not only by the Release settings), so two components cannot clash in one process.
+#pragma GCC visibility push(hidden)
+
 namespace jlhints {
 
 struct State {
@@ -35,10 +39,12 @@ struct State {
     static double now() { return [NSProcessInfo processInfo].systemUptime; }
 
     BOOL wanted() const {
+        // The cheap gate check first: most calls (every key press) end here.
+        if (dead || !gate.visible(now())) return NO;
         NSView *view = owner;
         NSWindow *window = view.window;
-        return !dead && view && window && window.isKeyWindow && NSApp.isActive &&
-               !view.isHiddenOrHasHiddenAncestor && gate.visible(now());
+        return view && window && window.isKeyWindow && NSApp.isActive &&
+               !view.isHiddenOrHasHiddenAncestor;
     }
 
     // Tells the owner only when the answer changed.
@@ -93,6 +99,12 @@ inline id jl_install_shortcut_hints(NSView *owner, void (^changed)(BOOL visible)
             s->evaluate();
         };
     };
+    // A menu being tracked swallows the key events, so ⌘ may be released inside it:
+    // hide at the start, read the real modifiers at the end.
+    [observers addObject:[center addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil
+                                         usingBlock:onNotification(YES, NO)]];
+    [observers addObject:[center addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil
+                                         usingBlock:onNotification(NO, YES)]];
     // Focus lost: hide now; ⌘ may be released elsewhere, so look again when focus returns.
     for (NSNotificationName name : { NSApplicationDidResignActiveNotification,
                                      NSWindowDidResignKeyNotification,
@@ -165,3 +177,5 @@ inline void jl_remove_shortcut_hints(id token) {
     if (monitor) [NSEvent removeMonitor:monitor];
     for (id o in (NSArray *)dict[@"observers"]) [NSNotificationCenter.defaultCenter removeObserver:o];
 }
+
+#pragma GCC visibility pop

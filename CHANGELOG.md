@@ -718,6 +718,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
+- **Shortcut hints**: Holding ⌘ shows a dim ⌘1 / ⌘2 beside the Albums and Bandcamp rows (left out when too narrow)
 - **Bandcamp page**: With the Bandcamp component, a "Bandcamp" item under Albums (⌘2) opens your purchases; ⌘F searches; restored at launch
 - **Bandcamp artists**: Streamed-only songs join the artist list; artist pages, Play / Shuffle and album pages include them, and the playing streamed song opens its album and artist
 - **Bandcamp restore**: A saved Bandcamp-only album page waits for the albums at launch instead of falling back to Albums.
