@@ -23,6 +23,8 @@ extern NSPasteboardType const AlbumViewVancedPasteboardType;
 @optional
 /// An album was expanded inline (its track list is now showing).
 - (void)albumGridView:(id)gridView didExpandAlbum:(AlbumItem *)album;
+/// The mouse went down on an album card, before it opens or plays.
+- (void)albumGridView:(id)gridView didPressAlbum:(AlbumItem *)album;
 @end
 
 @interface AlbumGridView : NSView <NSDraggingSource>

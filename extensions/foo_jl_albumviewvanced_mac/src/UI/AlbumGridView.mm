@@ -954,6 +954,10 @@ typedef struct {
         return;
     }
 
+    if ([_delegate respondsToSelector:@selector(albumGridView:didPressAlbum:)] &&
+        hit.albumIndex < (NSInteger)_albums.count)
+        [_delegate albumGridView:self didPressAlbum:_albums[hit.albumIndex]];
+
     if (_openAlbumHandler) {
         // Hosted mode: select now; mouseUp schedules the open (cancelable by a double-click).
         [self _cancelExpandTimer];

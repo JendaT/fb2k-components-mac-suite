@@ -67,8 +67,8 @@ and it files albums under the wrong artist.
   between opens of the same song and kept in memory (128 MB in total, least recently used dropped first).
   A song's first block and last 64 KB are kept longest. A link is renewed on 403/404/410 or within
   10 minutes of expiry. Aborts are honoured promptly and reported as aborts, never as a broken track.
-- **Preload**: link, first block and last 64 KB of each song, 2 songs at a time, at most 30 per request.
-  Triggered when an album is opened and, for the next song, when a song starts playing. Opening
+- **Preload**: link, first block and last 64 KB of each song, 4 songs at a time, at most 30 per request.
+  Triggered when an album is clicked, opened or played and, for the next song, when a song starts playing. Opening
   another album replaces the songs still waiting; the next song goes first and keeps the rest waiting.
 - **Covers**: album art extractor for `bandcamp://` paths, cached on disk in
   `~/Library/Caches/foo_jl_bandcamp/covers/`. All existing cover code then works unchanged.

@@ -22,7 +22,7 @@ namespace {
 constexpr size_t kCacheBytes = 128u * 1024 * 1024;
 constexpr size_t kBackgroundSlots = 3;      // read-ahead downloads at once
 constexpr size_t kMaxQueuedReadAhead = 16;
-constexpr size_t kPreloadAtOnce = 2, kPreloadMax = 30;
+constexpr size_t kPreloadAtOnce = 4, kPreloadMax = 30;
 constexpr int kRetries = 2;
 
 struct SongState {

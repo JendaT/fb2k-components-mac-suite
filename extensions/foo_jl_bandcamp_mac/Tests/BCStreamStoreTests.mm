@@ -260,13 +260,13 @@ int main() {
             src.fetchDelayMs = 100;
             BCStreamStore *store = MakeStore(src);
             [store preloadPaths:@[@"bandcamp://track/11", @"bandcamp://track/12", @"bandcamp://track/13",
-                                  @"bandcamp://track/14", @"bandcamp://track/15"]];
+                                  @"bandcamp://track/14", @"bandcamp://track/15", @"bandcamp://track/16"]];
             [store preloadPaths:@[@"bandcamp://track/21", @"bandcamp://track/22", @"bandcamp://track/23"]];
             SleepMs(1200);
             std::set<std::string> songs = [src songsFetched];
-            CHECK_EQ(songs.size(), 5, "2 running + 3 newer");
-            CHECK(songs.count("t11") && songs.count("t12"), "running ones finish");
-            CHECK(!songs.count("t13") && !songs.count("t14") && !songs.count("t15"), "waiting ones replaced");
+            CHECK_EQ(songs.size(), 7, "4 running + 3 newer");
+            CHECK(songs.count("t11") && songs.count("t12") && songs.count("t13") && songs.count("t14"), "running ones finish");
+            CHECK(!songs.count("t15") && !songs.count("t16"), "waiting ones replaced");
             CHECK(songs.count("t21") && songs.count("t22") && songs.count("t23"), "newer ones run");
         }
         {
@@ -357,15 +357,16 @@ int main() {
             src.fetchDelayMs = 100;
             BCStreamStore *store = MakeStore(src);
             [store preloadPaths:@[@"bandcamp://track/41", @"bandcamp://track/42", @"bandcamp://track/43",
-                                  @"bandcamp://track/44", @"bandcamp://track/45"]];
-            [store preloadNextPath:@"bandcamp://track/49"];
+                                  @"bandcamp://track/44", @"bandcamp://track/45", @"bandcamp://track/46",
+                                  @"bandcamp://track/47", @"bandcamp://track/48", @"bandcamp://track/49"]];
+            [store preloadNextPath:@"bandcamp://track/59"];
             [store preloadNextPath:@"https://example.com/x"];
             SleepMs(1500);
             std::vector<std::string> order = [src songOrder];
-            CHECK_EQ(order.size(), 6, "the album's songs are kept");
+            CHECK_EQ(order.size(), 10, "the album's songs are kept");
             auto pos = [&](const char *s) { return std::find(order.begin(), order.end(), s) - order.begin(); };
-            CHECK(pos("t49") <= 3, "the next song runs first of the waiting ones");
-            CHECK(pos("t44") >= 4 && pos("t45") >= 4, "the others wait behind it");
+            CHECK(pos("t59") <= 7, "the next song runs first of the waiting ones");
+            CHECK(pos("t48") >= 8 && pos("t49") >= 8, "the others wait behind it");
         }
 
         g_context = "shutdown";

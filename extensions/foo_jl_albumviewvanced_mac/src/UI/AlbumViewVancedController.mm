@@ -564,16 +564,22 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 #pragma mark - AlbumGridViewDelegate
 
 - (void)albumGridView:(id)gridView wantsPlayAlbum:(AlbumItem *)album {
+    [self preloadStreamedSongsOfAlbum:album];
     [self playPaths:[album allTrackPaths] startIndex:0 sourceLabel:album.albumName];
 }
 
 - (void)albumGridView:(id)gridView wantsPlayTrack:(AlbumTrack *)track inAlbum:(AlbumItem *)album {
+    [self preloadStreamedSongsOfAlbum:album];
     NSArray *paths = [album allTrackPaths];
     NSUInteger idx = [paths indexOfObject:track.path];
     [self playPaths:paths startIndex:(idx != NSNotFound) ? idx : 0 sourceLabel:album.albumName];
 }
 
-- (void)albumGridView:(id)gridView didExpandAlbum:(AlbumItem *)album {
+- (void)albumGridView:(id)gridView didExpandAlbum:(AlbumItem *)album { [self preloadStreamedSongsOfAlbum:album]; }
+- (void)albumGridView:(id)gridView didPressAlbum:(AlbumItem *)album { [self preloadStreamedSongsOfAlbum:album]; }
+
+// Fetches the start of every streamed song, so a double-click and later skips don't wait.
+- (void)preloadStreamedSongsOfAlbum:(AlbumItem *)album {
     NSMutableArray<NSString *> *streamed = [NSMutableArray array];
     for (AlbumTrack *track in album.tracks) {
         if ([track.path hasPrefix:@"bandcamp://"]) [streamed addObject:track.path];
