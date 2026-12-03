@@ -11,7 +11,8 @@ namespace bandcamp {
 // Cancellation is reported as exception_aborted and nothing else; anything else makes
 // foobar2000 mark the song as broken and skip ahead.
 [[noreturn]] static void FailRead(abort_callback &abort, const char *message) {
-    if (abort.is_aborting()) throw exception_aborted();
+    // After shutdown the song is not broken; the player is just being torn down.
+    if (abort.is_aborting() || [[BCStreamStore shared] isShutDown]) throw exception_aborted();
     pfc::throw_exception_with_message<exception_io_data>(message);
 }
 
@@ -21,11 +22,12 @@ void BCFile::open(const std::string &songId, abort_callback &abort) {
     abort_callback *a = &abort;
     uint64_t size = 0;
     NSString *song = [NSString stringWithUTF8String:songId.c_str()];
+    // Generation first: a change between the two calls shows up at the first read.
+    m_generation = [[BCStreamStore shared] generationForSong:song];
     if (![[BCStreamStore shared] sizeForSong:song size:&size isCancelled:^BOOL { return a->is_aborting(); }])
         FailRead(abort, "Bandcamp: could not open the song");
     m_size = size;
     m_position = 0;
-    m_generation = [[BCStreamStore shared] generationForSong:song];
 }
 
 t_size BCFile::read(void *buffer, t_size bytes, abort_callback &abort) {
@@ -46,6 +48,9 @@ t_size BCFile::read(void *buffer, t_size bytes, abort_callback &abort) {
             const bcblock::Range r = bcblock::blockRange(index, m_size);
             bcblock::Data block = [[BCStreamStore shared] blockForSong:song index:index isCancelled:cancelled];
             if (!block) FailRead(abort, "Bandcamp: could not read the song");
+            // A retry may have fetched this block from a changed file: check again before using it.
+            if ([[BCStreamStore shared] generationForSong:song] != m_generation)
+                FailRead(abort, "Bandcamp: the song changed, reopen it");
             const uint64_t offset = m_position - r.first;
             if (offset >= block->size()) FailRead(abort, "Bandcamp: could not read the song");
             const t_size n = (t_size)std::min<uint64_t>(bytes - done, block->size() - offset);

@@ -56,6 +56,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Clears the queues, cancels every download, refuses new work and drops the logger. Does not wait.
 - (void)shutdown;
+/// YES after `shutdown`.
+- (BOOL)isShutDown;
 
 @end
 

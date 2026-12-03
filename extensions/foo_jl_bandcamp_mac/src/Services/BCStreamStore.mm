@@ -413,6 +413,8 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
     [self pumpPreloadLocked];
 }
 
+- (BOOL)isShutDown { return _stopped; }
+
 - (void)shutdown {
     _stopped = true;
     self.logger = nil;
