@@ -491,7 +491,7 @@ static const CGFloat kTrackHeaderHeight = 28.0;
                                                                 size:thumbSize
                                                                owner:self
                                                           completion:^(NSImage *img) {
-                [weakSelf setNeedsDisplay:YES];
+                [weakSelf setNeedsDisplayInRect:cellRect];   // each draw of the cell replaces this completion
             }];
 
             NSImage *toDraw = art ?: _placeholderImage;
@@ -1299,6 +1299,7 @@ typedef struct {
     // Drag image: use the album art thumbnail
     NSImage *dragImage = [[AlbumArtCache sharedCache] imageForPath:album.artPath
                                                               size:_thumbnailSize
+                                                             owner:self
                                                         completion:nil]
                          ?: _placeholderImage
                          ?: [AlbumArtCache placeholderImageOfSize:60];

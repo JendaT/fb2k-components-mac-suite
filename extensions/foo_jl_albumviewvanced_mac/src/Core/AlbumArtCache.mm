@@ -35,12 +35,6 @@ static const NSTimeInterval kRetryAfterSeconds = 60.0;
 
 - (nullable NSImage *)imageForPath:(NSString *)path
                               size:(CGFloat)thumbnailSize
-                        completion:(nullable AlbumArtCompletion)completion {
-    return [self imageForPath:path size:thumbnailSize owner:self completion:completion];
-}
-
-- (nullable NSImage *)imageForPath:(NSString *)path
-                              size:(CGFloat)thumbnailSize
                              owner:(id)owner
                         completion:(nullable AlbumArtCompletion)completion {
     if (!path || path.length == 0) return nil;
