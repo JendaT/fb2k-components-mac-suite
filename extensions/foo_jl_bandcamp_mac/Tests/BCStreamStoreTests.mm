@@ -1,5 +1,6 @@
 // TEST_DEPS: src/Services/BCStreamStore.mm
 #import <Foundation/Foundation.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <map>
@@ -33,6 +34,11 @@ struct Step { BCResult result; NSInteger status; };
 @interface FakeSource : NSObject <BCStreamSource>
 @property (nonatomic) int fetchDelayMs;
 @property (nonatomic) long long linkLifetime;   // seconds from now
+@property (atomic) double outageUntil;          // steady-clock seconds; ranges after block 0 fail until then
+- (void)setFileSize:(uint64_t)size;
+- (std::vector<std::string>)songOrder;
+- (void)setFileSize:(uint64_t)size;
+- (std::vector<std::string>)songOrder;
 - (void)script:(std::vector<Step>)steps;
 - (int)resolveCount;
 - (int)fetchCount;
@@ -48,12 +54,16 @@ struct Step { BCResult result; NSInteger status; };
     std::map<uint64_t, int> _byFirst;
     std::vector<std::string> _urls;
     std::set<std::string> _songs;
+    std::vector<std::string> _order;
+    std::atomic<uint64_t> _size;
 }
 
 - (instancetype)init {
-    if ((self = [super init])) _linkLifetime = 4 * 3600;
+    if ((self = [super init])) { _linkLifetime = 4 * 3600; _size = kFileSize; }
     return self;
 }
+- (void)setFileSize:(uint64_t)size { _size = size; }
+- (std::vector<std::string>)songOrder { std::lock_guard<std::mutex> l(_m); return _order; }
 - (void)script:(std::vector<Step>)steps { std::lock_guard<std::mutex> l(_m); _script = steps; }
 - (int)resolveCount { std::lock_guard<std::mutex> l(_m); return _resolves; }
 - (int)fetchCount { std::lock_guard<std::mutex> l(_m); return _fetches; }
@@ -79,7 +89,8 @@ struct Step { BCResult result; NSInteger status; };
         std::lock_guard<std::mutex> l(_m);
         _fetches++; _byFirst[first]++; _urls.push_back(url.UTF8String);
         NSRange a = [url rangeOfString:@"/s/"], b = [url rangeOfString:@"-" options:0 range:NSMakeRange(a.location, url.length - a.location)];
-        _songs.insert([[url substringWithRange:NSMakeRange(a.location + 3, b.location - a.location - 3)] UTF8String]);
+        std::string song = [[url substringWithRange:NSMakeRange(a.location + 3, b.location - a.location - 3)] UTF8String];
+        if (_songs.insert(song).second) _order.push_back(song);
         if (!_script.empty()) { step = _script.front(); _script.erase(_script.begin()); scripted = true; }
     }
     for (int waited = 0; waited < _fetchDelayMs; waited += 10) {
@@ -87,12 +98,14 @@ struct Step { BCResult result; NSInteger status; };
         SleepMs(10);
     }
     if (scripted && !(step.result == BCResultOK && step.status == 206)) { *status = step.status; return step.result; }
-    if (first >= kFileSize) { *status = 416; return BCResultServerError; }
-    const uint64_t end = last < kFileSize ? last : kFileSize - 1;
+    if (first > 0 && Now() < _outageUntil) return BCResultOffline;
+    const uint64_t fileSize = _size;
+    if (first >= fileSize) { *status = 416; return BCResultServerError; }
+    const uint64_t end = last < fileSize ? last : fileSize - 1;
     NSMutableData *d = [NSMutableData dataWithLength:(NSUInteger)(end - first + 1)];
     uint8_t *p = (uint8_t *)d.mutableBytes;
     for (uint64_t i = first; i <= end; i++) p[i - first] = ByteAt(i);
-    *data = d; *size = kFileSize; *status = 206;
+    *data = d; *size = fileSize; *status = 206;
     return BCResultOK;
 }
 @end
@@ -261,6 +274,97 @@ int main() {
             BCStreamStore *store = MakeStore(src);
             CHECK([store blockForSong:@"t:8" index:0 isCancelled:kNever] == nullptr, "three drops fail");
             CHECK_EQ([src fetchCount], 3, "first try plus two retries");
+        }
+
+        g_context = "a player joining a failing read-ahead keeps its retries";
+        {
+            FakeSource *src = [FakeSource new];
+            src.fetchDelayMs = 0;
+            BCStreamStore *store = MakeStore(src);
+            store.retryDelay = 0.1;
+            const double start = Now();
+            src.outageUntil = start + 0.35;
+            CHECK([store blockForSong:@"t:30" index:0 isCancelled:kNever] != nullptr, "block 0");
+            SleepMs(150);  // read-ahead of block 1 is in its retries; it gives up at about 0.2 s
+            bcblock::Data d = [store blockForSong:@"t:30" index:1 isCancelled:kNever];
+            CHECK(DataMatches(d, bcblock::kBlock), "the player's block arrives after the outage");
+        }
+
+        g_context = "size change";
+        {
+            FakeSource *src = [FakeSource new];
+            BCStreamStore *store = MakeStore(src);
+            uint64_t sz = 0;
+            CHECK([store sizeForSong:@"t:31" size:&sz isCancelled:kNever] && sz == kFileSize, "old size");
+            CHECK(DataMatches([store blockForSong:@"t:31" index:1 isCancelled:kNever], bcblock::kBlock), "old block 1");
+            const uint64_t gen = [store generationForSong:@"t:31"];
+            SleepMs(150);  // let the read-ahead of the old file finish
+            CHECK_EQ([src fetchCountForFirst:bcblock::kBlock], 1, "block 1 fetched once so far");
+            [src setFileSize:2000000];
+            CHECK([store blockForSong:@"t:31" index:7 isCancelled:kNever] == nullptr, "the read fails");
+            CHECK([store generationForSong:@"t:31"] != gen, "open files can see the change");
+            SleepMs(100);
+            CHECK([store sizeForSong:@"t:31" size:&sz isCancelled:kNever], "a fresh open works");
+            CHECK_EQ(sz, 2000000, "with the new size");
+            CHECK(DataMatches([store blockForSong:@"t:31" index:1 isCancelled:kNever], bcblock::kBlock), "new block 1");
+            CHECK_EQ([src fetchCountForFirst:bcblock::kBlock], 2, "old blocks were dropped");
+        }
+
+        g_context = "small files";
+        for (uint64_t small : {40000ull, 200000ull}) {
+            FakeSource *src = [FakeSource new];
+            [src setFileSize:small];
+            BCStreamStore *store = MakeStore(src);
+            uint64_t sz = 0;
+            CHECK([store sizeForSong:@"t:32" size:&sz isCancelled:kNever] && sz == small, "size");
+            CHECK(DataMatches([store blockForSong:@"t:32" index:0 isCancelled:kNever], 0), "block 0");
+            bcblock::Data tail = [store blockForSong:@"t:32" index:bcblock::kTailIndex isCancelled:kNever];
+            const uint64_t tailFirst = small > bcblock::kTail ? small - bcblock::kTail : 0;
+            CHECK(DataMatches(tail, tailFirst), "tail");
+            CHECK_EQ(tail ? tail->size() : 0, small - tailFirst, "tail length");
+            SleepMs(50);
+            CHECK_EQ([src fetchCount], 1, "one download for everything");
+        }
+
+        g_context = "next song goes first";
+        {
+            FakeSource *src = [FakeSource new];
+            src.fetchDelayMs = 100;
+            BCStreamStore *store = MakeStore(src);
+            [store preloadPaths:@[@"bandcamp://track/41", @"bandcamp://track/42", @"bandcamp://track/43",
+                                  @"bandcamp://track/44", @"bandcamp://track/45"]];
+            [store preloadNextPath:@"bandcamp://track/49"];
+            [store preloadNextPath:@"https://example.com/x"];
+            SleepMs(1500);
+            std::vector<std::string> order = [src songOrder];
+            CHECK_EQ(order.size(), 6, "the album's songs are kept");
+            auto pos = [&](const char *s) { return std::find(order.begin(), order.end(), s) - order.begin(); };
+            CHECK(pos("t49") <= 3, "the next song runs first of the waiting ones");
+            CHECK(pos("t44") >= 4 && pos("t45") >= 4, "the others wait behind it");
+        }
+
+        g_context = "shutdown";
+        {
+            FakeSource *src = [FakeSource new];
+            src.fetchDelayMs = 300;
+            BCStreamStore *store = MakeStore(src);
+            [store preloadPaths:@[@"bandcamp://track/51", @"bandcamp://track/52", @"bandcamp://track/53",
+                                  @"bandcamp://track/54"]];
+            bcblock::Data waiting;
+            std::thread waiter([&] { waiting = [store blockForSong:@"t:50" index:0 isCancelled:kNever]; });
+            SleepMs(50);
+            const double start = Now();
+            [store shutdown];
+            waiter.join();
+            CHECK(Now() - start < 0.1, "waiting callers return at once");
+            CHECK(waiting == nullptr, "with nothing");
+            SleepMs(100);
+            const int count = [src fetchCount];
+            CHECK([store blockForSong:@"t:50" index:2 isCancelled:kNever] == nullptr, "no new block");
+            [store preloadPaths:@[@"bandcamp://track/55"]];
+            [store preloadNextPath:@"bandcamp://track/56"];
+            SleepMs(700);
+            CHECK_EQ([src fetchCount], count, "no download starts after shutdown");
         }
 
         g_context = "priority";

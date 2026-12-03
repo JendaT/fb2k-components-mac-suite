@@ -20,7 +20,7 @@ public:
             if (item + 1 >= pm->playlist_get_item_count(playlist)) return;
             metadb_handle_ptr next = pm->playlist_get_item_handle(playlist, item + 1);
             if (next.is_empty()) return;
-            [[BCStreamStore shared] preloadPaths:@[[NSString stringWithUTF8String:next->get_path()]]];
+            [[BCStreamStore shared] preloadNextPath:[NSString stringWithUTF8String:next->get_path()]];
         }
     }
 

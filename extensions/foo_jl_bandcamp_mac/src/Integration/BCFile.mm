@@ -25,6 +25,7 @@ void BCFile::open(const std::string &songId, abort_callback &abort) {
         FailRead(abort, "Bandcamp: could not open the song");
     m_size = size;
     m_position = 0;
+    m_generation = [[BCStreamStore shared] generationForSong:song];
 }
 
 t_size BCFile::read(void *buffer, t_size bytes, abort_callback &abort) {
@@ -36,6 +37,9 @@ t_size BCFile::read(void *buffer, t_size bytes, abort_callback &abort) {
     t_size done = 0;
     @autoreleasepool {
         while (done < bytes && m_position < m_size) {
+            // The file changed on the server: old offsets would mix two files.
+            if ([[BCStreamStore shared] generationForSong:song] != m_generation)
+                FailRead(abort, "Bandcamp: the song changed, reopen it");
             // Reads in the last 64 KB use the tail, which a preload already holds.
             const bool inTail = m_size > bcblock::kTail && m_position >= m_size - bcblock::kTail;
             const size_t index = inTail ? bcblock::kTailIndex : (size_t)(m_position / bcblock::kBlock);

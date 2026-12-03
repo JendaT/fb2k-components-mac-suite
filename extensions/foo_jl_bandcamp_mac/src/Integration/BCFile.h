@@ -34,6 +34,7 @@ private:
     std::string m_songId;
     t_filesize m_size = 0;
     t_filesize m_position = 0;
+    uint64_t m_generation = 0;  // the store's value when opened; a change means the file changed
 };
 
 }  // namespace bandcamp

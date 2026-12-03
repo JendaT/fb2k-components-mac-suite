@@ -30,6 +30,7 @@ struct SongState {
     std::string url;
     long long expiry = 0;
     std::atomic<uint64_t> size{0};
+    std::atomic<uint64_t> gen{0};   // bumped when the file changed on the server
 };
 
 enum class Mode { Demand, Preload, ReadAhead };
@@ -39,6 +40,7 @@ struct Flight {
     size_t index = 0;
     enum State { Queued, Running, Done } state = Queued;
     bool background = false;     // nobody at the player is waiting for it
+    bool startedBackground = false;
     bool holdsSlot = false;
     int waiters = 0;
     std::atomic<bool> abandoned{false};  // the last waiting player gave up
@@ -70,6 +72,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 - (void)pumpPreloadLocked;
 - (void)runPreloadJob:(std::string)song;
 - (void)log:(NSString *)message;
+- (void)invalidateSong:(const std::string &)song state:(StatePtr)st;
 @end
 
 @implementation BCStreamStore {
@@ -83,8 +86,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
     size_t _bgRunning;
     std::deque<std::string> _pending;   // songs waiting to be preloaded
     size_t _preloadRunning;
-    dispatch_queue_t _workQueue;        // block downloads
-    dispatch_queue_t _jobQueue;         // preload jobs (they wait on downloads)
+    std::atomic<bool> _stopped;
 }
 
 - (instancetype)initWithSource:(id<BCStreamSource>)source {
@@ -94,8 +96,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
         _retryDelay = 0.5;
         _bgRunning = 0;
         _preloadRunning = 0;
-        _workQueue = dispatch_queue_create("foo_jl_bandcamp.blocks", DISPATCH_QUEUE_CONCURRENT);
-        _jobQueue = dispatch_queue_create("foo_jl_bandcamp.preload", DISPATCH_QUEUE_CONCURRENT);
+        _stopped = false;
     }
     return self;
 }
@@ -115,14 +116,22 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 #pragma mark Scheduling
 
 // Lock held.
+// Real threads, not the shared dispatch pool: the pool can be full of blocked callers, and the
+// player's downloads must still start.
 - (void)startFlightLocked:(FlightPtr)f {
+    if (_stopped) {
+        f->state = Flight::Done;
+        _flights.erase(f->key);
+        _cv.notify_all();
+        return;
+    }
     f->state = Flight::Running;
-    dispatch_async(_workQueue, ^{ @autoreleasepool { [self runFlight:f]; } });
+    std::thread([self, f] { @autoreleasepool { [self runFlight:f]; } }).detach();
 }
 
 // Lock held. Read-ahead runs in a few slots of its own, so it never takes anything from the player.
 - (void)pumpLocked {
-    while (_bgRunning < kBackgroundSlots && !_queue.empty()) {
+    while (!_stopped && _bgRunning < kBackgroundSlots && !_queue.empty()) {
         FlightPtr f = _queue.front();
         _queue.pop_front();
         f->holdsSlot = true;
@@ -133,8 +142,13 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 
 - (void)runFlight:(FlightPtr)f {
     StatePtr st = [self stateFor:f->song];
+    const uint64_t gen = st->gen;
     bcblock::Data d = [self download:st flight:f];
-    if (d) _cache->put(f->song, f->index, d);
+    if (d && st->gen != gen) d = nullptr;  // the file changed meanwhile: these bytes are from the old one
+    if (d) {
+        _cache->put(f->song, f->index, d);
+        if (st->gen != gen) { _cache->removeSong(f->song); d = nullptr; }
+    }
     std::lock_guard<std::mutex> lock(_m);
     f->data = d;
     f->aborted = !d && f->sawAbandon;
@@ -169,7 +183,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 - (bcblock::Data)download:(StatePtr)st flight:(FlightPtr)f {
     NSString *songId = [NSString stringWithUTF8String:f->song.c_str()];
     BOOL (^cancelled)(void) = ^BOOL {
-        if (f->abandoned) { f->sawAbandon = true; return YES; }
+        if (f->abandoned || _stopped) { f->sawAbandon = true; return YES; }
         return NO;
     };
     const uint64_t knownSize = st->size;
@@ -194,12 +208,22 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
             used = url;
             res = [_source fetchURL:url first:range.first last:range.last data:&bytes totalSize:&total
                         httpStatus:&status isCancelled:cancelled];
+            if (res == BCResultOK && total > 0) {
+                // The size is stored once. A different answer later means the file changed: fail,
+                // drop the song's blocks and size, and let open files see it.
+                uint64_t zero = 0;
+                st->size.compare_exchange_strong(zero, total);
+                if (st->size != total) {
+                    [self invalidateSong:f->song state:st];
+                    [self log:@"Bandcamp: a song changed on the server; reopen it"];
+                    return nullptr;
+                }
+            }
             if (res == BCResultOK) {
                 const uint64_t want = range.last - range.first + 1;
                 const bool sizeOK = learnSize ? (total > 0 && bytes.length == std::min<uint64_t>(bcblock::kBlock, total))
                                               : bytes.length == want;
                 if (sizeOK) {
-                    if (total > 0) { uint64_t zero = 0; st->size.compare_exchange_strong(zero, total); }
                     auto vec = std::make_shared<std::vector<uint8_t>>((const uint8_t *)bytes.bytes,
                                                                       (const uint8_t *)bytes.bytes + bytes.length);
                     return vec;
@@ -229,13 +253,24 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
     return nullptr;
 }
 
+- (void)invalidateSong:(const std::string &)song state:(StatePtr)st {
+    st->gen++;
+    st->size = 0;
+    _cache->removeSong(song);
+}
+
+- (uint64_t)generationForSong:(NSString *)songId {
+    if (songId.length == 0) return 0;
+    return [self stateFor:songId.UTF8String]->gen;
+}
+
 #pragma mark Blocks
 
 - (bcblock::Data)waitBlock:(const std::string &)song index:(size_t)index mode:(Mode)mode
                  isCancelled:(BOOL (^)(void))cancelled {
     StatePtr st = [self stateFor:song];
     for (int attempt = 0; attempt < 4; attempt++) {
-        if (cancelled && cancelled()) return nullptr;
+        if (_stopped || (cancelled && cancelled())) return nullptr;
 
         if (index != 0 && st->size == 0) {  // the size comes with the first block
             if (![self waitBlock:song index:0 mode:mode isCancelled:cancelled]) return nullptr;
@@ -256,6 +291,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
         bool gaveUp = false;
         {
             std::unique_lock<std::mutex> lock(_m);
+            if (_stopped) return nullptr;
             const std::string key = KeyFor(song, index);
             auto it = _flights.find(key);
             if (it == _flights.end()) {
@@ -266,7 +302,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
                 }
                 f = std::make_shared<Flight>();
                 f->song = song; f->key = key; f->index = index;
-                f->background = mode != Mode::Demand;
+                f->background = f->startedBackground = mode != Mode::Demand;
                 _flights[key] = f;
                 [self startFlightLocked:f];
             } else {
@@ -280,7 +316,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
             }
             if (mode == Mode::Demand) f->waiters++;
             while (f->state != Flight::Done) {
-                if (cancelled && cancelled()) { gaveUp = true; break; }
+                if (_stopped || (cancelled && cancelled())) { gaveUp = true; break; }
                 _cv.wait_for(lock, std::chrono::milliseconds(50));
             }
             if (mode == Mode::Demand) {
@@ -293,8 +329,9 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
             if (mode == Mode::Demand) [self scheduleReadAheadFor:song index:index];
             return f->data;
         }
-        if (!f->aborted) return nullptr;
-        // Abandoned by someone else while we were waiting: start again.
+        // Abandoned by someone else while we were waiting, or a background download that failed
+        // before the player joined it (it had only its remaining tries): start again with full retries.
+        if (!f->aborted && !(mode == Mode::Demand && f->startedBackground)) return nullptr;
     }
     return nullptr;
 }
@@ -303,16 +340,17 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
     if (index == bcblock::kTailIndex) return;
     StatePtr st = [self stateFor:song];
     const uint64_t size = st->size;
-    if (size == 0) return;
+    if (size == 0 || _stopped) return;
     std::vector<size_t> want = bcblock::wanted((uint64_t)index * bcblock::kBlock, size);
     std::vector<FlightPtr> fresh;
     std::lock_guard<std::mutex> lock(_m);
+    if (_stopped) return;
     for (size_t i : want) {
         if (i == index) continue;
         const std::string key = KeyFor(song, i);
         if (_flights.count(key) || _cache->get(song, i)) continue;
         FlightPtr f = std::make_shared<Flight>();
-        f->song = song; f->key = key; f->index = i; f->background = true;
+        f->song = song; f->key = key; f->index = i; f->background = f->startedBackground = true;
         _flights[key] = f;
         fresh.push_back(f);
     }
@@ -359,17 +397,43 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
     }
     if (songs.empty()) return;
     std::lock_guard<std::mutex> lock(_m);
+    if (_stopped) return;
     _pending.assign(songs.begin(), songs.end());
     [self pumpPreloadLocked];
 }
 
+- (void)preloadNextPath:(NSString *)path {
+    if (![path isKindOfClass:NSString.class]) return;
+    const std::string song = bclink::songIdFromPath(path.UTF8String ?: "");
+    if (song.empty()) return;
+    std::lock_guard<std::mutex> lock(_m);
+    if (_stopped) return;
+    _pending.erase(std::remove(_pending.begin(), _pending.end(), song), _pending.end());
+    _pending.push_front(song);
+    [self pumpPreloadLocked];
+}
+
+- (void)shutdown {
+    _stopped = true;
+    self.logger = nil;
+    std::lock_guard<std::mutex> lock(_m);
+    for (const FlightPtr &f : _queue) {
+        f->state = Flight::Done;
+        _flights.erase(f->key);
+    }
+    _queue.clear();
+    _pending.clear();
+    for (auto &kv : _flights) kv.second->abandoned = true;  // running downloads stop at their next poll
+    _cv.notify_all();
+}
+
 // Lock held.
 - (void)pumpPreloadLocked {
-    while (_preloadRunning < kPreloadAtOnce && !_pending.empty()) {
+    while (!_stopped && _preloadRunning < kPreloadAtOnce && !_pending.empty()) {
         std::string song = _pending.front();
         _pending.pop_front();
         _preloadRunning++;
-        dispatch_async(_jobQueue, ^{ @autoreleasepool { [self runPreloadJob:song]; } });
+        std::thread([self, song] { @autoreleasepool { [self runPreloadJob:song]; } }).detach();
     }
 }
 

@@ -47,6 +47,16 @@ NS_ASSUME_NONNULL_BEGIN
 /// `bandcamp://track/`; a newer call replaces the songs still waiting.
 - (void)preloadPaths:(NSArray<NSString *> *)paths;
 
+/// Like `preloadPaths:` with one song, but keeps the songs already waiting: the song goes first.
+- (void)preloadNextPath:(NSString *)path;
+
+/// Changes whenever a song's file was seen to change on the server (its cached blocks are dropped).
+/// An open file that sees a different value must fail instead of reading with its old offsets.
+- (uint64_t)generationForSong:(NSString *)songId;
+
+/// Clears the queues, cancels every download, refuses new work and drops the logger. Does not wait.
+- (void)shutdown;
+
 @end
 
 @interface BCStreamStore (Shared)

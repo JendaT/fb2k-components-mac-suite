@@ -40,3 +40,12 @@
 }
 
 @end
+
+namespace {
+// Stops the store's background work while foobar2000's services are still alive.
+class bc_stream_initquit : public initquit {
+public:
+    void on_quit() override { @autoreleasepool { [[BCStreamStore shared] shutdown]; } }
+};
+FB2K_SERVICE_FACTORY(bc_stream_initquit);
+}

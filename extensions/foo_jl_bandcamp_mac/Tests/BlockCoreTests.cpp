@@ -78,6 +78,17 @@ int main() {
         CHECK(p.get("a", 0) == nullptr, "oldest protected dropped");
     }
     {
+        const size_t B = 1000;
+        Cache r(10 * B);
+        r.put("a", 0, D(B)); r.put("a", 3, D(B)); r.put("ab", 0, D(B)); r.put("b", 1, D(B));
+        r.removeSong("a");
+        CHECK(r.get("a", 0) == nullptr && r.get("a", 3) == nullptr, "song's blocks removed");
+        CHECK(r.get("ab", 0) != nullptr && r.get("b", 1) != nullptr, "other songs stay, even with a shared prefix");
+        CHECK_EQ(r.bytes(), 2 * B, "bytes follow");
+        r.put("a", 5, D(B));
+        CHECK(r.get("a", 5) != nullptr, "usable afterwards");
+    }
+    {
         Cache c(50 * 1000);
         std::vector<std::thread> ts;
         for (int t = 0; t < 4; t++)

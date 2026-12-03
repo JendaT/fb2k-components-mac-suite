@@ -104,6 +104,7 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     NSURLSession *_session;
     NSLock *_lock;
     NSMutableDictionary<NSNumber *, BCRequest *> *_requests;
+    dispatch_queue_t _delegateQueue;  // the operation queue's underlyingQueue is not retained by it
 }
 
 + (instancetype)shared {
@@ -126,6 +127,10 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
         cfg.HTTPAdditionalHeaders = @{ @"User-Agent": @"foo_jl_bandcamp" };
         NSOperationQueue *q = [[NSOperationQueue alloc] init];
         q.maxConcurrentOperationCount = 1;
+        // Answers are delivered on a queue of our own: on the shared pool they would wait for a thread
+        // that blocked callers (covers, songs) may all be holding, and nothing would ever complete.
+        _delegateQueue = dispatch_queue_create("foo_jl_bandcamp.client.delegate", DISPATCH_QUEUE_SERIAL);
+        q.underlyingQueue = _delegateQueue;
         q.name = @"foo_jl_bandcamp.client";
         _session = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:q];
     }

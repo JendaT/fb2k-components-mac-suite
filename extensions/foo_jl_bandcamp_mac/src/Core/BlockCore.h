@@ -73,6 +73,21 @@ public:
         evict();
     }
 
+    // Forgets every block of one song (its file changed on the server).
+    void removeSong(const std::string& song) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const std::string prefix = song + '\0';
+        for (auto it = order_.begin(); it != order_.end();) {
+            if (it->key.compare(0, prefix.size(), prefix) == 0) {
+                bytes_ -= it->data->size();
+                map_.erase(it->key);
+                it = order_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     size_t bytes() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return bytes_;
