@@ -1226,7 +1226,6 @@ static void MVPresetSwitchRequested(bool isHardCut, void *userData) {
         projectm_set_hard_cut_duration(_pm, [self mv_presetDueSeconds]);
     }
     MVSetLastPreset(path);
-    [self mv_flashText:path.lastPathComponent.stringByDeletingPathExtension];
     // A frozen view repaints its still frame with the new preset.
     if (!_linkRunning && [self mv_currentState] == milk::RenderState::Frozen) {
         _frozenFramePending = YES;
