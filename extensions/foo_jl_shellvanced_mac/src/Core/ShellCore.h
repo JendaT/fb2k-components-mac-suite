@@ -178,6 +178,14 @@ inline bool restoreWaitsForRemote(bool userNavigated, bool serviceAvailable, dou
     return !userNavigated && serviceAvailable && secondsLeft > 0;
 }
 
+// Which remote album an album page shows streamed songs from (indices into the service's list, -1 = none).
+// A remote album that lists one of the page's local songs wins. The key (artist, title, year) is used only
+// when the page has no local songs: an unmatched remote album shares no songs, so it is a separate album.
+inline int pickRemoteAlbum(int pathMatch, int keyMatch, size_t localSongs) {
+    if (pathMatch >= 0) return pathMatch;
+    return localSongs == 0 ? keyMatch : -1;
+}
+
 // One row of an album page: disc and track numbers (0 = unknown) and whether the song is streamed-only.
 struct AlbumPageRow {
     int disc;

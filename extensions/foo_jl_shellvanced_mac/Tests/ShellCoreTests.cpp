@@ -297,7 +297,17 @@ static void testAlbumPageOrder() {
     CHECK((f == std::vector<size_t>{0, 2, 1}), "unnumbered streamed last");
 }
 
+static void testPickRemoteAlbum() {
+    g_context = "pick remote album";
+    CHECK(pickRemoteAlbum(2, -1, 3) == 2, "a remote album listing a local path wins");
+    CHECK(pickRemoteAlbum(2, 0, 3) == 2, "path match beats key match");
+    CHECK(pickRemoteAlbum(-1, 0, 3) == -1, "unmatched remote album with the same key stays separate from a local album");
+    CHECK(pickRemoteAlbum(-1, 0, 0) == 0, "no local songs: the key finds the album");
+    CHECK(pickRemoteAlbum(-1, -1, 0) == -1, "nothing found");
+}
+
 int main() {
+    testPickRemoteAlbum();
     testRestoreWaitsForRemote();
     testAlbumPageOrder();
     testBandcamp();

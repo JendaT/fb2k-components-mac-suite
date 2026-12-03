@@ -644,7 +644,12 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
                 [paths containsObject:track[@"path"]]) return album;
         }
     }
-    return _key.length ? SVRemoteAlbumForKey(_key) : nil;
+    // The key only when no song of the page is local (see shellcore::pickRemoteAlbum).
+    size_t localSongs = 0;
+    for (t_size i = 0; i < handles.get_count(); i++)
+        if (!shellcore::isRemotePath(handles[i]->get_path())) localSongs++;
+    NSDictionary *byKey = _key.length ? SVRemoteAlbumForKey(_key) : nil;
+    return shellcore::pickRemoteAlbum(-1, byKey ? 0 : -1, localSongs) >= 0 ? byKey : nil;
 }
 
 // `handles` plus the streamed songs of the matching remote album that are not among them (service order).
