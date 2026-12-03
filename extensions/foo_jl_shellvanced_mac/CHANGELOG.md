@@ -6,6 +6,9 @@
 - **Bandcamp page**: With the Bandcamp component installed, a "Bandcamp" item under Albums (⌘2) opens your purchases in a second AlbumViewVanced; ⌘F focuses its search; restored at launch.
 - **Bandcamp artists**: Streamed-only songs join the artist list, so Bandcamp-only artists get a page and Play / Shuffle include streamed songs.
 - **Bandcamp albums**: Album pages open streamed albums, warm up their songs, and find them after a relaunch; the playing streamed song's title and artist open its album and artist page; Show in Finder is off for streamed songs.
+- **Bandcamp restore**: A saved Bandcamp-only album page waits for the albums at launch instead of falling back to Albums.
+- **Album pages**: Always show the whole album (local plus missing streamed songs), however opened; update when Bandcamp albums arrive.
+- **Artist Play**: Library and streamed songs sort together, so albums stay in one piece; Bandcamp-only artists get a cover fallback.
 - **Show in Finder**: In the right-click menu of tracks on album and playlist pages.
 - **More menu**: No longer repeats Play, Add to Playback Queue and Open Containing Folder.
 - **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; clicking a star now saves the rating (row selection no longer swallows the click) and shows it at once.

@@ -724,8 +724,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 // The album is gone from the library (retagged / removed) or never existed.
 - (void)albumUnresolved:(NSString *)key {
     // Restored at launch, before the Bandcamp albums arrived: keep the saved page and look again when they do.
-    if (!_userNavigated && [key isEqualToString:_remoteRestoreKey] && _remoteRestoreDeadline &&
-        [_remoteRestoreDeadline timeIntervalSinceNow] > 0 && SVRemoteAlbumsAvailable()) {
+    if ([key isEqualToString:_remoteRestoreKey] && [self remoteRestoreWaiting]) {
         _pendingRemoteAlbum = key;
     }
     Destination d{DestKind::Album, SVToStd(key)};
@@ -746,7 +745,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (_pendingAlbumRestore && names.count > 0) {
         NSString *pending = _pendingAlbumRestore;
         _pendingAlbumRestore = nil;
-        if (!_userNavigated) [self navigateTo:Destination{DestKind::Album, SVToStd(pending)}];
+        if (!_userNavigated) [self restoreNavigateTo:Destination{DestKind::Album, SVToStd(pending)}];
         return;
     }
     if (_filteredArtist && !_pendingArtistRestore) {
@@ -765,7 +764,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *pending = _pendingArtistRestore;
     if (!_userNavigated && [names containsObject:pending]) {
         _pendingArtistRestore = nil;
-        [self navigateTo:Destination{DestKind::Artist, SVToStd(pending)}];
+        [self restoreNavigateTo:Destination{DestKind::Artist, SVToStd(pending)}];
         return;
     }
     // Not indexed (yet): a Bandcamp-only artist shows up once the service's albums have arrived.
@@ -776,8 +775,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
 #pragma mark Restore waits for Bandcamp
 
 - (BOOL)remoteRestoreWaiting {
-    return !_userNavigated && _remoteRestoreDeadline && [_remoteRestoreDeadline timeIntervalSinceNow] > 0 &&
-           SVRemoteAlbumsAvailable();
+    return _remoteRestoreDeadline &&
+           shellcore::restoreWaitsForRemote(_userNavigated, SVRemoteAlbumsAvailable(),
+                                            [_remoteRestoreDeadline timeIntervalSinceNow]);
 }
 
 // Starts the wait for the remote albums for a page restored at launch (only when the service exists).
@@ -804,7 +804,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (_userNavigated || !SVRemoteAlbumForKey(_pendingRemoteAlbum)) return;
     NSString *key = _pendingRemoteAlbum;
     _pendingRemoteAlbum = nil;
-    [self navigateTo:Destination{DestKind::Album, SVToStd(key)}];
+    [self restoreNavigateTo:Destination{DestKind::Album, SVToStd(key)}];
 }
 
 #pragma mark Navigation
@@ -854,6 +854,13 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _remoteRestoreDeadline = waitUntil;
     _pendingArtistRestore = deferred;      // after navigateTo:, which clears it
     _pendingAlbumRestore = deferredAlbum;
+}
+
+// Showing a saved destination is not the user navigating: the flag stays as it was.
+- (void)restoreNavigateTo:(const Destination &)d {
+    const BOOL wasUserNavigated = _userNavigated;
+    [self navigateTo:d];
+    _userNavigated = wasUserNavigated;
 }
 
 - (void)navigateTo:(const Destination &)d {

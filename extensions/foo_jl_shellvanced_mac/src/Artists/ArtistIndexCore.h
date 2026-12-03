@@ -224,4 +224,31 @@ inline std::vector<size_t> coverProbeOrder(const std::vector<CoverProbeRow>& row
     return out;
 }
 
+// One song for the artist page's Play / Shuffle order.
+struct SongOrderRow {
+    std::string date, album;
+    int disc, track;
+};
+
+// Date, album (ASCII case-insensitive), disc, track; stable. Returns indices into `rows`.
+// Matched albums share date and album with the library's, so every album stays in one piece.
+inline std::vector<size_t> artistSongOrder(const std::vector<SongOrderRow>& rows) {
+    auto fold = [](std::string s) {
+        for (char& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return s;
+    };
+    std::vector<std::string> albums;
+    albums.reserve(rows.size());
+    for (const auto& r : rows) albums.push_back(fold(r.album));
+    std::vector<size_t> order(rows.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        if (rows[a].date != rows[b].date) return rows[a].date < rows[b].date;
+        if (albums[a] != albums[b]) return albums[a] < albums[b];
+        if (rows[a].disc != rows[b].disc) return rows[a].disc < rows[b].disc;
+        return rows[a].track < rows[b].track;
+    });
+    return order;
+}
+
 }  // namespace artistindex

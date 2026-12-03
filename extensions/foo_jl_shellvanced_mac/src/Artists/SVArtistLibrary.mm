@@ -25,6 +25,7 @@ struct Snapshot {
     metadb_handle_list handles;
     std::vector<std::string> handleAlbums;  // parallel to handles
     std::vector<std::string> handleDates;   // parallel to handles
+    std::vector<int> handleDiscs, handleTracks;   // parallel to handles (0 = unknown)
     size_t localCount = 0;                  // handles [0, localCount) are library items, the rest streamed-only tracks
     std::map<std::string, artistindex::CoArtistInfo> coArtists;
 };
@@ -32,6 +33,7 @@ struct Snapshot {
 // A streamed-only song of the Bandcamp component (local = NO), taken on the main thread.
 struct RemoteRow {
     std::string path, albumArtist, artist, album, year;
+    int track = 0;
 };
 
 std::string Str(id v) { return [v isKindOfClass:[NSString class]] ? std::string([(NSString *)v UTF8String] ?: "") : std::string(); }
@@ -49,7 +51,9 @@ std::vector<RemoteRow> RemoteRows() {
             std::string path = Str(track[@"path"]);
             if (path.empty()) continue;
             std::string artist = Str(track[@"artist"]);
-            rows.push_back({path, albumArtist, artist.empty() ? albumArtist : artist, title, year});
+            RemoteRow row{path, albumArtist, artist.empty() ? albumArtist : artist, title, year};
+            if ([track[@"number"] respondsToSelector:@selector(intValue)]) row.track = [track[@"number"] intValue];
+            rows.push_back(row);
         }
     }
     return rows;
@@ -161,31 +165,37 @@ private:
         try {
             // \x01 separates fields (never occurs in tags).
             auto script = titleformat_compiler::get()->compile_force(
-                "%album artist%$char(1)%artist%$char(1)%album%$char(1)%date%");
+                "%album artist%$char(1)%artist%$char(1)%album%$char(1)%date%$char(1)%discnumber%$char(1)%tracknumber%");
             std::vector<artistindex::TrackRow> rows;
             const size_t n = all.get_count();
             rows.reserve(n + usable.size());
             snap->handleAlbums.reserve(n);
             snap->handleDates.reserve(n);
+            snap->handleDiscs.reserve(n + usable.size());
+            snap->handleTracks.reserve(n + usable.size());
             pfc::string8 out;
             for (size_t i = 0; i < n; i++) {
                 out.reset();
                 all[i]->format_title(nullptr, out, script, nullptr);
-                std::string parts[4];
+                std::string parts[6];
                 size_t field = 0;
                 for (const char *p = out.c_str(); *p; p++) {
-                    if (*p == '\x01') { if (++field > 3) break; }
+                    if (*p == '\x01') { if (++field > 5) break; }
                     else parts[field].push_back(*p);
                 }
                 rows.push_back({parts[0], parts[1], parts[2], parts[3], i});
                 snap->handleAlbums.push_back(parts[2]);
                 snap->handleDates.push_back(parts[3]);
+                snap->handleDiscs.push_back(atoi(parts[4].c_str()));
+                snap->handleTracks.push_back(atoi(parts[5].c_str()));
             }
             for (size_t j = 0; j < usable.size(); j++) {
                 const RemoteRow &r = usable[j];
                 rows.push_back({r.albumArtist, r.artist, r.album, r.year, n + j});
                 snap->handleAlbums.push_back(r.album);
                 snap->handleDates.push_back(r.year);
+                snap->handleDiscs.push_back(0);
+                snap->handleTracks.push_back(r.track);
             }
             snap->entries = artistindex::buildIndex(rows);
             snap->coArtists = artistindex::buildCoArtists(rows);
@@ -220,10 +230,21 @@ private:
     metadb_handle_list out;
     const auto *e = [self entryForName:name];
     if (!e) return out;
-    metadb_handle_list streamed;   // the service lists them in album and track order: kept as is, after the library's
+    bool anyStreamed = false;
     for (size_t idx : e->trackIndices) {
-        if (idx < _snapshot->localCount) out.add_item(_snapshot->handles[idx]);
-        else streamed.add_item(_snapshot->handles[idx]);
+        if (idx >= _snapshot->localCount) anyStreamed = true;
+        out.add_item(_snapshot->handles[idx]);
+    }
+    if (anyStreamed) {
+        // Library and streamed songs sorted together, so a partly streamed album stays in one piece.
+        std::vector<artistindex::SongOrderRow> rows;
+        rows.reserve(e->trackIndices.size());
+        for (size_t idx : e->trackIndices)
+            rows.push_back({_snapshot->handleDates[idx], _snapshot->handleAlbums[idx],
+                            _snapshot->handleDiscs[idx], _snapshot->handleTracks[idx]});
+        metadb_handle_list sorted;
+        for (size_t i : artistindex::artistSongOrder(rows)) sorted.add_item(out[i]);
+        return sorted;
     }
     try {
         static titleformat_object::ptr sorter;
@@ -231,7 +252,6 @@ private:
             titleformat_compiler::get()->compile_force(sorter, "%date%|%album%|%discnumber%|%tracknumber%");
         metadb_handle_list_helper::sort_by_format(out, sorter, nullptr);
     } catch (...) {}
-    out.add_items(streamed);
     return out;
 }
 
@@ -299,8 +319,12 @@ private:
     if (!e) return out;
     std::vector<artistindex::CoverProbeRow> rows;
     rows.reserve(e->trackIndices.size());
-    for (size_t idx : e->trackIndices)   // streamed songs have no local art to probe
+    // Local songs first; streamed songs only when the artist has none. The cover is only displayed
+    // (album art service, nothing is sent anywhere); photo services never see these handles' tags.
+    for (size_t idx : e->trackIndices)
         if (idx < _snapshot->localCount) rows.push_back({_snapshot->handleAlbums[idx], _snapshot->handleDates[idx], idx});
+    if (rows.empty())
+        for (size_t idx : e->trackIndices) rows.push_back({_snapshot->handleAlbums[idx], _snapshot->handleDates[idx], idx});
     for (size_t idx : artistindex::coverProbeOrder(rows, 6)) out.add_item(_snapshot->handles[idx]);
     return out;
 }

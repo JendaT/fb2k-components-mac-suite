@@ -376,6 +376,8 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
         [scroll.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
     ]];
 
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remoteAlbumsChanged:)
+                                                 name:SVRemoteAlbumsDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(artistLibraryChanged:)
                                                  name:SVArtistLibraryDidChangeNotification object:nil];
     if (!g_albumPages) g_albumPages = [NSHashTable weakObjectsHashTable];
@@ -500,6 +502,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     // token bump (page left mid-load) is fetched again.
     if ([_key isEqualToString:key] && _handles.get_count() > 0) {
         [self sv_refreshAllRatings];
+        [self addMissingStreamedSongs];
         if (!_cover.image) [self loadCoverForHandle:_handles[0] token:[self bumpToken]];
         return;
     }
@@ -625,7 +628,73 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 }
 
 - (void)applyHandles:(metadb_handle_list_cref)handles title:(NSString *)title artist:(NSString *)artist year:(NSString *)year {
-    _handles = [self sortedByDiscAndTrack:handles];
+    [self applyHandles:handles title:title artist:artist year:year keepView:NO];
+}
+
+// The remote album (Bandcamp) this page's songs belong to: through the local paths of its songs, else through the key
+// (an album none of whose songs are local). nil without the service or a match.
+- (NSDictionary *)remoteAlbumForHandles:(metadb_handle_list_cref)handles {
+    if (!SVRemoteAlbumsAvailable() || handles.get_count() == 0) return nil;
+    NSMutableSet<NSString *> *paths = [NSMutableSet setWithCapacity:handles.get_count()];
+    for (t_size i = 0; i < handles.get_count(); i++) [paths addObject:SVToNS(handles[i]->get_path())];
+    for (NSDictionary *album in SVRemoteAlbumList()) {
+        if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
+        for (NSDictionary *track in album[@"tracks"]) {
+            if ([track isKindOfClass:[NSDictionary class]] && [track[@"path"] isKindOfClass:[NSString class]] &&
+                [paths containsObject:track[@"path"]]) return album;
+        }
+    }
+    return _key.length ? SVRemoteAlbumForKey(_key) : nil;
+}
+
+// `handles` plus the streamed songs of the matching remote album that are not among them (service order).
+// Without a match the list is returned unchanged.
+- (metadb_handle_list)handlesByAddingStreamed:(metadb_handle_list_cref)handles {
+    NSDictionary *album = [self remoteAlbumForHandles:handles];
+    if (!album) return handles;
+    NSMutableSet<NSString *> *have = [NSMutableSet setWithCapacity:handles.get_count()];
+    for (t_size i = 0; i < handles.get_count(); i++) [have addObject:SVToNS(handles[i]->get_path())];
+    metadb_handle_list out = handles;
+    try {
+        auto db = metadb::get();
+        for (NSDictionary *track in album[@"tracks"]) {
+            if (![track isKindOfClass:[NSDictionary class]] || ![track[@"path"] isKindOfClass:[NSString class]]) continue;
+            NSString *path = track[@"path"];
+            if ([track[@"local"] respondsToSelector:@selector(boolValue)] && [track[@"local"] boolValue]) continue;
+            if (!shellcore::isRemotePath(path.UTF8String) || [have containsObject:path]) continue;
+            metadb_handle_ptr h = db->handle_create(path.UTF8String, 0);
+            if (h.is_empty()) continue;
+            out.add_item(h);
+            [have addObject:path];
+        }
+    } catch (...) { return handles; }
+    return out;
+}
+
+// The service's albums arrived or changed while the page is open: add the streamed songs now known.
+- (void)remoteAlbumsChanged:(NSNotification *)note {
+    [self addMissingStreamedSongs];
+}
+
+- (void)addMissingStreamedSongs {
+    if (_handles.get_count() == 0 || !_key) return;
+    metadb_handle_list full = [self handlesByAddingStreamed:_handles];
+    if (full.get_count() == _handles.get_count()) return;   // nothing new: leave the list alone
+    [self applyHandles:full title:_albumTitle artist:_albumArtist year:_year ?: @"" keepView:YES];
+}
+
+- (void)applyHandles:(metadb_handle_list_cref)handles title:(NSString *)title artist:(NSString *)artist year:(NSString *)year keepView:(BOOL)keepView {
+    // Selection (by path) and scroll position survive an update of the open page.
+    NSMutableSet<NSString *> *selectedPaths = [NSMutableSet set];
+    NSPoint scrollOrigin = NSZeroPoint;
+    NSString *firstPath = _handles.get_count() ? SVToNS(_handles[0]->get_path()) : nil;
+    if (keepView) {
+        [_table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
+            if (row < self->_handles.get_count()) [selectedPaths addObject:SVToNS(self->_handles[row]->get_path())];
+        }];
+        scrollOrigin = _table.enclosingScrollView.contentView.bounds.origin;
+    }
+    _handles = [self sortedByDiscAndTrack:[self handlesByAddingStreamed:handles]];
     [_titles removeAllObjects];
     [_artists removeAllObjects];
     [_lengths removeAllObjects];
@@ -678,34 +747,48 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     [self updateRatingColumn];
     [self applyHeaderTitle:title artist:artist year:year handles:&total];
     [_table reloadData];
-    [_table scrollRowToVisible:0];
+    if (keepView) {
+        NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
+        for (t_size i = 0; i < _handles.get_count(); i++)
+            if ([selectedPaths containsObject:SVToNS(_handles[i]->get_path())]) [rows addIndex:i];
+        if (rows.count) [_table selectRowIndexes:rows byExtendingSelection:NO];
+        [_table.enclosingScrollView.contentView scrollToPoint:scrollOrigin];
+        [_table.enclosingScrollView reflectScrolledClipView:_table.enclosingScrollView.contentView];
+    } else {
+        [_table scrollRowToVisible:0];
+    }
     [self updateEnabledState];
-    [self loadCoverForHandle:_handles.get_count() ? _handles[0] : metadb_handle_ptr() token:_token];
+    NSString *newFirst = _handles.get_count() ? SVToNS(_handles[0]->get_path()) : nil;
+    if (!keepView || _cover.image == nil || ![newFirst isEqualToString:firstPath])
+        [self loadCoverForHandle:_handles.get_count() ? _handles[0] : metadb_handle_ptr() token:_token];
     SVRemotePreload(allPaths);   // streamed songs among them get fetched ahead of the first Play
 }
 
-// Disc, then track number (stable): the same order whether the album came from a card or a scan.
+// Display order: see shellcore::albumPageOrder (one disc: by track; several: local by disc and track, then streamed).
 - (metadb_handle_list)sortedByDiscAndTrack:(metadb_handle_list_cref)handles {
     const t_size n = handles.get_count();
-    // Streamed songs carry no disc / track tags; their album already comes in the service's order.
+    std::vector<shellcore::AlbumPageRow> keys(n, {0, 0, false});
+    NSMutableArray<NSString *> *remotePaths = [NSMutableArray array];
     for (t_size i = 0; i < n; i++)
-        if (shellcore::isRemotePath(handles[i]->get_path())) return handles;
-    std::vector<std::pair<int, int>> keys(n, {0, 0});
+        if (shellcore::isRemotePath(handles[i]->get_path())) [remotePaths addObject:SVToNS(handles[i]->get_path())];
+    NSDictionary<NSString *, NSDictionary *> *remote = SVRemoteTracksForPaths(remotePaths);
     try {
         auto script = titleformat_compiler::get()->compile_force("%discnumber%$char(1)%tracknumber%");
         pfc::string8 out;
         for (t_size i = 0; i < n; i++) {
+            if (shellcore::isRemotePath(handles[i]->get_path())) {   // no tags to read: the service's track number
+                NSDictionary *t = remote[SVToNS(handles[i]->get_path())];
+                keys[i] = {0, [t[@"number"] respondsToSelector:@selector(intValue)] ? [t[@"number"] intValue] : 0, true};
+                continue;
+            }
             out.reset();
             handles[i]->format_title(nullptr, out, script, nullptr);
             const char *sep = strchr(out.c_str(), '\x01');
-            keys[i] = {atoi(out.c_str()), sep ? atoi(sep + 1) : 0};
+            keys[i] = {atoi(out.c_str()), sep ? atoi(sep + 1) : 0, false};
         }
     } catch (...) { return handles; }
-    std::vector<t_size> order(n);
-    for (t_size i = 0; i < n; i++) order[i] = i;
-    std::stable_sort(order.begin(), order.end(), [&](t_size a, t_size b) { return keys[a] < keys[b]; });
     metadb_handle_list sorted;
-    for (t_size i : order) sorted.add_item(handles[i]);
+    for (size_t i : shellcore::albumPageOrder(keys)) sorted.add_item(handles[i]);
     return sorted;
 }
 

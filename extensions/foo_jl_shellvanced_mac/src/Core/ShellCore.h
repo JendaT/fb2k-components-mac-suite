@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -168,6 +170,49 @@ inline bool remoteAlbumMatchesKey(const std::string& key, const std::string& art
     if (!albumKeyHasYear(key)) return true;
     const std::string want = albumKeyYear(key);
     return want == year || albumYear(want) == albumYear(year);
+}
+
+// Restoring the last page at launch waits for the Bandcamp albums only while the user has not navigated,
+// the service exists and the wait has time left. A restore itself is never the user navigating.
+inline bool restoreWaitsForRemote(bool userNavigated, bool serviceAvailable, double secondsLeft) {
+    return !userNavigated && serviceAvailable && secondsLeft > 0;
+}
+
+// One row of an album page: disc and track numbers (0 = unknown) and whether the song is streamed-only.
+struct AlbumPageRow {
+    int disc;
+    int track;
+    bool streamed;
+};
+
+// Display order (indices into `rows`) of an album page that may mix local and streamed songs.
+// One disc (local songs use at most one disc number): everything by track number, an unnumbered streamed
+// song last. Several discs: the local songs by disc and track, then the streamed ones in their given order.
+// No local songs: the given order is kept (the service lists them in album order).
+inline std::vector<size_t> albumPageOrder(const std::vector<AlbumPageRow>& rows) {
+    std::vector<size_t> order(rows.size());
+    for (size_t i = 0; i < order.size(); i++) order[i] = i;
+    bool anyLocal = false;
+    int firstDisc = 0;
+    bool multiDisc = false;
+    for (const auto& r : rows) {
+        if (r.streamed) continue;
+        if (!anyLocal) { anyLocal = true; firstDisc = r.disc; }
+        else if (r.disc != firstDisc) multiDisc = true;
+    }
+    if (!anyLocal) return order;
+    if (multiDisc) {
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            if (rows[a].streamed != rows[b].streamed) return !rows[a].streamed;
+            if (rows[a].streamed) return false;
+            if (rows[a].disc != rows[b].disc) return rows[a].disc < rows[b].disc;
+            return rows[a].track < rows[b].track;
+        });
+    } else {
+        auto key = [&](size_t i) { return rows[i].streamed && rows[i].track <= 0 ? INT_MAX : rows[i].track; };
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return key(a) < key(b); });
+    }
+    return order;
 }
 
 // "3:07" / "1:02:03"; negative or non-finite -> "".

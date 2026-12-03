@@ -264,7 +264,42 @@ static void testRemoteAlbumMatch() {
     CHECK(isRemotePath("bandcamp://track/42") && !isRemotePath("/Users/x/a.flac") && !isRemotePath("bandcamp:/x"), "remote path prefix");
 }
 
+static void testRestoreWaitsForRemote() {
+    g_context = "restore waits for remote";
+    CHECK(restoreWaitsForRemote(false, true, 5.0), "waits while time is left");
+    CHECK(!restoreWaitsForRemote(true, true, 5.0), "user navigated: no wait");
+    CHECK(!restoreWaitsForRemote(false, false, 5.0), "no service: no wait");
+    CHECK(!restoreWaitsForRemote(false, true, 0.0), "deadline reached: no wait");
+    CHECK(!restoreWaitsForRemote(false, true, -1.0), "deadline passed: no wait");
+}
+
+static void testAlbumPageOrder() {
+    g_context = "album page order";
+    using R = AlbumPageRow;
+    CHECK(albumPageOrder({}).empty(), "empty");
+    // Single disc: local and streamed interleave by track number.
+    auto a = albumPageOrder({R{1, 3, false}, R{0, 1, true}, R{1, 2, false}, R{0, 4, true}});
+    CHECK((a == std::vector<size_t>{1, 2, 0, 3}), "single disc: all by track");
+    // Disc tag absent on the local songs (0) counts as one disc too.
+    auto b = albumPageOrder({R{0, 2, false}, R{0, 1, true}});
+    CHECK((b == std::vector<size_t>{1, 0}), "disc 0 is a single disc");
+    // Several discs: local by disc and track, then the streamed ones in their own order.
+    auto c = albumPageOrder({R{0, 1, true}, R{2, 1, false}, R{1, 2, false}, R{1, 1, false}, R{0, 2, true}});
+    CHECK((c == std::vector<size_t>{3, 2, 1, 0, 4}), "several discs: local then streamed");
+    // Only local rows: disc then track, as before.
+    auto d = albumPageOrder({R{2, 1, false}, R{1, 5, false}, R{1, 2, false}});
+    CHECK((d == std::vector<size_t>{2, 1, 0}), "local only");
+    // Only streamed rows: the service's order is kept.
+    auto e = albumPageOrder({R{0, 3, true}, R{0, 1, true}, R{0, 2, true}});
+    CHECK((e == std::vector<size_t>{0, 1, 2}), "streamed only keeps order");
+    // Single disc, streamed song without a track number goes last; equal tracks stay stable.
+    auto f = albumPageOrder({R{1, 1, false}, R{0, 0, true}, R{1, 2, false}});
+    CHECK((f == std::vector<size_t>{0, 2, 1}), "unnumbered streamed last");
+}
+
 int main() {
+    testRestoreWaitsForRemote();
+    testAlbumPageOrder();
     testBandcamp();
     testRemoteAlbumMatch();
     testBackForward();

@@ -119,5 +119,23 @@ int main() {
             CHECK(idx[1].ownedAlbums == std::vector<std::string>{"Fele Solo"}, "Fele owns the streamed album");
         }
     }
+    g_context = "artistSongOrder";
+    {
+        // Album "B" is partly streamed: its songs must stay together, between the other albums.
+        std::vector<SongOrderRow> r = {
+            {"2021", "C", 1, 1},   // 0
+            {"2019", "A", 1, 2},   // 1
+            {"2020", "B", 1, 3},   // 2 local
+            {"2020", "B", 1, 1},   // 3 streamed
+            {"2019", "A", 1, 1},   // 4 streamed
+            {"2020", "B", 1, 2},   // 5 streamed
+        };
+        auto o = artistSongOrder(r);
+        CHECK((o == std::vector<size_t>{4, 1, 3, 5, 2, 0}), "albums stay in one piece, by date then track");
+        std::vector<SongOrderRow> d = {{"2020", "B", 2, 1}, {"2020", "B", 1, 5}, {"2020", "b", 1, 2}};
+        auto od = artistSongOrder(d);
+        CHECK((od == std::vector<size_t>{2, 1, 0}), "album names compare without case; disc before track");
+        CHECK(artistSongOrder({}).empty(), "empty");
+    }
     TEST_MAIN_END();
 }
