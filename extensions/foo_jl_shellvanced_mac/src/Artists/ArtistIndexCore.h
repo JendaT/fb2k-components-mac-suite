@@ -20,6 +20,7 @@ namespace artistindex {
 struct TrackRow {
     std::string albumArtist, artist, album, date;
     size_t trackIndex;  // caller's handle index
+    bool streamed = false;  // a streamed-only song: counts everywhere but does not choose the display spelling
 };
 
 struct ArtistEntry {
@@ -37,21 +38,33 @@ struct Builder {
     std::string ownedDate, appearsDate, appearsNewest;
     bool haveOwned = false, haveAppears = false;
     std::set<std::string> ownedSet, appearsSet;
-    struct Spelling { std::string name; int count = 0; bool asAlbumArtist = false; };
+    // count / asAlbumArtist come from library songs; the streamed* pair from streamed songs.
+    struct Spelling {
+        std::string name;
+        int count = 0; bool asAlbumArtist = false;
+        int streamedCount = 0; bool streamedAsAlbumArtist = false;
+    };
     std::vector<Spelling> spellings;  // first-seen order
 
-    void addSpelling(const std::string& n, bool albumArtist) {
-        for (Spelling& s : spellings) {
-            if (s.name == n) { s.count++; s.asAlbumArtist |= albumArtist; return; }
-        }
-        spellings.push_back({n, 1, albumArtist});
+    void addSpelling(const std::string& n, bool albumArtist, bool streamed = false) {
+        Spelling* found = nullptr;
+        for (Spelling& s : spellings) if (s.name == n) { found = &s; break; }
+        if (!found) { spellings.push_back({n}); found = &spellings.back(); }
+        if (streamed) { found->streamedCount++; found->streamedAsAlbumArtist |= albumArtist; }
+        else { found->count++; found->asAlbumArtist |= albumArtist; }
     }
+    // Library songs choose the spelling; the streamed ones only when the artist has no library song.
     void pickName() {
+        bool anyLocal = false;
+        for (const Spelling& s : spellings) if (s.count > 0) anyLocal = true;
         const Spelling* best = nullptr;
         for (const Spelling& s : spellings) {
-            if (!best || (s.asAlbumArtist && !best->asAlbumArtist) ||
-                (s.asAlbumArtist == best->asAlbumArtist && s.count > best->count))
-                best = &s;
+            const int c = anyLocal ? s.count : s.streamedCount;
+            const bool aa = anyLocal ? s.asAlbumArtist : s.streamedAsAlbumArtist;
+            if (c == 0) continue;
+            int bc = 0; bool baa = false;
+            if (best) { bc = anyLocal ? best->count : best->streamedCount; baa = anyLocal ? best->asAlbumArtist : best->streamedAsAlbumArtist; }
+            if (!best || (aa && !baa) || (aa == baa && c > bc)) best = &s;
         }
         if (best) entry.name = best->name;
     }
@@ -84,7 +97,7 @@ inline std::vector<ArtistEntry> buildIndex(const std::vector<TrackRow>& rows) {
                 const std::string key = artistnames::artistKey(n);
                 if (key.empty() || !ownerKeys.insert(key).second) continue;
                 detail::Builder& b = detail::builderFor(map, n, key);
-                b.addSpelling(n, !r.albumArtist.empty());
+                b.addSpelling(n, !r.albumArtist.empty(), r.streamed);
                 b.entry.trackIndices.push_back(r.trackIndex);
                 if (b.ownedSet.insert(r.album).second) {
                     b.entry.ownedAlbums.push_back(r.album);
@@ -102,9 +115,9 @@ inline std::vector<ArtistEntry> buildIndex(const std::vector<TrackRow>& rows) {
             for (const std::string& n : artistnames::splitArtists(r.artist)) {
                 const std::string key = artistnames::artistKey(n);
                 if (key.empty() || !seenTrackArtists.insert(key).second) continue;
-                if (ownerKeys.count(key)) { map[key].addSpelling(n, false); continue; }
+                if (ownerKeys.count(key)) { map[key].addSpelling(n, false, r.streamed); continue; }
                 detail::Builder& b = detail::builderFor(map, n, key);
-                b.addSpelling(n, false);
+                b.addSpelling(n, false, r.streamed);
                 b.entry.trackIndices.push_back(r.trackIndex);
                 if (b.appearsSet.insert(r.album).second) {
                     b.entry.appearsOnAlbums.push_back(r.album);

@@ -45,6 +45,9 @@ extern NSNotificationName const SVArtistLibraryDidChangeNotification;
 /// Tracks to probe for cover art (newest album first, one per album, up to 6); empty if unknown.
 - (metadb_handle_list)coverProbeHandlesForArtist:(NSString *)name;
 
+/// The name the index lists for `name` in any spelling (case, spaces, accents), nil when the artist is not indexed.
+- (nullable NSString *)listedNameForArtist:(NSString *)name;
+
 /// First track of the artist's newest album (for the cover fallback); invalid if unknown.
 - (metadb_handle_ptr)representativeHandleForArtist:(NSString *)name;
 

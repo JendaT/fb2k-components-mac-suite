@@ -119,6 +119,29 @@ int main() {
             CHECK(idx[1].ownedAlbums == std::vector<std::string>{"Fele Solo"}, "Fele owns the streamed album");
         }
     }
+    g_context = "streamed spelling";
+    {
+        // Bandcamp spells the artist differently: only the library's spelling counts when there is one.
+        TrackRow local{"JaguarVizions", "", "A", "2020", 0};
+        TrackRow streamed{"Jaguar Vizions", "", "B", "2021", 1};
+        streamed.streamed = true;
+        auto a = buildIndex({local, streamed});
+        CHECK_EQ(a.size(), 1, "one artist");
+        if (a.size() == 1) CHECK(a[0].name == "JaguarVizions", "library spelling wins");
+        auto b = buildIndex({streamed, local});
+        CHECK_EQ(b.size(), 1, "one artist, streamed row first");
+        if (b.size() == 1) CHECK(b[0].name == "JaguarVizions", "library spelling wins whatever the order");
+        // Several streamed rows must not outvote one library row.
+        TrackRow s2 = streamed; s2.trackIndex = 2;
+        TrackRow s3 = streamed; s3.trackIndex = 3;
+        auto c = buildIndex({streamed, s2, s3, local});
+        if (c.size() == 1) CHECK(c[0].name == "JaguarVizions", "more streamed rows do not outvote the library");
+        auto d = buildIndex({streamed, s2});
+        CHECK_EQ(d.size(), 1, "streamed-only artist");
+        if (d.size() == 1) CHECK(d[0].name == "Jaguar Vizions", "streamed spelling when no local song");
+        if (a.size() == 1) CHECK(a[0].trackIndices == (std::vector<size_t>{0, 1}), "streamed songs still count");
+    }
+
     g_context = "artistSongOrder";
     {
         // Album "B" is partly streamed: its songs must stay together, between the other albums.

@@ -139,8 +139,15 @@ private:
         return;
     }
     // Main thread, together with the library items: the service's calls are main thread only.
+    // The streamed rows wait until the library has loaded: "there are artists" must keep meaning "the library is loaded".
+    bool libraryReady = true;
+    try {
+        service_ptr_t<library_manager_v4> v4;
+        if (library_manager::get()->service_query_t(v4)) libraryReady = v4->is_initialized();
+    } catch (...) {}
     std::vector<RemoteRow> remote;
-    try { remote = RemoteRows(); } catch (...) {}
+    if (libraryReady) { try { remote = RemoteRows(); } catch (...) {} }
+    else [self scheduleRebuild];   // look again (also covers an empty library, which raises no callback)
     const NSUInteger serial = ++_buildSerial;
     std::atomic<NSUInteger> *latest = &_buildSerial;  // singleton lives forever
 
@@ -191,7 +198,7 @@ private:
             }
             for (size_t j = 0; j < usable.size(); j++) {
                 const RemoteRow &r = usable[j];
-                rows.push_back({r.albumArtist, r.artist, r.album, r.year, n + j});
+                rows.push_back({r.albumArtist, r.artist, r.album, r.year, n + j, true});
                 snap->handleAlbums.push_back(r.album);
                 snap->handleDates.push_back(r.year);
                 snap->handleDiscs.push_back(0);
@@ -253,6 +260,11 @@ private:
         metadb_handle_list_helper::sort_by_format(out, sorter, nullptr);
     } catch (...) {}
     return out;
+}
+
+- (NSString *)listedNameForArtist:(NSString *)name {
+    const auto *e = [self entryForName:name];
+    return e ? NS(e->name) : nil;
 }
 
 - (NSUInteger)albumCountForArtist:(NSString *)name {

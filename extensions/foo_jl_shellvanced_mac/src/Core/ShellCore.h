@@ -159,6 +159,12 @@ inline bool isRemotePath(const std::string& path) {
     return path.compare(0, sizeof prefix - 1, prefix) == 0;
 }
 
+// At least one of the paths is a file on disk (not a streamed bandcamp:// song).
+inline bool anyLocalPath(const std::vector<std::string>& paths) {
+    for (const auto& p : paths) if (!isRemotePath(p)) return true;
+    return false;
+}
+
 // Does a remote album (artist, title, year as the service lists them) answer an album page key?
 // Artist and title match exactly. A key with a year part matches that year (compared as the date's
 // first four digits when both have them, else as typed); a key saved before the year existed

@@ -46,19 +46,23 @@ NSDictionary *SVRemoteAlbumContainingPath(NSString *path) {
 NSDictionary<NSString *, id> *SVRemoteAlbumInfo(NSDictionary *album) {
     NSString *artist = SVStr(album[@"artist"]), *title = SVStr(album[@"title"]);
     NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    BOOL anyLocal = NO;
     if ([album[@"tracks"] isKindOfClass:[NSArray class]]) {
         for (NSDictionary *track in album[@"tracks"]) {
             NSString *p = [track isKindOfClass:[NSDictionary class]] ? SVStr(track[@"path"]) : @"";
             if (p.length) [paths addObject:p];
+            if (p.length && !shellcore::isRemotePath(p.UTF8String)) anyLocal = YES;
         }
     }
-    return @{
+    NSMutableDictionary<NSString *, id> *info = [@{
         @"key": [NSString stringWithFormat:@"%@%s%@", artist, shellcore::kAlbumKeySeparator, title],
         @"title": title,
         @"artist": artist,
         @"year": SVStr(album[@"year"]),
-        @"paths": paths,
-    };
+    } mutableCopy];
+    // Some songs are local files: no paths, so the page finds the whole local album by its key and adds the streamed ones.
+    if (!anyLocal) info[@"paths"] = paths;
+    return info;
 }
 
 NSDictionary<NSString *, NSDictionary *> *SVRemoteTracksForPaths(NSArray<NSString *> *paths) {

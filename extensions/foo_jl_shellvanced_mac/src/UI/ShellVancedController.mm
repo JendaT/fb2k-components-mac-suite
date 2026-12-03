@@ -481,7 +481,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
             ((void (*)(id, SEL, BOOL))objc_msgSend)(_bandcampVC, NSSelectorFromString(@"setRemoteSource:"), YES);
             __weak ShellVancedController *weakSelf = self;
             SVSetOpenAlbumHandler(_bandcampVC, ^(NSDictionary<NSString *, id> *album) {
-                [weakSelf openAlbumFromGrid:album];
+                [weakSelf openAlbumFromBandcamp:album];
             });
         }
     }
@@ -651,6 +651,20 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 #pragma mark Album page
 
+// A card of the Bandcamp page: the paths it carries are only the songs Bandcamp lists. When some are local files,
+// the album page gets the key alone, finds the whole local album itself and adds the missing streamed songs.
+- (void)openAlbumFromBandcamp:(NSDictionary<NSString *, id> *)album {
+    NSArray *paths = [album[@"paths"] isKindOfClass:[NSArray class]] ? album[@"paths"] : nil;
+    std::vector<std::string> list;
+    for (id p in paths) if ([p isKindOfClass:[NSString class]]) list.push_back(SVToStd(p));
+    if (shellcore::anyLocalPath(list)) {
+        NSMutableDictionary *trimmed = [album mutableCopy];
+        [trimmed removeObjectForKey:@"paths"];
+        album = trimmed;
+    }
+    [self openAlbumFromGrid:album];
+}
+
 // A card was clicked in the hosted AlbumViewVanced.
 - (void)openAlbumFromGrid:(NSDictionary<NSString *, id> *)album {
     NSString *avvKey = [album[@"key"] isKindOfClass:[NSString class]] ? album[@"key"] : nil;
@@ -750,7 +764,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     }
     if (_filteredArtist && !_pendingArtistRestore) {
         auto cur = _history.current();
-        if (names.count > 0 && ![names containsObject:_filteredArtist] && cur && cur->kind == DestKind::Artist) {
+        if (names.count > 0 && ![[SVArtistLibrary shared] listedNameForArtist:_filteredArtist] && cur && cur->kind == DestKind::Artist) {
             // The artist vanished from a built index.
             _history.remove(*cur);
             [self navigateTo:Destination{DestKind::Albums, ""}];
@@ -762,9 +776,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (!_pendingArtistRestore) return;
     if (names.count == 0) return;   // still empty (empty library or not built yet)
     NSString *pending = _pendingArtistRestore;
-    if (!_userNavigated && [names containsObject:pending]) {
+    NSString *listedPending = [[SVArtistLibrary shared] listedNameForArtist:pending];
+    if (!_userNavigated && listedPending) {
         _pendingArtistRestore = nil;
-        [self restoreNavigateTo:Destination{DestKind::Artist, SVToStd(pending)}];
+        [self restoreNavigateTo:Destination{DestKind::Artist, SVToStd(listedPending)}];
         return;
     }
     // Not indexed (yet): a Bandcamp-only artist shows up once the service's albums have arrived.
@@ -831,8 +846,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (kind == (int64_t)DestKind::Artist && !name.empty()) {
         NSString *artist = SVToNS(name);
         NSArray<NSString *> *names = [SVArtistLibrary shared].artistNames;
-        if ([names containsObject:artist]) {
-            d = {DestKind::Artist, name};
+        NSString *listedArtist = [[SVArtistLibrary shared] listedNameForArtist:artist];
+        if (listedArtist) {
+            d = {DestKind::Artist, SVToStd(listedArtist)};
         } else if (names.count == 0) {
             // The artist index builds in the background: open Albums now and
             // jump to the artist when it arrives (unless the user navigates first).
@@ -918,7 +934,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
         case DestKind::Artist: {
             NSArray<NSString *> *names = [SVArtistLibrary shared].artistNames;
             NSString *artist = SVToNS(d.name);
-            if (names.count > 0 && ![names containsObject:artist]) {
+            NSString *listed = [[SVArtistLibrary shared] listedNameForArtist:artist];   // any spelling
+            if (listed) artist = listed;
+            if (names.count > 0 && !listed) {
                 // The artist is no longer in the library (index is built: it isn't just loading).
                 _history.remove(d);
                 _history.push({DestKind::Albums, ""});

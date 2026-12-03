@@ -309,7 +309,15 @@ static void testPickRemoteAlbum() {
     CHECK(pickRemoteAlbum(-1, -1, 0) == -1, "nothing found");
 }
 
+static void testAnyLocalPath() {
+    g_context = "any local path";
+    CHECK(!anyLocalPath({}), "empty");
+    CHECK(!anyLocalPath({"bandcamp://track/1", "bandcamp://track/2"}), "all streamed");
+    CHECK(anyLocalPath({"bandcamp://track/1", "/Users/x/a.flac"}), "one local");
+}
+
 int main() {
+    testAnyLocalPath();
     testPickRemoteAlbum();
     testRestoreWaitsForRemote();
     testAlbumPageOrder();

@@ -201,7 +201,7 @@ void SVResolveAlbumForTrack(const metadb_handle_ptr &clicked, metadb_handle_list
     // A streamed song: the Bandcamp album that lists it (there are no tags to group by).
     if (shellcore::isRemotePath(clicked->get_path())) {
         if (NSDictionary *album = SVRemoteAlbumContainingPath(SVToNS(clicked->get_path()))) {
-            done(SVRemoteAlbumInfo(album));
+            done(SVRemoteAlbumInfo(album));   // no paths when some songs are local: the page finds the whole album
             return;
         }
     }
@@ -270,7 +270,7 @@ static NSString *SVRemoteArtistTarget(const metadb_handle_ptr &h) {
     SVArtistLibrary *lib = [SVArtistLibrary shared];
     NSString *albumArtist = [album[@"artist"] isKindOfClass:[NSString class]] ? album[@"artist"] : @"";
     if (albumArtist.length && !artistnames::isVariousArtists(SVToStd(albumArtist)) && [lib trackCountForArtist:albumArtist] > 0)
-        return albumArtist;
+        return [lib listedNameForArtist:albumArtist];
     NSString *trackArtist = nil;
     for (NSDictionary *track in [album[@"tracks"] isKindOfClass:[NSArray class]] ? album[@"tracks"] : @[]) {
         if ([track isKindOfClass:[NSDictionary class]] && [track[@"path"] isEqual:path] &&
@@ -279,7 +279,7 @@ static NSString *SVRemoteArtistTarget(const metadb_handle_ptr &h) {
     const auto parts = artistnames::splitArtists(SVToStd(trackArtist ?: @""));
     if (parts.empty() || artistnames::isVariousArtists(parts[0])) return nil;
     NSString *first = SVToNS(parts[0]);
-    return [lib trackCountForArtist:first] > 0 ? first : nil;
+    return [lib listedNameForArtist:first];
 }
 
 NSString *SVArtistTargetForTrack(const metadb_handle_ptr &h) {
@@ -321,7 +321,7 @@ static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::
     SVArtistLibrary *lib = [SVArtistLibrary shared];
     if (!albumArtist.empty() && !artistnames::isVariousArtists(albumArtist)) {
         NSString *name = SVToNS(albumArtist);
-        if ([lib trackCountForArtist:name] > 0) return name;   // the index folds case / accents itself
+        if (NSString *listed = [lib listedNameForArtist:name]) return listed;   // the index folds case / accents itself
     }
     static titleformat_object::ptr script;
     if (script.is_empty()) titleformat_compiler::get()->compile_safe_ex(script, "[%artist%]");
@@ -330,7 +330,7 @@ static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::
     const auto parts = artistnames::splitArtists(out.c_str());
     if (parts.empty() || artistnames::isVariousArtists(parts[0])) return nil;
     NSString *first = SVToNS(parts[0]);
-    return [lib trackCountForArtist:first] > 0 ? first : nil;
+    return [lib listedNameForArtist:first];
 }
 
 - (NSMenuItem *)addItem:(NSString *)title action:(SEL)action enabled:(BOOL)enabled to:(NSMenu *)menu {

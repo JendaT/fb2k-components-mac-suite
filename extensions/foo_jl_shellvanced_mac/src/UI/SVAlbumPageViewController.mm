@@ -180,6 +180,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSMutableArray<NSString *> *_artists;
     NSMutableArray<NSString *> *_lengths;
     std::vector<NSInteger> _ratings;     // 0-5 per row
+    BOOL _selectFirstWhenLoaded;         // selectFirstTrack was asked before the songs arrived
     NSUInteger _token;                   // discards stale async results
     std::shared_ptr<std::atomic<NSUInteger>> _tokenBox;   // same value, readable from the scan thread
 }
@@ -195,7 +196,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 - (void)stopLoading { [self bumpToken]; }
 
 - (void)selectFirstTrack {
-    if (_handles.get_count() == 0) return;
+    if (_handles.get_count() == 0) { _selectFirstWhenLoaded = YES; return; }   // the background lookup is still running
     [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
 }
 - (NSTableView *)tableView { return _table; }
@@ -503,10 +504,11 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     if ([_key isEqualToString:key] && _handles.get_count() > 0) {
         [self sv_refreshAllRatings];
         [self addMissingStreamedSongs];
-        if (!_cover.image) [self loadCoverForHandle:_handles[0] token:[self bumpToken]];
+        if (!_cover.image) [self loadCoverForHandle:[self coverHandle] token:[self bumpToken]];
         return;
     }
     const NSUInteger token = [self bumpToken];
+    _selectFirstWhenLoaded = NO;
 
     _key = [key copy];
     [self clearTracks];
@@ -597,7 +599,9 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     metadb_handle_list handles;
     try {
         auto db = metadb::get();
-        for (NSString *p in info[@"paths"]) {
+        for (NSDictionary *track in album[@"tracks"]) {   // every song the service lists, local or streamed
+            NSString *p = [track isKindOfClass:[NSDictionary class]] && [track[@"path"] isKindOfClass:[NSString class]] ? track[@"path"] : @"";
+            if (p.length == 0) continue;
             metadb_handle_ptr h = db->handle_create(p.UTF8String, 0);
             if (h.is_valid()) handles.add_item(h);
         }
@@ -609,6 +613,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 
 - (void)reportUnresolved:(NSString *)key token:(NSUInteger)token {
     if (token != _token) return;
+    _selectFirstWhenLoaded = NO;
     // Next turn: the caller may be in the middle of navigating.
     dispatch_async(dispatch_get_main_queue(), ^{
         if (token == self->_token && self.onUnresolved) self.onUnresolved(key);
@@ -692,7 +697,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     // Selection (by path) and scroll position survive an update of the open page.
     NSMutableSet<NSString *> *selectedPaths = [NSMutableSet set];
     NSPoint scrollOrigin = NSZeroPoint;
-    NSString *firstPath = _handles.get_count() ? SVToNS(_handles[0]->get_path()) : nil;
+    NSString *firstPath = [self coverHandle].is_valid() ? SVToNS([self coverHandle]->get_path()) : nil;
     if (keepView) {
         [_table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *stop) {
             if (row < self->_handles.get_count()) [selectedPaths addObject:SVToNS(self->_handles[row]->get_path())];
@@ -763,9 +768,13 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
         [_table scrollRowToVisible:0];
     }
     [self updateEnabledState];
-    NSString *newFirst = _handles.get_count() ? SVToNS(_handles[0]->get_path()) : nil;
+    if (_selectFirstWhenLoaded && _handles.get_count() > 0) {
+        _selectFirstWhenLoaded = NO;
+        [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    }
+    NSString *newFirst = [self coverHandle].is_valid() ? SVToNS([self coverHandle]->get_path()) : nil;
     if (!keepView || _cover.image == nil || ![newFirst isEqualToString:firstPath])
-        [self loadCoverForHandle:_handles.get_count() ? _handles[0] : metadb_handle_ptr() token:_token];
+        [self loadCoverForHandle:[self coverHandle] token:_token];
     SVRemotePreload(allPaths);   // streamed songs among them get fetched ahead of the first Play
 }
 
@@ -846,6 +855,13 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     const BOOL has = _handles.get_count() > 0;
     _playButton.enabled = has;
     _shuffleButton.enabled = has;
+}
+
+// The cover comes from the first local song (a streamed one needs the network), else from the first song.
+- (metadb_handle_ptr)coverHandle {
+    for (t_size i = 0; i < _handles.get_count(); i++)
+        if (!shellcore::isRemotePath(_handles[i]->get_path())) return _handles[i];
+    return _handles.get_count() ? _handles[0] : metadb_handle_ptr();
 }
 
 - (void)loadCoverForHandle:(metadb_handle_ptr)handle token:(NSUInteger)token {
