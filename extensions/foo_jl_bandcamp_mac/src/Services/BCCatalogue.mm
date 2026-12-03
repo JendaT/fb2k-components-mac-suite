@@ -5,6 +5,7 @@
 #import "BCCatalogue.h"
 #import "BCFileInfo.h"
 #import "../Core/BCCatalogueStore.h"
+#include "../Core/BCRefreshCore.h"
 #import "../API/BCClient.h"
 #import "../API/BCCredentials.h"
 #include "../fb2k_sdk.h"
@@ -225,12 +226,12 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
 }
 
 // Ends a refresh. Only the current refresh may change state.
-- (void)finishWithStamp:(uint64_t)stamp error:(NSString *)error {
+- (void)finishWithStamp:(uint64_t)stamp error:(NSString *)error recordSuccess:(BOOL)recordSuccess {
     [_lock lock];
     if ([self stampLocked] != stamp) { [_lock unlock]; return; }
     _refreshing = NO;
     _error = error;
-    if (!error) _lastRefresh = [NSDate date];
+    if (!error && recordSuccess) _lastRefresh = [NSDate date];
     [_lock unlock];
     [self postChange];
 }
@@ -249,7 +250,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         if ([self currentStamp] != stamp) return;
         NSArray<BCAlbum *> *got = r == BCResultOK ? [BCResponseParser albumsFromListData:body] : nil;
         if (r != BCResultOK || !got) {
-            [self finishWithStamp:stamp error:[self textForFailure:r == BCResultOK ? BCResultServerError : r]];
+            [self finishWithStamp:stamp error:[self textForFailure:r == BCResultOK ? BCResultServerError : r] recordSuccess:NO];
             return;
         }
         NSUInteger fresh = 0;
@@ -290,6 +291,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
 
     NSMutableArray<BCSong *> *newSongs = [NSMutableArray array];
     NSUInteger sinceSave = 0;
+    size_t skipped = 0;
 
     // Publishes `working` in list order; saves and hints. Returns NO when no longer current.
     BOOL (^publish)(void) = ^BOOL {
@@ -315,10 +317,11 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
             if (r == BCResultOffline) {
                 // Keep what was fetched so far, then stop.
                 if (!publish()) return;
-                [self finishWithStamp:stamp error:kTextOffline];
+                [self finishWithStamp:stamp error:kTextOffline recordSuccess:NO];
                 return;
             }
-            continue;  // this album fails on its own (the list call just worked): skip it
+            skipped++;  // this album fails on its own (the list call just worked): skip it
+            continue;
         }
         fetched.songCount = l.songCount;
         if (fetched.coverArt.length == 0) fetched.coverArt = l.coverArt;
@@ -335,7 +338,10 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     }
 
     if (!publish()) return;
-    [self finishWithStamp:stamp error:nil];
+    // Albums that failed are retried on the next page open; with nothing to show, say why
+    // (even for HTTP 500: the list call just accepted the same login).
+    const bcrefresh::Outcome end = bcrefresh::outcomeForFinish(skipped, self.albums.count);
+    [self finishWithStamp:stamp error:end.showError ? kTextOffline : nil recordSuccess:end.recordSuccess];
 }
 
 @end
