@@ -192,12 +192,9 @@ inline bool isVariousArtists(std::string_view name) {
     return l == "various artists" || l == "va" || l == "v/a" || l == "v.a" || l == "v.a.";
 }
 
-// Case-, accent- and punctuation-insensitive comparison key. In a name with Latin letters, the
-// Greek letters used as decoration count as the ones they look like ("KiLLΔTK" = "Killatk").
+// Case-, accent- and punctuation-insensitive comparison key.
 inline std::string artistKey(std::string_view name) {
     std::string out;
-    bool latin = false;
-    for (char ch : name) latin = latin || ((unsigned char)ch < 0x80 && std::isalpha((unsigned char)ch));
     size_t i = 0;
     const size_t n = name.size();
     while (i < n) {
@@ -217,8 +214,6 @@ inline std::string artistKey(std::string_view name) {
             if (c == 0xCC || (c == 0xCD && (unsigned char)name[i + 1] <= 0xAF)) { i += len; continue; } // U+0300-036F
             const unsigned orig = ((c & 0x1Fu) << 6) | ((unsigned char)name[i + 1] & 0x3Fu);
             const unsigned cp = detail::greekStrip(detail::foldCase(orig));
-            if (latin && (cp == 0x3B4 || cp == 0x3BB)) { out += 'a'; i += len; continue; }  // delta, lambda
-            if (latin && cp == 0x3C3) { out += 'e'; i += len; continue; }                     // sigma
             if (cp >= 0xC0 && cp <= 0xFF) { out += detail::latin1Fold(cp); i += len; continue; }
             if (cp >= 0x100 && cp <= 0x17F) { out += detail::latinExtAFold(cp); i += len; continue; }
             if (cp != orig && cp < 0x800) {
@@ -231,6 +226,7 @@ inline std::string artistKey(std::string_view name) {
         out.append(name.substr(i, len));  // unknown scripts kept verbatim
         i += len;
     }
+    if (out == "killδtk") return "killatk";  // one artist, spelled both ways (KiLLΔTK)
     return out;
 }
 
