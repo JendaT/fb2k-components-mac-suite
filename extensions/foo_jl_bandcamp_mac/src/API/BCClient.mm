@@ -200,6 +200,19 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     }];
 }
 
+- (BCResult)callBlocking:(NSString *)name params:(NSDictionary<NSString *, NSString *> *)params
+                   data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil;
+    NSString *u = BCCredentials.username, *p = BCCredentials.password;
+    if (u.length == 0 || p.length == 0) return BCResultBadLogin;
+    NSURLRequest *req = [self requestForName:name params:params username:u password:p];
+    BCRequest *r = [self runBlocking:req maxBytes:kMaxCallBytes isCancelled:cancelled];
+    if (!r) return BCResultServerError;
+    if (r.error || r.tooBig || !r.response) return r.tooBig ? BCResultServerError : ResultForError(r.error);
+    *data = [r.data copy];
+    return [BCResponseParser resultForStatus:r.response.statusCode data:r.data];
+}
+
 - (BCResult)resolveRedirect:(NSString *)name songOrCoverId:(NSString *)identifier
                         url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
     *url = nil;

@@ -27,6 +27,13 @@ NS_ASSUME_NONNULL_BEGIN
     password:(NSString *)password
   completion:(void (^)(BCResult, NSData *_Nullable))done;
 
+/// Blocking, background threads only. Same as `call:` with the stored login; polls `isCancelled`
+/// every 50 ms and cancels the request when it turns true (the result is then ServerError, nil data).
+- (BCResult)callBlocking:(NSString *)name
+                 params:(NSDictionary<NSString *, NSString *> *)params
+                   data:(NSData *_Nullable *_Nonnull)data
+            isCancelled:(BOOL (^)(void))cancelled;
+
 /// Blocking, background threads only. Makes the logged-in call (`stream` or `getCoverArt`) with `id`
 /// and returns its redirect target, which `bclink::redirectAllowed` has accepted.
 - (BCResult)resolveRedirect:(NSString *)name

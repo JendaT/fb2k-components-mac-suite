@@ -20,8 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Returns NO if the Keychain write failed.
 + (BOOL)saveUsername:(NSString *)username password:(NSString *)password;
-/// Deletes both Keychain items.
-+ (void)clear;
+/// Deletes both Keychain items. Returns NO if either could not be deleted.
++ (BOOL)clear;
 
 @end
 

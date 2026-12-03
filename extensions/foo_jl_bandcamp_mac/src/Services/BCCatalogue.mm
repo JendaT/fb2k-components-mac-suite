@@ -4,6 +4,7 @@
 
 #import "BCCatalogue.h"
 #import "BCFileInfo.h"
+#import "../Core/BCCatalogueStore.h"
 #import "../API/BCClient.h"
 #import "../API/BCCredentials.h"
 #include "../fb2k_sdk.h"
@@ -28,57 +29,13 @@ static NSURL *CatalogueFileURL(void) {
             URLByAppendingPathComponent:@"catalogue.json"];
 }
 
-static NSDictionary *SongDict(BCSong *s) {
-    return @{ @"id": s.songId, @"title": s.title, @"artist": s.artist, @"album": s.album,
-              @"albumArtist": s.albumArtist, @"coverArt": s.coverArt, @"genre": s.genre,
-              @"year": s.year, @"number": @(s.number), @"duration": @(s.duration), @"size": @(s.size) };
-}
-
-static NSDictionary *AlbumDict(BCAlbum *a) {
-    NSMutableArray *songs = [NSMutableArray arrayWithCapacity:a.songs.count];
-    for (BCSong *s in a.songs) [songs addObject:SongDict(s)];
-    return @{ @"id": a.albumId, @"title": a.title, @"artist": a.artist, @"coverArt": a.coverArt,
-              @"genre": a.genre, @"year": a.year, @"created": a.created,
-              @"songCount": @(a.songCount), @"songs": songs };
-}
-
-static NSString *S(id v) { return [v isKindOfClass:NSString.class] ? v : @""; }
-
-// Rebuilds a catalogue from the saved JSON by running each album through the response parser,
-// so the same validation applies as for live answers.
-static NSArray<BCAlbum *> *AlbumsFromSaved(NSData *data) {
-    id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    if (![root isKindOfClass:NSDictionary.class] || [root[@"version"] integerValue] != 1) return nil;
-    NSArray *list = root[@"albums"];
-    if (![list isKindOfClass:NSArray.class]) return nil;
-    NSMutableArray<BCAlbum *> *out = [NSMutableArray array];
-    for (NSDictionary *d in list) {
-        if (![d isKindOfClass:NSDictionary.class]) continue;
-        NSMutableArray *songs = [NSMutableArray array];
-        for (NSDictionary *sd in ([d[@"songs"] isKindOfClass:NSArray.class] ? d[@"songs"] : @[])) {
-            if (![sd isKindOfClass:NSDictionary.class]) continue;
-            NSMutableDictionary *m = [sd mutableCopy];
-            m[@"title"] = S(sd[@"title"]);
-            [songs addObject:m];
-        }
-        NSDictionary *wrapped = @{ @"subsonic-response": @{ @"album": @{
-            @"id": S(d[@"id"]), @"name": S(d[@"title"]), @"artist": S(d[@"artist"]),
-            @"coverArt": S(d[@"coverArt"]), @"genre": S(d[@"genre"]), @"created": S(d[@"created"]),
-            @"songCount": d[@"songCount"] ?: @0, @"song": songs } } };
-        NSData *json = [NSJSONSerialization dataWithJSONObject:wrapped options:0 error:nil];
-        BCAlbum *a = json ? [BCResponseParser albumFromData:json] : nil;
-        if (!a) continue;
-        if (a.year.length == 0) a.year = S(d[@"year"]);
-        [out addObject:a];
-    }
-    return out;
-}
-
 // Main thread. Gives foobar2000 the songs' metadata so lists show titles without opening a stream.
 static void HintSongs(NSArray<BCSong *> *songs) {
     if (songs.count == 0) return;
     try {
-        metadb_hint_list::ptr hints = metadb_hint_list::create();
+        // Forced hints: a normal hint is skipped when the file stats did not change, so a corrected
+        // title or artist would never replace what foobar2000 already holds for the path.
+        metadb_hint_list_v3::ptr hints = metadb_hint_list_v3::create();
         auto db = metadb::get();
         for (BCSong *s in songs) {
             metadb_handle_ptr h = db->handle_create(s.path.UTF8String, 0);
@@ -86,7 +43,7 @@ static void HintSongs(NSArray<BCSong *> *songs) {
             bcFillFileInfo(info, s);
             t_filestats stats = filestats_invalid;
             if (s.size > 0) stats.m_size = (t_filesize)s.size;
-            hints->add_hint(h, info, stats, false);
+            hints->add_hint_forced(h, info, stats, false);
         }
         hints->on_done();
     } catch (...) {
@@ -184,9 +141,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
 
 // Writes the file only while `stamp` is still current.
 - (void)saveAlbums:(NSArray<BCAlbum *> *)albums stamp:(uint64_t)stamp {
-    NSMutableArray *list = [NSMutableArray arrayWithCapacity:albums.count];
-    for (BCAlbum *a in albums) [list addObject:AlbumDict(a)];
-    NSData *json = [NSJSONSerialization dataWithJSONObject:@{ @"version": @1, @"albums": list } options:0 error:nil];
+    NSData *json = [BCCatalogueStore dataForAlbums:albums];
     if (!json) return;
     NSURL *url = CatalogueFileURL();
     [_fileLock lock];
@@ -219,7 +174,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     if (_started) return;
     _started = YES;
     NSData *data = [NSData dataWithContentsOfURL:CatalogueFileURL()];
-    NSArray<BCAlbum *> *saved = data ? AlbumsFromSaved(data) : nil;
+    NSArray<BCAlbum *> *saved = data ? [BCCatalogueStore albumsFromData:data] : nil;
     if (saved.count) {
         [_lock lock]; [self setAlbumsLocked:saved]; [_lock unlock];
         NSMutableArray<BCSong *> *all = [NSMutableArray array];
@@ -252,25 +207,17 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     if (_refreshing && _runningStamp == stamp) { [_lock unlock]; return; }
     _refreshing = YES;
     _runningStamp = stamp;
+    _error = nil;  // an old failure must not hide "Loading…" or outlive a corrected login
     [_lock unlock];
     [self postChange];  // "Loading…" while empty
     dispatch_async(_work, ^{ @autoreleasepool { [self runRefreshWithStamp:stamp]; } });
 }
 
-// One call, abandoned (nil result) as soon as the refresh is no longer current.
+// One catalogue call; cancelled (and its request stopped) as soon as the refresh is no longer current.
 - (BCResult)callName:(NSString *)name params:(NSDictionary *)params stamp:(uint64_t)stamp data:(NSData **)out {
-    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    __block BCResult result = BCResultServerError;
-    __block NSData *body = nil;
-    [BCClient.shared call:name params:params completion:^(BCResult r, NSData *d) {
-        result = r; body = d;
-        dispatch_semaphore_signal(sem);
+    return [BCClient.shared callBlocking:name params:params data:out isCancelled:^BOOL {
+        return [self currentStamp] != stamp;
     }];
-    while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
-        if ([self currentStamp] != stamp) return BCResultServerError;
-    }
-    *out = body;
-    return result;
 }
 
 - (NSString *)textForFailure:(BCResult)r {
@@ -365,8 +312,13 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         if ([self currentStamp] != stamp) return;
         BCAlbum *fetched = r == BCResultOK ? [BCResponseParser albumFromData:body] : nil;
         if (!fetched) {
-            [self finishWithStamp:stamp error:[self textForFailure:r == BCResultOK ? BCResultServerError : r]];
-            return;
+            if (r == BCResultOffline) {
+                // Keep what was fetched so far, then stop.
+                if (!publish()) return;
+                [self finishWithStamp:stamp error:kTextOffline];
+                return;
+            }
+            continue;  // this album fails on its own (the list call just worked): skip it
         }
         fetched.songCount = l.songCount;
         if (fetched.coverArt.length == 0) fetched.coverArt = l.coverArt;

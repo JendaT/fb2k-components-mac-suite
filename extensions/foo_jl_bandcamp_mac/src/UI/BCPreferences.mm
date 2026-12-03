@@ -119,21 +119,27 @@ static NSString *TextForFailure(BCResult r) {
     _status.stringValue = @"Testing...";
     _saveButton.enabled = NO;
     BCClient *client = BCClient.shared;
+    const NSUInteger startVersion = BCCredentials.version;
     // ping accepts any login, so the second call is the real test.
     [client call:@"ping" params:@{} username:user password:pass completion:^(BCResult r1, NSData *) {
-        if (r1 != BCResultOK) { [self finishTest:r1 user:user pass:pass oldUser:oldUser]; return; }
+        if (r1 != BCResultOK) { [self finishTest:r1 user:user pass:pass oldUser:oldUser version:startVersion]; return; }
         [client call:@"getAlbumList2" params:@{ @"type": @"alphabeticalByName", @"size": @"1" }
             username:user password:pass completion:^(BCResult r2, NSData *data) {
             BCResult r = r2;
             if (r == BCResultOK && [BCResponseParser albumsFromListData:data] == nil) r = BCResultServerError;
-            [self finishTest:r user:user pass:pass oldUser:oldUser];
+            [self finishTest:r user:user pass:pass oldUser:oldUser version:startVersion];
         }];
     }];
 }
 
-- (void)finishTest:(BCResult)result user:(NSString *)user pass:(NSString *)pass oldUser:(NSString *)oldUser {
+- (void)finishTest:(BCResult)result user:(NSString *)user pass:(NSString *)pass oldUser:(NSString *)oldUser version:(NSUInteger)startVersion {
     dispatch_async(dispatch_get_main_queue(), ^{
         self->_saveButton.enabled = YES;
+        if (BCCredentials.version != startVersion) {
+            // The login was removed or changed while testing: this result is out of date.
+            self->_status.stringValue = @"";
+            return;
+        }
         if (result != BCResultOK) {
             self->_status.stringValue = TextForFailure(result);
             return;
@@ -151,7 +157,10 @@ static NSString *TextForFailure(BCResult r) {
 }
 
 - (void)remove:(id)sender {
-    [BCCredentials clear];
+    if (![BCCredentials clear]) {
+        _status.stringValue = @"Keychain removal failed";
+        return;
+    }
     [BCCatalogue.shared clear];
     _userField.stringValue = @"";
     [self refreshPasswordPlaceholder];
