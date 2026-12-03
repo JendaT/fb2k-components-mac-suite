@@ -26,16 +26,21 @@ std::vector<bcresolve::RemoteAlbum> RemoteAlbumsFrom(NSArray<BCAlbum *> *albums)
     for (BCAlbum *a in albums) {
         bcresolve::RemoteAlbum r;
         r.id = Str(a.albumId); r.title = Str(a.title); r.artist = Str(a.artist);
+        r.matchArtist = Str(a.rawArtist);   // the library is matched with the album artist as sent
+        if (![a.title isEqualToString:a.rawTitle]) r.corrections++;
+        if (![a.artist isEqualToString:a.rawArtist]) r.corrections++;
         r.year = Str(a.year); r.genre = Str(a.genre);
         for (BCSong *s in a.songs) {
             bcresolve::RemoteSong rs;
             rs.path = Str(s.path); rs.title = Str(s.title); rs.artist = Str(s.artist);
             rs.number = (int)s.number; rs.duration = s.duration;
+            if (![s.title isEqualToString:s.rawTitle]) r.corrections++;
+            if (![s.artist isEqualToString:s.rawArtist]) r.corrections++;
             r.songs.push_back(std::move(rs));
         }
         out.push_back(std::move(r));
     }
-    return out;
+    return bcresolve::mergeDuplicates(out);   // the catalogue keeps both copies of a double purchase
 }
 
 // Groups the handles as AlbumViewVanced does: "%album%||%date%", several artists make

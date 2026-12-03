@@ -152,5 +152,27 @@ int main() {
         CHECK(t1[0].tracks[0].path == t2[0].tracks[0].path, "same title twice: same path in both orders");
         CHECK(t1[0].tracks[0].path == "/m/y.flac", "the lower path wins");
     }
+    g_context = "merge duplicates";
+    {
+        auto album = [](const char* id, const char* title, const char* artist, int corrections, int songs) {
+            RemoteAlbum r; r.id = id; r.title = title; r.artist = artist; r.corrections = corrections;
+            for (int i = 0; i < songs; i++) { RemoteSong s; s.path = std::string(id) + "/" + std::to_string(i); s.duration = 100 + i * 10; r.songs.push_back(s); }
+            return r;
+        };
+        auto two = mergeDuplicates({album("a:9", "Disc", "Zorbo", 2, 4), album("a:3", "Other title", "ZORBO", 2, 4)});
+        CHECK(two.size() == 1 && two[0].id == "a:3", "tie: lowest id");
+        two = mergeDuplicates({album("a:9", "Disc", "Zorbo", 0, 4), album("a:3", "Disc", "Zorbo", 2, 4)});
+        CHECK(two.size() == 1 && two[0].id == "a:9", "fewer corrections wins");
+        two = mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 4), album("a:2", "Disc", "Zorbo", 0, 5)});
+        CHECK(two.size() == 2, "different song counts");
+        RemoteAlbum shifted = album("a:2", "Disc", "Zorbo", 0, 4); shifted.songs[2].duration += 3;
+        CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 4), shifted}).size() == 2, "lengths differ");
+        shifted.songs[2].duration -= 2;
+        CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 4), shifted}).size() == 1, "lengths within 2 s");
+        CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 2), album("a:2", "Else", "Zorbo", 0, 2)}).size() == 2, "short: titles differ");
+        CHECK(mergeDuplicates({album("a:1", "Disc EP", "Zorbo", 0, 2), album("a:2", "Disc", "Zorbo", 0, 2)}).size() == 1, "short: EP ignored");
+        CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 4), album("a:2", "Disc", "Pim", 0, 4)}).size() == 2, "other artist");
+        CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 0), album("a:2", "Disc", "Zorbo", 0, 0)}).size() == 2, "empty albums stay");
+    }
     TEST_MAIN_END();
 }

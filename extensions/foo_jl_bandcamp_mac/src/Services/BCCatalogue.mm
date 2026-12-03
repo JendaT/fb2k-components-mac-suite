@@ -6,6 +6,7 @@
 #import "BCFileInfo.h"
 #import "../Core/BCCatalogueStore.h"
 #include "../Core/BCRefreshCore.h"
+#include "../Core/NamesCore.h"
 #import "../API/BCClient.h"
 #import "../API/BCCredentials.h"
 #include "../fb2k_sdk.h"
@@ -76,6 +77,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     NSLock *_fileLock;                   // serialises file writes against clear
     dispatch_queue_t _work;
     BOOL _started;
+    NSMutableSet<NSString *> *_idTried;  // work queue only: albums fetched again this session for their label id
 }
 
 + (instancetype)shared {
@@ -91,6 +93,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         _fileLock = [[NSLock alloc] init];
         _albums = @[];
         _byPath = @{};
+        _idTried = [NSMutableSet set];
         _work = dispatch_queue_create("foo_jl_bandcamp.catalogue", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -295,19 +298,23 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     NSMutableArray<BCAlbum *> *pending = [NSMutableArray array];
     for (BCAlbum *l in listed) {
         BCAlbum *o = old[l.albumId];
-        if (o && o.songs.count > 0 && (NSInteger)o.songs.count == l.songCount) {
+        // Saved before label ids existed: fetch the VA-like ones again, once per session.
+        const BOOL needsId = o && o.artistId.length == 0 && bcnames::isVaLike(o.rawArtist.UTF8String ?: "") &&
+                             ![self->_idTried containsObject:o.albumId];
+        if (o && !needsId && o.songs.count > 0 && (NSInteger)o.songs.count == l.songCount) {
             // A copy: readers may still hold the old object.
-            BCAlbum *c = [[BCAlbum alloc] init];
-            c.albumId = o.albumId;
-            c.title = l.title.length ? l.title : o.title;
-            c.artist = l.artist.length ? l.artist : o.artist;
-            c.coverArt = l.coverArt.length ? l.coverArt : o.coverArt;
-            c.created = l.created.length ? l.created : o.created;
-            c.genre = l.genre.length ? l.genre : o.genre;
-            c.year = o.year;
-            c.songCount = o.songCount;
-            c.songs = o.songs;
-            working[l.albumId] = c;
+            BCAlbum *t = [[BCAlbum alloc] init];
+            t.albumId = o.albumId;
+            t.rawTitle = l.rawTitle.length ? l.rawTitle : o.rawTitle;
+            t.rawArtist = l.rawArtist.length ? l.rawArtist : o.rawArtist;
+            t.artistId = o.artistId;
+            t.coverArt = l.coverArt.length ? l.coverArt : o.coverArt;
+            t.created = l.created.length ? l.created : o.created;
+            t.genre = l.genre.length ? l.genre : o.genre;
+            t.year = o.year;
+            t.songCount = o.songCount;
+            t.songs = o.songs;
+            working[l.albumId] = [BCResponseParser albumWithDisplayNames:t label:o.labelName];
         } else {
             if (o) working[l.albumId] = o;  // keep showing the old version until the new one arrives
             [pending addObject:l];
@@ -352,13 +359,37 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         if (fetched.coverArt.length == 0) fetched.coverArt = l.coverArt;
         if (fetched.created.length == 0) fetched.created = l.created;
         if (fetched.genre.length == 0) fetched.genre = l.genre;
-        if (fetched.title.length == 0) fetched.title = l.title;
-        if (fetched.artist.length == 0) fetched.artist = l.artist;
+        if (fetched.rawTitle.length == 0) fetched.rawTitle = l.rawTitle;
+        if (fetched.rawArtist.length == 0) fetched.rawArtist = l.rawArtist;
+        [_idTried addObject:l.albumId];
+        // The label is kept while the album is fetched again; getArtists below may refresh it.
+        fetched = [BCResponseParser albumWithDisplayNames:fetched label:working[l.albumId].labelName];
         working[l.albumId] = fetched;
         [newSongs addObjectsFromArray:fetched.songs];
         if (++sinceSave >= kSaveEvery) {
             sinceSave = 0;
             if (!publish()) return;
+        }
+    }
+
+    // 3. Selling pages' names for the VA-like albums. Any missing or odd answer changes nothing.
+    {
+        BOOL anyVa = NO;
+        for (BCAlbum *a in working.allValues)
+            if (a.artistId.length && bcnames::isVaLike(a.rawArtist.UTF8String ?: "")) { anyVa = YES; break; }
+        if (anyVa) {
+            NSData *body = nil;
+            const BCResult r = [self callName:@"getArtists" params:@{} stamp:stamp data:&body];
+            if ([self currentStamp] != stamp) return;
+            NSDictionary<NSString *, NSString *> *names = r == BCResultOK ? [BCResponseParser artistNamesFromData:body] : nil;
+            for (NSString *key in working.allKeys) {
+                BCAlbum *a = working[key];
+                NSString *label = a.artistId.length ? names[a.artistId] : nil;
+                if (!label || [label isEqualToString:a.labelName] || !bcnames::isVaLike(a.rawArtist.UTF8String ?: "")) continue;
+                BCAlbum *c = [BCResponseParser albumWithDisplayNames:a label:label];
+                working[key] = c;
+                [newSongs addObjectsFromArray:c.songs];
+            }
         }
     }
 

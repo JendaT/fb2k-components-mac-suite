@@ -24,6 +24,10 @@ typedef NS_ENUM(NSInteger, BCResult) {
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic, copy) NSString *album;
 @property (nonatomic, copy) NSString *albumArtist; // the album's artist
+// What Bandcamp sent. title, artist and albumArtist above are the display names made from these.
+@property (nonatomic, copy) NSString *rawTitle;
+@property (nonatomic, copy) NSString *rawArtist;
+@property (nonatomic, copy) NSString *rawAlbumArtist;
 @property (nonatomic, copy) NSString *coverArt;
 @property (nonatomic, copy) NSString *genre;
 @property (nonatomic, copy) NSString *year;
@@ -38,6 +42,11 @@ typedef NS_ENUM(NSInteger, BCResult) {
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic, copy) NSString *coverArt;
 @property (nonatomic, copy) NSString *genre;
+// What Bandcamp sent; title and artist are the display names made from these.
+@property (nonatomic, copy) NSString *rawTitle;
+@property (nonatomic, copy) NSString *rawArtist;
+@property (nonatomic, copy) NSString *labelName;  // selling page's name, "" when unknown
+@property (nonatomic, copy) NSString *artistId;   // selling page's id from the songs, "" when unknown
 @property (nonatomic, copy) NSString *year;     // first non-empty song year
 @property (nonatomic, copy) NSString *created;
 @property (nonatomic) NSInteger songCount;      // as reported by the list call
@@ -50,6 +59,11 @@ typedef NS_ENUM(NSInteger, BCResult) {
 // Songs are empty. nil when the data is not a valid list answer.
 + (nullable NSArray<BCAlbum *> *)albumsFromListData:(NSData *)data;
 + (nullable BCAlbum *)albumFromData:(NSData *)data;
+// A copy (the argument is never changed) whose display names are made from the raw ones with
+// the given label name (nil or "" when unknown).
++ (BCAlbum *)albumWithDisplayNames:(BCAlbum *)album label:(nullable NSString *)label;
+// getArtists answer as id -> name; nil when it has no usable entry.
++ (nullable NSDictionary<NSString *, NSString *> *)artistNamesFromData:(NSData *)data;
 @end
 
 NS_ASSUME_NONNULL_END

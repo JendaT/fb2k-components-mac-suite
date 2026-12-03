@@ -4,12 +4,14 @@
 
 #import "BCResponseParser.h"
 #include "LinkCore.h"
+#include "NamesCore.h"
 
 @implementation BCSong
 - (instancetype)init {
     if ((self = [super init])) {
         _songId = @""; _path = @""; _title = @""; _artist = @""; _album = @""; _albumArtist = @"";
         _coverArt = @""; _genre = @""; _year = @"";
+        _rawTitle = @""; _rawArtist = @""; _rawAlbumArtist = @"";
     }
     return self;
 }
@@ -20,6 +22,7 @@
     if ((self = [super init])) {
         _albumId = @""; _title = @""; _artist = @""; _coverArt = @""; _genre = @"";
         _year = @""; _created = @""; _songs = @[];
+        _rawTitle = @""; _rawArtist = @""; _labelName = @""; _artistId = @"";
     }
     return self;
 }
@@ -62,6 +65,7 @@ static BCAlbum *AlbumFrom(NSDictionary *d) {
     a.albumId = aid;
     a.title = Str(d[@"name"]);
     a.artist = Str(d[@"artist"]);
+    a.rawTitle = a.title; a.rawArtist = a.artist;
     a.coverArt = Str(d[@"coverArt"]);
     a.genre = Str(d[@"genre"]);
     a.created = Str(d[@"created"]);
@@ -78,6 +82,7 @@ static BCSong *SongFrom(NSDictionary *d) {
     s.path = [NSString stringWithUTF8String:path.c_str()];
     s.title = Str(d[@"title"]);
     s.artist = Str(d[@"artist"]);
+    s.rawTitle = s.title; s.rawArtist = s.artist;
     s.album = Str(d[@"album"]);
     s.coverArt = Str(d[@"coverArt"]);
     s.genre = Str(d[@"genre"]);
@@ -130,11 +135,64 @@ static BCSong *SongFrom(NSDictionary *d) {
         BCSong *s = SongFrom(sd);
         if (!s) continue;
         s.albumArtist = a.artist;
+        s.rawAlbumArtist = a.artist;
         [songs addObject:s];
+        if (a.artistId.length == 0) a.artistId = Str(sd[@"artistId"]);
         if (a.year.length == 0 && s.year.length > 0) a.year = s.year;
     }
     a.songs = songs;
-    return a;
+    return [self albumWithDisplayNames:a label:nil];
+}
+
++ (BCAlbum *)albumWithDisplayNames:(BCAlbum *)album label:(NSString *)label {
+    std::vector<bcnames::SongIn> in;
+    in.reserve(album.songs.count);
+    for (BCSong *s in album.songs) {
+        bcnames::SongIn si;
+        si.title = s.rawTitle.UTF8String ?: ""; si.artist = s.rawArtist.UTF8String ?: "";
+        si.number = (int)s.number;
+        in.push_back(std::move(si));
+    }
+    const bcnames::AlbumOut out = bcnames::cleanNames(album.rawTitle.UTF8String ?: "", album.rawArtist.UTF8String ?: "",
+                                                      label.UTF8String ?: "", in);
+    auto NS = ^NSString *(const std::string &v) { return [NSString stringWithUTF8String:v.c_str()] ?: @""; };
+
+    BCAlbum *c = [[BCAlbum alloc] init];
+    c.albumId = album.albumId;
+    c.rawTitle = album.rawTitle; c.rawArtist = album.rawArtist;
+    c.title = NS(out.title); c.artist = NS(out.artist);
+    c.labelName = label ?: @""; c.artistId = album.artistId;
+    c.coverArt = album.coverArt; c.genre = album.genre; c.year = album.year; c.created = album.created;
+    c.songCount = album.songCount;
+    NSMutableArray<BCSong *> *songs = [NSMutableArray arrayWithCapacity:album.songs.count];
+    for (NSUInteger i = 0; i < album.songs.count; i++) {
+        BCSong *o = album.songs[i];
+        BCSong *s = [[BCSong alloc] init];
+        s.songId = o.songId; s.path = o.path;
+        s.rawTitle = o.rawTitle; s.rawArtist = o.rawArtist; s.rawAlbumArtist = o.rawAlbumArtist;
+        s.title = NS(out.songs[i].title); s.artist = NS(out.songs[i].artist);
+        s.albumArtist = c.artist;
+        s.album = [o.album isEqualToString:album.rawTitle] ? c.title : o.album;
+        s.coverArt = o.coverArt; s.genre = o.genre; s.year = o.year;
+        s.number = o.number; s.duration = o.duration; s.size = o.size;
+        [songs addObject:s];
+    }
+    c.songs = songs;
+    return c;
+}
+
++ (NSDictionary<NSString *, NSString *> *)artistNamesFromData:(NSData *)data {
+    NSDictionary *resp = ResponseDict(data);
+    id artists = resp[@"artists"];
+    if (![artists isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
+    for (NSDictionary *idx in Objects(artists[@"index"])) {
+        for (NSDictionary *a in Objects(idx[@"artist"])) {
+            NSString *aid = Str(a[@"id"]), *name = Str(a[@"name"]);
+            if (aid.length && name.length) out[aid] = name;
+        }
+    }
+    return out.count ? out : nil;
 }
 
 @end

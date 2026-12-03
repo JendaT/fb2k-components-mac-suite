@@ -8,6 +8,8 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <cmath>
+#include <cstdlib>
 
 #include "MatchCore.h"
 
@@ -17,7 +19,13 @@ struct LocalSong { std::string path; int subsong = 0; bcmatch::Song song; };
 struct LocalAlbum { std::string title, artist, year; std::vector<LocalSong> songs; };
 
 struct RemoteSong { std::string path, title, artist; int number = 0; double duration = 0; };
-struct RemoteAlbum { std::string id, title, artist, year, genre; std::vector<RemoteSong> songs; };
+// `artist` is the display name; `matchArtist` (when not empty) is the raw one used to match the
+// library. `corrections` counts the names the cleanup changed.
+struct RemoteAlbum {
+    std::string id, title, artist, matchArtist, year, genre;
+    int corrections = 0;
+    std::vector<RemoteSong> songs;
+};
 
 struct Track { std::string path, title, artist; int number = 0; double duration = 0; bool local = false; };
 struct Published { std::string id, title, artist, year, genre; bool matched = false; std::vector<Track> tracks; };
@@ -68,6 +76,24 @@ inline std::vector<Published> publish(const std::vector<RemoteAlbum>& remotes,
 
 namespace detail {
 
+// "a:123" -> 123; ids without digits sort after, by text.
+inline bool idLess(const std::string& a, const std::string& b) {
+    auto num = [](const std::string& s) { const size_t p = s.find_last_of(':'); return p == std::string::npos ? -1LL : atoll(s.c_str() + p + 1); };
+    const long long na = num(a), nb = num(b);
+    if (na >= 0 && nb >= 0 && na != nb) return na < nb;
+    return a < b;
+}
+
+inline bool sameRelease(const RemoteAlbum& a, const RemoteAlbum& b) {
+    if (a.songs.empty() || a.songs.size() != b.songs.size()) return false;
+    const std::string ka = artistnames::artistKey(a.artist);
+    if (ka.empty() || ka != artistnames::artistKey(b.artist)) return false;
+    for (size_t i = 0; i < a.songs.size(); i++)
+        if (std::fabs(a.songs[i].duration - b.songs[i].duration) > 2.0) return false;
+    if (a.songs.size() < 3 && bcmatch::albumKey(a.title) != bcmatch::albumKey(b.title)) return false;
+    return true;
+}
+
 inline bool equalNoCase(const std::string& a, const std::string& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); i++)
@@ -94,6 +120,26 @@ inline bool beats(const std::vector<RemoteAlbum>& remotes, const std::vector<bcm
     const int ca = detail::matchCount(proposal[(size_t)a]), cb = detail::matchCount(proposal[(size_t)b]);
     if (ca != cb) return ca > cb;
     return a < b;
+}
+
+// The same release bought twice (equal cleaned album artist, same song count, lengths within 2 s;
+// under 3 songs the titles must agree too) is shown once: the copy whose names needed fewer
+// corrections, then the lower album id. The winner keeps the first copy's position.
+inline std::vector<RemoteAlbum> mergeDuplicates(const std::vector<RemoteAlbum>& remotes) {
+    std::vector<RemoteAlbum> kept;
+    for (const RemoteAlbum& r : remotes) {
+        bool merged = false;
+        for (RemoteAlbum& k : kept) {
+            if (!detail::sameRelease(k, r)) continue;
+            const bool better = r.corrections != k.corrections ? r.corrections < k.corrections
+                                                               : detail::idLess(r.id, k.id);
+            if (better) k = r;
+            merged = true;
+            break;
+        }
+        if (!merged) kept.push_back(r);
+    }
+    return kept;
 }
 
 // Matches every remote album against the local ones and publishes the result. Returns nothing
@@ -126,7 +172,7 @@ inline std::vector<Published> resolve(const std::vector<RemoteAlbum>& remotes,
     std::vector<bcmatch::Album> matchRemotes;
     matchRemotes.reserve(remotes.size());
     for (const RemoteAlbum& r : remotes) {
-        bcmatch::Album a; a.title = r.title; a.artist = r.artist;
+        bcmatch::Album a; a.title = r.title; a.artist = r.matchArtist.empty() ? r.artist : r.matchArtist;
         for (const RemoteSong& s : r.songs) {
             bcmatch::Song ms; ms.title = s.title; ms.artist = s.artist; ms.number = s.number; ms.duration = s.duration;
             a.songs.push_back(std::move(ms));
