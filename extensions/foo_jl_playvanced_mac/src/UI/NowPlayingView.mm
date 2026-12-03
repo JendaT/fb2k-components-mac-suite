@@ -1,6 +1,8 @@
 #import "NowPlayingView.h"
 #import "../Core/TrackInfo.h"
 #import "../Core/ArtworkFetcher.h"
+#import "PVSpectrumView.h"
+#import "../Integration/PVSpectrumFeed.h"
 #import "../../../../shared/UIStyles.h"
 
 static const CGFloat kBarHeight       = 52.0;
@@ -14,7 +16,7 @@ static const CGFloat kVolumeWidth     = 70.0;
 static const CGFloat kRatingWidth     = 78.0;
 static const CGFloat kTransportGap    = 8.0;
 static const CGFloat kRightGap        = 6.0;
-static const CGFloat kRowGap          = 2.0;
+static const CGFloat kRowGap          = 6.0;   // transport row -> progress row
 static const CGFloat kProgressRowHeight = 14.0;
 static const CGFloat kMinColumnWidth  = 170.0;
 static const CGFloat kMaxColumnWidth  = 560.0;
@@ -22,6 +24,7 @@ static const CGFloat kMaxColumnWidth  = 560.0;
 static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.rows";
 
 @interface NowPlayingView ()
+@property (nonatomic, strong) PVSpectrumView *spectrumView;
 @property (nonatomic, strong) NSImageView *artworkView;
 @property (nonatomic, strong) NSTextField *titleLabel;
 @property (nonatomic, strong) NSTextField *artistLabel;
@@ -135,6 +138,10 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 #pragma mark - Setup
 
 - (void)setupSubviews {
+    // Spectrum: first subview, so it sits behind every control; it never takes clicks.
+    _spectrumView = [[PVSpectrumView alloc] initWithFrame:self.bounds];
+    [self addSubview:_spectrumView];
+
     // Album art
     _artworkView = [[NSImageView alloc] init];
     _artworkView.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -312,6 +319,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 - (void)layout {
     [super layout];
+    _spectrumView.frame = self.bounds;
 
     CGFloat w = self.bounds.size.width;
     CGFloat h = self.bounds.size.height;
@@ -598,6 +606,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 - (void)setArtworkImage:(NSImage *)artworkImage {
     _artworkImage = artworkImage;
+    _spectrumView.artworkImage = artworkImage;
     _artworkView.image = artworkImage ?: [ArtworkFetcher placeholderImageOfSize:kArtSize];
     [self updatePlaceholderState];
 }
@@ -817,6 +826,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 - (void)clearDisplay {
     _artworkImage = nil;
+    _spectrumView.artworkImage = nil;
     _trackInfo = nil;
     _playbackPosition = 0;
     _trackDuration = 0;
@@ -885,6 +895,25 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     CGFloat localX = point.x - rect.origin.x;
     NSInteger rating = (NSInteger)floor((localX / MAX(rect.size.width, 1.0)) * 5.0) + 1;
     return MAX(1, MIN(5, rating));
+}
+
+#pragma mark - Context Menu
+
+/// Right-click on the bar's empty space: Show Spectrum toggle.
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    NSPoint local = [self convertPoint:event.locationInWindow fromView:nil];
+    NSView *hit = [self hitTest:[self convertPoint:local toView:self.superview]];
+    if (hit != self) return nil;
+    if (NSPointInRect(local, [self trackInfoRect]) || NSPointInRect(local, [self ratingRect])) return nil;
+    NSMenu *menu = [[NSMenu alloc] init];
+    NSMenuItem *item = [menu addItemWithTitle:@"Show Spectrum" action:@selector(toggleSpectrum:) keyEquivalent:@""];
+    item.target = self;
+    item.state = [PVSpectrumFeed spectrumEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
+    return menu;
+}
+
+- (void)toggleSpectrum:(id)sender {
+    [PVSpectrumFeed setSpectrumEnabled:![PVSpectrumFeed spectrumEnabled]];
 }
 
 #pragma mark - Track Info Hover & Click

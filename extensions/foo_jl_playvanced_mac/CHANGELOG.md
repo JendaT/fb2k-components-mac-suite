@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Background spectrum**: Winamp-style 75-band analyser behind the bar while playing, in colours from the album art; off by default, enable and set its opacity in Preferences > Display > PlayVanced (or right-click empty bar space).
 - **Visualizer button**: Waveform button between Now Playing and Full Screen opens or closes the Visualizer page; lit while shown; hidden when ShellVanced or MilkVanced is missing; hides before Now Playing on narrow bars.
 - **Full screen button**: Last button at the right end of the bar toggles Now Playing full screen; lit while active; hidden when ShellVanced isn't in the layout.
 - **Now Playing view button**: Button at the right end of the bar opens or closes the Now Playing view; lit while it is shown; hidden when ShellVanced isn't in the layout.
@@ -11,6 +12,7 @@
 - **Queue feedback**: Adding to the queue pulses Up Next and shows "Added N tracks to queue".
 
 ### Changed
+- **Transport spacing**: More room between the play controls and the progress bar.
 - **Track info click**: Title opens the album page and artist the artist page in ShellVanced; hover accents only the line under the pointer.
 - **Spotify-style bar**: Shuffle, prev, round Play, next, repeat centred above the progress bar with times at its ends; rating moved under the artist; right icons centred on the bar.
 - **Drop on bar**: Dropped tracks are added to the up-next queue (or play immediately when idle) instead of the active playlist.

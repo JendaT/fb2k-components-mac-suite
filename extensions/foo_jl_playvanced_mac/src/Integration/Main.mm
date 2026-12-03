@@ -5,6 +5,7 @@
 #import "../UI/PlayVancedController.h"
 #import "../Core/ArtworkFetcher.h"
 #import "PlayVancedShortcuts.h"
+#import "PVSpectrumFeed.h"
 
 JL_COMPONENT_ABOUT(
     "PlayVanced",
@@ -70,6 +71,7 @@ public:
 
     void on_quit() override {
         PlayVancedShortcuts_uninstall();
+        [PVSpectrumFeed shutdownShared];
     }
 };
 

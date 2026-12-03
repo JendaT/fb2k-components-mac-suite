@@ -686,6 +686,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [Unreleased]
 
 #### Added
+- **Background spectrum**: Winamp-style 75-band analyser behind the bar while playing, in colours from the album art; off by default, enable and set its opacity in Preferences > Display > PlayVanced (or right-click empty bar space).
 - **Visualizer button**: Waveform button between Now Playing and Full Screen opens the Visualizer page; lit while shown; hidden without ShellVanced or MilkVanced.
 - **Full screen button**: Last button at the right end toggles Now Playing full screen; lit while active; hidden without ShellVanced
 - **Now Playing view button**: Button at the right end of the bar toggles the Now Playing view; lit while shown; hidden when ShellVanced isn't in the layout
@@ -694,6 +695,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Queue feedback**: Up Next pulses and shows "Added N tracks to queue"
 
 #### Changed
+- **Transport spacing**: More room between the play controls and the progress bar.
 - **Track info click**: Title opens the album page and artist the artist page in ShellVanced; hover accents only the line under the pointer
 - **Spotify-style bar**: Centred transport with round Play and progress bar underneath; rating under the artist; right icons centred
 - **Drop on bar**: Adds to the up-next queue instead of the active playlist
