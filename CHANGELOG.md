@@ -793,3 +793,4 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Streaming**: Songs open from memory (shared 256 KB blocks, read-ahead, preload of the next song, link renewal, retries); aborts never mark a song as broken.
 - **Covers**: Album art for Bandcamp songs, cached on disk by cover id.
 - **Metadata hints**: Keep the bitrate and codec foobar2000 already holds; unchanged songs are skipped.
+- **Library matching**: Each purchased song plays the local file when the library has it, else the stream; shared service `jl_remote_albums` publishes the albums (rematch 2 s after library changes).

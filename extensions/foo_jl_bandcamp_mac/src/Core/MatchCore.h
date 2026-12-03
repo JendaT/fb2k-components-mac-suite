@@ -129,8 +129,20 @@ inline Scored matchSongs(const Album& remote, const Album& local) {
 
 }  // namespace detail
 
+// Folded album titles and artists of the local albums, computed once per run.
+struct LocalKeys { std::vector<std::string> titles, artists; };
+
+inline LocalKeys makeLocalKeys(const std::vector<Album>& locals) {
+    LocalKeys k;
+    k.titles.reserve(locals.size());
+    k.artists.reserve(locals.size());
+    for (const Album& a : locals) { k.titles.push_back(albumKey(a.title)); k.artists.push_back(fold(a.artist)); }
+    return k;
+}
+
 // The best local edition of a remote album, with the local song for each remote song.
-inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& locals) {
+// Album titles are compared first; songs only for the albums with the same title.
+inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& locals, const LocalKeys& keys) {
     AlbumMatch best;
     best.songs.assign(remote.songs.size(), -1);
     const size_t total = remote.songs.size();
@@ -139,11 +151,12 @@ inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& loca
     int bestMatches = 0;
     bool bestExact = false;
     for (size_t a = 0; a < locals.size(); a++) {
+        if (keys.titles[a] != remoteTitle) continue;
         const Album& local = locals[a];
         detail::Scored sc = detail::matchSongs(remote, local);
         if (sc.matches == 0) continue;
-        const bool sameTitle = albumKey(local.title) == remoteTitle;
-        const bool exact = sameTitle && fold(local.artist) == remoteArtist;
+        const bool sameTitle = true;
+        const bool exact = keys.artists[a] == remoteArtist;
         const bool halfOrMore = (size_t)sc.matches * 2 >= total;
         // Titles must agree; then same artist with one song, or any artist with half the songs.
         const bool accepted = sameTitle && (exact || halfOrMore);
@@ -156,6 +169,10 @@ inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& loca
         }
     }
     return best;
+}
+
+inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& locals) {
+    return matchAlbum(remote, locals, makeLocalKeys(locals));
 }
 
 }  // namespace bcmatch
