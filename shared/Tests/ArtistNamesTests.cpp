@@ -50,11 +50,16 @@ int main() {
     CHECK(isVariousArtists("various artists"), "lower");
     CHECK(isVariousArtists("VA"), "VA");
     CHECK(isVariousArtists("V/A"), "V/A");
+    CHECK(isVariousArtists("V.A"), "V.A");
+    CHECK(isVariousArtists("v.a."), "v.a.");
     CHECK(!isVariousArtists("Vali"), "Vali");
     CHECK(!isVariousArtists("Vavaa"), "Vavaa");
 
     g_context = "artistKey";
-    CHECK(artistKey("KiLL\xCE\x94TK") != artistKey("KiLLATK"), "delta differs");
+    CHECK(artistKey("KiLL\xCE\x94TK") == artistKey("KiLLATK"), "delta as A in a Latin name");
+    CHECK(artistKey("\xCE\x9BRP") == artistKey("Arp"), "lambda as A");
+    CHECK(artistKey("\xCE\xA3rgo") == artistKey("Ergo"), "sigma as E");
+    CHECK(artistKey("\xCE\x94\xCE\x9B") != artistKey("aa"), "Greek names keep their letters");
     CHECK(artistKey("Beyonc\xC3\xA9") == artistKey("beyonce"), "accent");
     CHECK(artistKey("D.o.c.") == artistKey("doc"), "punct");
     CHECK(artistKey("Alice D") != artistKey("Alice DJ"), "D vs DJ");
