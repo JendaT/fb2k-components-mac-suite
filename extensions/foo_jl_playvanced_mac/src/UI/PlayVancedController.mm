@@ -318,6 +318,10 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     [_upNext toggleRelativeToView:anchor];
 }
 
+- (void)noteShortcutKeyHandled {
+    [_barView interruptShortcutHints];
+}
+
 - (BOOL)ownsWindow:(NSWindow *)window {
     if (!window || !self.isViewLoaded) return NO;
     return self.view.window == window || (_upNext && _upNext.popoverWindow == window);

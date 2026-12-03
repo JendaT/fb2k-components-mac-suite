@@ -697,6 +697,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Now Playing view button**: Button at the right end of the bar toggles the Now Playing view; lit while shown; hidden when ShellVanced isn't in the layout
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
 - **Keyboard shortcuts**: Space, ⌘←/→, ⌘↑/↓, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next
+- **Shortcut hints**: Holding ⌘ shows each bar button's shortcut under it, only when it would work
 - **Queue feedback**: Up Next pulses and shows "Added N tracks to queue"
 
 #### Changed

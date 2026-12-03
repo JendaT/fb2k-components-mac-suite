@@ -25,6 +25,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)cycleRepeat;
 - (void)toggleUpNextPopover;
 
+// A shortcut key was handled: the bar's ⌘ hints go away until ⌘ is released.
+- (void)noteShortcutKeyHandled;
+
 // YES if `window` hosts this bar or its Up Next popover.
 - (BOOL)ownsWindow:(nullable NSWindow *)window;
 

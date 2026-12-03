@@ -4,6 +4,7 @@
 #import "PVSpectrumView.h"
 #import "../Integration/PVSpectrumFeed.h"
 #import "../../../../shared/UIStyles.h"
+#import "../../../../shared/ShortcutHints.h"
 
 static const CGFloat kBarHeight       = 52.0;
 static const CGFloat kArtSize         = 40.0;
@@ -23,7 +24,20 @@ static const CGFloat kMaxColumnWidth  = 560.0;
 
 static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.rows";
 
+// Holds the shortcut hint pills above the bar; never takes a click.
+@interface PVShortcutHintOverlay : NSView
+@end
+
+@implementation PVShortcutHintOverlay
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (BOOL)isFlipped { return YES; }
+- (BOOL)isAccessibilityElement { return NO; }
+@end
+
 @interface NowPlayingView ()
+@property (nonatomic, strong) PVShortcutHintOverlay *hintOverlay;
+@property (nonatomic, strong, nullable) id hintToken;
+@property (nonatomic, assign) BOOL hintsShown;
 @property (nonatomic, strong) PVSpectrumView *spectrumView;
 @property (nonatomic, strong) NSImageView *artworkView;
 @property (nonatomic, strong) NSTextField *titleLabel;
@@ -261,6 +275,14 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     _upNextToastLabel.hidden = YES;
     [self addSubview:_upNextToastLabel];
 
+    // Shortcut hints (⌘ held): last subview, so it sits above the controls.
+    _hintOverlay = [[PVShortcutHintOverlay alloc] initWithFrame:self.bounds];
+    _hintOverlay.autoresizesSubviews = NO;
+    _hintOverlay.wantsLayer = YES;
+    _hintOverlay.alphaValue = 0.0;
+    _hintOverlay.hidden = YES;
+    [self addSubview:_hintOverlay];
+
     [self registerForDraggedTypes:@[kSimPlaylistPBType, NSPasteboardTypeFileURL]];
 
     [self updateMuteIcon];
@@ -463,6 +485,12 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [self updatePlayPauseColors];
     [self updateTrackInfoTrackingArea];
     [self updateRatingTrackingArea];
+
+    _hintOverlay.frame = self.bounds;
+    if (self.subviews.lastObject != _hintOverlay) {
+        [self addSubview:_hintOverlay positioned:NSWindowAbove relativeTo:nil];
+    }
+    if (_hintsShown) [self rebuildShortcutHints];
 }
 
 #pragma mark - Drawing
@@ -885,6 +913,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
+    if (_hintsShown) [self rebuildShortcutHints];
     [self updatePlayPauseColors];
     [self updateRatingDisplayWithRating:[self ratingFromString:self.trackInfo.rating]];
 }
@@ -998,6 +1027,140 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
         return;
     }
     [super mouseUp:event];
+}
+
+#pragma mark - Shortcut hints (⌘ held)
+
+// Which buttons get a label, left to right, and what it says. Each key is listed only
+// when pressing it would do something right now (see PlayVancedShortcuts.mm; the
+// visualizer's ⌥⌘V is handled by ShellVanced). Space is left out on purpose: next to
+// the play button while ⌘ is down it would read as ⌘Space, which opens Spotlight.
+- (NSArray<NSDictionary *> *)shortcutHintEntries {
+    NSResponder *fr = self.window.firstResponder;
+    // The arrow shortcuts and ⌥⌘V stay out of text fields, as in the key handlers.
+    const BOOL typing = [fr isKindOfClass:[NSText class]];
+    NSMutableArray *entries = [NSMutableArray array];
+    void (^add)(NSButton *, NSString *) = ^(NSButton *button, NSString *text) {
+        if (button.isHidden || NSIsEmptyRect(button.frame)) return;
+        [entries addObject:@{@"button": button, @"text": text}];
+    };
+    add(_shuffleButton, @"⌘S");
+    if (!typing && _isPlaying) add(_prevButton, @"⌘←");
+    if (!typing && _isPlaying) add(_nextButton, @"⌘→");
+    add(_repeatButton, @"⌘R");
+    add(_upNextButton, @"⌥⌘U");
+    if (!typing && _visualizerAvailable) add(_visualizerButton, @"⌥⌘V");
+    return entries;
+}
+
+- (NSTextField *)makeHintPill:(NSString *)text {
+    NSTextField *pill = [self makeLabel];
+    pill.translatesAutoresizingMaskIntoConstraints = YES;
+    pill.font = [NSFont systemFontOfSize:9.0 weight:NSFontWeightMedium];
+    pill.alignment = NSTextAlignmentCenter;
+    pill.lineBreakMode = NSLineBreakByClipping;
+    pill.stringValue = text;
+    pill.wantsLayer = YES;
+    pill.layer.cornerRadius = 4.0;
+    [pill setAccessibilityElement:NO];
+    // System colours resolve against the bar's own light / dark appearance.
+    [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        pill.textColor = [NSColor labelColor];
+        pill.layer.backgroundColor = [[NSColor labelColor] colorWithAlphaComponent:0.12].CGColor;
+    }];
+    NSSize size = [pill.attributedStringValue size];
+    pill.frame = NSMakeRect(0, 0, ceil(size.width) + 8.0, 12.0);
+    return pill;
+}
+
+- (void)rebuildShortcutHints {
+    for (NSView *v in [_hintOverlay.subviews copy]) [v removeFromSuperview];
+
+    // Pills sit under their buttons, in the gap above the progress row (the bar is too
+    // short to put them above the transport row). Left to right.
+    NSMutableArray<NSTextField *> *pills = [NSMutableArray array];
+    for (NSDictionary *e in [self shortcutHintEntries]) {
+        NSButton *button = e[@"button"];
+        NSTextField *pill = [self makeHintPill:e[@"text"]];
+        NSRect f = pill.frame;
+        CGFloat x = NSMidX(button.frame) - f.size.width / 2.0;
+        x = MAX(2.0, MIN(x, self.bounds.size.width - 2.0 - f.size.width));
+        pill.frame = NSMakeRect(round(x), NSMaxY(button.frame) - 3.0, f.size.width, f.size.height);
+        [pills addObject:pill];
+    }
+    // Neighbours that would touch: keep the one further right.
+    NSTextField *kept = nil;
+    for (NSTextField *pill in pills.reverseObjectEnumerator) {
+        if (kept && NSMaxX(pill.frame) + 2.0 > NSMinX(kept.frame)) continue;
+        [_hintOverlay addSubview:pill];
+        kept = pill;
+    }
+}
+
+- (void)shortcutHintsVisibilityChanged:(BOOL)visible {
+    if (visible == _hintsShown) return;
+    _hintsShown = visible;
+    const BOOL still = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    if (visible) {
+        [self rebuildShortcutHints];
+        if (_hintOverlay.subviews.count == 0) { _hintsShown = NO; return; }
+        _hintOverlay.hidden = NO;
+        if (still) { _hintOverlay.alphaValue = 1.0; return; }
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.12;
+            self->_hintOverlay.animator.alphaValue = 1.0;
+        } completionHandler:nil];
+    } else {
+        if (still) {
+            _hintOverlay.alphaValue = 0.0;
+            _hintOverlay.hidden = YES;
+            return;
+        }
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = 0.12;
+            self->_hintOverlay.animator.alphaValue = 0.0;
+        } completionHandler:^{
+            if (!self->_hintsShown) self->_hintOverlay.hidden = YES;
+        }];
+    }
+}
+
+- (void)removeShortcutHintWatch {
+    if (_hintToken) jl_remove_shortcut_hints(_hintToken);
+    _hintToken = nil;
+    // No watcher, no hints: drop them without a fade.
+    _hintsShown = NO;
+    [_hintOverlay.layer removeAllAnimations];
+    _hintOverlay.alphaValue = 0.0;
+    _hintOverlay.hidden = YES;
+}
+
+- (void)interruptShortcutHints {
+    if (_hintToken) jl_interrupt_shortcut_hints(_hintToken);
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self removeShortcutHintWatch];
+    if (!self.window) return;
+    __weak typeof(self) weakSelf = self;
+    _hintToken = jl_install_shortcut_hints(self, ^(BOOL visible) {
+        [weakSelf shortcutHintsVisibilityChanged:visible];
+    });
+}
+
+- (void)viewDidHide {
+    [super viewDidHide];
+    if (_hintToken) jl_refresh_shortcut_hints(_hintToken);
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if (_hintToken) jl_refresh_shortcut_hints(_hintToken);
+}
+
+- (void)dealloc {
+    if (_hintToken) jl_remove_shortcut_hints(_hintToken);
 }
 
 #pragma mark - Keyboard

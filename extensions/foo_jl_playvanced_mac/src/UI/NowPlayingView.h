@@ -55,6 +55,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Ignored while playing/paused (Play/Pause is always enabled then).
 @property (nonatomic, assign) BOOL canStartPlayback;
 
+// A shortcut key was just used by PlayVanced's own key handling: hide the ⌘ hints.
+- (void)interruptShortcutHints;
+
 - (void)clearDisplay;
 // Short accent pulse on the Up Next button plus a transient label beside it.
 - (void)flashUpNextFeedback:(NSString *)text;

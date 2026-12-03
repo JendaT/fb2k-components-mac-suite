@@ -92,6 +92,9 @@ BOOL handleKeyDown(NSEvent *event) {
     NSWindow *window = event.window;
     PlayVancedController *controller = controllerForWindow(window);
     if (!controller) return NO;
+    // Any key hides the bar's ⌘ hints. Said here because this monitor may consume the
+    // event before the hints' own (observe-only) monitor sees it.
+    [controller noteShortcutKeyHandled];
 
     const NSEventModifierFlags mods = event.modifierFlags &
         (NSEventModifierFlagCommand | NSEventModifierFlagOption |
