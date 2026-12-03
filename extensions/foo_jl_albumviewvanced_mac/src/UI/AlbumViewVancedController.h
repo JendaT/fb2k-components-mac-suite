@@ -21,6 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// + U+001F + album title), @"title", @"artist", @"year", @"paths" (NSArray<NSString*> in track order).
 - (void)setOpenAlbumHandler:(nullable void (^)(NSDictionary<NSString *, id> *album))handler;
 
+/// YES makes this instance show the albums published by the Bandcamp component
+/// (shared/jl_remote_albums_api.h) instead of the library. Works before and after the view loads.
+- (void)setRemoteSource:(BOOL)remote;
+
 @end
 
 NS_ASSUME_NONNULL_END

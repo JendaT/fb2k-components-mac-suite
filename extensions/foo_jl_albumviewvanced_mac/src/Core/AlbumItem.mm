@@ -30,3 +30,16 @@
 }
 
 @end
+
+NSComparisonResult AlbumItemCompare(AlbumItem *a, AlbumItem *b) {
+    NSComparisonResult cmp = [a.artistName localizedCaseInsensitiveCompare:b.artistName];
+    if (cmp != NSOrderedSame) return cmp;
+    return [a.albumName localizedCaseInsensitiveCompare:b.albumName];
+}
+
+NSArray<AlbumItem *> *AlbumItemsSorted(NSArray<AlbumItem *> *albums) {
+    return [albums sortedArrayWithOptions:NSSortStable
+                          usingComparator:^NSComparisonResult(AlbumItem *a, AlbumItem *b) {
+        return AlbumItemCompare(a, b);
+    }];
+}

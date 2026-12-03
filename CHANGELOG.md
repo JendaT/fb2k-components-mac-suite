@@ -671,6 +671,10 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Artist filter**: Artist's albums plus an "Appears on" section (for ShellVanced)
 - **Search shortcuts**: ⌘F / ⌘L focus search
 - **Open-album handler**: Click opens an album page in ShellVanced; double-click plays
+- **Bandcamp albums**: `setRemoteSource:` shows the Bandcamp component's purchases as their own page (search by title and artist, status text when empty, refreshed when shown).
+- **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
+- **Streams flag**: `AlbumItem.streams` marks albums with streamed songs.
+- **Preload**: Opening an album inline preloads its streamed songs.
 
 #### Changed
 - **Album stars**: Display-only average of rated tracks; rate tracks individually
@@ -680,6 +684,8 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Stale rebuilds**: Older search results no longer overwrite newer ones
 - **Arrow keys**: Select the first album when nothing is selected
 - **Selection on rebuild**: Play-count/rating updates keep the selected album
+- **Streamed covers**: A failed `bandcamp://` cover is retried after 60 s; grids that share a cover load all redraw when it arrives.
+- **Drag**: Streamed songs no longer write bogus file URLs to the pasteboard.
 
 ## PlayVanced
 

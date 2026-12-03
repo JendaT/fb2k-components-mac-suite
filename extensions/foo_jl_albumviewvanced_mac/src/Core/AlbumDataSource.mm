@@ -194,9 +194,7 @@
         [result addObject:albumMap[key]];
     }
     [result sortUsingComparator:^NSComparisonResult(AlbumItem *a, AlbumItem *b) {
-        NSComparisonResult cmp = [a.artistName localizedCaseInsensitiveCompare:b.artistName];
-        if (cmp != NSOrderedSame) return cmp;
-        return [a.albumName localizedCaseInsensitiveCompare:b.albumName];
+        return AlbumItemCompare(a, b);
     }];
     return result;
 }

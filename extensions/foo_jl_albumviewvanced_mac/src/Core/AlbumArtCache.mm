@@ -1,10 +1,12 @@
 #import "AlbumArtCache.h"
 #import "../fb2k_sdk.h"
 
+static const NSTimeInterval kRetryAfterSeconds = 60.0;
+
 @implementation AlbumArtCache {
     NSCache<NSString *, NSImage *> *_cache;
-    NSMutableSet<NSString *> *_pending;
-    NSMutableSet<NSString *> *_noImageKeys;
+    NSMutableDictionary<NSString *, NSMutableArray<AlbumArtCompletion> *> *_pending;   // key -> waiting completions
+    NSMutableDictionary<NSString *, NSNumber *> *_noImageKeys;   // key -> uptime (s) of the failed load
     dispatch_queue_t _loadQueue;
 }
 
@@ -23,8 +25,8 @@
         _cache = [[NSCache alloc] init];
         _cache.countLimit = 1000;
         _cache.totalCostLimit = 64 * 1024 * 1024; // ~64MB decoded image budget
-        _pending = [NSMutableSet set];
-        _noImageKeys = [NSMutableSet set];
+        _pending = [NSMutableDictionary dictionary];
+        _noImageKeys = [NSMutableDictionary dictionary];
         _loadQueue = dispatch_queue_create("com.foobar2000.albumviewvanced.albumart",
                                            DISPATCH_QUEUE_CONCURRENT);
     }
@@ -40,17 +42,29 @@
     NSImage *cached = [_cache objectForKey:cacheKey];
     if (cached) return cached;
 
+    // A failed load stays "no image" until the cache is cleared. Streamed covers (bandcamp://)
+    // may only be late, so they get one new attempt after kRetryAfterSeconds. Never at every
+    // draw: a finished load redraws, which would loop.
     @synchronized (_noImageKeys) {
-        if ([_noImageKeys containsObject:cacheKey]) {
-            return nil;
+        NSNumber *failedAt = _noImageKeys[cacheKey];
+        if (failedAt) {
+            BOOL retry = completion && [path hasPrefix:@"bandcamp://"] &&
+                         NSProcessInfo.processInfo.systemUptime - failedAt.doubleValue >= kRetryAfterSeconds;
+            if (!retry) return nil;
+            [_noImageKeys removeObjectForKey:cacheKey];
         }
     }
 
     if (!completion) return nil;
 
+    // Another grid may already be loading this cover: wait for it, and redraw when it arrives.
     @synchronized (_pending) {
-        if ([_pending containsObject:cacheKey]) return nil;
-        [_pending addObject:cacheKey];
+        NSMutableArray<AlbumArtCompletion> *waiting = _pending[cacheKey];
+        if (waiting) {
+            [waiting addObject:[completion copy]];
+            return nil;
+        }
+        _pending[cacheKey] = [NSMutableArray arrayWithObject:[completion copy]];
     }
 
     NSString *pathCopy = [path copy];
@@ -61,22 +75,24 @@
         @autoreleasepool {
             NSImage *image = [self loadArtForPath:pathCopy size:size];
 
-            @synchronized (self->_pending) {
-                [self->_pending removeObject:keyCopy];
-            }
-
             if (image) {
                 NSSize s = image.size;
                 NSUInteger cost = (NSUInteger)MAX(1.0, s.width) * (NSUInteger)MAX(1.0, s.height) * 4;
                 [self->_cache setObject:image forKey:keyCopy cost:cost];
             } else {
                 @synchronized (self->_noImageKeys) {
-                    [self->_noImageKeys addObject:keyCopy];
+                    self->_noImageKeys[keyCopy] = @(NSProcessInfo.processInfo.systemUptime);
                 }
             }
 
+            // Cache and failure are recorded first, so a completion that redraws sees the result.
+            NSArray<AlbumArtCompletion> *waiting;
+            @synchronized (self->_pending) {
+                waiting = self->_pending[keyCopy];
+                [self->_pending removeObjectForKey:keyCopy];
+            }
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(image);
+                for (AlbumArtCompletion done in waiting) done(image);
             });
         }
     });

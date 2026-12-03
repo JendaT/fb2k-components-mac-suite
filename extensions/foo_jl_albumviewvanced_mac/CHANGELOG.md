@@ -7,6 +7,11 @@
 - **Artist filter**: `setArtistFilter:` API shows an artist's albums plus an "Appears on" section (used by ShellVanced's artist page).
 - **Search shortcuts**: ⌘F / ⌘L focus the search field.
 - **Open-album handler**: Hosts (ShellVanced) can open an album page on click; double-click plays, cards stay draggable.
+- **Bandcamp albums**: `setRemoteSource:` shows the Bandcamp component's purchases as their own page (search by title and artist, status text when empty, refreshed when shown).
+- **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
+- **Streams flag**: `AlbumItem.streams` marks albums with streamed songs.
+- **Preload**: Opening an album inline preloads its streamed songs.
+- **Unit tests**: `Tests/RemoteAlbumsTests.mm` gate the build.
 
 ### Changed
 - **Album stars**: Display-only, showing the average of the rated tracks; rate tracks individually (clicking an album's stars no longer rates every track).
@@ -14,6 +19,8 @@
 - **Q key**: Adds the album or track to the end of the up-next list.
 
 ### Fixed
+- **Streamed covers**: A failed `bandcamp://` cover is retried after 60 s; grids that share a cover load all redraw when it arrives.
+- **Drag**: Streamed songs no longer write bogus file URLs to the pasteboard.
 - **Stale rebuilds**: Older search results can no longer overwrite newer ones.
 - **Arrow keys**: Select the first album when nothing is selected instead of jumping to the bottom.
 - **Selection on rebuild**: Play-count/rating updates keep the selected and expanded album.

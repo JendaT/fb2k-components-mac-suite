@@ -1,6 +1,6 @@
 #pragma once
 
-#import <Cocoa/Cocoa.h>
+#import <Foundation/Foundation.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -21,10 +21,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSMutableArray<AlbumTrack *> *tracks;
 @property (nonatomic, assign) NSUInteger trackCount;
 @property (nonatomic, assign) NSInteger rating;
+/// YES when any track is streamed (not a local file), e.g. from the Bandcamp component.
+@property (nonatomic, assign) BOOL streams;
 
 @property (nonatomic, copy, readonly) NSString *groupKey;
 
 - (NSArray<NSString *> *)allTrackPaths;
 @end
+
+/// Library ordering: artist, then album name (localized, case-insensitive).
+FOUNDATION_EXPORT NSComparisonResult AlbumItemCompare(AlbumItem *a, AlbumItem *b);
+FOUNDATION_EXPORT NSArray<AlbumItem *> *AlbumItemsSorted(NSArray<AlbumItem *> *albums);
 
 NS_ASSUME_NONNULL_END

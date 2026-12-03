@@ -768,6 +768,10 @@ typedef struct {
         _expandedAlbumIndex = albumIndex;
         [self reloadData];
         [self scrollTrackListIntoView];
+        if ([_delegate respondsToSelector:@selector(albumGridView:didExpandAlbum:)] &&
+            albumIndex < (NSInteger)_albums.count) {
+            [_delegate albumGridView:self didExpandAlbum:_albums[albumIndex]];
+        }
     }
 }
 
@@ -1157,8 +1161,10 @@ typedef struct {
         pfc::string8 nativePath;
         try {
             filesystem::g_get_native_path([path UTF8String], nativePath);
+            // Only real files: a streamed path (bandcamp://) has no file to hand to Finder.
+            if (nativePath.get_length() == 0 || nativePath.c_str()[0] != '/') continue;
             NSString *nsPath = [NSString stringWithUTF8String:nativePath.c_str()];
-            NSURL *url = [NSURL fileURLWithPath:nsPath];
+            NSURL *url = nsPath ? [NSURL fileURLWithPath:nsPath] : nil;
             if (url) [fileURLs addObject:url];
         } catch (...) {}
     }

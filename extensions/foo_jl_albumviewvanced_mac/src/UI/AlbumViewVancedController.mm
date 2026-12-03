@@ -2,11 +2,13 @@
 #import "AlbumGridView.h"
 #import "../Core/AlbumDataSource.h"
 #import "../Core/AlbumItem.h"
+#import "../Core/RemoteAlbums.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/UIStyles.h"
 #import "../../../../shared/UpNext.h"   // must come after fb2k_sdk.h
 #import "../../../../shared/ArtistNames.h"
+#import "../../../../shared/jl_remote_albums_api.h"
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -38,6 +40,15 @@ static BOOL artistNameMatchesKey(NSString *name, const std::string &key) {
     return NO;
 }
 
+static NSString *remoteStatusText() {
+    auto service = jl_remote_albums_get();
+    if (service.is_empty()) return @"";
+    fb2k::stringRef text = service->status_text();
+    if (text.is_empty()) return @"";
+    return [NSString stringWithUTF8String:text->c_str()] ?: @"";
+}
+
+static const CGFloat kEmptyLabelMargin  = 24.0;
 static const CGFloat kSearchFieldHeight = 24.0;
 static const CGFloat kStatusBarHeight   = 18.0;
 static const CGFloat kSearchTopMargin   = 6.0;
@@ -115,6 +126,9 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSTimer *_searchDebounceTimer;
     NSTimer *_libraryRebuildDebounceTimer;
 
+    BOOL _remote;                   // shows the Bandcamp albums; the library data source stays unused
+    NSTextField *_emptyLabel;       // centred text when a remote page has nothing to show
+
     NSString *_artistFilter;
     NSString *_stashedSearchText;   // search text saved while an artist filter is active
     BOOL _nextGridUpdateResets;     // filter/search changed: next grid update resets selection/expansion
@@ -138,6 +152,13 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     [self setupStatusBar];
     [self setupDataSource];
     [self layoutAllSubviews];
+
+    // Every instance listens; a library instance without an artist filter ignores it. The
+    // handler must never call refresh_if_stale(): every refresh posts this notification.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleRemoteAlbumsChanged:)
+                                                 name:JL_REMOTE_ALBUMS_CHANGED_NOTIFICATION
+                                               object:nil];
 }
 
 - (void)setupSearchField {
@@ -177,6 +198,15 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _statusLabel.textColor = fb2k_ui::secondaryTextColor();
     _statusLabel.frame = NSZeroRect;
     [_containerView addSubview:_statusLabel];
+
+    _emptyLabel = [NSTextField labelWithString:@""];
+    _emptyLabel.font = fb2k_ui::statusBarFont();
+    _emptyLabel.textColor = fb2k_ui::secondaryTextColor();
+    _emptyLabel.alignment = NSTextAlignmentCenter;
+    _emptyLabel.maximumNumberOfLines = 0;
+    _emptyLabel.lineBreakMode = NSLineBreakByWordWrapping;
+    _emptyLabel.hidden = YES;
+    [_containerView addSubview:_emptyLabel];
 }
 
 - (void)setupDataSource {
@@ -192,8 +222,9 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
                                                  selector:@selector(handleNavigateToTrack:)
                                                      name:@"fb2k.navigateToTrack"
                                                    object:nil];
-        [self scheduleLibraryRebuild];
+        [self scheduleLibraryRebuild];   // no-op for a remote page
     }
+    if (_remote) [self refreshRemoteIfStale];
 }
 
 - (void)handleNavigateToTrack:(NSNotification *)note {
@@ -228,6 +259,13 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _scrollView.frame = NSMakeRect(0, scrollBottom, w, scrollHeight);
 
     // Update grid view width to match the clip view (excludes scrollbar)
+    CGFloat labelWidth = MAX(0, _scrollView.frame.size.width - kEmptyLabelMargin * 2);
+    NSSize labelSize = [_emptyLabel.cell cellSizeForBounds:NSMakeRect(0, 0, labelWidth, CGFLOAT_MAX)];
+    CGFloat labelHeight = MIN(ceil(labelSize.height), _scrollView.frame.size.height);
+    _emptyLabel.frame = NSMakeRect(kEmptyLabelMargin,
+                                   round(_scrollView.frame.origin.y + (_scrollView.frame.size.height - labelHeight) / 2.0),
+                                   labelWidth, labelHeight);
+
     CGFloat gridWidth = _scrollView.contentView.bounds.size.width;
     if (gridWidth <= 0) gridWidth = w;
     NSRect gridFrame = _gridView.frame;
@@ -254,7 +292,40 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)albumDataSourceDidUpdate {
+    if (_remote) return;   // a rebuild that was still running when the page became remote
     [self applyArtistFilterToGrid];
+}
+
+#pragma mark - Remote source (Bandcamp)
+
+- (void)setRemoteSource:(BOOL)remote {
+    [self view];   // make sure loadView has run
+    if (remote == _remote) return;
+    _remote = remote;
+    _nextGridUpdateResets = YES;
+    _searchField.placeholderString = remote ? @"Search Bandcamp..." : @"Search library...";
+    [_searchDebounceTimer invalidate];
+    [_gridView collapseExpandedAlbum];
+    if (remote) {
+        [_libraryRebuildDebounceTimer invalidate];
+        [self applyArtistFilterToGrid];
+        if (_containerView.window != nil) [self refreshRemoteIfStale];
+    } else {
+        _emptyLabel.hidden = YES;
+        [self performSearch];   // back to the library
+    }
+}
+
+/// Showing a remote page asks the service to refresh when its albums are old. Never called from
+/// the change notification.
+- (void)refreshRemoteIfStale {
+    auto service = jl_remote_albums_get();
+    if (service.is_valid()) service->refresh_if_stale();
+}
+
+- (void)handleRemoteAlbumsChanged:(NSNotification *)note {
+    if (!_remote && _artistFilter == nil) return;
+    [self applyArtistFilterToGrid];   // keeps selection, expanded album and scroll position
 }
 
 #pragma mark - Artist filter
@@ -333,7 +404,15 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 /// Pushes the data source's albums to the grid, applying the artist filter if one is set.
 - (void)applyArtistFilterToGrid {
-    NSArray<AlbumItem *> *all = _dataSource.albums;
+    NSArray<AlbumItem *> *all;
+    NSString *searchText = _searchField.stringValue;
+    if (_remote) {
+        all = RemoteAlbumsSearch(RemoteAlbumsConvert(jl_remote_albums_list()), searchText);
+    } else if (_artistFilter != nil) {
+        all = RemoteAlbumsMerge(_dataSource.albums, jl_remote_albums_list());   // no-op without Bandcamp
+    } else {
+        all = _dataSource.albums;
+    }
     NSArray<AlbumItem *> *shown = all;
     NSInteger appearsOnStart = NSNotFound;
 
@@ -371,6 +450,21 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _gridView.appearsOnStartIndex = appearsOnStart;
     [_gridView reloadData];
     [self updateStatusTextForAlbums:shown];
+    [self updateEmptyLabelForCount:shown.count searching:(_remote && _artistFilter == nil &&
+                                           [searchText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0)];
+}
+
+- (void)updateEmptyLabelForCount:(NSUInteger)count searching:(BOOL)searching {
+    if (!_remote || count > 0) {
+        _emptyLabel.hidden = YES;
+        return;
+    }
+    NSString *text = remoteStatusText();
+    if (searching) text = @"No matches";
+    else if (text.length == 0) text = @"No albums";
+    _emptyLabel.stringValue = text;
+    _emptyLabel.hidden = NO;
+    [self layoutAllSubviews];
 }
 
 - (void)updateStatusTextForAlbums:(NSArray<AlbumItem *> *)albums {
@@ -441,10 +535,15 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     if (query.length == 0) query = nil;
     _nextGridUpdateResets = YES;
     [_gridView collapseExpandedAlbum];
+    if (_remote) {
+        [self applyArtistFilterToGrid];
+        return;
+    }
     [_dataSource rebuildWithFilter:query];
 }
 
 - (void)scheduleLibraryRebuild {
+    if (_remote) return;
     [_libraryRebuildDebounceTimer invalidate];
     _libraryRebuildDebounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.12
                                                                      target:self
@@ -454,6 +553,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)executeLibraryRebuild {
+    if (_remote) return;
     NSString *query = _artistFilter != nil ? nil : _searchField.stringValue;
     if (query.length == 0) query = nil;
     [_dataSource rebuildWithFilter:query];
@@ -469,6 +569,17 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSArray *paths = [album allTrackPaths];
     NSUInteger idx = [paths indexOfObject:track.path];
     [self playPaths:paths startIndex:(idx != NSNotFound) ? idx : 0 sourceLabel:album.albumName];
+}
+
+- (void)albumGridView:(id)gridView didExpandAlbum:(AlbumItem *)album {
+    NSMutableArray<NSString *> *streamed = [NSMutableArray array];
+    for (AlbumTrack *track in album.tracks) {
+        if ([track.path hasPrefix:@"bandcamp://"]) [streamed addObject:track.path];
+    }
+    if (streamed.count == 0) return;
+    auto service = jl_remote_albums_get();
+    if (service.is_empty()) return;
+    service->preload(fb2k::wrapNSObject([streamed copy]));
 }
 
 - (void)albumGridView:(id)gridView wantsQueueAlbum:(AlbumItem *)album {

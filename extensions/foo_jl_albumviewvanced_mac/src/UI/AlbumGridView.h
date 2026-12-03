@@ -20,6 +20,9 @@ extern NSPasteboardType const AlbumViewVancedPasteboardType;
 - (void)albumGridView:(id)gridView wantsQueueTrack:(AlbumTrack *)track inAlbum:(AlbumItem *)album;
 - (void)albumGridView:(id)gridView wantsSetRating:(NSInteger)rating forAlbum:(AlbumItem *)album;
 - (void)albumGridView:(id)gridView wantsSetRating:(NSInteger)rating forTrack:(AlbumTrack *)track inAlbum:(AlbumItem *)album;
+@optional
+/// An album was expanded inline (its track list is now showing).
+- (void)albumGridView:(id)gridView didExpandAlbum:(AlbumItem *)album;
 @end
 
 @interface AlbumGridView : NSView <NSDraggingSource>
