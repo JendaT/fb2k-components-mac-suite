@@ -780,3 +780,13 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Preset keys**: Arrow/R/L keys only act on the visualizer that is rendering; activating a panel no longer steals keyboard focus, opening the window focuses it.
 - **Preset folder**: The folder is no longer re-checked on every preset switch; only the default folder is created automatically.
 - **Preset handover**: The page or panel taking over from the window (or another view) continues from the preset that was showing, with the same lock state.
+
+## Bandcamp
+
+### [0.1.0] - Unreleased
+
+#### Added
+- **Scaffold**: Initial component with version and about page.
+- **Matching core**: Matches a Bandcamp album to a local one by title, artist and songs.
+- **Link core**: `bandcamp://track/<id>` paths, bcbits.com-only redirects and signed-link renewal.
+- **Block core**: 256 KB block ranges, read-ahead and a thread-safe LRU block cache.

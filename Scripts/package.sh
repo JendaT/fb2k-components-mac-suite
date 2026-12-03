@@ -17,6 +17,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 # All components use jl_ prefix for namespace clarity
 typeset -A DIR_MAP=(
     ["shellvanced"]="jl_shellvanced"
+    ["bandcamp"]="jl_bandcamp"
     ["albumviewvanced"]="jl_albumviewvanced"
     ["effects_dsp"]="jl_effects_dsp"
     ["effects-dsp"]="jl_effects_dsp"

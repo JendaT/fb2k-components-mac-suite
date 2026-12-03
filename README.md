@@ -18,6 +18,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [PlayVanced](#playvanced) | Now Playing bar with transport controls | 1.1.0 | [📖](extensions/foo_jl_playvanced_mac/README.md) |
 | [ShellVanced](#shellvanced) | Streaming-style shell: sidebar library, artist pages, hosted album/playlist views | 0.1.0 | [📖](extensions/foo_jl_shellvanced_mac/README.md) |
 | [MilkVanced](#milkvanced) | MilkDrop visualizer powered by projectM | 0.1.0 | [📖](extensions/foo_jl_milkvanced_mac/README.md) |
+| [Bandcamp](#bandcamp) | Streams your Bandcamp purchases | 0.1.0 | [📖](extensions/foo_jl_bandcamp_mac/README.md) |
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.0 | – |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
 
@@ -184,6 +185,12 @@ Spotify-style shell in one layout element: a "Your Library" sidebar (playlists a
 ### MilkVanced
 
 MilkDrop visualizer that renders presets with a bundled [libprojectM](https://github.com/projectM-visualizer/projectm) 4.1.8 (LGPL 2.1). Early work in progress.
+
+---
+
+### Bandcamp
+
+Streams your Bandcamp purchases. Early work in progress.
 
 ---
 

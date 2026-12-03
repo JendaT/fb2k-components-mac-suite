@@ -65,6 +65,10 @@
 #define SHELLVANCED_VERSION "0.1.0"
 #define SHELLVANCED_VERSION_INT 010
 
+// Bandcamp (streams Bandcamp purchases)
+#define BANDCAMP_VERSION "0.1.0"
+#define BANDCAMP_VERSION_INT 010
+
 // MilkVanced (MilkDrop visualizer, bundles libprojectM)
 #define MILKVANCED_VERSION "0.1.0"
 #define MILKVANCED_VERSION_INT 010

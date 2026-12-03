@@ -86,6 +86,7 @@ module Fb2kVersions
     "playvanced" => "PLAYVANCED_VERSION",
     "shellvanced" => "SHELLVANCED_VERSION",
     "milkvanced" => "MILKVANCED_VERSION",
+    "bandcamp" => "BANDCAMP_VERSION",
     "cloud_streamer" => "CLOUD_STREAMER_VERSION",
     "cloud" => "CLOUD_STREAMER_VERSION",
     "tidal" => "TIDAL_VERSION",
