@@ -6,14 +6,13 @@
 //
 
 #include "../fb2k_sdk.h"
+#include "BCInputGUID.h"
+#include <atomic>
 #import "../API/BCClient.h"
 #import "../Core/LinkCore.h"
 #import "../Services/BCCatalogue.h"
 
 namespace bandcamp {
-
-// {C4E8F2A9-1B37-4D65-A8C0-5E9D7B3F6A12}
-static const GUID g_artGUID = { 0xc4e8f2a9, 0x1b37, 0x4d65, { 0xa8, 0xc0, 0x5e, 0x9d, 0x7b, 0x3f, 0x6a, 0x12 } };
 
 static const uint64_t kMaxCoverBytes = 32 * 1024 * 1024;
 
@@ -62,10 +61,12 @@ static NSData *LoadCover(NSString *coverArt, NSString *digits, abort_callback &a
 
     NSData *image = nil;
     NSString *url = nil;
+    const char *problem = "Bandcamp gave no image link";
     if ([BCClient.shared resolveRedirect:@"getCoverArt" songOrCoverId:coverArt url:&url isCancelled:cancelled] == BCResultOK) {
         NSData *bytes = nil;
         uint64_t total = 0;
         NSInteger status = 0;
+        problem = "the image could not be downloaded";
         if ([BCClient.shared fetchURL:url first:0 last:kMaxCoverBytes - 1 data:&bytes totalSize:&total
                            httpStatus:&status isCancelled:cancelled] == BCResultOK && LooksLikeImage(bytes) &&
             !(total > bytes.length))   // a cover that is still incomplete is never saved
@@ -81,6 +82,9 @@ static NSData *LoadCover(NSString *coverArt, NSString *digits, abort_callback &a
     [busy broadcast];
     [busy unlock];
     if (!image && abort.is_aborting()) throw exception_aborted();
+    static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+    if (!image && !reported.test_and_set())   // once per session: offline, every cover fails
+        console::print((std::string("Bandcamp: a cover is missing: ") + problem).c_str());
     return image;
 }
 
@@ -115,7 +119,7 @@ public:
     album_art_extractor_instance_ptr open(file_ptr, const char *path, abort_callback &abort) override {
         return new service_impl_t<BCAlbumArtInstance>(path, abort);
     }
-    GUID get_guid() override { return g_artGUID; }
+    GUID get_guid() override { return g_inputGUID; }
 };
 
 namespace {

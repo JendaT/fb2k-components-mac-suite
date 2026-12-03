@@ -7,14 +7,12 @@
 
 #include "../fb2k_sdk.h"
 #import "BCFile.h"
+#include "BCInputGUID.h"
 #import "../Core/LinkCore.h"
 #import "../Services/BCCatalogue.h"
 #import "../Services/BCFileInfo.h"
 
 namespace bandcamp {
-
-// {7A1B6C3E-4D52-4F8A-9E17-B3C0D2A58F61}
-static const GUID g_inputGUID = { 0x7a1b6c3e, 0x4d52, 0x4f8a, { 0x9e, 0x17, 0xb3, 0xc0, 0xd2, 0xa5, 0x8f, 0x61 } };
 
 static bool IsOurPath(const char *path) {
     return path && !bclink::songIdFromPath(path).empty();
