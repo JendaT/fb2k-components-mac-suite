@@ -673,7 +673,6 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Open-album handler**: Click opens an album page in ShellVanced; double-click plays
 - **Bandcamp albums**: `setRemoteSource:` shows the Bandcamp component's purchases as their own page (search by title and artist, status text when empty, refreshed when shown).
 - **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
-- **Streams flag**: `AlbumItem.streams` marks albums with streamed songs.
 - **Preload**: Opening an album inline preloads its streamed songs.
 
 #### Changed

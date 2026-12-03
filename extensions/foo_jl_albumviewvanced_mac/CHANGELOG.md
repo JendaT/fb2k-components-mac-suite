@@ -9,9 +9,7 @@
 - **Open-album handler**: Hosts (ShellVanced) can open an album page on click; double-click plays, cards stay draggable.
 - **Bandcamp albums**: `setRemoteSource:` shows the Bandcamp component's purchases as their own page (search by title and artist, status text when empty, refreshed when shown).
 - **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
-- **Streams flag**: `AlbumItem.streams` marks albums with streamed songs.
 - **Preload**: Opening an album inline preloads its streamed songs.
-- **Unit tests**: `Tests/RemoteAlbumsTests.mm` gate the build.
 
 ### Changed
 - **Album stars**: Display-only, showing the average of the rated tracks; rate tracks individually (clicking an album's stars no longer rates every track).

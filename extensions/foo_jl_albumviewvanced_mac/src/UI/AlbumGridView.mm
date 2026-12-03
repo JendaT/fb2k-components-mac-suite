@@ -197,20 +197,6 @@ static inline CGFloat contentWidthForView(CGFloat viewWidth) {
     [self setAlbums:albums resetSelection:YES];
 }
 
-static BOOL sameAlbumIdentity(AlbumItem *a, AlbumItem *b) {
-    return [a.artistName isEqualToString:b.artistName] &&
-           [a.albumName isEqualToString:b.albumName] &&
-           [a.year isEqualToString:b.year];
-}
-
-static NSInteger indexOfAlbumLike(NSArray<AlbumItem *> *albums, AlbumItem *target) {
-    if (!target) return NSNotFound;
-    for (NSUInteger i = 0; i < albums.count; i++) {
-        if (sameAlbumIdentity(albums[i], target)) return (NSInteger)i;
-    }
-    return NSNotFound;
-}
-
 - (void)setAlbums:(NSArray<AlbumItem *> *)albums resetSelection:(BOOL)reset {
     if (reset) [self _cancelPendingOpen];
     if (_albums != albums) {
@@ -225,8 +211,8 @@ static NSInteger indexOfAlbumLike(NSArray<AlbumItem *> *albums, AlbumItem *targe
             AlbumItem *oldSelected = [self selectedAlbum];
             AlbumItem *oldExpanded = (_expandedAlbumIndex != NSNotFound && _expandedAlbumIndex < (NSInteger)_albums.count)
                 ? _albums[_expandedAlbumIndex] : nil;
-            NSInteger newSelected = indexOfAlbumLike(albums, oldSelected);
-            NSInteger newExpanded = indexOfAlbumLike(albums, oldExpanded);
+            NSInteger newSelected = AlbumItemsIndexOfSameAlbum(albums, oldSelected);
+            NSInteger newExpanded = AlbumItemsIndexOfSameAlbum(albums, oldExpanded);
             _selectedAlbumIndex = newSelected;
             _expandedAlbumIndex = newExpanded;
             _hoveredAlbumIndex = [self hoverIndexAtMouseLocation];
@@ -500,10 +486,12 @@ static const CGFloat kTrackHeaderHeight = 28.0;
 
             // Cover art
             NSRect artRect = NSMakeRect(x, y, thumbSize, thumbSize);
+            __weak AlbumGridView *weakSelf = self;   // the cache must not keep the grid alive
             NSImage *art = [[AlbumArtCache sharedCache] imageForPath:album.artPath
                                                                 size:thumbSize
+                                                               owner:self
                                                           completion:^(NSImage *img) {
-                [self setNeedsDisplayInRect:cellRect];
+                [weakSelf setNeedsDisplay:YES];
             }];
 
             NSImage *toDraw = art ?: _placeholderImage;

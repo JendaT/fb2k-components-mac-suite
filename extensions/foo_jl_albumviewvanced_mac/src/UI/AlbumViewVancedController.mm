@@ -116,6 +116,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSTextField        *_statusLabel;
     AlbumDataSource    *_dataSource;
     BOOL                _initialLoadDone;
+    BOOL                _libraryLoaded;   // the data source delivered at least once
 
     // Context menu state (must survive menu lifecycle)
     contextmenu_manager_v2::ptr _contextMenuManager;
@@ -293,6 +294,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 - (void)albumDataSourceDidUpdate {
     if (_remote) return;   // a rebuild that was still running when the page became remote
+    _libraryLoaded = YES;
     [self applyArtistFilterToGrid];
 }
 
@@ -408,7 +410,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSString *searchText = _searchField.stringValue;
     if (_remote) {
         all = RemoteAlbumsSearch(RemoteAlbumsConvert(jl_remote_albums_list()), searchText);
-    } else if (_artistFilter != nil) {
+    } else if (_artistFilter != nil && _libraryLoaded) {   // merging earlier would show a partial grid
         all = RemoteAlbumsMerge(_dataSource.albums, jl_remote_albums_list());   // no-op without Bandcamp
     } else {
         all = _dataSource.albums;

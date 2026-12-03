@@ -33,4 +33,9 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSComparisonResult AlbumItemCompare(AlbumItem *a, AlbumItem *b);
 FOUNDATION_EXPORT NSArray<AlbumItem *> *AlbumItemsSorted(NSArray<AlbumItem *> *albums);
 
+/// Index of the album in `albums` that is the same album as `target` after an update, or NSNotFound.
+/// Same identity = artist + album + year. Among several with that identity the one sharing a
+/// track path with `target` wins; if none shares a path, the first one does.
+FOUNDATION_EXPORT NSInteger AlbumItemsIndexOfSameAlbum(NSArray<AlbumItem *> *albums, AlbumItem *_Nullable target);
+
 NS_ASSUME_NONNULL_END

@@ -5,7 +5,7 @@ static const NSTimeInterval kRetryAfterSeconds = 60.0;
 
 @implementation AlbumArtCache {
     NSCache<NSString *, NSImage *> *_cache;
-    NSMutableDictionary<NSString *, NSMutableArray<AlbumArtCompletion> *> *_pending;   // key -> waiting completions
+    NSMutableDictionary<NSString *, NSMapTable<id, AlbumArtCompletion> *> *_pending;   // key -> one completion per owner (weak)
     NSMutableDictionary<NSString *, NSNumber *> *_noImageKeys;   // key -> uptime (s) of the failed load
     dispatch_queue_t _loadQueue;
 }
@@ -36,6 +36,13 @@ static const NSTimeInterval kRetryAfterSeconds = 60.0;
 - (nullable NSImage *)imageForPath:(NSString *)path
                               size:(CGFloat)thumbnailSize
                         completion:(nullable AlbumArtCompletion)completion {
+    return [self imageForPath:path size:thumbnailSize owner:self completion:completion];
+}
+
+- (nullable NSImage *)imageForPath:(NSString *)path
+                              size:(CGFloat)thumbnailSize
+                             owner:(id)owner
+                        completion:(nullable AlbumArtCompletion)completion {
     if (!path || path.length == 0) return nil;
 
     NSString *cacheKey = [NSString stringWithFormat:@"%@_%.0f", path, thumbnailSize];
@@ -59,12 +66,14 @@ static const NSTimeInterval kRetryAfterSeconds = 60.0;
 
     // Another grid may already be loading this cover: wait for it, and redraw when it arrives.
     @synchronized (_pending) {
-        NSMutableArray<AlbumArtCompletion> *waiting = _pending[cacheKey];
+        NSMapTable<id, AlbumArtCompletion> *waiting = _pending[cacheKey];
         if (waiting) {
-            [waiting addObject:[completion copy]];
+            [waiting setObject:[completion copy] forKey:owner];   // replaces this owner's earlier one
             return nil;
         }
-        _pending[cacheKey] = [NSMutableArray arrayWithObject:[completion copy]];
+        waiting = [NSMapTable weakToStrongObjectsMapTable];
+        [waiting setObject:[completion copy] forKey:owner];
+        _pending[cacheKey] = waiting;
     }
 
     NSString *pathCopy = [path copy];
@@ -86,9 +95,13 @@ static const NSTimeInterval kRetryAfterSeconds = 60.0;
             }
 
             // Cache and failure are recorded first, so a completion that redraws sees the result.
-            NSArray<AlbumArtCompletion> *waiting;
+            NSMutableArray<AlbumArtCompletion> *waiting = [NSMutableArray array];
             @synchronized (self->_pending) {
-                waiting = self->_pending[keyCopy];
+                NSMapTable<id, AlbumArtCompletion> *table = self->_pending[keyCopy];
+                for (id key in table.keyEnumerator) {
+                    AlbumArtCompletion done = [table objectForKey:key];
+                    if (done) [waiting addObject:done];
+                }
                 [self->_pending removeObjectForKey:keyCopy];
             }
             dispatch_async(dispatch_get_main_queue(), ^{

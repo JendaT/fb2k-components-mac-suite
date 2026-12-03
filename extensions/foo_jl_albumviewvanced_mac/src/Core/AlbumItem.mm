@@ -43,3 +43,20 @@ NSArray<AlbumItem *> *AlbumItemsSorted(NSArray<AlbumItem *> *albums) {
         return AlbumItemCompare(a, b);
     }];
 }
+
+NSInteger AlbumItemsIndexOfSameAlbum(NSArray<AlbumItem *> *albums, AlbumItem *target) {
+    if (!target) return NSNotFound;
+    NSSet<NSString *> *paths = [NSSet setWithArray:[target allTrackPaths]];
+    NSInteger first = NSNotFound;
+    for (NSUInteger i = 0; i < albums.count; i++) {
+        AlbumItem *a = albums[i];
+        if (![a.artistName isEqualToString:target.artistName] ||
+            ![a.albumName isEqualToString:target.albumName] ||
+            ![a.year isEqualToString:target.year]) continue;
+        if (first == NSNotFound) first = (NSInteger)i;
+        for (AlbumTrack *t in a.tracks) {
+            if ([paths containsObject:t.path]) return (NSInteger)i;
+        }
+    }
+    return first;
+}
