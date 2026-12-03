@@ -136,6 +136,9 @@ int main() {
         auto od = artistSongOrder(d);
         CHECK((od == std::vector<size_t>{2, 1, 0}), "album names compare without case; disc before track");
         CHECK(artistSongOrder({}).empty(), "empty");
+        // Streamed songs have no disc (0), library songs usually disc 1: one album, track order.
+        std::vector<SongOrderRow> m = {{"2020", "B", 1, 3}, {"2020", "B", 0, 1}, {"2020", "B", 1, 2}, {"2020", "B", 0, 4}};
+        CHECK((artistSongOrder(m) == std::vector<size_t>{1, 2, 0, 3}), "missing disc counts as disc 1");
     }
     TEST_MAIN_END();
 }

@@ -280,6 +280,9 @@ static void testAlbumPageOrder() {
     // Single disc: local and streamed interleave by track number.
     auto a = albumPageOrder({R{1, 3, false}, R{0, 1, true}, R{1, 2, false}, R{0, 4, true}});
     CHECK((a == std::vector<size_t>{1, 2, 0, 3}), "single disc: all by track");
+    // Library songs on disc 1, streamed songs without a disc: one album in track order.
+    auto g = albumPageOrder({R{1, 3, false}, R{0, 1, true}, R{1, 2, false}, R{0, 4, true}});
+    CHECK((g == std::vector<size_t>{1, 2, 0, 3}), "streamed disc 0 with local disc 1 is one disc");
     // Disc tag absent on the local songs (0) counts as one disc too.
     auto b = albumPageOrder({R{0, 2, false}, R{0, 1, true}});
     CHECK((b == std::vector<size_t>{1, 0}), "disc 0 is a single disc");

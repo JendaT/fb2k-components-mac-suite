@@ -230,7 +230,7 @@ struct SongOrderRow {
     int disc, track;
 };
 
-// Date, album (ASCII case-insensitive), disc, track; stable. Returns indices into `rows`.
+// Date, album (ASCII case-insensitive), disc (missing = 1), track; stable. Returns indices into `rows`.
 // Matched albums share date and album with the library's, so every album stays in one piece.
 inline std::vector<size_t> artistSongOrder(const std::vector<SongOrderRow>& rows) {
     auto fold = [](std::string s) {
@@ -245,7 +245,8 @@ inline std::vector<size_t> artistSongOrder(const std::vector<SongOrderRow>& rows
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         if (rows[a].date != rows[b].date) return rows[a].date < rows[b].date;
         if (albums[a] != albums[b]) return albums[a] < albums[b];
-        if (rows[a].disc != rows[b].disc) return rows[a].disc < rows[b].disc;
+        const int da = rows[a].disc > 0 ? rows[a].disc : 1, db = rows[b].disc > 0 ? rows[b].disc : 1;   // missing disc = disc 1
+        if (da != db) return da < db;
         return rows[a].track < rows[b].track;
     });
     return order;
