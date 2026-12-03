@@ -80,6 +80,10 @@ inline bool splitDash(const std::string& s, std::string& x, std::string& y) {
         const size_t p = s.find(sep);
         if (p != std::string::npos && p < best) { best = p; bestLen = strlen(sep); }
     }
+    if (best == std::string::npos) {   // "X -Y": the space after the dash is missing
+        best = s.find(" -");
+        bestLen = 2;
+    }
     if (best == std::string::npos) return false;
     x = trim(s.substr(0, best));
     y = trim(s.substr(best + bestLen));

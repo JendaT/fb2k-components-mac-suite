@@ -59,12 +59,12 @@ int main() {
 
     g_context = "spelling";
     {
-        AlbumOut o = cleanNames("D", "V.A", "", {S("One", "Disconect", 1), S("Two", "Disconnect", 2), S("Three", "Disconnect & Pim", 3), S("Four", "Disconect feat. Pim", 4), S("Five", "Disconnect", 5)});
-        CHECK(o.songs[0].artist == "Disconnect" && o.songs[3].artist == "Disconnect feat. Pim", "frequent spelling wins");
-        o = cleanNames("D", "Disconect", "", {S("One", "Disconnect", 1), S("Two", "Disconect", 2)});
-        CHECK(o.artist == "Disconect" && o.songs[0].artist == "Disconect", "tie: album artist");
-        o = cleanNames("D", "Complied by Disconnect & Pim", "", {S("One", "Disconect, Quu", 1), S("Two", "Disconnect & Pim", 2)});
-        CHECK(o.songs[0].artist == "Disconnect, Quu", "tie: credited compiler wins");
+        AlbumOut o = cleanNames("D", "V.A", "", {S("One", "Marbela", 1), S("Two", "Marbella", 2), S("Three", "Marbella & Pim", 3), S("Four", "Marbela feat. Pim", 4), S("Five", "Marbella", 5)});
+        CHECK(o.songs[0].artist == "Marbella" && o.songs[3].artist == "Marbella feat. Pim", "frequent spelling wins");
+        o = cleanNames("D", "Marbela", "", {S("One", "Marbella", 1), S("Two", "Marbela", 2)});
+        CHECK(o.artist == "Marbela" && o.songs[0].artist == "Marbela", "tie: album artist");
+        o = cleanNames("D", "Complied by Marbella & Pim", "", {S("One", "Marbela, Quu", 1), S("Two", "Marbella & Pim", 2)});
+        CHECK(o.songs[0].artist == "Marbella, Quu", "tie: credited compiler wins");
         o = cleanNames("D", "V.A", "", {S("One", "Moon", 1), S("Two", "Mon", 2)});
         CHECK(o.songs[0].artist == "Moon" && o.songs[1].artist == "Mon", "short names untouched");
     }
@@ -74,5 +74,15 @@ int main() {
         CHECK(cleanNames("Zorbo - Disc", "Zorbo", "", {}).title == "Disc", "artist prefix removed");
         CHECK(cleanNames("Pim - Disc", "Zorbo", "", {}).title == "Pim - Disc", "other prefix kept");
     }
+    {
+        // One title typed "X -Y" must not stop the whole compilation from being split.
+        const auto a = bcnames::cleanNames("Night Sampler", "Host", "", {
+            {"Amber - One", "Host", 1}, {"Birch -Two", "Host", 2}, {"Cedar - Three", "Host", 3}});
+        CHECK(a.songs[1].artist == "Birch" && a.songs[1].title == "Two", "missing space after the dash");
+        CHECK(a.songs[2].artist == "Cedar" && a.songs[2].title == "Three", "the others are split too");
+        const auto b = bcnames::cleanNames("Solo", "Host", "", {{"Lo-Fi Morning", "Host", 1}});
+        CHECK(b.songs[0].title == "Lo-Fi Morning", "a hyphen inside a word stays");
+    }
+
     TEST_MAIN_END();
 }
