@@ -4,6 +4,7 @@
 //
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -64,9 +65,41 @@ inline std::vector<Published> publish(const std::vector<RemoteAlbum>& remotes,
     return out;
 }
 
-// Matches every remote album against the local ones and publishes the result.
+namespace detail {
+
+inline bool equalNoCase(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++)
+        if (std::tolower((unsigned char)a[i]) != std::tolower((unsigned char)b[i])) return false;
+    return true;
+}
+
+inline int matchCount(const bcmatch::AlbumMatch& m) {
+    int n = 0;
+    for (int s : m.songs) if (s >= 0) n++;
+    return n;
+}
+
+}  // namespace detail
+
+// True when remote album `a` has a better claim than `b` on the local album both propose.
+// Ties go to the lower index (catalogue order).
+inline bool beats(const std::vector<RemoteAlbum>& remotes, const std::vector<bcmatch::AlbumMatch>& proposal,
+                  const std::vector<LocalAlbum>& locals, int a, int b) {
+    const std::string& local = locals[(size_t)proposal[(size_t)a].localAlbum].title;
+    const bool ea = detail::equalNoCase(remotes[(size_t)a].title, local);
+    const bool eb = detail::equalNoCase(remotes[(size_t)b].title, local);
+    if (ea != eb) return ea;
+    const int ca = detail::matchCount(proposal[(size_t)a]), cb = detail::matchCount(proposal[(size_t)b]);
+    if (ca != cb) return ca > cb;
+    return a < b;
+}
+
+// Matches every remote album against the local ones and publishes the result. Returns nothing
+// as soon as `cancelled` says so.
 inline std::vector<Published> resolve(const std::vector<RemoteAlbum>& remotes,
-                                      const std::vector<LocalAlbum>& locals) {
+                                      const std::vector<LocalAlbum>& locals,
+                                      const std::function<bool()>& cancelled = nullptr) {
     std::vector<bcmatch::Album> matchLocals;
     matchLocals.reserve(locals.size());
     for (const LocalAlbum& l : locals) {
@@ -76,15 +109,44 @@ inline std::vector<Published> resolve(const std::vector<RemoteAlbum>& remotes,
     }
     const bcmatch::LocalKeys keys = bcmatch::makeLocalKeys(matchLocals);
 
-    std::vector<bcmatch::AlbumMatch> matches;
-    matches.reserve(remotes.size());
+    std::vector<bcmatch::Album> matchRemotes;
+    matchRemotes.reserve(remotes.size());
     for (const RemoteAlbum& r : remotes) {
         bcmatch::Album a; a.title = r.title; a.artist = r.artist;
         for (const RemoteSong& s : r.songs) {
             bcmatch::Song ms; ms.title = s.title; ms.artist = s.artist; ms.number = s.number; ms.duration = s.duration;
             a.songs.push_back(std::move(ms));
         }
-        matches.push_back(bcmatch::matchAlbum(a, matchLocals, keys));
+        matchRemotes.push_back(std::move(a));
+    }
+
+    // A local album belongs to at most one remote album. Every pending remote album proposes its
+    // best free local album; of the proposals for one local album the winner has the same title
+    // (ignoring case), then the most matching songs, then the lowest catalogue position. Losers
+    // propose again among the albums still free; the rest stay unmatched.
+    std::vector<bcmatch::AlbumMatch> matches(remotes.size());
+    for (size_t i = 0; i < remotes.size(); i++) matches[i].songs.assign(remotes[i].songs.size(), -1);
+    std::vector<char> taken(locals.size(), 0), pending(remotes.size(), 1);
+    for (;;) {
+        std::vector<int> winner(locals.size(), -1);
+        std::vector<bcmatch::AlbumMatch> proposal(remotes.size());
+        bool any = false;
+        for (size_t i = 0; i < remotes.size(); i++) {
+            if (!pending[i]) continue;
+            if (cancelled && cancelled()) return {};
+            proposal[i] = bcmatch::matchAlbum(matchRemotes[i], matchLocals, keys, &taken);
+            const int l = proposal[i].localAlbum;
+            if (l < 0) { pending[i] = 0; continue; }
+            any = true;
+            if (winner[l] < 0 || beats(remotes, proposal, locals, (int)i, winner[l])) winner[l] = (int)i;
+        }
+        if (!any) break;
+        for (size_t l = 0; l < locals.size(); l++) {
+            if (winner[l] < 0) continue;
+            matches[winner[l]] = std::move(proposal[winner[l]]);
+            taken[l] = 1;
+            pending[winner[l]] = 0;
+        }
     }
     return publish(remotes, matches, locals);
 }

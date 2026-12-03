@@ -8,6 +8,7 @@
 #include "../fb2k_sdk.h"
 
 #include <atomic>
+#include <functional>
 #include <unordered_map>
 
 NSNotificationName const BCResolverDidChangeNotification = @"fb2k.remoteAlbumsDidChange";
@@ -38,8 +39,10 @@ std::vector<bcresolve::RemoteAlbum> RemoteAlbumsFrom(NSArray<BCAlbum *> *albums)
 }
 
 // Groups the handles as AlbumViewVanced does: "%album%||%date%", several artists make
-// "Various Artists". Runs in the background.
-std::vector<bcresolve::LocalAlbum> GroupLocal(const std::vector<metadb_handle_ptr> &handles) {
+// "Various Artists". Every item is grouped, so the album values equal AlbumViewVanced's; only
+// local files are kept as songs that can match. Runs in the background; empty when cancelled.
+std::vector<bcresolve::LocalAlbum> GroupLocal(const std::vector<metadb_handle_ptr> &handles,
+                                              const std::function<bool()> &cancelled) {
     titleformat_object_ptr groupFmt, titleFmt, albumArtistFmt, artistFmt, albumFmt, yearFmt, trackFmt;
     auto compiler = titleformat_compiler::get();
     compiler->compile_safe_ex(groupFmt, "%album%||%date%");
@@ -55,6 +58,7 @@ std::vector<bcresolve::LocalAlbum> GroupLocal(const std::vector<metadb_handle_pt
     std::unordered_map<std::string, size_t> index;
 
     for (const metadb_handle_ptr &h : handles) {
+        if (cancelled()) return {};
         pfc::string8 group, title, albumArtist, artist, album, year, track;
         h->format_title(nullptr, group, groupFmt, nullptr);
         h->format_title(nullptr, title, titleFmt, nullptr);
@@ -75,6 +79,7 @@ std::vector<bcresolve::LocalAlbum> GroupLocal(const std::vector<metadb_handle_pt
         auto &set = artistSets[it->second];
         if (std::find(set.begin(), set.end(), albumArtist.c_str()) == set.end()) set.push_back(albumArtist.c_str());
 
+        if (!bcresolve::isLocalPath(h->get_path())) continue;   // streams and other schemes never match
         bcresolve::LocalSong s;
         s.path = h->get_path();
         s.subsong = (int)h->get_subsong_index();
@@ -112,7 +117,8 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 @implementation BCResolver {
     NSArray<NSDictionary *> *_albums;     // main thread
     NSString *_publishedStatus;           // the status text at the last publication
-    NSUInteger _timerToken;               // main thread; a newer library change replaces the timer
+    dispatch_source_t _timer;             // main thread; one timer, reset by every library change
+    dispatch_group_t _running;            // the background run in flight, if any
     uint64_t _generation;                 // main thread; the latest run wins
     std::atomic<uint64_t> _liveGeneration;  // the same, readable by the background run
     BOOL _started, _shutdown;
@@ -131,6 +137,7 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
         _albums = @[];
         _publishedStatus = @"";
         _liveGeneration = 0;
+        _running = dispatch_group_create();
         _work = dispatch_queue_create("foo_jl_bandcamp.resolver", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -150,10 +157,12 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 
 - (void)shutdown {
     _shutdown = YES;
-    _timerToken++;
+    if (_timer) { dispatch_source_cancel(_timer); _timer = nil; }
     _generation++;
-    _liveGeneration = _generation;
+    _liveGeneration = _generation;   // the running work stops at its next item
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    // Wait briefly for it so it doesn't touch the library while foobar2000 shuts down; never hang.
+    dispatch_group_wait(_running, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)));
 }
 
 - (void)catalogueChanged:(NSNotification *)note {
@@ -162,18 +171,23 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 
 - (void)libraryChanged {
     if (_shutdown) return;
-    const NSUInteger token = ++_timerToken;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRematchDelay * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        if (self->_shutdown || token != self->_timerToken) return;
-        [self rematch];
-    });
+    if (!_timer) {
+        _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        __weak BCResolver *weak = self;
+        dispatch_source_set_event_handler(_timer, ^{ [weak rematch]; });
+        dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRematchDelay * NSEC_PER_SEC)),
+                                  DISPATCH_TIME_FOREVER, 100 * NSEC_PER_MSEC);
+        dispatch_resume(_timer);
+        return;
+    }
+    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kRematchDelay * NSEC_PER_SEC)),
+                              DISPATCH_TIME_FOREVER, 100 * NSEC_PER_MSEC);
 }
 
 // Main thread.
 - (void)rematch {
     if (_shutdown) return;
-    _timerToken++;   // a pending timer is no longer needed
+    if (_timer) dispatch_source_set_timer(_timer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);   // disarm
     const uint64_t generation = ++_generation;
     _liveGeneration = generation;
 
@@ -188,24 +202,29 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
         metadb_handle_list all;
         library_manager::get()->get_all_items(all);
         handles.reserve(all.get_count());
-        for (size_t i = 0; i < all.get_count(); i++) {
-            // Only library items count; streams and other schemes never match.
-            if (bcresolve::isLocalPath(all[i]->get_path())) handles.push_back(all[i]);
-        }
+        for (size_t i = 0; i < all.get_count(); i++) handles.push_back(all[i]);
     } catch (...) {
         handles.clear();
     }
 
+    dispatch_group_enter(_running);
     dispatch_async(_work, ^{
         @autoreleasepool {
-            if (self->_liveGeneration.load() != generation) return;   // superseded
-            std::vector<bcresolve::LocalAlbum> locals = GroupLocal(handles);
-            if (self->_liveGeneration.load() != generation) return;
-            NSArray<NSDictionary *> *albums = DictionariesFrom(bcresolve::resolve(remotes, locals));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self finishGeneration:generation albums:albums];
-            });
+            auto cancelled = [self, generation]() { return self->_liveGeneration.load() != generation; };
+            if (!cancelled()) {
+                std::vector<bcresolve::LocalAlbum> locals = GroupLocal(handles, cancelled);
+                if (!cancelled()) {
+                    std::vector<bcresolve::Published> published = bcresolve::resolve(remotes, locals, cancelled);
+                    if (!cancelled()) {
+                        NSArray<NSDictionary *> *albums = DictionariesFrom(published);
+                        dispatch_async(dispatch_get_main_queue(), ^{
+                            [self finishGeneration:generation albums:albums];
+                        });
+                    }
+                }
+            }
         }
+        dispatch_group_leave(self->_running);
     });
 }
 

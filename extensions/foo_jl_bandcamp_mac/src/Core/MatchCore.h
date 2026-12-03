@@ -142,7 +142,9 @@ inline LocalKeys makeLocalKeys(const std::vector<Album>& locals) {
 
 // The best local edition of a remote album, with the local song for each remote song.
 // Album titles are compared first; songs only for the albums with the same title.
-inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& locals, const LocalKeys& keys) {
+// `taken[a]` (optional) excludes local albums already given to another remote album.
+inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& locals, const LocalKeys& keys,
+                             const std::vector<char>* taken = nullptr) {
     AlbumMatch best;
     best.songs.assign(remote.songs.size(), -1);
     const size_t total = remote.songs.size();
@@ -151,6 +153,7 @@ inline AlbumMatch matchAlbum(const Album& remote, const std::vector<Album>& loca
     int bestMatches = 0;
     bool bestExact = false;
     for (size_t a = 0; a < locals.size(); a++) {
+        if (taken && (*taken)[a]) continue;
         if (keys.titles[a] != remoteTitle) continue;
         const Album& local = locals[a];
         detail::Scored sc = detail::matchSongs(remote, local);

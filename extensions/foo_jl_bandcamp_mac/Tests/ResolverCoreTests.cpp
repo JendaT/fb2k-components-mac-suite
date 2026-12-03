@@ -86,5 +86,49 @@ int main() {
         CHECK(out[0].id == "a:2" && !out[0].matched, "first unmatched");
         CHECK(out[1].id == "a:1" && out[1].matched, "second matched");
     }
+
+    g_context = "one local album, two claims";
+    {
+        auto mk = [](const char* id, const char* title, const char* p1, const char* p2) {
+            RemoteAlbum r; r.id = id; r.title = title; r.artist = "Armec"; r.year = "2020";
+            r.songs = {RS(p1, "One", 1), RS(p2, "Two", 2)};
+            return r;
+        };
+        auto loc = [](const char* title, const char* p1, const char* p2) {
+            LocalAlbum l; l.title = title; l.artist = "Armec"; l.year = "2019";
+            l.songs = {LS(p1, "One", 1), LS(p2, "Two", 2)};
+            return l;
+        };
+        RemoteAlbum x = mk("a:x", "X", "bandcamp://track/1", "bandcamp://track/2");
+        RemoteAlbum xep = mk("a:xep", "X EP", "bandcamp://track/3", "bandcamp://track/4");
+        for (int order = 0; order < 2; order++) {
+            std::vector<RemoteAlbum> remotes = order == 0 ? std::vector<RemoteAlbum>{x, xep} : std::vector<RemoteAlbum>{xep, x};
+            auto out = resolve(remotes, {loc("X", "/m/1.flac", "/m/2.flac")});
+            const Published& px = out[order == 0 ? 0 : 1];
+            const Published& pe = out[order == 0 ? 1 : 0];
+            CHECK(px.id == "a:x" && px.matched && px.tracks[0].local, "X wins the local album");
+            CHECK(pe.id == "a:xep" && !pe.matched, "X EP unmatched");
+            CHECK(pe.title == "X EP" && pe.year == "2020", "X EP keeps its own values");
+            CHECK(!pe.tracks[0].local && pe.tracks[0].path == "bandcamp://track/3", "X EP streams");
+        }
+        {
+            auto out = resolve({x, xep}, {loc("X", "/m/1.flac", "/m/2.flac"), loc("X EP", "/m/3.flac", "/m/4.flac")});
+            CHECK(out[0].matched && out[0].tracks[0].path == "/m/1.flac", "X gets its own");
+            CHECK(out[1].matched && out[1].tracks[0].path == "/m/3.flac", "X EP gets its own");
+            // the same with the local albums in the other order
+            auto rev = resolve({x, xep}, {loc("X EP", "/m/3.flac", "/m/4.flac"), loc("X", "/m/1.flac", "/m/2.flac")});
+            CHECK(rev[0].tracks[0].path == "/m/1.flac" && rev[1].tracks[0].path == "/m/3.flac", "local order irrelevant");
+        }
+        {
+            auto out = resolve({xep, x}, {loc("X", "/m/1.flac", "/m/2.flac")});
+            std::vector<std::string> seen;
+            bool dup = false;
+            for (const Published& p : out) for (const Track& t : p.tracks) if (t.local) {
+                for (const std::string& q : seen) if (q == t.path) dup = true;
+                seen.push_back(t.path);
+            }
+            CHECK(!dup, "no local path in two albums");
+        }
+    }
     TEST_MAIN_END();
 }
