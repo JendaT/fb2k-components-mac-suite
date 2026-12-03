@@ -33,7 +33,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// foobar2000's full context menu for a set of tracks. Keep the object alive
 /// while the menu is open: commands run through the manager it holds.
 @interface SVPlaylistFoobarMenu : NSObject
-/// Fills `menu` with the context menu for `handles`. NO when nothing was added.
+/// Fills `menu` with the context menu for `handles`, minus commands the row menu already has. NO when nothing was added.
 - (BOOL)fillMenu:(NSMenu *)menu forHandles:(metadb_handle_list_cref)handles;
 @end
 

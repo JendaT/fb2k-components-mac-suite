@@ -34,6 +34,7 @@
     } catch (...) {
         console::info("[ShellVanced] building the foobar2000 context menu failed");
     }
+    [self removeDuplicates:menu];
     [self trimSeparators:menu];
     return menu.numberOfItems > 0;
 }
@@ -104,6 +105,15 @@
             default:
                 break;
         }
+    }
+}
+
+// Top-level commands the row menu already offers (Play, Play Next / Add to Queue, Show in Finder).
+- (void)removeDuplicates:(NSMenu *)menu {
+    NSSet<NSString *> *names = [NSSet setWithObjects:@"play", @"add to playback queue", @"open containing folder", nil];
+    for (NSInteger i = menu.numberOfItems - 1; i >= 0; i--) {
+        NSMenuItem *mi = [menu itemAtIndex:i];
+        if (!mi.hasSubmenu && [names containsObject:mi.title.lowercaseString]) [menu removeItemAtIndex:i];
     }
 }
 
