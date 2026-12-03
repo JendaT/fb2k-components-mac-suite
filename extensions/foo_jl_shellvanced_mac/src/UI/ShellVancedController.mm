@@ -1316,9 +1316,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (key.length != 1) return NO;
 
     // ⌘[ ⌘] ⌘N ⌘1 ⌘2 belong to the text field being edited (rename, search, ...).
-    NSResponder *fr = self.view.window.firstResponder;
-    BOOL typing = [fr isKindOfClass:[NSTextView class]] &&
-        (((NSTextView *)fr).isFieldEditor || ((NSTextView *)fr).isEditable);
+    BOOL typing = SVWindowIsTyping(self.view.window);
 
     if (mods == NSEventModifierFlagCommand) {
         if ([key isEqualToString:@"f"] || [key isEqualToString:@"l"]) {

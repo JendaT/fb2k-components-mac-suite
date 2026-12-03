@@ -7,6 +7,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class ShellSidebarController;
 
+// A text field of the window is being edited: ⌘[ ⌘] ⌘N ⌘1 ⌘2 then belong to it. Shared by the key handling
+// and the shortcut hints, so a hint is shown only for a key that works.
+FOUNDATION_EXPORT BOOL SVWindowIsTyping(NSWindow *_Nullable window);
+
 @protocol ShellSidebarDelegate <NSObject>
 // The user picked a row (click / arrow keys) or created a playlist.
 - (void)sidebar:(ShellSidebarController *)sidebar didChooseDestination:(const shellcore::Destination &)destination;

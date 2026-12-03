@@ -799,7 +799,14 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     });
 }
 
+BOOL SVWindowIsTyping(NSWindow *window) {
+    NSResponder *fr = window.firstResponder;
+    return [fr isKindOfClass:[NSTextView class]] &&
+           (((NSTextView *)fr).isFieldEditor || ((NSTextView *)fr).isEditable);
+}
+
 - (void)setShortcutHintsVisible:(BOOL)visible {
+    visible = visible && !SVWindowIsTyping(self.view.window);   // ⌘1 / ⌘2 do nothing while typing
     if (_hintsOn == visible) return;
     _hintsOn = visible;
     for (NSInteger row = 0; row < _homeRowCount; row++) {

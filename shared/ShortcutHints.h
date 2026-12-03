@@ -13,6 +13,9 @@
 //    jl_interrupt_shortcut_hints(token);   // a key the owner's own code swallowed
 //    jl_remove_shortcut_hints(token);      // before the view goes away
 //
+//  jl_interrupt_shortcut_hints also posts a process-wide notification ("jl.shortcutHints.interrupt")
+//  that every watcher treats as an interrupt, so a key one component swallowed hides all hints.
+//
 //  `visible` is YES only while ⌘ is held alone for 0.5 s or more, the owner's window is
 //  key, the app is active, and the owner is not hidden. It never stays YES after any of
 //  those stop being true.
@@ -28,6 +31,9 @@
 #pragma GCC visibility push(hidden)
 
 namespace jlhints {
+
+// Posted by jl_interrupt_shortcut_hints; observed (never re-posted) by every watcher.
+inline NSNotificationName interruptNotificationName() { return @"jl.shortcutHints.interrupt"; }
 
 struct State {
     Gate gate;
@@ -105,6 +111,9 @@ inline id jl_install_shortcut_hints(NSView *owner, void (^changed)(BOOL visible)
                                          usingBlock:onNotification(YES, NO)]];
     [observers addObject:[center addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil
                                          usingBlock:onNotification(NO, YES)]];
+    // A key some other component's code consumed: hide, like our own interrupt (which does not post again).
+    [observers addObject:[center addObserverForName:jlhints::interruptNotificationName() object:nil queue:nil
+                                         usingBlock:onNotification(YES, NO)]];
     // Focus lost: hide now; ⌘ may be released elsewhere, so look again when focus returns.
     for (NSNotificationName name : { NSApplicationDidResignActiveNotification,
                                      NSWindowDidResignKeyNotification,
@@ -166,6 +175,8 @@ inline void jl_refresh_shortcut_hints(id token) {
 inline void jl_interrupt_shortcut_hints(id token) {
     void (^block)(void) = ((NSDictionary *)token)[@"interrupt"];
     if (block) block();
+    // Every other watcher in the process (other components, other views) hides too.
+    [NSNotificationCenter.defaultCenter postNotificationName:jlhints::interruptNotificationName() object:nil];
 }
 
 inline void jl_remove_shortcut_hints(id token) {
