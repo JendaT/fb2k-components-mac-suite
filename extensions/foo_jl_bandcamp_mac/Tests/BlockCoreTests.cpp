@@ -89,6 +89,17 @@ int main() {
         CHECK(r.get("a", 5) != nullptr, "usable afterwards");
     }
     {
+        // A cache full of "keep longest" blocks still holds the blocks being played.
+        const size_t B = 1000;
+        Cache c(20 * B);
+        for (int i = 0; i < 20; i++) c.put("s" + std::to_string(i), 0, D(B));
+        for (size_t i = 1; i <= 5; i++) c.put("p", i, D(B));
+        bool all = true;
+        for (size_t i = 1; i <= 5; i++) all = all && c.get("p", i) != nullptr;
+        CHECK(all, "five consecutive middle blocks stay cached");
+        CHECK(c.bytes() <= 20 * B, "still bounded");
+    }
+    {
         Cache c(50 * 1000);
         std::vector<std::thread> ts;
         for (int t = 0; t < 4; t++)

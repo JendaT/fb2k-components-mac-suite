@@ -199,6 +199,14 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 
     std::vector<metadb_handle_ptr> handles;
     try {
+        // The library loads in the background: an unfinished one would match nothing.
+        library_manager_v4::ptr v4;
+        if (library_manager_v4::tryGet(v4) && !v4->is_initialized()) {
+            _generation++;
+            _liveGeneration = _generation;
+            [self libraryChanged];
+            return;
+        }
         metadb_handle_list all;
         library_manager::get()->get_all_items(all);
         handles.reserve(all.get_count());
@@ -207,8 +215,7 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
         handles.clear();
     }
 
-    dispatch_group_enter(_running);
-    dispatch_async(_work, ^{
+    dispatch_group_async(_running, _work, ^{
         @autoreleasepool {
             auto cancelled = [self, generation]() { return self->_liveGeneration.load() != generation; };
             if (!cancelled()) {
@@ -224,7 +231,6 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
                 }
             }
         }
-        dispatch_group_leave(self->_running);
     });
 }
 

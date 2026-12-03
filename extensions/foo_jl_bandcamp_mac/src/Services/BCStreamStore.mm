@@ -194,6 +194,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 
     int failures = 0;
     bool renewed = false;
+    bool loginRetried = false;
     NSString *used = nil, *staleLink = nil;
     NSInteger status = 0;
     for (;;) {
@@ -237,6 +238,10 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
             if (renewed) break;           // the second refusal in a row is final
             renewed = true;
             staleLink = used;
+            continue;
+        }
+        if (res == BCResultBadLogin && !loginRetried) {   // one HTTP 500 is not yet a wrong login
+            loginRetried = true;
             continue;
         }
         if (res == BCResultBadLogin || res == BCResultUnsupported) break;

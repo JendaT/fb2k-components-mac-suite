@@ -30,9 +30,11 @@ static NSURL *CatalogueFileURL(void) {
             URLByAppendingPathComponent:@"catalogue.json"];
 }
 
+static BOOL gQuitting;   // main thread; set in on_quit, after which metadb must not be touched
+
 // Main thread. Gives foobar2000 the songs' metadata so lists show titles without opening a stream.
 static void HintSongs(NSArray<BCSong *> *songs) {
-    if (songs.count == 0) return;
+    if (songs.count == 0 || gQuitting) return;
     try {
         // Forced hints: a normal hint is skipped when the file stats did not change, so a corrected
         // title or artist would never replace what foobar2000 already holds for the path.
@@ -66,6 +68,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     NSDictionary<NSString *, BCSong *> *_byPath;
     NSString *_error;                    // status text of the last failed refresh, or nil
     BOOL _refreshing;
+    BOOL _quit;                          // set by shutdown; no refresh starts afterwards
     uint64_t _runningStamp;
     NSDate *_lastRefresh;
     uint64_t _epoch;                     // bumped by clear
@@ -200,6 +203,15 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     if (stale) [self refresh];
 }
 
+// Main thread, from on_quit: the running refresh stops (its stamp is stale) and none starts.
+- (void)shutdown {
+    gQuitting = YES;
+    [_lock lock];
+    _quit = YES;
+    _epoch++;
+    [_lock unlock];
+}
+
 - (void)refresh {
     if (!BCCredentials.isConfigured) {
         [self postChange];
@@ -207,7 +219,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     }
     const uint64_t stamp = [self currentStamp];
     [_lock lock];
-    if (_refreshing && _runningStamp == stamp) { [_lock unlock]; return; }
+    if (_quit || (_refreshing && _runningStamp == stamp)) { [_lock unlock]; return; }
     _refreshing = YES;
     _runningStamp = stamp;
     _error = nil;  // an old failure must not hide "Loading…" or outlive a corrected login
@@ -265,14 +277,20 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         if (got.count < kListPage || fresh == 0) break;
     }
 
-    // 2. Reuse albums whose song count is unchanged; fetch the rest one at a time.
+    // A valid but empty list must not wipe a collection we already hold.
+    if (listed.count == 0 && self.albums.count > 0) {
+        [self finishWithStamp:stamp error:kTextOffline recordSuccess:NO];
+        return;
+    }
+
+    // 2. Reuse albums that hold all the songs the list reports; fetch the rest one at a time.
     NSMutableDictionary<NSString *, BCAlbum *> *old = [NSMutableDictionary dictionary];
     for (BCAlbum *a in self.albums) old[a.albumId] = a;
     NSMutableDictionary<NSString *, BCAlbum *> *working = [NSMutableDictionary dictionary];
     NSMutableArray<BCAlbum *> *pending = [NSMutableArray array];
     for (BCAlbum *l in listed) {
         BCAlbum *o = old[l.albumId];
-        if (o && o.songs.count > 0 && o.songCount == l.songCount) {
+        if (o && o.songs.count > 0 && (NSInteger)o.songs.count == l.songCount) {
             // A copy: readers may still hold the old object.
             BCAlbum *c = [[BCAlbum alloc] init];
             c.albumId = o.albumId;
@@ -355,6 +373,9 @@ class bc_catalogue_initquit : public initquit {
 public:
     void on_init() override {
         @autoreleasepool { [[BCCatalogue shared] startup]; }
+    }
+    void on_quit() override {
+        @autoreleasepool { [[BCCatalogue shared] shutdown]; }
     }
 };
 FB2K_SERVICE_FACTORY(bc_catalogue_initquit);

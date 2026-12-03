@@ -213,6 +213,31 @@ int main() {
             CHECK_EQ([src fetchCountForFirst:0], 1, "one request for the size");
         }
 
+        g_context = "full cache of preloads";
+        {
+            FakeSource *src = [FakeSource new];
+            BCStreamStore *store = MakeStore(src);
+            for (int batch = 0; batch < 20; batch++) {
+                NSMutableArray *paths = [NSMutableArray array];
+                for (int i = 0; i < 30; i++) [paths addObject:[NSString stringWithFormat:@"bandcamp://track/%d", 1000 + batch * 30 + i]];
+                [store preloadPaths:paths];
+                int last = -1, stable = 0;
+                for (int i = 0; i < 2000 && stable < 5; i++) {
+                    SleepMs(10);
+                    int c = [src fetchCount];
+                    stable = (c == last) ? stable + 1 : 0;
+                    last = c;
+                }
+            }
+            CHECK_EQ([src songsFetched].size(), 600, "600 songs preloaded");
+            const int before = [src fetchCount];
+            const uint64_t blocks = (kFileSize + bcblock::kBlock - 1) / bcblock::kBlock;
+            for (size_t i = 0; i < blocks; i++)
+                CHECK([store blockForSong:@"t:9999" index:i isCancelled:kNever] != nullptr, "block read");
+            SleepMs(300);
+            const int used = [src fetchCount] - before;
+            CHECK(used <= (int)blocks + 2, "one song is downloaded about once");
+        }
         g_context = "preload";
         {
             FakeSource *src = [FakeSource new];

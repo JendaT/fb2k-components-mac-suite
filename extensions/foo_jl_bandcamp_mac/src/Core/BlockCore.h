@@ -61,14 +61,14 @@ public:
         const std::string k = key(song, index);
         auto it = map_.find(k);
         if (it != map_.end()) {
-            bytes_ -= it->second->data->size();
+            sub(*it->second);
             it->second->data = std::move(d);
-            bytes_ += it->second->data->size();
+            add(*it->second);
             order_.splice(order_.begin(), order_, it->second);
         } else {
-            bytes_ += d->size();
             order_.push_front({k, index, std::move(d)});
             map_[k] = order_.begin();
+            add(order_.front());
         }
         evict();
     }
@@ -79,7 +79,7 @@ public:
         const std::string prefix = song + '\0';
         for (auto it = order_.begin(); it != order_.end();) {
             if (it->key.compare(0, prefix.size(), prefix) == 0) {
-                bytes_ -= it->data->size();
+                sub(*it);
                 map_.erase(it->key);
                 it = order_.erase(it);
             } else {
@@ -101,14 +101,24 @@ private:
     }
     static bool isProtected(const Entry& e) { return e.index == 0 || e.index == kTailIndex; }
 
-    // Drops the least recently used entry (middle blocks first), never the newest.
+    void add(const Entry& e) { bytes_ += e.data->size(); if (isProtected(e)) protectedBytes_ += e.data->size(); }
+    void sub(const Entry& e) { bytes_ -= e.data->size(); if (isProtected(e)) protectedBytes_ -= e.data->size(); }
+
+    // Drops the least recently used entry (middle blocks first), never the newest. When the
+    // protected blocks take more than three quarters of the cap, the oldest of them goes first,
+    // so the blocks being played always have room.
     void evict() {
         while (bytes_ > cap_ && order_.size() > 1) {
             auto victim = order_.end();
+            const bool crowded = protectedBytes_ > cap_ / 4 * 3;
             for (auto it = std::prev(order_.end()); it != order_.begin(); --it)
-                if (!isProtected(*it)) { victim = it; break; }
+                if (isProtected(*it) == crowded) { victim = it; break; }
+            if (victim == order_.end()) {
+                for (auto it = std::prev(order_.end()); it != order_.begin(); --it)
+                    if (!isProtected(*it)) { victim = it; break; }
+            }
             if (victim == order_.end()) victim = std::prev(order_.end());
-            bytes_ -= victim->data->size();
+            sub(*victim);
             map_.erase(victim->key);
             order_.erase(victim);
         }
@@ -117,6 +127,7 @@ private:
     mutable std::mutex mutex_;
     size_t cap_;
     size_t bytes_ = 0;
+    size_t protectedBytes_ = 0;
     std::list<Entry> order_;  // most recent first
     std::unordered_map<std::string, std::list<Entry>::iterator> map_;
 };

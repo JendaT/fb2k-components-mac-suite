@@ -26,6 +26,8 @@ extern NSNotificationName const BCCatalogueDidChangeNotification;
 - (void)refreshIfOlderThan:(NSTimeInterval)seconds;
 /// Drops the albums, deletes the saved file and stops any running refresh from writing.
 - (void)clear;
+/// Main thread, from on_quit: stops the running refresh and its metadb hints; no refresh starts afterwards.
+- (void)shutdown;
 
 @end
 

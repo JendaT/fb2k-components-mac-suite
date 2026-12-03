@@ -15,7 +15,7 @@ namespace bandcamp {
 // {C4E8F2A9-1B37-4D65-A8C0-5E9D7B3F6A12}
 static const GUID g_artGUID = { 0xc4e8f2a9, 0x1b37, 0x4d65, { 0xa8, 0xc0, 0x5e, 0x9d, 0x7b, 0x3f, 0x6a, 0x12 } };
 
-static const uint64_t kMaxCoverBytes = 8 * 1024 * 1024;
+static const uint64_t kMaxCoverBytes = 32 * 1024 * 1024;
 
 // "a123" -> "123". Empty when there are no digits (or too many to be an id).
 static NSString *CoverDigits(NSString *coverArt) {
@@ -67,7 +67,8 @@ static NSData *LoadCover(NSString *coverArt, NSString *digits, abort_callback &a
         uint64_t total = 0;
         NSInteger status = 0;
         if ([BCClient.shared fetchURL:url first:0 last:kMaxCoverBytes - 1 data:&bytes totalSize:&total
-                           httpStatus:&status isCancelled:cancelled] == BCResultOK && LooksLikeImage(bytes))
+                           httpStatus:&status isCancelled:cancelled] == BCResultOK && LooksLikeImage(bytes) &&
+            !(total > bytes.length))   // a cover that is still incomplete is never saved
             image = bytes;
     }
     if (image) {

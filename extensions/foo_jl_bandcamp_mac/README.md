@@ -6,7 +6,7 @@
 
 ---
 
-Streams your Bandcamp purchases in foobar2000 macOS. Early work in progress: only the component skeleton and its tested matching, link and block-cache cores exist so far.
+Streams your Bandcamp purchases in foobar2000 macOS. Add your login in Preferences > Tools > Bandcamp; the collection is cached on disk and refreshed in the background. Songs you also own locally play from the local file, the rest stream (with read-ahead, preload of the next song and covers). The albums are shared with AlbumViewVanced and ShellVanced.
 
 ## Building
 
