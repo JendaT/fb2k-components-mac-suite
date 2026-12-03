@@ -200,7 +200,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     [_containerView addSubview:_statusLabel];
 
     _emptyLabel = [NSTextField labelWithString:@""];
-    _emptyLabel.font = fb2k_ui::statusBarFont();
+    _emptyLabel.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
     _emptyLabel.textColor = fb2k_ui::secondaryTextColor();
     _emptyLabel.alignment = NSTextAlignmentCenter;
     _emptyLabel.maximumNumberOfLines = 0;

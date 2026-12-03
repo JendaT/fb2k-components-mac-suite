@@ -15,6 +15,77 @@ static const CGFloat kTrackListPadding = 8.0;
 static const CGFloat kCornerRadius     = 6.0;
 static const CGFloat kRatingWidth      = 70.0;
 
+#pragma mark - Streaming badge
+// BADGE-BEGIN (extracted verbatim by the throwaway preview program)
+
+/// Diameter of the "streams" badge for a cover of the given width.
+static inline CGFloat streamBadgeDiameter(CGFloat thumbSize) {
+    return MAX(18.0, MIN(26.0, round(thumbSize * 0.13)));
+}
+
+/// Badge sits in the cover's top-right corner, inset so it follows the rounded corner.
+static inline NSRect streamBadgeRect(NSRect artRect) {
+    CGFloat d = streamBadgeDiameter(artRect.size.width);
+    CGFloat inset = 6.0;
+    return NSMakeRect(NSMaxX(artRect) - inset - d, artRect.origin.y + inset, d, d);
+}
+
+/// Small cloud on a dark translucent disc with a faint light rim. The disc keeps the white cloud
+/// readable on light, dark and busy covers; it is the same in light and dark mode because it sits
+/// on the cover, not on the window. Rendered once per (diameter, scale) and reused while scrolling.
+static NSImage *streamBadgeImage(CGFloat d, CGFloat scale) {
+    static NSMutableDictionary<NSString *, NSImage *> *cache;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithFormat:@"%.0f@%.0f", d, scale];
+    NSImage *cached = cache[key];
+    if (cached) return cached;
+
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL
+                      pixelsWide:(NSInteger)ceil(d * scale)
+                      pixelsHigh:(NSInteger)ceil(d * scale)
+                   bitsPerSample:8
+                 samplesPerPixel:4
+                        hasAlpha:YES
+                        isPlanar:NO
+                  colorSpaceName:NSCalibratedRGBColorSpace
+                     bytesPerRow:0
+                    bitsPerPixel:0];
+    rep.size = NSMakeSize(d, d);
+    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:ctx];
+
+    NSRect disc = NSMakeRect(0, 0, d, d);
+    [[NSColor colorWithWhite:0.0 alpha:0.6] setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:disc] fill];
+    NSBezierPath *rim = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(disc, 0.25, 0.25)];
+    rim.lineWidth = 0.5;
+    [[NSColor colorWithWhite:1.0 alpha:0.28] setStroke];
+    [rim stroke];
+
+    NSImage *sym = [NSImage imageWithSystemSymbolName:@"cloud" accessibilityDescription:nil];
+    if (sym) {
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:d * 0.46
+                                                                                          weight:NSFontWeightSemibold];
+        cfg = [cfg configurationByApplyingConfiguration:
+               [NSImageSymbolConfiguration configurationWithPaletteColors:@[[NSColor whiteColor]]]];
+        sym = [sym imageWithSymbolConfiguration:cfg];
+        NSSize ss = sym.size;
+        [sym drawInRect:NSMakeRect(round((d - ss.width) / 2.0), round((d - ss.height) / 2.0), ss.width, ss.height)
+               fromRect:NSZeroRect
+              operation:NSCompositingOperationSourceOver
+               fraction:0.95];
+    }
+    [NSGraphicsContext restoreGraphicsState];
+
+    NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(d, d)];
+    [img addRepresentation:rep];
+    cache[key] = img;
+    return img;
+}
+// BADGE-END
+
 #pragma mark - Layout helpers
 
 /// Cell size = thumbnail + text area + padding between cells
@@ -286,6 +357,41 @@ static const CGFloat kTrackHeaderHeight = 28.0;
     return kTrackListPadding * 2 + kTrackHeaderHeight + album.trackCount * kTrackRowHeight;
 }
 
+#pragma mark - Accessibility
+
+/// The grid is custom-drawn, so the badge is exposed as one small image element per streamed album.
+- (NSArray *)accessibilityChildren {
+    NSMutableArray *children = [NSMutableArray array];
+    CGFloat w = self.bounds.size.width;
+    if (w <= 0) return children;
+    CGFloat contentW = contentWidthForView(w);
+    NSInteger cols = columnsForWidth(contentW, _thumbnailSize);
+    CGFloat cw = cellWidth(contentW, cols);
+    CGFloat ch = cellTotalHeight(cw);
+    NSInteger count = (NSInteger)_albums.count;
+    CGFloat y = 0;
+    for (NSInteger rowStart = 0, rowEnd; rowStart < count; rowStart = rowEnd) {
+        rowEnd = [self rowEndForStart:rowStart cols:cols count:count];
+        y += [self sectionHeaderHeightBeforeRow:rowStart];
+        for (NSInteger i = rowStart; i < rowEnd; i++) {
+            if (!_albums[i].streams) continue;
+            CGFloat x = kContentInsetLeft + (i - rowStart) * (cw + kCellPadding);
+            NSAccessibilityElement *el = [NSAccessibilityElement
+                accessibilityElementWithRole:NSAccessibilityImageRole
+                                       frame:NSZeroRect
+                                       label:@"Streams from Bandcamp"
+                                      parent:self];
+            el.accessibilityFrameInParentSpace = streamBadgeRect(NSMakeRect(x, y, cw, cw));
+            [children addObject:el];
+        }
+        y += ch;
+        if (_expandedAlbumIndex != NSNotFound && _expandedAlbumIndex >= rowStart && _expandedAlbumIndex < rowEnd) {
+            y += [self trackListHeightForAlbum:_albums[_expandedAlbumIndex] width:w];
+        }
+    }
+    return children;
+}
+
 #pragma mark - Drawing
 
 - (NSAttributedString *)starStringForRating:(NSInteger)rating enabled:(BOOL)enabled {
@@ -442,6 +548,18 @@ static const CGFloat kTrackHeaderHeight = 28.0;
                     [tri closePath];
                     [[NSColor colorWithWhite:1.0 alpha:0.95] setFill];
                     [tri fill];
+                }
+
+                // Streams-from-Bandcamp badge (drawn last so it stays above the hover dim)
+                if (album.streams) {
+                    NSRect br = streamBadgeRect(artRect);
+                    [streamBadgeImage(br.size.width, self.window.backingScaleFactor ?: 2.0)
+                        drawInRect:br
+                          fromRect:NSZeroRect
+                         operation:NSCompositingOperationSourceOver
+                          fraction:1.0
+                    respectFlipped:YES
+                             hints:nil];
                 }
 
                 [NSGraphicsContext restoreGraphicsState];
