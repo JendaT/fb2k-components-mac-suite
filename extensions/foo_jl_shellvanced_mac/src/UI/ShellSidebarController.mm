@@ -5,6 +5,7 @@
 #include "../../../../shared/ArtistNames.h"
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellPlaylists.h"
+#include "../Integration/SVRemoteAlbums.h"
 #import "../Artists/SVArtistLibrary.h"
 #import "../Artists/SVArtistImageProvider.h"
 #import "SVCoverMosaic.h"
@@ -28,9 +29,13 @@ static const CGFloat kPlaylistThumbSize  = kArtistPhotoSize;   // playlist rows 
 static const CGFloat kPlaylistThumbRadius = 4.0;
 static const CGFloat kPlaylistRowHeight  = kArtistRowHeight;
 static const CGFloat kPlaylistNameInset  = 4.0 + kPlaylistThumbSize + 8.0;   // cover inset + cover + gap
-static const CGFloat kHomeTopMargin     = 8.0;    // space above the pinned Albums row
+static const CGFloat kHomeTopMargin     = 8.0;    // space above the pinned rows
 static const CGFloat kHomeGap           = 12.0;   // space between it and "Your Library"
-static const CGFloat kHomeScrollHeight   = kHomeTopMargin + 28.0 + 2.0;   // the Albums row and its row gap
+static const CGFloat kHomeRowGap         = 2.0;    // the pinned table's intercell spacing
+// The pinned table: one row (Albums), or two (Albums, Bandcamp) when the Bandcamp component is installed.
+static CGFloat SVHomeScrollHeight(NSInteger rows) { return kHomeTopMargin + (CGFloat)rows * (28.0 + kHomeRowGap); }
+static const NSInteger kHomeRowAlbums    = 0;
+static const NSInteger kHomeRowBandcamp  = 1;
 
 #pragma mark - Model
 
@@ -273,7 +278,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 }
 @end
 
-// Icon + name: the pinned Albums row.
+// Icon + name: the pinned Albums / Bandcamp rows.
 @interface SVIconRowCellView : NSTableCellView
 @end
 
@@ -578,8 +583,9 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     SVSidebarTableView *_table;
     NSScrollView *_scroll;
     NSVisualEffectView *_homeBackdrop;   // opaque sidebar-material strip behind the pinned row; also covers the list's top padding
-    NSScrollView *_homeScroll;       // fixed "Albums" row above the list; never scrolls
-    SVSidebarTableView *_homeTable;  // one-row source list, so it looks and selects exactly like the list rows
+    NSScrollView *_homeScroll;       // fixed "Albums" (and "Bandcamp") rows above the list; never scrolls
+    SVSidebarTableView *_homeTable;  // one- or two-row source list, so it looks and selects exactly like the list rows
+    NSInteger _homeRowCount;         // 1, or 2 with the Bandcamp row
     NSArray<SVSidebarItem *> *_items;
     LibraryFilter _filter;
     Destination _reflected;
@@ -663,7 +669,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                                                  name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
     [root addSubview:_scroll];
 
-    _homeScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 220, kHomeScrollHeight)];
+    _homeRowCount = SVRemoteAlbumsAvailable() ? 2 : 1;
+    _homeScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 220, SVHomeScrollHeight(_homeRowCount))];
     _homeScroll.hasVerticalScroller = NO;
     _homeScroll.hasHorizontalScroller = NO;
     _homeScroll.verticalScrollElasticity = NSScrollElasticityNone;
@@ -690,7 +697,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     _homeTable.delegate = self;
     _homeTable.keyHandler = ^BOOL(NSEvent *event) { return [weakSelf handleHomeKey:event]; };
     _homeScroll.documentView = _homeTable;
-    _homeBackdrop = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 220, kHomeScrollHeight)];
+    _homeBackdrop = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 220, SVHomeScrollHeight(_homeRowCount))];
     _homeBackdrop.material = NSVisualEffectMaterialSidebar;
     _homeBackdrop.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     _homeBackdrop.state = NSVisualEffectStateActive;
@@ -711,17 +718,19 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 // Keep the single column as wide as the sidebar, whatever width the splitter gives it.
 - (void)viewDidLayout {
     [super viewDidLayout];
-    // Pinned Albums row on top (below any title-bar safe area), the list fills the rest.
+    // Pinned rows (Albums, Bandcamp) on top (below any title-bar safe area), the list fills the rest.
     const NSRect b = self.view.bounds;
     const CGFloat top = self.view.safeAreaInsets.top;
     // The list pads its first row (the Your Library header) from the top; the backdrop reaches over that
     // padding so the header sits flush under it, and the pinned area is shortened to keep a kHomeGap look.
     const CGFloat listPad = NSMinY([_table rectOfRow:0]);
-    const CGFloat homeH = MAX(kHomeScrollHeight, kHomeTopMargin + 28.0 + kHomeGap - listPad);
+    const CGFloat homeScrollH = SVHomeScrollHeight(_homeRowCount);
+    const CGFloat rowsH = (CGFloat)_homeRowCount * 28.0 + (CGFloat)(_homeRowCount - 1) * kHomeRowGap;
+    const CGFloat homeH = MAX(homeScrollH, kHomeTopMargin + rowsH + kHomeGap - listPad);
     const CGFloat coverH = homeH + listPad;
     _scroll.contentInsets = NSEdgeInsetsZero;
     _homeBackdrop.frame = NSMakeRect(0, NSMaxY(b) - top - coverH, NSWidth(b), coverH);
-    _homeScroll.frame = NSMakeRect(0, coverH - kHomeScrollHeight, NSWidth(b), kHomeScrollHeight);
+    _homeScroll.frame = NSMakeRect(0, coverH - homeScrollH, NSWidth(b), homeScrollH);
     _scroll.frame = NSMakeRect(0, 0, NSWidth(b), MAX(0, NSHeight(b) - top - homeH));
     [_homeTable sizeLastColumnToFit];
     // The source-list table pads its first row by an amount of its own: place row 0 exactly kHomeTopMargin
@@ -1041,7 +1050,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
         SVSidebarItem *item = _items[i];
         switch (d.kind) {
             case DestKind::Albums:
-                return -1;   // the pinned Albums row lives outside the list
+            case DestKind::Bandcamp:
+                return -1;   // the pinned Albums and Bandcamp rows live outside the list
             case DestKind::Playlist:
                 if (item.kind == SVRowKindPlaylist && SVToStd(item.title) == d.name) return (NSInteger)i;
                 break;
@@ -1066,9 +1076,11 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     if (!self.isViewLoaded) return;
     NSInteger row = [self rowForDestination:destination];
     _reflecting = YES;
-    const BOOL albums = destination.kind == DestKind::Albums;
-    if (albums) {
-        if (_homeTable.selectedRow != 0) [_homeTable selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    NSInteger homeRow = -1;   // the pinned row for this destination, if any
+    if (destination.kind == DestKind::Albums) homeRow = kHomeRowAlbums;
+    else if (destination.kind == DestKind::Bandcamp && _homeRowCount > kHomeRowBandcamp) homeRow = kHomeRowBandcamp;
+    if (homeRow >= 0) {
+        if (_homeTable.selectedRow != homeRow) [_homeTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)homeRow] byExtendingSelection:NO];
     } else if (_homeTable.selectedRow >= 0) {
         [_homeTable deselectAll:nil];
     }
@@ -1330,12 +1342,14 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     return -1;
 }
 
-// Down from the pinned Albums row: into the first list row.
+// Down from the last pinned row: into the first list row. Between the pinned rows the table moves itself.
 - (BOOL)handleHomeKey:(NSEvent *)event {
     if (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |
                                NSEventModifierFlagControl | NSEventModifierFlagShift)) return NO;
     if (event.charactersIgnoringModifiers.length != 1 ||
         [event.charactersIgnoringModifiers characterAtIndex:0] != NSDownArrowFunctionKey) return NO;
+    const NSInteger homeSel = _homeTable.selectedRow;
+    if (_homeRowCount > 1 && homeSel >= 0 && homeSel < _homeRowCount - 1) return NO;   // the table moves to the next pinned row
     NSInteger first = [self firstSelectableListRow];
     if (first < 0) return YES;
     [self.view.window makeFirstResponder:_table];
@@ -1351,8 +1365,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     unichar c = [event.charactersIgnoringModifiers characterAtIndex:0];
     NSInteger row = _table.selectedRow;
     if (c == NSUpArrowFunctionKey && row >= 0 && row == [self firstSelectableListRow]) {
-        [self.view.window makeFirstResponder:_homeTable];   // Up from the first row reaches the pinned Albums row
-        [_homeTable selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+        [self.view.window makeFirstResponder:_homeTable];   // Up from the first row reaches the last pinned row
+        [_homeTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)(_homeRowCount - 1)] byExtendingSelection:NO];
         return YES;
     }
     if (![self playlistItemAtRow:row]) return NO;
@@ -1432,7 +1446,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 #pragma mark NSTableViewDataSource / Delegate
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    if (tableView == _homeTable) return 1;
+    if (tableView == _homeTable) return _homeRowCount;
     return (NSInteger)_items.count;
 }
 
@@ -1464,8 +1478,9 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
             v = [[SVIconRowCellView alloc] initWithFrame:NSZeroRect];
             v.identifier = @"home";
         }
-        v.imageView.image = [NSImage imageWithSystemSymbolName:@"square.grid.2x2" accessibilityDescription:nil];
-        v.textField.stringValue = @"Albums";
+        const BOOL bandcamp = row == kHomeRowBandcamp;
+        v.imageView.image = [NSImage imageWithSystemSymbolName:bandcamp ? @"cloud" : @"square.grid.2x2" accessibilityDescription:nil];
+        v.textField.stringValue = bandcamp ? @"Bandcamp" : @"Albums";
         v.textField.editable = NO;
         v.textField.selectable = NO;
         return v;
@@ -1588,10 +1603,10 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
         _reflecting = YES;
         [_table deselectAll:nil];
         _reflecting = NO;
-        Destination albums{DestKind::Albums, ""};
-        if (albums == _reflected) return;
-        _reflected = albums;
-        [self.delegate sidebar:self didChooseDestination:albums];
+        Destination pinned{_homeTable.selectedRow == kHomeRowBandcamp ? DestKind::Bandcamp : DestKind::Albums, ""};
+        if (pinned == _reflected) return;
+        _reflected = pinned;
+        [self.delegate sidebar:self didChooseDestination:pinned];
         return;
     }
     NSInteger row = _table.selectedRow;

@@ -231,7 +231,42 @@ static void testSearchMatches() {
     CHECK(!searchMatches("", "a"), "empty haystack");
 }
 
+static void testBandcamp() {
+    g_context = "bandcamp";
+    CHECK(static_cast<int>(DestKind::Bandcamp) == 6, "Bandcamp persisted value");
+    CHECK(static_cast<int>(DestKind::Visualizer) == 5, "Visualizer unchanged");
+    Destination b{DestKind::Bandcamp, ""};
+    CHECK(b != albums() && b == Destination({DestKind::Bandcamp, ""}), "Bandcamp destination equality");
+    NavHistory h;
+    h.push(albums());
+    h.push(b);
+    CHECK(is(h.back(), albums()) && is(h.forward(), b), "back and forward across the Bandcamp page");
+}
+
+static void testRemoteAlbumMatch() {
+    g_context = "remote album match";
+    const std::string k = albumKey("Armec", "Replication EP", "2019");
+    CHECK(remoteAlbumMatchesKey(k, "Armec", "Replication EP", "2019"), "same artist, title and year");
+    CHECK(!remoteAlbumMatchesKey(k, "Armec", "Replication EP", "2020"), "other year");
+    CHECK(!remoteAlbumMatchesKey(k, "Armec", "Other", "2019"), "other title");
+    CHECK(!remoteAlbumMatchesKey(k, "Fele", "Replication EP", "2019"), "other artist");
+    CHECK(!remoteAlbumMatchesKey(k, "armec", "Replication EP", "2019"), "case matters");
+    CHECK(remoteAlbumMatchesKey(k, "Armec", "Replication EP", "2019-05-03"), "full date of the same year");
+    CHECK(remoteAlbumMatchesKey(albumKey("Armec", "Replication EP", "2019-05-03"), "Armec", "Replication EP", "2019"), "key with full date");
+    CHECK(!remoteAlbumMatchesKey(albumKey("Armec", "Replication EP", ""), "Armec", "Replication EP", "2019"), "empty year in the key is exact");
+    CHECK(remoteAlbumMatchesKey(albumKey("Armec", "Replication EP", ""), "Armec", "Replication EP", ""), "both years empty");
+    const std::string old = std::string("Armec") + kAlbumKeySeparator + "Replication EP";
+    CHECK(remoteAlbumMatchesKey(old, "Armec", "Replication EP", "2019"), "old key matches any year");
+    CHECK(remoteAlbumMatchesKey(old, "Armec", "Replication EP", ""), "old key matches an empty year");
+    CHECK(!remoteAlbumMatchesKey(old, "Armec", "Nope", "2019"), "old key still needs the title");
+    CHECK(!remoteAlbumMatchesKey("no separator", "", "no separator", ""), "malformed key never matches");
+    CHECK(remoteAlbumMatchesKey(albumKey("", "Untitled", "2001"), "", "Untitled", "2001"), "empty artist");
+    CHECK(isRemotePath("bandcamp://track/42") && !isRemotePath("/Users/x/a.flac") && !isRemotePath("bandcamp:/x"), "remote path prefix");
+}
+
 int main() {
+    testBandcamp();
+    testRemoteAlbumMatch();
     testBackForward();
     testPushTruncatesForward();
     testPushSameIsNoop();

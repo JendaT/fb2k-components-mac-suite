@@ -8,6 +8,7 @@
 #include "../../../../shared/UpNext.h"   // after the SDK include
 #include "../Core/ShellCore.h"
 #include "../Integration/ShellPlaylists.h"
+#include "../Integration/SVRemoteAlbums.h"
 #include "../../../../shared/ArtistNames.h"
 #import "../Artists/SVArtistLibrary.h"
 
@@ -197,6 +198,13 @@ bool SVPlaylistEditAllowed(t_size idx, t_uint32 filter) {
 void SVResolveAlbumForTrack(const metadb_handle_ptr &clicked, metadb_handle_list fallbackPool,
                             void (^done)(NSDictionary<NSString *, id> *info)) {
     if (SVPlaylistPageIsShutDown()) return;
+    // A streamed song: the Bandcamp album that lists it (there are no tags to group by).
+    if (shellcore::isRemotePath(clicked->get_path())) {
+        if (NSDictionary *album = SVRemoteAlbumContainingPath(SVToNS(clicked->get_path()))) {
+            done(SVRemoteAlbumInfo(album));
+            return;
+        }
+    }
     titleformat_object::ptr groupScript, artistScript;
     std::string group, title, year, albumArtist;
     bool inLibrary = false;
@@ -254,8 +262,29 @@ void SVResolveAlbumForTrack(const metadb_handle_ptr &clicked, metadb_handle_list
 
 static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::string &albumArtist);
 
+// A streamed song: the artists come from the service's dictionaries, the album artist first.
+static NSString *SVRemoteArtistTarget(const metadb_handle_ptr &h) {
+    NSString *path = SVToNS(h->get_path());
+    NSDictionary *album = SVRemoteAlbumContainingPath(path);
+    if (!album) return nil;
+    SVArtistLibrary *lib = [SVArtistLibrary shared];
+    NSString *albumArtist = [album[@"artist"] isKindOfClass:[NSString class]] ? album[@"artist"] : @"";
+    if (albumArtist.length && !artistnames::isVariousArtists(SVToStd(albumArtist)) && [lib trackCountForArtist:albumArtist] > 0)
+        return albumArtist;
+    NSString *trackArtist = nil;
+    for (NSDictionary *track in [album[@"tracks"] isKindOfClass:[NSArray class]] ? album[@"tracks"] : @[]) {
+        if ([track isKindOfClass:[NSDictionary class]] && [track[@"path"] isEqual:path] &&
+            [track[@"artist"] isKindOfClass:[NSString class]]) { trackArtist = track[@"artist"]; break; }
+    }
+    const auto parts = artistnames::splitArtists(SVToStd(trackArtist ?: @""));
+    if (parts.empty() || artistnames::isVariousArtists(parts[0])) return nil;
+    NSString *first = SVToNS(parts[0]);
+    return [lib trackCountForArtist:first] > 0 ? first : nil;
+}
+
 NSString *SVArtistTargetForTrack(const metadb_handle_ptr &h) {
     try {
+        if (shellcore::isRemotePath(h->get_path())) return SVRemoteArtistTarget(h);
         std::string artist, album;
         SVPlaylistAlbumInfo(h, artist, album);
         return SVPlaylistIndexedArtist(h, artist);
@@ -343,14 +372,22 @@ static NSString *SVPlaylistIndexedArtist(const metadb_handle_ptr &h, const std::
     [menu addItem:[NSMenuItem separatorItem]];
 
     std::string artist, album;
+    BOOL streamed = NO;
     try {
-        SVPlaylistAlbumInfo(_handles[0], artist, album);
-        if (canOpenArtist) _artistTarget = SVPlaylistIndexedArtist(_handles[0], artist);
+        streamed = shellcore::isRemotePath(_handles[0]->get_path());
+        if (streamed) {
+            // No tags: the Bandcamp album listing the song stands in for %album%.
+            if (SVRemoteAlbumContainingPath(SVToNS(_handles[0]->get_path()))) album = "streamed";
+            if (canOpenArtist) _artistTarget = SVRemoteArtistTarget(_handles[0]);
+        } else {
+            SVPlaylistAlbumInfo(_handles[0], artist, album);
+            if (canOpenArtist) _artistTarget = SVPlaylistIndexedArtist(_handles[0], artist);
+        }
     } catch (...) {}
     [self addItem:@"Go to Album" action:@selector(goToAlbum:)
           enabled:canOpenAlbum && _handles.get_count() == 1 && !album.empty() to:menu];
     [self addItem:@"Go to Artist" action:@selector(goToArtist:) enabled:_artistTarget != nil to:menu];
-    [self addItem:@"Show in Finder" action:@selector(showInFinder:) enabled:YES to:menu];
+    [self addItem:@"Show in Finder" action:@selector(showInFinder:) enabled:!SVAllHandlesRemote(_handles) to:menu];
     [menu addItem:[NSMenuItem separatorItem]];
 
     // foobar2000's menu is built only when the submenu opens (menuNeedsUpdate:).

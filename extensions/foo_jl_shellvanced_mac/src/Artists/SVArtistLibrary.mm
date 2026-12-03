@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ArtistIndexCore.h"
+#include "../../../../shared/jl_remote_albums_api.h"   // after the SDK include
 
 NSNotificationName const SVArtistLibraryDidChangeNotification = @"SVArtistLibraryDidChangeNotification";
 
@@ -24,8 +25,35 @@ struct Snapshot {
     metadb_handle_list handles;
     std::vector<std::string> handleAlbums;  // parallel to handles
     std::vector<std::string> handleDates;   // parallel to handles
+    size_t localCount = 0;                  // handles [0, localCount) are library items, the rest streamed-only tracks
     std::map<std::string, artistindex::CoArtistInfo> coArtists;
 };
+
+// A streamed-only song of the Bandcamp component (local = NO), taken on the main thread.
+struct RemoteRow {
+    std::string path, albumArtist, artist, album, year;
+};
+
+std::string Str(id v) { return [v isKindOfClass:[NSString class]] ? std::string([(NSString *)v UTF8String] ?: "") : std::string(); }
+
+// Album artist, artist, album and year come from the dictionaries (an album's title, artist and year are the
+// local album's when it matched, so a matched album folds into the library's). Local songs are already library items.
+std::vector<RemoteRow> RemoteRows() {
+    std::vector<RemoteRow> rows;
+    for (NSDictionary *album in jl_remote_albums_list()) {
+        if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
+        const std::string albumArtist = Str(album[@"artist"]), title = Str(album[@"title"]), year = Str(album[@"year"]);
+        for (NSDictionary *track in album[@"tracks"]) {
+            if (![track isKindOfClass:[NSDictionary class]]) continue;
+            if ([track[@"local"] respondsToSelector:@selector(boolValue)] && [track[@"local"] boolValue]) continue;
+            std::string path = Str(track[@"path"]);
+            if (path.empty()) continue;
+            std::string artist = Str(track[@"artist"]);
+            rows.push_back({path, albumArtist, artist.empty() ? albumArtist : artist, title, year});
+        }
+    }
+    return rows;
+}
 
 NSString *NS(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
 
@@ -80,8 +108,13 @@ private:
 
 - (void)start {
     _listener = std::make_unique<SVLibraryListener>(self);
+    // The service posts this whenever its albums change; rebuilding does not call back into it.
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remoteAlbumsDidChange:)
+                                                 name:JL_REMOTE_ALBUMS_CHANGED_NOTIFICATION object:nil];
     [self rebuildNow];
 }
+
+- (void)remoteAlbumsDidChange:(NSNotification *)note { [self scheduleRebuild]; }
 
 - (NSArray<NSString *> *)artistNames { return _names; }
 
@@ -101,6 +134,9 @@ private:
     } catch (...) {
         return;
     }
+    // Main thread, together with the library items: the service's calls are main thread only.
+    std::vector<RemoteRow> remote;
+    try { remote = RemoteRows(); } catch (...) {}
     const NSUInteger serial = ++_buildSerial;
     std::atomic<NSUInteger> *latest = &_buildSerial;  // singleton lives forever
 
@@ -108,13 +144,27 @@ private:
         if (latest->load() != serial) return;  // superseded while queued: skip the work
         auto snap = std::make_shared<Snapshot>();
         snap->handles = all;
+        snap->localCount = all.get_count();
+        std::vector<RemoteRow> usable;   // remote rows that got a handle
+        try {
+            auto db = metadb::get();
+            usable.reserve(remote.size());
+            for (const RemoteRow &r : remote) {
+                metadb_handle_ptr h = db->handle_create(r.path.c_str(), 0);
+                if (h.is_empty()) continue;   // rows and handles stay parallel
+                snap->handles.add_item(h);
+                usable.push_back(r);
+            }
+        } catch (...) {
+            return;
+        }
         try {
             // \x01 separates fields (never occurs in tags).
             auto script = titleformat_compiler::get()->compile_force(
                 "%album artist%$char(1)%artist%$char(1)%album%$char(1)%date%");
             std::vector<artistindex::TrackRow> rows;
             const size_t n = all.get_count();
-            rows.reserve(n);
+            rows.reserve(n + usable.size());
             snap->handleAlbums.reserve(n);
             snap->handleDates.reserve(n);
             pfc::string8 out;
@@ -130,6 +180,12 @@ private:
                 rows.push_back({parts[0], parts[1], parts[2], parts[3], i});
                 snap->handleAlbums.push_back(parts[2]);
                 snap->handleDates.push_back(parts[3]);
+            }
+            for (size_t j = 0; j < usable.size(); j++) {
+                const RemoteRow &r = usable[j];
+                rows.push_back({r.albumArtist, r.artist, r.album, r.year, n + j});
+                snap->handleAlbums.push_back(r.album);
+                snap->handleDates.push_back(r.year);
             }
             snap->entries = artistindex::buildIndex(rows);
             snap->coArtists = artistindex::buildCoArtists(rows);
@@ -164,13 +220,18 @@ private:
     metadb_handle_list out;
     const auto *e = [self entryForName:name];
     if (!e) return out;
-    for (size_t idx : e->trackIndices) out.add_item(_snapshot->handles[idx]);
+    metadb_handle_list streamed;   // the service lists them in album and track order: kept as is, after the library's
+    for (size_t idx : e->trackIndices) {
+        if (idx < _snapshot->localCount) out.add_item(_snapshot->handles[idx]);
+        else streamed.add_item(_snapshot->handles[idx]);
+    }
     try {
         static titleformat_object::ptr sorter;
         if (sorter.is_empty())
             titleformat_compiler::get()->compile_force(sorter, "%date%|%album%|%discnumber%|%tracknumber%");
         metadb_handle_list_helper::sort_by_format(out, sorter, nullptr);
     } catch (...) {}
+    out.add_items(streamed);
     return out;
 }
 
@@ -203,6 +264,7 @@ private:
         auto script = titleformat_compiler::get()->compile_force("%title%");
         pfc::string8 out;
         for (size_t idx : e->trackIndices) {
+            if (idx >= _snapshot->localCount) continue;   // streamed songs: no tag lookups, nothing leaves the Mac
             out.reset();
             _snapshot->handles[idx]->format_title(nullptr, out, script, nullptr);
             if (out.length()) [titles addObject:[NSString stringWithUTF8String:out.c_str()] ?: @""];
@@ -237,8 +299,8 @@ private:
     if (!e) return out;
     std::vector<artistindex::CoverProbeRow> rows;
     rows.reserve(e->trackIndices.size());
-    for (size_t idx : e->trackIndices)
-        rows.push_back({_snapshot->handleAlbums[idx], _snapshot->handleDates[idx], idx});
+    for (size_t idx : e->trackIndices)   // streamed songs have no local art to probe
+        if (idx < _snapshot->localCount) rows.push_back({_snapshot->handleAlbums[idx], _snapshot->handleDates[idx], idx});
     for (size_t idx : artistindex::coverProbeOrder(rows, 6)) out.add_item(_snapshot->handles[idx]);
     return out;
 }
@@ -247,7 +309,7 @@ private:
     const auto *e = [self entryForName:name];
     if (!e || e->newestAlbum.empty()) return metadb_handle_ptr();
     for (size_t idx : e->trackIndices)
-        if (_snapshot->handleAlbums[idx] == e->newestAlbum) return _snapshot->handles[idx];
+        if (idx < _snapshot->localCount && _snapshot->handleAlbums[idx] == e->newestAlbum) return _snapshot->handles[idx];
     return metadb_handle_ptr();
 }
 

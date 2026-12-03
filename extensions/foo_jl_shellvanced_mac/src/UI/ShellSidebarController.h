@@ -12,7 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)sidebar:(ShellSidebarController *)sidebar didChooseDestination:(const shellcore::Destination &)destination;
 @end
 
-// Source-list sidebar: fixed "Albums" row, "Your Library" header with a +
+// Source-list sidebar: fixed "Albums" row (and "Bandcamp" when that component
+// is installed), "Your Library" header with a +
 // button and [Playlists] [Artists] filter chips, then playlist rows (every
 // playlist except "Now Playing") and the artists section.
 @interface ShellSidebarController : NSViewController

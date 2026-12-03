@@ -100,5 +100,24 @@ int main() {
         CHECK(coverProbeOrder(p, 2) == (std::vector<size_t>{4, 1}), "capped");
         CHECK(coverProbeOrder({}, 6).empty(), "empty");
     }
+    g_context = "remote rows";
+    {
+        // Library tracks first (0, 1), then the streamed-only tracks of two albums (2..4): one album also
+        // owned locally (a matched purchase), one only on Bandcamp.
+        std::vector<TrackRow> r = {
+            {"Armec", "Armec", "Replication EP", "2019", 0}, {"Armec", "Armec", "Replication EP", "2019", 1},
+            {"Armec", "Armec", "Replication EP", "2019", 2},
+            {"Armec", "Armec", "Streamed Only", "2021", 3}, {"Fele", "Fele", "Fele Solo", "2022", 4},
+        };
+        auto idx = buildIndex(r);
+        CHECK_EQ(idx.size(), 2, "streamed-only artist appears");
+        if (idx.size() == 2) {
+            CHECK(idx[0].name == "Armec" && idx[1].name == "Fele", "Armec and Fele");
+            CHECK_EQ(idx[0].ownedAlbums.size(), 2, "matched album is not counted twice");
+            CHECK(idx[0].trackIndices == (std::vector<size_t>{0, 1, 2, 3}), "local and streamed tracks, no repeats");
+            CHECK(idx[0].newestAlbum == "Streamed Only", "newest album can be streamed");
+            CHECK(idx[1].ownedAlbums == std::vector<std::string>{"Fele Solo"}, "Fele owns the streamed album");
+        }
+    }
     TEST_MAIN_END();
 }

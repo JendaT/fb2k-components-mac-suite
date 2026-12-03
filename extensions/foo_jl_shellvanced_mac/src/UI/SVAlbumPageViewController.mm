@@ -19,6 +19,7 @@
 #include "../Core/PlaylistPageCore.h"
 #include "../Integration/ShellPlaylists.h"
 #include "../Integration/SVRatingCommand.h"
+#include "../Integration/SVRemoteAlbums.h"
 #import "SVPlaylistPageViews.h"
 #import "SVPlaylistPageMenu.h"   // SVPlaylistPageIsShutDown
 #import "../Artists/SVArtistLibrary.h"
@@ -530,7 +531,10 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 - (void)scanLibraryForKey:(NSString *)key title:(NSString *)title artist:(NSString *)artist year:(NSString *)year exactYear:(BOOL)exactYear token:(NSUInteger)token {
     metadb_handle_list all;
     try { library_manager::get()->get_all_items(all); } catch (...) {}
-    if (all.get_count() == 0) { [self reportUnresolved:key token:token]; return; }
+    if (all.get_count() == 0) {
+        if (![self showRemoteAlbumForKey:key]) [self reportUnresolved:key token:token];
+        return;
+    }
 
     const std::string wantTitle = SVToStd(title), wantArtist = SVToStd(artist), wantYear = SVToStd(year);
     auto tokenBox = _tokenBox;
@@ -572,10 +576,32 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
         dispatch_async(dispatch_get_main_queue(), ^{
             SVAlbumPageViewController *s = weakSelf;
             if (!s || token != s->_token) return;
-            if (found.get_count() == 0) { [s reportUnresolved:key token:token]; return; }
+            if (found.get_count() == 0) {
+                if (![s showRemoteAlbumForKey:key]) [s reportUnresolved:key token:token];
+                return;
+            }
             [s applyHandles:found title:title artist:artist year:SVToNS(foundYear)];
         });
     });
+}
+
+// The library has no such album: it may be one only the Bandcamp service lists (artist, title, year).
+// Main thread, from the token-checked paths of the scan.
+- (BOOL)showRemoteAlbumForKey:(NSString *)key {
+    NSDictionary *album = SVRemoteAlbumForKey(key);
+    if (!album) return NO;
+    NSDictionary<NSString *, id> *info = SVRemoteAlbumInfo(album);
+    metadb_handle_list handles;
+    try {
+        auto db = metadb::get();
+        for (NSString *p in info[@"paths"]) {
+            metadb_handle_ptr h = db->handle_create(p.UTF8String, 0);
+            if (h.is_valid()) handles.add_item(h);
+        }
+    } catch (...) { handles.remove_all(); }
+    if (handles.get_count() == 0) return NO;
+    [self applyHandles:handles title:info[@"title"] artist:info[@"artist"] year:info[@"year"]];
+    return YES;
 }
 
 - (void)reportUnresolved:(NSString *)key token:(NSUInteger)token {
@@ -605,6 +631,11 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     [_lengths removeAllObjects];
     _ratings.clear();
 
+    // Streamed songs have no tags to read: the service's dictionaries give title, artist and length.
+    NSMutableArray<NSString *> *allPaths = [NSMutableArray arrayWithCapacity:_handles.get_count()];
+    for (t_size i = 0; i < _handles.get_count(); i++) [allPaths addObject:SVToNS(_handles[i]->get_path())];
+    NSDictionary<NSString *, NSDictionary *> *remoteTracks = SVRemoteTracksForPaths(allPaths);
+
     double total = 0;
     BOOL anyDiffers = NO;
     NSString *albumArtistFold = [self fold:artist];
@@ -622,6 +653,13 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
                 else (field == 0 ? t : (field == 1 ? a : r)).push_back(*p);
             }
             _ratings.push_back(playlistpage::parseRating(r));
+            NSDictionary *remote = remoteTracks[allPaths[i]];
+            double remoteLength = 0;
+            if (remote) {
+                if ([remote[@"title"] isKindOfClass:[NSString class]]) t = [(NSString *)remote[@"title"] UTF8String] ?: "";
+                if ([remote[@"artist"] isKindOfClass:[NSString class]]) a = [(NSString *)remote[@"artist"] UTF8String] ?: "";
+                if ([remote[@"duration"] isKindOfClass:[NSNumber class]]) remoteLength = [remote[@"duration"] doubleValue];
+            }
             if (t.empty()) {   // untagged: fall back to the file name
                 pfc::string8 fn = pfc::string_filename_ext(_handles[i]->get_path());
                 t = fn.c_str();
@@ -630,7 +668,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
             if (![[self fold:trackArtist] isEqualToString:albumArtistFold]) anyDiffers = YES;
             [_titles addObject:SVToNS(t)];
             [_artists addObject:trackArtist];
-            double len = _handles[i]->get_length();
+            double len = remote ? remoteLength : _handles[i]->get_length();
             if (len > 0) total += len;
             [_lengths addObject:SVToNS(shellcore::formatTrackLength(len))];
         }
@@ -643,11 +681,15 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     [_table scrollRowToVisible:0];
     [self updateEnabledState];
     [self loadCoverForHandle:_handles.get_count() ? _handles[0] : metadb_handle_ptr() token:_token];
+    SVRemotePreload(allPaths);   // streamed songs among them get fetched ahead of the first Play
 }
 
 // Disc, then track number (stable): the same order whether the album came from a card or a scan.
 - (metadb_handle_list)sortedByDiscAndTrack:(metadb_handle_list_cref)handles {
     const t_size n = handles.get_count();
+    // Streamed songs carry no disc / track tags; their album already comes in the service's order.
+    for (t_size i = 0; i < n; i++)
+        if (shellcore::isRemotePath(handles[i]->get_path())) return handles;
     std::vector<std::pair<int, int>> keys(n, {0, 0});
     try {
         auto script = titleformat_compiler::get()->compile_force("%discnumber%$char(1)%tracknumber%");
@@ -857,6 +899,8 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
+    if (menuItem.action == @selector(menuShowInFinder:) && [menuItem.representedObject isKindOfClass:[NSIndexSet class]])
+        return _handles.get_count() > 0 && !SVAllHandlesRemote([self handlesAtRows:menuItem.representedObject]);   // streamed: no file
     return _handles.get_count() > 0;
 }
 

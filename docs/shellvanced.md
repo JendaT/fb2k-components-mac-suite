@@ -10,6 +10,7 @@ A Spotify-style shell element: a sidebar with "Your Library" (playlists and arti
 | Album | Album page (tracks of one edition: artist + title + year) | Opened from a card; restores after relaunch by scanning the library. Rating column (stars, once a rating command exists; click to rate, click the current value to clear; hidden when narrow) refreshes on metadb changes |
 | Playlist | Playlist page (one playlist, by name) | See below. Selecting a playlist still makes it foobar's active playlist |
 | Artist | AlbumViewVanced with `setArtistFilter:` + artist header | Header: artist photo (Deezer, optionally Spotify; or round album-cover fallback), counts, Play / Shuffle |
+| Bandcamp | A second AlbumViewVanced after `setRemoteSource:YES` (`shared/jl_remote_albums_api.h`) | Only when the Bandcamp component is installed (`DestKind::Bandcamp` = 6, persisted). Row "Bandcamp" (`cloud`) under Albums in the pinned table (which has two rows then; one row otherwise, unchanged), ⌘2, ⌘F / ⌘L focus its search. `refresh_if_stale` is called each time the page opens, never from `fb2k.remoteAlbumsDidChange` (every refresh posts one). Same open-album handler as Albums. Without a `setRemoteSource:` AlbumViewVanced it shows "Install AlbumViewVanced to use this section". Saved page falls back to Albums when the service is missing |
 | Now Playing | Now Playing page (current track's cover) | Opened by PlayVanced's button (`fb2k.toggleNowPlayingView`); pressing it again, Back or Esc closes it. Posts `fb2k.nowPlayingViewDidChange` (`visible`) on every show/hide. Background tinted from the cover (saturation-weighted average, darkened to luminance ≤ 0.20). Keeps the last track after stop. Never restored at launch. Full screen is entered from PlayVanced's bar button (`fb2k.toggleNowPlayingFullScreen`, no userInfo; opens Now Playing if needed): focus mode is macOS full screen with the sidebar and top strip hidden (cover, tint and PlayVanced's bar only); its state is `fullScreen` in `fb2k.nowPlayingViewDidChange`. The button again, Esc, leaving the page, or leaving full screen by any route restores the sidebar and window as they were; the saved sidebar state is never touched by it |
 
 Visualizer bar button: PlayVanced posts `fb2k.toggleVisualizerView` (same as ⌥⌘V) and `fb2k.visualizerViewQuery` at startup; ShellVanced posts `fb2k.visualizerViewDidChange` with `visible` (page showing) and `available` (MilkVanced element registered, checked once without creating the page) when the page opens/closes, on query and on load. No message received means the button stays hidden. Bar order: mute, volume, Up Next, Now Playing, Visualizer (`waveform`), Full Screen; narrow bars hide Full Screen, Visualizer, Now Playing, Up Next in that order.
@@ -19,6 +20,13 @@ Visualizer bar button: PlayVanced posts `fb2k.toggleVisualizerView` (same as ⌥
 **`fb2k.navigateToTrack`** (posted by PlayVanced when its bar track info is clicked; `userInfo`: `path`, `target` = `album`|`artist`, `subsong`): ShellVanced resolves the handle and opens the album page (key built by `SVResolveAlbumForTrack` in `SVPlaylistPageMenu.mm`, the same grouping as AlbumViewVanced: `%album%||%date%`, `%album artist%`, "Various Artists" when several) or the artist page (`SVArtistTargetForTrack`: %album artist%, else first %artist%, when indexed); unresolved falls back to Albums. AlbumViewVanced still scrolls its grid to the track via `path`. PlayVanced activates the track's playlist just before posting, so `activePlaylistDidChange:` is ignored until the page is shown (then one main-queue turn, 3 s safety net); otherwise a playlist page would flash the track's playlist and Back would go there.
 
 Missing components show a placeholder instead of the page.
+
+**Bandcamp content in the shell** (all main thread, through `src/Integration/SVRemoteAlbums.*`; nothing changes without the component):
+- **Album page**: a key the library cannot resolve is looked up in the remote albums by artist, title and year (`shellcore::remoteAlbumMatchesKey`; the year compares as the date's first four digits; keys saved before the year existed match any year). Streamed songs take title, artist and length from the service's dictionaries and keep the service's track order. When the page shows its tracks it calls `preload` with the `bandcamp://` paths.
+- **Artist index**: the remote tracks with `local` = NO are taken on the main thread together with the library items (album artist, artist, album, year from the dictionaries) and appended after the library handles; a matched album folds into the library's by title, so album counts do not double. Rebuilt (debounced) on `fb2k.remoteAlbumsDidChange`. Streamed handles are left out of cover probes, tag-based photo evidence and the representative cover; only artist names reach the photo services, as before. Play / Shuffle on an artist page play library songs sorted by date and album, then the streamed ones in album order.
+- **Playing song**: for a `bandcamp://` path `SVResolveAlbumForTrack` returns the remote album whose tracks contain it, and `SVArtistTargetForTrack` the album artist (else the track's first artist) when indexed. The playlist row menu does the same for Go to Album / Go to Artist.
+- **Restore at launch**: remote albums arrive about 2 s after start, later than the artist index. A saved artist missing from the index, or a saved album the library cannot resolve, waits up to 10 s for them (only when the service exists, and not after the user navigated), showing Albums and keeping the saved destination meanwhile.
+- **Show in Finder** is disabled when every picked song is streamed.
 
 The **Albums** item is pinned above the scrolling library list. 🔍 in the "Your Library" header filters playlists and artists as you type (↓ moves into the results, Esc closes).
 
@@ -37,10 +45,11 @@ The **Albums** item is pinned above the scrolling library list. 🔍 in the "You
 
 | Key | Action |
 |-----|--------|
-| ⌘F / ⌘L | Focus Albums search; on a playlist page, open its filter |
+| ⌘F / ⌘L | Focus Albums (or Bandcamp) search; on a playlist page, open its filter |
 | ⌘⇧F | Open "Search in Your Library" in the sidebar (shows the sidebar if hidden) |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘1 | Albums |
+| ⌘2 | Bandcamp page (only with the Bandcamp component; otherwise the key is left alone) |
 | ⌘N | New playlist (inline rename) |
 | ⌃⌘S | Toggle sidebar |
 | ⌥⌘V | Visualizer page: open, or go back when it is open |

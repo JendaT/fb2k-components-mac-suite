@@ -23,7 +23,7 @@ namespace shellcore {
 inline constexpr const char* kNowPlayingPlaylistName = "Now Playing";
 
 // Values are persisted (shell_config::kLastDestKind): only ever append.
-enum class DestKind { Albums, Playlist, Artist, Album, NowPlaying, Visualizer };   // NowPlaying, Visualizer: never persisted
+enum class DestKind { Albums, Playlist, Artist, Album, NowPlaying, Visualizer, Bandcamp };   // NowPlaying, Visualizer: never persisted
 
 struct Destination {
     DestKind kind = DestKind::Albums;
@@ -149,6 +149,25 @@ inline std::string albumYear(const std::string& date) {
     size_t e = date.size();
     while (e > b && date[e - 1] == ' ') --e;
     return date.substr(b, e - b);
+}
+
+// True for the paths the Bandcamp component streams ("bandcamp://track/<id>").
+inline bool isRemotePath(const std::string& path) {
+    static const char prefix[] = "bandcamp://";
+    return path.compare(0, sizeof prefix - 1, prefix) == 0;
+}
+
+// Does a remote album (artist, title, year as the service lists them) answer an album page key?
+// Artist and title match exactly. A key with a year part matches that year (compared as the date's
+// first four digits when both have them, else as typed); a key saved before the year existed
+// (two parts) matches any year. A key without a separator never matches.
+inline bool remoteAlbumMatchesKey(const std::string& key, const std::string& artist,
+                                  const std::string& title, const std::string& year) {
+    if (key.find(kAlbumKeySeparator) == std::string::npos) return false;
+    if (albumKeyArtist(key) != artist || albumKeyTitle(key) != title) return false;
+    if (!albumKeyHasYear(key)) return true;
+    const std::string want = albumKeyYear(key);
+    return want == year || albumYear(want) == albumYear(year);
 }
 
 // "3:07" / "1:02:03"; negative or non-finite -> "".

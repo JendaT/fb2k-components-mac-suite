@@ -717,6 +717,8 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 ### [0.1.0] - Unreleased
 
 #### Added
+- **Bandcamp page**: With the Bandcamp component, a "Bandcamp" item under Albums (⌘2) opens your purchases; ⌘F searches; restored at launch
+- **Bandcamp artists**: Streamed-only songs join the artist list; artist pages, Play / Shuffle and album pages include them, and the playing streamed song opens its album and artist
 - **Show in Finder**: In the right-click menu of tracks on album and playlist pages.
 - **More menu**: No longer repeats Play, Add to Playback Queue and Open Containing Folder.
 - **Rating hover**: Track-row stars (album and playlist pages) fill up to the star under the pointer, like the bar; clicking a star now saves the rating (row selection no longer swallows the click) and shows it at once.

@@ -5,6 +5,7 @@
 #import "../Integration/ShellPlaylistCallbacks.h"
 #include "../Integration/ShellPlaylists.h"
 #include "../Integration/ShellConfig.h"
+#include "../Integration/SVRemoteAlbums.h"
 #include "../Core/ShellCore.h"
 #include "../fb2k_sdk.h"
 #include "../../../../shared/UpNext.h"   // after the SDK include
@@ -28,6 +29,8 @@ static NSString *const kVisualizerDidChangeNotification = @"fb2k.visualizerViewD
 static NSString *const kVisualizerQueryNotification = @"fb2k.visualizerViewQuery";          // answered with a didChange
 static NSString *const kNowPlayingQueryNotification = @"fb2k.nowPlayingViewQuery";          // answered with a didChange
 static const unsigned short kKeyCodeEscape = 53;
+
+static const NSTimeInterval kRemoteRestoreWait = 10.0;   // saved pages that exist only on Bandcamp wait this long for the service
 
 static const CGFloat kArtistHeaderHeight = 176.0;   // 128 pt photo + 2 x 24 pt padding (SVArtistHeaderView)
 
@@ -156,6 +159,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSView *_hostContainer;
     NSViewController *_albumsVC;
     NSView *_albumsView;
+    NSViewController *_bandcampVC;    // its own AlbumViewVanced, showing the Bandcamp purchases
+    NSView *_bandcampView;
     NSViewController *_playlistVC;
     NSView *_playlistView;
     NSViewController *_visualizerVC;   // MilkVanced panel
@@ -166,6 +171,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *_filteredArtist;        // artist currently applied to AlbumViewVanced (nil = none)
     NSString *_pendingArtistRestore;  // saved artist waiting for the library index to finish
     NSString *_pendingAlbumRestore;   // saved album key waiting for the library index to finish
+    NSString *_pendingRemoteAlbum;    // saved album the library lacks: waits for the Bandcamp albums
+    NSString *_remoteRestoreKey;      // album key restored at launch (may exist only on Bandcamp)
+    NSDate *_remoteRestoreDeadline;   // end of the wait for the service, nil when not restoring
+    NSUInteger _remoteRestoreToken;
     BOOL _userNavigated;
     BOOL _suppressPersist;            // restoring while the artist index is still building
 
@@ -272,6 +281,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:SVActivePlaylistDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(artistLibraryDidChange:)
                name:SVArtistLibraryDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(remoteAlbumsDidChange:)
+               name:SVRemoteAlbumsDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingRequested:)
                name:kToggleNowPlayingNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingFullScreenRequested:)
@@ -455,6 +466,26 @@ static NSView *SVMakePlaceholder(NSString *text) {
         }
     }
     return _albumsView;
+}
+
+// The Bandcamp page: a second AlbumViewVanced that lists the purchases. Without the remote-source
+// setter (an older AlbumViewVanced) it would show the library, so the placeholder stands in.
+- (NSView *)bandcampHostView {
+    if (!_bandcampView) {
+        NSViewController *vc = SVInstantiateElement(kSVGuidAlbumViewVanced, @{});
+        const BOOL capable = vc && [vc respondsToSelector:NSSelectorFromString(@"setRemoteSource:")];
+        if (!capable) console::info("[ShellVanced] AlbumViewVanced with Bandcamp support not available");
+        _bandcampVC = capable ? vc : nil;
+        _bandcampView = [self embedHosted:_bandcampVC placeholder:@"Install AlbumViewVanced to use this section"];
+        if (_bandcampVC) {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(_bandcampVC, NSSelectorFromString(@"setRemoteSource:"), YES);
+            __weak ShellVancedController *weakSelf = self;
+            SVSetOpenAlbumHandler(_bandcampVC, ^(NSDictionary<NSString *, id> *album) {
+                [weakSelf openAlbumFromGrid:album];
+            });
+        }
+    }
+    return _bandcampView;
 }
 
 - (SVAlbumPageViewController *)albumPage {
@@ -692,6 +723,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 // The album is gone from the library (retagged / removed) or never existed.
 - (void)albumUnresolved:(NSString *)key {
+    // Restored at launch, before the Bandcamp albums arrived: keep the saved page and look again when they do.
+    if (!_userNavigated && [key isEqualToString:_remoteRestoreKey] && _remoteRestoreDeadline &&
+        [_remoteRestoreDeadline timeIntervalSinceNow] > 0 && SVRemoteAlbumsAvailable()) {
+        _pendingRemoteAlbum = key;
+    }
     Destination d{DestKind::Album, SVToStd(key)};
     auto cur = _history.current();
     BOOL wasCurrent = cur && *cur == d;
@@ -727,10 +763,48 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (!_pendingArtistRestore) return;
     if (names.count == 0) return;   // still empty (empty library or not built yet)
     NSString *pending = _pendingArtistRestore;
-    _pendingArtistRestore = nil;
     if (!_userNavigated && [names containsObject:pending]) {
+        _pendingArtistRestore = nil;
         [self navigateTo:Destination{DestKind::Artist, SVToStd(pending)}];
+        return;
     }
+    // Not indexed (yet): a Bandcamp-only artist shows up once the service's albums have arrived.
+    if ([self remoteRestoreWaiting]) return;
+    _pendingArtistRestore = nil;
+}
+
+#pragma mark Restore waits for Bandcamp
+
+- (BOOL)remoteRestoreWaiting {
+    return !_userNavigated && _remoteRestoreDeadline && [_remoteRestoreDeadline timeIntervalSinceNow] > 0 &&
+           SVRemoteAlbumsAvailable();
+}
+
+// Starts the wait for the remote albums for a page restored at launch (only when the service exists).
+- (void)beginRemoteRestoreWait {
+    _remoteRestoreDeadline = [NSDate dateWithTimeIntervalSinceNow:kRemoteRestoreWait];
+    const NSUInteger token = ++_remoteRestoreToken;
+    __weak ShellVancedController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kRemoteRestoreWait + 0.1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf endRemoteRestoreWait:token];
+    });
+}
+
+- (void)endRemoteRestoreWait:(NSUInteger)token {
+    if (token != _remoteRestoreToken) return;
+    _remoteRestoreDeadline = nil;
+    _remoteRestoreKey = nil;
+    _pendingRemoteAlbum = nil;
+    if (_pendingArtistRestore && [SVArtistLibrary shared].artistNames.count > 0) _pendingArtistRestore = nil;   // never showed up
+}
+
+// The service's albums or status changed. Only looks; it must never ask the service to refresh.
+- (void)remoteAlbumsDidChange:(NSNotification *)note {
+    if (!_pendingRemoteAlbum) return;
+    if (_userNavigated || !SVRemoteAlbumForKey(_pendingRemoteAlbum)) return;
+    NSString *key = _pendingRemoteAlbum;
+    _pendingRemoteAlbum = nil;
+    [self navigateTo:Destination{DestKind::Album, SVToStd(key)}];
 }
 
 #pragma mark Navigation
@@ -741,8 +815,13 @@ static NSView *SVMakePlaceholder(NSString *text) {
     Destination d{DestKind::Albums, ""};
     NSString *deferred = nil;
     NSString *deferredAlbum = nil;
+    if (kind == (int64_t)DestKind::Bandcamp && SVRemoteAlbumsAvailable()) d = {DestKind::Bandcamp, ""};   // else Albums
+    const BOOL remoteService = SVRemoteAlbumsAvailable();
+    _remoteRestoreKey = nil;
+    _remoteRestoreDeadline = nil;
     if (kind == (int64_t)DestKind::Album && name.find(shellcore::kAlbumKeySeparator) != std::string::npos) {
         // Resolved by a library scan when the page opens; wait for the index like the artist restore does.
+        if (remoteService) { _remoteRestoreKey = SVToNS(name); [self beginRemoteRestoreWait]; }   // may exist only on Bandcamp
         if ([SVArtistLibrary shared].artistNames.count > 0) d = {DestKind::Album, name};
         else deferredAlbum = SVToNS(name);
     }
@@ -758,12 +837,21 @@ static NSView *SVMakePlaceholder(NSString *text) {
             // The artist index builds in the background: open Albums now and
             // jump to the artist when it arrives (unless the user navigates first).
             deferred = artist;
+            if (remoteService) [self beginRemoteRestoreWait];
+        } else if (remoteService) {
+            // Maybe a Bandcamp-only artist: the index gets it once the service's albums have arrived.
+            deferred = artist;
+            [self beginRemoteRestoreWait];
         }
     }
     _suppressPersist = deferred != nil || deferredAlbum != nil;   // keep the saved destination until the index arrives
+    NSString *waitKey = _remoteRestoreKey;   // navigateTo: below must not end the wait
+    NSDate *waitUntil = _remoteRestoreDeadline;
     [self navigateTo:d];
     _suppressPersist = NO;
     _userNavigated = NO;   // restoring is not the user navigating
+    _remoteRestoreKey = waitKey;
+    _remoteRestoreDeadline = waitUntil;
     _pendingArtistRestore = deferred;      // after navigateTo:, which clears it
     _pendingAlbumRestore = deferredAlbum;
 }
@@ -772,6 +860,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _userNavigated = YES;
     _pendingArtistRestore = nil;
     _pendingAlbumRestore = nil;
+    _pendingRemoteAlbum = nil;
     _history.push(d);
     [self showCurrent];
 }
@@ -846,6 +935,19 @@ static NSView *SVMakePlaceholder(NSString *text) {
             [self showHostView:[self albumsHostView]];
             [self applyArtistPage:nil];
             break;
+        case DestKind::Bandcamp: {
+            if (!SVRemoteAlbumsAvailable()) {   // the component went away (history entry from this session, or a saved page)
+                _history.remove(d);
+                _history.push({DestKind::Albums, ""});
+                [self showCurrent];
+                return;
+            }
+            [self showHostView:[self bandcampHostView]];
+            [self applyArtistPage:nil];
+            _artistHeader.hidden = YES;
+            SVRemoteRefreshIfStale();   // every time the page opens (never from the change notification)
+            break;
+        }
         case DestKind::NowPlaying:
             [self showHostView:[self nowPlayingHostView]];
             [self applyArtistPage:nil];
@@ -879,6 +981,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     if (d.kind == DestKind::Album) title = SVToNS(shellcore::albumKeyTitle(d.name));
     else if (d.kind == DestKind::NowPlaying) title = @"Now Playing";   // the album name is on the page itself
     else if (d.kind == DestKind::Visualizer) title = @"Visualizer";
+    else if (d.kind == DestKind::Bandcamp) title = @"Bandcamp";
     else if (d.kind != DestKind::Albums) title = SVToNS(d.name);
     if (d.kind == DestKind::Playlist) {
         t_size idx = SVFindPlaylistExact(d.name);
@@ -895,7 +998,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 }
 
 - (void)persistDestination:(const Destination &)d {
-    if (_suppressPersist || _pendingArtistRestore || _pendingAlbumRestore) return;
+    if (_suppressPersist || _pendingArtistRestore || _pendingAlbumRestore || _pendingRemoteAlbum) return;
     if (d.kind == DestKind::NowPlaying || d.kind == DestKind::Visualizer) return;   // launch never reopens these pages
     shell_config::setInt(shell_config::kLastDestKind, (int64_t)d.kind);
     shell_config::setString(shell_config::kLastDestName, d.name.c_str());
@@ -1205,7 +1308,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *key = event.charactersIgnoringModifiers.lowercaseString;
     if (key.length != 1) return NO;
 
-    // ⌘[ ⌘] ⌘N ⌘1 belong to the text field being edited (rename, search, ...).
+    // ⌘[ ⌘] ⌘N ⌘1 ⌘2 belong to the text field being edited (rename, search, ...).
     NSResponder *fr = self.view.window.firstResponder;
     BOOL typing = [fr isKindOfClass:[NSTextView class]] &&
         (((NSTextView *)fr).isFieldEditor || ((NSTextView *)fr).isEditable);
@@ -1221,6 +1324,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
         if ([key isEqualToString:@"["]) { [self goBack]; return YES; }
         if ([key isEqualToString:@"]"]) { [self goForward]; return YES; }
         if ([key isEqualToString:@"1"]) { [self navigateTo:Destination{DestKind::Albums, ""}]; return YES; }
+        if ([key isEqualToString:@"2"] && SVRemoteAlbumsAvailable()) {   // without Bandcamp the key is left alone
+            [self navigateTo:Destination{DestKind::Bandcamp, ""}];
+            return YES;
+        }
         if ([key isEqualToString:@"n"]) {
             [self exitFocusModeForced:YES];
             if (_sidebarItem.isCollapsed) _sidebarItem.collapsed = NO;
@@ -1255,8 +1362,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)focusSearch {
     auto cur = _history.current();
-    if (!cur || cur->kind != DestKind::Albums || !_albumsView) return;
-    NSSearchField *field = SVFirstVisibleSearchField(_albumsView);
+    if (!cur) return;
+    NSView *page = cur->kind == DestKind::Albums ? _albumsView : (cur->kind == DestKind::Bandcamp ? _bandcampView : nil);
+    if (!page) return;
+    NSSearchField *field = SVFirstVisibleSearchField(page);
     if (!field) return;
     [self.view.window makeFirstResponder:field];
     [field selectText:nil];
