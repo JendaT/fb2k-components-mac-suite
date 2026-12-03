@@ -39,6 +39,15 @@ void PlayVancedCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
     });
 }
 
+void PlayVancedCallbackManager::onPlaybackStarting(play_control::t_track_command command) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        std::lock_guard<std::mutex> lock(g_controllersMutex);
+        for (PlayVancedController *c in g_controllers) {
+            [c handlePlaybackStarting:command];
+        }
+    });
+}
+
 void PlayVancedCallbackManager::onPlaybackStop(play_control::t_stop_reason reason) {
     {
         std::lock_guard<std::mutex> lock(m_trackMutex);
@@ -149,7 +158,8 @@ NSArray<PlayVancedController *> *PlayVancedCallbackManager_controllers(void) {
 class playvanced_play_callback : public play_callback_static {
 public:
     unsigned get_flags() override {
-        return flag_on_playback_new_track |
+        return flag_on_playback_starting |
+               flag_on_playback_new_track |
                flag_on_playback_stop |
                flag_on_playback_pause |
                flag_on_playback_time |
@@ -177,7 +187,9 @@ public:
         PlayVancedCallbackManager::instance().onPlaybackSeek(p_time);
     }
 
-    void on_playback_starting(play_control::t_track_command p_command, bool p_paused) override {}
+    void on_playback_starting(play_control::t_track_command p_command, bool p_paused) override {
+        PlayVancedCallbackManager::instance().onPlaybackStarting(p_command);
+    }
     void on_playback_edited(metadb_handle_ptr p_track) override {}
     void on_playback_dynamic_info(const file_info& p_info) override {}
     void on_playback_dynamic_info_track(const file_info& p_info) override {}

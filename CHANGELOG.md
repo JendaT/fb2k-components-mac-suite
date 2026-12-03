@@ -673,7 +673,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Open-album handler**: Click opens an album page in ShellVanced; double-click plays
 - **Bandcamp albums**: `setRemoteSource:` shows the Bandcamp component's purchases as their own page (search by title and artist, status text when empty, refreshed when shown).
 - **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
-- **Preload**: Opening an album inline preloads its streamed songs.
+- **Preload**: Clicking or playing an album preloads its streamed songs.
 
 #### Changed
 - **Album stars**: Display-only average of rated tracks; rate tracks individually
@@ -698,6 +698,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
 - **Keyboard shortcuts**: Space, ⌘←/→, ⌘↑/↓, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next
 - **Shortcut hints**: Holding ⌘ shows each bar button's shortcut under it, only when it would work
+- **Loading state**: While a streamed song opens, the bar shows its cover, title and "Loading…" instead of "Nothing queued".
 - **Queue feedback**: Up Next pulses and shows "Added N tracks to queue"
 
 #### Changed
@@ -800,7 +801,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 #### Added
 - **Login**: Preferences > Tools > Bandcamp; stored only in the macOS Keychain.
 - **Collection**: Your purchases, cached on disk and refreshed in the background.
-- **Streaming**: Songs of an opened album and the next song are preloaded, so they start without the usual wait.
+- **Streaming**: Songs of a clicked album and the next song are preloaded, so they start without the usual wait.
 - **Local files first**: A purchased song plays from your library when you have it, else it streams.
 - **Covers**: Album art for streamed songs.
 - **Names**: Track numbers, "Artist - Title" credits, "V.A" and double purchases of one release are cleaned up; the raw names stay saved.

@@ -720,6 +720,7 @@ static NSNumber *selectionKey(Section section, size_t index) {
     try {
         t_size np = [self validatedNowPlayingForRows:[NSIndexSet indexSetWithIndex:(NSUInteger)row]];
         if (np == pfc_infinite) { [self reloadNow]; return; }
+        playlist_manager::get()->playlist_set_focus_item(np, _rows[row].index);   // the bar shows it while it opens
         upnext::fb::detail::playItemPreservingQueue(np, _rows[row].index);
     } catch (...) {}
 }

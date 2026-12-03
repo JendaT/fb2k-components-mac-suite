@@ -643,7 +643,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     _trackInfo = trackInfo;
     if (trackInfo) {
         _titleLabel.stringValue = trackInfo.title ?: @"";
-        _artistLabel.stringValue = trackInfo.artist ?: @"";
+        _artistLabel.stringValue = [self artistLineText];
         [self updateRatingDisplayWithRating:[self ratingFromString:trackInfo.rating]];
     } else {
         _titleLabel.stringValue = @"";
@@ -659,12 +659,12 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 - (void)updatePlaceholderState {
     const BOOL placeholder = (_trackInfo == nil && !_isPlaying);
     if (placeholder) {
-        _titleLabel.stringValue = @"Nothing queued";
+        _titleLabel.stringValue = _statusText ?: @"Nothing queued";
         _titleLabel.textColor = [fb2k_ui::secondaryTextColor() colorWithAlphaComponent:0.6];
         _titleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightRegular];
         _artistLabel.stringValue = @"";
         if (!_artworkImage) _artworkView.image = [ArtworkFetcher placeholderImageOfSize:kArtSize];
-        _artworkView.alphaValue = 0.45;
+        _artworkView.alphaValue = _artworkImage ? 1.0 : 0.45;
     } else {
         if (!_isTrackInfoHovering) _titleLabel.textColor = fb2k_ui::textColor();
         _titleLabel.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold];
@@ -734,6 +734,17 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     }
     _elapsedLabel.stringValue = [self formatTime:playbackPosition];
     _remainingLabel.stringValue = [self formatTime:_trackDuration];
+}
+
+- (void)setStatusText:(NSString *)statusText {
+    _statusText = [statusText copy];
+    if (_trackInfo) _artistLabel.stringValue = [self artistLineText];
+    [self updatePlaceholderState];
+    [self setNeedsLayout:YES];
+}
+
+- (NSString *)artistLineText {
+    return _statusText.length > 0 ? _statusText : (_trackInfo.artist ?: @"");
 }
 
 - (void)setIsPlaying:(BOOL)isPlaying {

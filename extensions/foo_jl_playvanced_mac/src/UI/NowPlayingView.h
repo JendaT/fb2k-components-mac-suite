@@ -33,6 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) double playbackPosition;
 @property (nonatomic, assign) double trackDuration;
 @property (nonatomic, assign) BOOL isPlaying;
+// "Loading…" while a song opens: replaces the artist, or "Nothing queued" when no track is shown.
+@property (nonatomic, copy, nullable) NSString *statusText;
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, assign) float volume;
 // 0=Default, 1=RepeatAll, 2=RepeatOne, 3=Random, 4=Shuffle(tracks), 5=Shuffle(albums), 6=Shuffle(folders)

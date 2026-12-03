@@ -15,6 +15,7 @@
     UpNextPopoverController *_upNext;
     metadb_handle_ptr   _currentTrack;
     NSString           *_currentPath;
+    NSUInteger          _startToken;   // bumped when a song starts opening, plays or stops
 
     titleformat_object::ptr _tfTitle;
     titleformat_object::ptr _tfArtist;
@@ -176,10 +177,50 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 #pragma mark - Playback Callbacks
 
+// The song being opened, when it is certain: Now Playing's focused item (set by every way of
+// playing it). Next, Previous, shuffle and queued songs are not known before they open.
+static metadb_handle_ptr openingTrack(play_control::t_track_command command) {
+    metadb_handle_ptr track;
+    try {
+        auto pm = playlist_manager::get();
+        const bool picked = command == play_control::track_command_settrack;
+        const bool plain = command == play_control::track_command_play || command == play_control::track_command_default;
+        if (!picked && !(plain && pm->queue_get_count() == 0)) return track;
+        const t_size np = pm->find_playlist(upnext::kNowPlayingName);
+        if (np == pfc_infinite || pm->get_playing_playlist() != np) return track;
+        const t_size focus = pm->playlist_get_focus_item(np);
+        if (focus != pfc_infinite) pm->playlist_get_item_handle(track, np, focus);
+    } catch (...) {}
+    return track;
+}
+
+// A song is being opened. Streamed ones can take a while: show the song and "Loading…".
+- (void)handlePlaybackStarting:(play_control::t_track_command)command {
+    const NSUInteger token = ++_startToken;
+    _barView.statusText = @"";
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s || s->_startToken != token) return;
+        metadb_handle_ptr track = openingTrack(command);
+        if (track.is_empty() || s->_currentTrack != track) {
+            s->_currentTrack.release();
+            s->_currentPath = nil;
+            [s->_barView clearDisplay];
+        }
+        s->_barView.statusText = @"Loading…";
+        if (track.is_empty()) return;
+        if (track->is_info_loaded_async()) [s showTrackInfoForHandle:track];
+        else [s showArtworkForPath:[NSString stringWithUTF8String:track->get_path()]];
+    });
+}
+
 - (void)handleNewTrack:(metadb_handle_ptr)track {
     if (!track.is_valid()) return;
+    ++_startToken;
 
     _barView.isPlaying = YES;
+    _barView.statusText = nil;
     _barView.isPaused = playback_control::get()->is_paused();
     _barView.playbackPosition = 0;
     [self showTrackInfoForHandle:track];
@@ -188,6 +229,8 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)handlePlaybackStop {
+    ++_startToken;
+    _barView.statusText = nil;
     _currentTrack.release();
     _currentPath = nil;
     [_barView clearDisplay];
@@ -271,6 +314,11 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
         }
     });
 
+    [self showArtworkForPath:path];
+}
+
+- (void)showArtworkForPath:(NSString *)path {
+    _currentPath = path;
     __weak typeof(self) weakSelfArtwork = self;
     [[ArtworkFetcher sharedFetcher] fetchArtworkForPath:path completion:^(NSImage *image) {
         __strong typeof(weakSelfArtwork) strongSelf = weakSelfArtwork;

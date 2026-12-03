@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface PlayVancedController : NSViewController
 
 - (void)handleNewTrack:(metadb_handle_ptr)track;
+- (void)handlePlaybackStarting:(play_control::t_track_command)command;
 - (void)handlePlaybackStop;
 - (void)handlePlaybackPause:(BOOL)paused;
 - (void)handlePlaybackTime:(double)time;

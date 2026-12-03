@@ -17,6 +17,7 @@ public:
 #endif
 
     void onPlaybackNewTrack(metadb_handle_ptr track);
+    void onPlaybackStarting(play_control::t_track_command command);
     void onPlaybackStop(play_control::t_stop_reason reason);
     void onPlaybackPause(bool paused);
     void onPlaybackTime(double time);
