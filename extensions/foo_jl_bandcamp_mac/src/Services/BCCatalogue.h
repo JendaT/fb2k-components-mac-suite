@@ -19,6 +19,7 @@ extern NSNotificationName const BCCatalogueDidChangeNotification;
 
 @property (readonly) NSArray<BCAlbum *> *albums;
 @property (readonly) NSString *statusText;      // "" when fine
+@property (readonly) BOOL refreshing;
 
 - (nullable BCSong *)songForPath:(NSString *)path;
 

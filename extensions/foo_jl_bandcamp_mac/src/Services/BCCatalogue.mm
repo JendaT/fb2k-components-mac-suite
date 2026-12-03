@@ -114,6 +114,11 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     return text;
 }
 
+- (BOOL)refreshing {
+    [_lock lock]; const BOOL r = _refreshing; [_lock unlock];
+    return r;
+}
+
 - (BCSong *)songForPath:(NSString *)path {
     [_lock lock]; BCSong *s = _byPath[path]; [_lock unlock];
     return s;

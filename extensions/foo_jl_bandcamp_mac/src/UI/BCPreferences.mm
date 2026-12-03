@@ -77,8 +77,10 @@
     y += 32;
 
     _status = JLCreateHelperText(@"");
-    _status.frame = NSMakeRect(fieldX, y, 340, 14);
+    _status.font = [NSFont systemFontOfSize:12];
+    _status.frame = NSMakeRect(fieldX, y, 340, 16);
     [self.view addSubview:_status];
+    if (BCCredentials.isConfigured) [self showCatalogueStatus];
     y += 24;
 
     NSTextField *help = [NSTextField wrappingLabelWithString:
@@ -95,8 +97,28 @@
     _passField.placeholderString = BCCredentials.password.length ? @"(stored in Keychain)" : @"";
 }
 
+- (void)showStatus:(NSString *)text color:(NSColor *)color {
+    _status.stringValue = text;
+    _status.textColor = color;
+}
+
 - (void)catalogueChanged:(NSNotification *)note {
-    if (BCCredentials.isConfigured) _status.stringValue = BCCatalogue.shared.statusText;
+    // A running login test keeps its own text.
+    if (BCCredentials.isConfigured && _saveButton.enabled) [self showCatalogueStatus];
+}
+
+- (void)showCatalogueStatus {
+    BCCatalogue *catalogue = BCCatalogue.shared;
+    NSString *problem = catalogue.statusText;
+    const NSUInteger count = catalogue.albums.count;
+    if (catalogue.refreshing) {
+        [self showStatus:@"Loading your collection…" color:NSColor.secondaryLabelColor];
+    } else if (problem.length) {
+        [self showStatus:problem color:BCCredentials.isConfigured ? NSColor.systemRedColor : NSColor.secondaryLabelColor];
+    } else {
+        [self showStatus:[NSString stringWithFormat:@"✓ Connected: %lu album%@", (unsigned long)count, count == 1 ? @"" : @"s"]
+                   color:NSColor.systemGreenColor];
+    }
 }
 
 static NSString *Trimmed(NSString *s) {
@@ -113,10 +135,10 @@ static NSString *TextForFailure(BCResult r) {
     NSString *oldUser = BCCredentials.username ?: @"";
     if (pass.length == 0 && [user isEqualToString:oldUser]) pass = BCCredentials.password ?: @"";
     if (user.length == 0 || pass.length == 0) {
-        _status.stringValue = @"Enter your username and password";
+        [self showStatus:@"Enter your username and password" color:NSColor.systemRedColor];
         return;
     }
-    _status.stringValue = @"Testing...";
+    [self showStatus:@"Testing..." color:NSColor.secondaryLabelColor];
     _saveButton.enabled = NO;
     BCClient *client = BCClient.shared;
     const NSUInteger startVersion = BCCredentials.version;
@@ -141,15 +163,14 @@ static NSString *TextForFailure(BCResult r) {
             return;
         }
         if (result != BCResultOK) {
-            self->_status.stringValue = TextForFailure(result);
+            [self showStatus:TextForFailure(result) color:NSColor.systemRedColor];
             return;
         }
         if (![BCCredentials saveUsername:user password:pass]) {
-            self->_status.stringValue = @"Keychain write failed";
+            [self showStatus:@"Keychain write failed" color:NSColor.systemRedColor];
             return;
         }
         [self refreshPasswordPlaceholder];
-        self->_status.stringValue = @"Saved";
         // A different account has a different collection.
         if (![user isEqualToString:oldUser]) [BCCatalogue.shared clear];
         [BCCatalogue.shared refresh];
@@ -158,18 +179,17 @@ static NSString *TextForFailure(BCResult r) {
 
 - (void)remove:(id)sender {
     if (![BCCredentials clear]) {
-        _status.stringValue = @"Keychain removal failed";
+        [self showStatus:@"Keychain removal failed" color:NSColor.systemRedColor];
         return;
     }
     [BCCatalogue.shared clear];
     _userField.stringValue = @"";
     [self refreshPasswordPlaceholder];
-    _status.stringValue = @"Removed";
+    [self showStatus:@"Removed" color:NSColor.secondaryLabelColor];
 }
 
 - (void)refreshCollection:(id)sender {
-    if (!BCCredentials.isConfigured) { _status.stringValue = BCCatalogue.shared.statusText; return; }
-    _status.stringValue = @"Refreshing...";
+    if (!BCCredentials.isConfigured) { [self showCatalogueStatus]; return; }
     [BCCatalogue.shared refresh];
 }
 
