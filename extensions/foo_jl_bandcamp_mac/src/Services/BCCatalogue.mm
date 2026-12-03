@@ -231,7 +231,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     if ([self stampLocked] != stamp) { [_lock unlock]; return; }
     _refreshing = NO;
     _error = error;
-    if (!error && recordSuccess) _lastRefresh = [NSDate date];
+    _lastRefresh = (!error && recordSuccess) ? [NSDate date] : nil;
     [_lock unlock];
     [self postChange];
 }
