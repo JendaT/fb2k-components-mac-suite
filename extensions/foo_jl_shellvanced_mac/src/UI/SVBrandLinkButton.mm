@@ -91,6 +91,9 @@ static NSBezierPath *PathFromSVG(const char *s) {
 
 - (BOOL)isFlipped { return YES; }
 - (NSSize)intrinsicContentSize { return NSMakeSize(kButtonSize, kButtonSize); }
+// Next to a 40 pt title, plain centring leaves the icon above the middle of the letters (the text box has room for
+// descenders below them). The same size, shifted: Auto Layout places the button 2 pt lower.
+- (NSEdgeInsets)alignmentRectInsets { return NSEdgeInsetsMake(-2, 0, 2, 0); }
 - (BOOL)acceptsFirstResponder { return !self.hidden; }
 
 - (void)setUrlString:(NSString *)urlString {
