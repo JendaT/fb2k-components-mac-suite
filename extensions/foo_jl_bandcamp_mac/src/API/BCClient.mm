@@ -360,6 +360,22 @@ static double RetryAfterOf(NSHTTPURLResponse *response) {
                           data:data isCancelled:cancelled];
 }
 
+- (BCResult)publicSearchSeller:(NSString *)name data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil;
+    if (name.length == 0 || name.length > 500) return BCResultUnsupported;
+    NSDictionary *payload = @{ @"search_text": name, @"search_filter": @"b", @"full_page": @NO, @"fan_id": NSNull.null };
+    NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+    if (!body) return BCResultUnsupported;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:
+        [NSURL URLWithString:@"https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic"]];
+    req.HTTPMethod = @"POST";
+    req.HTTPBody = body;
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSInteger status = 0;
+    return [self publicRequest:req priority:bcgate::Priority::Background maxBytes:kMaxPublicBytes status:&status
+                          data:data isCancelled:cancelled];
+}
+
 - (BCResult)publicSongLink:(NSString *)songId album:(NSString *)album playback:(BOOL)playback
                       url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
     *url = nil;

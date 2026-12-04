@@ -812,6 +812,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Login**: Preferences > Tools > Bandcamp; stored only in the macOS Keychain.
 - **Collection**: Your purchases, cached on disk and refreshed in the background.
 - **Wishlist**: Your public Bandcamp wishlist (profile set in Preferences > Tools > Bandcamp, no login needed), cached, matched with your library and streamable; albums you bought are left out.
+- **Labels**: Looks up once whether a selling page is a label on Bandcamp (used by the sidebar's Labels filter).
 - **Rate limit**: When Bandcamp answers "too many requests", wishlist loading and previews pause and resume; a song that cannot open says so.
 - **Page links**: Each album knows its Bandcamp page and seller, so ShellVanced can open them.
 - **Compilations**: Shown under the label that sells them instead of "V.A".

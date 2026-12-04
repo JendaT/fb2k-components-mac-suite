@@ -56,6 +56,13 @@ NS_ASSUME_NONNULL_BEGIN
                            data:(NSData *_Nullable *_Nonnull)data
                     isCancelled:(BOOL (^)(void))cancelled;
 
+/// Blocking, background threads only. Bandcamp's public search for the name of a selling page (type: bands and labels);
+/// no login, no cookies, nothing but `name` is sent. The data is set for HTTP 200 (answer: `BCLabelParser`).
+/// Background priority: waits for the shared rate gate; HTTP 429 gives `BCResultRateLimited`.
+- (BCResult)publicSearchSeller:(NSString *)name
+                          data:(NSData *_Nullable *_Nonnull)data
+                   isCancelled:(BOOL (^)(void))cancelled;
+
 /// Blocking, background threads only. The public stream link of a song ("t:<digits>") that is not a purchase:
 /// takes the song's streaming link from the details of its album (`album`, "a:<digits>" or "t:<digits>"; nil: the song
 /// itself) - one details call serves every song of the album, links are held in memory - accepts it only as exactly

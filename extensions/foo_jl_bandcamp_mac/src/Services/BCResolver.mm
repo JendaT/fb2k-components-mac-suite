@@ -5,6 +5,8 @@
 #import "BCResolver.h"
 #import "BCCatalogue.h"
 #import "BCWishlist.h"
+#import "BCLabels.h"
+#include "../Core/LabelCore.h"
 #include "../Core/ResolverCore.h"
 #include "../fb2k_sdk.h"
 
@@ -141,6 +143,18 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
     return out;
 }
 
+// Copies of the dictionaries with `sellerIsLabel` set from the label lookup (cheap: runs on the main thread).
+NSArray<NSDictionary *> *WithLabelFlags(NSArray<NSDictionary *> *albums) {
+    NSMutableArray *out = [NSMutableArray arrayWithCapacity:albums.count];
+    for (NSDictionary *d in albums) {
+        NSString *host = [NSString stringWithUTF8String:bclabel::hostOf(Str(d[@"sellerUrl"])).c_str()] ?: @"";
+        NSMutableDictionary *m = [d mutableCopy];
+        m[@"sellerIsLabel"] = @([BCLabels.shared isLabelHost:host]);
+        [out addObject:m];
+    }
+    return out;
+}
+
 }  // namespace
 
 @implementation BCResolver {
@@ -191,6 +205,9 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
                                                name:BCCatalogueDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(wishlistChanged:)
                                                name:BCWishlistDidChangeNotification object:nil];
+    // Only re-flags the published albums: never starts a lookup, so it cannot loop.
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(labelsChanged:)
+                                               name:BCLabelsDidChangeNotification object:nil];
     [self libraryChanged];
 }
 
@@ -216,6 +233,13 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
         return;
     }
     [self rematch];
+}
+
+// Main thread. A label answer arrived: publishes the lists whose flags changed.
+- (void)labelsChanged:(NSNotification *)note {
+    if (_shutdown) return;
+    [self publishPurchases:WithLabelFlags(_albums)];
+    [self publishWishlist:WithLabelFlags(_wishlistAlbums)];
 }
 
 - (void)publishWishlistStatusIfChanged {
@@ -316,13 +340,17 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 - (void)finishGeneration:(uint64_t)generation albums:(NSArray<NSDictionary *> *)albums
                wishlist:(NSArray<NSDictionary *> *)wishlist {
     if (_shutdown || generation != _generation) return;
-    [self publishPurchases:albums];
+    [self publishPurchases:WithLabelFlags(albums)];
+    [self publishWishlist:WithLabelFlags(wishlist)];
+}
+
+// Main thread. Publishes the wishlist only when the albums or the status text changed.
+- (void)publishWishlist:(NSArray<NSDictionary *> *)wishlist {
     NSString *wishStatus = self.wishlistStatusText;
-    if (![wishlist isEqualToArray:_wishlistAlbums] || ![wishStatus isEqualToString:_publishedWishlistStatus]) {
-        _wishlistAlbums = wishlist;
-        _publishedWishlistStatus = wishStatus;
-        [NSNotificationCenter.defaultCenter postNotificationName:BCResolverWishlistDidChangeNotification object:self];
-    }
+    if ([wishlist isEqualToArray:_wishlistAlbums] && [wishStatus isEqualToString:_publishedWishlistStatus]) return;
+    _wishlistAlbums = wishlist;
+    _publishedWishlistStatus = wishStatus;
+    [NSNotificationCenter.defaultCenter postNotificationName:BCResolverWishlistDidChangeNotification object:self];
 }
 
 @end

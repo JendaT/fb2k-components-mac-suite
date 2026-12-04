@@ -19,6 +19,7 @@
 // (NSString), matched (NSNumber BOOL, a local album was found; title, artist and year are then
 // the local album's), url (the album's public page, https), seller (the selling page's name),
 // sellerUrl (https://<host> of url), each "" when unknown (also on matched albums), tracks (NSArray).
+// sellerIsLabel (NSNumber BOOL; Bandcamp marks the selling page as a label; NO when unknown, key may be missing).
 // Track keys: path (the one to play: the local file when local, else bandcamp://track/<id>), title, artist (NSString), duration, number (NSNumber),
 // local (NSNumber BOOL).
 //

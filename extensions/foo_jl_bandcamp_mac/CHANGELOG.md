@@ -11,5 +11,6 @@
 - **Local files first**: A purchased song plays from your library when you have it, else it streams.
 - **Covers**: Album art for streamed songs.
 - **Wishlist**: Your public Bandcamp wishlist (profile set in Preferences > Tools > Bandcamp, no login needed), cached, matched with your library and streamable; albums you bought are left out.
+- **Labels**: Looks up once whether a selling page is a label on Bandcamp (used by the sidebar's Labels filter).
 - **Rate limit**: When Bandcamp answers "too many requests", wishlist loading and previews pause and resume; a song that cannot open says so.
 - **Names**: Track numbers, "Artist - Title" credits, "V.A" and double purchases of one release are cleaned up; the raw names stay saved.
