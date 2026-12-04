@@ -80,14 +80,18 @@ AlbumItem *RemoteAlbumsItemFromDictionary(id dict) {
     return album;
 }
 
-NSArray<AlbumItem *> *RemoteAlbumsConvert(id dictionaries) {
+NSArray<AlbumItem *> *RemoteAlbumsConvertInOrder(id dictionaries) {
     if (![dictionaries isKindOfClass:NSArray.class]) return @[];
     NSMutableArray<AlbumItem *> *out = [NSMutableArray array];
     for (id d in (NSArray *)dictionaries) {
         AlbumItem *item = RemoteAlbumsItemFromDictionary(d);
         if (item) [out addObject:item];
     }
-    return AlbumItemsSorted(out);
+    return out;
+}
+
+NSArray<AlbumItem *> *RemoteAlbumsConvert(id dictionaries) {
+    return AlbumItemsSorted(RemoteAlbumsConvertInOrder(dictionaries));
 }
 
 #pragma mark - Merge

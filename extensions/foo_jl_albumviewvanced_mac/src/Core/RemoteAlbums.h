@@ -23,6 +23,9 @@ FOUNDATION_EXPORT AlbumItem *_Nullable RemoteAlbumsItemFromDictionary(id _Nullab
 /// All remote albums as AlbumItems, sorted like the library.
 FOUNDATION_EXPORT NSArray<AlbumItem *> *RemoteAlbumsConvert(id _Nullable dictionaries);
 
+/// The same in the order given (the wishlist comes newest first).
+FOUNDATION_EXPORT NSArray<AlbumItem *> *RemoteAlbumsConvertInOrder(id _Nullable dictionaries);
+
 /// Artist pages: the library's albums plus the remote ones, sorted. Unmatched remote albums
 /// are added; for matched ones, streamed songs missing from the local album are added to a
 /// COPY (track order). The library's own AlbumItems are never changed. An album never

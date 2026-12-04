@@ -46,7 +46,7 @@ public:
 inline const GUID jl_remote_albums::class_guid =
     { 0xbb38069e, 0x6c5c, 0x44d0, { 0xa3, 0xb9, 0x42, 0xc1, 0x21, 0xae, 0xf0, 0x10 } };
 
-// Albums the user wants but has not bought. A service of its own, so code that reads the purchases
+// Albums the user wants but has not bought, the one added last first. A service of its own, so code that reads the purchases
 // never shows or plays them by accident. Same threading rules. albums() has the same keys as above;
 // matched means the album was found on this Mac anyway. Songs use the same bandcamp://track/ paths, so
 // jl_remote_albums::preload works for them. Bought albums are left out.

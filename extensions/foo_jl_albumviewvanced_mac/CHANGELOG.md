@@ -13,6 +13,7 @@
 - **Preload**: Clicking or playing an album preloads its streamed songs.
 - **Download icon**: The Bandcamp page marks albums that are on your Mac in green; elsewhere a cloud marks albums with streamed songs.
 - **Label pages**: `setArtistFilter:albumPaths:` also lists the albums a label released by other artists.
+- **Wishlist sorting**: A menu next to the search field sorts the wishlist by artist or by date added (newest first).
 - **Wishlist**: `setWishlistSource:` shows the Bandcamp wishlist (search by title, artist and seller); artist pages get a "Wishlist" section after "Appears on".
 
 ### Changed

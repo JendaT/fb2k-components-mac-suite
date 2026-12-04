@@ -69,6 +69,7 @@ static const CGFloat kSearchTopMargin   = 6.0;
 static const CGFloat kSearchScrollGap   = 4.0;
 static const CGFloat kStatusBottomMargin = 4.0;
 static const CGFloat kPadding           = 8.0;
+static const char *const kWishlistByDateKey = "foo_jl_albumviewvanced.wishlist_by_date";
 
 static NSInteger countFilledStars(NSString *string) {
     NSInteger count = 0;
@@ -125,6 +126,8 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 @implementation AlbumViewVancedController {
     AVVContainerView   *_containerView;
     NSSearchField      *_searchField;
+    NSPopUpButton      *_sortButton;      // wishlist page only
+    BOOL                _wishlistByDate;  // newest first instead of by artist
     NSScrollView       *_scrollView;
     AlbumGridView      *_gridView;
     NSTextField        *_statusLabel;
@@ -188,6 +191,29 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _searchField.sendsSearchStringImmediately = NO;
     _searchField.sendsWholeSearchString = YES;
     [_containerView addSubview:_searchField];
+
+    try { _wishlistByDate = fb2k::configStore::get()->getConfigBool(kWishlistByDateKey, false); } catch (...) {}
+    _sortButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_sortButton addItemsWithTitles:@[@"Artist", @"Recently Added"]];
+    [_sortButton selectItemAtIndex:_wishlistByDate ? 1 : 0];
+    _sortButton.target = self;
+    _sortButton.action = @selector(sortChanged:);
+    _sortButton.toolTip = @"Sort by";
+    _sortButton.accessibilityLabel = @"Sort by";
+    _sortButton.hidden = YES;
+    [_sortButton sizeToFit];
+    [_containerView addSubview:_sortButton];
+}
+
+- (void)sortChanged:(id)sender {
+    const BOOL byDate = _sortButton.indexOfSelectedItem == 1;
+    if (byDate == _wishlistByDate) return;
+    _wishlistByDate = byDate;
+    try { fb2k::configStore::get()->setConfigBool(kWishlistByDateKey, byDate); } catch (...) {}
+    [_gridView collapseExpandedAlbum];
+    _nextGridUpdateResets = YES;
+    [self applyArtistFilterToGrid];
+    [_gridView scrollPoint:NSZeroPoint];
 }
 
 - (void)setupGridView {
@@ -267,7 +293,14 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     CGFloat h = bounds.size.height;
 
     CGFloat searchY = h - kSearchTopMargin - kSearchFieldHeight;
-    _searchField.frame = NSMakeRect(kPadding, searchY, w - kPadding * 2, kSearchFieldHeight);
+    CGFloat searchWidth = w - kPadding * 2;
+    if (!_sortButton.hidden) {
+        const NSSize size = _sortButton.frame.size;
+        searchWidth = MAX(0, searchWidth - size.width - kPadding);
+        _sortButton.frame = NSMakeRect(kPadding + searchWidth + kPadding, round(searchY + (kSearchFieldHeight - size.height) / 2.0),
+                                       size.width, size.height);
+    }
+    _searchField.frame = NSMakeRect(kPadding, searchY, searchWidth, kSearchFieldHeight);
 
     CGFloat statusY = kStatusBottomMargin;
     _statusLabel.frame = NSMakeRect(kPadding, statusY, w - kPadding * 2, kStatusBarHeight);
@@ -336,6 +369,8 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _source = source;
     BOOL service = source != AVVSourceLibrary;
     _gridView.marksLocalAlbums = service;
+    _sortButton.hidden = source != AVVSourceWishlist;
+    [self layoutAllSubviews];
     _nextGridUpdateResets = YES;
     _searchField.placeholderString = source == AVVSourceWishlist ? @"Search wishlist..."
                                    : source == AVVSourcePurchases ? @"Search Bandcamp..." : @"Search library...";
@@ -465,7 +500,8 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     BOOL service = _source != AVVSourceLibrary;
     BOOL libraryMerged = NO;   // artist page with the whole library: the Wishlist section may follow
     if (_source == AVVSourceWishlist) {
-        all = RemoteAlbumsSearchWithSeller(RemoteAlbumsConvert(jl_remote_wishlist_list()), searchText);
+        NSArray *wishlist = jl_remote_wishlist_list();
+        all = RemoteAlbumsSearchWithSeller(_wishlistByDate ? RemoteAlbumsConvertInOrder(wishlist) : RemoteAlbumsConvert(wishlist), searchText);
     } else if (_source == AVVSourcePurchases) {
         all = RemoteAlbumsSearch(RemoteAlbumsConvert(jl_remote_albums_list()), searchText);
     } else if (_artistFilter != nil && _libraryLoaded) {   // merging earlier would show a partial grid

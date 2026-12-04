@@ -66,6 +66,9 @@ int main() {
         CHECK_EQ(RemoteAlbumsConvert(@[Album(@"B", @"Y", NO, @[]), Album(@"A", @"Y", NO, @[]), Album(@"C", @"X", NO, @[])]).count, 3, "convert count");
         NSArray<AlbumItem *> *conv = RemoteAlbumsConvert(@[Album(@"B", @"Y", NO, @[]), Album(@"A", @"Y", NO, @[]), Album(@"C", @"X", NO, @[])]);
         CHECK(conv.count == 3 && [conv[0].albumName isEqualToString:@"C"] && [conv[1].albumName isEqualToString:@"A"] && [conv[2].albumName isEqualToString:@"B"], "sorted by artist then title");
+        NSArray<AlbumItem *> *given = RemoteAlbumsSearchWithSeller(RemoteAlbumsConvertInOrder(@[Album(@"B", @"Y", NO, @[]), @7, Album(@"A", @"Y", NO, @[]), Album(@"C", @"X", NO, @[])]), @"");
+        CHECK(given.count == 3 && [given[0].albumName isEqualToString:@"B"] && [given[1].albumName isEqualToString:@"A"] && [given[2].albumName isEqualToString:@"C"], "in the order given");
+        CHECK(RemoteAlbumsConvertInOrder(nil).count == 0, "in order: nil");
 
         g_context = "merge";
         AlbumItem *lib1 = LibAlbum(@"Artist", @"Album", @[LibTrack(@"/l/1.mp3", @"One", 1), LibTrack(@"/l/3.mp3", @"Three", 3)]);
