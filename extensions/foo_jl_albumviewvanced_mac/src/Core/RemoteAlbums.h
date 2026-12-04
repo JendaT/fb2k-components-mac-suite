@@ -35,4 +35,16 @@ FOUNDATION_EXPORT NSArray<AlbumItem *> *RemoteAlbumsMerge(NSArray<AlbumItem *> *
 FOUNDATION_EXPORT NSArray<AlbumItem *> *RemoteAlbumsSearch(NSArray<AlbumItem *> *albums,
                                                           NSString *_Nullable query);
 
+/// Like RemoteAlbumsSearch, and the seller (label) is searched too. Wishlist page.
+FOUNDATION_EXPORT NSArray<AlbumItem *> *RemoteAlbumsSearchWithSeller(NSArray<AlbumItem *> *albums,
+                                                                    NSString *_Nullable query);
+
+/// Artist pages, "Wishlist" section: the wishlist dictionaries whose artist (any collaboration
+/// part), a track artist or seller has the same artistnames::artistKey as `artist`, sorted.
+/// Left out: albums with `matched` true, and albums with the same folded artist and title as one
+/// of `shownAbove`. Wrongly typed entries are skipped. Never mixed into other sections.
+FOUNDATION_EXPORT NSArray<AlbumItem *> *RemoteAlbumsWishlistForArtist(id _Nullable dictionaries,
+                                                                     NSString *_Nullable artist,
+                                                                     NSArray<AlbumItem *> *shownAbove);
+
 NS_ASSUME_NONNULL_END

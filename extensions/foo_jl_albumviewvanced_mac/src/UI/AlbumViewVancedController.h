@@ -25,6 +25,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// (shared/jl_remote_albums_api.h) instead of the library. Works before and after the view loads.
 - (void)setRemoteSource:(BOOL)remote;
 
+/// YES makes this instance show the Bandcamp wishlist (jl_remote_wishlist in
+/// shared/jl_remote_albums_api.h) instead of the library; search covers title, artist and seller.
+/// NO returns to the library, unless another source was set since.
+- (void)setWishlistSource:(BOOL)wishlist;
+
 @end
 
 NS_ASSUME_NONNULL_END

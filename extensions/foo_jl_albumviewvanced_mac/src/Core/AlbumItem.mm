@@ -13,6 +13,7 @@
         _albumName = @"";
         _year = @"";
         _artPath = @"";
+        _seller = @"";
     }
     return self;
 }

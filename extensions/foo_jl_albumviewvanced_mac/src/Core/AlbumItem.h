@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) NSInteger rating;
 /// YES when any track is streamed (not a local file), e.g. from the Bandcamp component.
 @property (nonatomic, assign) BOOL streams;
+/// The selling page's name (label), "" when unknown. Not part of groupKey.
+@property (nonatomic, copy) NSString *seller;
 
 @property (nonatomic, copy, readonly) NSString *groupKey;
 

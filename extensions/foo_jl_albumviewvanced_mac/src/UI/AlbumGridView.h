@@ -40,6 +40,10 @@ extern NSPasteboardType const AlbumViewVancedPasteboardType;
 /// Set after `albums`.
 @property (nonatomic, assign) NSInteger appearsOnStartIndex;
 
+/// Index of the first album shown under the "Wishlist" label, or NSNotFound for no section.
+/// Set after `albums`. Either section may be missing; Wishlist may even be the first row.
+@property (nonatomic, assign) NSInteger wishlistStartIndex;
+
 /// Index of the album whose track list is expanded, or NSNotFound.
 @property (nonatomic, assign, readonly) NSInteger expandedAlbumIndex;
 

@@ -40,10 +40,24 @@ static BOOL artistNameMatchesKey(NSString *name, const std::string &key) {
     return NO;
 }
 
-static NSString *remoteStatusText() {
-    auto service = jl_remote_albums_get();
-    if (service.is_empty()) return @"";
-    fb2k::stringRef text = service->status_text();
+/// What an instance shows: the library, the Bandcamp purchases or the Bandcamp wishlist.
+typedef NS_ENUM(NSInteger, AVVSource) {
+    AVVSourceLibrary,
+    AVVSourcePurchases,
+    AVVSourceWishlist,
+};
+
+static NSString *serviceStatusText(AVVSource source) {
+    fb2k::stringRef text;
+    if (source == AVVSourceWishlist) {
+        auto service = jl_remote_wishlist_get();
+        if (service.is_empty()) return @"";
+        text = service->status_text();
+    } else {
+        auto service = jl_remote_albums_get();
+        if (service.is_empty()) return @"";
+        text = service->status_text();
+    }
     if (text.is_empty()) return @"";
     return [NSString stringWithUTF8String:text->c_str()] ?: @"";
 }
@@ -127,7 +141,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSTimer *_searchDebounceTimer;
     NSTimer *_libraryRebuildDebounceTimer;
 
-    BOOL _remote;                   // shows the Bandcamp albums; the library data source stays unused
+    AVVSource _source;              // a Bandcamp source leaves the library data source unused
     NSTextField *_emptyLabel;       // centred text when a remote page has nothing to show
 
     NSString *_artistFilter;
@@ -154,11 +168,15 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     [self setupDataSource];
     [self layoutAllSubviews];
 
-    // Every instance listens; a library instance without an artist filter ignores it. The
-    // handler must never call refresh_if_stale(): every refresh posts this notification.
+    // Every instance listens; a library instance without an artist filter ignores them. The
+    // handlers must never call refresh_if_stale(): every refresh posts a notification.
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleRemoteAlbumsChanged:)
                                                  name:JL_REMOTE_ALBUMS_CHANGED_NOTIFICATION
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleRemoteWishlistChanged:)
+                                                 name:JL_REMOTE_WISHLIST_CHANGED_NOTIFICATION
                                                object:nil];
 }
 
@@ -225,7 +243,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
                                                    object:nil];
         [self scheduleLibraryRebuild];   // no-op for a remote page
     }
-    if (_remote) [self refreshRemoteIfStale];
+    if (_source != AVVSourceLibrary) [self refreshRemoteIfStale];
 }
 
 - (void)handleNavigateToTrack:(NSNotification *)note {
@@ -293,7 +311,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)albumDataSourceDidUpdate {
-    if (_remote) return;   // a rebuild that was still running when the page became remote
+    if (_source != AVVSourceLibrary) return;   // a rebuild that was still running when the page became remote
     _libraryLoaded = YES;
     [self applyArtistFilterToGrid];
 }
@@ -302,14 +320,27 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 - (void)setRemoteSource:(BOOL)remote {
     [self view];   // make sure loadView has run
-    if (remote == _remote) return;
-    _remote = remote;
-    _gridView.marksLocalAlbums = remote;
+    if (remote) [self setSource:AVVSourcePurchases];
+    else if (_source == AVVSourcePurchases) [self setSource:AVVSourceLibrary];
+}
+
+- (void)setWishlistSource:(BOOL)wishlist {
+    [self view];   // make sure loadView has run
+    if (wishlist) [self setSource:AVVSourceWishlist];
+    else if (_source == AVVSourceWishlist) [self setSource:AVVSourceLibrary];
+}
+
+- (void)setSource:(AVVSource)source {
+    if (source == _source) return;
+    _source = source;
+    BOOL service = source != AVVSourceLibrary;
+    _gridView.marksLocalAlbums = service;
     _nextGridUpdateResets = YES;
-    _searchField.placeholderString = remote ? @"Search Bandcamp..." : @"Search library...";
+    _searchField.placeholderString = source == AVVSourceWishlist ? @"Search wishlist..."
+                                   : source == AVVSourcePurchases ? @"Search Bandcamp..." : @"Search library...";
     [_searchDebounceTimer invalidate];
     [_gridView collapseExpandedAlbum];
-    if (remote) {
+    if (service) {
         [_libraryRebuildDebounceTimer invalidate];
         [self applyArtistFilterToGrid];
         if (_containerView.window != nil) [self refreshRemoteIfStale];
@@ -319,15 +350,27 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     }
 }
 
-/// Showing a remote page asks the service to refresh when its albums are old. Never called from
-/// the change notification.
+/// Showing a service page asks that service to refresh when its albums are old. Never called
+/// from the change notifications.
 - (void)refreshRemoteIfStale {
-    auto service = jl_remote_albums_get();
-    if (service.is_valid()) service->refresh_if_stale();
+    if (_source == AVVSourceWishlist) {
+        auto service = jl_remote_wishlist_get();
+        if (service.is_valid()) service->refresh_if_stale();
+    } else {
+        auto service = jl_remote_albums_get();
+        if (service.is_valid()) service->refresh_if_stale();
+    }
 }
 
 - (void)handleRemoteAlbumsChanged:(NSNotification *)note {
-    if (!_remote && _artistFilter == nil) return;
+    if (_source == AVVSourceWishlist) return;
+    if (_source == AVVSourceLibrary && _artistFilter == nil) return;
+    [self applyArtistFilterToGrid];   // keeps selection, expanded album and scroll position
+}
+
+- (void)handleRemoteWishlistChanged:(NSNotification *)note {
+    if (_source == AVVSourcePurchases) return;
+    if (_source == AVVSourceLibrary && _artistFilter == nil) return;
     [self applyArtistFilterToGrid];   // keeps selection, expanded album and scroll position
 }
 
@@ -409,15 +452,22 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 - (void)applyArtistFilterToGrid {
     NSArray<AlbumItem *> *all;
     NSString *searchText = _searchField.stringValue;
-    if (_remote) {
+    BOOL service = _source != AVVSourceLibrary;
+    BOOL libraryMerged = NO;   // artist page with the whole library: the Wishlist section may follow
+    if (_source == AVVSourceWishlist) {
+        all = RemoteAlbumsSearchWithSeller(RemoteAlbumsConvert(jl_remote_wishlist_list()), searchText);
+    } else if (_source == AVVSourcePurchases) {
         all = RemoteAlbumsSearch(RemoteAlbumsConvert(jl_remote_albums_list()), searchText);
     } else if (_artistFilter != nil && _libraryLoaded) {   // merging earlier would show a partial grid
         all = RemoteAlbumsMerge(_dataSource.albums, jl_remote_albums_list());   // no-op without Bandcamp
+        libraryMerged = YES;
     } else {
         all = _dataSource.albums;
     }
     NSArray<AlbumItem *> *shown = all;
     NSInteger appearsOnStart = NSNotFound;
+    NSInteger wishlistStart = NSNotFound;
+    NSArray<AlbumItem *> *counted = nil;   // what the status text counts; nil = everything shown
 
     if (_artistFilter != nil) {
         const std::string key = artistnames::artistKey(avvUTF8(_artistFilter));
@@ -444,6 +494,14 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
             appearsOnStart = (NSInteger)combined.count;
             [combined addObjectsFromArray:appearsOn];
         }
+        counted = [combined copy];
+        if (libraryMerged) {
+            NSArray<AlbumItem *> *wish = RemoteAlbumsWishlistForArtist(jl_remote_wishlist_list(), _artistFilter, combined);
+            if (wish.count > 0) {
+                wishlistStart = (NSInteger)combined.count;
+                [combined addObjectsFromArray:wish];
+            }
+        }
         shown = combined;
     }
 
@@ -451,18 +509,19 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _nextGridUpdateResets = NO;
     [_gridView setAlbums:shown resetSelection:reset];
     _gridView.appearsOnStartIndex = appearsOnStart;
+    _gridView.wishlistStartIndex = wishlistStart;
     [_gridView reloadData];
-    [self updateStatusTextForAlbums:shown];
-    [self updateEmptyLabelForCount:shown.count searching:(_remote && _artistFilter == nil &&
+    [self updateStatusTextForAlbums:counted ?: shown];
+    [self updateEmptyLabelForCount:shown.count searching:(service && _artistFilter == nil &&
                                            [searchText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0)];
 }
 
 - (void)updateEmptyLabelForCount:(NSUInteger)count searching:(BOOL)searching {
-    if (!_remote || count > 0) {
+    if (_source == AVVSourceLibrary || count > 0) {
         _emptyLabel.hidden = YES;
         return;
     }
-    NSString *text = remoteStatusText();
+    NSString *text = serviceStatusText(_source);
     if (searching) text = @"No matches";
     else if (text.length == 0) text = @"No albums";
     _emptyLabel.stringValue = text;
@@ -538,7 +597,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     if (query.length == 0) query = nil;
     _nextGridUpdateResets = YES;
     [_gridView collapseExpandedAlbum];
-    if (_remote) {
+    if (_source != AVVSourceLibrary) {
         [self applyArtistFilterToGrid];
         return;
     }
@@ -546,7 +605,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)scheduleLibraryRebuild {
-    if (_remote) return;
+    if (_source != AVVSourceLibrary) return;
     [_libraryRebuildDebounceTimer invalidate];
     _libraryRebuildDebounceTimer = [NSTimer scheduledTimerWithTimeInterval:0.12
                                                                      target:self
@@ -556,7 +615,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 }
 
 - (void)executeLibraryRebuild {
-    if (_remote) return;
+    if (_source != AVVSourceLibrary) return;
     NSString *query = _artistFilter != nil ? nil : _searchField.stringValue;
     if (query.length == 0) query = nil;
     [_dataSource rebuildWithFilter:query];

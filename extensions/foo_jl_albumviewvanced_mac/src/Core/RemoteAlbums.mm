@@ -1,4 +1,6 @@
 #import "RemoteAlbums.h"
+#include "../../../../shared/ArtistNames.h"
+#include <string>
 
 #pragma mark - Typed reads
 
@@ -60,6 +62,7 @@ AlbumItem *RemoteAlbumsItemFromDictionary(id dict) {
     album.albumName = StringValue(dict[@"title"]);
     album.artistName = StringValue(dict[@"artist"]);
     album.year = StringValue(dict[@"year"]);
+    album.seller = StringValue(dict[@"seller"]);
 
     NSString *firstPath = nil, *firstLocalPath = nil;
     for (NSDictionary *t in ValidTrackDictionaries(dict)) {
@@ -97,6 +100,7 @@ static AlbumItem *CopyOfAlbum(AlbumItem *src) {
     c.artPath = src.artPath;
     c.rating = src.rating;
     c.streams = src.streams;
+    c.seller = src.seller;
     [c.tracks addObjectsFromArray:src.tracks];
     c.trackCount = c.tracks.count;
     return c;
@@ -182,7 +186,7 @@ static NSString *Folded(NSString *s) {
                                   locale:nil];
 }
 
-NSArray<AlbumItem *> *RemoteAlbumsSearch(NSArray<AlbumItem *> *albums, NSString *query) {
+static NSArray<AlbumItem *> *SearchAlbums(NSArray<AlbumItem *> *albums, NSString *query, BOOL withSeller) {
     if (![query isKindOfClass:NSString.class]) return albums;
     NSMutableArray<NSString *> *words = [NSMutableArray array];
     for (NSString *w in [Folded(query) componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) {
@@ -192,7 +196,8 @@ NSArray<AlbumItem *> *RemoteAlbumsSearch(NSArray<AlbumItem *> *albums, NSString 
 
     NSMutableArray<AlbumItem *> *out = [NSMutableArray array];
     for (AlbumItem *album in albums) {
-        NSString *hay = Folded([NSString stringWithFormat:@"%@ %@", album.albumName ?: @"", album.artistName ?: @""]);
+        NSString *hay = Folded([NSString stringWithFormat:@"%@ %@ %@", album.albumName ?: @"", album.artistName ?: @"",
+                                withSeller ? (album.seller ?: @"") : @""]);
         BOOL all = YES;
         for (NSString *w in words) {
             if ([hay rangeOfString:w].location == NSNotFound) { all = NO; break; }
@@ -200,4 +205,56 @@ NSArray<AlbumItem *> *RemoteAlbumsSearch(NSArray<AlbumItem *> *albums, NSString 
         if (all) [out addObject:album];
     }
     return out;
+}
+
+NSArray<AlbumItem *> *RemoteAlbumsSearch(NSArray<AlbumItem *> *albums, NSString *query) {
+    return SearchAlbums(albums, query, NO);
+}
+
+NSArray<AlbumItem *> *RemoteAlbumsSearchWithSeller(NSArray<AlbumItem *> *albums, NSString *query) {
+    return SearchAlbums(albums, query, YES);
+}
+
+#pragma mark - Wishlist section
+
+static BOOL NameMatchesKey(NSString *name, const std::string &key) {
+    if (name.length == 0 || key.empty()) return NO;
+    for (const std::string &part : artistnames::splitArtists(name.UTF8String ?: "")) {
+        if (artistnames::artistKey(part) == key) return YES;
+    }
+    return NO;
+}
+
+static NSString *TitleKey(AlbumItem *a) {
+    return [NSString stringWithFormat:@"%s\x1f%@", artistnames::artistKey(a.artistName.UTF8String ?: "").c_str(), Folded(a.albumName ?: @"")];
+}
+
+NSArray<AlbumItem *> *RemoteAlbumsWishlistForArtist(id dictionaries, NSString *artist, NSArray<AlbumItem *> *shownAbove) {
+    if (![dictionaries isKindOfClass:NSArray.class] || ![artist isKindOfClass:NSString.class]) return @[];
+    const std::string key = artistnames::artistKey(artist.UTF8String ?: "");
+    if (key.empty()) return @[];
+
+    NSMutableSet<NSString *> *taken = [NSMutableSet set];
+    for (AlbumItem *a in shownAbove) [taken addObject:TitleKey(a)];
+
+    NSMutableArray<AlbumItem *> *out = [NSMutableArray array];
+    for (id d in (NSArray *)dictionaries) {
+        if (![d isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *dict = d;
+        if (BoolValue(dict[@"matched"])) continue;
+        AlbumItem *item = RemoteAlbumsItemFromDictionary(dict);
+        if (!item) continue;
+
+        BOOL hit = NO;
+        if (!artistnames::isVariousArtists(item.artistName.UTF8String ?: "")) hit = NameMatchesKey(item.artistName, key);
+        if (!hit) hit = NameMatchesKey(item.seller, key);
+        for (AlbumTrack *t in item.tracks) {
+            if (hit) break;
+            hit = NameMatchesKey(t.artistName, key);
+        }
+        if (!hit) continue;
+        if ([taken containsObject:TitleKey(item)]) continue;
+        [out addObject:item];
+    }
+    return AlbumItemsSorted(out);
 }

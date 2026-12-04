@@ -145,6 +145,7 @@ static BOOL HasYear(AlbumItem *album) {
         _pendingExpandAlbumIndex = NSNotFound;
         _albums = @[];
         _appearsOnStartIndex = NSNotFound;
+        _wishlistStartIndex = NSNotFound;
         self.wantsLayer = YES;
     }
     return self;
@@ -185,18 +186,52 @@ static BOOL HasYear(AlbumItem *album) {
 
 #pragma mark - Section helpers
 
-/// End (exclusive) of the row starting at rowStart; rows never span the "Appears on" boundary.
+/// End (exclusive) of the row starting at rowStart; rows never span a section boundary.
 - (NSInteger)rowEndForStart:(NSInteger)rowStart cols:(NSInteger)cols count:(NSInteger)count {
     NSInteger end = MIN(rowStart + cols, count);
-    if (_appearsOnStartIndex != NSNotFound && rowStart < _appearsOnStartIndex) {
-        end = MIN(end, _appearsOnStartIndex);
+    for (NSInteger boundary : {_appearsOnStartIndex, _wishlistStartIndex}) {
+        if (boundary != NSNotFound && rowStart < boundary) end = MIN(end, boundary);
     }
     return end;
 }
 
+/// Title of the section that starts with the row at rowStart, nil if no section starts there.
+- (nullable NSString *)sectionTitleBeforeRow:(NSInteger)rowStart {
+    if (_appearsOnStartIndex != NSNotFound && rowStart == _appearsOnStartIndex) return @"Appears on";
+    if (_wishlistStartIndex != NSNotFound && rowStart == _wishlistStartIndex) return @"Wishlist";
+    return nil;
+}
+
 /// Height of the section label drawn before the row starting at rowStart (0 if none).
 - (CGFloat)sectionHeaderHeightBeforeRow:(NSInteger)rowStart {
-    return (_appearsOnStartIndex != NSNotFound && rowStart == _appearsOnStartIndex) ? kSectionHeaderHeight : 0;
+    return [self sectionTitleBeforeRow:rowStart] != nil ? kSectionHeaderHeight : 0;
+}
+
+/// Start index of every row, in order, for the given column count.
+- (NSArray<NSNumber *> *)rowStartsForCols:(NSInteger)cols {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSInteger count = (NSInteger)_albums.count;
+    for (NSInteger rowStart = 0, rowEnd; rowStart < count; rowStart = rowEnd) {
+        rowEnd = [self rowEndForStart:rowStart cols:cols count:count];
+        [starts addObject:@(rowStart)];
+    }
+    return starts;
+}
+
+/// Album one row above (direction -1) or below (+1) `index`, same column when the row is long
+/// enough, else its last album. NSNotFound at the top or bottom.
+- (NSInteger)albumIndexFromIndex:(NSInteger)index cols:(NSInteger)cols direction:(NSInteger)direction {
+    NSArray<NSNumber *> *starts = [self rowStartsForCols:cols];
+    NSInteger row = NSNotFound;
+    for (NSInteger r = 0; r < (NSInteger)starts.count; r++) {
+        if (starts[r].integerValue <= index) row = r;
+    }
+    if (row == NSNotFound) return NSNotFound;
+    NSInteger target = row + direction;
+    if (target < 0 || target >= (NSInteger)starts.count) return NSNotFound;
+    NSInteger column = index - starts[row].integerValue;
+    NSInteger targetEnd = (target + 1 < (NSInteger)starts.count) ? starts[target + 1].integerValue : (NSInteger)_albums.count;
+    return MIN(starts[target].integerValue + column, targetEnd - 1);
 }
 
 - (void)setAlbums:(NSArray<AlbumItem *> *)albums {
@@ -236,6 +271,9 @@ static BOOL HasYear(AlbumItem *album) {
     _albums = albums;
     if (_appearsOnStartIndex != NSNotFound && _appearsOnStartIndex >= (NSInteger)albums.count) {
         _appearsOnStartIndex = NSNotFound;
+    }
+    if (_wishlistStartIndex != NSNotFound && _wishlistStartIndex >= (NSInteger)albums.count) {
+        _wishlistStartIndex = NSNotFound;
     }
 }
 
@@ -282,6 +320,10 @@ static BOOL HasYear(AlbumItem *album) {
 
 - (void)setAppearsOnStartIndex:(NSInteger)index {
     _appearsOnStartIndex = (index != NSNotFound && index < (NSInteger)_albums.count) ? index : NSNotFound;
+}
+
+- (void)setWishlistStartIndex:(NSInteger)index {
+    _wishlistStartIndex = (index != NSNotFound && index < (NSInteger)_albums.count) ? index : NSNotFound;
 }
 
 - (void)reloadData {
@@ -473,7 +515,7 @@ static const CGFloat kTrackHeaderHeight = 28.0;
         if (headerH > 0) {
             NSRect headerRect = NSMakeRect(kContentInsetLeft, y + 6, w - kContentInsetLeft - kContentInsetRight, headerH - 8);
             if (NSIntersectsRect(headerRect, dirtyRect)) {
-                [@"Appears on" drawWithRect:headerRect
+                [[self sectionTitleBeforeRow:rowStart] drawWithRect:headerRect
                                     options:NSStringDrawingUsesLineFragmentOrigin
                                  attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12.0 weight:NSFontWeightSemibold],
                                               NSForegroundColorAttributeName: secondaryText}];
@@ -1169,7 +1211,7 @@ typedef struct {
 
     // Arrow key navigation
     CGFloat w = self.bounds.size.width;
-    NSInteger cols = columnsForWidth(w, _thumbnailSize);
+    NSInteger cols = columnsForWidth(contentWidthForView(w), _thumbnailSize);
 
     BOOL isArrow = (ch == NSLeftArrowFunctionKey || ch == NSRightArrowFunctionKey ||
                     ch == NSUpArrowFunctionKey || ch == NSDownArrowFunctionKey);
@@ -1208,12 +1250,15 @@ typedef struct {
         } else if (_selectedTrackIndex == 0) {
             _selectedTrackIndex = NSNotFound;
             [self setNeedsDisplay:YES];
-        } else if (_selectedAlbumIndex - cols >= 0) {
-            _selectedAlbumIndex -= cols;
-            _expandedAlbumIndex = NSNotFound;
-            _selectedTrackIndex = NSNotFound;
-            [self reloadData];
-            [self scrollToAlbumIndex:_selectedAlbumIndex];
+        } else {
+            NSInteger above = [self albumIndexFromIndex:_selectedAlbumIndex cols:cols direction:-1];
+            if (above != NSNotFound) {
+                _selectedAlbumIndex = above;
+                _expandedAlbumIndex = NSNotFound;
+                _selectedTrackIndex = NSNotFound;
+                [self reloadData];
+                [self scrollToAlbumIndex:_selectedAlbumIndex];
+            }
         }
     } else if (ch == NSDownArrowFunctionKey) {
         if (_selectedAlbumIndex == NSNotFound || _selectedAlbumIndex >= (NSInteger)_albums.count) {
@@ -1230,12 +1275,15 @@ typedef struct {
                 _selectedTrackIndex++;
                 [self setNeedsDisplay:YES];
             }
-        } else if (_selectedAlbumIndex + cols < (NSInteger)_albums.count) {
-            _selectedAlbumIndex += cols;
-            _expandedAlbumIndex = NSNotFound;
-            _selectedTrackIndex = NSNotFound;
-            [self reloadData];
-            [self scrollToAlbumIndex:_selectedAlbumIndex];
+        } else {
+            NSInteger below = [self albumIndexFromIndex:_selectedAlbumIndex cols:cols direction:1];
+            if (below != NSNotFound) {
+                _selectedAlbumIndex = below;
+                _expandedAlbumIndex = NSNotFound;
+                _selectedTrackIndex = NSNotFound;
+                [self reloadData];
+                [self scrollToAlbumIndex:_selectedAlbumIndex];
+            }
         }
     } else {
         [super keyDown:event];
@@ -1245,8 +1293,9 @@ typedef struct {
 - (void)scrollToAlbumIndex:(NSInteger)index {
     if (index == NSNotFound) return;
     CGFloat w = self.bounds.size.width;
-    NSInteger cols = columnsForWidth(w, _thumbnailSize);
-    CGFloat cw = cellWidth(w, cols);
+    CGFloat contentW = contentWidthForView(w);
+    NSInteger cols = columnsForWidth(contentW, _thumbnailSize);
+    CGFloat cw = cellWidth(contentW, cols);
     CGFloat ch = cellTotalHeight(cw);
 
     NSInteger albumCount = (NSInteger)_albums.count;

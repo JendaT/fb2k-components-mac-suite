@@ -676,6 +676,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Faster opening**: In ShellVanced a clicked album opens after 0.25 s instead of the full double-click time.
 - **Preload**: Clicking or playing an album preloads its streamed songs.
 - **Download icon**: The Bandcamp page marks albums that are on your Mac in green; elsewhere a cloud marks albums with streamed songs.
+- **Wishlist**: `setWishlistSource:` shows the Bandcamp wishlist (search by title, artist and seller); artist pages get a "Wishlist" section after "Appears on".
 
 #### Changed
 - **Album stars**: Display-only average of rated tracks; rate tracks individually

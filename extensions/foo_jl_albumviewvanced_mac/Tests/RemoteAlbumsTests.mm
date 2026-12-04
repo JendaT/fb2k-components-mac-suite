@@ -122,6 +122,49 @@ int main() {
         CHECK(RemoteAlbumsSearch(pool, @"").count == 2, "empty query returns all");
         CHECK(RemoteAlbumsSearch(pool, nil).count == 2, "nil query returns all");
 
+        g_context = "wishlist section";
+        auto Wish = ^NSDictionary *(NSString *title, NSString *artist, NSString *seller, BOOL matched, NSString *trackArtist) {
+            NSMutableDictionary *m = [Album(title, artist, matched, @[
+                Track([NSString stringWithFormat:@"bandcamp://track/%@", title], @"S", trackArtist, @60, 1, NO)]) mutableCopy];
+            m[@"seller"] = seller;
+            return m;
+        };
+        NSArray *wl = @[
+            Wish(@"ByArtist", @"Zed", @"Some Label", NO, @"Zed"),
+            Wish(@"Collab", @"Amy & Zed", @"", NO, @"Amy"),
+            Wish(@"TrackOnly", @"Various Artists", @"", NO, @"Zed"),
+            Wish(@"FromLabel", @"Someone", @"Zed", NO, @"Someone"),
+            Wish(@"Other", @"Other", @"Other Label", NO, @"Other"),
+            Wish(@"OnMac", @"Zed", @"", YES, @"Zed")];
+        NSArray<AlbumItem *> *sec = RemoteAlbumsWishlistForArtist(wl, @"zed", @[]);
+        NSMutableArray *names = [NSMutableArray array];
+        for (AlbumItem *i in sec) [names addObject:i.albumName];
+        CHECK([names containsObject:@"ByArtist"], "artist match");
+        CHECK([names containsObject:@"Collab"], "collaboration part");
+        CHECK([names containsObject:@"TrackOnly"], "track artist");
+        CHECK([names containsObject:@"FromLabel"], "seller match");
+        CHECK(![names containsObject:@"Other"], "other artist left out");
+        CHECK(![names containsObject:@"OnMac"], "matched left out");
+        CHECK_EQ(sec.count, 4, "four wishlist albums");
+        CHECK(sec.count == 4 && sec.firstObject.streams, "streamed items");
+        CHECK(RemoteAlbumsWishlistForArtist(wl, @"ZED!", @[]).count == 4, "folded key");
+        AlbumItem *owned = LibAlbum(@"ZED", @"byartist", @[LibTrack(@"/l/b.mp3", @"B", 1)]);
+        sec = RemoteAlbumsWishlistForArtist(wl, @"Zed", @[owned]);
+        names = [NSMutableArray array];
+        for (AlbumItem *i in sec) [names addObject:i.albumName];
+        CHECK(![names containsObject:@"ByArtist"] && sec.count == 3, "duplicate of an owned album left out");
+        CHECK(RemoteAlbumsWishlistForArtist(wl, @"", @[]).count == 0, "empty artist");
+        CHECK(RemoteAlbumsWishlistForArtist(wl, nil, @[]).count == 0, "nil artist");
+        id wlJunk = @[@1, @"x", [NSNull null], @{ @"title": @5, @"artist": @[], @"seller": @3, @"tracks": @"no" },
+                      @{ @"title": @"T", @"artist": @"Zed", @"matched": @"yes", @"seller": @[], @"tracks": @[@3, @{ @"path": @"p", @"artist": @4 }] }];
+        sec = RemoteAlbumsWishlistForArtist(wlJunk, @"Zed", @[]);
+        CHECK_EQ(sec.count, 1, "wrong types skipped, valid album kept");
+        CHECK(RemoteAlbumsWishlistForArtist(@"nope", @"Zed", @[]).count == 0, "non-array");
+        CHECK(RemoteAlbumsWishlistForArtist(nil, @"Zed", @[]).count == 0, "nil list");
+        NSArray<AlbumItem *> *withSeller = RemoteAlbumsConvert(wl);
+        CHECK(RemoteAlbumsSearchWithSeller(withSeller, @"other label").count == 1, "search matches seller");
+        CHECK(RemoteAlbumsSearch(withSeller, @"other label").count == 0, "plain search ignores seller");
+
         g_context = "robustness";
         id junk = @[@1, @"x", [NSNull null], @{}, @{ @"title": @5, @"artist": @[], @"tracks": @"no" },
                     @{ @"title": @"T", @"tracks": @[@3, @{ @"path": @7 }, @{ @"path": @"bandcamp://track/1", @"duration": @"bad", @"number": @"x", @"local": @"y", @"title": @9 }] }];
