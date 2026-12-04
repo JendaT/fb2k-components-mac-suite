@@ -33,10 +33,8 @@ static const CGFloat kPlaylistNameInset  = 4.0 + kPlaylistThumbSize + 8.0;   // 
 static const CGFloat kHomeTopMargin     = 8.0;    // space above the pinned rows
 static const CGFloat kHomeGap           = 12.0;   // space between it and "Your Library"
 static const CGFloat kHomeRowGap         = 2.0;    // the pinned table's intercell spacing
-// The pinned table: one row (Albums), or two (Albums, Bandcamp) when the Bandcamp component is installed.
+// The pinned table: Albums, then Bandcamp and Wishlist when they exist (1, 2 or 3 rows; see shellcore::homeRows).
 static CGFloat SVHomeScrollHeight(NSInteger rows) { return kHomeTopMargin + (CGFloat)rows * (28.0 + kHomeRowGap); }
-static const NSInteger kHomeRowAlbums    = 0;
-static const NSInteger kHomeRowBandcamp  = 1;
 
 #pragma mark - Model
 
@@ -279,7 +277,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 }
 @end
 
-// Icon + name: the pinned Albums / Bandcamp rows. While ⌘ is held a dim shortcut ("⌘1")
+// Icon + name: the pinned Albums / Bandcamp / Wishlist rows. While ⌘ is held a dim shortcut ("⌘1")
 // shows at the right end, like the key column of a menu. It floats over the row's free
 // space: the name keeps its place and its width, and the shortcut is left out when it
 // would not fit beside the name.
@@ -662,7 +660,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     NSVisualEffectView *_homeBackdrop;   // opaque sidebar-material strip behind the pinned row; also covers the list's top padding
     NSScrollView *_homeScroll;       // fixed "Albums" (and "Bandcamp") rows above the list; never scrolls
     SVSidebarTableView *_homeTable;  // one- or two-row source list, so it looks and selects exactly like the list rows
-    NSInteger _homeRowCount;         // 1, or 2 with the Bandcamp row
+    NSInteger _homeRowCount;         // 1, 2 or 3: Albums, Bandcamp, Wishlist
+    std::vector<DestKind> _homeKinds;   // what each pinned row opens (shellcore::homeRows)
     id _hintToken;                   // ⌘-held watcher (shared/ShortcutHints.h)
     BOOL _hintsOn;                   // shortcuts currently shown on the pinned rows
     NSArray<SVSidebarItem *> *_items;
@@ -748,7 +747,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                                                  name:NSViewBoundsDidChangeNotification object:_scroll.contentView];
     [root addSubview:_scroll];
 
-    _homeRowCount = SVRemoteAlbumsAvailable() ? 2 : 1;
+    _homeKinds = shellcore::homeRows(SVRemoteAlbumsAvailable(), SVWishlistPageAvailable());
+    _homeRowCount = (NSInteger)_homeKinds.size();
     _homeScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 220, SVHomeScrollHeight(_homeRowCount))];
     _homeScroll.hasVerticalScroller = NO;
     _homeScroll.hasHorizontalScroller = NO;
@@ -793,7 +793,7 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 
     [self rebuildItemsReloading:YES];
 
-    // Hold ⌘ for half a second: the pinned rows show their shortcuts (⌘1, ⌘2).
+    // Hold ⌘ for half a second: the pinned rows show their shortcuts (⌘1, ⌘2, ⌘3).
     _hintToken = jl_install_shortcut_hints(root, ^(BOOL visible) {
         [weakSelf setShortcutHintsVisible:visible];
     });
@@ -806,7 +806,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
 }
 
 - (void)setShortcutHintsVisible:(BOOL)visible {
-    visible = visible && !SVWindowIsTyping(self.view.window);   // ⌘1 / ⌘2 do nothing while typing
+    visible = visible && !SVWindowIsTyping(self.view.window);   // ⌘1 / ⌘2 / ⌘3 do nothing while typing
     if (_hintsOn == visible) return;
     _hintsOn = visible;
     for (NSInteger row = 0; row < _homeRowCount; row++) {
@@ -818,7 +818,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
 // Keep the single column as wide as the sidebar, whatever width the splitter gives it.
 - (void)viewDidLayout {
     [super viewDidLayout];
-    // Pinned rows (Albums, Bandcamp) on top (below any title-bar safe area), the list fills the rest.
+    // Pinned rows (Albums, Bandcamp, Wishlist) on top (below any title-bar safe area), the list fills the rest.
     const NSRect b = self.view.bounds;
     const CGFloat top = self.view.safeAreaInsets.top;
     // The list pads its first row (the Your Library header) from the top; the backdrop reaches over that
@@ -1152,7 +1152,8 @@ BOOL SVWindowIsTyping(NSWindow *window) {
         switch (d.kind) {
             case DestKind::Albums:
             case DestKind::Bandcamp:
-                return -1;   // the pinned Albums and Bandcamp rows live outside the list
+            case DestKind::Wishlist:
+                return -1;   // the pinned Albums, Bandcamp and Wishlist rows live outside the list
             case DestKind::Playlist:
                 if (item.kind == SVRowKindPlaylist && SVToStd(item.title) == d.name) return (NSInteger)i;
                 break;
@@ -1177,9 +1178,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     if (!self.isViewLoaded) return;
     NSInteger row = [self rowForDestination:destination];
     _reflecting = YES;
-    NSInteger homeRow = -1;   // the pinned row for this destination, if any
-    if (destination.kind == DestKind::Albums) homeRow = kHomeRowAlbums;
-    else if (destination.kind == DestKind::Bandcamp && _homeRowCount > kHomeRowBandcamp) homeRow = kHomeRowBandcamp;
+    const NSInteger homeRow = shellcore::homeRowIndex(_homeKinds, destination.kind);   // the pinned row for this destination, if any
     if (homeRow >= 0) {
         if (_homeTable.selectedRow != homeRow) [_homeTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)homeRow] byExtendingSelection:NO];
     } else if (_homeTable.selectedRow >= 0) {
@@ -1579,10 +1578,13 @@ BOOL SVWindowIsTyping(NSWindow *window) {
             v = [[SVIconRowCellView alloc] initWithFrame:NSZeroRect];
             v.identifier = @"home";
         }
-        const BOOL bandcamp = row == kHomeRowBandcamp;
-        v.imageView.image = [NSImage imageWithSystemSymbolName:bandcamp ? @"cloud" : @"square.grid.2x2" accessibilityDescription:nil];
-        v.textField.stringValue = bandcamp ? @"Bandcamp" : @"Albums";
-        [v setShortcutText:bandcamp ? @"\u2318" @"2" : @"\u2318" @"1"];
+        const DestKind kind = (NSUInteger)row < _homeKinds.size() ? _homeKinds[(NSUInteger)row] : DestKind::Albums;
+        NSString *symbol = @"square.grid.2x2", *name = @"Albums";
+        if (kind == DestKind::Bandcamp) { symbol = @"cloud"; name = @"Bandcamp"; }
+        else if (kind == DestKind::Wishlist) { symbol = @"heart"; name = @"Wishlist"; }
+        v.imageView.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+        v.textField.stringValue = name;
+        [v setShortcutText:[@"\u2318" stringByAppendingString:SVToNS(shellcore::homeRowKey(kind))]];
         [v setHintsOn:_hintsOn animated:NO];
         v.textField.editable = NO;
         v.textField.selectable = NO;
@@ -1706,7 +1708,8 @@ BOOL SVWindowIsTyping(NSWindow *window) {
         _reflecting = YES;
         [_table deselectAll:nil];
         _reflecting = NO;
-        Destination pinned{_homeTable.selectedRow == kHomeRowBandcamp ? DestKind::Bandcamp : DestKind::Albums, ""};
+        const NSInteger pickedRow = _homeTable.selectedRow;
+        Destination pinned{(NSUInteger)pickedRow < _homeKinds.size() ? _homeKinds[(NSUInteger)pickedRow] : DestKind::Albums, ""};
         if (pinned == _reflected) return;
         _reflected = pinned;
         [self.delegate sidebar:self didChooseDestination:pinned];

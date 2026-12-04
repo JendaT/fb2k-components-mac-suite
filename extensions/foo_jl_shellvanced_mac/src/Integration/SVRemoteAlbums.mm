@@ -7,7 +7,10 @@
 #include "../../../../shared/jl_remote_albums_api.h"   // after the SDK include
 #include "../Core/ShellCore.h"
 
+#include "../Core/WishlistCore.h"
+
 NSNotificationName const SVRemoteAlbumsDidChangeNotification = JL_REMOTE_ALBUMS_CHANGED_NOTIFICATION;
+NSNotificationName const SVWishlistDidChangeNotification = JL_REMOTE_WISHLIST_CHANGED_NOTIFICATION;
 
 static NSString *SVStr(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
 
@@ -19,10 +22,58 @@ NSArray<NSDictionary *> *SVRemoteAlbumList(void) {
     try { return jl_remote_albums_list(); } catch (...) { return @[]; }
 }
 
-NSDictionary *SVRemoteAlbumForKey(NSString *key) {
-    if (key.length == 0) return nil;
-    const std::string k = key.UTF8String;
-    for (NSDictionary *album in SVRemoteAlbumList()) {
+BOOL SVWishlistAvailable(void) {
+    try { return jl_remote_wishlist_get().is_valid(); } catch (...) { return NO; }
+}
+
+BOOL SVWishlistPageAvailable(void) {
+    if (!SVWishlistAvailable()) return NO;
+    // Asked of the class, so no second grid is made just to find out.
+    Class grid = NSClassFromString(@"AlbumViewVancedController");
+    return grid && [grid instancesRespondToSelector:NSSelectorFromString(@"setWishlistSource:")];
+}
+
+NSArray<NSDictionary *> *SVWishlistList(void) {
+    try { return jl_remote_wishlist_list(); } catch (...) { return @[]; }
+}
+
+void SVWishlistRefreshIfStale(void) {
+    try {
+        jl_remote_wishlist::ptr service = jl_remote_wishlist_get();
+        if (service.is_valid()) service->refresh_if_stale();
+    } catch (...) {}
+}
+
+// Names of the wishlist albums, for the pure rules in WishlistCore.h.
+static std::vector<wishlistcore::Entry> SVWishlistEntries(void) {
+    std::vector<wishlistcore::Entry> out;
+    for (NSDictionary *album in SVWishlistList()) {
+        if (![album isKindOfClass:[NSDictionary class]]) continue;
+        wishlistcore::Entry e;
+        e.artist = SVStr(album[@"artist"]).UTF8String ?: "";
+        e.seller = SVStr(album[@"seller"]).UTF8String ?: "";
+        e.matched = [album[@"matched"] respondsToSelector:@selector(boolValue)] && [album[@"matched"] boolValue];
+        if ([album[@"tracks"] isKindOfClass:[NSArray class]])
+            for (NSDictionary *track in album[@"tracks"])
+                if ([track isKindOfClass:[NSDictionary class]]) e.trackArtists.push_back(SVStr(track[@"artist"]).UTF8String ?: "");
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+NSString *SVWishlistNameForArtist(NSString *name) {
+    if (name.length == 0) return nil;
+    const std::string known = wishlistcore::knownNameFor(name.UTF8String ?: "", SVWishlistEntries());
+    return known.empty() ? nil : [NSString stringWithUTF8String:known.c_str()];
+}
+
+NSUInteger SVWishlistCountForArtist(NSString *name) {
+    if (name.length == 0) return 0;
+    return wishlistcore::countFor(name.UTF8String ?: "", SVWishlistEntries());
+}
+
+static NSDictionary *SVAlbumForKeyIn(NSArray<NSDictionary *> *list, const std::string &k) {
+    for (NSDictionary *album in list) {
         if (![album isKindOfClass:[NSDictionary class]]) continue;
         if (shellcore::remoteAlbumMatchesKey(k, SVStr(album[@"artist"]).UTF8String,
                                              SVStr(album[@"title"]).UTF8String,
@@ -32,15 +83,29 @@ NSDictionary *SVRemoteAlbumForKey(NSString *key) {
     return nil;
 }
 
-NSDictionary *SVRemoteAlbumContainingPath(NSString *path) {
-    if (path.length == 0) return nil;
-    for (NSDictionary *album in SVRemoteAlbumList()) {
+NSDictionary *SVRemoteAlbumForKey(NSString *key) {
+    if (key.length == 0) return nil;
+    const std::string k = key.UTF8String;
+    return SVAlbumForKeyIn(SVRemoteAlbumList(), k) ?: SVAlbumForKeyIn(SVWishlistList(), k);
+}
+
+static NSDictionary *SVAlbumContainingPathIn(NSArray<NSDictionary *> *list, NSString *path) {
+    for (NSDictionary *album in list) {
         if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
         for (NSDictionary *track in album[@"tracks"]) {
             if ([track isKindOfClass:[NSDictionary class]] && [SVStr(track[@"path"]) isEqualToString:path]) return album;
         }
     }
     return nil;
+}
+
+NSDictionary *SVRemoteAlbumContainingPath(NSString *path) {
+    if (path.length == 0) return nil;
+    return SVAlbumContainingPathIn(SVRemoteAlbumList(), path) ?: SVAlbumContainingPathIn(SVWishlistList(), path);
+}
+
+NSDictionary *SVWishlistAlbumContainingPath(NSString *path) {
+    return path.length == 0 ? nil : SVAlbumContainingPathIn(SVWishlistList(), path);
 }
 
 NSDictionary<NSString *, id> *SVRemoteAlbumInfo(NSDictionary *album) {
@@ -71,14 +136,16 @@ NSDictionary<NSString *, NSDictionary *> *SVRemoteTracksForPaths(NSArray<NSStrin
         if ([p isKindOfClass:[NSString class]] && shellcore::isRemotePath(p.UTF8String)) [want addObject:p];
     NSMutableDictionary<NSString *, NSDictionary *> *out = [NSMutableDictionary dictionary];
     if (want.count == 0) return out;
-    for (NSDictionary *album in SVRemoteAlbumList()) {
-        if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
-        for (NSDictionary *track in album[@"tracks"]) {
-            if (![track isKindOfClass:[NSDictionary class]]) continue;
-            NSString *p = SVStr(track[@"path"]);
-            if ([want containsObject:p] && !out[p]) out[p] = track;
+    for (NSArray<NSDictionary *> *list in @[SVRemoteAlbumList(), SVWishlistList()]) {   // purchases win
+        for (NSDictionary *album in list) {
+            if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
+            for (NSDictionary *track in album[@"tracks"]) {
+                if (![track isKindOfClass:[NSDictionary class]]) continue;
+                NSString *p = SVStr(track[@"path"]);
+                if ([want containsObject:p] && !out[p]) out[p] = track;
+            }
+            if (out.count == want.count) return out;
         }
-        if (out.count == want.count) break;
     }
     return out;
 }

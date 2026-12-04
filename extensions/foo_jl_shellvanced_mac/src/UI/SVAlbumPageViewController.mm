@@ -22,6 +22,7 @@
 #include "../Integration/ShellPlaylists.h"
 #include "../Integration/SVRatingCommand.h"
 #include "../Integration/SVRemoteAlbums.h"
+#include "../Core/WishlistCore.h"
 #import "SVPlaylistPageViews.h"
 #import "SVPlaylistPageMenu.h"   // SVPlaylistPageIsShutDown
 #import "../Artists/SVArtistLibrary.h"
@@ -32,6 +33,7 @@ static const CGFloat kHeaderHeight = kCoverSize + 2 * kPad;
 static const CGFloat kRowHeight = 28.0;
 static const CGFloat kRatingColumnMinWidth = 520.0;  // table narrower than this: Rating column hidden
 static const CGFloat kRatingColumnWidth = 80.0;
+static const CGFloat kNameMinWidth = 100.0;         // the label (and 1.5x for the artist) keeps at least this much of its text on a long line
 static const t_size kRatingSampleSize = 5;           // handles passed to SVRatingAvailable
 
 #pragma mark - Small views
@@ -82,7 +84,10 @@ static const t_size kRatingSampleSize = 5;           // handles passed to SVRati
     [self refresh];
 }
 - (void)refresh {
+    NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
+    para.lineBreakMode = NSLineBreakByTruncatingTail;   // a long name gives way instead of pushing the line wider
     NSMutableDictionary *attrs = [@{
+        NSParagraphStyleAttributeName: para,
         NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],
         NSForegroundColorAttributeName: _linkEnabled ? fb2k_ui::textColor() : fb2k_ui::secondaryTextColor(),
     } mutableCopy];
@@ -162,6 +167,10 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSTextField *_captionLabel;
     NSTextField *_titleLabel;
     SVAlbumLinkButton *_artistLink;
+    NSTextField *_labelSep;              // " on " between the artist and the label
+    SVAlbumLinkButton *_labelLink;       // the seller of a Bandcamp album, when it is not the artist
+    NSLayoutConstraint *_artistMinWidth; // a long line shortens a name, never to nothing
+    NSLayoutConstraint *_labelMinWidth;
     NSTextField *_metaLabel;
     NSButton *_playButton;
     NSButton *_shuffleButton;
@@ -178,6 +187,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSString *_albumArtist;
     NSString *_year;
     NSString *_linkArtist;               // index spelling of the primary artist; nil = not linkable
+    NSString *_linkLabel;                // name the label link opens; nil = shown as plain text
     metadb_handle_list _handles;
     NSMutableArray<NSString *> *_titles;
     NSMutableArray<NSString *> *_artists;
@@ -267,10 +277,33 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     [_metaLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    NSStackView *meta = [NSStackView stackViewWithViews:@[_artistLink, _metaLabel]];
+    // Artist  on Label  • year • songs: the label link is the artist link's twin. Hidden parts leave no gap.
+    // When the line is too long the stats give way first, then the label, then the artist.
+    _labelSep = [NSTextField labelWithString:@" on "];
+    _labelSep.font = [NSFont systemFontOfSize:13];
+    _labelSep.textColor = fb2k_ui::secondaryTextColor();
+    _labelSep.translatesAutoresizingMaskIntoConstraints = NO;
+    _labelSep.hidden = YES;
+    [_labelSep setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationHorizontal];
+    _labelLink = [[SVAlbumLinkButton alloc] initWithFrame:NSZeroRect];
+    _labelLink.target = self;
+    _labelLink.action = @selector(labelClicked:);
+    _labelLink.hidden = YES;
+    _labelLink.accessibilityLabel = @"Label";
+    [_artistLink setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow + 20 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_labelLink setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow + 10 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_metaLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 20 forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    _artistMinWidth = [_artistLink.widthAnchor constraintGreaterThanOrEqualToConstant:0];
+    _labelMinWidth = [_labelLink.widthAnchor constraintGreaterThanOrEqualToConstant:0];
+    _artistMinWidth.priority = _labelMinWidth.priority = NSLayoutPriorityDefaultHigh - 10;   // below the " on " so it is never squeezed out
+    _artistMinWidth.active = _labelMinWidth.active = YES;
+
+    NSStackView *meta = [NSStackView stackViewWithViews:@[_artistLink, _labelSep, _labelLink, _metaLabel]];
     meta.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     meta.spacing = 0;
     meta.alignment = NSLayoutAttributeFirstBaseline;
+    meta.detachesHiddenViews = YES;
     meta.translatesAutoresizingMaskIntoConstraints = NO;
 
     _playButton = [NSButton buttonWithTitle:@"Play" target:self action:@selector(playClicked:)];
@@ -392,6 +425,8 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remoteAlbumsChanged:)
                                                  name:SVRemoteAlbumsDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remoteAlbumsChanged:)
+                                                 name:SVWishlistDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(artistLibraryChanged:)
                                                  name:SVArtistLibraryDidChangeNotification object:nil];
     if (!g_albumPages) g_albumPages = [NSHashTable weakObjectsHashTable];
@@ -650,22 +685,29 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 }
 
 // The remote album (Bandcamp) this page's songs belong to: through the local paths of its songs, else through the key
-// (an album none of whose songs are local). nil without the service or a match.
-- (NSDictionary *)remoteAlbumForHandles:(metadb_handle_list_cref)handles {
-    if (!SVRemoteAlbumsAvailable() || handles.get_count() == 0) return nil;
+// (an album none of whose songs are local). nil without the service or a match. The wishlist counts only for a page
+// without local songs (its songs are the album's own then), so a wishlist album never adds songs to a local album;
+// `forLink` also lets the wishlist answer through local paths, for the link to buy it.
+- (NSDictionary *)remoteAlbumForHandles:(metadb_handle_list_cref)handles forLink:(BOOL)forLink {
+    if ((!SVRemoteAlbumsAvailable() && !SVWishlistAvailable()) || handles.get_count() == 0) return nil;
     NSMutableSet<NSString *> *paths = [NSMutableSet setWithCapacity:handles.get_count()];
-    for (t_size i = 0; i < handles.get_count(); i++) [paths addObject:SVToNS(handles[i]->get_path())];
-    for (NSDictionary *album in SVRemoteAlbumList()) {
-        if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
-        for (NSDictionary *track in album[@"tracks"]) {
-            if ([track isKindOfClass:[NSDictionary class]] && [track[@"path"] isKindOfClass:[NSString class]] &&
-                [paths containsObject:track[@"path"]]) return album;
+    size_t localSongs = 0;
+    for (t_size i = 0; i < handles.get_count(); i++) {
+        [paths addObject:SVToNS(handles[i]->get_path())];
+        if (!shellcore::isRemotePath(handles[i]->get_path())) localSongs++;
+    }
+    NSArray<NSArray<NSDictionary *> *> *lists = (forLink || localSongs == 0) ? @[SVRemoteAlbumList(), SVWishlistList()]
+                                                                             : @[SVRemoteAlbumList()];
+    for (NSArray<NSDictionary *> *list in lists) {   // purchases first
+        for (NSDictionary *album in list) {
+            if (![album isKindOfClass:[NSDictionary class]] || ![album[@"tracks"] isKindOfClass:[NSArray class]]) continue;
+            for (NSDictionary *track in album[@"tracks"]) {
+                if ([track isKindOfClass:[NSDictionary class]] && [track[@"path"] isKindOfClass:[NSString class]] &&
+                    [paths containsObject:track[@"path"]]) return album;
+            }
         }
     }
     // The key only when no song of the page is local (see shellcore::pickRemoteAlbum).
-    size_t localSongs = 0;
-    for (t_size i = 0; i < handles.get_count(); i++)
-        if (!shellcore::isRemotePath(handles[i]->get_path())) localSongs++;
     NSDictionary *byKey = _key.length ? SVRemoteAlbumForKey(_key) : nil;
     return shellcore::pickRemoteAlbum(-1, byKey ? 0 : -1, localSongs) >= 0 ? byKey : nil;
 }
@@ -673,7 +715,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 // `handles` plus the streamed songs of the matching remote album that are not among them (service order).
 // Without a match the list is returned unchanged.
 - (metadb_handle_list)handlesByAddingStreamed:(metadb_handle_list_cref)handles {
-    NSDictionary *album = [self remoteAlbumForHandles:handles];
+    NSDictionary *album = [self remoteAlbumForHandles:handles forLink:NO];
     if (!album) return handles;
     NSMutableSet<NSString *> *have = [NSMutableSet setWithCapacity:handles.get_count()];
     for (t_size i = 0; i < handles.get_count(); i++) [have addObject:SVToNS(handles[i]->get_path())];
@@ -698,17 +740,38 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 - (void)remoteAlbumsChanged:(NSNotification *)note {
     [self addMissingStreamedSongs];
     [self updateBandcampLink];
+    [self updateArtistLink];   // the wishlist may now know the artist
 }
 
 // The Bandcamp page of this album, when the service lists it (also for albums whose songs are all local).
 - (void)updateBandcampLink {
     NSString *url = nil;
+    NSString *seller = nil;
     if (_handles.get_count() > 0) {
-        NSDictionary *album = [self remoteAlbumForHandles:_handles];
+        NSDictionary *album = [self remoteAlbumForHandles:_handles forLink:YES];
         id u = [album isKindOfClass:[NSDictionary class]] ? album[@"url"] : nil;   // absent with an older Bandcamp component
         if ([u isKindOfClass:[NSString class]]) url = u;
+        id sl = [album isKindOfClass:[NSDictionary class]] ? album[@"seller"] : nil;
+        if ([sl isKindOfClass:[NSString class]]) seller = sl;
     }
     _linkGroup.bandcampURL = url;
+    [self updateLabelLinkForSeller:seller];
+}
+
+// The label next to the artist: the seller of the Bandcamp album, unless it is the artist. It is a link
+// when the label has a page (music in the library, or albums on the wishlist), else plain text.
+- (void)updateLabelLinkForSeller:(NSString *)seller {
+    const std::string label = wishlistcore::labelToShow(SVToStd(_albumArtist ?: @""), SVToStd(seller ?: @""));
+    NSString *name = label.empty() ? nil : SVToNS(label);
+    _linkLabel = nil;
+    if (name) _linkLabel = [[SVArtistLibrary shared] listedNameForArtist:name] ?: SVWishlistNameForArtist(name);
+    _labelLink.hidden = name == nil;
+    _labelSep.hidden = name == nil || _albumArtist.length == 0;
+    [_labelLink setLinkTitle:name ?: @""];
+    _labelMinWidth.constant = MIN(_labelLink.intrinsicContentSize.width, kNameMinWidth);
+    _labelLink.linkEnabled = _linkLabel != nil;
+    [_labelLink.window invalidateCursorRectsForView:_labelLink];
+    _labelLink.toolTip = _linkLabel ? [NSString stringWithFormat:@"Go to %@", _linkLabel] : (name ? @"Label" : nil);
 }
 
 - (void)addMissingStreamedSongs {
@@ -849,11 +912,12 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 
     _artistLink.hidden = artist.length == 0;
     [_artistLink setLinkTitle:artist ?: @""];
+    _artistMinWidth.constant = MIN(_artistLink.intrinsicContentSize.width, kNameMinWidth * 1.5);
     _metaLabel.stringValue = artist.length && tail.length ? [@" • " stringByAppendingString:tail] : tail;
     [self updateArtistLink];
 }
 
-// The artist name becomes a link only when the primary artist is in the index.
+// The artist name becomes a link only when the primary artist is in the index or on the wishlist.
 - (void)updateArtistLink {
     _linkArtist = nil;
     if (_albumArtist.length) {
@@ -864,6 +928,8 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
                 for (NSString *name in [SVArtistLibrary shared].artistNames) {
                     if (artistnames::artistKey(SVToStd(name)) == wantKey) { _linkArtist = name; break; }
                 }
+                // Not in the library: an artist the wishlist names has a page of its own.
+                if (!_linkArtist) _linkArtist = SVWishlistNameForArtist(SVToNS(parts[0]));
             }
         }
     }
@@ -874,6 +940,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 
 - (void)artistLibraryChanged:(NSNotification *)note {
     [self updateArtistLink];
+    [self updateBandcampLink];   // the label's page may exist now
 }
 
 - (void)updateEnabledState {
@@ -962,6 +1029,10 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 
 - (void)artistClicked:(id)sender {
     if (_linkArtist && self.onOpenArtist) self.onOpenArtist(_linkArtist);
+}
+
+- (void)labelClicked:(id)sender {
+    if (_linkLabel && self.onOpenArtist) self.onOpenArtist(_linkLabel);   // a label page is an artist page
 }
 
 - (void)rowDoubleClicked:(id)sender {

@@ -25,7 +25,7 @@ namespace shellcore {
 inline constexpr const char* kNowPlayingPlaylistName = "Now Playing";
 
 // Values are persisted (shell_config::kLastDestKind): only ever append.
-enum class DestKind { Albums, Playlist, Artist, Album, NowPlaying, Visualizer, Bandcamp };   // NowPlaying, Visualizer: never persisted
+enum class DestKind { Albums, Playlist, Artist, Album, NowPlaying, Visualizer, Bandcamp, Wishlist };   // NowPlaying, Visualizer: never persisted
 
 struct Destination {
     DestKind kind = DestKind::Albums;
@@ -176,6 +176,31 @@ inline bool remoteAlbumMatchesKey(const std::string& key, const std::string& art
     if (!albumKeyHasYear(key)) return true;
     const std::string want = albumKeyYear(key);
     return want == year || albumYear(want) == albumYear(year);
+}
+
+// The pinned rows of the sidebar, top to bottom: Albums, then Bandcamp and Wishlist when they exist.
+// So the table has 1, 2 or 3 rows; always go through this list, never through a row number.
+inline std::vector<DestKind> homeRows(bool bandcamp, bool wishlist) {
+    std::vector<DestKind> rows{DestKind::Albums};
+    if (bandcamp) rows.push_back(DestKind::Bandcamp);
+    if (wishlist) rows.push_back(DestKind::Wishlist);
+    return rows;
+}
+
+// Row of `kind` among the pinned rows, -1 when it has none.
+inline int homeRowIndex(const std::vector<DestKind>& rows, DestKind kind) {
+    for (size_t i = 0; i < rows.size(); ++i) if (rows[i] == kind) return static_cast<int>(i);
+    return -1;
+}
+
+// The digit of a pinned row's shortcut (after the command key); "" for other kinds.
+inline const char* homeRowKey(DestKind kind) {
+    switch (kind) {
+        case DestKind::Albums: return "1";
+        case DestKind::Bandcamp: return "2";
+        case DestKind::Wishlist: return "3";
+        default: return "";
+    }
 }
 
 // Restoring the last page at launch waits for the Bandcamp albums only while the user has not navigated,

@@ -12,6 +12,7 @@
 #include <vector>
 #include "../fb2k_sdk.h"
 #include "../Core/BrandLinkCore.h"
+#include "../Core/WishlistCore.h"
 #include "../Integration/SVRemoteAlbums.h"
 #include "../../../../shared/ArtistNames.h"
 #import "../../../../shared/UIStyles.h"
@@ -25,6 +26,8 @@ static const CGFloat kPad = 24.0;
     NSTextField *_countLabel;
     NSButton *_playButton;
     NSButton *_shuffleButton;
+    NSLayoutConstraint *_countAboveButtons;   // count sits above Play / Shuffle ...
+    NSLayoutConstraint *_countOnPhotoBottom;  // ... or on the photo's bottom line when they are hidden (no music here)
     SVBrandLinkGroup *_linkGroup;
     NSUInteger _loadToken;
     NSView *_bannerHost;          // layer-backed; holds the banner, scrim and bottom fade mask
@@ -133,7 +136,6 @@ static const CGFloat kPad = 24.0;
             [nameLine.bottomAnchor constraintEqualToAnchor:_countLabel.topAnchor constant:-4],
 
             [_countLabel.leadingAnchor constraintEqualToAnchor:nameLine.leadingAnchor],
-            [_countLabel.bottomAnchor constraintEqualToAnchor:_playButton.topAnchor constant:-14],
 
             [_playButton.leadingAnchor constraintEqualToAnchor:nameLine.leadingAnchor],
             [_playButton.bottomAnchor constraintEqualToAnchor:_photo.bottomAnchor],
@@ -143,6 +145,9 @@ static const CGFloat kPad = 24.0;
             [_shuffleButton.centerYAnchor constraintEqualToAnchor:_playButton.centerYAnchor],
             [_shuffleButton.widthAnchor constraintEqualToConstant:90],
         ]];
+        _countAboveButtons = [_countLabel.bottomAnchor constraintEqualToAnchor:_playButton.topAnchor constant:-14];
+        _countOnPhotoBottom = [_countLabel.bottomAnchor constraintEqualToAnchor:_photo.bottomAnchor];
+        _countAboveButtons.active = YES;
     }
     return self;
 }
@@ -233,7 +238,10 @@ static const CGFloat kPad = 24.0;
     [nc removeObserver:self name:SVArtistLibraryDidChangeNotification object:nil];  // never double-register
     [nc removeObserver:self name:SVArtistImagesDidChangeNotification object:nil];
     [nc removeObserver:self name:SVRemoteAlbumsDidChangeNotification object:nil];
+    [nc removeObserver:self name:SVWishlistDidChangeNotification object:nil];
     if (self.window) {
+        [nc addObserver:self selector:@selector(remoteAlbumsChanged:)
+                   name:SVWishlistDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(remoteAlbumsChanged:)
                    name:SVRemoteAlbumsDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(imagesChanged:)
@@ -289,14 +297,20 @@ static const CGFloat kPad = 24.0;
     SVArtistLibrary *lib = [SVArtistLibrary shared];
     NSUInteger albums = [lib albumCountForArtist:_artistName];
     NSUInteger tracks = [lib trackCountForArtist:_artistName];
-    _countLabel.stringValue = [NSString stringWithFormat:@"%lu %@ · %lu %@",
-                               (unsigned long)albums, albums == 1 ? @"album" : @"albums",
-                               (unsigned long)tracks, tracks == 1 ? @"track" : @"tracks"];
+    const NSUInteger wished = SVWishlistCountForArtist(_artistName);   // the wishlist is never part of the counts above
+    _countLabel.stringValue = [NSString stringWithUTF8String:wishlistcore::artistSubtitle(albums, tracks, wished).c_str()];
+    // Nothing to play (a name known only from the wishlist): no Play / Shuffle, the text sits on the photo's bottom line.
+    const BOOL playable = tracks > 0;
+    _playButton.hidden = !playable;
+    _shuffleButton.hidden = !playable;
+    (playable ? _countOnPhotoBottom : _countAboveButtons).active = NO;   // off first: the two contradict each other
+    (playable ? _countAboveButtons : _countOnPhotoBottom).active = YES;
 }
 
-// The Bandcamp albums arrived or changed while the page is open.
+// The Bandcamp albums or the wishlist arrived or changed while the page is open.
 - (void)remoteAlbumsChanged:(NSNotification *)note {
     [self updateLinks];
+    [self updateCounts];
 }
 
 // SoundCloud: the profile found for this artist. Bandcamp: the seller page of an album this artist or
@@ -307,9 +321,10 @@ static const CGFloat kPad = 24.0;
     if (name.length) {
         sc = [[SVArtistImageProvider shared] soundCloudPageURLForArtistName:name];
         const std::string want = artistnames::artistKey(name.UTF8String ?: "");
-        if (!want.empty() && SVRemoteAlbumsAvailable()) {
+        if (!want.empty() && (SVRemoteAlbumsAvailable() || SVWishlistAvailable())) {
             std::vector<brandlink::SellerEntry> sellers;
-            for (NSDictionary *album in SVRemoteAlbumList()) {
+            for (NSArray<NSDictionary *> *list in @[SVRemoteAlbumList(), SVWishlistList()])   // purchases, then the wishlist
+            for (NSDictionary *album in list) {
                 if (![album isKindOfClass:[NSDictionary class]]) continue;
                 id seller = album[@"seller"], url = album[@"sellerUrl"];   // absent with an older Bandcamp component
                 if (![seller isKindOfClass:[NSString class]] || ![url isKindOfClass:[NSString class]] ||

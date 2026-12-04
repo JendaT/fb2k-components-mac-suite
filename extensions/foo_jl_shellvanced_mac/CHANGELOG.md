@@ -3,6 +3,7 @@
 ## [0.1.0] - Unreleased
 
 ### Added
+- **Wishlist**: A "Wishlist" item under Bandcamp (⌘3) opens your Bandcamp wishlist; its albums open, play and restore like purchases (never in artist Play / Shuffle), album pages name the label as a link, and artist and label pages open for names only your wishlist has.
 - **Link icons**: Artist pages show a SoundCloud icon (their profile) and a Bandcamp icon (their or their label's page), album pages a Bandcamp icon, next to the name; hidden when unknown.
 - **Shortcut hints**: Holding ⌘ for half a second shows a dim ⌘1 / ⌘2 at the right of the Albums and Bandcamp rows; the name never moves, and the hint is left out when the sidebar is too narrow.
 - **Bandcamp page**: With the Bandcamp component installed, a "Bandcamp" item under Albums (⌘2) opens your purchases in a second AlbumViewVanced; ⌘F focuses its search; restored at launch.

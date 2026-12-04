@@ -161,6 +161,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSView *_albumsView;
     NSViewController *_bandcampVC;    // its own AlbumViewVanced, showing the Bandcamp purchases
     NSView *_bandcampView;
+    NSViewController *_wishlistVC;    // a third AlbumViewVanced, showing the Bandcamp wishlist
+    NSView *_wishlistView;
     NSViewController *_playlistVC;
     NSView *_playlistView;
     NSViewController *_visualizerVC;   // MilkVanced panel
@@ -283,6 +285,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
                name:SVArtistLibraryDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(remoteAlbumsDidChange:)
                name:SVRemoteAlbumsDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(remoteAlbumsDidChange:)
+               name:SVWishlistDidChangeNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingRequested:)
                name:kToggleNowPlayingNotification object:nil];
     [nc addObserver:self selector:@selector(toggleNowPlayingFullScreenRequested:)
@@ -488,6 +492,26 @@ static NSView *SVMakePlaceholder(NSString *text) {
     return _bandcampView;
 }
 
+// The Wishlist page: an AlbumViewVanced that lists the wishlist. Without -setWishlistSource: (an older
+// AlbumViewVanced) it would show the library, so the placeholder stands in (the sidebar row is hidden then anyway).
+- (NSView *)wishlistHostView {
+    if (!_wishlistView) {
+        NSViewController *vc = SVInstantiateElement(kSVGuidAlbumViewVanced, @{});
+        const BOOL capable = vc && [vc respondsToSelector:NSSelectorFromString(@"setWishlistSource:")];
+        if (!capable) console::info("[ShellVanced] AlbumViewVanced with wishlist support not available");
+        _wishlistVC = capable ? vc : nil;
+        _wishlistView = [self embedHosted:_wishlistVC placeholder:@"Install AlbumViewVanced to use this section"];
+        if (_wishlistVC) {
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(_wishlistVC, NSSelectorFromString(@"setWishlistSource:"), YES);
+            __weak ShellVancedController *weakSelf = self;
+            SVSetOpenAlbumHandler(_wishlistVC, ^(NSDictionary<NSString *, id> *album) {
+                [weakSelf openAlbumFromBandcamp:album];   // same cards, same paths rule
+            });
+        }
+    }
+    return _wishlistView;
+}
+
 - (SVAlbumPageViewController *)albumPage {
     if (!_albumPage) {
         _albumPage = [[SVAlbumPageViewController alloc] init];
@@ -651,7 +675,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 #pragma mark Album page
 
-// A card of the Bandcamp page: the paths it carries are only the songs Bandcamp lists. When some are local files,
+// A card of the Bandcamp or Wishlist page: the paths it carries are only the songs Bandcamp lists. When some are local files,
 // the album page gets the key alone, finds the whole local album itself and adds the missing streamed songs.
 - (void)openAlbumFromBandcamp:(NSDictionary<NSString *, id> *)album {
     NSArray *paths = [album[@"paths"] isKindOfClass:[NSArray class]] ? album[@"paths"] : nil;
@@ -764,8 +788,9 @@ static NSView *SVMakePlaceholder(NSString *text) {
     }
     if (_filteredArtist && !_pendingArtistRestore) {
         auto cur = _history.current();
-        if (names.count > 0 && ![[SVArtistLibrary shared] listedNameForArtist:_filteredArtist] && cur && cur->kind == DestKind::Artist) {
-            // The artist vanished from a built index.
+        if (names.count > 0 && ![[SVArtistLibrary shared] listedNameForArtist:_filteredArtist] &&
+            !SVWishlistNameForArtist(_filteredArtist) && cur && cur->kind == DestKind::Artist) {
+            // The artist vanished from a built index (and the wishlist does not know the name either).
             _history.remove(*cur);
             [self navigateTo:Destination{DestKind::Albums, ""}];
         } else {
@@ -791,7 +816,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (BOOL)remoteRestoreWaiting {
     return _remoteRestoreDeadline &&
-           shellcore::restoreWaitsForRemote(_userNavigated, SVRemoteAlbumsAvailable(),
+           shellcore::restoreWaitsForRemote(_userNavigated, SVRemoteAlbumsAvailable() || SVWishlistAvailable(),
                                             [_remoteRestoreDeadline timeIntervalSinceNow]);
 }
 
@@ -815,6 +840,15 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 // The service's albums or status changed. Only looks; it must never ask the service to refresh.
 - (void)remoteAlbumsDidChange:(NSNotification *)note {
+    // A saved artist or label page the library does not know: the wishlist may name it now.
+    if (_pendingArtistRestore && !_userNavigated) {
+        NSString *known = SVWishlistNameForArtist(_pendingArtistRestore);
+        if (known) {
+            _pendingArtistRestore = nil;
+            [self restoreNavigateTo:Destination{DestKind::Artist, SVToStd(known)}];
+            return;
+        }
+    }
     if (!_pendingRemoteAlbum) return;
     if (_userNavigated || !SVRemoteAlbumForKey(_pendingRemoteAlbum)) return;
     NSString *key = _pendingRemoteAlbum;
@@ -831,7 +865,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *deferred = nil;
     NSString *deferredAlbum = nil;
     if (kind == (int64_t)DestKind::Bandcamp && SVRemoteAlbumsAvailable()) d = {DestKind::Bandcamp, ""};   // else Albums
-    const BOOL remoteService = SVRemoteAlbumsAvailable();
+    if (kind == (int64_t)DestKind::Wishlist && SVWishlistPageAvailable()) d = {DestKind::Wishlist, ""};
+    const BOOL remoteService = SVRemoteAlbumsAvailable() || SVWishlistAvailable();
     _remoteRestoreKey = nil;
     _remoteRestoreDeadline = nil;
     if (kind == (int64_t)DestKind::Album && name.find(shellcore::kAlbumKeySeparator) != std::string::npos) {
@@ -847,8 +882,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
         NSString *artist = SVToNS(name);
         NSArray<NSString *> *names = [SVArtistLibrary shared].artistNames;
         NSString *listedArtist = [[SVArtistLibrary shared] listedNameForArtist:artist];
+        NSString *wishlistArtist = listedArtist ? nil : SVWishlistNameForArtist(artist);   // known only from the wishlist
         if (listedArtist) {
             d = {DestKind::Artist, SVToStd(listedArtist)};
+        } else if (wishlistArtist) {
+            d = {DestKind::Artist, SVToStd(wishlistArtist)};
         } else if (names.count == 0) {
             // The artist index builds in the background: open Albums now and
             // jump to the artist when it arrives (unless the user navigates first).
@@ -935,8 +973,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
             NSArray<NSString *> *names = [SVArtistLibrary shared].artistNames;
             NSString *artist = SVToNS(d.name);
             NSString *listed = [[SVArtistLibrary shared] listedNameForArtist:artist];   // any spelling
+            // A name with no music in the library (an artist or a label) still has a page when the wishlist names it.
+            NSString *wishlistName = listed ? nil : SVWishlistNameForArtist(artist);
             if (listed) artist = listed;
-            if (names.count > 0 && !listed) {
+            else if (wishlistName) artist = wishlistName;
+            if (names.count > 0 && !listed && !wishlistName) {
                 // The artist is no longer in the library (index is built: it isn't just loading).
                 _history.remove(d);
                 _history.push({DestKind::Albums, ""});
@@ -973,6 +1014,19 @@ static NSView *SVMakePlaceholder(NSString *text) {
             SVRemoteRefreshIfStale();   // every time the page opens (never from the change notification)
             break;
         }
+        case DestKind::Wishlist: {
+            if (!SVWishlistPageAvailable()) {   // service or grid support gone (history entry from this session, or a saved page)
+                _history.remove(d);
+                _history.push({DestKind::Albums, ""});
+                [self showCurrent];
+                return;
+            }
+            [self showHostView:[self wishlistHostView]];
+            [self applyArtistPage:nil];
+            _artistHeader.hidden = YES;
+            SVWishlistRefreshIfStale();   // every time the page opens (never from the change notification)
+            break;
+        }
         case DestKind::NowPlaying:
             [self showHostView:[self nowPlayingHostView]];
             [self applyArtistPage:nil];
@@ -1007,6 +1061,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     else if (d.kind == DestKind::NowPlaying) title = @"Now Playing";   // the album name is on the page itself
     else if (d.kind == DestKind::Visualizer) title = @"Visualizer";
     else if (d.kind == DestKind::Bandcamp) title = @"Bandcamp";
+    else if (d.kind == DestKind::Wishlist) title = @"Wishlist";
     else if (d.kind != DestKind::Albums) title = SVToNS(d.name);
     if (d.kind == DestKind::Playlist) {
         t_size idx = SVFindPlaylistExact(d.name);
@@ -1333,7 +1388,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *key = event.charactersIgnoringModifiers.lowercaseString;
     if (key.length != 1) return NO;
 
-    // ⌘[ ⌘] ⌘N ⌘1 ⌘2 belong to the text field being edited (rename, search, ...).
+    // ⌘[ ⌘] ⌘N ⌘1 ⌘2 ⌘3 belong to the text field being edited (rename, search, ...).
     BOOL typing = SVWindowIsTyping(self.view.window);
 
     if (mods == NSEventModifierFlagCommand) {
@@ -1349,6 +1404,10 @@ static NSView *SVMakePlaceholder(NSString *text) {
         if ([key isEqualToString:@"1"]) { [self navigateTo:Destination{DestKind::Albums, ""}]; return YES; }
         if ([key isEqualToString:@"2"] && SVRemoteAlbumsAvailable()) {   // without Bandcamp the key is left alone
             [self navigateTo:Destination{DestKind::Bandcamp, ""}];
+            return YES;
+        }
+        if ([key isEqualToString:@"3"] && SVWishlistPageAvailable()) {   // likewise without the wishlist row
+            [self navigateTo:Destination{DestKind::Wishlist, ""}];
             return YES;
         }
         if ([key isEqualToString:@"n"]) {
@@ -1386,7 +1445,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
 - (void)focusSearch {
     auto cur = _history.current();
     if (!cur) return;
-    NSView *page = cur->kind == DestKind::Albums ? _albumsView : (cur->kind == DestKind::Bandcamp ? _bandcampView : nil);
+    NSView *page = cur->kind == DestKind::Albums ? _albumsView
+                 : (cur->kind == DestKind::Bandcamp ? _bandcampView : (cur->kind == DestKind::Wishlist ? _wishlistView : nil));
     if (!page) return;
     NSSearchField *field = SVFirstVisibleSearchField(page);
     if (!field) return;

@@ -271,6 +271,12 @@ static NSString *SVRemoteArtistTarget(const metadb_handle_ptr &h) {
     NSString *albumArtist = [album[@"artist"] isKindOfClass:[NSString class]] ? album[@"artist"] : @"";
     if (albumArtist.length && !artistnames::isVariousArtists(SVToStd(albumArtist)) && [lib trackCountForArtist:albumArtist] > 0)
         return [lib listedNameForArtist:albumArtist];
+    // A wishlist song: its artist has a page when the wishlist names them (no music in the library).
+    if (albumArtist.length && !artistnames::isVariousArtists(SVToStd(albumArtist)) && SVWishlistAlbumContainingPath(path)) {
+        const auto credit = artistnames::splitArtists(SVToStd(albumArtist));
+        NSString *wished = credit.empty() ? nil : SVWishlistNameForArtist(SVToNS(credit.front()));
+        if (wished) return wished;
+    }
     NSString *trackArtist = nil;
     for (NSDictionary *track in [album[@"tracks"] isKindOfClass:[NSArray class]] ? album[@"tracks"] : @[]) {
         if ([track isKindOfClass:[NSDictionary class]] && [track[@"path"] isEqual:path] &&

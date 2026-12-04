@@ -16,7 +16,7 @@ FOUNDATION_EXPORT BOOL SVWindowIsTyping(NSWindow *_Nullable window);
 - (void)sidebar:(ShellSidebarController *)sidebar didChooseDestination:(const shellcore::Destination &)destination;
 @end
 
-// Source-list sidebar: fixed "Albums" row (and "Bandcamp" when that component
+// Source-list sidebar: fixed "Albums" row (and "Bandcamp", "Wishlist" when that component
 // is installed), "Your Library" header with a +
 // button and [Playlists] [Artists] filter chips, then playlist rows (every
 // playlist except "Now Playing") and the artists section.
