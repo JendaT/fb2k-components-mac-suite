@@ -295,10 +295,10 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     CGFloat searchY = h - kSearchTopMargin - kSearchFieldHeight;
     CGFloat searchWidth = w - kPadding * 2;
     if (!_sortButton.hidden) {
-        const NSSize size = _sortButton.frame.size;
+        const NSSize size = [_sortButton alignmentRectForFrame:_sortButton.frame].size;   // the visible button, without its margins
         searchWidth = MAX(0, searchWidth - size.width - kPadding);
-        _sortButton.frame = NSMakeRect(kPadding + searchWidth + kPadding, round(searchY + (kSearchFieldHeight - size.height) / 2.0),
-                                       size.width, size.height);
+        _sortButton.frame = [_sortButton frameForAlignmentRect:
+            NSMakeRect(kPadding + searchWidth + kPadding, searchY + (kSearchFieldHeight - size.height) / 2.0, size.width, size.height)];
     }
     _searchField.frame = NSMakeRect(kPadding, searchY, searchWidth, kSearchFieldHeight);
 
