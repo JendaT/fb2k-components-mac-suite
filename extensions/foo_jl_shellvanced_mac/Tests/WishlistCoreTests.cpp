@@ -63,10 +63,11 @@ static void testArtistsOnlyInWishlist() {
         entry("On This Mac", "Quiet Records", {"On This Mac"}, true),
     };
     const std::vector<std::string> names = artistsOnlyInWishlist(list, {artistnames::artistKey("owned artist")});
-    CHECK(names == (std::vector<std::string>{"Mira Vale", "Jon Doe"}),
-          "album artists credited on a song, once each: no labels, compilers, bracketed text, library artists or local albums");
+    CHECK(names == (std::vector<std::string>{"Mira Vale", "Quiet Records", "Jon Doe"}),
+          "album artists credited on a song and sellers, once each: no compilers, bracketed text, library artists or local albums");
     CHECK(artistsOnlyInWishlist({}, {}).empty(), "empty wishlist");
     CHECK(albumsBy("mira vale", list) == (std::vector<size_t>{0, 1}), "albums credited to the artist");
+    CHECK_EQ(albumsBy("quiet records", {entry("Mira Vale", "Quiet Records"), entry("Jon Doe", "Quiet Records")}).size(), 2, "a label: what it sells");
     CHECK(albumsBy("On This Mac", list).empty(), "not the albums on this Mac");
 }
 

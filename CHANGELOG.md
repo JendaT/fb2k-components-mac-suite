@@ -724,7 +724,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 #### Added
 - **Wishlist**: A "Wishlist" item under Bandcamp (⌘3) opens your Bandcamp wishlist; its albums open, play and restore like purchases (never in artist Play / Shuffle), album pages name the label as a link, and artist and label pages open for names only your wishlist has.
-- **Wishlist artists**: Artists only your Bandcamp wishlist has are in the sidebar list too, marked with a small heart.
+- **Wishlist artists**: Artists and labels only your Bandcamp wishlist has are in the sidebar list too, marked with a small heart.
 - **Link icons**: SoundCloud and Bandcamp icons next to the name open the artist, label or album page
 - **Shortcut hints**: Holding ⌘ shows a dim ⌘1 / ⌘2 beside the Albums and Bandcamp rows (left out when too narrow)
 - **Bandcamp page**: With the Bandcamp component, a "Bandcamp" item under Albums (⌘2) opens your purchases; ⌘F searches; restored at launch
