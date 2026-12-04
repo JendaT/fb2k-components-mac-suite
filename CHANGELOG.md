@@ -985,16 +985,20 @@ First release, contributed by @Scannou (#45).
 
 ## Level Meter
 
-### [Unreleased]
+### [0.1.1] - 2026-12-04
+
+#### Added
+- **Light or dark colours**: "Use" under the colours keeps the light or the dark colours, or follows foobar2000 (System).
+
+#### Changed
+- **Analog faces**: Drawn once; each frame redraws only the needles and the peak LED (@Scannou, #66).
 
 #### Fixed
 - **Non-finite samples**: A NaN or infinite sample is read as silence instead of freezing the readouts until restart (@Scannou, #63).
 - **Clip light at full scale**: Samples at exactly 0 dBFS light the clip light (@Scannou, #63).
 - **CPU after stop**: The meter stops measuring and redrawing once every reading has fallen back (@Scannou, #65).
 - **Bars after stop**: Bars and hold markers fall all the way before redrawing stops (@Scannou, #65).
-
-#### Changed
-- **Analog faces**: Drawn once; each frame redraws only the needles and the peak LED (@Scannou, #66).
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ### [0.1.0] - 2026-11-17
 
