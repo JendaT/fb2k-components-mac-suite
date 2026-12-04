@@ -189,7 +189,7 @@ Never call `xcodebuild` directly; `build.sh` keeps output in the local `build/` 
 foo_jl_album_art_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── AlbumArtConfig.h        # Artwork types, per-instance config
+│   │   ├── AlbumArtConfig.h        # Artwork types, config helpers
 │   │   ├── AlbumArtFetcher.h/mm    # Artwork fetching, callback manager
 │   │   ├── ArtPalette.h            # Colours from a cover (Hero background, text)
 │   │   ├── HeroLayout.h            # Hero geometry, sidebar to full page
@@ -247,9 +247,8 @@ Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
 | `view.shell.<slot>` | `hero`, `classic` | The same per JL Shell slot kind (`page`, `sidebar`, `inspector`, `drawer`, ...) |
 | `hero.slideshow` | 0 off, otherwise on | Slideshow; absent is on |
 | `hero.slideshow_seconds` | 5, 10, 20, 30 | Slideshow interval; absent is 10 |
-| `instance.<GUID>.type` | 0-4 | Classic's type picked from the menu |
 
-The Classic type key uses a GUID generated anew each time the panel is created, so after a restart or layout reload the panel starts from its `type=` parameter again.
+Classic's artwork type picked from the menu lasts for the panel's session and is not stored: after a restart or layout reload the panel starts from its `type=` parameter again. Earlier builds wrote an `instance.<GUID>.type` entry for each pick, under an id made fresh for every panel, and never read it back; those entries are harmless and can be left.
 
 ### Quit
 

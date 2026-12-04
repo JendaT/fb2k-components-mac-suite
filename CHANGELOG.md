@@ -584,7 +584,7 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 ### [Unreleased]
 
 #### Added
-- **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, a swipe or the arrow keys (Tab to the panel; a click leaves keyboard focus in the playlist); Slideshow on by default.
+- **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, a swipe or the arrow keys (Tab to the panel, which then shows a focus ring around the cover; a click leaves keyboard focus in the playlist); Slideshow on by default.
 - **Text**: title, artist and album update on tag edits and radio stream titles.
 - **Now Playing**: in JL Shell's Now Playing page the Hero view follows the playing track.
 
@@ -594,6 +594,7 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 #### Fixed
 - **Quit**: no crash when foobar2000 quits right after a track change.
 - **Stop**: after playback stops with nothing selected, Refresh no longer brings back the stopped track's art.
+- **Settings**: picking an artwork type in Classic no longer leaves a configuration entry behind that was never read back.
 
 ### [1.1.0] - 2026-07-09
 

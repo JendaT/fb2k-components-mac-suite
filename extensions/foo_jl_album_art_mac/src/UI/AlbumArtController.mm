@@ -147,7 +147,6 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     int _slideshowSeconds;
 }
 @property (nonatomic, strong) AlbumArtView *artView;
-@property (nonatomic, copy) NSString *instanceGUID;
 @property (nonatomic, assign) ArtworkType currentType;
 @property (nonatomic, assign) ArtworkType defaultType;  // From layout params
 @property (nonatomic, assign) BOOL isSquare;
@@ -229,18 +228,11 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
             }
         }
 
-        // Generate or load instance GUID
-        // For simplicity, we generate a new GUID each time
-        // In a more sophisticated implementation, we'd store this in the layout
-        pfc::string8 guid = generateInstanceGUID();
-        _instanceGUID = [NSString stringWithUTF8String:guid.c_str()];
-
-        // Check if there's a saved type for this instance
-        if (hasInstanceType(guid.c_str())) {
-            _currentType = getInstanceType(guid.c_str(), _defaultType);
-        } else {
-            _currentType = _defaultType;
-        }
+        // A type picked from the menu lasts for the panel's session. Panels
+        // have no identity that survives a restart, so nothing is stored per
+        // panel (the old per-instance key was written under a GUID made fresh
+        // each time and never read back).
+        _currentType = _defaultType;
 
         _availableTypes = @[];
 
@@ -969,9 +961,6 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 - (void)changeToType:(ArtworkType)type {
     self.currentType = type;
-
-    // Save to config
-    setInstanceType([self.instanceGUID UTF8String], type);
 
     // Update UI
     self.artView.artworkTypeName = [NSString stringWithUTF8String:artworkTypeName(type)];

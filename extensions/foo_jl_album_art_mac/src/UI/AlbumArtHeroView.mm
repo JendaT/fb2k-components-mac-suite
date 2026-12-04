@@ -723,6 +723,7 @@ static NSString *NonEmpty(NSString *s) {
     _symbolLayer.frame =
         CGRectMake(std::round((cover.size.width - symbol) / 2), std::round((cover.size.height - symbol) / 2), symbol, symbol);
     [CATransaction commit];
+    [self noteFocusRingMaskChanged];  // the ring follows the cover
 
     const NSTextAlignment align = L.align == HeroAlign::Left ? NSTextAlignmentLeft : NSTextAlignmentCenter;
     struct Line {
@@ -880,6 +881,25 @@ static NSString *NonEmpty(NSString *s) {
         default:
             return YES;
     }
+}
+
+// With keyboard focus (after Tab), the system focus ring goes around the
+// cover, or the placeholder, with the cover's rounded corners; the whole view
+// when the layout has no cover rect.
+- (NSRect)heroFocusRingRect {
+    const NSRect cover = RectOf(_layout.cover);
+    return NSIsEmptyRect(cover) ? NSInsetRect(self.bounds, 2, 2) : cover;
+}
+
+- (NSRect)focusRingMaskBounds {
+    return [self heroFocusRingRect];
+}
+
+- (void)drawFocusRingMask {
+    const NSRect ring = [self heroFocusRingRect];
+    if (NSIsEmptyRect(ring)) return;
+    const CGFloat radius = std::min<CGFloat>(_layout.coverRadius, std::min(NSWidth(ring), NSHeight(ring)) / 2);
+    [[NSBezierPath bezierPathWithRoundedRect:ring xRadius:radius yRadius:radius] fill];
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
