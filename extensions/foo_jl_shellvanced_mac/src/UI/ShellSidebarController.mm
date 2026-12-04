@@ -191,9 +191,9 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     NSBox *_separator;
     NSLayoutConstraint *_chipsTopCollapsed;
     NSLayoutConstraint *_chipsTopExpanded;
-    NSLayoutConstraint *_chipLeading, *_chipGap1, *_chipGap2;
+    NSLayoutConstraint *_chipGap1, *_chipGap2;
 }
-// Regular chips when all of them fit the width, smaller ones (and tighter gaps) when they do not. Centred as a group.
+// Regular chips when all of them fit the width, smaller ones (and tighter gaps) when they do not.
 - (void)layout {
     const CGFloat avail = NSWidth(self.bounds) - 12.0;   // 6 pt of margin on each side
     NSArray<SVChipButton *> *chips = _labelsChip.hidden ? @[_playlistsChip, _artistsChip] : @[_playlistsChip, _artistsChip, _labelsChip];
@@ -201,11 +201,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     for (SVChipButton *c in chips) regular += [c widthCompact:NO];
     const BOOL compact = avail > 0 && regular > avail;
     for (SVChipButton *c in @[_playlistsChip, _artistsChip, _labelsChip]) c.compact = compact;
-    const CGFloat gap = compact ? 4.0 : 6.0;
-    _chipGap1.constant = _chipGap2.constant = gap;
-    CGFloat total = gap * (chips.count - 1);
-    for (SVChipButton *c in chips) total += [c widthCompact:compact];
-    _chipLeading.constant = MAX(6.0, floor((NSWidth(self.bounds) - total) / 2));
+    _chipGap1.constant = _chipGap2.constant = compact ? 4.0 : 6.0;
     [super layout];
 }
 - (void)setSearchExpanded:(BOOL)expanded {
@@ -284,7 +280,6 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
         _labelsChip.hidden = YES;
 
         for (NSView *v in @[_titleLabel, _searchButton, _addButton, _searchField, _playlistsChip, _artistsChip, _labelsChip]) [self addSubview:v];
-        _chipLeading = [_playlistsChip.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6];
         _chipGap1 = [_artistsChip.leadingAnchor constraintEqualToAnchor:_playlistsChip.trailingAnchor constant:6];
         _chipGap2 = [_labelsChip.leadingAnchor constraintEqualToAnchor:_artistsChip.trailingAnchor constant:6];
 
@@ -303,7 +298,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
             [_searchField.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
             [_searchField.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
             [_searchField.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:6],
-            _chipLeading,
+            [_playlistsChip.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
             _chipGap1,
             _chipGap2,
             [_artistsChip.centerYAnchor constraintEqualToAnchor:_playlistsChip.centerYAnchor],
