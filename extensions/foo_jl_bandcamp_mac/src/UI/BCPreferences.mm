@@ -79,7 +79,7 @@
     remove.frame = NSMakeRect(fieldX + 118, y, 76, 24);
     [self.view addSubview:remove];
     NSButton *refresh = [NSButton buttonWithTitle:@"Refresh Collection" target:self action:@selector(refreshCollection:)];
-    refresh.frame = NSMakeRect(fieldX + 202, y, 130, 24);
+    refresh.frame = NSMakeRect(fieldX + 202, y, 146, 24);
     [self.view addSubview:refresh];
     y += 32;
 
@@ -102,13 +102,16 @@
     NSTextField *wishLabel = JLCreateLabel(@"Wishlist profile:");
     wishLabel.frame = NSMakeRect(x + JLPrefsIndent, y + 3, JLPrefsLabelWidth - JLPrefsIndent, 16);
     [self.view addSubview:wishLabel];
-    _wishlistField = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, y, 280, 22)];
+    _wishlistField = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, y, 212, 22)];
     _wishlistField.placeholderString = @"bandcamp.com/yourname";
     _wishlistField.stringValue = BCWishlist.shared.profile;
     _wishlistField.delegate = self;
     _wishlistField.target = self;
     _wishlistField.action = @selector(wishlistProfileEdited:);
     [self.view addSubview:_wishlistField];
+    NSButton *saveProfile = [NSButton buttonWithTitle:@"Save" target:self action:@selector(wishlistProfileEdited:)];
+    saveProfile.frame = NSMakeRect(fieldX + 218, y - 1, 62, 24);
+    [self.view addSubview:saveProfile];
     y += 28;
 
     _wishlistStatus = JLCreateHelperText(@"");
@@ -118,7 +121,7 @@
     [self showWishlistStatus];
 }
 
-// Applied when editing ends or Return is pressed; a repeat with the same name does nothing.
+// Applied by Save, by Return, or when editing ends; a repeat with the same name does nothing.
 - (void)controlTextDidEndEditing:(NSNotification *)note {
     if (note.object == _wishlistField) [self wishlistProfileEdited:_wishlistField];
 }
