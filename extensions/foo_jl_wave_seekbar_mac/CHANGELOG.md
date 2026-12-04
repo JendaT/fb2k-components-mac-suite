@@ -2,7 +2,7 @@
 
 All notable changes to Waveform Seekbar will be documented in this file.
 
-## [2.1.1] - 2026-11-27
+## [2.1.1] - 2026-12-04
 
 ### Added
 - **Light or dark colours**: "Use" under Colours draws the seekbar with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).
