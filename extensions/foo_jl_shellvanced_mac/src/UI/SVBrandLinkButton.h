@@ -3,7 +3,7 @@
 //  foo_jl_shellvanced_mac
 //
 //  Small SoundCloud / Bandcamp glyph button for artist and album page headers. Draws the brand
-//  glyph as a vector (template style, no bundle image), shows a soft hover pill, and opens its
+//  glyph as a vector in its brand colour (no bundle image), shows a soft hover pill, and opens its
 //  https link in the default browser when clicked. Hidden while it has no link.
 //
 
@@ -25,7 +25,7 @@ typedef NS_ENUM(NSInteger, SVBrandLinkKind) {
 /// The page to open. nil, empty or anything but a plain https link hides the button.
 @property (nonatomic, copy, nullable) NSString *urlString;
 
-/// YES when the button sits on a dark photo banner: white glyph in light and dark appearance.
+/// YES when the button sits on a dark photo banner: light hover pill in light and dark appearance.
 @property (nonatomic) BOOL onDarkBackdrop;
 
 /// Narrow pages: the owner hides the button without losing its link.

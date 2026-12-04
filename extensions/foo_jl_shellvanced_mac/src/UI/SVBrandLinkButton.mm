@@ -138,13 +138,15 @@ static NSBezierPath *PathFromSVG(const char *s) {
 - (void)drawRect:(NSRect)dirtyRect {
     const BOOL pressed = self.isHighlighted;
     NSColor *base = _onDarkBackdrop ? NSColor.whiteColor : NSColor.labelColor;
-    const CGFloat glyphAlpha = (_hover || pressed) ? (_onDarkBackdrop ? 1.0 : 0.95) : (_onDarkBackdrop ? 0.72 : 0.55);
+    NSColor *brand = _kind == SVBrandLinkKindSoundCloud
+        ? [NSColor colorWithSRGBRed:1.0 green:0x55 / 255.0 blue:0 alpha:1]                       // #FF5500
+        : [NSColor colorWithSRGBRed:0x1D / 255.0 green:0xA0 / 255.0 blue:0xC3 / 255.0 alpha:1];  // #1DA0C3
     if (_hover || pressed) {
         NSRect pill = NSInsetRect(self.bounds, 1, 1);
         [[base colorWithAlphaComponent:pressed ? 0.22 : 0.12] setFill];
         [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:8 yRadius:8] fill];
     }
-    [[base colorWithAlphaComponent:glyphAlpha] setFill];
+    [brand setFill];
     [_glyph fill];
 }
 
