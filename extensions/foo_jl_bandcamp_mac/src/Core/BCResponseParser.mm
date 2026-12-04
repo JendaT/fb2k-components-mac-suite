@@ -17,12 +17,19 @@
 }
 @end
 
+@implementation BCSellerInfo
+- (instancetype)init {
+    if ((self = [super init])) { _name = @""; _pageURL = @""; }
+    return self;
+}
+@end
+
 @implementation BCAlbum
 - (instancetype)init {
     if ((self = [super init])) {
         _albumId = @""; _title = @""; _artist = @""; _coverArt = @""; _genre = @"";
         _year = @""; _created = @""; _songs = @[];
-        _rawTitle = @""; _rawArtist = @""; _labelName = @"";
+        _rawTitle = @""; _rawArtist = @""; _labelName = @""; _pageURL = @"";
     }
     return self;
 }
@@ -144,6 +151,10 @@ static BCSong *SongFrom(NSDictionary *d) {
 }
 
 + (BCAlbum *)albumWithDisplayNames:(BCAlbum *)album label:(NSString *)label {
+    return [self albumWithDisplayNames:album label:label pageURL:album.pageURL];
+}
+
++ (BCAlbum *)albumWithDisplayNames:(BCAlbum *)album label:(NSString *)label pageURL:(NSString *)pageURL {
     std::vector<bcnames::SongIn> in;
     in.reserve(album.songs.count);
     for (BCSong *s in album.songs) {
@@ -161,6 +172,7 @@ static BCSong *SongFrom(NSDictionary *d) {
     c.rawTitle = album.rawTitle; c.rawArtist = album.rawArtist;
     c.title = NS(out.title); c.artist = NS(out.artist);
     c.labelName = label ?: @"";
+    c.pageURL = [self validPageURL:pageURL];
     c.coverArt = album.coverArt; c.genre = album.genre; c.year = album.year; c.created = album.created;
     c.songCount = album.songCount;
     NSMutableArray<BCSong *> *songs = [NSMutableArray arrayWithCapacity:album.songs.count];
@@ -180,12 +192,24 @@ static BCSong *SongFrom(NSDictionary *d) {
     return c;
 }
 
-+ (NSString *)sellerNameFromData:(NSData *)data {
++ (NSString *)validPageURL:(NSString *)url {
+    NSString *t = [url stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (t.length == 0) return @"";
+    NSURLComponents *c = [NSURLComponents componentsWithString:t];
+    if (!c || ![c.scheme.lowercaseString isEqualToString:@"https"] || c.host.length == 0) return @"";
+    if (c.user || c.password || c.port) return @"";
+    return t;
+}
+
++ (BCSellerInfo *)sellerInfoFromData:(NSData *)data {
     id root = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    id band = [root isKindOfClass:NSDictionary.class] ? root[@"band"] : nil;
-    if (![band isKindOfClass:NSDictionary.class]) return nil;
-    NSString *name = [Str(band[@"name"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    return name.length ? name : nil;
+    if (![root isKindOfClass:NSDictionary.class]) return nil;
+    BCSellerInfo *info = [[BCSellerInfo alloc] init];
+    id band = root[@"band"];
+    if ([band isKindOfClass:NSDictionary.class])
+        info.name = [Str(band[@"name"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    info.pageURL = [self validPageURL:Str(root[@"bandcamp_url"])];
+    return (info.name.length || info.pageURL.length) ? info : nil;
 }
 
 @end

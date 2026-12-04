@@ -35,6 +35,15 @@ inline std::string trackPath(const std::string& songId) {
     return detail::allDigits(id) ? "bandcamp://track/" + id : "";
 }
 
+// "a:123" / "t:123" -> the public tralbum details URL; anything else -> "". Any band_id is accepted.
+inline std::string publicDetailsUrl(const std::string& albumId) {
+    if (albumId.size() < 3 || albumId[1] != ':' || (albumId[0] != 'a' && albumId[0] != 't')) return "";
+    const std::string id = albumId.substr(2);
+    if (!detail::allDigits(id)) return "";
+    return std::string("https://bandcamp.com/api/mobile/24/tralbum_details?band_id=1&tralbum_type=") +
+           albumId[0] + "&tralbum_id=" + id;
+}
+
 // "bandcamp://track/123" -> "t:123"; anything else -> "".
 inline std::string songIdFromPath(const std::string& path) {
     static const char* kPrefix = "bandcamp://track/";

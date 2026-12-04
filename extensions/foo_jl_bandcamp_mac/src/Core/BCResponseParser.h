@@ -46,10 +46,17 @@ typedef NS_ENUM(NSInteger, BCResult) {
 @property (nonatomic, copy) NSString *rawTitle;
 @property (nonatomic, copy) NSString *rawArtist;
 @property (nonatomic, copy) NSString *labelName;  // selling page's name, "" when unknown
+@property (nonatomic, copy) NSString *pageURL;    // public Bandcamp page (https, no login), "" when unknown
 @property (nonatomic, copy) NSString *year;     // first non-empty song year
 @property (nonatomic, copy) NSString *created;
 @property (nonatomic) NSInteger songCount;      // as reported by the list call
 @property (nonatomic, copy) NSArray<BCSong *> *songs;
+@end
+
+// What the public album details say about the seller and the page.
+@interface BCSellerInfo : NSObject
+@property (nonatomic, copy) NSString *name;     // "" when unknown
+@property (nonatomic, copy) NSString *pageURL;  // checked by +validPageURL:, "" when unusable
 @end
 
 @interface BCResponseParser : NSObject
@@ -61,8 +68,12 @@ typedef NS_ENUM(NSInteger, BCResult) {
 // A copy (the argument is never changed) whose display names are made from the raw ones with
 // the given label name (nil or "" when unknown).
 + (BCAlbum *)albumWithDisplayNames:(BCAlbum *)album label:(nullable NSString *)label;
-// The selling page's name in a public album-details answer; nil when there is none.
-+ (nullable NSString *)sellerNameFromData:(NSData *)data;
+// Same, with the page URL set explicitly (the other form keeps the album's).
++ (BCAlbum *)albumWithDisplayNames:(BCAlbum *)album label:(nullable NSString *)label pageURL:(nullable NSString *)pageURL;
+// Seller name and page from a public album-details answer; nil when the answer has neither a seller name nor a usable page URL.
++ (nullable BCSellerInfo *)sellerInfoFromData:(NSData *)data;
+// The URL when its scheme is https, it has a host and no user, password or port; else "".
++ (NSString *)validPageURL:(nullable NSString *)url;
 @end
 
 NS_ASSUME_NONNULL_END

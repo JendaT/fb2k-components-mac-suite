@@ -41,5 +41,11 @@ int main() {
     CHECK(linkNeedsRenewal(1000, 2000), "expired");
     CHECK(!linkNeedsRenewal(0, 5), "no expiry");
 
+    g_context = "public details url";
+    CHECK(publicDetailsUrl("a:12") == "https://bandcamp.com/api/mobile/24/tralbum_details?band_id=1&tralbum_type=a&tralbum_id=12", "album");
+    CHECK(publicDetailsUrl("t:34") == "https://bandcamp.com/api/mobile/24/tralbum_details?band_id=1&tralbum_type=t&tralbum_id=34", "track");
+    CHECK(publicDetailsUrl("x:12").empty() && publicDetailsUrl("12").empty() && publicDetailsUrl("a12").empty(), "other prefixes");
+    CHECK(publicDetailsUrl("a:").empty() && publicDetailsUrl("t:1x").empty() && publicDetailsUrl("a:1&b=2").empty() && publicDetailsUrl("").empty(), "non-digits");
+
     TEST_MAIN_END();
 }

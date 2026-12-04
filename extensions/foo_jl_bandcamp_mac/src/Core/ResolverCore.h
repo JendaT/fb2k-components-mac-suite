@@ -23,12 +23,22 @@ struct RemoteSong { std::string path, title, artist; int number = 0; double dura
 // library. `corrections` counts the names the cleanup changed.
 struct RemoteAlbum {
     std::string id, title, artist, matchArtist, year, genre;
+    std::string url, seller;   // public page and seller name, "" when unknown
     int corrections = 0;
     std::vector<RemoteSong> songs;
 };
 
 struct Track { std::string path, title, artist; int number = 0; double duration = 0; bool local = false; };
-struct Published { std::string id, title, artist, year, genre; bool matched = false; std::vector<Track> tracks; };
+struct Published { std::string id, title, artist, year, genre, url, seller, sellerUrl; bool matched = false; std::vector<Track> tracks; };
+
+// "https://host" of an https page URL; "" for anything else.
+inline std::string sellerUrlOf(const std::string& url) {
+    static const std::string scheme = "https://";
+    if (url.compare(0, scheme.size(), scheme) != 0) return "";
+    const size_t end = url.find_first_of("/?#:@", scheme.size());
+    const std::string host = url.substr(scheme.size(), end == std::string::npos ? std::string::npos : end - scheme.size());
+    return host.empty() ? "" : scheme + host;
+}
 
 // True for a plain path and for the schemes foobar2000 on macOS uses for local files
 // (file://, mac-volume://). bandcamp:// and every other scheme are not local.
@@ -55,6 +65,7 @@ inline std::vector<Published> publish(const std::vector<RemoteAlbum>& remotes,
 
         Published p;
         p.id = r.id; p.genre = r.genre; p.matched = matched;
+        p.url = r.url; p.seller = r.seller; p.sellerUrl = sellerUrlOf(r.url);
         p.title = l ? l->title : r.title;
         p.artist = l ? l->artist : r.artist;
         p.year = l ? l->year : r.year;
@@ -133,7 +144,10 @@ inline std::vector<RemoteAlbum> mergeDuplicates(const std::vector<RemoteAlbum>& 
             if (!detail::sameRelease(k, r)) continue;
             const bool better = r.corrections != k.corrections ? r.corrections < k.corrections
                                                                : detail::idLess(r.id, k.id);
+            const std::string url = better ? (r.url.empty() ? k.url : r.url) : (k.url.empty() ? r.url : k.url);
+            const std::string seller = better ? (r.seller.empty() ? k.seller : r.seller) : (k.seller.empty() ? r.seller : k.seller);
             if (better) k = r;
+            k.url = url; k.seller = seller;
             merged = true;
             break;
         }

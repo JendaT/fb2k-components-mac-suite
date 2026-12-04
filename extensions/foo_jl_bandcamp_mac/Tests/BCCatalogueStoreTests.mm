@@ -57,10 +57,42 @@ int main() {
             BCAlbum *back2 = [BCCatalogueStore albumsFromData:saved].firstObject;
             CHECK([back2.labelName isEqualToString:@"Foo Label"] && [back2.artist isEqualToString:@"Foo Label"], "label kept offline");
             CHECK([back2.songs[1].rawArtist isEqualToString:@"2.Quu"], "raw song artist kept");
-            auto seller = [](NSString *json) { return [BCResponseParser sellerNameFromData:[json dataUsingEncoding:NSUTF8StringEncoding]]; };
-            CHECK([seller(@"{\"id\":5,\"band\":{\"name\":\" Foo Label \"}}") isEqualToString:@"Foo Label"], "seller name");
-            CHECK(seller(@"{\"error\":true,\"error_message\":\"no\"}") == nil, "error is nil");
-            CHECK(seller(@"{\"band\":5}") == nil && seller(@"{\"band\":{\"name\":\"\"}}") == nil && seller(@"<html>") == nil, "odd answer is nil");
+            auto info = [](NSString *json) { return [BCResponseParser sellerInfoFromData:[json dataUsingEncoding:NSUTF8StringEncoding]]; };
+            BCSellerInfo *i1 = info(@"{\"id\":5,\"bandcamp_url\":\"https://foo.bandcamp.com/album/disc\",\"band\":{\"name\":\" Foo Label \"}}");
+            CHECK([i1.name isEqualToString:@"Foo Label"] && [i1.pageURL isEqualToString:@"https://foo.bandcamp.com/album/disc"], "seller name and url");
+            BCSellerInfo *i2 = info(@"{\"bandcamp_url\":\"https://music.example.org/album/x\",\"band\":{\"name\":\"X\"}}");
+            CHECK([i2.pageURL isEqualToString:@"https://music.example.org/album/x"], "custom domain allowed");
+            const char *bad[] = {"http://foo.bandcamp.com/a", "https://u:p@foo.bandcamp.com/a", "https://u@foo.bandcamp.com/a",
+                                 "https://foo.bandcamp.com:8443/a", "https:///a", "javascript:alert(1)", "foo.bandcamp.com/a", ""};
+            for (const char *u : bad) {
+                NSString *j = [NSString stringWithFormat:@"{\"bandcamp_url\":\"%s\",\"band\":{\"name\":\"X\"}}", u];
+                BCSellerInfo *r = info(j);
+                CHECK(r != nil && r.pageURL.length == 0 && [r.name isEqualToString:@"X"], u);
+            }
+            BCSellerInfo *i3 = info(@"{\"bandcamp_url\":\"https://foo.bandcamp.com/album/disc\"}");
+            CHECK(i3 != nil && i3.name.length == 0 && i3.pageURL.length > 0, "url without name");
+            CHECK(info(@"{\"error\":true,\"error_message\":\"no\"}") == nil, "error is nil");
+            CHECK(info(@"{\"band\":5}") == nil && info(@"{\"band\":{\"name\":\"\"}}") == nil && info(@"<html>") == nil, "odd answer is nil");
+
+            // The label and the page link never change display names of an ordinary album.
+            BCAlbum *plain = [[BCAlbum alloc] init];
+            plain.albumId = @"a:9"; plain.rawTitle = @"Zorbo - Disc"; plain.rawArtist = @"Zorbo"; plain.songCount = 1;
+            BCSong *ps = [[BCSong alloc] init];
+            ps.songId = @"t:91"; ps.path = @"bandcamp://track/91"; ps.rawTitle = @"1.Zorbo - Song"; ps.rawArtist = @"Zorbo"; ps.number = 1;
+            plain.songs = @[ps];
+            BCAlbum *p0 = [BCResponseParser albumWithDisplayNames:plain label:nil];
+            BCAlbum *p1 = [BCResponseParser albumWithDisplayNames:plain label:@"Some Seller" pageURL:@"https://s.bandcamp.com/album/d"];
+            CHECK([p0.title isEqualToString:p1.title] && [p0.artist isEqualToString:p1.artist], "album names unchanged by label");
+            CHECK([p0.songs[0].title isEqualToString:p1.songs[0].title] && [p0.songs[0].artist isEqualToString:p1.songs[0].artist], "song names unchanged by label");
+            CHECK([p1.labelName isEqualToString:@"Some Seller"] && [p1.pageURL isEqualToString:@"https://s.bandcamp.com/album/d"], "label and url set");
+            CHECK(p0.pageURL.length == 0, "no url by default");
+            BCAlbum *p2 = [BCResponseParser albumWithDisplayNames:p1 label:@"Other"];
+            CHECK([p2.pageURL isEqualToString:@"https://s.bandcamp.com/album/d"], "copy carries the url");
+            BCAlbum *back3 = [BCCatalogueStore albumsFromData:[BCCatalogueStore dataForAlbums:@[p1]]].firstObject;
+            CHECK([back3.pageURL isEqualToString:@"https://s.bandcamp.com/album/d"] && [back3.labelName isEqualToString:@"Some Seller"], "url and seller round trip");
+            CHECK([back3.artist isEqualToString:p0.artist], "names unchanged after round trip");
+            NSString *evil = @"{\"version\":1,\"albums\":[{\"id\":\"a:1\",\"title\":\"T\",\"artist\":\"A\",\"pageURL\":\"http://x.example/a\",\"songs\":[]}]}";
+            CHECK([BCCatalogueStore albumsFromData:[evil dataUsingEncoding:NSUTF8StringEncoding]].firstObject.pageURL.length == 0, "saved url is checked on load");
         }
         CHECK([BCCatalogueStore albumsFromData:[@"nope" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "garbage is nil");
         CHECK([BCCatalogueStore albumsFromData:[@"{\"version\":2,\"albums\":[]}" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "other version is nil");

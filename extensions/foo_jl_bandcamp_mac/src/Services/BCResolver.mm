@@ -26,6 +26,7 @@ std::vector<bcresolve::RemoteAlbum> RemoteAlbumsFrom(NSArray<BCAlbum *> *albums)
     for (BCAlbum *a in albums) {
         bcresolve::RemoteAlbum r;
         r.id = Str(a.albumId); r.title = Str(a.title); r.artist = Str(a.artist);
+        r.url = Str(a.pageURL); r.seller = Str(a.labelName);
         r.matchArtist = Str(a.rawArtist);   // the library is matched with the album artist as sent
         if (![a.title isEqualToString:a.rawTitle]) r.corrections++;
         if (![a.artist isEqualToString:a.rawArtist]) r.corrections++;
@@ -111,7 +112,7 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
         }
         [out addObject:@{
             @"id": NS(a.id), @"title": NS(a.title), @"artist": NS(a.artist), @"year": NS(a.year),
-            @"genre": NS(a.genre), @"matched": @(a.matched), @"tracks": tracks,
+            @"genre": NS(a.genre), @"url": NS(a.url), @"seller": NS(a.seller), @"sellerUrl": NS(a.sellerUrl), @"matched": @(a.matched), @"tracks": tracks,
         }];
     }
     return out;

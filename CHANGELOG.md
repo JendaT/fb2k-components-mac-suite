@@ -803,6 +803,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 #### Added
 - **Login**: Preferences > Tools > Bandcamp; stored only in the macOS Keychain.
 - **Collection**: Your purchases, cached on disk and refreshed in the background.
+- **Page links**: Each album knows its Bandcamp page and seller, so ShellVanced can open them.
 - **Compilations**: Shown under the label that sells them instead of "V.A".
 - **Streaming**: Songs of a clicked album and the next song are preloaded, so they start without the usual wait.
 - **Local files first**: A purchased song plays from your library when you have it, else it streams.

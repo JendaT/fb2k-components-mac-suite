@@ -174,5 +174,24 @@ int main() {
         CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 4), album("a:2", "Disc", "Pim", 0, 4)}).size() == 2, "other artist");
         CHECK(mergeDuplicates({album("a:1", "Disc", "Zorbo", 0, 0), album("a:2", "Disc", "Zorbo", 0, 0)}).size() == 2, "empty albums stay");
     }
+    g_context = "seller links";
+    {
+        CHECK(sellerUrlOf("https://foo.bandcamp.com/album/x") == "https://foo.bandcamp.com", "seller url");
+        CHECK(sellerUrlOf("https://music.example.org/album/x?y=1") == "https://music.example.org", "custom domain");
+        CHECK(sellerUrlOf("").empty() && sellerUrlOf("nonsense").empty(), "unknown");
+        RemoteAlbum a = remoteAlbum(); a.url = "https://foo.bandcamp.com/album/x"; a.seller = "Foo";
+        std::vector<Published> p = publish({a}, {}, {});
+        CHECK(p[0].url == a.url && p[0].seller == "Foo" && p[0].sellerUrl == "https://foo.bandcamp.com", "published carries links");
+        RemoteAlbum k = remoteAlbum(); k.id = "a:1"; k.songs = {RS("p1", "T", 1)};
+        RemoteAlbum h = k; h.id = "a:2"; h.url = "https://h.bandcamp.com/album/y"; h.seller = "H";
+        auto m = mergeDuplicates({k, h});
+        CHECK(m.size() == 1 && m[0].id == "a:1" && m[0].url == h.url && m[0].seller == "H", "kept copy borrows missing links");
+        k.url = "https://k.bandcamp.com/album/z"; k.seller = "K";
+        m = mergeDuplicates({k, h});
+        CHECK(m[0].url == k.url && m[0].seller == "K", "kept copy keeps its own");
+        h.corrections = 0; k.corrections = 3;
+        m = mergeDuplicates({k, h});
+        CHECK(m[0].id == "a:2" && m[0].url == h.url, "winner from the other copy");
+    }
     TEST_MAIN_END();
 }

@@ -56,6 +56,18 @@ static void HintSongs(NSArray<BCSong *> *songs) {
     }
 }
 
+// True when the display names of the two copies of an album differ.
+static BOOL NamesDiffer(BCAlbum *a, BCAlbum *b) {
+    if (![a.artist isEqualToString:b.artist] || ![a.title isEqualToString:b.title]) return YES;
+    if (a.songs.count != b.songs.count) return YES;
+    for (NSUInteger i = 0; i < a.songs.count; i++) {
+        BCSong *x = a.songs[i], *y = b.songs[i];
+        if (![x.title isEqualToString:y.title] || ![x.artist isEqualToString:y.artist] ||
+            ![x.albumArtist isEqualToString:y.albumArtist] || ![x.album isEqualToString:y.album]) return YES;
+    }
+    return NO;
+}
+
 static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     if (songs.count == 0) return;
     dispatch_async(dispatch_get_main_queue(), ^{ HintSongs(songs); });
@@ -77,7 +89,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
     NSLock *_fileLock;                   // serialises file writes against clear
     dispatch_queue_t _work;
     BOOL _started;
-    NSMutableSet<NSString *> *_labelTried;  // work queue only: compilations whose label was looked up this session
+    NSMutableSet<NSString *> *_labelTried;  // work queue only: albums whose public details were looked up this session
 }
 
 + (instancetype)shared {
@@ -310,6 +322,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
             t.year = o.year;
             t.songCount = o.songCount;
             t.songs = o.songs;
+            t.pageURL = o.pageURL;
             working[l.albumId] = [BCResponseParser albumWithDisplayNames:t label:o.labelName];
         } else {
             if (o) working[l.albumId] = o;  // keep showing the old version until the new one arrives
@@ -358,7 +371,8 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         if (fetched.rawTitle.length == 0) fetched.rawTitle = l.rawTitle;
         if (fetched.rawArtist.length == 0) fetched.rawArtist = l.rawArtist;
         // The label is kept while the album is fetched again.
-        fetched = [BCResponseParser albumWithDisplayNames:fetched label:working[l.albumId].labelName];
+        fetched = [BCResponseParser albumWithDisplayNames:fetched label:working[l.albumId].labelName
+                                                  pageURL:working[l.albumId].pageURL];
         working[l.albumId] = fetched;
         [newSongs addObjectsFromArray:fetched.songs];
         if (++sinceSave >= kSaveEvery) {
@@ -367,25 +381,32 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         }
     }
 
-    // 3. Selling pages' names for the compilations that have none yet. A failure changes nothing;
-    // each is tried once per session.
-    for (NSString *key in working.allKeys) {
-        BCAlbum *a = working[key];
-        const std::string have = a.labelName.UTF8String ?: "";
-        if (!bcnames::isVaLike(a.rawArtist.UTF8String ?: "") || (!have.empty() && !bcnames::isVaLike(have))) continue;
-        if ([_labelTried containsObject:key]) continue;
+    // Albums fetched so far show at once; the lookups below can be slow.
+    if (!publish()) return;
+    sinceSave = 0;
+
+    // 3. Seller name and public page of every album that has no page link yet, one at a time,
+    // each tried once per session. A failure changes nothing; Offline stops the loop.
+    for (BCAlbum *l in listed) {
+        BCAlbum *a = working[l.albumId];
+        if (!a || a.pageURL.length > 0 || [_labelTried containsObject:a.albumId]) continue;
         NSData *body = nil;
-        const BCResult r = [BCClient.shared publicAlbumDetails:key data:&body isCancelled:^BOOL {
+        const BCResult r = [BCClient.shared publicAlbumDetails:a.albumId data:&body isCancelled:^BOOL {
             return [self currentStamp] != stamp;
         }];
         if ([self currentStamp] != stamp) return;
         if (r == BCResultOffline) break;
-        [_labelTried addObject:key];
-        NSString *label = body ? [BCResponseParser sellerNameFromData:body] : nil;
-        if (!label) continue;
-        BCAlbum *c = [BCResponseParser albumWithDisplayNames:a label:label];
-        working[key] = c;
-        [newSongs addObjectsFromArray:c.songs];
+        [_labelTried addObject:a.albumId];
+        BCSellerInfo *info = body ? [BCResponseParser sellerInfoFromData:body] : nil;
+        if (!info) continue;
+        NSString *label = info.name.length ? info.name : a.labelName;
+        BCAlbum *c = [BCResponseParser albumWithDisplayNames:a label:label pageURL:info.pageURL];
+        working[l.albumId] = c;
+        if (NamesDiffer(a, c)) [newSongs addObjectsFromArray:c.songs];  // hint only real changes
+        if (++sinceSave >= kSaveEvery) {
+            sinceSave = 0;
+            if (!publish()) return;
+        }
     }
 
     if (!publish()) return;

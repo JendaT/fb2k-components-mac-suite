@@ -17,8 +17,9 @@
 //
 // albums(): NSArray<NSDictionary *>, never null. Album keys: id, title, artist, year, genre
 // (NSString), matched (NSNumber BOOL, a local album was found; title, artist and year are then
-// the local album's), tracks (NSArray). Track keys: path (the one to play: the local file when
-// local, else bandcamp://track/<id>), title, artist (NSString), duration, number (NSNumber),
+// the local album's), url (the album's public page, https), seller (the selling page's name),
+// sellerUrl (https://<host> of url), each "" when unknown (also on matched albums), tracks (NSArray).
+// Track keys: path (the one to play: the local file when local, else bandcamp://track/<id>), title, artist (NSString), duration, number (NSNumber),
 // local (NSNumber BOOL).
 //
 
