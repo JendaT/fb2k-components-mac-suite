@@ -149,10 +149,10 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Sidebar | Playlist Organizer | any | |
 | Inspector | Biography | any | |
 | Player bar | Playback Controls | the release after 0.1.0 | its classic layout, the track name beside the buttons |
-| Player bar or top band | Waveform Seekbar | the release after 2.1.0 | its classic look, with its own background |
-| Pane | Spectrum | the release after 1.1.1 | starts moving about 3 s after the pane opens; draws its own background |
-| Pane | Vectorscope | the release after 1.1.1 moves at once; no version has slot support yet, so it always draws its own background | starts moving about 3 s after the pane opens |
-| Pane, or over the pages | Spectrogram | the release after 0.1.0 | starts moving about 3 s after each show; draws its own background and rounded corners |
+| Player bar or top band | Waveform Seekbar | 2.1.1 or later | its classic look, with its own background |
+| Pane | Spectrum | 1.1.2 or later | starts moving about 3 s after the pane opens; draws its own background |
+| Pane | Vectorscope | 1.1.2 or later moves at once; no version has slot support yet, so it always draws its own background | starts moving about 3 s after the pane opens |
+| Pane, or over the pages | Spectrogram | 0.1.1 or later | starts moving about 3 s after each show; draws its own background and rounded corners |
 | Drawers | Queue Manager, Last.fm Scrobbler, Tidal, Cloud Streamer | any | (their own backgrounds, see [Known limits](#known-limits)) |
 | Drawers | Album List (foobar2000's own) | any | (its own background, see [Known limits](#known-limits)) |
 
@@ -222,7 +222,7 @@ In any shell slot a component:
 - draws no background, blur or rounded corners of its own and sets no appearance, so it follows the window's light or dark;
 - puts no required minimum or fixed size on its root view, ignores stored size locks, and hides menu items that would change them;
 - never saves these overrides, and knows its slot from creation, before its view loads;
-- pauses while hidden, but keeps what it needs to move again at once (Spectrum, Spectrogram and, from the release after 1.1.1, Vectorscope keep their visualisation stream while they are in a window);
+- pauses while hidden, but keeps what it needs to move again at once (Spectrum, Spectrogram and, from 1.1.2, Vectorscope keep their visualisation stream while they are in a window);
 - stays as it was in a classic layout.
 
 Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compact in `bar` and large in `top`.
@@ -279,7 +279,7 @@ State the shell writes itself, with no notification:
 - **Mode switch wait**: the first switch to a pane mode whose visualisation isn't loaded yet waits about 3 s before it moves (a new visualisation stream gets no audio for one output buffer); later switches are instant, except each switch back to a visualisation older than the [table above](#components-and-the-versions-they-need) asks for, which drops its stream while hidden (next bullet), and each switch back to Spectrogram in the pane with neither Spectrum nor Vectorscope on, which creates it again (see [Kept loaded](#visualisation-modes)). When the pages are rebuilt (switching to or from "From the layout line", another `pages=` or `titles=`, or another Playlist page in Preferences), the Spectrogram over the playlist waits again on its next show.
 - **Kept visualisations**: once created, each stays loaded, hidden, until the shell closes (the pane's Spectrogram only while the pane has something in it, see [Kept loaded](#visualisation-modes)): up to four (Spectrum, Vectorscope, the pane's Spectrogram and the one over the playlist). Those recent enough for the [table above](#components-and-the-versions-they-need) keep their stream meanwhile; an older one drops it at each hide and waits about 3 s on its next show. The CPU cost of the kept streams hasn't been measured.
 - **Spectrogram over the playlist** answers a right-click with its own menu; the page switcher's header and the gaps still give the shell menu.
-- **Vectorscope** has no slot support yet: it draws its own background, an opaque tile beside a transparent Spectrum. Before the release after 1.1.1 it is also blank for about 3 s each time the pane opens.
+- **Vectorscope** has no slot support yet: it draws its own background, an opaque tile beside a transparent Spectrum. Before 1.1.2 it is also blank for about 3 s each time the pane opens.
 - **Biography** turned on mid-track shows no track until the next one starts.
 - **Side headers**: while a drawer has tabs, its side's component is 36 pt shorter, for the header that holds the button.
 - **Narrow window**: turning the sidebar or inspector on can make the window wider when the other regions are already at their minimum widths (AppKit's rule).
