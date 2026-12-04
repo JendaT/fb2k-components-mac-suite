@@ -41,6 +41,8 @@ extern NSNotificationName const PlaybackControlsStateDidChangeNotification;
 - (void)previous;
 - (void)next;
 - (void)setVolume:(float)volume;
+// One unit up (+1) or down (-1), for an output with custom volume
+- (void)stepVolume:(int)direction;
 - (void)navigateToPlayingTrack;
 
 // Enter/exit editing mode
@@ -51,7 +53,9 @@ extern NSNotificationName const PlaybackControlsStateDidChangeNotification;
 // Update display (called from playback callbacks)
 - (void)updatePlaybackState;
 - (void)updateTrackInfo;
-- (void)updateVolume:(float)volume;
+// Reads the volume and its mode (dB slider or custom volume steps) afresh.
+// In custom volume on_volume_change's value means nothing, so callers pass none.
+- (void)refreshVolume;
 
 // Shared instance for callback access
 + (nullable instancetype)activeController;

@@ -20,7 +20,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) id<PlaybackControlsViewDelegate> delegate;
 
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused;
+// The dB slider
 - (void)updateVolume:(float)volumeDB;
+// "-" value "+" in place of the slider, for an output with custom volume
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
 
 @end

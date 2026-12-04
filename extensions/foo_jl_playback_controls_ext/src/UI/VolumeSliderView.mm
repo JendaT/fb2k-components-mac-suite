@@ -6,11 +6,18 @@
 //
 
 #import "VolumeSliderView.h"
+#include "../Core/StepVolume.h"
+
+namespace stepper = playback_controls_volume::stepper;
 
 @interface VolumeSliderView ()
 
 @property (nonatomic, strong) NSSlider *slider;
 @property (nonatomic, strong) NSButton *muteButton;
+@property (nonatomic, strong) NSButton *stepDownButton;
+@property (nonatomic, strong) NSButton *stepUpButton;
+@property (nonatomic, strong) NSTextField *stepValueLabel;
+@property (nonatomic, assign, readwrite) BOOL stepped;
 @property (nonatomic, assign, readwrite) float volumeDB;
 @property (nonatomic, assign) float previousVolumeDB;
 @property (nonatomic, assign) BOOL isMuted;
@@ -60,10 +67,61 @@
         self.slider.vertical = YES;
     }
 
+    // The stepper, hidden until the output uses custom volume. Each click is
+    // one unit; the buttons don't repeat while held.
+    self.stepDownButton = [self stepButtonWithSymbol:@"minus" label:@"Volume Down" direction:-1];
+    self.stepUpButton = [self stepButtonWithSymbol:@"plus" label:@"Volume Up" direction:1];
+
+    self.stepValueLabel = [NSTextField labelWithString:@""];
+    self.stepValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+    self.stepValueLabel.alignment = NSTextAlignmentCenter;
+    self.stepValueLabel.lineBreakMode = NSLineBreakByClipping;
+    self.stepValueLabel.usesSingleLineMode = YES;
+    self.stepValueLabel.toolTip = @"Output device volume";
+    self.stepValueLabel.accessibilityLabel = @"Output device volume";
+    self.stepValueLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.stepValueLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+
     [self addSubview:self.muteButton];
     [self addSubview:self.slider];
+    [self addSubview:self.stepDownButton];
+    [self addSubview:self.stepValueLabel];
+    [self addSubview:self.stepUpButton];
+
+    for (NSButton *button in @[ self.stepDownButton, self.stepUpButton ]) {
+        [NSLayoutConstraint activateConstraints:@[
+            [button.widthAnchor constraintEqualToConstant:stepper::kButtonWidth],
+            [button.heightAnchor constraintEqualToConstant:stepper::kButtonHeight],
+        ]];
+    }
 
     [self setupConstraints];
+    [self showStepper:NO];
+}
+
+- (NSButton *)stepButtonWithSymbol:(NSString *)symbol label:(NSString *)label direction:(NSInteger)direction {
+    NSImageSymbolConfiguration *config =
+        [NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightSemibold];
+    NSImage *image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label]
+                      imageWithSymbolConfiguration:config];
+    NSButton *button = [NSButton buttonWithImage:image target:self action:@selector(stepButtonClicked:)];
+    button.bordered = NO;
+    button.imagePosition = NSImageOnly;
+    button.tag = direction;
+    button.toolTip = label;
+    button.accessibilityLabel = label;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    return button;
+}
+
+- (void)showStepper:(BOOL)stepped {
+    self.stepped = stepped;
+    self.slider.hidden = stepped;
+    self.muteButton.hidden = stepped;
+    self.stepDownButton.hidden = !stepped;
+    self.stepValueLabel.hidden = !stepped;
+    self.stepUpButton.hidden = !stepped;
 }
 
 - (void)setupConstraints {
@@ -78,7 +136,18 @@
             // Slider fills the rest
             [self.slider.leadingAnchor constraintEqualToAnchor:self.muteButton.trailingAnchor constant:4],
             [self.slider.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [self.slider.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
+            [self.slider.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+
+            // Stepper: "-" at the leading edge, "+" at the trailing, the value between
+            [self.stepDownButton.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [self.stepDownButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [self.stepUpButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [self.stepUpButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [self.stepValueLabel.leadingAnchor constraintEqualToAnchor:self.stepDownButton.trailingAnchor
+                                                              constant:stepper::kGap],
+            [self.stepValueLabel.trailingAnchor constraintEqualToAnchor:self.stepUpButton.leadingAnchor
+                                                               constant:-stepper::kGap],
+            [self.stepValueLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
         ]];
     } else {
         [NSLayoutConstraint activateConstraints:@[
@@ -91,7 +160,16 @@
             // Slider fills the rest above
             [self.slider.topAnchor constraintEqualToAnchor:self.topAnchor],
             [self.slider.bottomAnchor constraintEqualToAnchor:self.muteButton.topAnchor constant:-4],
-            [self.slider.centerXAnchor constraintEqualToAnchor:self.centerXAnchor]
+            [self.slider.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+
+            // Stepper: "+" at the top, "-" at the bottom, the value between
+            [self.stepUpButton.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [self.stepUpButton.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.stepDownButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [self.stepDownButton.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.stepValueLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [self.stepValueLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [self.stepValueLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
         ]];
     }
 }
@@ -169,6 +247,12 @@
     [self updateMuteButtonIcon];
 }
 
+- (void)stepButtonClicked:(NSButton *)sender {
+    if ([self.delegate respondsToSelector:@selector(volumeSliderView:didStepVolume:)]) {
+        [self.delegate volumeSliderView:self didStepVolume:(int)sender.tag];
+    }
+}
+
 - (void)updateMuteButtonIcon {
     self.muteButton.image = [self volumeIconForDB:self.isMuted ? -100 : self.volumeDB];
 }
@@ -181,6 +265,14 @@
 
     self.slider.doubleValue = [self sliderValueFromDB:volumeDB];
     [self updateMuteButtonIcon];
+    if (self.stepped) [self showStepper:NO];
+}
+
+- (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
+    self.stepValueLabel.stringValue = [NSString stringWithFormat:@"%d", value];
+    self.stepDownButton.enabled = canStepDown;
+    self.stepUpButton.enabled = canStepUp;
+    if (!self.stepped) [self showStepper:YES];
 }
 
 - (void)setOrientation:(VolumeSliderOrientation)orientation {

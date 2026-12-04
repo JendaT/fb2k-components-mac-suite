@@ -173,6 +173,10 @@ namespace stacked = playback_controls_host::stacked;
     [_volumeSlider setVolumeDB:volumeDB];
 }
 
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
+    [_volumeSlider setStepVolume:value canStepDown:canStepDown canStepUp:canStepUp];
+}
+
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow {
     _trackInfoView.topRowText = topRow;
     _timeLabel.stringValue = bottomRow ?: @"";
@@ -217,6 +221,12 @@ namespace stacked = playback_controls_host::stacked;
 - (void)volumeSliderView:(VolumeSliderView *)view didChangeVolume:(float)volumeDB {
     if ([self.delegate respondsToSelector:@selector(controlsView:didChangeVolume:)]) {
         [self.delegate controlsView:self didChangeVolume:volumeDB];
+    }
+}
+
+- (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction {
+    if ([self.delegate respondsToSelector:@selector(controlsView:didStepVolume:)]) {
+        [self.delegate controlsView:self didStepVolume:direction];
     }
 }
 

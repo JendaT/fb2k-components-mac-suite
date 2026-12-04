@@ -11,6 +11,7 @@
 #import "PlaybackControlsStackedView.h"
 #import "../Core/PlaybackControlsConfig.h"
 #include "../Core/ShellHostParams.h"
+#include "../Core/StepVolume.h"
 
 using playback_controls_host::Layout;
 
@@ -52,6 +53,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
     // From the host's parameters at init (jl_host / jl_slot); never saved.
     // Stacked in JL Shell's bar and top band, classic everywhere else.
     Layout _layout;
+    // What the volume control showed last: 0 not yet, 1 the slider, 2 steps.
+    // Only for the console line when it changes.
+    int _volumeModeShown;
 }
 
 + (nullable instancetype)activeController {
@@ -202,11 +206,10 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
             self.isPlaying = pc->is_playing();
             self.isPaused = pc->is_paused();
-            self.currentVolume = pc->get_volume();
 
             // Update button states in view
             [self.controlsView updatePlayPauseState:self.isPlaying isPaused:self.isPaused];
-            [self.controlsView updateVolume:self.currentVolume];
+            [self refreshVolume];
 
         } catch (...) {
             console::error("[PlaybackControls] Failed to update playback state");
@@ -259,9 +262,39 @@ static __weak PlaybackControlsController *s_activeController = nil;
     }
 }
 
-- (void)updateVolume:(float)volume {
-    self.currentVolume = volume;
-    [self.controlsView updateVolume:volume];
+- (void)refreshVolume {
+    @autoreleasepool {
+        try {
+            auto pc = playback_control_v3::get();
+            const bool custom = pc->custom_volume_is_active();
+            const int min = custom ? pc->custom_volume_min() : 0;
+            const int max = custom ? pc->custom_volume_max() : 0;
+            self.currentVolume = pc->get_volume();
+            const auto shown = playback_controls_volume::displayFor(
+                custom, self.currentVolume, custom ? pc->custom_volume_get() : 0, min, max);
+
+            if (shown.stepped) {
+                [self.controlsView updateStepVolume:shown.value
+                                        canStepDown:shown.canStepDown
+                                          canStepUp:shown.canStepUp];
+            } else {
+                [self.controlsView updateVolume:shown.db];
+            }
+
+            const int mode = shown.stepped ? 2 : 1;
+            if (mode != _volumeModeShown) {
+                if (shown.stepped) {
+                    FB2K_console_formatter() << "[PlaybackControls] Output device volume: steps, "
+                                             << shown.value << " (" << min << " to " << max << ")";
+                } else if (_volumeModeShown != 0) {
+                    console::info("[PlaybackControls] Volume: dB slider");
+                }
+                _volumeModeShown = mode;
+            }
+        } catch (...) {
+            console::error("[PlaybackControls] Failed to read the volume");
+        }
+    }
 }
 
 #pragma mark - Actions
@@ -313,12 +346,35 @@ static __weak PlaybackControlsController *s_activeController = nil;
 - (void)setVolume:(float)volume {
     @autoreleasepool {
         try {
-            auto pc = playback_control::get();
+            auto pc = playback_control_v3::get();
+            if (pc->custom_volume_is_active()) {
+                // A slider left over from before the output changed: never
+                // jump the device's volume, show its steps instead.
+                [self refreshVolume];
+                return;
+            }
             pc->set_volume(volume);
         } catch (...) {
             console::error("[PlaybackControls] Failed to set volume");
         }
     }
+}
+
+- (void)stepVolume:(int)direction {
+    @autoreleasepool {
+        try {
+            auto pc = playback_control::get();
+            if (direction > 0) {
+                pc->volume_up();
+            } else if (direction < 0) {
+                pc->volume_down();
+            }
+        } catch (...) {
+            console::error("[PlaybackControls] Failed to step volume");
+        }
+    }
+    // on_volume_change follows; this shows the new value even if it doesn't.
+    [self refreshVolume];
 }
 
 - (void)navigateToPlayingTrack {
@@ -377,6 +433,10 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 - (void)controlsView:(NSView *)view didChangeVolume:(float)volume {
     [self setVolume:volume];
+}
+
+- (void)controlsView:(NSView *)view didStepVolume:(int)direction {
+    [self stepVolume:direction];
 }
 
 - (void)controlsViewDidTapTrackInfo:(NSView *)view {

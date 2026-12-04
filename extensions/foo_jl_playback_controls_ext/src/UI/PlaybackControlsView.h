@@ -21,6 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)controlsViewDidTapPrevious:(NSView *)view;
 - (void)controlsViewDidTapNext:(NSView *)view;
 - (void)controlsView:(NSView *)view didChangeVolume:(float)volume;
+// direction is +1 for "+", -1 for "-" (custom volume)
+- (void)controlsView:(NSView *)view didStepVolume:(int)direction;
 - (void)controlsViewDidTapTrackInfo:(NSView *)view;
 - (void)controlsViewDidRequestEditMode:(NSView *)view;
 - (void)controlsViewDidChangeButtonOrder:(NSView *)view;
@@ -49,6 +51,7 @@ typedef NS_ENUM(NSInteger, PlaybackButtonType) {
 // Update display state
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused;
 - (void)updateVolume:(float)volumeDB;
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
 
 // Button ordering

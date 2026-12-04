@@ -25,6 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused;
 - (void)updateVolume:(float)volumeDB;
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
 
 @end

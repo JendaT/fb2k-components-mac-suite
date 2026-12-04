@@ -11,6 +11,9 @@ All notable changes to Playback Controls will be documented in this file.
 - **Title click**: Makes the playing playlist active before showing the playing track, so playlist lists that follow the active playlist (Playlist Organizer) switch to it.
 - **Requires macOS 12**: Built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01.
 
+### Fixed
+- **Device volume**: Outputs with their own volume steps, such as UPnP renderers, show "-", the value and "+" in place of the dB slider, which did nothing there (untested in the app).
+
 ### Technical
 - **Tests**: SDK-free unit tests (`Scripts/run_tests.sh`) run before every build.
 
