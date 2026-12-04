@@ -2,7 +2,7 @@
 
 All notable changes to Spectrogram will be documented in this file.
 
-## [0.1.1] - 2026-11-27
+## [0.1.1] - 2026-12-04
 
 ### Added
 - **Light or dark colours**: "Use" under Panel draws with the light or the dark panel colours whatever foobar2000's appearance, or follows it (System, the default).
