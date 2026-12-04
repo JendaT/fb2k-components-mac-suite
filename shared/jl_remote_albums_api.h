@@ -45,6 +45,25 @@ public:
 inline const GUID jl_remote_albums::class_guid =
     { 0xbb38069e, 0x6c5c, 0x44d0, { 0xa3, 0xb9, 0x42, 0xc1, 0x21, 0xae, 0xf0, 0x10 } };
 
+// Albums the user wants but has not bought. A service of its own, so code that reads the purchases
+// never shows or plays them by accident. Same threading rules. albums() has the same keys as above;
+// matched means the album was found on this Mac anyway. Songs use the same bandcamp://track/ paths, so
+// jl_remote_albums::preload works for them. Bought albums are left out.
+#define JL_REMOTE_WISHLIST_CHANGED_NOTIFICATION @"fb2k.remoteWishlistDidChange"
+
+class NOVTABLE jl_remote_wishlist : public service_base {   // main thread only
+public:
+    virtual service_ptr albums() = 0;              // wrapNSObject(NSArray<NSDictionary *>), never null
+    virtual fb2k::stringRef status_text() = 0;     // "" when fine
+    virtual void refresh_if_stale() = 0;
+
+    FB2K_MAKE_SERVICE_INTERFACE_ENTRYPOINT(jl_remote_wishlist);
+};
+
+// {C4D32D88-4DD2-4DBB-8BFA-C3C43890C4C4}
+inline const GUID jl_remote_wishlist::class_guid =
+    { 0xc4d32d88, 0x4dd2, 0x4dbb, { 0x8b, 0xfa, 0xc3, 0xc4, 0x38, 0x90, 0xc4, 0xc4 } };
+
 #ifdef __OBJC__
 
 // Empty ptr when the Bandcamp component is not installed.
@@ -58,6 +77,22 @@ inline jl_remote_albums::ptr jl_remote_albums_get() {
 // @[] when the component is missing.
 inline NSArray<NSDictionary *> *jl_remote_albums_list() {
     jl_remote_albums::ptr p = jl_remote_albums_get();
+    if (p.is_empty()) return @[];
+    id list = fb2k::unwrapNSObject(p->albums());
+    return [list isKindOfClass:NSArray.class] ? (NSArray<NSDictionary *> *)list : @[];
+}
+
+// Empty ptr when the Bandcamp component is missing or too old.
+inline jl_remote_wishlist::ptr jl_remote_wishlist_get() {
+    jl_remote_wishlist::ptr p;
+    service_enum_t<jl_remote_wishlist> e;
+    if (!e.first(p)) p.release();
+    return p;
+}
+
+// @[] when the service is missing.
+inline NSArray<NSDictionary *> *jl_remote_wishlist_list() {
+    jl_remote_wishlist::ptr p = jl_remote_wishlist_get();
     if (p.is_empty()) return @[];
     id list = fb2k::unwrapNSObject(p->albums());
     return [list isKindOfClass:NSArray.class] ? (NSArray<NSDictionary *> *)list : @[];
