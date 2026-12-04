@@ -144,11 +144,11 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Where | Component | For the full preview | With an older version |
 |---|---|---|---|
 | Pages | SimPlaylist | the release after 1.6.1 | draws its own background; the columns don't fill the panel |
-| Pages | Album Art (Extended) | any | (draws its own background, see [Known limits](#known-limits)) |
+| Pages | Album Art (Extended) | 1.2.0 or later: the Hero view on Now Playing | its Classic view (draws its own background, see [Known limits](#known-limits)) |
 | Pages, sidebar | foobar2000's playlist view and playlist list (Preferences choices) | any (not tried in the app yet) | |
 | Sidebar | Playlist Organizer | any | |
 | Inspector | Biography | any | |
-| Player bar | Playback Controls | the release after 0.1.0 | its classic layout, the track name beside the buttons |
+| Player bar | Playback Controls | 0.2.0 or later | its classic layout, the track name beside the buttons |
 | Player bar or top band | Waveform Seekbar | 2.1.1 or later | its classic look, with its own background |
 | Pane | Spectrum | 1.1.2 or later | starts moving about 3 s after the pane opens; draws its own background |
 | Pane | Vectorscope | 1.1.2 or later moves at once; no version has slot support yet, so it always draws its own background | starts moving about 3 s after the pane opens |

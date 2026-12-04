@@ -2,7 +2,7 @@
 
 All notable changes to JL Shell will be documented in this file.
 
-## [0.2.0] - 2026-11-25
+## [0.2.0] - 2026-12-04
 
 ### Added
 - **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
@@ -28,8 +28,7 @@ All notable changes to JL Shell will be documented in this file.
 - **Playlist identity probe**: 0.1.3's census check is gone.
 
 ### Notes
-- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0 (stacked bar layout), Waveform Seekbar 2.1.0 (compact and large waveform), Spectrum 1.1.1 (starts at once, transparent), Spectrogram 0.1.0 (starts at once, no frame of its own) and SimPlaylist 1.6.1 (transparent list); older versions are hosted with their classic look.
-- **Vectorscope**: No shell support yet; in the pane it is an opaque tile that starts moving about 3 s after the pane opens.
+- **Hosted components**: The full preview needs Playback Controls 0.2.0 (stacked bar layout), Album Art 1.2.0 (Hero view on Now Playing), Waveform Seekbar 2.1.1 (compact and large waveform), Spectrum 1.1.2 (starts at once, transparent), Vectorscope 1.1.2 (starts at once), Spectrogram 0.1.1 (starts at once, no frame of its own) and the SimPlaylist release after 1.6.1 (transparent list); older versions are hosted with their classic look.
 - **Requirements**: macOS 12 or later; Liquid Glass on the bars needs macOS 26 or later.
 
 ## [0.1.3] - 2026-11-05

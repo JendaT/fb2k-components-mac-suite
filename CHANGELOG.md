@@ -1093,7 +1093,7 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
-### [0.2.0] - 2026-11-25
+### [0.2.0] - 2026-12-04
 
 #### Added
 - **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
@@ -1119,4 +1119,4 @@ First release, contributed by @Scannou (#56).
 - **Playlist identity probe** (0.1.3's census check).
 
 #### Notes
-- **Hosted components**: The full preview needs the releases after Playback Controls 0.1.0, Waveform Seekbar 2.1.0, Spectrum 1.1.1, Spectrogram 0.1.0 and SimPlaylist 1.6.1; Vectorscope has no shell support yet.
+- **Hosted components**: The full preview needs Playback Controls 0.2.0, Album Art 1.2.0, Waveform Seekbar 2.1.1, Spectrum 1.1.2, Vectorscope 1.1.2, Spectrogram 0.1.1 and the SimPlaylist release after 1.6.1.
