@@ -698,7 +698,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Up Next popover**: Now playing, Queued and "Next from" sections; reorder, remove, clear
 - **Keyboard shortcuts**: Space, ⌘←/→, ⌘↑/↓, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next
 - **Shortcut hints**: Holding ⌘ shows each bar button's shortcut under it, only when it would work
-- **Loading state**: While a streamed song opens, the bar shows its cover with a spinner, its title and "Loading…" instead of "Nothing queued".
+- **Loading state**: While a streamed song opens, the bar shows its cover with a spinner, title and artist instead of "Nothing queued".
 - **Queue feedback**: Up Next pulses and shows "Added N tracks to queue"
 
 #### Changed

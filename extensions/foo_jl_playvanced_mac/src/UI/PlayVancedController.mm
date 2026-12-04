@@ -194,7 +194,7 @@ static metadb_handle_ptr openingTrack(play_control::t_track_command command) {
     return track;
 }
 
-// A song is being opened. Streamed ones can take a while: show the song and "Loading…".
+// A song is being opened. Streamed ones can take a while: show the song with a spinner.
 - (void)handlePlaybackStarting:(play_control::t_track_command)command {
     const NSUInteger token = ++_startToken;
     _barView.statusText = @"";

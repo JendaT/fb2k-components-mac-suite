@@ -10,7 +10,7 @@
 - **Up Next popover**: List button in the bar shows Now playing, Queued and "Next from" sections; reorder, remove, clear.
 - **Keyboard shortcuts**: Space play/pause, ⌘←/→ prev/next, ⌘↑/↓ volume, ⌘S shuffle, ⌘R repeat, ⌥⌘U Up Next.
 - **Shortcut hints**: Holding ⌘ for half a second shows each button's shortcut (⌘S, ⌘←, ⌘→, ⌘R, ⌥⌘U, ⌥⌘V) under it, only when the key would work; fades in 0.12 s (none with Reduce Motion).
-- **Loading state**: While a streamed song opens, the bar shows its cover with a spinner, its title and "Loading…" instead of "Nothing queued".
+- **Loading state**: While a streamed song opens, the bar shows its cover with a spinner, title and artist instead of "Nothing queued".
 - **Queue feedback**: Adding to the queue pulses Up Next and shows "Added N tracks to queue".
 
 ### Changed

@@ -695,7 +695,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     _trackInfo = trackInfo;
     if (trackInfo) {
         _titleLabel.stringValue = trackInfo.title ?: @"";
-        _artistLabel.stringValue = [self artistLineText];
+        _artistLabel.stringValue = trackInfo.artist ?: @"";
         [self updateRatingDisplayWithRating:[self ratingFromString:trackInfo.rating]];
     } else {
         _titleLabel.stringValue = @"";
@@ -791,13 +791,8 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 - (void)setStatusText:(NSString *)statusText {
     _statusText = [statusText copy];
     _loadingOverlay.active = _statusText.length > 0;
-    if (_trackInfo) _artistLabel.stringValue = [self artistLineText];
     [self updatePlaceholderState];
     [self setNeedsLayout:YES];
-}
-
-- (NSString *)artistLineText {
-    return _statusText.length > 0 ? _statusText : (_trackInfo.artist ?: @"");
 }
 
 - (void)setIsPlaying:(BOOL)isPlaying {
