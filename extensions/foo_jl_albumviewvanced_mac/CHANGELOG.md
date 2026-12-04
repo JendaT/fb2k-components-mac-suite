@@ -11,6 +11,7 @@
 - **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
 - **Faster opening**: In ShellVanced a clicked album opens after 0.25 s instead of the full double-click time.
 - **Preload**: Clicking or playing an album preloads its streamed songs.
+- **Download icon**: The Bandcamp page marks albums that are on your Mac in green; elsewhere a cloud marks albums with streamed songs.
 
 ### Changed
 - **Album stars**: Display-only, showing the average of the rated tracks; rate tracks individually (clicking an album's stars no longer rates every track).

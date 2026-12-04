@@ -675,6 +675,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
 - **Faster opening**: In ShellVanced a clicked album opens after 0.25 s instead of the full double-click time.
 - **Preload**: Clicking or playing an album preloads its streamed songs.
+- **Download icon**: The Bandcamp page marks albums that are on your Mac in green; elsewhere a cloud marks albums with streamed songs.
 
 #### Changed
 - **Album stars**: Display-only average of rated tracks; rate tracks individually

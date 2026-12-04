@@ -32,6 +32,9 @@ extern NSPasteboardType const AlbumViewVancedPasteboardType;
 @property (nonatomic, weak) id<AlbumGridViewDelegate> delegate;
 @property (nonatomic, strong, nullable) NSArray<AlbumItem *> *albums;
 @property (nonatomic, assign) CGFloat thumbnailSize;
+/// YES (Bandcamp page): albums that are entirely on this Mac get a download badge.
+/// NO: albums with streamed songs get a cloud badge.
+@property (nonatomic, assign) BOOL marksLocalAlbums;
 
 /// Index of the first album shown under the "Appears on" label, or NSNotFound for no section.
 /// Set after `albums`.

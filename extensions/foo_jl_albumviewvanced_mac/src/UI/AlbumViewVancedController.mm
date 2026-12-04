@@ -304,6 +304,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     [self view];   // make sure loadView has run
     if (remote == _remote) return;
     _remote = remote;
+    _gridView.marksLocalAlbums = remote;
     _nextGridUpdateResets = YES;
     _searchField.placeholderString = remote ? @"Search Bandcamp..." : @"Search library...";
     [_searchDebounceTimer invalidate];

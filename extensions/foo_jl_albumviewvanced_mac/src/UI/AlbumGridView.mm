@@ -15,28 +15,29 @@ static const CGFloat kTrackListPadding = 8.0;
 static const CGFloat kCornerRadius     = 6.0;
 static const CGFloat kRatingWidth      = 70.0;
 
-#pragma mark - Streaming badge
+#pragma mark - Cover badge
 // BADGE-BEGIN (extracted verbatim by the throwaway preview program)
 
-/// Diameter of the "streams" badge for a cover of the given width.
-static inline CGFloat streamBadgeDiameter(CGFloat thumbSize) {
+/// Diameter of the badge for a cover of the given width.
+static inline CGFloat badgeDiameter(CGFloat thumbSize) {
     return MAX(18.0, MIN(26.0, round(thumbSize * 0.13)));
 }
 
 /// Badge sits in the cover's top-right corner, inset so it follows the rounded corner.
-static inline NSRect streamBadgeRect(NSRect artRect) {
-    CGFloat d = streamBadgeDiameter(artRect.size.width);
+static inline NSRect badgeRect(NSRect artRect) {
+    CGFloat d = badgeDiameter(artRect.size.width);
     CGFloat inset = 6.0;
     return NSMakeRect(NSMaxX(artRect) - inset - d, artRect.origin.y + inset, d, d);
 }
 
-/// Small cloud on a dark translucent disc with a faint light rim. The disc keeps the white cloud
+/// Small white symbol on a disc with a faint light rim: a down arrow on green for albums on this Mac,
+/// a cloud on translucent black for streamed ones. The disc keeps it
 /// readable on light, dark and busy covers; it is the same in light and dark mode because it sits
-/// on the cover, not on the window. Rendered once per (diameter, scale) and reused while scrolling.
-static NSImage *streamBadgeImage(CGFloat d, CGFloat scale) {
+/// on the cover, not on the window. Rendered once per (kind, diameter, scale) and reused while scrolling.
+static NSImage *badgeImage(BOOL local, CGFloat d, CGFloat scale) {
     static NSMutableDictionary<NSString *, NSImage *> *cache;
     if (!cache) cache = [NSMutableDictionary dictionary];
-    NSString *key = [NSString stringWithFormat:@"%.0f@%.0f", d, scale];
+    NSString *key = [NSString stringWithFormat:@"%d %.0f@%.0f", local, d, scale];
     NSImage *cached = cache[key];
     if (cached) return cached;
 
@@ -57,14 +58,14 @@ static NSImage *streamBadgeImage(CGFloat d, CGFloat scale) {
     [NSGraphicsContext setCurrentContext:ctx];
 
     NSRect disc = NSMakeRect(0, 0, d, d);
-    [[NSColor colorWithWhite:0.0 alpha:0.6] setFill];
+    [(local ? [NSColor colorWithSRGBRed:0.10 green:0.62 blue:0.29 alpha:1.0] : [NSColor colorWithWhite:0.0 alpha:0.6]) setFill];
     [[NSBezierPath bezierPathWithOvalInRect:disc] fill];
     NSBezierPath *rim = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(disc, 0.25, 0.25)];
     rim.lineWidth = 0.5;
     [[NSColor colorWithWhite:1.0 alpha:0.28] setStroke];
     [rim stroke];
 
-    NSImage *sym = [NSImage imageWithSystemSymbolName:@"cloud" accessibilityDescription:nil];
+    NSImage *sym = [NSImage imageWithSystemSymbolName:(local ? @"arrow.down" : @"cloud") accessibilityDescription:nil];
     if (sym) {
         NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:d * 0.46
                                                                                           weight:NSFontWeightSemibold];
@@ -350,7 +351,15 @@ static const CGFloat kTrackHeaderHeight = 28.0;
 
 #pragma mark - Accessibility
 
-/// The grid is custom-drawn, so the badge is exposed as one small image element per streamed album.
+- (void)setMarksLocalAlbums:(BOOL)marks {
+    if (_marksLocalAlbums == marks) return;
+    _marksLocalAlbums = marks;
+    [self setNeedsDisplay:YES];
+}
+
+- (BOOL)showsBadgeForAlbum:(AlbumItem *)album { return album.streams != _marksLocalAlbums; }
+
+/// The grid is custom-drawn, so the badge is exposed as one small image element per marked album.
 - (NSArray *)accessibilityChildren {
     NSMutableArray *children = [NSMutableArray array];
     CGFloat w = self.bounds.size.width;
@@ -365,14 +374,14 @@ static const CGFloat kTrackHeaderHeight = 28.0;
         rowEnd = [self rowEndForStart:rowStart cols:cols count:count];
         y += [self sectionHeaderHeightBeforeRow:rowStart];
         for (NSInteger i = rowStart; i < rowEnd; i++) {
-            if (!_albums[i].streams) continue;
+            if (![self showsBadgeForAlbum:_albums[i]]) continue;
             CGFloat x = kContentInsetLeft + (i - rowStart) * (cw + kCellPadding);
             NSAccessibilityElement *el = [NSAccessibilityElement
                 accessibilityElementWithRole:NSAccessibilityImageRole
                                        frame:NSZeroRect
-                                       label:@"Streams from Bandcamp"
+                                       label:_marksLocalAlbums ? @"On this Mac" : @"Streams from Bandcamp"
                                       parent:self];
-            el.accessibilityFrameInParentSpace = streamBadgeRect(NSMakeRect(x, y, cw, cw));
+            el.accessibilityFrameInParentSpace = badgeRect(NSMakeRect(x, y, cw, cw));
             [children addObject:el];
         }
         y += ch;
@@ -543,10 +552,10 @@ static const CGFloat kTrackHeaderHeight = 28.0;
                     [tri fill];
                 }
 
-                // Streams-from-Bandcamp badge (drawn last so it stays above the hover dim)
-                if (album.streams) {
-                    NSRect br = streamBadgeRect(artRect);
-                    [streamBadgeImage(br.size.width, self.window.backingScaleFactor ?: 2.0)
+                // Streamed / on-this-Mac badge (drawn last so it stays above the hover dim)
+                if ([self showsBadgeForAlbum:album]) {
+                    NSRect br = badgeRect(artRect);
+                    [badgeImage(_marksLocalAlbums, br.size.width, self.window.backingScaleFactor ?: 2.0)
                         drawInRect:br
                           fromRect:NSZeroRect
                          operation:NSCompositingOperationSourceOver
