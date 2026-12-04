@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ArtistIndexCore.h"
+#include "LabelCore.h"
 #include "../../../../shared/jl_remote_albums_api.h"   // after the SDK include
 
 NSNotificationName const SVArtistLibraryDidChangeNotification = @"SVArtistLibraryDidChangeNotification";
@@ -57,6 +58,22 @@ std::vector<RemoteRow> RemoteRows() {
         }
     }
     return rows;
+}
+
+// What the Bandcamp purchases and the wishlist say about labels. Main thread.
+std::shared_ptr<const labelcore::Lookup> Labels() {
+    auto out = std::make_shared<labelcore::Lookup>();
+    for (NSArray *list in @[jl_remote_albums_list(), jl_remote_wishlist_list()]) {
+        for (NSDictionary *album in list) {
+            if (![album isKindOfClass:[NSDictionary class]]) continue;
+            std::vector<std::string> paths;
+            if ([album[@"tracks"] isKindOfClass:[NSArray class]])
+                for (NSDictionary *t in album[@"tracks"])
+                    if ([t isKindOfClass:[NSDictionary class]]) paths.push_back(Str(t[@"path"]));
+            out->add(Str(album[@"seller"]), Str(album[@"sellerUrl"]), paths);
+        }
+    }
+    return out;
 }
 
 NSString *NS(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
@@ -115,6 +132,9 @@ private:
     // The service posts this whenever its albums change; rebuilding does not call back into it.
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remoteAlbumsDidChange:)
                                                  name:JL_REMOTE_ALBUMS_CHANGED_NOTIFICATION object:nil];
+    // The wishlist only names labels; its songs never enter the index.
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(remoteAlbumsDidChange:)
+                                                 name:JL_REMOTE_WISHLIST_CHANGED_NOTIFICATION object:nil];
     [self rebuildNow];
 }
 
@@ -148,6 +168,8 @@ private:
     std::vector<RemoteRow> remote;
     if (libraryReady) { try { remote = RemoteRows(); } catch (...) {} }
     else [self scheduleRebuild];   // look again (also covers an empty library, which raises no callback)
+    std::shared_ptr<const labelcore::Lookup> labels = std::make_shared<labelcore::Lookup>();
+    try { labels = Labels(); } catch (...) {}
     const NSUInteger serial = ++_buildSerial;
     std::atomic<NSUInteger> *latest = &_buildSerial;  // singleton lives forever
 
@@ -172,7 +194,8 @@ private:
         try {
             // \x01 separates fields (never occurs in tags).
             auto script = titleformat_compiler::get()->compile_force(
-                "%album artist%$char(1)%artist%$char(1)%album%$char(1)%date%$char(1)%discnumber%$char(1)%tracknumber%");
+                "%album artist%$char(1)%artist%$char(1)%album%$char(1)%date%$char(1)%discnumber%$char(1)%tracknumber%"
+                "$char(1)[%comment%]$char(1)[%label%]$char(1)[%publisher%]");
             std::vector<artistindex::TrackRow> rows;
             const size_t n = all.get_count();
             rows.reserve(n + usable.size());
@@ -184,13 +207,14 @@ private:
             for (size_t i = 0; i < n; i++) {
                 out.reset();
                 all[i]->format_title(nullptr, out, script, nullptr);
-                std::string parts[6];
+                std::string parts[9];
                 size_t field = 0;
                 for (const char *p = out.c_str(); *p; p++) {
-                    if (*p == '\x01') { if (++field > 5) break; }
+                    if (*p == '\x01') { if (++field > 8) break; }
                     else parts[field].push_back(*p);
                 }
-                rows.push_back({parts[0], parts[1], parts[2], parts[3], i});
+                rows.push_back({parts[0], parts[1], parts[2], parts[3], i, false,
+                                labels->labelFor(all[i]->get_path(), parts[6], parts[7], parts[8])});
                 snap->handleAlbums.push_back(parts[2]);
                 snap->handleDates.push_back(parts[3]);
                 snap->handleDiscs.push_back(atoi(parts[4].c_str()));
@@ -198,7 +222,7 @@ private:
             }
             for (size_t j = 0; j < usable.size(); j++) {
                 const RemoteRow &r = usable[j];
-                rows.push_back({r.albumArtist, r.artist, r.album, r.year, n + j, true});
+                rows.push_back({r.albumArtist, r.artist, r.album, r.year, n + j, true, labels->labelFor(r.path, "", "", "")});
                 snap->handleAlbums.push_back(r.album);
                 snap->handleDates.push_back(r.year);
                 snap->handleDiscs.push_back(0);

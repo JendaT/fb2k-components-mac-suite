@@ -21,6 +21,7 @@ struct TrackRow {
     std::string albumArtist, artist, album, date;
     size_t trackIndex;  // caller's handle index
     bool streamed = false;  // a streamed-only song: counts everywhere but does not choose the display spelling
+    std::string label;      // the label that released it, "" when unknown (see LabelCore.h)
 };
 
 struct ArtistEntry {
@@ -52,6 +53,16 @@ struct Builder {
         if (!found) { spellings.push_back({n}); found = &spellings.back(); }
         if (streamed) { found->streamedCount++; found->streamedAsAlbumArtist |= albumArtist; }
         else { found->count++; found->asAlbumArtist |= albumArtist; }
+    }
+    void addOwned(const TrackRow& r) {
+        entry.trackIndices.push_back(r.trackIndex);
+        if (!ownedSet.insert(r.album).second) return;
+        entry.ownedAlbums.push_back(r.album);
+        if (!haveOwned || r.date > ownedDate) {
+            haveOwned = true;
+            ownedDate = r.date;
+            entry.newestAlbum = r.album;
+        }
     }
     // Library songs choose the spelling; the streamed ones only when the artist has no library song.
     void pickName() {
@@ -98,15 +109,7 @@ inline std::vector<ArtistEntry> buildIndex(const std::vector<TrackRow>& rows) {
                 if (key.empty() || !ownerKeys.insert(key).second) continue;
                 detail::Builder& b = detail::builderFor(map, n, key);
                 b.addSpelling(n, !r.albumArtist.empty(), r.streamed);
-                b.entry.trackIndices.push_back(r.trackIndex);
-                if (b.ownedSet.insert(r.album).second) {
-                    b.entry.ownedAlbums.push_back(r.album);
-                    if (!b.haveOwned || r.date > b.ownedDate) {
-                        b.haveOwned = true;
-                        b.ownedDate = r.date;
-                        b.entry.newestAlbum = r.album;
-                    }
-                }
+                b.addOwned(r);
             }
         }
 
@@ -128,6 +131,14 @@ inline std::vector<ArtistEntry> buildIndex(const std::vector<TrackRow>& rows) {
                     }
                 }
             }
+        }
+
+        // The label lists everything it released, whoever the artist is.
+        const std::string labelKey = artistnames::artistKey(r.label);
+        if (!labelKey.empty() && !ownerKeys.count(labelKey) && !seenTrackArtists.count(labelKey)) {
+            detail::Builder& b = detail::builderFor(map, r.label, labelKey);
+            b.addSpelling(r.label, true, true);   // an artist's own tags choose the spelling first
+            b.addOwned(r);
         }
     }
 

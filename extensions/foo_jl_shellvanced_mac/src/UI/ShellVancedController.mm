@@ -74,7 +74,21 @@ static NSSearchField *SVFirstVisibleSearchField(NSView *view) {
 }
 
 // AlbumViewVanced lives in another dylib: no header, so call by selector.
+// `name`'s songs go along, so a label's page also lists the albums it released by other artists.
 static void SVSetArtistFilter(id vc, NSString *name) {
+    SEL withPaths = NSSelectorFromString(@"setArtistFilter:albumPaths:");
+    if ([vc respondsToSelector:withPaths]) {
+        NSMutableSet<NSString *> *paths = [NSMutableSet set];
+        if (name.length) {
+            metadb_handle_list handles = [[SVArtistLibrary shared] handlesForArtist:name];
+            for (t_size i = 0; i < handles.get_count(); i++) {
+                NSString *p = [NSString stringWithUTF8String:handles[i]->get_path()];
+                if (p) [paths addObject:p];
+            }
+        }
+        ((void (*)(id, SEL, NSString *, NSSet *))objc_msgSend)(vc, withPaths, name, paths);
+        return;
+    }
     SEL sel = NSSelectorFromString(@"setArtistFilter:");
     if (![vc respondsToSelector:sel]) return;
     ((void (*)(id, SEL, NSString *))objc_msgSend)(vc, sel, name);
@@ -795,6 +809,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
             [self navigateTo:Destination{DestKind::Albums, ""}];
         } else {
             [_artistHeader refreshCounts];
+            SVSetArtistFilter(_albumsVC, _filteredArtist);   // its songs may have changed
         }
         return;
     }

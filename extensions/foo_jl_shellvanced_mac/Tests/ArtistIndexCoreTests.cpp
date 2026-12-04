@@ -1,5 +1,6 @@
 #include "../../../shared/Tests/TestHarness.h"
 #include "../src/Artists/ArtistIndexCore.h"
+#include "../src/Artists/LabelCore.h"
 
 using namespace artistindex;
 
@@ -26,6 +27,32 @@ int main() {
         CHECK(idx[2].trackIndices == std::vector<size_t>{0}, "Radice tracks");
     }
     for (auto& e : idx) CHECK(e.name != "Various Artists", "no VA entry");
+
+    g_context = "labels";
+    {
+        labelcore::Lookup l;
+        l.add("Quiet Label", "https://quiet.bandcamp.com", {"/m/a.mp3"});
+        l.add("Mira Vale", "https://miravale.bandcamp.com", {});
+        CHECK(l.labelFor("/m/a.mp3", "", "", "") == "Quiet Label", "a song of the lists");
+        CHECK(l.labelFor("/m/b.mp3", "See http://x.org. Visit https://Quiet.bandcamp.com", "", "") == "Quiet Label", "a link in the comment");
+        CHECK(l.labelFor("/m/b.mp3", "", "", "QUIET LABEL") == "Quiet Label", "a publisher tag, the list's spelling");
+        CHECK(l.labelFor("/m/b.mp3", "https://other.bandcamp.com", "Big Corp Records", "").empty(), "a tag alone makes no label");
+        CHECK(labelcore::hostIn("no link").empty(), "no link");
+
+        auto idx = buildIndex({
+            {"Jon Doe", "Jon Doe", "First", "2020", 0, false, "Quiet Label"},
+            {"Various Artists", "Solo Act", "Comp", "2022", 1, false, "Quiet Label"},
+            {"Mira Vale", "Mira Vale", "Own", "2021", 2, false, "Mira Vale"},
+        });
+        for (auto& e : idx) {
+            if (e.name == "Quiet Label") {
+                CHECK(e.ownedAlbums == (std::vector<std::string>{"First", "Comp"}), "everything the label released");
+                CHECK(e.trackIndices == (std::vector<size_t>{0, 1}), "and its songs");
+            }
+            if (e.name == "Mira Vale") CHECK_EQ(e.trackIndices.size(), 1, "an artist selling their own music counts once");
+        }
+        CHECK_EQ(idx.size(), 4, "Jon Doe, Solo Act, Mira Vale and the label");
+    }
 
     g_context = "newest";
     std::vector<TrackRow> r2 = {

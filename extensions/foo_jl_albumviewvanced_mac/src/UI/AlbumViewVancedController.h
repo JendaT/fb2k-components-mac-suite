@@ -15,6 +15,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Hides the search field while set. Called by the ShellVanced panel.
 - (void)setArtistFilter:(nullable NSString *)name;
 
+/// Same, and albums holding one of `paths` are listed too, whoever their artist is (a label's releases).
+- (void)setArtistFilter:(nullable NSString *)name albumPaths:(nullable NSSet<NSString *> *)paths;
+
 /// When set (non-nil), a single click on an album card opens the album through the
 /// handler instead of expanding it inline. nil restores inline expansion.
 /// Album dictionary keys (always present, empty string when unknown): @"key" (album artist

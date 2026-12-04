@@ -4,6 +4,7 @@
 
 ### Added
 - **Wishlist**: A "Wishlist" item under Bandcamp (⌘3) opens your Bandcamp wishlist; its albums open, play and restore like purchases (never in artist Play / Shuffle), album pages name the label as a link, and artist and label pages open for names only your wishlist has.
+- **Label pages**: A label lists every album you have from it, bought or downloaded, followed by its albums in your wishlist.
 - **Wishlist artists**: Artists and labels only your Bandcamp wishlist has are in the sidebar list too, marked with a small heart.
 - **Link icons**: Artist pages show a SoundCloud icon (their profile) and a Bandcamp icon (their or their label's page), album pages a Bandcamp icon, next to the name; hidden when unknown.
 - **Shortcut hints**: Holding ⌘ for half a second shows a dim ⌘1 / ⌘2 at the right of the Albums and Bandcamp rows; the name never moves, and the hint is left out when the sidebar is too narrow.

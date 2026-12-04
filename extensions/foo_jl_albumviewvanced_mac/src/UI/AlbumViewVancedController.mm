@@ -145,6 +145,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSTextField *_emptyLabel;       // centred text when a remote page has nothing to show
 
     NSString *_artistFilter;
+    NSSet<NSString *> *_filterPaths;   // with _artistFilter: albums holding one of these are listed too
     NSString *_stashedSearchText;   // search text saved while an artist filter is active
     BOOL _nextGridUpdateResets;     // filter/search changed: next grid update resets selection/expansion
     void (^_openAlbumHandler)(NSDictionary<NSString *, id> *);
@@ -376,6 +377,15 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
 #pragma mark - Artist filter
 
+- (void)setArtistFilter:(nullable NSString *)name albumPaths:(nullable NSSet<NSString *> *)paths {
+    NSSet<NSString *> *newPaths = name.length > 0 && paths.count > 0 ? [paths copy] : nil;
+    const BOOL changed = newPaths != _filterPaths && ![newPaths isEqual:_filterPaths];
+    NSString *before = _artistFilter;
+    _filterPaths = newPaths;
+    [self setArtistFilter:name];
+    if (changed && before && [before isEqualToString:_artistFilter]) [self applyArtistFilterToGrid];   // same page, other songs
+}
+
 - (void)setArtistFilter:(nullable NSString *)name {
     [self view];   // make sure loadView has run (search field, grid exist)
     NSString *newFilter = name.length > 0 ? [name copy] : nil;
@@ -482,12 +492,13 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
                 [owned addObject:album];
                 continue;
             }
+            BOOL appears = NO, released = NO;
             for (AlbumTrack *track in album.tracks) {
-                if (artistNameMatchesKey(track.artistName, key)) {
-                    [appearsOn addObject:album];
-                    break;
-                }
+                if (artistNameMatchesKey(track.artistName, key)) { appears = YES; break; }
+                released = released || [_filterPaths containsObject:track.path];
             }
+            if (appears) [appearsOn addObject:album];
+            else if (released) [owned addObject:album];
         }
         NSMutableArray<AlbumItem *> *combined = [NSMutableArray arrayWithArray:owned];
         if (appearsOn.count > 0) {
