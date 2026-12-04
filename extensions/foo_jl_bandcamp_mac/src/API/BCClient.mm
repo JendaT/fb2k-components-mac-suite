@@ -8,7 +8,11 @@
 #import <Security/Security.h>
 #include "../Core/LinkCore.h"
 #include "../Core/WishlistCore.h"
+#include "../Core/RateGate.h"
 #import "../Core/BCWishlistParser.h"
+#import "../Core/BCPublicLinkStore.h"
+#include <chrono>
+#include <mutex>
 
 static NSString *const kBase = @"https://bandcamp.com/api/subsonic/rest/";
 static const NSTimeInterval kTimeout = 30;
@@ -99,6 +103,21 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     return [NSURL URLWithString:loc relativeToURL:requestURL].absoluteURL.absoluteString;
 }
 
+static double NowSeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// "Retry-After" of a response in seconds (0 when absent).
+static double RetryAfterOf(NSHTTPURLResponse *response) {
+    for (NSString *k in response.allHeaderFields) {
+        if ([k isKindOfClass:NSString.class] && [k caseInsensitiveCompare:@"Retry-After"] == NSOrderedSame) {
+            id v = response.allHeaderFields[k];
+            return [v isKindOfClass:NSString.class] ? bcgate::parseRetryAfter([(NSString *)v UTF8String]) : 0;
+        }
+    }
+    return 0;
+}
+
 #pragma mark - Client
 
 @interface BCClient () <NSURLSessionDataDelegate>
@@ -109,6 +128,9 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     NSLock *_lock;
     NSMutableDictionary<NSNumber *, BCRequest *> *_requests;
     dispatch_queue_t _delegateQueue;  // the operation queue's underlyingQueue is not retained by it
+    std::mutex _gateMutex;            // guards _gate
+    bcgate::Gate _gate;               // one gate for every public bandcamp.com request
+    BCPublicLinkStore *_links;        // streaming links of wishlist songs, memory only
 }
 
 + (instancetype)shared {
@@ -122,6 +144,7 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     if ((self = [super init])) {
         _lock = [[NSLock alloc] init];
         _requests = [NSMutableDictionary dictionary];
+        _links = [[BCPublicLinkStore alloc] initWithLifetime:kBCPublicLinkLifetime clock:^NSTimeInterval { return NowSeconds(); }];
         NSURLSessionConfiguration *cfg = NSURLSessionConfiguration.ephemeralSessionConfiguration;
         cfg.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
         cfg.HTTPShouldSetCookies = NO;
@@ -177,6 +200,55 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     return r;
 }
 
+#pragma mark The gate (public bandcamp.com requests only)
+
+// Waits until the gate lets a request of `priority` through. NO when cancelled or refused (`*result` says which:
+// RateLimited for a refusal). A song being opened counts as pending until `leaveGate:`.
+- (BOOL)enterGate:(bcgate::Priority)p isCancelled:(BOOL (^)(void))cancelled sentAt:(double *)sentAt result:(BCResult *)result {
+    const double start = NowSeconds();
+    if (p == bcgate::Priority::Playback) { std::lock_guard<std::mutex> l(_gateMutex); _gate.playbackBegan(); }
+    for (;;) {
+        bcgate::Verdict v;
+        const double now = NowSeconds();
+        { std::lock_guard<std::mutex> l(_gateMutex); v = _gate.verdict(p, now, now - start); }
+        if (v == bcgate::Verdict::Go) { *sentAt = now; return YES; }
+        if (v == bcgate::Verdict::Refuse) { *result = BCResultRateLimited; break; }
+        if (cancelled && cancelled()) { *result = BCResultServerError; break; }
+        [NSThread sleepForTimeInterval:0.05];
+    }
+    [self leaveGate:p];
+    return NO;
+}
+
+- (void)leaveGate:(bcgate::Priority)p {
+    if (p != bcgate::Priority::Playback) return;
+    std::lock_guard<std::mutex> l(_gateMutex);
+    _gate.playbackEnded();
+}
+
+// A public request through the gate. nil when nothing came back (`*result` says why: RateLimited when the gate
+// refused or Bandcamp answered 429, else ServerError for a cancel). Connection errors are in the returned request.
+- (BCRequest *)runGated:(NSURLRequest *)request priority:(bcgate::Priority)p maxBytes:(NSUInteger)maxBytes
+            isCancelled:(BOOL (^)(void))cancelled result:(BCResult *)result {
+    double sentAt = 0;
+    if (![self enterGate:p isCancelled:cancelled sentAt:&sentAt result:result]) return nil;
+    BCRequest *r = [self runBlocking:request maxBytes:maxBytes isCancelled:cancelled];
+    [self leaveGate:p];
+    *result = BCResultServerError;
+    if (!r) return nil;
+    if (!r.error && r.response) {
+        const NSInteger status = r.response.statusCode;
+        std::lock_guard<std::mutex> l(_gateMutex);
+        if (status == 429) {
+            _gate.rateLimited(NowSeconds(), RetryAfterOf(r.response), sentAt);
+            *result = BCResultRateLimited;
+            return nil;
+        }
+        if (status == 200 || IsRedirect(status)) _gate.succeeded();
+    }
+    return r;
+}
+
 - (NSURLRequest *)requestForName:(NSString *)name params:(NSDictionary<NSString *, NSString *> *)params
                         username:(NSString *)user password:(NSString *)pass {
     NSString *salt = NewSalt();
@@ -223,6 +295,11 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
 }
 
 - (BCResult)publicAlbumDetails:(NSString *)albumId data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
+    return [self publicDetails:albumId priority:bcgate::Priority::Background data:data isCancelled:cancelled];
+}
+
+- (BCResult)publicDetails:(NSString *)albumId priority:(bcgate::Priority)p data:(NSData **)data
+              isCancelled:(BOOL (^)(void))cancelled {
     *data = nil;
     const std::string link = bclink::publicDetailsUrl(albumId.UTF8String ?: "");
     if (link.empty()) return BCResultUnsupported;
@@ -231,22 +308,24 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.timeoutInterval = kTimeout;
     req.HTTPShouldHandleCookies = NO;
-    BCRequest *r = [self runBlocking:req maxBytes:kMaxPublicBytes isCancelled:cancelled];
-    if (!r || r.tooBig) return BCResultServerError;
-    if (r.error) return ResultForError(r.error);
-    if (r.response.statusCode != 200) return BCResultServerError;
-    *data = [r.data copy];
-    return BCResultOK;
+    NSInteger status = 0;
+    return [self publicRequest:req priority:p maxBytes:kMaxPublicBytes status:&status data:data isCancelled:cancelled];
+}
+
+- (void)rememberPublicDetails:(NSData *)details {
+    [_links rememberLinks:[BCWishlistParser streamingURLsFromDetailsData:details]];
 }
 
 // Public GET or POST without login or cookies; `status` is set whenever an answer arrived.
-- (BCResult)publicRequest:(NSMutableURLRequest *)req maxBytes:(NSUInteger)maxBytes status:(NSInteger *)status
-                     data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
+- (BCResult)publicRequest:(NSMutableURLRequest *)req priority:(bcgate::Priority)p maxBytes:(NSUInteger)maxBytes
+                   status:(NSInteger *)status data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
     *data = nil; *status = 0;
     req.timeoutInterval = kTimeout;
     req.HTTPShouldHandleCookies = NO;
-    BCRequest *r = [self runBlocking:req maxBytes:maxBytes isCancelled:cancelled];
-    if (!r || r.tooBig) return BCResultServerError;
+    BCResult gated = BCResultServerError;
+    BCRequest *r = [self runGated:req priority:p maxBytes:maxBytes isCancelled:cancelled result:&gated];
+    if (!r) { if (gated == BCResultRateLimited) *status = 429; return gated; }
+    if (r.tooBig) return BCResultServerError;
     if (r.error) return ResultForError(r.error);
     if (!r.response) return BCResultServerError;
     *status = r.response.statusCode;
@@ -262,8 +341,8 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     if (link.empty()) return BCResultUnsupported;
     NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:link.c_str()]];
     if (!url) return BCResultUnsupported;
-    return [self publicRequest:[NSMutableURLRequest requestWithURL:url] maxBytes:kMaxPublicBytes status:status
-                          data:data isCancelled:cancelled];
+    return [self publicRequest:[NSMutableURLRequest requestWithURL:url] priority:bcgate::Priority::Background
+                      maxBytes:kMaxPublicBytes status:status data:data isCancelled:cancelled];
 }
 
 - (BCResult)publicWishlistItems:(NSString *)fanId token:(NSString *)token data:(NSData **)data
@@ -277,32 +356,50 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     req.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
     [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
     NSInteger status = 0;
-    return [self publicRequest:req maxBytes:kMaxListBytes status:&status data:data isCancelled:cancelled];
+    return [self publicRequest:req priority:bcgate::Priority::Background maxBytes:kMaxListBytes status:&status
+                          data:data isCancelled:cancelled];
 }
 
-- (BCResult)publicSongLink:(NSString *)songId url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
+- (BCResult)publicSongLink:(NSString *)songId album:(NSString *)album playback:(BOOL)playback
+                      url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
     *url = nil;
     if (bclink::publicDetailsUrl(songId.UTF8String ?: "").empty() || ![songId hasPrefix:@"t:"]) return BCResultUnsupported;
-    NSData *details = nil;
-    BCResult res = [self publicAlbumDetails:songId data:&details isCancelled:cancelled];
-    if (res != BCResultOK) return res;
-    NSString *link = [BCWishlistParser streamingURLFromDetailsData:details songId:songId];
-    if (link.length == 0) return BCResultUnsupported;   // no link in the details: asking again changes nothing
-    if (!bcwish::publicStreamLinkAllowed(link.UTF8String ?: "")) return BCResultServerError;
-    NSURL *streamURL = [NSURL URLWithString:link];
-    if (!streamURL) return BCResultServerError;
+    const bcgate::Priority p = playback ? bcgate::Priority::Playback : bcgate::Priority::Drop;
+    // One details call per album; a song of unknown album asks about itself.
+    NSString *group = (album.length && !bclink::publicDetailsUrl(album.UTF8String).empty()) ? album : songId;
 
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:streamURL];
-    req.timeoutInterval = kTimeout;
-    req.HTTPShouldHandleCookies = NO;
-    BCRequest *r = [self runBlocking:req maxBytes:kMaxRedirectBodyBytes isCancelled:cancelled];
-    if (!r) return BCResultServerError;
-    if (r.error && !r.tooBig) return ResultForError(r.error);
-    if (!r.response || !IsRedirect(r.response.statusCode)) return BCResultServerError;
-    NSString *target = RedirectTarget(r, streamURL);
-    if (!target || !bclink::redirectAllowed(target.UTF8String)) return BCResultServerError;
-    *url = target;
-    return BCResultOK;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        NSString *link = nil;
+        BOOL held = NO;
+        BCResult res = [_links linkForSong:songId group:group
+                                     fetch:^BCResult(NSDictionary<NSString *, NSString *> **links) {
+            NSData *details = nil;
+            const BCResult r = [self publicDetails:group priority:p data:&details isCancelled:cancelled];
+            if (r == BCResultOK) *links = [BCWishlistParser streamingURLsFromDetailsData:details];
+            return r;
+        } isCancelled:cancelled link:&link wasHeld:&held];
+        if (res != BCResultOK) return res;
+        if (!bcwish::publicStreamLinkAllowed(link.UTF8String ?: "")) { [_links dropLinkForSong:songId]; return BCResultServerError; }
+        NSURL *streamURL = [NSURL URLWithString:link];
+        if (!streamURL) { [_links dropLinkForSong:songId]; return BCResultServerError; }
+
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:streamURL];
+        req.timeoutInterval = kTimeout;
+        req.HTTPShouldHandleCookies = NO;
+        BCResult gated = BCResultServerError;
+        BCRequest *r = [self runGated:req priority:p maxBytes:kMaxRedirectBodyBytes isCancelled:cancelled result:&gated];
+        if (!r) return gated;
+        if (r.error && !r.tooBig) return ResultForError(r.error);
+        NSString *target = (r.response && IsRedirect(r.response.statusCode)) ? RedirectTarget(r, streamURL) : nil;
+        if (target && bclink::redirectAllowed(target.UTF8String)) {
+            *url = target;
+            return BCResultOK;
+        }
+        // Refused: a held link may have gone stale; forget it and ask the details again, once.
+        [_links dropLinkForSong:songId];
+        if (!held) return BCResultServerError;
+    }
+    return BCResultServerError;
 }
 
 - (BCResult)resolveRedirect:(NSString *)name songOrCoverId:(NSString *)identifier

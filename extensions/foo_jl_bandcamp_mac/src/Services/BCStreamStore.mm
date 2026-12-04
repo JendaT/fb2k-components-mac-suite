@@ -64,7 +64,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 - (void)pumpLocked;
 - (void)runFlight:(FlightPtr)f;
 - (bcblock::Data)download:(StatePtr)st flight:(FlightPtr)f;
-- (BCResult)linkFor:(StatePtr)st song:(NSString *)songId stale:(nullable NSString *)stale
+- (BCResult)linkFor:(StatePtr)st song:(NSString *)songId stale:(nullable NSString *)stale playback:(BOOL)playback
         isCancelled:(BOOL (^)(void))cancelled url:(NSString *_Nullable *_Nonnull)url;
 - (bcblock::Data)waitBlock:(const std::string &)song index:(size_t)index mode:(Mode)mode
                  isCancelled:(nullable BOOL (^)(void))cancelled;
@@ -88,6 +88,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
     std::deque<std::string> _pending;   // songs waiting to be preloaded
     size_t _preloadRunning;
     std::atomic<bool> _stopped;
+    std::atomic<double> _limitedAt;     // steady-clock seconds of the last refusal that failed a waiting player
 }
 
 - (instancetype)initWithSource:(id<BCStreamSource>)source {
@@ -98,6 +99,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
         _bgRunning = 0;
         _preloadRunning = 0;
         _stopped = false;
+        _limitedAt = -1e9;
     }
     return self;
 }
@@ -163,7 +165,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 
 #pragma mark Download
 
-- (BCResult)linkFor:(StatePtr)st song:(NSString *)songId stale:(NSString *)stale
+- (BCResult)linkFor:(StatePtr)st song:(NSString *)songId stale:(NSString *)stale playback:(BOOL)playback
         isCancelled:(BOOL (^)(void))cancelled url:(NSString **)url {
     std::lock_guard<std::mutex> lock(st->linkMutex);
     const bool need = st->url.empty() ||
@@ -171,7 +173,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
                       (stale && st->url == stale.UTF8String);
     if (need) {
         NSString *fresh = nil;
-        BCResult r = [_source resolveLinkForSong:songId url:&fresh isCancelled:cancelled];
+        BCResult r = [_source resolveLinkForSong:songId playback:playback url:&fresh isCancelled:cancelled];
         if (r != BCResultOK) return r;
         if (fresh.length == 0) return BCResultServerError;
         st->url = fresh.UTF8String;
@@ -202,7 +204,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
         if (cancelled()) return nullptr;
         NSString *url = nil;
         status = 0;
-        BCResult res = [self linkFor:st song:songId stale:staleLink isCancelled:cancelled url:&url];
+        BCResult res = [self linkFor:st song:songId stale:staleLink playback:!f->background isCancelled:cancelled url:&url];
         staleLink = nil;
         if (res == BCResultOK) {
             NSData *bytes = nil;
@@ -246,6 +248,13 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
             continue;
         }
         if (res == BCResultBadLogin || res == BCResultUnsupported) break;
+        if (res == BCResultRateLimited) {   // the gate decided; trying again now would only make it longer
+            if (!f->background) {
+                _limitedAt = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                [self log:@"Bandcamp is limiting requests, try again in a minute"];
+            }
+            return nullptr;
+        }
         if (failures++ >= kRetries) break;
         const NSTimeInterval delay = self.retryDelay;
         const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(delay);
@@ -434,6 +443,11 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 }
 
 - (BOOL)isShutDown { return _stopped; }
+
+- (BOOL)rateLimitedRecently {
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    return now - _limitedAt < 30;
+}
 
 - (void)shutdown {
     _stopped = true;

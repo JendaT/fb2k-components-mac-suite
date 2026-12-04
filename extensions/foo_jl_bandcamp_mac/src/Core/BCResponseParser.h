@@ -15,6 +15,7 @@ typedef NS_ENUM(NSInteger, BCResult) {
     BCResultUnsupported,
     BCResultServerError,
     BCResultOffline,
+    BCResultRateLimited,   // HTTP 429 from a public bandcamp.com request
 };
 
 @interface BCSong : NSObject

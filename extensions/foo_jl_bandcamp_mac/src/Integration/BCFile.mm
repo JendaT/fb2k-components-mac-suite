@@ -13,6 +13,8 @@ namespace bandcamp {
 [[noreturn]] static void FailRead(abort_callback &abort, const char *message) {
     // After shutdown the song is not broken; the player is just being torn down.
     if (abort.is_aborting() || [[BCStreamStore shared] isShutDown]) throw exception_aborted();
+    if ([[BCStreamStore shared] rateLimitedRecently])
+        pfc::throw_exception_with_message<exception_io_data>("Bandcamp is limiting requests, try again in a minute");
     pfc::throw_exception_with_message<exception_io_data>(message);
 }
 

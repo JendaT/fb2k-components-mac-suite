@@ -229,4 +229,22 @@ static id JSONRoot(NSData *data) {
     return @"";
 }
 
++ (NSDictionary<NSString *, NSString *> *)streamingURLsFromDetailsData:(NSData *)data {
+    id root = JSONRoot(data);
+    if (![root isKindOfClass:NSDictionary.class]) return @{};
+    id tracks = root[@"tracks"];
+    if (![tracks isKindOfClass:NSArray.class]) return @{};
+    NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
+    for (id td in (NSArray *)tracks) {
+        if (![td isKindOfClass:NSDictionary.class]) continue;
+        NSString *tid = Digits(td[@"track_id"]);
+        id streamable = td[@"is_streamable"];
+        if (tid.length == 0 || ([streamable isKindOfClass:NSNumber.class] && ![streamable boolValue])) continue;
+        id streams = td[@"streaming_url"];
+        id link = [streams isKindOfClass:NSDictionary.class] ? streams[@"mp3-128"] : nil;
+        if ([link isKindOfClass:NSString.class] && [link length]) out[[@"t:" stringByAppendingString:tid]] = link;
+    }
+    return out;
+}
+
 @end

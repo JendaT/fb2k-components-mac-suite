@@ -26,6 +26,8 @@ extern NSNotificationName const BCWishlistDidChangeNotification;
 @property (readonly) NSString *profile;
 
 - (nullable BCSong *)songForPath:(NSString *)path;
+/// The album ("a:<digits>" / "t:<digits>") that holds the song "t:<digits>", nil when it is not on the wishlist.
+- (nullable NSString *)albumIdForSongId:(NSString *)songId;
 
 /// Main thread. Takes what the person typed (a name or a bandcamp.com link), keeps the profile name it holds
 /// and returns it ("" when there is none). A different profile drops the old wishlist and loads the new one.

@@ -18,10 +18,11 @@ static NSString *const kTextNotFound = @"Can't find that Bandcamp profile";
 static NSString *const kTextPrivate = @"Your Bandcamp wishlist is private";
 static NSString *const kTextLoading = @"Loading your Bandcamp wishlist…";
 static NSString *const kTextOffline = @"Can't reach Bandcamp";
+static NSString *const kTextLimited = @"Bandcamp is limiting requests, try again in a minute";
 static const char *const kProfileKey = "foo_jl_bandcamp.wishlist_profile";
 static const NSUInteger kMaxListPages = 40;          // 4000 items
 static const NSUInteger kPublishEvery = 10;
-static const NSTimeInterval kPause = 0.2;            // between two public calls
+static const NSTimeInterval kPause = 1.0;            // between two public calls (Bandcamp limits them)
 static const NSTimeInterval kStartupDelay = 7;
 
 #pragma mark - Helpers
@@ -75,6 +76,7 @@ BCSong *BCSongForPath(NSString *path) {
     NSArray<BCAlbum *> *_all;            // everything held, in Bandcamp's order
     NSArray<BCAlbum *> *_albums;         // `_all` without the purchases
     NSDictionary<NSString *, BCSong *> *_byPath;   // songs of `_all`
+    NSDictionary<NSString *, NSString *> *_albumBySong;   // song id -> album id, songs of `_all`
     NSString *_profile;
     NSString *_error;                    // status text of the last failed refresh, or nil
     BOOL _refreshing;
@@ -104,6 +106,7 @@ BCSong *BCSongForPath(NSString *path) {
         _all = @[];
         _albums = @[];
         _byPath = @{};
+        _albumBySong = @{};
         _profile = @"";
         _noSongs = [NSMutableSet set];
         _refetched = [NSMutableSet set];
@@ -139,6 +142,11 @@ BCSong *BCSongForPath(NSString *path) {
     return r;
 }
 
+- (NSString *)albumIdForSongId:(NSString *)songId {
+    [_lock lock]; NSString *a = _albumBySong[songId]; [_lock unlock];
+    return a;
+}
+
 - (BCSong *)songForPath:(NSString *)path {
     [_lock lock]; BCSong *s = _byPath[path]; [_lock unlock];
     return s;
@@ -170,12 +178,14 @@ static NSArray<BCAlbum *> *WithoutPurchases(NSArray<BCAlbum *> *all) {
 // Sets everything held while `stamp` is current; returns whether it was. Posts when `post`.
 - (BOOL)setAll:(NSArray<BCAlbum *> *)all stamp:(uint64_t)stamp {
     NSMutableDictionary *map = [NSMutableDictionary dictionary];
-    for (BCAlbum *a in all) for (BCSong *s in a.songs) map[s.path] = s;
+    NSMutableDictionary *albumOf = [NSMutableDictionary dictionary];
+    for (BCAlbum *a in all) for (BCSong *s in a.songs) { map[s.path] = s; albumOf[s.songId] = a.albumId; }
     [_lock lock];
     if (_epoch != stamp) { [_lock unlock]; return NO; }
     _all = [all copy];
     _albums = WithoutPurchases(all);   // inside the lock: a newer batch can't be overwritten by an older one
     _byPath = map;
+    _albumBySong = albumOf;
     [_lock unlock];
     return YES;
 }
@@ -211,7 +221,7 @@ static NSArray<BCAlbum *> *WithoutPurchases(NSArray<BCAlbum *> *all) {
     [_lock lock];
     _epoch++;
     _profile = profile;
-    _all = @[]; _albums = @[]; _byPath = @{};
+    _all = @[]; _albums = @[]; _byPath = @{}; _albumBySong = @{};
     _error = nil;
     _refreshing = NO;
     _lastRefresh = nil;
@@ -302,12 +312,29 @@ static NSArray<BCAlbum *> *WithoutPurchases(NSArray<BCAlbum *> *all) {
     if (!current()) return;
     BCClient *client = BCClient.shared;
 
+    // Runs `call` again while Bandcamp answers 429 (the client holds each try back until the shared gate opens).
+    // The same call is repeated, so the same item is retried. `gaveUp` is set after ten minutes of refusal.
+    __block BOOL gaveUp = NO;
+    BCResult (^whileLimited)(BCResult (^)(void)) = ^BCResult(BCResult (^call)(void)) {
+        BOOL refused = NO;
+        NSTimeInterval since = 0;
+        for (;;) {
+            const BCResult res = call();
+            if (res != BCResultRateLimited || !current()) return res;
+            const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+            if (!refused) { refused = YES; since = now; }
+            if (bcwish::refusalExpired(since, now)) { gaveUp = YES; return res; }
+        }
+    };
+
     // 1. The profile page: the fan id, and whether the wishlist is there and public. A failure from here
     // on keeps the albums already held.
-    NSData *html = nil;
-    NSInteger httpStatus = 0;
-    BCResult r = [client publicProfilePage:profile data:&html status:&httpStatus isCancelled:^BOOL { return !current(); }];
+    __block NSData *html = nil;
+    __block NSInteger httpStatus = 0;
+    BCResult r = whileLimited(^BCResult { return [client publicProfilePage:profile data:&html status:&httpStatus
+                                                                isCancelled:^BOOL { return !current(); }]; });
     if (!current()) return;
+    if (gaveUp) { [self finishWithStamp:stamp error:kTextLimited recordSuccess:NO]; return; }
     if (httpStatus == 404) { [self finishWithStamp:stamp error:kTextNotFound recordSuccess:NO]; return; }
     BCWishlistPage *page = r == BCResultOK ? [BCWishlistParser pageFromHTML:html] : nil;
     if (!page || page.fanId.length == 0) { [self finishWithStamp:stamp error:kTextOffline recordSuccess:NO]; return; }
@@ -319,9 +346,11 @@ static NSArray<BCAlbum *> *WithoutPurchases(NSArray<BCAlbum *> *all) {
     NSString *token = NS(bcwish::firstToken((long long)time(NULL)));
     BOOL complete = NO;
     for (NSUInteger pageNo = 0; pageNo < kMaxListPages; pageNo++) {
-        NSData *body = nil;
-        r = [client publicWishlistItems:page.fanId token:token data:&body isCancelled:^BOOL { return !current(); }];
+        __block NSData *body = nil;
+        r = whileLimited(^BCResult { return [client publicWishlistItems:page.fanId token:token data:&body
+                                                            isCancelled:^BOOL { return !current(); }]; });
         if (!current()) return;
+        if (gaveUp) { [self finishWithStamp:stamp error:kTextLimited recordSuccess:NO]; return; }
         BCWishlistList *got = r == BCResultOK ? [BCWishlistParser listFromData:body] : nil;
         if (!got) { [self finishWithStamp:stamp error:kTextOffline recordSuccess:NO]; return; }
         for (BCWishlistItem *it in got.items) {
@@ -383,9 +412,16 @@ static NSArray<BCAlbum *> *WithoutPurchases(NSArray<BCAlbum *> *all) {
 
     for (BCWishlistItem *it in pending) {
         BCAlbum *old = working[it.key];   // a held copy being fetched again, or nil
-        NSData *body = nil;
-        r = [client publicAlbumDetails:it.key data:&body isCancelled:^BOOL { return !current(); }];
+        __block NSData *body = nil;
+        r = whileLimited(^BCResult { return [client publicAlbumDetails:it.key data:&body
+                                                           isCancelled:^BOOL { return !current(); }]; });
         if (!current()) return;
+        if (gaveUp) {   // keep everything held; the next page open continues with the missing items
+            if (!publish()) return;
+            [self finishWithStamp:stamp error:self.albums.count == 0 ? kTextLimited : nil recordSuccess:NO];
+            return;
+        }
+        if (r == BCResultOK) [client rememberPublicDetails:body];   // the songs play without another details call
         if (r == BCResultOffline) {
             if (!publish()) return;
             [self finishWithStamp:stamp error:kTextOffline recordSuccess:NO];

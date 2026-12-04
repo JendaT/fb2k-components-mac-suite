@@ -19,8 +19,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// "w:<digits>" when through its public link; "" for a bad id. Asked once when a song is opened or
 /// preloaded; the key then names the stream everywhere else.
 - (NSString *)streamKeyForSong:(NSString *)songId;
-/// Signed link for a stream key. The key alone decides login or public. Blocking.
+/// Signed link for a stream key. The key alone decides login or public. Blocking. `playback`: a song the player is
+/// waiting for; otherwise a preload or read-ahead, which may be refused with `BCResultRateLimited` when Bandcamp is
+/// limiting requests (it is then dropped, not retried).
 - (BCResult)resolveLinkForSong:(NSString *)songId
+                      playback:(BOOL)playback
                            url:(NSString *_Nullable *_Nonnull)url
                    isCancelled:(BOOL (^)(void))cancelled;
 /// Range request on a link. `data`, `totalSize` and `httpStatus` are set whenever an answer arrived.
@@ -61,6 +64,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Changes whenever a song's file was seen to change on the server (its cached blocks are dropped).
 /// An open file that sees a different value must fail instead of reading with its old offsets.
 - (uint64_t)generationForSong:(NSString *)songId;
+
+/// YES when a song the player waited for failed lately because Bandcamp was limiting requests (about the last 30 s).
+- (BOOL)rateLimitedRecently;
 
 /// Clears the queues, cancels every download, refuses new work and drops the logger. Does not wait.
 - (void)shutdown;

@@ -7,6 +7,7 @@
 #import "BCStreamStore.h"
 #import "../API/BCClient.h"
 #import "BCCatalogue.h"
+#import "BCWishlist.h"
 #include "../Core/LinkCore.h"
 #include "../fb2k_sdk.h"
 
@@ -25,13 +26,17 @@
 }
 
 // The key alone decides; the login is never used for a "w:" key.
-- (BCResult)resolveLinkForSong:(NSString *)key url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
+- (BCResult)resolveLinkForSong:(NSString *)key playback:(BOOL)playback url:(NSString **)url
+                  isCancelled:(BOOL (^)(void))cancelled {
     const std::string k = key.UTF8String ?: "";
     if (bclink::isLoginKey(k))
         return [BCClient.shared resolveRedirect:@"stream" songOrCoverId:key url:url isCancelled:cancelled];
     const std::string id = bclink::songIdFromPublicKey(k);
     if (id.empty()) return BCResultUnsupported;
-    return [BCClient.shared publicSongLink:[NSString stringWithUTF8String:id.c_str()] url:url isCancelled:cancelled];
+    NSString *songId = [NSString stringWithUTF8String:id.c_str()];
+    // The songs of one wishlist album share one details call.
+    return [BCClient.shared publicSongLink:songId album:[BCWishlist.shared albumIdForSongId:songId] playback:playback
+                                       url:url isCancelled:cancelled];
 }
 
 - (BCResult)fetchURL:(NSString *)url first:(uint64_t)first last:(uint64_t)last data:(NSData **)data

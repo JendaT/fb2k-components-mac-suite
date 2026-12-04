@@ -90,6 +90,12 @@ int main() {
         CHECK([BCWishlistParser albumFromDetailsData:D(@"{\"id\":11}") key:@"a:11"] == nil, "no tracks key");
         CHECK([BCWishlistParser albumFromDetailsData:D(@"<html>") key:@"a:11"] == nil, "not JSON");
 
+        g_context = "streaming urls of an album";
+        NSDictionary *all = [BCWishlistParser streamingURLsFromDetailsData:details];
+        CHECK(all.count == 2 && [all[@"t:101"] isEqualToString:@"https://bandcamp.com/stream_redirect?x=1"] && [all[@"t:102"] isEqualToString:@"https://bandcamp.com/stream_redirect?x=2"],
+              "the streamable songs with a link, nothing else");
+        CHECK([BCWishlistParser streamingURLsFromDetailsData:D(@"nope")].count == 0 && [BCWishlistParser streamingURLsFromDetailsData:D(@"{}")].count == 0, "not details");
+
         g_context = "streaming url";
         CHECK([[BCWishlistParser streamingURLFromDetailsData:details songId:@"t:102"] isEqualToString:@"https://bandcamp.com/stream_redirect?x=2"], "link of song");
         CHECK([BCWishlistParser streamingURLFromDetailsData:details songId:@"t:103"].length == 0, "no link");

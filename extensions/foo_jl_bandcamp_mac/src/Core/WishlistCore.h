@@ -155,6 +155,12 @@ inline bool needsRefetch(long long streamable, size_t heldSongs, bool alreadyTri
 // Refused detail calls: the run stops after this many in a row.
 constexpr int kMaxConsecutiveFailures = 5;
 
+// Bandcamp answering 429: the load waits for the gate and asks again; after this many seconds of refusal with no
+// other answer it gives up (what it holds is kept, the next page open continues).
+constexpr double kGiveUpAfterRefusal = 600;
+
+inline bool refusalExpired(double since, double now) { return now - since >= kGiveUpAfterRefusal; }
+
 inline int nextFailureRun(int run, bool failed) { return failed ? run + 1 : 0; }
 inline bool tooManyFailures(int run) { return run >= kMaxConsecutiveFailures; }
 

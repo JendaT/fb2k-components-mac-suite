@@ -39,6 +39,9 @@ struct Step { BCResult result; NSInteger status; };
 - (void)setPublicFileSize:(uint64_t)size;   // size of "w:" streams; 0 = same as the others
 - (void)setPublic:(NSString *)songId on:(BOOL)on;   // while on, its key is "w:"; otherwise "t:"
 - (std::vector<std::string>)resolvedKeys;
+@property (atomic) BOOL limited;                 // links answer RateLimited
+- (int)playbackResolves;
+- (int)backgroundResolves;
 - (std::vector<std::string>)songOrder;
 - (void)script:(std::vector<Step>)steps;
 - (int)resolveCount;
@@ -59,6 +62,7 @@ struct Step { BCResult result; NSInteger status; };
     std::atomic<uint64_t> _size, _publicSize;
     std::set<std::string> _bought;   // songs whose key is public
     std::vector<std::string> _keys;
+    int _playbackResolves, _backgroundResolves;
 }
 
 - (instancetype)init {
@@ -86,9 +90,12 @@ struct Step { BCResult result; NSInteger status; };
 - (std::vector<std::string>)urls { std::lock_guard<std::mutex> l(_m); return _urls; }
 - (std::set<std::string>)songsFetched { std::lock_guard<std::mutex> l(_m); return _songs; }
 
-- (BCResult)resolveLinkForSong:(NSString *)songId url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
+- (int)playbackResolves { std::lock_guard<std::mutex> l(_m); return _playbackResolves; }
+- (int)backgroundResolves { std::lock_guard<std::mutex> l(_m); return _backgroundResolves; }
+- (BCResult)resolveLinkForSong:(NSString *)songId playback:(BOOL)playback url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
     int n;
-    { std::lock_guard<std::mutex> l(_m); n = ++_resolves; _keys.push_back(songId.UTF8String); }
+    { std::lock_guard<std::mutex> l(_m); n = ++_resolves; _keys.push_back(songId.UTF8String); (playback ? _playbackResolves : _backgroundResolves)++; }
+    if (_limited) { *url = nil; return BCResultRateLimited; }
     NSString *clean = [songId stringByReplacingOccurrencesOfString:@":" withString:@""];
     long long ts = (long long)time(NULL) + _linkLifetime;
     *url = [NSString stringWithFormat:@"https://a.bcbits.com/s/%@-%d?ts=%lld", clean, n, ts];
@@ -421,6 +428,42 @@ int main() {
             [store preloadNextPath:@"bandcamp://track/82"];
             for (int i = 0; i < 100 && [src songsFetched].size() < 3; i++) SleepMs(20);
             CHECK([src songsFetched].count("w82") == 1, "preloadNextPath picks the key too");
+        }
+
+        g_context = "playback and background";
+        {
+            FakeSource *src = [FakeSource new];
+            BCStreamStore *store = MakeStore(src);
+            CHECK([store blockForSong:@"t:90" index:0 isCancelled:kNever] != nullptr, "a block");
+            CHECK_EQ([src playbackResolves], 1, "a song being opened asks as playback");
+            [store preloadPaths:@[@"bandcamp://track/91"]];
+            for (int i = 0; i < 100 && [src backgroundResolves] < 1; i++) SleepMs(20);
+            CHECK_EQ([src backgroundResolves], 1, "a preload asks as background");
+            CHECK(![store rateLimitedRecently], "no refusal so far");
+        }
+        g_context = "rate limited";
+        {
+            FakeSource *src = [FakeSource new];
+            src.limited = YES;
+            BCStreamStore *store = MakeStore(src);
+            CHECK([store blockForSong:@"t:92" index:0 isCancelled:kNever] == nullptr, "the open fails");
+            CHECK_EQ([src resolveCount], 1, "no retries while Bandcamp is limiting");
+            CHECK([store rateLimitedRecently], "the player can say why");
+            std::vector<std::string> logged;
+            [store preloadPaths:@[@"bandcamp://track/93", @"bandcamp://track/94"]];
+            SleepMs(300);
+            CHECK_EQ([src resolveCount], 3, "each preload asks once and is dropped");
+            CHECK_EQ([src fetchCount], 0, "nothing downloaded");
+            src.limited = NO;
+            CHECK([store blockForSong:@"t:92" index:0 isCancelled:kNever] != nullptr, "works again afterwards");
+        }
+        {
+            FakeSource *src = [FakeSource new];
+            src.limited = YES;
+            BCStreamStore *store = MakeStore(src);
+            [store preloadPaths:@[@"bandcamp://track/95"]];
+            SleepMs(200);
+            CHECK(![store rateLimitedRecently], "a dropped preload is not a playback failure");
         }
 
         g_context = "shutdown";

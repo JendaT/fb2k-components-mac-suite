@@ -414,7 +414,7 @@ void BCHintWishlistSongsOnMain(NSArray<BCSong *> *songs) {
             return [self currentStamp] != stamp;
         }];
         if ([self currentStamp] != stamp) return;
-        if (r == BCResultOffline) break;
+        if (r == BCResultOffline || r == BCResultRateLimited) break;   // rate limited: not tried, so asked again later
         [_labelTried addObject:a.albumId];
         BCSellerInfo *info = body ? [BCResponseParser sellerInfoFromData:body] : nil;
         if (!info) continue;

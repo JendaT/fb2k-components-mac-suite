@@ -35,7 +35,8 @@ NS_ASSUME_NONNULL_BEGIN
             isCancelled:(BOOL (^)(void))cancelled;
 
 /// Blocking, background threads only. Bandcamp's public details of an album ("a:<digits>").
-/// Sends the album id only, no login. The data is set for HTTP 200.
+/// Sends the album id only, no login. The data is set for HTTP 200. HTTP 429 gives `BCResultRateLimited`: every public
+/// request waits for one shared gate (3 s at least after a 429, doubling to 60 s); background requests wait while a song is opened.
 - (BCResult)publicAlbumDetails:(NSString *)albumId
                           data:(NSData *_Nullable *_Nonnull)data
                    isCancelled:(BOOL (^)(void))cancelled;
@@ -56,12 +57,20 @@ NS_ASSUME_NONNULL_BEGIN
                     isCancelled:(BOOL (^)(void))cancelled;
 
 /// Blocking, background threads only. The public stream link of a song ("t:<digits>") that is not a purchase:
-/// asks the public details for its mp3-128 link, accepts it only as exactly https://bandcamp.com/stream_redirect,
-/// requests it without following and returns its Location, which `bclink::redirectAllowed` has accepted. Never
-/// sends the login.
+/// takes the song's streaming link from the details of its album (`album`, "a:<digits>" or "t:<digits>"; nil: the song
+/// itself) - one details call serves every song of the album, links are held in memory - accepts it only as exactly
+/// https://bandcamp.com/stream_redirect, requests it without following and returns its Location, which
+/// `bclink::redirectAllowed` has accepted. A held link that is refused is dropped and fetched again once. Never sends
+/// the login. `playback`: a song being opened goes before background requests and waits up to 20 s for the rate gate;
+/// otherwise (preloads) it is dropped with RateLimited while the gate is closed.
 - (BCResult)publicSongLink:(NSString *)songId
+                     album:(nullable NSString *)album
+                  playback:(BOOL)playback
                        url:(NSString *_Nullable *_Nonnull)url
                isCancelled:(BOOL (^)(void))cancelled;
+
+/// Keeps the streaming links of every song in a public details answer (memory only), so playing them needs no details call.
+- (void)rememberPublicDetails:(NSData *)details;
 
 /// Blocking, background threads only. Makes the logged-in call (`stream` or `getCoverArt`) with `id`
 /// and returns its redirect target, which `bclink::redirectAllowed` has accepted.

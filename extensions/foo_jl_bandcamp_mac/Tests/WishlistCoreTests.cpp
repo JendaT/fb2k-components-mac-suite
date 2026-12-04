@@ -89,6 +89,9 @@ int main() {
     CHECK(!needsRefetch(10, 10, false) && !needsRefetch(8, 10, false), "same or fewer");
     CHECK(!needsRefetch(-1, 0, false) && !needsRefetch(0, 0, false), "unknown or none");
 
+    g_context = "refusal";
+    CHECK(!refusalExpired(100, 100) && !refusalExpired(100, 699.9) && refusalExpired(100, 700), "gives up after ten minutes");
+
     g_context = "failures in a row";
     {
         int run = 0;

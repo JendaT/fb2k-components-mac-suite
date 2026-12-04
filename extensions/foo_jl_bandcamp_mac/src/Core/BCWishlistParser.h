@@ -41,6 +41,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable BCAlbum *)albumFromDetailsData:(NSData *)data key:(NSString *)key;
 // The mp3-128 link of song `songId` ("t:<digits>") in a details answer; "" when there is none.
 + (NSString *)streamingURLFromDetailsData:(NSData *)data songId:(NSString *)songId;
+// The mp3-128 links of all songs in a details answer, by song id ("t:<digits>"); songs without a link or marked
+// not streamable are left out. Empty when the answer is not details.
++ (NSDictionary<NSString *, NSString *> *)streamingURLsFromDetailsData:(NSData *)data;
 // Decodes the entities of an HTML attribute value.
 + (NSString *)htmlUnescape:(NSString *)s;
 @end
