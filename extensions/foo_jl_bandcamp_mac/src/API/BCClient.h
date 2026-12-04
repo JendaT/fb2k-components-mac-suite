@@ -34,6 +34,12 @@ NS_ASSUME_NONNULL_BEGIN
                    data:(NSData *_Nullable *_Nonnull)data
             isCancelled:(BOOL (^)(void))cancelled;
 
+/// Blocking, background threads only. Bandcamp's public details of an album ("a:<digits>").
+/// Sends the album id only, no login. The data is set for HTTP 200.
+- (BCResult)publicAlbumDetails:(NSString *)albumId
+                          data:(NSData *_Nullable *_Nonnull)data
+                   isCancelled:(BOOL (^)(void))cancelled;
+
 /// Blocking, background threads only. Makes the logged-in call (`stream` or `getCoverArt`) with `id`
 /// and returns its redirect target, which `bclink::redirectAllowed` has accepted.
 - (BCResult)resolveRedirect:(NSString *)name

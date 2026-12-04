@@ -22,7 +22,7 @@
     if ((self = [super init])) {
         _albumId = @""; _title = @""; _artist = @""; _coverArt = @""; _genre = @"";
         _year = @""; _created = @""; _songs = @[];
-        _rawTitle = @""; _rawArtist = @""; _labelName = @""; _artistId = @"";
+        _rawTitle = @""; _rawArtist = @""; _labelName = @"";
     }
     return self;
 }
@@ -137,7 +137,6 @@ static BCSong *SongFrom(NSDictionary *d) {
         s.albumArtist = a.artist;
         s.rawAlbumArtist = a.artist;
         [songs addObject:s];
-        if (a.artistId.length == 0) a.artistId = Str(sd[@"artistId"]);
         if (a.year.length == 0 && s.year.length > 0) a.year = s.year;
     }
     a.songs = songs;
@@ -161,7 +160,7 @@ static BCSong *SongFrom(NSDictionary *d) {
     c.albumId = album.albumId;
     c.rawTitle = album.rawTitle; c.rawArtist = album.rawArtist;
     c.title = NS(out.title); c.artist = NS(out.artist);
-    c.labelName = label ?: @""; c.artistId = album.artistId;
+    c.labelName = label ?: @"";
     c.coverArt = album.coverArt; c.genre = album.genre; c.year = album.year; c.created = album.created;
     c.songCount = album.songCount;
     NSMutableArray<BCSong *> *songs = [NSMutableArray arrayWithCapacity:album.songs.count];
@@ -181,18 +180,12 @@ static BCSong *SongFrom(NSDictionary *d) {
     return c;
 }
 
-+ (NSDictionary<NSString *, NSString *> *)artistNamesFromData:(NSData *)data {
-    NSDictionary *resp = ResponseDict(data);
-    id artists = resp[@"artists"];
-    if (![artists isKindOfClass:NSDictionary.class]) return nil;
-    NSMutableDictionary<NSString *, NSString *> *out = [NSMutableDictionary dictionary];
-    for (NSDictionary *idx in Objects(artists[@"index"])) {
-        for (NSDictionary *a in Objects(idx[@"artist"])) {
-            NSString *aid = Str(a[@"id"]), *name = Str(a[@"name"]);
-            if (aid.length && name.length) out[aid] = name;
-        }
-    }
-    return out.count ? out : nil;
++ (NSString *)sellerNameFromData:(NSData *)data {
+    id root = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    id band = [root isKindOfClass:NSDictionary.class] ? root[@"band"] : nil;
+    if (![band isKindOfClass:NSDictionary.class]) return nil;
+    NSString *name = [Str(band[@"name"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return name.length ? name : nil;
 }
 
 @end

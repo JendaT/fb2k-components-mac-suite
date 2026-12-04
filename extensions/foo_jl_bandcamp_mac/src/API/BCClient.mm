@@ -9,8 +9,10 @@
 #include "../Core/LinkCore.h"
 
 static NSString *const kBase = @"https://bandcamp.com/api/subsonic/rest/";
+static NSString *const kPublicAlbum = @"https://bandcamp.com/api/mobile/24/tralbum_details?band_id=1&tralbum_type=a&tralbum_id=";
 static const NSTimeInterval kTimeout = 30;
 static const NSUInteger kMaxCallBytes = 64u * 1024 * 1024;
+static const NSUInteger kMaxPublicBytes = 8u * 1024 * 1024;
 static const NSUInteger kMaxRedirectBodyBytes = 256u * 1024;
 static const int kMaxRedirects = 3;
 static const int64_t kPollNanos = 50 * NSEC_PER_MSEC;
@@ -216,6 +218,24 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     if (r.error || r.tooBig || !r.response) return r.tooBig ? BCResultServerError : ResultForError(r.error);
     *data = [r.data copy];
     return [BCResponseParser resultForStatus:r.response.statusCode data:r.data];
+}
+
+- (BCResult)publicAlbumDetails:(NSString *)albumId data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil;
+    NSString *digits = [albumId hasPrefix:@"a:"] ? [albumId substringFromIndex:2] : @"";
+    if (digits.length == 0 || [digits rangeOfCharacterFromSet:
+            [NSCharacterSet characterSetWithCharactersInString:@"0123456789"].invertedSet].location != NSNotFound) return BCResultUnsupported;
+    // Any band_id is accepted; the album id decides.
+    NSURL *url = [NSURL URLWithString:[kPublicAlbum stringByAppendingString:digits]];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.timeoutInterval = kTimeout;
+    req.HTTPShouldHandleCookies = NO;
+    BCRequest *r = [self runBlocking:req maxBytes:kMaxPublicBytes isCancelled:cancelled];
+    if (!r || r.tooBig) return BCResultServerError;
+    if (r.error) return ResultForError(r.error);
+    if (r.response.statusCode != 200) return BCResultServerError;
+    *data = [r.data copy];
+    return BCResultOK;
 }
 
 - (BCResult)resolveRedirect:(NSString *)name songOrCoverId:(NSString *)identifier

@@ -57,10 +57,10 @@ int main() {
             BCAlbum *back2 = [BCCatalogueStore albumsFromData:saved].firstObject;
             CHECK([back2.labelName isEqualToString:@"Foo Label"] && [back2.artist isEqualToString:@"Foo Label"], "label kept offline");
             CHECK([back2.songs[1].rawArtist isEqualToString:@"2.Quu"], "raw song artist kept");
-            NSData *names = [@"{\"subsonic-response\":{\"artists\":{\"index\":[{\"artist\":[{\"id\":\"7\",\"name\":\"Foo Label\"}]},{\"artist\":{\"id\":8,\"name\":\"Bar\"}}]}}}" dataUsingEncoding:NSUTF8StringEncoding];
-            NSDictionary *m = [BCResponseParser artistNamesFromData:names];
-            CHECK([m[@"7"] isEqualToString:@"Foo Label"] && [m[@"8"] isEqualToString:@"Bar"], "getArtists parsed");
-            CHECK([BCResponseParser artistNamesFromData:[@"{\"subsonic-response\":{\"artists\":5}}" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "odd answer is nil");
+            auto seller = [](NSString *json) { return [BCResponseParser sellerNameFromData:[json dataUsingEncoding:NSUTF8StringEncoding]]; };
+            CHECK([seller(@"{\"id\":5,\"band\":{\"name\":\" Foo Label \"}}") isEqualToString:@"Foo Label"], "seller name");
+            CHECK(seller(@"{\"error\":true,\"error_message\":\"no\"}") == nil, "error is nil");
+            CHECK(seller(@"{\"band\":5}") == nil && seller(@"{\"band\":{\"name\":\"\"}}") == nil && seller(@"<html>") == nil, "odd answer is nil");
         }
         CHECK([BCCatalogueStore albumsFromData:[@"nope" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "garbage is nil");
         CHECK([BCCatalogueStore albumsFromData:[@"{\"version\":2,\"albums\":[]}" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "other version is nil");

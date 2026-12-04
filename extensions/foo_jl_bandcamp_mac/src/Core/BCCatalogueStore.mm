@@ -16,7 +16,7 @@ static NSDictionary *AlbumDict(BCAlbum *a) {
     NSMutableArray *songs = [NSMutableArray arrayWithCapacity:a.songs.count];
     for (BCSong *s in a.songs) [songs addObject:SongDict(s)];
     return @{ @"id": a.albumId, @"title": a.rawTitle, @"artist": a.rawArtist, @"coverArt": a.coverArt,
-              @"labelName": a.labelName, @"artistId": a.artistId, @"genre": a.genre, @"year": a.year, @"created": a.created,
+              @"labelName": a.labelName, @"genre": a.genre, @"year": a.year, @"created": a.created,
               @"songCount": @(a.songCount), @"songs": songs };
 }
 
@@ -45,7 +45,6 @@ static NSDictionary *AlbumDict(BCAlbum *a) {
         BCAlbum *a = json ? [BCResponseParser albumFromData:json] : nil;
         if (!a) continue;
         if (a.year.length == 0) a.year = S(d[@"year"]);
-        a.artistId = S(d[@"artistId"]);
         a = [BCResponseParser albumWithDisplayNames:a label:S(d[@"labelName"])];
         [out addObject:a];
     }

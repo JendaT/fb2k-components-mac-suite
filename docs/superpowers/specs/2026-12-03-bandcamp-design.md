@@ -31,7 +31,9 @@ and it files albums under the wrong artist.
   coverArt, created, duration, genre, songCount, playCount. No artistId and no year.
 - `getAlbum`: 0.2-0.3 s. Songs carry id (`t:<digits>`), title, artist, album, albumId, track, duration,
   year, genre, coverArt, size, bitRate, suffix.
-- `getArtists` probably groups by the selling page, so it is **not used**. Artists come from the albums.
+- `getArtists` does not give the selling page (checked 2026-12-04), so it is **not used**. Artists come from the albums.
+- The public album details (`/api/mobile/24/tralbum_details`, no login, album id only) name the selling page;
+  used for compilations, which show it as their artist.
 - `stream` answers with a redirect (0.2-0.3 s) to a signed `*.bcbits.com` link that supports ranges and
   expires after 4 hours (`ts` in the query). The first read of a song takes 1.1-1.9 s; later reads of the
   same link take about 0.05 s on an open connection, 0.2 s on a new one.
