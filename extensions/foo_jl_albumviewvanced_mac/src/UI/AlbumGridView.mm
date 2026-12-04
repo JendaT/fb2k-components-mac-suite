@@ -840,7 +840,7 @@ typedef struct {
     _openToken++;
 }
 
-// The second press of a double-click lands on the page that just opened, so it is taken here.
+// The second press of a slow double-click lands on the page that just opened, so it is taken here.
 // Any other press ends the watch and goes its normal way.
 - (void)_playOnSecondClick:(AlbumItem *)album {
     NSWindow *window = self.window;
@@ -980,7 +980,7 @@ typedef struct {
         [_delegate albumGridView:self didPressAlbum:_albums[hit.albumIndex]];
 
     if (_openAlbumHandler) {
-        // Hosted mode: select now; mouseUp opens it.
+        // Hosted mode: select now; mouseUp schedules the open (cancelable by a double-click).
         [self _cancelExpandTimer];
         _selectedAlbumIndex = hit.albumIndex;
         _selectedTrackIndex = NSNotFound;
@@ -1034,7 +1034,7 @@ typedef struct {
 }
 
 - (void)mouseUp:(NSEvent *)event {
-    // Hosted mode: the first click opens the album at once; a second one in time plays it.
+    // Hosted mode: a click opens the album after a short wait; a double-click plays it instead.
     if (_openAlbumHandler) {
         NSInteger pressed = _pressAlbumIndex;
         _pressAlbumIndex = NSNotFound;
@@ -1045,10 +1045,12 @@ typedef struct {
         AlbumItem *album = _albums[pressed];
         NSUInteger token = ++_openToken;
         __weak AlbumGridView *weakSelf = self;
-        [self _playOnSecondClick:album];
-        dispatch_async(dispatch_get_main_queue(), ^{
+        // Shorter than the system's double-click time: that felt slow on every single click.
+        const NSTimeInterval wait = MIN(0.25, [NSEvent doubleClickInterval]);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             AlbumGridView *strongSelf = weakSelf;
             if (!strongSelf || strongSelf->_openToken != token || !strongSelf->_openAlbumHandler) return;
+            [strongSelf _playOnSecondClick:album];
             strongSelf->_openAlbumHandler(album);
         });
         return;
