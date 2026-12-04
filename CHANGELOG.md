@@ -825,7 +825,7 @@ Display P3 colors contributed by @Scannou (#55).
 
 ## Vectorscope
 
-### [1.1.2] - 2026-11-28
+### [1.1.2] - 2026-12-04
 
 #### Added
 - **Light or dark colours**: "Use" keeps the light or the dark colours, or follows foobar2000 (System).

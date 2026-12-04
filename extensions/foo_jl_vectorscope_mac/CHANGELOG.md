@@ -2,7 +2,7 @@
 
 All notable changes to Vectorscope will be documented in this file.
 
-## [1.1.2] - 2026-11-28
+## [1.1.2] - 2026-12-04
 
 ### Added
 - **Light or dark colours**: "Use" under the colour rows draws the scope with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).
