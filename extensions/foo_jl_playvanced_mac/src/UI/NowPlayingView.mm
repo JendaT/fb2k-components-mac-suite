@@ -34,7 +34,56 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 - (BOOL)isAccessibilityElement { return NO; }
 @end
 
+// Dark fade with a spinner over the cover while a song opens; never takes a click.
+@interface PVLoadingOverlay : NSView
+@property (nonatomic, assign) BOOL active;
+@end
+
+@implementation PVLoadingOverlay {
+    NSProgressIndicator *_spinner;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.wantsLayer = YES;
+        self.layer.backgroundColor = [NSColor colorWithWhite:0 alpha:0.5].CGColor;
+        self.layer.cornerRadius = 4.0;
+        self.hidden = YES;
+        _spinner = [[NSProgressIndicator alloc] init];
+        _spinner.style = NSProgressIndicatorStyleSpinning;
+        _spinner.controlSize = NSControlSizeSmall;
+        _spinner.indeterminate = YES;
+        _spinner.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];   // white on the dark fade
+        [self addSubview:_spinner];
+    }
+    return self;
+}
+
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+
+- (void)layout {
+    [super layout];
+    const CGFloat size = 16.0;
+    _spinner.frame = NSMakeRect((NSWidth(self.bounds) - size) / 2, (NSHeight(self.bounds) - size) / 2, size, size);
+}
+
+- (void)setActive:(BOOL)active {
+    if (_active == active) return;
+    _active = active;
+    self.hidden = !active;
+    if (!active) { [_spinner stopAnimation:nil]; return; }
+    [_spinner startAnimation:nil];
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) return;
+    self.alphaValue = 0;
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+        ctx.duration = 0.15;
+        self.animator.alphaValue = 1.0;
+    }];
+}
+@end
+
 @interface NowPlayingView ()
+@property (nonatomic, strong) PVLoadingOverlay *loadingOverlay;
 @property (nonatomic, strong) PVShortcutHintOverlay *hintOverlay;
 @property (nonatomic, strong, nullable) id hintToken;
 @property (nonatomic, assign) BOOL hintsShown;
@@ -164,6 +213,8 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     _artworkView.layer.cornerRadius = 4.0;
     _artworkView.layer.masksToBounds = YES;
     [self addSubview:_artworkView];
+    _loadingOverlay = [[PVLoadingOverlay alloc] init];
+    [self addSubview:_loadingOverlay];
 
     // Title
     _titleLabel = [self makeLabel];
@@ -391,6 +442,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     // Left group: art, then title / artist / rating stack
     CGFloat x = kPadding;
     _artworkView.frame = NSMakeRect(x, (h - kArtSize) / 2.0, kArtSize, kArtSize);
+    _loadingOverlay.frame = _artworkView.frame;
     x += kArtSize + kPadding;
     _ratingLabel.hidden = !showRating;
     if (showRating) {
@@ -738,6 +790,7 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
 
 - (void)setStatusText:(NSString *)statusText {
     _statusText = [statusText copy];
+    _loadingOverlay.active = _statusText.length > 0;
     if (_trackInfo) _artistLabel.stringValue = [self artistLineText];
     [self updatePlaceholderState];
     [self setNeedsLayout:YES];
