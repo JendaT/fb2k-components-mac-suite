@@ -89,6 +89,13 @@ static NSString *trackURLString(NSString *trackID) {
             tidal::makeTrackURL(std::string(trackID.UTF8String ?: "")).c_str()];
 }
 
+// Public https://tidal.com/browse/track/<id> link, the same string the
+// playlist "Copy TIDAL share link" command produces.
+static NSString *trackShareURLString(NSString *trackID) {
+    return [NSString stringWithUTF8String:
+            tidal::makeTrackShareURL(std::string(trackID.UTF8String ?: "")).c_str()];
+}
+
 // Sentinel for "no pin: follow the global quality preference".
 static const NSInteger kNoPinnedQuality = -1;
 
@@ -661,6 +668,7 @@ public:
     [contextMenu addItemWithTitle:@"Remove from Favorites" action:@selector(contextMenuRemoveFavorite:) keyEquivalent:@""];
     [contextMenu addItem:[NSMenuItem separatorItem]];
     [contextMenu addItemWithTitle:@"Copy URL" action:@selector(contextMenuCopyURL:) keyEquivalent:@""];
+    [contextMenu addItemWithTitle:@"Copy Share Link" action:@selector(contextMenuCopyShareLink:) keyEquivalent:@""];
     self.tableView.menu = contextMenu;
 }
 
@@ -2752,6 +2760,25 @@ provideDataForType:(NSPasteboardType)type {
     }
 }
 
+- (void)contextMenuCopyShareLink:(id)sender {
+    if (![self isShowingTracks]) return;
+    NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
+    if (tracks.count == 0) return;
+
+    NSMutableArray<NSString *> *links = [NSMutableArray arrayWithCapacity:tracks.count];
+    for (JLTidalTrack *track in tracks) {
+        [links addObject:trackShareURLString(track.trackID)];
+    }
+
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    [pb setString:[links componentsJoinedByString:@"\n"] forType:NSPasteboardTypeString];
+
+    self.statusLabel.stringValue = [NSString stringWithFormat:@"Copied %lu share link%@ to clipboard",
+                                    (unsigned long)tracks.count,
+                                    tracks.count == 1 ? @"" : @"s"];
+}
+
 - (void)contextMenuAddFavorite:(id)sender {
     NSArray<JLTidalTrack *> *tracks = [self selectedTracks];
     if (tracks.count == 0) return;
@@ -2871,7 +2898,8 @@ provideDataForType:(NSPasteboardType)type {
     NSUInteger selectedCount = self.tableView.selectedRowIndexes.count;
     if (selectedCount == 0) return NO;
 
-    if (menuItem.action == @selector(contextMenuCopyURL:)) {
+    if (menuItem.action == @selector(contextMenuCopyURL:) ||
+        menuItem.action == @selector(contextMenuCopyShareLink:)) {
         return [self isShowingTracks];
     }
     if (menuItem.action == @selector(contextMenuAddFavorite:) ||

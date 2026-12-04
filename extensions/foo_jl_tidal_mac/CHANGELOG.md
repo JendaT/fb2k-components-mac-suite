@@ -8,6 +8,7 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Library > TIDAL menu**: Pull from TIDAL… and Push to TIDAL… work without the browser panel and can take a keyboard shortcut.
 - **Browser sign-in**: "Sign in with browser (FLAC)" in preferences opens TIDAL's login page; paste back the address it lands on. Needed for FLAC and hi-res: TIDAL caps the device-code sign-in at AAC 320.
 - **Paste a link**: Pasting a TIDAL track or album link into the browser search opens the album with that track selected.
+- **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
 
 ### Changed
 - **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.

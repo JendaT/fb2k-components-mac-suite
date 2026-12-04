@@ -995,6 +995,7 @@ Display P3 colors contributed by @Scannou (#55).
 - **Library > TIDAL menu**: Pull and Push without the browser panel, assignable to keyboard shortcuts.
 - **Browser sign-in**: Sign in with the browser for FLAC and hi-res; the device-code sign-in gets AAC 320 at most.
 - **Paste a link**: Pasting a TIDAL track or album link into the browser search opens the album with that track selected.
+- **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
 
 #### Changed
 - **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.
