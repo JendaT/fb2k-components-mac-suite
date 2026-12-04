@@ -747,6 +747,7 @@ struct SVNameCache {
     // "Search in Your Library"
     BOOL _searchOpen;
     NSString *_query;                       // raw text; empty = no filtering
+    __weak SVLibraryHeaderView *_shownHeader;   // the header the table made last
     SVNameCache _artistCache, _labelCache;  // folded names and keys for searching each list
 
     // The Artists and Labels lists (see ensureSections): the library's names and those only the wishlist has,
@@ -1034,11 +1035,10 @@ BOOL SVWindowIsTyping(NSWindow *window) {
 }
 
 // Chip states of the header that is on screen (a header made later is set up when it is made).
+// Never asks the table: it throws for a row it has not loaded yet (a Bandcamp list can arrive before the first layout).
 - (void)syncHeaderChips {
-    if (_items.count <= (NSUInteger)kHeaderRowIndex) return;
-    NSView *v = [_table viewAtColumn:0 row:kHeaderRowIndex makeIfNecessary:NO];
-    if (![v isKindOfClass:[SVLibraryHeaderView class]]) return;
-    [self configureChips:(SVLibraryHeaderView *)v];
+    SVLibraryHeaderView *header = _shownHeader;
+    if (header) [self configureChips:header];
 }
 
 - (void)configureChips:(SVLibraryHeaderView *)header {
@@ -1819,6 +1819,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
                 v.labelsChip.target = self;
                 v.labelsChip.action = @selector(chipClicked:);
             }
+            _shownHeader = v;
             [self configureChips:v];
             v.searchExpanded = _searchOpen;
             if (!v.searchField.currentEditor) v.searchField.stringValue = _searchOpen ? (_query ?: @"") : @"";
