@@ -122,3 +122,7 @@ echo "==> Running metadb cleanup tool tests..."
 "$SCRIPT_DIR/tests/test_metadb_cleanup.sh"
 echo "==> Running volume registry prune tool tests..."
 "$SCRIPT_DIR/tests/test_volume_registry_prune.sh"
+# The quit-time metadb migrator script, rendered from source and run the way
+# NSTask runs it (/bin/sh -c), against synthetic databases. About 50 s.
+echo "==> Running quit-time metadb migrator tests..."
+"$SCRIPT_DIR/tests/test_migrator.sh" "$SCRIPT_DIR/../src/Core/VolumeSyncService.mm"
