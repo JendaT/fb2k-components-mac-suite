@@ -137,6 +137,20 @@ static NSView *SVMakePlaceholder(NSString *text) {
     return v;
 }
 
+#pragma mark - Split view
+
+// Tells when the user has finished dragging the divider (NSSplitView tracks the drag inside -mouseDown:).
+@interface SVShellSplitView : NSSplitView
+@property (nonatomic, copy) void (^dividerDragged)(void);
+@end
+
+@implementation SVShellSplitView
+- (void)mouseDown:(NSEvent *)event {
+    [super mouseDown:event];
+    if (_dividerDragged) _dividerDragged();
+}
+@end
+
 #pragma mark - Controller
 
 @interface ShellVancedController () <ShellSidebarDelegate>
@@ -218,6 +232,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
     shellcore::NavHistory _history;
 
     BOOL _layoutRestored;
+    CGFloat _restoredForWidth;       // the panel width the sidebar width was last applied for
     int64_t _savedWidth;
     BOOL _savedCollapsed;
     BOOL _callbacksRetained;
@@ -264,7 +279,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     _contentVC = [[NSViewController alloc] initWithNibName:nil bundle:nil];
     _contentVC.view = [self buildContentView];
 
-    NSSplitView *splitView = [[NSSplitView alloc] initWithFrame:root.bounds];
+    SVShellSplitView *splitView = [[SVShellSplitView alloc] initWithFrame:root.bounds];
+    splitView.dividerDragged = ^{ [weakSelf saveSidebarWidth]; };
     splitView.vertical = YES;
     splitView.dividerStyle = NSSplitViewDividerStyleThin;
 
@@ -424,10 +440,19 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 - (void)viewDidLayout {
     [super viewDidLayout];
-    if (_layoutRestored || NSWidth(self.view.bounds) <= 0) return;
+    const CGFloat panelWidth = NSWidth(self.view.bounds);
+    if (panelWidth <= 0 || panelWidth == _restoredForWidth) return;
+    if (_focusMode || _focusTransition || _focusSettling) return;
+    _restoredForWidth = panelWidth;
+    // Applied again when the panel's width changes: the first layout can be too narrow for the saved width.
+    if (!_sidebarItem.isCollapsed && fabs(NSWidth(_sidebar.view.frame) - (CGFloat)_savedWidth) > 0.5)
+        [_split.splitView setPosition:(CGFloat)_savedWidth ofDividerAtIndex:0];
+    if (_layoutRestored) return;
+    if (_savedCollapsed) {
+        [_split.view layoutSubtreeIfNeeded];   // hidden before its first layout, the sidebar would come back at its maximum width
+        _sidebarItem.collapsed = YES;
+    }
     _layoutRestored = YES;
-    [_split.splitView setPosition:(CGFloat)_savedWidth ofDividerAtIndex:0];
-    if (_savedCollapsed) _sidebarItem.collapsed = YES;
 }
 
 #pragma mark Sidebar width / collapse persistence
@@ -440,7 +465,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
         _savedCollapsed = collapsed;
         shell_config::setBool(shell_config::kSidebarCollapsed, collapsed);
     }
-    if (collapsed) return;
+}
+
+// Only after a drag: while the window opens, AppKit resizes the sidebar too (briefly to its maximum width).
+- (void)saveSidebarWidth {
+    if (!_layoutRestored || _focusMode || _focusTransition || _focusSettling || _sidebarItem.isCollapsed) return;
     int64_t width = (int64_t)llround(NSWidth(_sidebar.view.frame));
     if (width < shell_config::kMinSidebarWidth || width > shell_config::kMaxSidebarWidth) return;
     if (width != _savedWidth) {

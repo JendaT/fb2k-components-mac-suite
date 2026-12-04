@@ -45,6 +45,7 @@
 - **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
 
 ### Fixed
+- **Sidebar width**: The width you set is kept; it no longer jumps to the maximum after a restart.
 - **Album page ratings**: Rating column re-reads when the page shows, the window refocuses and after rating, so it matches the bar.
 
 ### Removed
