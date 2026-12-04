@@ -7,6 +7,13 @@
 #import <QuartzCore/QuartzCore.h>
 #import "SVArtistImageProvider.h"
 #import "SVArtistLibrary.h"
+#import "../UI/SVBrandLinkButton.h"
+#include <string>
+#include <vector>
+#include "../fb2k_sdk.h"
+#include "../Core/BrandLinkCore.h"
+#include "../Integration/SVRemoteAlbums.h"
+#include "../../../../shared/ArtistNames.h"
 #import "../../../../shared/UIStyles.h"
 
 static const CGFloat kPhotoSize = 128.0;
@@ -18,6 +25,7 @@ static const CGFloat kPad = 24.0;
     NSTextField *_countLabel;
     NSButton *_playButton;
     NSButton *_shuffleButton;
+    SVBrandLinkRow *_linkRow;
     NSUInteger _loadToken;
     NSView *_bannerHost;          // layer-backed; holds the banner, scrim and bottom fade mask
     CALayer *_bannerLayer;
@@ -102,7 +110,12 @@ static const CGFloat kPad = 24.0;
         _shuffleButton.bezelStyle = NSBezelStyleRounded;
         _shuffleButton.translatesAutoresizingMaskIntoConstraints = NO;
 
-        for (NSView *v in @[_photo, _nameLabel, _countLabel, _playButton, _shuffleButton]) [self addSubview:v];
+        // Play, Shuffle and the link icons share one row; a hidden icon leaves no gap, and the
+        // icons drop out first when the page is too narrow for the whole row.
+        SVBrandLinkRow *row = [[SVBrandLinkRow alloc] initWithPlay:_playButton shuffle:_shuffleButton wantsSoundCloud:YES];
+        _linkRow = row;
+
+        for (NSView *v in @[_photo, _nameLabel, _countLabel, row]) [self addSubview:v];
 
         [NSLayoutConstraint activateConstraints:@[
             [_photo.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:kPad],
@@ -115,14 +128,12 @@ static const CGFloat kPad = 24.0;
             [_nameLabel.bottomAnchor constraintEqualToAnchor:_countLabel.topAnchor constant:-4],
 
             [_countLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_countLabel.bottomAnchor constraintEqualToAnchor:_playButton.topAnchor constant:-14],
+            [_countLabel.bottomAnchor constraintEqualToAnchor:row.topAnchor constant:-14],
 
-            [_playButton.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_playButton.bottomAnchor constraintEqualToAnchor:_photo.bottomAnchor],
+            [row.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
+            [row.bottomAnchor constraintEqualToAnchor:_photo.bottomAnchor],
+
             [_playButton.widthAnchor constraintEqualToConstant:90],
-
-            [_shuffleButton.leadingAnchor constraintEqualToAnchor:_playButton.trailingAnchor constant:10],
-            [_shuffleButton.centerYAnchor constraintEqualToAnchor:_playButton.centerYAnchor],
             [_shuffleButton.widthAnchor constraintEqualToConstant:90],
         ]];
     }
@@ -172,6 +183,7 @@ static const CGFloat kPad = 24.0;
         _bannerHost.hidden = YES;
         _nameLabel.textColor = fb2k_ui::textColor();
         _countLabel.textColor = fb2k_ui::secondaryTextColor();
+        _linkRow.onDarkBackdrop = NO;
         return;
     }
     // Reuse the provider's already-decoded bitmap; no re-decode, no private copy.
@@ -189,6 +201,7 @@ static const CGFloat kPad = 24.0;
     // The banner is always dark-scrimmed, so text is white in light and dark appearance.
     _nameLabel.textColor = NSColor.whiteColor;
     _countLabel.textColor = [NSColor colorWithWhite:1 alpha:0.82];
+    _linkRow.onDarkBackdrop = YES;
     [self setNeedsLayout:YES];
     [self layoutSubtreeIfNeeded];
     if (animated && !had) {
@@ -212,13 +225,17 @@ static const CGFloat kPad = 24.0;
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     [nc removeObserver:self name:SVArtistLibraryDidChangeNotification object:nil];  // never double-register
     [nc removeObserver:self name:SVArtistImagesDidChangeNotification object:nil];
+    [nc removeObserver:self name:SVRemoteAlbumsDidChangeNotification object:nil];
     if (self.window) {
+        [nc addObserver:self selector:@selector(remoteAlbumsChanged:)
+                   name:SVRemoteAlbumsDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(imagesChanged:)
                    name:SVArtistImagesDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(libraryChanged:)
                    name:SVArtistLibraryDidChangeNotification object:nil];
         [self updateCounts];
         [self refreshBannerAnimated:NO];
+        [self updateLinks];
     }
 }
 
@@ -233,6 +250,7 @@ static const CGFloat kPad = 24.0;
 // A Spotify photo arrived / credentials changed: re-request just the photo.
 - (void)imagesChanged:(NSNotification *)note {
     if (_artistName.length == 0) return;
+    [self updateLinks];   // a SoundCloud profile may have just been found
     [self refreshBannerAnimated:YES];
     const NSUInteger token = ++_loadToken;
     [[SVArtistImageProvider shared] imageForArtist:_artistName size:kPhotoSize priority:YES
@@ -247,6 +265,7 @@ static const CGFloat kPad = 24.0;
     [self updateCounts];
 
     [self refreshBannerAnimated:NO];   // never leave the previous artist's banner up
+    [self updateLinks];
     const NSUInteger token = ++_loadToken;
     if (artistName.length == 0) { _photo.image = nil; return; }
     _photo.image = nil;
@@ -266,6 +285,36 @@ static const CGFloat kPad = 24.0;
     _countLabel.stringValue = [NSString stringWithFormat:@"%lu %@ · %lu %@",
                                (unsigned long)albums, albums == 1 ? @"album" : @"albums",
                                (unsigned long)tracks, tracks == 1 ? @"track" : @"tracks"];
+}
+
+// The Bandcamp albums arrived or changed while the page is open.
+- (void)remoteAlbumsChanged:(NSNotification *)note {
+    [self updateLinks];
+}
+
+// SoundCloud: the profile found for this artist. Bandcamp: the seller page of an album this artist or
+// label sells there. Each icon stays hidden (no gap) until its link is known.
+- (void)updateLinks {
+    NSString *name = _artistName;
+    NSString *sc = nil, *bc = nil;
+    if (name.length) {
+        sc = [[SVArtistImageProvider shared] soundCloudPageURLForArtistName:name];
+        const std::string want = artistnames::artistKey(name.UTF8String ?: "");
+        if (!want.empty() && SVRemoteAlbumsAvailable()) {
+            std::vector<brandlink::SellerEntry> sellers;
+            for (NSDictionary *album in SVRemoteAlbumList()) {
+                if (![album isKindOfClass:[NSDictionary class]]) continue;
+                id seller = album[@"seller"], url = album[@"sellerUrl"];   // absent with an older Bandcamp component
+                if (![seller isKindOfClass:[NSString class]] || ![url isKindOfClass:[NSString class]] ||
+                    [(NSString *)seller length] == 0 || [(NSString *)url length] == 0) continue;
+                sellers.push_back({artistnames::artistKey([(NSString *)seller UTF8String] ?: ""), [(NSString *)url UTF8String] ?: ""});
+            }
+            const std::string found = brandlink::sellerUrlFor(want, sellers);
+            if (!found.empty()) bc = [NSString stringWithUTF8String:found.c_str()];
+        }
+    }
+    _linkRow.soundCloudURL = sc;
+    _linkRow.bandcampURL = bc;
 }
 
 - (void)playClicked:(id)sender { if (self.onPlay) self.onPlay(); }

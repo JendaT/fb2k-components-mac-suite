@@ -42,6 +42,11 @@ extern NSNotificationName const SVArtistImagesDidChangeNotification;
 /// once. When a banner lands later, SVArtistImagesDidChangeNotification is posted: ask again then.
 - (nullable NSImage *)cachedBannerForArtistName:(NSString *)name;
 
+/// Main thread only. The SoundCloud profile page (https://soundcloud.com/<slug>) of an artist resolved as
+/// Followed / Confirmed / Probable, or nil when there is none (yet) or the slug is not plain. A profile found
+/// later is announced with SVArtistImagesDidChangeNotification.
+- (nullable NSString *)soundCloudPageURLForArtistName:(NSString *)name;
+
 /// Main thread. Call after the Spotify credentials changed: clears Spotify negatives and cover-like
 /// Deezer pictures, drops memory caches and posts SVArtistImagesDidChangeNotification so visible
 /// artist images are requested again.

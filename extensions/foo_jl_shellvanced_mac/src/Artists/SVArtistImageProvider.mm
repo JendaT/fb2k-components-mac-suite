@@ -27,6 +27,7 @@
 #import "SVSpotifyClient.h"
 #import "SVSoundCloudClient.h"
 #include "SoundCloudMatchCore.h"
+#include "../Core/BrandLinkCore.h"
 #include "../Integration/ShellConfig.h"
 #include "../../../../shared/ArtistNames.h"
 
@@ -688,6 +689,7 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
                 [self saveSoundCloudMap];
                 [self reloadBestForName:name key:key];
                 if (banner) [self bannerDidChangeForKey:key];
+                else [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];  // the profile link
                 [self maybeFetchOEmbedForName:name key:key spotifyId:entry[@"spotifyId"]];
             });
         });
@@ -713,6 +715,18 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
     [_bannerCache removeObjectForKey:key];
     [_bannerAbsent removeObject:key];
     [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];
+}
+
+- (NSString *)soundCloudPageURLForArtistName:(NSString *)name {
+    NSAssert([NSThread isMainThread], @"main thread only");
+    std::string stdName = name.UTF8String ? name.UTF8String : "";
+    NSString *key = [NSString stringWithUTF8String:artistnames::artistKey(stdName).c_str()] ?: @"";
+    NSDictionary *entry = key.length ? _scMap[key] : nil;
+    NSString *status = entry[@"status"], *slug = entry[@"slug"];
+    if (![status isKindOfClass:[NSString class]] || ![slug isKindOfClass:[NSString class]]) return nil;
+    if (!IsStrongStatusName(status) && ![status isEqualToString:@"Probable"]) return nil;
+    std::string url = brandlink::soundCloudProfileUrl(slug.UTF8String ?: "");
+    return url.empty() ? nil : [NSString stringWithUTF8String:url.c_str()];
 }
 
 - (NSImage *)cachedBannerForArtistName:(NSString *)name {
@@ -816,6 +830,8 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
                 [self saveSoundCloudMap];
                 if (data) [self reloadBestForName:name key:key];
                 if (banner || removeBanner) [self bannerDidChangeForKey:key];
+                else if (![old[@"slug"] isEqual:entry[@"slug"]])
+                    [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistImagesDidChangeNotification object:nil];
             });
         });
     } else {

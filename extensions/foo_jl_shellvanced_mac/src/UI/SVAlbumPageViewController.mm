@@ -17,6 +17,8 @@
 #include "../../../../shared/ArtistNames.h"
 #include "../Core/ShellCore.h"
 #include "../Core/PlaylistPageCore.h"
+#include "../Core/BrandLinkCore.h"
+#import "SVBrandLinkButton.h"
 #include "../Integration/ShellPlaylists.h"
 #include "../Integration/SVRatingCommand.h"
 #include "../Integration/SVRemoteAlbums.h"
@@ -163,6 +165,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSTextField *_metaLabel;
     NSButton *_playButton;
     NSButton *_shuffleButton;
+    SVBrandLinkRow *_buttonRow;
     SVAlbumTrackTable *_table;
     NSTableColumn *_artistColumn;
     NSTableColumn *_ratingColumn;        // added before Time once SVRatingAvailable says YES
@@ -280,7 +283,12 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     _shuffleButton.bezelStyle = NSBezelStyleRounded;
     _shuffleButton.translatesAutoresizingMaskIntoConstraints = NO;
 
-    for (NSView *v in @[_cover, _captionLabel, _titleLabel, meta, _playButton, _shuffleButton]) [header addSubview:v];
+    // Play, Shuffle and the Bandcamp icon share one row; a hidden icon leaves no gap, and it drops
+    // out first when the page is too narrow for the whole row.
+    _buttonRow = [[SVBrandLinkRow alloc] initWithPlay:_playButton shuffle:_shuffleButton wantsSoundCloud:NO];
+    SVBrandLinkRow *buttonRow = _buttonRow;
+
+    for (NSView *v in @[_cover, _captionLabel, _titleLabel, meta, buttonRow]) [header addSubview:v];
     [root addSubview:header];
 
     // --- Track table
@@ -361,14 +369,11 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 
         [meta.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
         [meta.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-kPad],
-        [meta.bottomAnchor constraintEqualToAnchor:_playButton.topAnchor constant:-14],
+        [meta.bottomAnchor constraintEqualToAnchor:buttonRow.topAnchor constant:-14],
 
-        [_playButton.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
-        [_playButton.bottomAnchor constraintEqualToAnchor:_cover.bottomAnchor],
+        [buttonRow.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
+        [buttonRow.bottomAnchor constraintEqualToAnchor:_cover.bottomAnchor],
         [_playButton.widthAnchor constraintEqualToConstant:90],
-
-        [_shuffleButton.leadingAnchor constraintEqualToAnchor:_playButton.trailingAnchor constant:10],
-        [_shuffleButton.centerYAnchor constraintEqualToAnchor:_playButton.centerYAnchor],
         [_shuffleButton.widthAnchor constraintEqualToConstant:90],
 
         [scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor],
@@ -684,6 +689,18 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 // The service's albums arrived or changed while the page is open: add the streamed songs now known.
 - (void)remoteAlbumsChanged:(NSNotification *)note {
     [self addMissingStreamedSongs];
+    [self updateBandcampLink];
+}
+
+// The Bandcamp page of this album, when the service lists it (also for albums whose songs are all local).
+- (void)updateBandcampLink {
+    NSString *url = nil;
+    if (_handles.get_count() > 0) {
+        NSDictionary *album = [self remoteAlbumForHandles:_handles];
+        id u = [album isKindOfClass:[NSDictionary class]] ? album[@"url"] : nil;   // absent with an older Bandcamp component
+        if ([u isKindOfClass:[NSString class]]) url = u;
+    }
+    _buttonRow.bandcampURL = url;
 }
 
 - (void)addMissingStreamedSongs {
@@ -855,6 +872,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     const BOOL has = _handles.get_count() > 0;
     _playButton.enabled = has;
     _shuffleButton.enabled = has;
+    [self updateBandcampLink];
 }
 
 // The cover comes from the first local song (a streamed one needs the network), else from the first song.
