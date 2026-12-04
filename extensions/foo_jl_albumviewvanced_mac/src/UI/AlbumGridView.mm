@@ -108,6 +108,11 @@ static inline CGFloat contentWidthForView(CGFloat viewWidth) {
     return MAX(1.0, viewWidth - kContentInsetLeft - kContentInsetRight);
 }
 
+// %date% reads "?" for files without a date tag.
+static BOOL HasYear(AlbumItem *album) {
+    return album.year.length > 0 && ![album.year isEqualToString:@"?"];
+}
+
 @implementation AlbumGridView {
     NSInteger _selectedAlbumIndex;
     NSInteger _selectedTrackIndex;
@@ -568,7 +573,7 @@ static const CGFloat kTrackHeaderHeight = 28.0;
                                   options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
                                attributes:albumAttrs];
 
-            if (album.year.length > 0) {
+            if (HasYear(album)) {
                 NSRect yearRect = NSMakeRect(textX, textY + 28, MAX(0, textW - kRatingWidth - 4), 13);
                 [album.year drawWithRect:yearRect
                                  options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
@@ -616,7 +621,7 @@ static const CGFloat kTrackHeaderHeight = 28.0;
     // Album header: "Artist - [Year] Album"
     CGFloat headerY = rect.origin.y + kTrackListPadding;
     NSString *headerStr;
-    if (album.year.length > 0) {
+    if (HasYear(album)) {
         headerStr = [NSString stringWithFormat:@"%@ - [%@] %@", album.artistName, album.year, album.albumName];
     } else {
         headerStr = [NSString stringWithFormat:@"%@ - %@", album.artistName, album.albumName];

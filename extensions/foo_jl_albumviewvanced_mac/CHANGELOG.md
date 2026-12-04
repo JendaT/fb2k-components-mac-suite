@@ -18,6 +18,7 @@
 - **Q key**: Adds the album or track to the end of the up-next list.
 
 ### Fixed
+- **Missing year**: Albums without a date tag show no year instead of "?".
 - **Streamed covers**: A failed `bandcamp://` cover is retried after 60 s; grids that share a cover load all redraw when it arrives.
 - **Drag**: Streamed songs no longer write bogus file URLs to the pasteboard.
 - **Stale rebuilds**: Older search results can no longer overwrite newer ones.

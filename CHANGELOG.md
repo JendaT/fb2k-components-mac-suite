@@ -684,6 +684,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Stale rebuilds**: Older search results no longer overwrite newer ones
 - **Arrow keys**: Select the first album when nothing is selected
 - **Selection on rebuild**: Play-count/rating updates keep the selected album
+- **Missing year**: Albums without a date tag show no year instead of "?".
 - **Streamed covers**: A failed `bandcamp://` cover is retried after 60 s; grids that share a cover load all redraw when it arrives.
 - **Drag**: Streamed songs no longer write bogus file URLs to the pasteboard.
 
