@@ -10,6 +10,7 @@
 #include "BCInputGUID.h"
 #import "../Core/LinkCore.h"
 #import "../Services/BCCatalogue.h"
+#import "../Services/BCWishlist.h"
 #import "../Services/BCFileInfo.h"
 
 namespace bandcamp {
@@ -21,7 +22,7 @@ static bool IsOurPath(const char *path) {
 // Catalogue metadata; a song that is no longer in the catalogue still gets a readable title.
 static void FillFromCatalogue(file_info &info, const std::string &path) {
     @autoreleasepool {
-        BCSong *song = [BCCatalogue.shared songForPath:[NSString stringWithUTF8String:path.c_str()]];
+        BCSong *song = BCSongForPath([NSString stringWithUTF8String:path.c_str()]);
         if (song) {
             bcFillFileInfo(info, song);
             bcFillTechInfo(info, song);
@@ -41,7 +42,7 @@ public:
     t_filestats get_file_stats(abort_callback &) override {
         t_filestats stats = filestats_invalid;
         @autoreleasepool {
-            BCSong *song = [BCCatalogue.shared songForPath:[NSString stringWithUTF8String:m_path.c_str()]];
+            BCSong *song = BCSongForPath([NSString stringWithUTF8String:m_path.c_str()]);
             if (song.size > 0) stats.m_size = (t_filesize)song.size;
         }
         return stats;

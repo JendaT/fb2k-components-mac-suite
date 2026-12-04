@@ -41,11 +41,32 @@ int main() {
     CHECK(linkNeedsRenewal(1000, 2000), "expired");
     CHECK(!linkNeedsRenewal(0, 5), "no expiry");
 
+    g_context = "public song link (wishlist)";
+    // The link kept is the bcbits address the redirect points to; its ts is an expiry about a day ahead.
+    {
+        const std::string loc = "https://t4.bcbits.com/stream/abc/mp3-128/1?p=0&ts=1800086400&t=x&token=1800086400_y";
+        CHECK(redirectAllowed(loc), "location accepted");
+        CHECK_EQ(linkExpiry(loc), 1800086400LL, "expiry is the location's ts");
+        CHECK(!linkNeedsRenewal(linkExpiry(loc), 1800000000LL), "a day ahead: not renewed per block");
+        CHECK(linkNeedsRenewal(linkExpiry(loc), 1800086000LL), "ten minutes left: renewed");
+        // The stream_redirect link's own ts is when it was made, never an expiry: it is not kept.
+        CHECK(linkNeedsRenewal(linkExpiry("https://bandcamp.com/stream_redirect?enc=a&track_id=1&ts=1800000000&t=x"), 1800000100LL),
+              "a made-at ts would count as expired (so it must never be stored)");
+        CHECK(!linkNeedsRenewal(linkExpiry("https://t4.bcbits.com/stream/abc/mp3-128/1?p=0&t=x"), 1800000000LL),
+              "no ts: never renewed by time, the 403/404/410 renewal covers it");
+    }
+
     g_context = "public details url";
     CHECK(publicDetailsUrl("a:12") == "https://bandcamp.com/api/mobile/24/tralbum_details?band_id=1&tralbum_type=a&tralbum_id=12", "album");
     CHECK(publicDetailsUrl("t:34") == "https://bandcamp.com/api/mobile/24/tralbum_details?band_id=1&tralbum_type=t&tralbum_id=34", "track");
     CHECK(publicDetailsUrl("x:12").empty() && publicDetailsUrl("12").empty() && publicDetailsUrl("a12").empty(), "other prefixes");
     CHECK(publicDetailsUrl("a:").empty() && publicDetailsUrl("t:1x").empty() && publicDetailsUrl("a:1&b=2").empty() && publicDetailsUrl("").empty(), "non-digits");
+
+    g_context = "stream keys";
+    CHECK(publicKey("t:12") == "w:12" && publicKey("w:12").empty() && publicKey("a:12").empty() && publicKey("t:1x").empty() && publicKey("").empty(), "public key of a song id");
+    CHECK(songIdFromPublicKey("w:12") == "t:12", "song id of a public key");
+    CHECK(songIdFromPublicKey("t:12").empty() && songIdFromPublicKey("w:").empty() && songIdFromPublicKey("w:1x").empty() && songIdFromPublicKey("").empty(), "only a well-formed w: key");
+    CHECK(isLoginKey("t:12") && !isLoginKey("w:12") && !isLoginKey("t:") && !isLoginKey("t:1x") && !isLoginKey(""), "the login only for a t: key");
 
     TEST_MAIN_END();
 }

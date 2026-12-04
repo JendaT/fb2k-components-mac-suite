@@ -6,6 +6,8 @@
 
 #import "BCStreamStore.h"
 #import "../API/BCClient.h"
+#import "BCCatalogue.h"
+#include "../Core/LinkCore.h"
 #include "../fb2k_sdk.h"
 
 @interface BCClientSource : NSObject <BCStreamSource>
@@ -13,8 +15,23 @@
 
 @implementation BCClientSource
 
-- (BCResult)resolveLinkForSong:(NSString *)songId url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
-    return [BCClient.shared resolveRedirect:@"stream" songOrCoverId:songId url:url isCancelled:cancelled];
+// Asked once when a song is opened or preloaded. A song in the purchases streams through the login ("t:");
+// any other (a wishlist song) through its public link ("w:").
+- (NSString *)streamKeyForSong:(NSString *)songId {
+    const std::string path = bclink::trackPath(songId.UTF8String ?: "");
+    if (path.empty()) return @"";
+    if ([BCCatalogue.shared songForPath:[NSString stringWithUTF8String:path.c_str()]] != nil) return songId;
+    return [NSString stringWithUTF8String:bclink::publicKey(songId.UTF8String).c_str()];
+}
+
+// The key alone decides; the login is never used for a "w:" key.
+- (BCResult)resolveLinkForSong:(NSString *)key url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
+    const std::string k = key.UTF8String ?: "";
+    if (bclink::isLoginKey(k))
+        return [BCClient.shared resolveRedirect:@"stream" songOrCoverId:key url:url isCancelled:cancelled];
+    const std::string id = bclink::songIdFromPublicKey(k);
+    if (id.empty()) return BCResultUnsupported;
+    return [BCClient.shared publicSongLink:[NSString stringWithUTF8String:id.c_str()] url:url isCancelled:cancelled];
 }
 
 - (BCResult)fetchURL:(NSString *)url first:(uint64_t)first last:(uint64_t)last data:(NSData **)data

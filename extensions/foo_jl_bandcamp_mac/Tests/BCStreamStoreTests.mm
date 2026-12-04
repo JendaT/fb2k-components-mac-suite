@@ -36,8 +36,9 @@ struct Step { BCResult result; NSInteger status; };
 @property (nonatomic) long long linkLifetime;   // seconds from now
 @property (atomic) double outageUntil;          // steady-clock seconds; ranges after block 0 fail until then
 - (void)setFileSize:(uint64_t)size;
-- (std::vector<std::string>)songOrder;
-- (void)setFileSize:(uint64_t)size;
+- (void)setPublicFileSize:(uint64_t)size;   // size of "w:" streams; 0 = same as the others
+- (void)setPublic:(NSString *)songId on:(BOOL)on;   // while on, its key is "w:"; otherwise "t:"
+- (std::vector<std::string>)resolvedKeys;
 - (std::vector<std::string>)songOrder;
 - (void)script:(std::vector<Step>)steps;
 - (int)resolveCount;
@@ -55,7 +56,9 @@ struct Step { BCResult result; NSInteger status; };
     std::vector<std::string> _urls;
     std::set<std::string> _songs;
     std::vector<std::string> _order;
-    std::atomic<uint64_t> _size;
+    std::atomic<uint64_t> _size, _publicSize;
+    std::set<std::string> _bought;   // songs whose key is public
+    std::vector<std::string> _keys;
 }
 
 - (instancetype)init {
@@ -63,6 +66,18 @@ struct Step { BCResult result; NSInteger status; };
     return self;
 }
 - (void)setFileSize:(uint64_t)size { _size = size; }
+- (void)setPublicFileSize:(uint64_t)size { _publicSize = size; }
+- (void)setPublic:(NSString *)songId on:(BOOL)on {
+    std::lock_guard<std::mutex> l(_m);
+    if (on) _bought.insert(songId.UTF8String); else _bought.erase(songId.UTF8String);
+}
+- (std::vector<std::string>)resolvedKeys { std::lock_guard<std::mutex> l(_m); return _keys; }
+- (NSString *)streamKeyForSong:(NSString *)songId {
+    if (![songId hasPrefix:@"t:"]) return @"";
+    std::lock_guard<std::mutex> l(_m);
+    if (!_bought.count(songId.UTF8String)) return songId;
+    return [@"w:" stringByAppendingString:[songId substringFromIndex:2]];
+}
 - (std::vector<std::string>)songOrder { std::lock_guard<std::mutex> l(_m); return _order; }
 - (void)script:(std::vector<Step>)steps { std::lock_guard<std::mutex> l(_m); _script = steps; }
 - (int)resolveCount { std::lock_guard<std::mutex> l(_m); return _resolves; }
@@ -73,7 +88,7 @@ struct Step { BCResult result; NSInteger status; };
 
 - (BCResult)resolveLinkForSong:(NSString *)songId url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
     int n;
-    { std::lock_guard<std::mutex> l(_m); n = ++_resolves; }
+    { std::lock_guard<std::mutex> l(_m); n = ++_resolves; _keys.push_back(songId.UTF8String); }
     NSString *clean = [songId stringByReplacingOccurrencesOfString:@":" withString:@""];
     long long ts = (long long)time(NULL) + _linkLifetime;
     *url = [NSString stringWithFormat:@"https://a.bcbits.com/s/%@-%d?ts=%lld", clean, n, ts];
@@ -99,7 +114,8 @@ struct Step { BCResult result; NSInteger status; };
     }
     if (scripted && !(step.result == BCResultOK && step.status == 206)) { *status = step.status; return step.result; }
     if (first > 0 && Now() < _outageUntil) return BCResultOffline;
-    const uint64_t fileSize = _size;
+    const bool isPublic = [url containsString:@"/s/w"];
+    const uint64_t fileSize = (isPublic && _publicSize) ? _publicSize.load() : _size.load();
     if (first >= fileSize) { *status = 416; return BCResultServerError; }
     const uint64_t end = last < fileSize ? last : fileSize - 1;
     NSMutableData *d = [NSMutableData dataWithLength:(NSUInteger)(end - first + 1)];
@@ -367,6 +383,44 @@ int main() {
             auto pos = [&](const char *s) { return std::find(order.begin(), order.end(), s) - order.begin(); };
             CHECK(pos("t59") <= 7, "the next song runs first of the waiting ones");
             CHECK(pos("t48") >= 8 && pos("t49") >= 8, "the others wait behind it");
+        }
+
+        g_context = "purchase and public streams are kept apart";
+        {
+            FakeSource *src = [FakeSource new];
+            [src setPublicFileSize:1000000];
+            [src setPublic:@"t:70" on:YES];
+            BCStreamStore *store = MakeStore(src);
+            NSString *wishKey = [store keyForSong:@"t:70"];
+            CHECK([wishKey isEqualToString:@"w:70"], "an unbought song opens with a public key");
+            uint64_t sz = 0;
+            CHECK([store sizeForSong:wishKey size:&sz isCancelled:kNever] && sz == 1000000, "public size");
+            [src setPublic:@"t:70" on:NO];
+            NSString *buyKey = [store keyForSong:@"t:70"];
+            CHECK([buyKey isEqualToString:@"t:70"], "after the purchase the next open gets the purchase key");
+            CHECK([store sizeForSong:buyKey size:&sz isCancelled:kNever] && sz == kFileSize, "purchased size");
+            CHECK(DataMatches([store blockForSong:wishKey index:1 isCancelled:kNever], bcblock::kBlock), "open song keeps its stream");
+            CHECK(DataMatches([store blockForSong:buyKey index:2 isCancelled:kNever], 2 * bcblock::kBlock), "purchased stream");
+            std::vector<std::string> keys = [src resolvedKeys];
+            CHECK_EQ(keys.size(), 2, "one link per kind");
+            CHECK(std::count(keys.begin(), keys.end(), "w:70") == 1 && std::count(keys.begin(), keys.end(), "t:70") == 1,
+                  "each link asked with its own key");
+            CHECK_EQ([store generationForSong:wishKey], 0, "no size clash between the kinds");
+            CHECK([[store keyForSong:@"x:1"] length] == 0 && [[store keyForSong:@""] length] == 0, "bad id: no key");
+        }
+        {
+            FakeSource *src = [FakeSource new];
+            [src setPublic:@"t:80" on:YES];
+            [src setPublic:@"t:82" on:YES];
+            BCStreamStore *store = MakeStore(src);
+            [store preloadPaths:@[@"bandcamp://track/80", @"bandcamp://track/81"]];
+            for (int i = 0; i < 100 && [src fetchCount] < 4; i++) SleepMs(20);
+            std::vector<std::string> keys = [src resolvedKeys];
+            CHECK(std::count(keys.begin(), keys.end(), "w:80") == 1 && std::count(keys.begin(), keys.end(), "t:81") == 1,
+                  "a preload picks the key per song");
+            [store preloadNextPath:@"bandcamp://track/82"];
+            for (int i = 0; i < 100 && [src songsFetched].size() < 3; i++) SleepMs(20);
+            CHECK([src songsFetched].count("w82") == 1, "preloadNextPath picks the key too");
         }
 
         g_context = "shutdown";

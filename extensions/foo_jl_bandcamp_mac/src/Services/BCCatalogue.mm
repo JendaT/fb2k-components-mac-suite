@@ -68,9 +68,28 @@ static BOOL NamesDiffer(BCAlbum *a, BCAlbum *b) {
     return NO;
 }
 
-static void HintSongsOnMain(NSArray<BCSong *> *songs) {
+void BCHintSongsOnMain(NSArray<BCSong *> *songs) {
     if (songs.count == 0) return;
     dispatch_async(dispatch_get_main_queue(), ^{ HintSongs(songs); });
+}
+
+static const NSUInteger kHintChunk = 200;   // songs per main-thread turn
+
+// Main thread. Hints songs[from...] in one chunk, then lets the main thread breathe before the next. Songs
+// that are purchases are left to the purchases: their hints must not be overwritten by the wishlist's.
+static void HintWishlistChunk(NSArray<BCSong *> *songs, NSUInteger from) {
+    if (from >= songs.count || gQuitting) return;
+    const NSUInteger to = MIN(from + kHintChunk, songs.count);
+    NSMutableArray<BCSong *> *chunk = [NSMutableArray arrayWithCapacity:to - from];
+    for (NSUInteger i = from; i < to; i++)
+        if ([BCCatalogue.shared songForPath:songs[i].path] == nil) [chunk addObject:songs[i]];
+    HintSongs(chunk);
+    if (to < songs.count) dispatch_async(dispatch_get_main_queue(), ^{ HintWishlistChunk(songs, to); });
+}
+
+void BCHintWishlistSongsOnMain(NSArray<BCSong *> *songs) {
+    if (songs.count == 0) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ HintWishlistChunk(songs, 0); });
 }
 
 #pragma mark - Catalogue
@@ -343,7 +362,7 @@ static void HintSongsOnMain(NSArray<BCSong *> *songs) {
         [self setAlbumsLocked:ordered];
         [self->_lock unlock];
         [self saveAlbums:ordered stamp:stamp];
-        HintSongsOnMain([newSongs copy]);
+        BCHintSongsOnMain([newSongs copy]);
         [newSongs removeAllObjects];
         [self postChange];
         return YES;

@@ -32,4 +32,12 @@ extern NSNotificationName const BCCatalogueDidChangeNotification;
 
 @end
 
+/// Any thread. Gives foobar2000 the songs' metadata (on the main thread) so lists show titles without opening a
+/// stream. Nothing happens once foobar2000 is quitting.
+void BCHintSongsOnMain(NSArray<BCSong *> *songs);
+
+/// Like `BCHintSongsOnMain` for wishlist songs: songs that are in the purchases are left out (checked on the
+/// main thread, so a purchase's own hints stay), and a long list is hinted in chunks of about 200 per main-thread turn.
+void BCHintWishlistSongsOnMain(NSArray<BCSong *> *songs);
+
 NS_ASSUME_NONNULL_END

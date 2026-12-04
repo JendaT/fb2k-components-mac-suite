@@ -94,6 +94,23 @@ int main() {
             NSString *evil = @"{\"version\":1,\"albums\":[{\"id\":\"a:1\",\"title\":\"T\",\"artist\":\"A\",\"pageURL\":\"http://x.example/a\",\"songs\":[]}]}";
             CHECK([BCCatalogueStore albumsFromData:[evil dataUsingEncoding:NSUTF8StringEncoding]].firstObject.pageURL.length == 0, "saved url is checked on load");
         }
+        g_context = "profile";
+        {
+            BCAlbum *w = [[BCAlbum alloc] init];
+            w.albumId = @"a:7"; w.rawTitle = @"W"; w.rawArtist = @"Wa"; w.coverArt = @"9001"; w.labelName = @"Seller";
+            w.pageURL = @"https://s.example/album/w"; w.year = @"2010"; w.songCount = 1;
+            BCSong *ws = [[BCSong alloc] init];
+            ws.songId = @"t:71"; ws.path = @"bandcamp://track/71"; ws.rawTitle = @"S"; ws.rawArtist = @"Wa"; ws.number = 1; ws.coverArt = @"9001";
+            w.songs = @[ws];
+            NSData *file = [BCCatalogueStore dataForAlbums:@[w] profile:@"someone"];
+            CHECK([BCCatalogueStore albumsFromData:file profile:@"someone"].count == 1, "same profile loads");
+            BCAlbum *back = [BCCatalogueStore albumsFromData:file profile:@"someone"].firstObject;
+            CHECK([back.coverArt isEqualToString:@"9001"] && [back.labelName isEqualToString:@"Seller"] && [back.year isEqualToString:@"2010"], "wishlist fields round trip");
+            CHECK([BCCatalogueStore albumsFromData:file profile:@"other"] == nil, "another profile's file is never shown");
+            CHECK([BCCatalogueStore albumsFromData:file profile:@""] == nil, "no profile never shows a profile's file");
+            CHECK([BCCatalogueStore albumsFromData:[BCCatalogueStore dataForAlbums:@[w]] profile:@"someone"] == nil, "a file without a profile is not a wishlist file");
+            CHECK([BCCatalogueStore albumsFromData:file].count == 1, "the purchases' loader ignores the profile");
+        }
         CHECK([BCCatalogueStore albumsFromData:[@"nope" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "garbage is nil");
         CHECK([BCCatalogueStore albumsFromData:[@"{\"version\":2,\"albums\":[]}" dataUsingEncoding:NSUTF8StringEncoding]] == nil, "other version is nil");
     }

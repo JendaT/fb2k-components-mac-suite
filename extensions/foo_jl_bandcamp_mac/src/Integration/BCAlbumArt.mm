@@ -10,7 +10,9 @@
 #include <atomic>
 #import "../API/BCClient.h"
 #import "../Core/LinkCore.h"
+#include "../Core/WishlistCore.h"
 #import "../Services/BCCatalogue.h"
+#import "../Services/BCWishlist.h"
 
 namespace bandcamp {
 
@@ -42,8 +44,10 @@ static BOOL LooksLikeImage(NSData *d) {
 static NSCondition *Busy() { static NSCondition *c = [NSCondition new]; return c; }
 static NSMutableSet<NSString *> *BusySet() { static NSMutableSet *s = [NSMutableSet set]; return s; }
 
-// nil when the cover could not be loaded. Throws exception_aborted when aborted.
-static NSData *LoadCover(NSString *coverArt, NSString *digits, abort_callback &abort) {
+// nil when the cover could not be loaded. Throws exception_aborted when aborted. `digits` is the file name and
+// the key of the download; a wishlist cover (`coverArt` is its art id) uses "w<digits>" so it can never be
+// mistaken for a purchase's cover, and is fetched from the public image address without any login call.
+static NSData *LoadCover(NSString *coverArt, NSString *digits, BOOL wishlist, abort_callback &abort) {
     NSString *file = [CoverDirectory() stringByAppendingPathComponent:digits];
     abort_callback *a = &abort;
     BOOL (^cancelled)(void) = ^BOOL { return a->is_aborting(); };
@@ -62,7 +66,14 @@ static NSData *LoadCover(NSString *coverArt, NSString *digits, abort_callback &a
     NSData *image = nil;
     NSString *url = nil;
     const char *problem = "Bandcamp gave no image link";
-    if ([BCClient.shared resolveRedirect:@"getCoverArt" songOrCoverId:coverArt url:&url isCancelled:cancelled] == BCResultOK) {
+    BOOL haveLink = NO;
+    if (wishlist) {
+        const std::string link = bcwish::coverUrl(coverArt.UTF8String ?: "");
+        if (!link.empty()) { url = [NSString stringWithUTF8String:link.c_str()]; haveLink = YES; }
+    } else {
+        haveLink = [BCClient.shared resolveRedirect:@"getCoverArt" songOrCoverId:coverArt url:&url isCancelled:cancelled] == BCResultOK;
+    }
+    if (haveLink) {
         NSData *bytes = nil;
         uint64_t total = 0;
         NSInteger status = 0;
@@ -92,10 +103,14 @@ class BCAlbumArtInstance : public album_art_extractor_instance {
 public:
     BCAlbumArtInstance(const char *path, abort_callback &abort) {
         @autoreleasepool {
-            BCSong *song = [BCCatalogue.shared songForPath:[NSString stringWithUTF8String:path]];
+            NSString *p = [NSString stringWithUTF8String:path];
+            BCSong *song = [BCCatalogue.shared songForPath:p];
+            const BOOL wishlist = song == nil;   // not a purchase: a wishlist song, its cover is an art id
+            if (!song) song = [BCWishlist.shared songForPath:p];
             NSString *digits = song ? CoverDigits(song.coverArt) : @"";
             if (digits.length == 0) throw exception_album_art_not_found();
-            NSData *image = LoadCover(song.coverArt, digits, abort);
+            NSString *coverArt = wishlist ? digits : song.coverArt;
+            NSData *image = LoadCover(coverArt, wishlist ? [@"w" stringByAppendingString:digits] : digits, wishlist, abort);
             if (image.length == 0) throw exception_album_art_not_found();
             m_cover = album_art_data_impl::g_create(image.bytes, (t_size)image.length);
         }

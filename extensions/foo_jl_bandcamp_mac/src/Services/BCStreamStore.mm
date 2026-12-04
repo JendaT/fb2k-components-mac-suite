@@ -73,6 +73,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 - (void)runPreloadJob:(std::string)song;
 - (void)log:(NSString *)message;
 - (void)invalidateSong:(const std::string &)song state:(StatePtr)st;
+- (std::string)keyForPath:(NSString *)path;
 @end
 
 @implementation BCStreamStore {
@@ -390,12 +391,26 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 
 #pragma mark Preload
 
+- (NSString *)keyForSong:(NSString *)songId {
+    if (![songId isKindOfClass:NSString.class] || songId.length == 0 || [self isShutDown]) return @"";
+    NSString *key = [_source streamKeyForSong:songId];
+    return key ?: @"";
+}
+
+// The stream key for a bandcamp://track/ path; "" for any other path. Called without the lock held.
+- (std::string)keyForPath:(NSString *)path {
+    const std::string id = bclink::songIdFromPath(path.UTF8String ?: "");
+    if (id.empty()) return "";
+    NSString *key = [self keyForSong:[NSString stringWithUTF8String:id.c_str()]];
+    return key.length ? std::string(key.UTF8String) : std::string();
+}
+
 - (void)preloadPaths:(NSArray<NSString *> *)paths {
     std::vector<std::string> songs;
     std::unordered_set<std::string> seen;
     for (id p in paths) {
         if (![p isKindOfClass:NSString.class]) continue;
-        const std::string id = bclink::songIdFromPath([(NSString *)p UTF8String]);
+        const std::string id = [self keyForPath:(NSString *)p];
         if (id.empty() || !seen.insert(id).second) continue;
         songs.push_back(id);
         if (songs.size() == kPreloadMax) break;
@@ -409,7 +424,7 @@ bool IsAuthStatus(NSInteger s) { return s == 403 || s == 404 || s == 410; }
 
 - (void)preloadNextPath:(NSString *)path {
     if (![path isKindOfClass:NSString.class]) return;
-    const std::string song = bclink::songIdFromPath(path.UTF8String ?: "");
+    const std::string song = [self keyForPath:path];
     if (song.empty()) return;
     std::lock_guard<std::mutex> lock(_m);
     if (_stopped) return;

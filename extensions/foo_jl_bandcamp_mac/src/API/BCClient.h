@@ -40,6 +40,29 @@ NS_ASSUME_NONNULL_BEGIN
                           data:(NSData *_Nullable *_Nonnull)data
                    isCancelled:(BOOL (^)(void))cancelled;
 
+/// Blocking, background threads only. The public page of a fan profile (bandcamp.com/<profile>); no login, no cookies,
+/// nothing but the profile name is sent. `profile` must be a bare name (`bcwish::profileName`), else Unsupported.
+/// `status` is the HTTP status when an answer arrived (404 for an unknown profile), else 0. The data is set for HTTP 200.
+- (BCResult)publicProfilePage:(NSString *)profile
+                         data:(NSData *_Nullable *_Nonnull)data
+                       status:(NSInteger *)status
+                  isCancelled:(BOOL (^)(void))cancelled;
+
+/// Blocking, background threads only. One call of the public wishlist list: sends the fan id, the token and the
+/// count (100) only. The data is set for HTTP 200.
+- (BCResult)publicWishlistItems:(NSString *)fanId
+                          token:(NSString *)token
+                           data:(NSData *_Nullable *_Nonnull)data
+                    isCancelled:(BOOL (^)(void))cancelled;
+
+/// Blocking, background threads only. The public stream link of a song ("t:<digits>") that is not a purchase:
+/// asks the public details for its mp3-128 link, accepts it only as exactly https://bandcamp.com/stream_redirect,
+/// requests it without following and returns its Location, which `bclink::redirectAllowed` has accepted. Never
+/// sends the login.
+- (BCResult)publicSongLink:(NSString *)songId
+                       url:(NSString *_Nullable *_Nonnull)url
+               isCancelled:(BOOL (^)(void))cancelled;
+
 /// Blocking, background threads only. Makes the logged-in call (`stream` or `getCoverArt`) with `id`
 /// and returns its redirect target, which `bclink::redirectAllowed` has accepted.
 - (BCResult)resolveRedirect:(NSString *)name

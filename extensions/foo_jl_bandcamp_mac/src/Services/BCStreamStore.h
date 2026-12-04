@@ -15,7 +15,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The two server calls the store needs. `BCClient` provides them in the component; tests use a fake.
 @protocol BCStreamSource <NSObject>
-/// Signed link for a song ("t:<digits>"). Blocking.
+/// The stream key of a song ("t:<digits>"): "t:<digits>" when it streams through the login (a purchase),
+/// "w:<digits>" when through its public link; "" for a bad id. Asked once when a song is opened or
+/// preloaded; the key then names the stream everywhere else.
+- (NSString *)streamKeyForSong:(NSString *)songId;
+/// Signed link for a stream key. The key alone decides login or public. Blocking.
 - (BCResult)resolveLinkForSong:(NSString *)songId
                            url:(NSString *_Nullable *_Nonnull)url
                    isCancelled:(BOOL (^)(void))cancelled;
@@ -38,7 +42,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// Receives short failure messages (no links, no ids).
 @property (atomic, copy, nullable) void (^logger)(NSString *message);
 
-/// The file size as the server answers it (learned from the first block). NO on failure or cancel.
+/// The stream key to open or preload `songId` ("t:<digits>") with, as the source gives it. "" for a bad id.
+/// A song already open keeps the key it got, so it keeps its stream; the next open asks again.
+- (NSString *)keyForSong:(NSString *)songId;
+
+/// The file size (of the stream `songId`, a stream key) as the server answers it (learned from the first block). NO on failure or cancel.
 - (BOOL)sizeForSong:(NSString *)songId size:(uint64_t *)size isCancelled:(BOOL (^)(void))cancelled;
 /// A block (`bcblock::kTailIndex` for the last 64 KB). Null on failure or cancel. A waiting caller's
 /// block goes ahead of read-ahead and preloads; reading a block schedules read-ahead of the next ones.

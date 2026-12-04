@@ -47,7 +47,8 @@ bool bcBuildHintInfo(file_info &out, const metadb_handle_ptr &handle, BCSong *so
         const char *have = current.meta_get(name, 0);
         same = have && strcmp(have, want.meta_enum_value(i, 0)) == 0;
     }
-    if (same && current.info_exists("codec") && current.info_exists("bitrate")) return false;
+    // A song without a size (a wishlist song) never gets a bitrate: that is no reason to hint it again.
+    if (same && current.info_exists("codec") && (current.info_exists("bitrate") || song.size <= 0)) return false;
 
     out.copy(current);
     for (t_size i = 0; i < want.meta_get_count(); i++)

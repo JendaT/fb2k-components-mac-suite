@@ -35,6 +35,22 @@ inline std::string trackPath(const std::string& songId) {
     return detail::allDigits(id) ? "bandcamp://track/" + id : "";
 }
 
+// Stream keys: the store keeps a stream's link, size and blocks per key. "t:123" is a song streamed through
+// the login (a purchase), "w:123" the same song streamed through its public link. The key alone says which.
+// "t:123" -> "w:123"; anything else -> "".
+inline std::string publicKey(const std::string& songId) {
+    return trackPath(songId).empty() ? "" : "w:" + songId.substr(2);
+}
+
+// "w:123" -> "t:123" (the song id); anything else -> "".
+inline std::string songIdFromPublicKey(const std::string& key) {
+    if (!detail::startsWith(key, "w:") || !detail::allDigits(key.substr(2))) return "";
+    return "t:" + key.substr(2);
+}
+
+// True only for a well-formed "t:<digits>" key: the only kind the login may be used for.
+inline bool isLoginKey(const std::string& key) { return !trackPath(key).empty(); }
+
 // "a:123" / "t:123" -> the public tralbum details URL; anything else -> "". Any band_id is accepted.
 inline std::string publicDetailsUrl(const std::string& albumId) {
     if (albumId.size() < 3 || albumId[1] != ':' || (albumId[0] != 'a' && albumId[0] != 't')) return "";

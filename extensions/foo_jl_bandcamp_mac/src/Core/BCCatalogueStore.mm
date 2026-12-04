@@ -20,17 +20,39 @@ static NSDictionary *AlbumDict(BCAlbum *a) {
               @"songCount": @(a.songCount), @"songs": songs };
 }
 
+static NSData *DataFor(NSArray<BCAlbum *> *albums, NSString *_Nullable profile);
+static NSArray<BCAlbum *> *AlbumsFrom(NSData *data, NSString *_Nullable profile);
+
 @implementation BCCatalogueStore
 
 + (NSData *)dataForAlbums:(NSArray<BCAlbum *> *)albums {
+    return DataFor(albums, nil);
+}
+
++ (NSData *)dataForAlbums:(NSArray<BCAlbum *> *)albums profile:(NSString *)profile {
+    return DataFor(albums, profile);
+}
+
+static NSData *DataFor(NSArray<BCAlbum *> *albums, NSString *_Nullable profile) {
     NSMutableArray *list = [NSMutableArray arrayWithCapacity:albums.count];
     for (BCAlbum *a in albums) [list addObject:AlbumDict(a)];
-    return [NSJSONSerialization dataWithJSONObject:@{ @"version": @1, @"albums": list } options:0 error:nil];
+    NSMutableDictionary *root = [@{ @"version": @1, @"albums": list } mutableCopy];
+    if (profile) root[@"profile"] = profile;
+    return [NSJSONSerialization dataWithJSONObject:root options:0 error:nil];
 }
 
 + (NSArray<BCAlbum *> *)albumsFromData:(NSData *)data {
+    return AlbumsFrom(data, nil);
+}
+
++ (NSArray<BCAlbum *> *)albumsFromData:(NSData *)data profile:(NSString *)profile {
+    return AlbumsFrom(data, profile);
+}
+
+static NSArray<BCAlbum *> *AlbumsFrom(NSData *data, NSString *_Nullable profile) {
     id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![root isKindOfClass:NSDictionary.class] || [root[@"version"] integerValue] != 1) return nil;
+    if (profile && ![S(root[@"profile"]) isEqualToString:profile]) return nil;
     NSArray *list = root[@"albums"];
     if (![list isKindOfClass:NSArray.class]) return nil;
     NSMutableArray<BCAlbum *> *out = [NSMutableArray array];

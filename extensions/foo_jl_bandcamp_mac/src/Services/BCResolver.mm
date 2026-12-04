@@ -4,14 +4,17 @@
 
 #import "BCResolver.h"
 #import "BCCatalogue.h"
+#import "BCWishlist.h"
 #include "../Core/ResolverCore.h"
 #include "../fb2k_sdk.h"
 
 #include <atomic>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 
 NSNotificationName const BCResolverDidChangeNotification = @"fb2k.remoteAlbumsDidChange";
+NSNotificationName const BCResolverWishlistDidChangeNotification = @"fb2k.remoteWishlistDidChange";
 
 static const NSTimeInterval kRematchDelay = 2;
 
@@ -20,7 +23,9 @@ namespace {
 std::string Str(NSString *s) { return s ? std::string(s.UTF8String ?: "") : std::string(); }
 NSString *NS(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
 
-std::vector<bcresolve::RemoteAlbum> RemoteAlbumsFrom(NSArray<BCAlbum *> *albums) {
+// `merge`: the purchases keep both copies of a double purchase, which are shown once; wishlist items are
+// never merged.
+std::vector<bcresolve::RemoteAlbum> RemoteAlbumsFrom(NSArray<BCAlbum *> *albums, bool merge) {
     std::vector<bcresolve::RemoteAlbum> out;
     out.reserve(albums.count);
     for (BCAlbum *a in albums) {
@@ -41,7 +46,25 @@ std::vector<bcresolve::RemoteAlbum> RemoteAlbumsFrom(NSArray<BCAlbum *> *albums)
         }
         out.push_back(std::move(r));
     }
-    return bcresolve::mergeDuplicates(out);   // the catalogue keeps both copies of a double purchase
+    return merge ? bcresolve::mergeDuplicates(out) : out;
+}
+
+// The local albums none of whose songs a purchase plays: a wishlist album never takes a local song or
+// album from a purchase, and the purchases are matched exactly as without a wishlist.
+std::vector<bcresolve::LocalAlbum> LocalsLeftAfter(const std::vector<bcresolve::LocalAlbum> &locals,
+                                                   const std::vector<bcresolve::Published> &purchases) {
+    std::unordered_set<std::string> used;
+    for (const bcresolve::Published &p : purchases)
+        for (const bcresolve::Track &t : p.tracks)
+            if (t.local) used.insert(t.path);
+    std::vector<bcresolve::LocalAlbum> left;
+    left.reserve(locals.size());
+    for (const bcresolve::LocalAlbum &a : locals) {
+        bool taken = false;
+        for (const bcresolve::LocalSong &s : a.songs) if (used.count(s.path)) { taken = true; break; }
+        if (!taken) left.push_back(a);
+    }
+    return left;
 }
 
 // Groups the handles as AlbumViewVanced does: "%album%||%date%", several artists make
@@ -122,7 +145,10 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 
 @implementation BCResolver {
     NSArray<NSDictionary *> *_albums;     // main thread
+    NSArray<NSDictionary *> *_wishlistAlbums;   // main thread
+    NSArray<BCAlbum *> *_matchedWishlist; // main thread; the wishlist the latest run was started with
     NSString *_publishedStatus;           // the status text at the last publication
+    NSString *_publishedWishlistStatus;
     dispatch_source_t _timer;             // main thread; one timer, reset by every library change
     dispatch_group_t _running;            // the background run in flight, if any
     uint64_t _generation;                 // main thread; the latest run wins
@@ -141,7 +167,10 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 - (instancetype)init {
     if ((self = [super init])) {
         _albums = @[];
+        _wishlistAlbums = @[];
+        _matchedWishlist = @[];
         _publishedStatus = @"";
+        _publishedWishlistStatus = @"";
         _liveGeneration = 0;
         _running = dispatch_group_create();
         _work = dispatch_queue_create("foo_jl_bandcamp.resolver", DISPATCH_QUEUE_SERIAL);
@@ -151,6 +180,8 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 
 - (NSArray<NSDictionary *> *)albums { return _albums; }
 - (NSString *)statusText { return BCCatalogue.shared.statusText; }
+- (NSArray<NSDictionary *> *)wishlistAlbums { return _wishlistAlbums; }
+- (NSString *)wishlistStatusText { return BCWishlist.shared.statusText; }
 
 - (void)start {
     if (_started || _shutdown) return;
@@ -158,6 +189,8 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
     // A catalogue refresh posts this after every change. Never refresh from here: that would loop.
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(catalogueChanged:)
                                                name:BCCatalogueDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(wishlistChanged:)
+                                               name:BCWishlistDidChangeNotification object:nil];
     [self libraryChanged];
 }
 
@@ -173,6 +206,23 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
 
 - (void)catalogueChanged:(NSNotification *)note {
     [self rematch];
+}
+
+// Main thread. Only a changed status text needs no new match.
+- (void)wishlistChanged:(NSNotification *)note {
+    if (_shutdown) return;
+    if ([BCWishlist.shared.albums isEqualToArray:_matchedWishlist]) {   // the same album objects
+        [self publishWishlistStatusIfChanged];
+        return;
+    }
+    [self rematch];
+}
+
+- (void)publishWishlistStatusIfChanged {
+    NSString *status = self.wishlistStatusText;
+    if ([status isEqualToString:_publishedWishlistStatus]) return;
+    _publishedWishlistStatus = status;
+    [NSNotificationCenter.defaultCenter postNotificationName:BCResolverWishlistDidChangeNotification object:self];
 }
 
 - (void)libraryChanged {
@@ -197,11 +247,16 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
     const uint64_t generation = ++_generation;
     _liveGeneration = generation;
 
-    std::vector<bcresolve::RemoteAlbum> remotes = RemoteAlbumsFrom(BCCatalogue.shared.albums);
-    if (remotes.empty()) {   // nothing to match: no need to read the library
-        [self finishGeneration:generation albums:@[]];
+    std::vector<bcresolve::RemoteAlbum> remotes = RemoteAlbumsFrom(BCCatalogue.shared.albums, true);
+    NSArray<BCAlbum *> *wishlist = BCWishlist.shared.albums;
+    _matchedWishlist = wishlist;
+    std::vector<bcresolve::RemoteAlbum> wishRemotes = RemoteAlbumsFrom(wishlist, false);
+    if (remotes.empty() && wishRemotes.empty()) {   // nothing to match: no need to read the library
+        [self finishGeneration:generation albums:@[] wishlist:@[]];
         return;
     }
+    // No purchases: nothing waits for the library match, the empty list shows at once and the wishlist follows.
+    if (remotes.empty()) [self publishPurchases:@[]];
 
     std::vector<metadb_handle_ptr> handles;
     try {
@@ -227,12 +282,20 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
             if (!cancelled()) {
                 std::vector<bcresolve::LocalAlbum> locals = GroupLocal(handles, cancelled);
                 if (!cancelled()) {
-                    std::vector<bcresolve::Published> published = bcresolve::resolve(remotes, locals, cancelled);
+                    std::vector<bcresolve::Published> published =
+                        remotes.empty() ? std::vector<bcresolve::Published>() : bcresolve::resolve(remotes, locals, cancelled);
                     if (!cancelled()) {
-                        NSArray<NSDictionary *> *albums = DictionariesFrom(published);
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            [self finishGeneration:generation albums:albums];
-                        });
+                        // The wishlist is matched with what the purchases left over.
+                        std::vector<bcresolve::Published> wished;
+                        if (!wishRemotes.empty())
+                            wished = bcresolve::resolve(wishRemotes, LocalsLeftAfter(locals, published), cancelled);
+                        if (!cancelled()) {
+                            NSArray<NSDictionary *> *albums = DictionariesFrom(published);
+                            NSArray<NSDictionary *> *wishAlbums = DictionariesFrom(wished);
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                [self finishGeneration:generation albums:albums wishlist:wishAlbums];
+                            });
+                        }
                     }
                 }
             }
@@ -240,14 +303,26 @@ NSArray<NSDictionary *> *DictionariesFrom(const std::vector<bcresolve::Published
     });
 }
 
-// Main thread. Publishes only when the albums or the status text changed.
-- (void)finishGeneration:(uint64_t)generation albums:(NSArray<NSDictionary *> *)albums {
-    if (_shutdown || generation != _generation) return;
+// Main thread. Publishes the purchases only when the albums or the status text changed.
+- (void)publishPurchases:(NSArray<NSDictionary *> *)albums {
     NSString *status = self.statusText;
     if ([albums isEqualToArray:_albums] && [status isEqualToString:_publishedStatus]) return;
     _albums = albums;
     _publishedStatus = status;
     [NSNotificationCenter.defaultCenter postNotificationName:BCResolverDidChangeNotification object:self];
+}
+
+// Main thread. Publishes only when the albums or the status text changed.
+- (void)finishGeneration:(uint64_t)generation albums:(NSArray<NSDictionary *> *)albums
+               wishlist:(NSArray<NSDictionary *> *)wishlist {
+    if (_shutdown || generation != _generation) return;
+    [self publishPurchases:albums];
+    NSString *wishStatus = self.wishlistStatusText;
+    if (![wishlist isEqualToArray:_wishlistAlbums] || ![wishStatus isEqualToString:_publishedWishlistStatus]) {
+        _wishlistAlbums = wishlist;
+        _publishedWishlistStatus = wishStatus;
+        [NSNotificationCenter.defaultCenter postNotificationName:BCResolverWishlistDidChangeNotification object:self];
+    }
 }
 
 @end

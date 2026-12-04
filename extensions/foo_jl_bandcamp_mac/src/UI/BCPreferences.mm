@@ -8,6 +8,8 @@
 #import "../API/BCClient.h"
 #import "../API/BCCredentials.h"
 #import "../Services/BCCatalogue.h"
+#import "../Services/BCWishlist.h"
+#include "../Core/WishlistCore.h"
 #import "../../../../shared/PreferencesCommon.h"
 
 @interface BCPrefsFlippedView : NSView
@@ -16,7 +18,7 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-@interface BCPreferencesController : NSViewController
+@interface BCPreferencesController : NSViewController <NSTextFieldDelegate>
 @end
 
 @implementation BCPreferencesController {
@@ -24,6 +26,9 @@
     NSSecureTextField *_passField;
     NSTextField *_status;
     NSButton *_saveButton;
+    NSTextField *_wishlistField;
+    NSTextField *_wishlistStatus;
+    BOOL _wishlistInvalid;   // the red "enter a profile" text stays until the next edit
 }
 
 - (instancetype)init {
@@ -35,10 +40,12 @@
 }
 
 - (void)loadView {
-    self.view = [[BCPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 220)];
+    self.view = [[BCPrefsFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 450, 300)];
     [self buildUI];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(catalogueChanged:)
                                                name:BCCatalogueDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(wishlistChanged:)
+                                               name:BCWishlistDidChangeNotification object:nil];
 }
 
 - (void)buildUI {
@@ -89,6 +96,80 @@
     help.textColor = [NSColor tertiaryLabelColor];
     help.frame = NSMakeRect(x + JLPrefsIndent, y, 400, 30);
     [self.view addSubview:help];
+    y += 44;
+
+    // The wishlist is public: it needs a profile name, not the login.
+    NSTextField *wishLabel = JLCreateLabel(@"Wishlist profile:");
+    wishLabel.frame = NSMakeRect(x + JLPrefsIndent, y + 3, JLPrefsLabelWidth - JLPrefsIndent, 16);
+    [self.view addSubview:wishLabel];
+    _wishlistField = [[NSTextField alloc] initWithFrame:NSMakeRect(fieldX, y, 280, 22)];
+    _wishlistField.placeholderString = @"bandcamp.com/yourname";
+    _wishlistField.stringValue = BCWishlist.shared.profile;
+    _wishlistField.delegate = self;
+    _wishlistField.target = self;
+    _wishlistField.action = @selector(wishlistProfileEdited:);
+    [self.view addSubview:_wishlistField];
+    y += 28;
+
+    _wishlistStatus = JLCreateHelperText(@"");
+    _wishlistStatus.font = [NSFont systemFontOfSize:12];
+    _wishlistStatus.frame = NSMakeRect(fieldX, y, 280, 16);
+    [self.view addSubview:_wishlistStatus];
+    [self showWishlistStatus];
+}
+
+// Applied when editing ends or Return is pressed; a repeat with the same name does nothing.
+- (void)controlTextDidEndEditing:(NSNotification *)note {
+    if (note.object == _wishlistField) [self wishlistProfileEdited:_wishlistField];
+}
+
+// Any edit ends the "invalid" state; the text is judged again when editing ends.
+- (void)controlTextDidChange:(NSNotification *)note {
+    if (note.object != _wishlistField || !_wishlistInvalid) return;
+    _wishlistInvalid = NO;
+    [self showWishlistStatus];
+}
+
+- (void)wishlistProfileEdited:(id)sender {
+    NSString *typed = [_wishlistField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    const std::string text = typed.UTF8String ?: "";
+    // A typo, or a password typed here by mistake, changes nothing: only an empty field clears the profile.
+    const BOOL isPassword = bcwish::typedIsSecret(text, _passField.stringValue.UTF8String ?: "") ||
+                            bcwish::typedIsSecret(text, BCCredentials.password.UTF8String ?: "");
+    if (isPassword || bcwish::classifyProfileInput(text) == bcwish::ProfileInput::Invalid) {
+        _wishlistInvalid = YES;
+        [self showWishlistText:@"Enter a Bandcamp profile name or link" color:NSColor.systemRedColor];
+        return;
+    }
+    _wishlistInvalid = NO;
+    NSString *name = [BCWishlist.shared applyProfileInput:typed];
+    _wishlistField.stringValue = name;
+    [self showWishlistStatus];
+}
+
+- (void)wishlistChanged:(NSNotification *)note {
+    if (_wishlistInvalid) return;   // a change notification must not blank the red text
+    [self showWishlistStatus];
+}
+
+- (void)showWishlistText:(NSString *)text color:(NSColor *)color {
+    _wishlistStatus.stringValue = text;
+    _wishlistStatus.textColor = color;   // system colors follow light and dark mode
+}
+
+- (void)showWishlistStatus {
+    BCWishlist *wishlist = BCWishlist.shared;
+    if (wishlist.profile.length == 0) { [self showWishlistText:@"" color:NSColor.secondaryLabelColor]; return; }
+    NSString *problem = wishlist.statusText;
+    const NSUInteger count = wishlist.albums.count;
+    if (wishlist.refreshing) {
+        [self showWishlistText:@"Loading…" color:NSColor.secondaryLabelColor];
+    } else if (problem.length) {
+        [self showWishlistText:problem color:NSColor.systemRedColor];
+    } else {
+        [self showWishlistText:[NSString stringWithFormat:@"%lu album%@", (unsigned long)count, count == 1 ? @"" : @"s"]
+                         color:NSColor.secondaryLabelColor];
+    }
 }
 
 // The saved password is never shown or put back into the field.

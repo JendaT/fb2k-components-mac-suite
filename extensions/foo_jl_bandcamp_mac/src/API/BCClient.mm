@@ -7,11 +7,14 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <Security/Security.h>
 #include "../Core/LinkCore.h"
+#include "../Core/WishlistCore.h"
+#import "../Core/BCWishlistParser.h"
 
 static NSString *const kBase = @"https://bandcamp.com/api/subsonic/rest/";
 static const NSTimeInterval kTimeout = 30;
 static const NSUInteger kMaxCallBytes = 64u * 1024 * 1024;
 static const NSUInteger kMaxPublicBytes = 8u * 1024 * 1024;
+static const NSUInteger kMaxListBytes = 16u * 1024 * 1024;
 static const NSUInteger kMaxRedirectBodyBytes = 256u * 1024;
 static const int kMaxRedirects = 3;
 static const int64_t kPollNanos = 50 * NSEC_PER_MSEC;
@@ -233,6 +236,72 @@ static NSString *RedirectTarget(BCRequest *r, NSURL *requestURL) {
     if (r.error) return ResultForError(r.error);
     if (r.response.statusCode != 200) return BCResultServerError;
     *data = [r.data copy];
+    return BCResultOK;
+}
+
+// Public GET or POST without login or cookies; `status` is set whenever an answer arrived.
+- (BCResult)publicRequest:(NSMutableURLRequest *)req maxBytes:(NSUInteger)maxBytes status:(NSInteger *)status
+                     data:(NSData **)data isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil; *status = 0;
+    req.timeoutInterval = kTimeout;
+    req.HTTPShouldHandleCookies = NO;
+    BCRequest *r = [self runBlocking:req maxBytes:maxBytes isCancelled:cancelled];
+    if (!r || r.tooBig) return BCResultServerError;
+    if (r.error) return ResultForError(r.error);
+    if (!r.response) return BCResultServerError;
+    *status = r.response.statusCode;
+    if (*status != 200) return BCResultServerError;
+    *data = [r.data copy];
+    return BCResultOK;
+}
+
+- (BCResult)publicProfilePage:(NSString *)profile data:(NSData **)data status:(NSInteger *)status
+                  isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil; *status = 0;
+    const std::string link = bcwish::profilePageUrl(profile.UTF8String ?: "");
+    if (link.empty()) return BCResultUnsupported;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:link.c_str()]];
+    if (!url) return BCResultUnsupported;
+    return [self publicRequest:[NSMutableURLRequest requestWithURL:url] maxBytes:kMaxPublicBytes status:status
+                          data:data isCancelled:cancelled];
+}
+
+- (BCResult)publicWishlistItems:(NSString *)fanId token:(NSString *)token data:(NSData **)data
+                    isCancelled:(BOOL (^)(void))cancelled {
+    *data = nil;
+    const std::string body = bcwish::itemsBody(fanId.UTF8String ?: "", token.UTF8String ?: "", 100);
+    if (body.empty()) return BCResultUnsupported;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:
+        [NSURL URLWithString:@"https://bandcamp.com/api/fancollection/1/wishlist_items"]];
+    req.HTTPMethod = @"POST";
+    req.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSInteger status = 0;
+    return [self publicRequest:req maxBytes:kMaxListBytes status:&status data:data isCancelled:cancelled];
+}
+
+- (BCResult)publicSongLink:(NSString *)songId url:(NSString **)url isCancelled:(BOOL (^)(void))cancelled {
+    *url = nil;
+    if (bclink::publicDetailsUrl(songId.UTF8String ?: "").empty() || ![songId hasPrefix:@"t:"]) return BCResultUnsupported;
+    NSData *details = nil;
+    BCResult res = [self publicAlbumDetails:songId data:&details isCancelled:cancelled];
+    if (res != BCResultOK) return res;
+    NSString *link = [BCWishlistParser streamingURLFromDetailsData:details songId:songId];
+    if (link.length == 0) return BCResultUnsupported;   // no link in the details: asking again changes nothing
+    if (!bcwish::publicStreamLinkAllowed(link.UTF8String ?: "")) return BCResultServerError;
+    NSURL *streamURL = [NSURL URLWithString:link];
+    if (!streamURL) return BCResultServerError;
+
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:streamURL];
+    req.timeoutInterval = kTimeout;
+    req.HTTPShouldHandleCookies = NO;
+    BCRequest *r = [self runBlocking:req maxBytes:kMaxRedirectBodyBytes isCancelled:cancelled];
+    if (!r) return BCResultServerError;
+    if (r.error && !r.tooBig) return ResultForError(r.error);
+    if (!r.response || !IsRedirect(r.response.statusCode)) return BCResultServerError;
+    NSString *target = RedirectTarget(r, streamURL);
+    if (!target || !bclink::redirectAllowed(target.UTF8String)) return BCResultServerError;
+    *url = target;
     return BCResultOK;
 }
 

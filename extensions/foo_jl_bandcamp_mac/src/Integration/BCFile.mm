@@ -17,11 +17,12 @@ namespace bandcamp {
 }
 
 void BCFile::open(const std::string &songId, abort_callback &abort) {
-    m_songId = songId;
     abort.check();
     abort_callback *a = &abort;
     uint64_t size = 0;
-    NSString *song = [NSString stringWithUTF8String:songId.c_str()];
+    // The stream key (purchase or public) is chosen here, once; the open song keeps its stream.
+    NSString *song = [[BCStreamStore shared] keyForSong:[NSString stringWithUTF8String:songId.c_str()]];
+    m_songId = song.UTF8String ?: "";
     // Generation first: a change between the two calls shows up at the first read.
     m_generation = [[BCStreamStore shared] generationForSong:song];
     if (![[BCStreamStore shared] sizeForSong:song size:&size isCancelled:^BOOL { return a->is_aborting(); }])

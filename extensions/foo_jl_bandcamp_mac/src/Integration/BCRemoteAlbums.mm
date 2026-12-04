@@ -7,6 +7,7 @@
 #include "../../../../shared/jl_remote_albums_api.h"
 #import "../Services/BCResolver.h"
 #import "../Services/BCCatalogue.h"
+#import "../Services/BCWishlist.h"
 #import "../Services/BCStreamStore.h"
 
 namespace {
@@ -31,6 +32,21 @@ public:
     }
 };
 FB2K_SERVICE_FACTORY(bc_remote_albums_impl);
+
+// Main thread only, as the interface says. Albums arrive matched with the library by BCResolver.
+class bc_remote_wishlist_impl : public jl_remote_wishlist {
+public:
+    service_ptr albums() override {
+        @autoreleasepool { return fb2k::wrapNSObject(BCResolver.shared.wishlistAlbums); }
+    }
+    fb2k::stringRef status_text() override {
+        @autoreleasepool { return fb2k::makeString(BCResolver.shared.wishlistStatusText.UTF8String); }
+    }
+    void refresh_if_stale() override {
+        @autoreleasepool { [BCWishlist.shared refreshIfOlderThan:600]; }
+    }
+};
+FB2K_SERVICE_FACTORY(bc_remote_wishlist_impl);
 
 // Library callbacks can arrive for thousands of items at once: only restart the timer.
 class bc_library_callback : public library_callback {

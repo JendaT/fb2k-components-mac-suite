@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Posted on the main thread when the published albums or the status text changed.
 extern NSNotificationName const BCResolverDidChangeNotification;   // "fb2k.remoteAlbumsDidChange"
+/// Posted on the main thread when the published wishlist albums or the wishlist's status text changed.
+/// Never posted for a change of the purchases alone, and the one above never for the wishlist.
+extern NSNotificationName const BCResolverWishlistDidChangeNotification;   // "fb2k.remoteWishlistDidChange"
 
 @interface BCResolver : NSObject
 
@@ -21,6 +24,9 @@ extern NSNotificationName const BCResolverDidChangeNotification;   // "fb2k.remo
 /// Immutable snapshot, never nil. Album and track keys are listed in `jl_remote_albums_api.h`.
 @property (readonly) NSArray<NSDictionary *> *albums;
 @property (readonly) NSString *statusText;      // the catalogue's, "" when fine
+/// The wishlist albums matched with the library (same keys as `albums`); immutable snapshot, never nil.
+@property (readonly) NSArray<NSDictionary *> *wishlistAlbums;
+@property (readonly) NSString *wishlistStatusText;   // the wishlist's, "" when fine
 
 /// Starts listening to the catalogue and runs the first match. Once, from the initquit hook.
 - (void)start;
