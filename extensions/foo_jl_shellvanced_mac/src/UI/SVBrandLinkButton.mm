@@ -19,8 +19,8 @@ static const char *const kSoundCloudPath =
     "M0.769 12.368C1.169 13.636 1.026 14.66 0.743 15.94C0.743 16.082 0.628 16.197 0.486 16.197C0.344 16.197 0.229 16.082 0.229 15.94C-0.012 14.678 -0.125 13.628 0.206 12.368C0.221 12.224 0.342 12.114 0.487 12.114C0.633 12.114 0.754 12.224 0.769 12.368Z";
 static const char *const kBandcampPath = "M0 18.75L7.437 5.25L24 5.25L16.562 18.75L0 18.75Z";
 
-static const CGFloat kButtonSize = 30.0;
-static const CGFloat kGlyphWidth = 23.0;
+static const CGFloat kButtonSize = 32.0;
+static const CGFloat kGlyphWidth = 25.0;
 
 // Parses the flattened path into `path` (SVG units).
 static NSBezierPath *PathFromSVG(const char *s) {
@@ -50,14 +50,8 @@ static NSBezierPath *PathFromSVG(const char *s) {
 
 - (void)syncHidden {
     const BOOL has = _urlString.length > 0;
-    self.hidden = !has || _suppressed;
+    self.hidden = !has;
     if (self.hidden) { _hover = NO; [self setNeedsDisplay:YES]; }
-}
-
-- (void)setSuppressed:(BOOL)suppressed {
-    if (_suppressed == suppressed) return;
-    _suppressed = suppressed;
-    [self syncHidden];
 }
 
 - (instancetype)initWithKind:(SVBrandLinkKind)kind {
@@ -158,100 +152,49 @@ static NSBezierPath *PathFromSVG(const char *s) {
 
 @end
 
-#pragma mark - Row
+#pragma mark - Group
 
-@implementation SVBrandLinkRow {
-    NSButton *_play, *_shuffle;
+@implementation SVBrandLinkGroup {
     SVBrandLinkButton *_soundCloud, *_bandcamp;
-    NSStackView *_icons;
 }
 
-- (instancetype)initWithPlay:(NSButton *)play shuffle:(NSButton *)shuffle wantsSoundCloud:(BOOL)soundCloud {
+- (instancetype)initWithSoundCloud:(BOOL)soundCloud {
+    NSMutableArray *icons = [NSMutableArray array];
+    SVBrandLinkButton *sc = soundCloud ? [[SVBrandLinkButton alloc] initWithKind:SVBrandLinkKindSoundCloud] : nil;
+    SVBrandLinkButton *bc = [[SVBrandLinkButton alloc] initWithKind:SVBrandLinkKindBandcamp];
+    if (sc) [icons addObject:sc];
+    [icons addObject:bc];
     if ((self = [super initWithFrame:NSZeroRect])) {
-        _play = play;
-        _shuffle = shuffle;
-        _bandcamp = [[SVBrandLinkButton alloc] initWithKind:SVBrandLinkKindBandcamp];
-        NSMutableArray *icons = [NSMutableArray array];
-        if (soundCloud) {
-            _soundCloud = [[SVBrandLinkButton alloc] initWithKind:SVBrandLinkKindSoundCloud];
-            [icons addObject:_soundCloud];
-        }
-        [icons addObject:_bandcamp];
-        _icons = [NSStackView stackViewWithViews:icons];
-        _icons.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-        _icons.spacing = 2;
-        _icons.detachesHiddenViews = YES;
-        _icons.hidden = YES;
-
+        _soundCloud = sc;
+        _bandcamp = bc;
+        for (NSView *v in icons) [self addArrangedSubview:v];
         self.orientation = NSUserInterfaceLayoutOrientationHorizontal;
         self.alignment = NSLayoutAttributeCenterY;
-        self.spacing = 10;
+        self.spacing = 2;
         self.detachesHiddenViews = YES;
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        _trailingPad = 24;
-        [self.heightAnchor constraintGreaterThanOrEqualToConstant:kButtonSize].active = YES;   // no jump when icons appear
-        [self addArrangedSubview:play];
-        [self addArrangedSubview:shuffle];
-        [self addArrangedSubview:_icons];
-        [self setCustomSpacing:6 afterView:shuffle];
+        [self setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [self setContentCompressionResistancePriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+        self.hidden = YES;
     }
     return self;
 }
 
-- (instancetype)initWithFrame:(NSRect)frameRect { return [self initWithPlay:[NSButton new] shuffle:[NSButton new] wantsSoundCloud:NO]; }
-- (instancetype)initWithCoder:(NSCoder *)coder { return [self initWithFrame:NSZeroRect]; }
+- (instancetype)initWithFrame:(NSRect)frameRect { return [self initWithSoundCloud:NO]; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return [self initWithSoundCloud:NO]; }
 
 - (NSString *)soundCloudURL { return _soundCloud.urlString; }
 - (NSString *)bandcampURL { return _bandcamp.urlString; }
-- (void)setSoundCloudURL:(NSString *)url { _soundCloud.urlString = url; [self refreshIcons]; }
-- (void)setBandcampURL:(NSString *)url { _bandcamp.urlString = url; [self refreshIcons]; }
+- (void)setSoundCloudURL:(NSString *)url { _soundCloud.urlString = url; [self syncHidden]; }
+- (void)setBandcampURL:(NSString *)url { _bandcamp.urlString = url; [self syncHidden]; }
+
+// With no link at all the whole group is hidden, so a stack around it leaves no gap.
+- (void)syncHidden { self.hidden = !(_soundCloud.urlString.length || _bandcamp.urlString.length); }
 
 - (void)setOnDarkBackdrop:(BOOL)dark {
     _onDarkBackdrop = dark;
     _soundCloud.onDarkBackdrop = dark;
     _bandcamp.onDarkBackdrop = dark;
 }
-
-- (CGFloat)iconsWidth {
-    int n = (_soundCloud.urlString.length ? 1 : 0) + (_bandcamp.urlString.length ? 1 : 0);
-    return n ? n * kButtonSize + (n - 1) * _icons.spacing : 0;
-}
-
-// Icons with a link show unless the page is too narrow for Play, Shuffle and all of them.
-- (void)refreshIcons {
-    const CGFloat icons = [self iconsWidth];
-    BOOL fits = YES;
-    NSView *host = self.superview;
-    if (host && icons > 0 && _shuffle.frame.size.width > 0) {
-        const CGFloat base = NSMaxX(_shuffle.frame) - NSMinX(_play.frame);
-        const CGFloat room = host.bounds.size.width - NSMinX(self.frame) - _trailingPad;
-        fits = base + 6 + icons <= room;
-    }
-    const BOOL showIcons = fits && icons > 0;
-    _soundCloud.suppressed = !fits;
-    _bandcamp.suppressed = !fits;
-    if (_icons.hidden == showIcons) {   // changed: lay out again with the new set of icons
-        _icons.hidden = !showIcons;
-        [self setNeedsLayout:YES];
-    }
-}
-
-- (void)layout {
-    [super layout];
-    [self refreshIcons];   // buttons have real frames now
-}
-
-- (void)viewDidMoveToSuperview {
-    [super viewDidMoveToSuperview];
-    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    [nc removeObserver:self name:NSViewFrameDidChangeNotification object:nil];
-    if (self.superview) {
-        self.superview.postsFrameChangedNotifications = YES;
-        [nc addObserver:self selector:@selector(hostResized:) name:NSViewFrameDidChangeNotification object:self.superview];
-    }
-}
-
-- (void)hostResized:(NSNotification *)note { [self refreshIcons]; }
-- (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 
 @end

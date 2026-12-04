@@ -25,7 +25,7 @@ static const CGFloat kPad = 24.0;
     NSTextField *_countLabel;
     NSButton *_playButton;
     NSButton *_shuffleButton;
-    SVBrandLinkRow *_linkRow;
+    SVBrandLinkGroup *_linkGroup;
     NSUInteger _loadToken;
     NSView *_bannerHost;          // layer-backed; holds the banner, scrim and bottom fade mask
     CALayer *_bannerLayer;
@@ -110,12 +110,17 @@ static const CGFloat kPad = 24.0;
         _shuffleButton.bezelStyle = NSBezelStyleRounded;
         _shuffleButton.translatesAutoresizingMaskIntoConstraints = NO;
 
-        // Play, Shuffle and the link icons share one row; a hidden icon leaves no gap, and the
-        // icons drop out first when the page is too narrow for the whole row.
-        SVBrandLinkRow *row = [[SVBrandLinkRow alloc] initWithPlay:_playButton shuffle:_shuffleButton wantsSoundCloud:YES];
-        _linkRow = row;
+        // The link icons follow the name on its line. The name truncates first; a group with no
+        // links is hidden, so the stack leaves no gap and the name keeps the full width.
+        _linkGroup = [[SVBrandLinkGroup alloc] initWithSoundCloud:YES];
+        NSStackView *nameLine = [NSStackView stackViewWithViews:@[_nameLabel, _linkGroup]];
+        nameLine.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        nameLine.alignment = NSLayoutAttributeCenterY;
+        nameLine.spacing = 8;
+        nameLine.detachesHiddenViews = YES;
+        nameLine.translatesAutoresizingMaskIntoConstraints = NO;
 
-        for (NSView *v in @[_photo, _nameLabel, _countLabel, row]) [self addSubview:v];
+        for (NSView *v in @[_photo, nameLine, _countLabel, _playButton, _shuffleButton]) [self addSubview:v];
 
         [NSLayoutConstraint activateConstraints:@[
             [_photo.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:kPad],
@@ -123,17 +128,19 @@ static const CGFloat kPad = 24.0;
             [_photo.widthAnchor constraintEqualToConstant:kPhotoSize],
             [_photo.heightAnchor constraintEqualToConstant:kPhotoSize],
 
-            [_nameLabel.leadingAnchor constraintEqualToAnchor:_photo.trailingAnchor constant:kPad],
-            [_nameLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-kPad],
-            [_nameLabel.bottomAnchor constraintEqualToAnchor:_countLabel.topAnchor constant:-4],
+            [nameLine.leadingAnchor constraintEqualToAnchor:_photo.trailingAnchor constant:kPad],
+            [nameLine.trailingAnchor constraintLessThanOrEqualToAnchor:self.trailingAnchor constant:-kPad],
+            [nameLine.bottomAnchor constraintEqualToAnchor:_countLabel.topAnchor constant:-4],
 
-            [_countLabel.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [_countLabel.bottomAnchor constraintEqualToAnchor:row.topAnchor constant:-14],
+            [_countLabel.leadingAnchor constraintEqualToAnchor:nameLine.leadingAnchor],
+            [_countLabel.bottomAnchor constraintEqualToAnchor:_playButton.topAnchor constant:-14],
 
-            [row.leadingAnchor constraintEqualToAnchor:_nameLabel.leadingAnchor],
-            [row.bottomAnchor constraintEqualToAnchor:_photo.bottomAnchor],
-
+            [_playButton.leadingAnchor constraintEqualToAnchor:nameLine.leadingAnchor],
+            [_playButton.bottomAnchor constraintEqualToAnchor:_photo.bottomAnchor],
             [_playButton.widthAnchor constraintEqualToConstant:90],
+
+            [_shuffleButton.leadingAnchor constraintEqualToAnchor:_playButton.trailingAnchor constant:10],
+            [_shuffleButton.centerYAnchor constraintEqualToAnchor:_playButton.centerYAnchor],
             [_shuffleButton.widthAnchor constraintEqualToConstant:90],
         ]];
     }
@@ -183,7 +190,7 @@ static const CGFloat kPad = 24.0;
         _bannerHost.hidden = YES;
         _nameLabel.textColor = fb2k_ui::textColor();
         _countLabel.textColor = fb2k_ui::secondaryTextColor();
-        _linkRow.onDarkBackdrop = NO;
+        _linkGroup.onDarkBackdrop = NO;
         return;
     }
     // Reuse the provider's already-decoded bitmap; no re-decode, no private copy.
@@ -201,7 +208,7 @@ static const CGFloat kPad = 24.0;
     // The banner is always dark-scrimmed, so text is white in light and dark appearance.
     _nameLabel.textColor = NSColor.whiteColor;
     _countLabel.textColor = [NSColor colorWithWhite:1 alpha:0.82];
-    _linkRow.onDarkBackdrop = YES;
+    _linkGroup.onDarkBackdrop = YES;
     [self setNeedsLayout:YES];
     [self layoutSubtreeIfNeeded];
     if (animated && !had) {
@@ -313,8 +320,8 @@ static const CGFloat kPad = 24.0;
             if (!found.empty()) bc = [NSString stringWithUTF8String:found.c_str()];
         }
     }
-    _linkRow.soundCloudURL = sc;
-    _linkRow.bandcampURL = bc;
+    _linkGroup.soundCloudURL = sc;
+    _linkGroup.bandcampURL = bc;
 }
 
 - (void)playClicked:(id)sender { if (self.onPlay) self.onPlay(); }

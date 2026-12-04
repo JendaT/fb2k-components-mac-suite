@@ -165,7 +165,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSTextField *_metaLabel;
     NSButton *_playButton;
     NSButton *_shuffleButton;
-    SVBrandLinkRow *_buttonRow;
+    SVBrandLinkGroup *_linkGroup;
     SVAlbumTrackTable *_table;
     NSTableColumn *_artistColumn;
     NSTableColumn *_ratingColumn;        // added before Time once SVRatingAvailable says YES
@@ -283,12 +283,17 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     _shuffleButton.bezelStyle = NSBezelStyleRounded;
     _shuffleButton.translatesAutoresizingMaskIntoConstraints = NO;
 
-    // Play, Shuffle and the Bandcamp icon share one row; a hidden icon leaves no gap, and it drops
-    // out first when the page is too narrow for the whole row.
-    _buttonRow = [[SVBrandLinkRow alloc] initWithPlay:_playButton shuffle:_shuffleButton wantsSoundCloud:NO];
-    SVBrandLinkRow *buttonRow = _buttonRow;
+    // The Bandcamp icon follows the title on its line. The title truncates first; with no link the
+    // group is hidden, so the stack leaves no gap and the title keeps the full width.
+    _linkGroup = [[SVBrandLinkGroup alloc] initWithSoundCloud:NO];
+    NSStackView *titleLine = [NSStackView stackViewWithViews:@[_titleLabel, _linkGroup]];
+    titleLine.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    titleLine.alignment = NSLayoutAttributeCenterY;
+    titleLine.spacing = 8;
+    titleLine.detachesHiddenViews = YES;
+    titleLine.translatesAutoresizingMaskIntoConstraints = NO;
 
-    for (NSView *v in @[_cover, _captionLabel, _titleLabel, meta, buttonRow]) [header addSubview:v];
+    for (NSView *v in @[_cover, _captionLabel, titleLine, meta, _playButton, _shuffleButton]) [header addSubview:v];
     [root addSubview:header];
 
     // --- Track table
@@ -361,19 +366,22 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
         [_cover.heightAnchor constraintEqualToConstant:kCoverSize],
 
         [_captionLabel.leadingAnchor constraintEqualToAnchor:_cover.trailingAnchor constant:kPad],
-        [_captionLabel.bottomAnchor constraintEqualToAnchor:_titleLabel.topAnchor constant:-2],
+        [_captionLabel.bottomAnchor constraintEqualToAnchor:titleLine.topAnchor constant:-2],
 
-        [_titleLabel.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
-        [_titleLabel.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-kPad],
-        [_titleLabel.bottomAnchor constraintEqualToAnchor:meta.topAnchor constant:-6],
+        [titleLine.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
+        [titleLine.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-kPad],
+        [titleLine.bottomAnchor constraintEqualToAnchor:meta.topAnchor constant:-6],
 
         [meta.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
         [meta.trailingAnchor constraintLessThanOrEqualToAnchor:header.trailingAnchor constant:-kPad],
-        [meta.bottomAnchor constraintEqualToAnchor:buttonRow.topAnchor constant:-14],
+        [meta.bottomAnchor constraintEqualToAnchor:_playButton.topAnchor constant:-14],
 
-        [buttonRow.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
-        [buttonRow.bottomAnchor constraintEqualToAnchor:_cover.bottomAnchor],
+        [_playButton.leadingAnchor constraintEqualToAnchor:_captionLabel.leadingAnchor],
+        [_playButton.bottomAnchor constraintEqualToAnchor:_cover.bottomAnchor],
         [_playButton.widthAnchor constraintEqualToConstant:90],
+
+        [_shuffleButton.leadingAnchor constraintEqualToAnchor:_playButton.trailingAnchor constant:10],
+        [_shuffleButton.centerYAnchor constraintEqualToAnchor:_playButton.centerYAnchor],
         [_shuffleButton.widthAnchor constraintEqualToConstant:90],
 
         [scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor],
@@ -700,7 +708,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
         id u = [album isKindOfClass:[NSDictionary class]] ? album[@"url"] : nil;   // absent with an older Bandcamp component
         if ([u isKindOfClass:[NSString class]]) url = u;
     }
-    _buttonRow.bandcampURL = url;
+    _linkGroup.bandcampURL = url;
 }
 
 - (void)addMissingStreamedSongs {

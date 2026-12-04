@@ -28,24 +28,18 @@ typedef NS_ENUM(NSInteger, SVBrandLinkKind) {
 /// YES when the button sits on a dark photo banner: light hover pill in light and dark appearance.
 @property (nonatomic) BOOL onDarkBackdrop;
 
-/// Narrow pages: the owner hides the button without losing its link.
-@property (nonatomic) BOOL suppressed;
-
 @end
 
-/// Play / Shuffle plus the link icons in one row. Setting a link shows its icon (and clears it when nil);
-/// an icon without a link takes no room. When the page is too narrow for the whole row, the icons drop
-/// out and Play / Shuffle stay whole.
-@interface SVBrandLinkRow : NSStackView
+/// The link icons that sit right after a big name or title. Setting a link shows its icon (nil clears it);
+/// with no link the group is hidden, so a stack view around it leaves no gap.
+@interface SVBrandLinkGroup : NSStackView
 
-- (instancetype)initWithPlay:(NSButton *)play shuffle:(NSButton *)shuffle wantsSoundCloud:(BOOL)soundCloud;
+- (instancetype)initWithSoundCloud:(BOOL)soundCloud;
 
 @property (nonatomic, copy, nullable) NSString *soundCloudURL;
 @property (nonatomic, copy, nullable) NSString *bandcampURL;
-/// YES while the row sits on a dark photo banner.
+/// YES while the group sits on a dark photo banner.
 @property (nonatomic) BOOL onDarkBackdrop;
-/// Space kept free at the trailing edge of the superview.
-@property (nonatomic) CGFloat trailingPad;
 
 @end
 
