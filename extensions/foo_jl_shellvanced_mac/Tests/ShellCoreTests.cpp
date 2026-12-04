@@ -172,6 +172,11 @@ static void testLibraryFilter() {
     CHECK(filterFromInt(0) == LibraryFilter::All, "0 -> All");
     CHECK(filterFromInt(1) == LibraryFilter::Playlists, "1 -> Playlists");
     CHECK(filterFromInt(2) == LibraryFilter::Artists, "2 -> Artists");
+    CHECK(filterFromInt(3) == LibraryFilter::Labels, "3 -> Labels");
+    CHECK(toggleFilter(LibraryFilter::Artists, LibraryFilter::Labels) == LibraryFilter::Labels, "chips are exclusive (Labels)");
+    CHECK(toggleFilter(LibraryFilter::Labels, LibraryFilter::Labels) == LibraryFilter::All, "deselect Labels");
+    CHECK(showsLabels(LibraryFilter::All) && showsLabels(LibraryFilter::Labels) && !showsLabels(LibraryFilter::Artists) && !showsLabels(LibraryFilter::Playlists), "labels shown by All and Labels");
+    CHECK(!showsPlaylists(LibraryFilter::Labels) && !showsArtists(LibraryFilter::Labels), "labels only");
     CHECK(filterFromInt(99) == LibraryFilter::All, "garbage -> All");
     CHECK(filterFromInt(-1) == LibraryFilter::All, "negative -> All");
 }

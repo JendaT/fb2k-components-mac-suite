@@ -11,6 +11,7 @@
 #import "../Artists/SVArtistImageProvider.h"
 #import "SVCoverMosaic.h"
 #include "../Core/PlaylistPageCore.h"
+#include "../Artists/LabelCore.h"
 
 using shellcore::DestKind;
 using shellcore::Destination;
@@ -40,9 +41,10 @@ static CGFloat SVHomeScrollHeight(NSInteger rows) { return kHomeTopMargin + (CGF
 
 typedef NS_ENUM(NSInteger, SVRowKind) {
     SVRowKindLibraryHeader,  // "Your Library" + chips (group row, floats)
-    SVRowKindSection,        // small "Playlists" / "Artists" label
+    SVRowKindSection,        // small "Playlists" / "Artists" / "Labels" label
     SVRowKindPlaylist,
     SVRowKindArtist,
+    SVRowKindLabel,          // looks and opens like an artist row
     SVRowKindNote,           // non-selectable hint ("No artists found")
 };
 
@@ -64,7 +66,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     return item;
 }
 - (BOOL)isSelectable {
-    return _kind == SVRowKindPlaylist || _kind == SVRowKindArtist;
+    return _kind == SVRowKindPlaylist || _kind == SVRowKindArtist || _kind == SVRowKindLabel;
 }
 - (BOOL)sameRowAs:(SVSidebarItem *)other {
     return other && other.kind == _kind && [other.title isEqualToString:_title];
@@ -77,6 +79,8 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 // a faint label-tinted capsule otherwise.
 @interface SVChipButton : NSButton
 @property (nonatomic) BOOL chipSelected;
+@property (nonatomic) BOOL compact;   // narrow sidebar: smaller type and padding so every chip fits
+- (CGFloat)widthCompact:(BOOL)compact;
 @end
 
 @implementation SVChipButton {
@@ -104,9 +108,21 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     [self setAccessibilityValue:chipSelected ? @"selected" : @"not selected"];
 }
 
+- (CGFloat)widthCompact:(BOOL)compact {
+    NSFont *font = compact ? [NSFont systemFontOfSize:11 weight:NSFontWeightMedium] : [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    return ceil([self.title sizeWithAttributes:@{NSFontAttributeName: font}].width) + (compact ? 14.0 : 22.0);
+}
+
+- (void)setCompact:(BOOL)compact {
+    if (_compact == compact) return;
+    _compact = compact;
+    self.font = [NSFont systemFontOfSize:compact ? 11 : 11.5 weight:NSFontWeightMedium];
+    [self invalidateIntrinsicContentSize];
+    [self setNeedsDisplay:YES];
+}
+
 - (NSSize)intrinsicContentSize {
-    NSSize text = [self.title sizeWithAttributes:@{NSFontAttributeName: self.font}];
-    return NSMakeSize(ceil(text.width) + 22.0, 22.0);
+    return NSMakeSize([self widthCompact:_compact], 22.0);
 }
 
 - (void)updateTrackingAreas {
@@ -167,6 +183,7 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 @property (nonatomic, assign) BOOL searchExpanded;
 @property (nonatomic, strong) SVChipButton *playlistsChip;
 @property (nonatomic, strong) SVChipButton *artistsChip;
+@property (nonatomic, strong) SVChipButton *labelsChip;   // hidden while there are no labels
 @property (nonatomic, assign) BOOL separatorVisible;
 @end
 
@@ -174,6 +191,18 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
     NSBox *_separator;
     NSLayoutConstraint *_chipsTopCollapsed;
     NSLayoutConstraint *_chipsTopExpanded;
+    NSLayoutConstraint *_chipGap1, *_chipGap2;
+}
+// Regular chips when all of them fit the width, smaller ones (and tighter gaps) when they do not.
+- (void)layout {
+    const CGFloat avail = NSWidth(self.bounds) - 12.0;   // 6 pt of margin on each side
+    NSArray<SVChipButton *> *chips = _labelsChip.hidden ? @[_playlistsChip, _artistsChip] : @[_playlistsChip, _artistsChip, _labelsChip];
+    CGFloat regular = 6.0 * (chips.count - 1);
+    for (SVChipButton *c in chips) regular += [c widthCompact:NO];
+    const BOOL compact = avail > 0 && regular > avail;
+    for (SVChipButton *c in @[_playlistsChip, _artistsChip, _labelsChip]) c.compact = compact;
+    _chipGap1.constant = _chipGap2.constant = compact ? 4.0 : 6.0;
+    [super layout];
 }
 - (void)setSearchExpanded:(BOOL)expanded {
     _searchExpanded = expanded;
@@ -247,8 +276,12 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 
         _playlistsChip = [[SVChipButton alloc] initWithTitle:@"Playlists"];
         _artistsChip = [[SVChipButton alloc] initWithTitle:@"Artists"];
+        _labelsChip = [[SVChipButton alloc] initWithTitle:@"Labels"];
+        _labelsChip.hidden = YES;
 
-        for (NSView *v in @[_titleLabel, _searchButton, _addButton, _searchField, _playlistsChip, _artistsChip]) [self addSubview:v];
+        for (NSView *v in @[_titleLabel, _searchButton, _addButton, _searchField, _playlistsChip, _artistsChip, _labelsChip]) [self addSubview:v];
+        _chipGap1 = [_artistsChip.leadingAnchor constraintEqualToAnchor:_playlistsChip.trailingAnchor constant:6];
+        _chipGap2 = [_labelsChip.leadingAnchor constraintEqualToAnchor:_artistsChip.trailingAnchor constant:6];
 
         [NSLayoutConstraint activateConstraints:@[
             [_titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
@@ -266,8 +299,10 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
             [_searchField.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
             [_searchField.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:6],
             [_playlistsChip.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
-            [_artistsChip.leadingAnchor constraintEqualToAnchor:_playlistsChip.trailingAnchor constant:6],
+            _chipGap1,
+            _chipGap2,
             [_artistsChip.centerYAnchor constraintEqualToAnchor:_playlistsChip.centerYAnchor],
+            [_labelsChip.centerYAnchor constraintEqualToAnchor:_playlistsChip.centerYAnchor],
         ]];
         _chipsTopCollapsed = [_playlistsChip.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:8];
         _chipsTopExpanded = [_playlistsChip.topAnchor constraintEqualToAnchor:_searchField.bottomAnchor constant:8];
@@ -681,6 +716,13 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
 @interface ShellSidebarController () <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSSearchFieldDelegate, NSMenuDelegate, NSMenuItemValidation>
 @end
 
+// Folded names (and artist keys) of one sidebar list, rebuilt only when the list is replaced.
+struct SVNameCache {
+    NSArray<NSString *> *names = nil;
+    NSArray<NSString *> *folded = nil;
+    std::vector<std::string> keys;
+};
+
 @implementation ShellSidebarController {
     SVSidebarTableView *_table;
     NSScrollView *_scroll;
@@ -705,15 +747,19 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     // "Search in Your Library"
     BOOL _searchOpen;
     NSString *_query;                       // raw text; empty = no filtering
-    NSArray<NSString *> *_keyedNames;       // artist names the caches below were built for
-    NSArray<NSString *> *_foldedArtists;    // case/accent-folded names, parallel to _keyedNames
-    std::vector<std::string> _artistKeys;   // artistnames::artistKey, parallel to _keyedNames
+    SVNameCache _artistCache, _labelCache;  // folded names and keys for searching each list
 
-    // The artist list: the library's names and those only the wishlist has (see listedArtists)
-    NSArray<NSString *> *_mergedFrom;       // the library's list the merge was made for
-    NSArray<NSString *> *_mergedArtists;
+    // The Artists and Labels lists (see ensureSections): the library's names and those only the wishlist has,
+    // split by the labelcore rules. Worked out once per change, never per row.
+    NSArray<NSString *> *_mergedFrom;       // the library's list the sections were made for
+    NSArray<NSString *> *_sectionArtists;
+    NSArray<NSString *> *_sectionLabels;
     NSSet<NSString *> *_wishlistOnly;
-    BOOL _wishlistChanged;
+    BOOL _sourcesChanged;                   // the Bandcamp lists changed since the sections were made
+    BOOL _labelsSettled;                    // "no labels" is a fact, not a list that has not loaded yet
+    BOOL _loadingGraceOver;                 // gave the Bandcamp lists time to arrive at startup
+    NSString *_pickedName;                  // the name row the user clicked last, and whether it was a label row,
+    BOOL _pickedLabel;                      // so a name in both lists keeps the row that was clicked
 
     // Drag payload cache (keyed by pasteboard changeCount)
     NSInteger _dragChangeCount;
@@ -823,6 +869,17 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                                                  name:SVArtistImagesDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(wishlistDidChange:)
                                                  name:SVWishlistDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(wishlistDidChange:)
+                                                 name:SVRemoteAlbumsDidChangeNotification object:nil];   // a seller can become a label
+    // The Bandcamp lists load after startup: until then a saved Labels filter stays as it is. If they never
+    // come (nobody logged in), the grace ends and "no labels" becomes a fact.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ShellSidebarController *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_loadingGraceOver) return;
+        strongSelf->_loadingGraceOver = YES;
+        strongSelf->_sourcesChanged = YES;
+        [strongSelf reloadPlaylists];
+    });
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playlistMosaicDidChange:)
                                                  name:SVPlaylistMosaicDidChangeNotification object:nil];
 
@@ -896,7 +953,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     NSRange vis = [_table rowsInRect:_table.visibleRect];
     NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
     for (NSUInteger i = vis.location; i < NSMaxRange(vis) && i < _items.count; i++)
-        if (_items[i].kind == SVRowKindArtist) [rows addIndex:i];
+        if (_items[i].kind == SVRowKindArtist || _items[i].kind == SVRowKindLabel) [rows addIndex:i];
     if (rows.count) [_table reloadDataForRowIndexes:rows columnIndexes:[NSIndexSet indexSetWithIndex:0]];
 }
 
@@ -904,33 +961,93 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     [self reloadPlaylists];   // rebuilds every section; deferred while a rename is typed
 }
 
-// Posted often while the wishlist loads: the list is rebuilt only when a name came or went.
+// Posted often while the Bandcamp lists load: the list is rebuilt only when a name came or went in either section.
 - (void)wishlistDidChange:(NSNotification *)note {
-    NSArray<NSString *> *before = _mergedArtists;
-    _wishlistChanged = YES;
-    if (![[self listedArtists] isEqualToArray:before ?: @[]]) [self reloadPlaylists];
+    NSArray<NSString *> *artists = _sectionArtists, *labels = _sectionLabels;
+    _sourcesChanged = YES;
+    [self ensureSections];
+    if (![_sectionArtists isEqualToArray:artists ?: @[]] || ![_sectionLabels isEqualToArray:labels ?: @[]]) [self reloadPlaylists];
+    else if (self.isViewLoaded) [self syncHeaderChips];
 }
 
-// The library's artists with those only the wishlist has, sorted together. The same array until either changes.
-- (NSArray<NSString *> *)listedArtists {
+// The Artists and Labels lists: the library's names with those only the wishlist has, sorted together, then split by
+// labelcore::sidebarSections. The same arrays until the library or a Bandcamp list changes.
+- (void)ensureSections {
     NSArray<NSString *> *library = [SVArtistLibrary shared].artistNames ?: @[];
-    if (_mergedArtists && _mergedFrom == library && !_wishlistChanged) return _mergedArtists;
-    _wishlistChanged = NO;
+    if (_sectionArtists && _mergedFrom == library && !_sourcesChanged) return;
+    _sourcesChanged = NO;
     _mergedFrom = library;
     // Nothing from the wishlist until the library's own list is there: at startup it would name everyone.
     NSArray<NSString *> *extra = library.count ? SVWishlistOnlyArtists(library) : @[];
     _wishlistOnly = [NSSet setWithArray:extra];
-    if (extra.count == 0) return _mergedArtists = library;
-    std::vector<std::pair<std::string, NSString *>> rows;
-    for (NSString *n in library) rows.emplace_back(artistnames::artistKey(SVToStd(n)), n);
-    const size_t own = rows.size();
-    for (NSString *n in extra) rows.emplace_back(artistnames::artistKey(SVToStd(n)), n);
-    auto byKey = [](const auto &a, const auto &b) { return a.first < b.first; };
-    std::sort(rows.begin() + own, rows.end(), byKey);
-    std::inplace_merge(rows.begin(), rows.begin() + own, rows.end(), byKey);
-    NSMutableArray<NSString *> *merged = [NSMutableArray arrayWithCapacity:rows.size()];
-    for (const auto &r : rows) [merged addObject:r.second];
-    return _mergedArtists = merged;
+    NSArray<NSString *> *merged = library;
+    if (extra.count) {
+        std::vector<std::pair<std::string, NSString *>> rows;
+        for (NSString *n in library) rows.emplace_back(artistnames::artistKey(SVToStd(n)), n);
+        const size_t own = rows.size();
+        for (NSString *n in extra) rows.emplace_back(artistnames::artistKey(SVToStd(n)), n);
+        auto byKey = [](const auto &a, const auto &b) { return a.first < b.first; };
+        std::sort(rows.begin() + own, rows.end(), byKey);
+        std::inplace_merge(rows.begin(), rows.begin() + own, rows.end(), byKey);
+        NSMutableArray<NSString *> *all = [NSMutableArray arrayWithCapacity:rows.size()];
+        for (const auto &r : rows) [all addObject:r.second];
+        merged = all;
+    }
+
+    NSArray<NSString *> *labelNames = SVBandcampLabelNames();
+    _labelsSettled = _loadingGraceOver || (!SVRemoteAlbumsAvailable() && !SVWishlistAvailable()) || SVBandcampHasAlbums();
+    if (labelNames.count == 0) {
+        _sectionArtists = merged;
+        _sectionLabels = @[];
+        return;
+    }
+    labelcore::Labels labels;
+    for (NSString *n in labelNames) {
+        labels.names.push_back(SVToStd(n));
+        labels.keys.insert(artistnames::artistKey(labels.names.back()));
+    }
+    std::set<std::string> credited;
+    for (NSString *k in [SVArtistLibrary shared].songArtistKeys) credited.insert(SVToStd(k));
+    for (NSString *k in SVWishlistSongArtistKeys()) credited.insert(SVToStd(k));
+    std::vector<std::string> names;
+    names.reserve(merged.count);
+    for (NSString *n in merged) names.push_back(SVToStd(n));
+    const labelcore::Sections sections = labelcore::sidebarSections(names, labels, credited);
+    NSMutableArray<NSString *> *artists = [NSMutableArray arrayWithCapacity:sections.artists.size()];
+    for (const std::string &n : sections.artists) [artists addObject:SVToNS(n)];
+    NSMutableArray<NSString *> *labelRows = [NSMutableArray arrayWithCapacity:sections.labels.size()];
+    for (const std::string &n : sections.labels) [labelRows addObject:SVToNS(n)];
+    _sectionArtists = artists;
+    _sectionLabels = labelRows;
+}
+
+// The filter in effect. A saved Labels filter shows everything again only once it is certain there are no labels
+// (no Bandcamp, or its lists have loaded and name none); the saved choice itself is kept.
+- (LibraryFilter)effectiveFilter {
+    [self ensureSections];
+    return _filter == LibraryFilter::Labels && _sectionLabels.count == 0 && _labelsSettled ? LibraryFilter::All : _filter;
+}
+
+- (BOOL)labelsChipVisible {
+    [self ensureSections];
+    return _sectionLabels.count > 0 || (_filter == LibraryFilter::Labels && !_labelsSettled);
+}
+
+// Chip states of the header that is on screen (a header made later is set up when it is made).
+- (void)syncHeaderChips {
+    if (_items.count <= (NSUInteger)kHeaderRowIndex) return;
+    NSView *v = [_table viewAtColumn:0 row:kHeaderRowIndex makeIfNecessary:NO];
+    if (![v isKindOfClass:[SVLibraryHeaderView class]]) return;
+    [self configureChips:(SVLibraryHeaderView *)v];
+}
+
+- (void)configureChips:(SVLibraryHeaderView *)header {
+    const LibraryFilter f = [self effectiveFilter];
+    const BOOL showLabels = [self labelsChipVisible];
+    if (header.labelsChip.hidden == showLabels) { header.labelsChip.hidden = !showLabels; header.needsLayout = YES; }
+    header.playlistsChip.chipSelected = f == LibraryFilter::Playlists;
+    header.artistsChip.chipSelected = f == LibraryFilter::Artists;
+    header.labelsChip.chipSelected = f == LibraryFilter::Labels;
 }
 
 #pragma mark Items
@@ -939,13 +1056,14 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     NSMutableArray<SVSidebarItem *> *items = [NSMutableArray array];
     [items addObject:[SVSidebarItem itemWithKind:SVRowKindLibraryHeader title:@"Your Library"]];
 
-    const BOOL both = _filter == LibraryFilter::All;
+    const LibraryFilter filter = [self effectiveFilter];
+    const BOOL both = filter == LibraryFilter::All;
     NSString *foldedQuery = [self foldedQuery];
     const BOOL searching = foldedQuery.length > 0;
     const std::string needle = SVToStd(foldedQuery);
     const NSUInteger headerCount = items.count;
 
-    if (shellcore::showsPlaylists(_filter)) {
+    if (shellcore::showsPlaylists(filter)) {
         const auto names = SVPlaylistNames();
         auto visible = shellcore::sidebarPlaylists(names);
         if (searching) {
@@ -969,8 +1087,16 @@ BOOL SVWindowIsTyping(NSWindow *window) {
         }
     }
 
-    if (shellcore::showsArtists(_filter)) {
-        [self appendArtistItems:items query:foldedQuery showSection:both];
+    if (shellcore::showsArtists(filter)) {
+        // First touch of the singleton happens here, from UI creation (not static init).
+        [self appendNameItems:items names:_sectionArtists cache:_artistCache kind:SVRowKindArtist section:@"Artists"
+                         note:@"No artists found" query:foldedQuery showSection:both];
+    }
+    if (shellcore::showsLabels(filter)) {
+        // With no label, the full list leaves the section out; the Labels chip itself says so.
+        if (!both || _sectionLabels.count)
+            [self appendNameItems:items names:_sectionLabels cache:_labelCache kind:SVRowKindLabel section:@"Labels"
+                             note:@"No labels found" query:foldedQuery showSection:both];
     }
 
     if (searching && items.count == headerCount) {
@@ -992,48 +1118,49 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     return [self fold:trimmed];
 }
 
-// Folded names and artist keys are rebuilt only when the index delivers a new name list.
-- (void)ensureArtistCaches:(NSArray<NSString *> *)names {
-    if (_keyedNames == names) return;
+// Folded names and artist keys are rebuilt only when a list is replaced.
+- (void)ensureNameCache:(SVNameCache &)cache names:(NSArray<NSString *> *)names {
+    if (cache.names == names) return;
     NSMutableArray<NSString *> *folded = [NSMutableArray arrayWithCapacity:names.count];
-    _artistKeys.clear();
-    _artistKeys.reserve(names.count);
+    cache.keys.clear();
+    cache.keys.reserve(names.count);
     for (NSString *name in names) {
         [folded addObject:[self fold:name]];
-        _artistKeys.push_back(artistnames::artistKey(SVToStd(name)));
+        cache.keys.push_back(artistnames::artistKey(SVToStd(name)));
     }
-    _foldedArtists = folded;
-    _keyedNames = names;
+    cache.folded = folded;
+    cache.names = names;
 }
 
-- (void)appendArtistItems:(NSMutableArray<SVSidebarItem *> *)items query:(NSString *)foldedQuery showSection:(BOOL)showSection {
-    // First touch of the singleton happens here, from UI creation (not static init).
-    NSArray<NSString *> *names = [self listedArtists];
+// The rows of one list (artists or labels), all of them or the ones the search matches.
+- (void)appendNameItems:(NSMutableArray<SVSidebarItem *> *)items names:(NSArray<NSString *> *)names cache:(SVNameCache &)cache
+                   kind:(SVRowKind)kind section:(NSString *)section note:(NSString *)note
+                  query:(NSString *)foldedQuery showSection:(BOOL)showSection {
     const BOOL searching = foldedQuery.length > 0;
     NSUInteger firstRow = items.count;
-    if (showSection && !searching) [items addObject:[SVSidebarItem itemWithKind:SVRowKindSection title:@"Artists"]];
+    if (showSection && !searching) [items addObject:[SVSidebarItem itemWithKind:SVRowKindSection title:section]];
 
     if (!searching) {
-        for (NSString *name in names) [items addObject:[SVSidebarItem itemWithKind:SVRowKindArtist title:name]];
+        for (NSString *name in names) [items addObject:[SVSidebarItem itemWithKind:kind title:name]];
         if (names.count == 0) {
             // The index builds in the background; this row is replaced when it arrives.
-            [items addObject:[SVSidebarItem itemWithKind:SVRowKindNote title:@"No artists found"]];
+            [items addObject:[SVSidebarItem itemWithKind:SVRowKindNote title:note]];
         }
         return;
     }
 
-    // Artists match on the folded name or on artistKey (also ignores spaces and punctuation).
-    [self ensureArtistCaches:names];
+    // Names match on the folded name or on artistKey (also ignores spaces and punctuation).
+    [self ensureNameCache:cache names:names];
     const std::string needle = SVToStd(foldedQuery);
     const std::string needleKey = artistnames::artistKey(needle);
     NSMutableArray<SVSidebarItem *> *hits = [NSMutableArray array];
     for (NSUInteger i = 0; i < names.count; i++) {
-        bool hit = shellcore::searchMatches(SVToStd(_foldedArtists[i]), needle) ||
-                   (!needleKey.empty() && shellcore::searchMatches(_artistKeys[i], needleKey));
-        if (hit) [hits addObject:[SVSidebarItem itemWithKind:SVRowKindArtist title:names[i]]];
+        bool hit = shellcore::searchMatches(SVToStd(cache.folded[i]), needle) ||
+                   (!needleKey.empty() && shellcore::searchMatches(cache.keys[i], needleKey));
+        if (hit) [hits addObject:[SVSidebarItem itemWithKind:kind title:names[i]]];
     }
     if (hits.count == 0) return;   // no matches: the section hides
-    if (showSection) [items insertObject:[SVSidebarItem itemWithKind:SVRowKindSection title:@"Artists"] atIndex:firstRow];
+    if (showSection) [items insertObject:[SVSidebarItem itemWithKind:SVRowKindSection title:section] atIndex:firstRow];
     [items addObjectsFromArray:hits];
 }
 
@@ -1131,7 +1258,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     if (_table.selectedRow >= 0) return;
     for (NSUInteger i = 0; i < _items.count; i++) {
         SVRowKind k = _items[i].kind;
-        if (k == SVRowKindPlaylist || k == SVRowKindArtist) {
+        if (k == SVRowKindPlaylist || k == SVRowKindArtist || k == SVRowKindLabel) {
             [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO];
             [_table scrollRowToVisible:(NSInteger)i];
             return;
@@ -1149,6 +1276,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     }
     NSArray<SVSidebarItem *> *old = _items;
     _items = fresh;
+    [self syncHeaderChips];
     // A playlist whose song count changed gets a fresh cover (the mosaic cache is keyed by count).
     NSMutableSet<NSString *> *recount = [NSMutableSet set];
     {
@@ -1222,19 +1350,26 @@ BOOL SVWindowIsTyping(NSWindow *window) {
                 if (item.kind == SVRowKindPlaylist && SVToStd(item.title) == d.name) return (NSInteger)i;
                 break;
             case DestKind::Artist:
-                if (item.kind == SVRowKindArtist && SVToStd(item.title) == d.name) return (NSInteger)i;
-                break;
+                break;   // below: a name can be in both the Artists and the Labels list
             case DestKind::Album:
             case DestKind::NowPlaying:
             case DestKind::Visualizer:
                 break;   // album, Now Playing and Visualizer pages have no sidebar row
         }
     }
-    if (d.kind == DestKind::Artist) {   // a wishlist artist's page can carry another spelling of the name
+    if (d.kind == DestKind::Artist) {
+        // A name in both lists keeps the row that was clicked; otherwise the Artists row comes first.
+        const SVRowKind preferred = _pickedLabel && SVToStd(_pickedName ?: @"") == d.name ? SVRowKindLabel : SVRowKindArtist;
+        const SVRowKind other = preferred == SVRowKindLabel ? SVRowKindArtist : SVRowKindLabel;
+        for (SVRowKind kind : {preferred, other})
+            for (NSUInteger i = 0; i < _items.count; i++)
+                if (_items[i].kind == kind && SVToStd(_items[i].title) == d.name) return (NSInteger)i;
+        // A wishlist artist's page can carry another spelling of the name.
         const std::string want = artistnames::artistKey(d.name);
-        for (NSUInteger i = 0; i < _items.count && !want.empty(); i++)
-            if (_items[i].kind == SVRowKindArtist && [_wishlistOnly containsObject:_items[i].title] &&
-                artistnames::artistKey(SVToStd(_items[i].title)) == want) return (NSInteger)i;
+        for (SVRowKind kind : {preferred, other})
+            for (NSUInteger i = 0; i < _items.count && !want.empty(); i++)
+                if (_items[i].kind == kind && [_wishlistOnly containsObject:_items[i].title] &&
+                    artistnames::artistKey(SVToStd(_items[i].title)) == want) return (NSInteger)i;
     }
     return -1;
 }
@@ -1266,20 +1401,21 @@ BOOL SVWindowIsTyping(NSWindow *window) {
 }
 
 - (void)setFilter:(LibraryFilter)filter {
-    if (_filter == filter) return;
+    if (_filter == filter && [self effectiveFilter] == filter) return;
     _filter = filter;
     shell_config::setInt(shell_config::kLibraryFilter, (int64_t)filter);
     [self rebuildItemsReloading:NO];
     SVLibraryHeaderView *header = [self libraryHeaderView];
-    header.playlistsChip.chipSelected = _filter == LibraryFilter::Playlists;
-    header.artistsChip.chipSelected = _filter == LibraryFilter::Artists;
+    if (header) [self configureChips:header];
 }
 
 #pragma mark Actions
 
 - (void)chipClicked:(SVChipButton *)sender {
-    LibraryFilter tapped = [sender.title isEqualToString:@"Artists"] ? LibraryFilter::Artists : LibraryFilter::Playlists;
-    [self setFilter:shellcore::toggleFilter(_filter, tapped)];
+    LibraryFilter tapped = LibraryFilter::Playlists;
+    if ([sender.title isEqualToString:@"Artists"]) tapped = LibraryFilter::Artists;
+    else if ([sender.title isEqualToString:@"Labels"]) tapped = LibraryFilter::Labels;
+    [self setFilter:shellcore::toggleFilter([self effectiveFilter], tapped)];
 }
 
 - (void)addClicked:(id)sender {
@@ -1290,7 +1426,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     if (!self.isViewLoaded) return;
     if (_editingName) [self.view.window makeFirstResponder:_table];   // commit a pending rename first
     [self closeSearchReturningFocus:NO];   // the new playlist must not be filtered out
-    if (!shellcore::showsPlaylists(_filter)) [self setFilter:LibraryFilter::All];
+    if (!shellcore::showsPlaylists([self effectiveFilter])) [self setFilter:LibraryFilter::All];
 
     std::string name;
     try {
@@ -1342,7 +1478,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     NSInteger row = [self rowForPlaylistNamed:name];
     if (row >= 0) return row;
     if (_searchOpen) [self closeSearchReturningFocus:NO];
-    if (!shellcore::showsPlaylists(_filter)) [self setFilter:LibraryFilter::All];
+    if (!shellcore::showsPlaylists([self effectiveFilter])) [self setFilter:LibraryFilter::All];
     return [self rowForPlaylistNamed:name];
 }
 
@@ -1630,7 +1766,8 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     switch (_items[(NSUInteger)row].kind) {
         case SVRowKindLibraryHeader: return kHeaderRowHeight + (_searchOpen ? kSearchExtraHeight : 0);
         case SVRowKindSection:       return kSectionRowHeight;
-        case SVRowKindArtist:        return kArtistRowHeight;
+        case SVRowKindArtist:
+        case SVRowKindLabel:         return kArtistRowHeight;
         case SVRowKindPlaylist:      return kPlaylistRowHeight;
         default:                     return kRowHeight;
     }
@@ -1679,9 +1816,10 @@ BOOL SVWindowIsTyping(NSWindow *window) {
                 v.playlistsChip.action = @selector(chipClicked:);
                 v.artistsChip.target = self;
                 v.artistsChip.action = @selector(chipClicked:);
+                v.labelsChip.target = self;
+                v.labelsChip.action = @selector(chipClicked:);
             }
-            v.playlistsChip.chipSelected = _filter == LibraryFilter::Playlists;
-            v.artistsChip.chipSelected = _filter == LibraryFilter::Artists;
+            [self configureChips:v];
             v.searchExpanded = _searchOpen;
             if (!v.searchField.currentEditor) v.searchField.stringValue = _searchOpen ? (_query ?: @"") : @"";
             return v;
@@ -1726,7 +1864,8 @@ BOOL SVWindowIsTyping(NSWindow *window) {
             v.textField.stringValue = item.title;
             return v;
         }
-        case SVRowKindArtist: {
+        case SVRowKindArtist:
+        case SVRowKindLabel: {
             SVArtistCellView *v = [tableView makeViewWithIdentifier:@"artist" owner:self];
             if (!v) {
                 v = [[SVArtistCellView alloc] initWithFrame:NSZeroRect];
@@ -1801,7 +1940,13 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     Destination d;
     switch (item.kind) {
         case SVRowKindPlaylist: d = {DestKind::Playlist, SVToStd(item.title)}; break;
-        case SVRowKindArtist:   d = {DestKind::Artist, SVToStd(item.title)}; break;
+        case SVRowKindArtist:
+        case SVRowKindLabel:
+            // Labels open the same page; remember which row was clicked (the name can be in both lists).
+            _pickedName = [item.title copy];
+            _pickedLabel = item.kind == SVRowKindLabel;
+            d = {DestKind::Artist, SVToStd(item.title)};
+            break;
         default: return;
     }
     if (d == _reflected) return;

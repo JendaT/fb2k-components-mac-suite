@@ -51,6 +51,16 @@ NSArray<NSString *> *SVWishlistOnlyArtists(NSArray<NSString *> *libraryNames);
 /// Wishlist albums credited to the artist, or sold by the label (not on this Mac).
 NSArray<NSDictionary *> *SVWishlistAlbumsByArtist(NSString *name);
 
+/// The purchases or the wishlist hold at least one album: the lists have loaded.
+BOOL SVBandcampHasAlbums(void);
+
+/// Sellers of the purchases and the wishlist that are labels (see labelcore::labelSellers), one spelling each,
+/// first seen first. Computed again only when either list changes.
+NSArray<NSString *> *SVBandcampLabelNames(void);
+
+/// artistnames::artistKey of every artist credited on a wishlist song (the library index knows the others).
+NSSet<NSString *> *SVWishlistSongArtistKeys(void);
+
 /// First album matching an album page key (artist, title, year; see shellcore::remoteAlbumMatchesKey).
 /// The purchases first, then the wishlist.
 NSDictionary *_Nullable SVRemoteAlbumForKey(NSString *key);

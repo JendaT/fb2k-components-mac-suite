@@ -8,6 +8,7 @@
 #include "../Core/ShellCore.h"
 
 #include "../Core/WishlistCore.h"
+#include "../Artists/LabelCore.h"
 
 NSNotificationName const SVRemoteAlbumsDidChangeNotification = JL_REMOTE_ALBUMS_CHANGED_NOTIFICATION;
 NSNotificationName const SVWishlistDidChangeNotification = JL_REMOTE_WISHLIST_CHANGED_NOTIFICATION;
@@ -106,6 +107,69 @@ static NSDictionary *SVAlbumForKeyIn(NSArray<NSDictionary *> *list, const std::s
             return album;
     }
     return nil;
+}
+
+BOOL SVBandcampHasAlbums(void) {
+    return SVRemoteAlbumList().count > 0 || SVWishlistList().count > 0;
+}
+
+// Labels and wishlist song artists, worked out once per change of the two lists. Main thread.
+static void SVEnsureLabelData(NSArray<NSString *> *__autoreleasing *names, NSSet<NSString *> *__autoreleasing *credited) {
+    static NSArray *purchases, *wishlist;
+    static NSArray<NSString *> *labelNames = @[];
+    static NSSet<NSString *> *creditedKeys = [NSSet set];
+    NSArray<NSDictionary *> *p = SVRemoteAlbumList(), *w = SVWishlistList();
+    if (!(purchases && wishlist && purchases == p && wishlist == w)) {
+        purchases = p;
+        wishlist = w;
+        std::vector<labelcore::SellerAlbum> albums;
+        albums.reserve(p.count + w.count);
+        NSMutableSet<NSString *> *keys = [NSMutableSet set];
+        for (NSArray<NSDictionary *> *list in @[p, w]) {
+            for (NSDictionary *album in list) {
+                if (![album isKindOfClass:[NSDictionary class]]) continue;
+                labelcore::SellerAlbum a;
+                a.seller = SVStr(album[@"seller"]).UTF8String ?: "";
+                a.artist = SVStr(album[@"artist"]).UTF8String ?: "";
+                a.sellerIsLabel = [album[@"sellerIsLabel"] respondsToSelector:@selector(boolValue)] && [album[@"sellerIsLabel"] boolValue];
+                if ([album[@"tracks"] isKindOfClass:[NSArray class]]) {
+                    for (NSDictionary *track in album[@"tracks"]) {
+                        if (![track isKindOfClass:[NSDictionary class]]) continue;
+                        const std::string artist = SVStr(track[@"artist"]).UTF8String ?: "";
+                        a.trackArtists.push_back(artist);
+                        if (list != w) continue;
+                        for (const std::string &part : artistnames::splitArtists(artist)) {
+                            const std::string k = artistnames::artistKey(part);
+                            NSString *ks = k.empty() || artistnames::isVariousArtists(part) ? nil : [NSString stringWithUTF8String:k.c_str()];
+                            if (ks) [keys addObject:ks];
+                        }
+                    }
+                }
+                albums.push_back(std::move(a));
+            }
+        }
+        NSMutableArray<NSString *> *out = [NSMutableArray array];
+        for (const std::string &n : labelcore::labelSellers(albums).names) {
+            NSString *s = [NSString stringWithUTF8String:n.c_str()];
+            if (s) [out addObject:s];
+        }
+        labelNames = out;
+        creditedKeys = keys;
+    }
+    if (names) *names = labelNames;
+    if (credited) *credited = creditedKeys;
+}
+
+NSArray<NSString *> *SVBandcampLabelNames(void) {
+    NSArray<NSString *> *names;
+    SVEnsureLabelData(&names, nil);
+    return names;
+}
+
+NSSet<NSString *> *SVWishlistSongArtistKeys(void) {
+    NSSet<NSString *> *keys;
+    SVEnsureLabelData(nil, &keys);
+    return keys;
 }
 
 NSDictionary *SVRemoteAlbumForKey(NSString *key) {

@@ -725,6 +725,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 #### Added
 - **Wishlist**: A "Wishlist" item under Bandcamp (⌘3) opens your Bandcamp wishlist; its albums open, play and restore like purchases (never in artist Play / Shuffle), album pages name the label as a link, and artist and label pages open for names only your wishlist has.
+- **Labels filter**: A "Labels" button next to Playlists and Artists lists the record labels of your Bandcamp purchases and wishlist.
 - **Label pages**: A label lists every album you have from it, bought or downloaded, followed by its albums in your wishlist.
 - **Wishlist artists**: Artists and labels only your Bandcamp wishlist has are in the sidebar list too, marked with a small heart.
 - **Link icons**: SoundCloud and Bandcamp icons next to the name open the artist, label or album page

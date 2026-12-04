@@ -23,6 +23,10 @@ extern NSNotificationName const SVArtistLibraryDidChangeNotification;
 /// Display names, sorted by artistKey.
 @property (readonly) NSArray<NSString *> *artistNames;
 
+/// artistnames::artistKey of every artist credited on a song (not album artists, no Various Artists): a label in
+/// this set released its own music. Replaced together with artistNames.
+@property (readonly) NSSet<NSString *> *songArtistKeys;
+
 /// Owned + appears-on tracks in date/album/disc/track order.
 - (metadb_handle_list)handlesForArtist:(NSString *)name;
 

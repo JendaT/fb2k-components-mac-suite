@@ -190,5 +190,45 @@ int main() {
         std::vector<SongOrderRow> m = {{"2020", "B", 1, 3}, {"2020", "B", 0, 1}, {"2020", "B", 1, 2}, {"2020", "B", 0, 4}};
         CHECK((artistSongOrder(m) == std::vector<size_t>{1, 2, 0, 3}), "missing disc counts as disc 1");
     }
+    g_context = "label sellers";
+    {
+        using labelcore::SellerAlbum;
+        CHECK(labelcore::hasLabelWord("Quiet Records") && labelcore::hasLabelWord("Moss Recs.") && labelcore::hasLabelWord("tape-label"), "label words");
+        CHECK(labelcore::hasLabelWord("RECORDINGS of Dusk") && labelcore::hasLabelWord("Rec"), "label words: case, rec");
+        CHECK(!labelcore::hasLabelWord("Recorder Quartet") && !labelcore::hasLabelWord("Labelle") && !labelcore::hasLabelWord("Prec"), "whole words only");
+        std::vector<SellerAlbum> a = {
+            {"Dune Solo", "Dune Solo", {"Dune Solo"}, false},                         // own page
+            {"Sectio Official Music", "Sectio", {"Sectio"}, false},                   // own page, longer name
+            {"Mosswood", "Pia Lane", {"Pia Lane", "Ode"}, false},                     // sells others: b
+            {"Flag Marked", "Zed", {"Zed"}, true},                                    // marked: a
+            {"Tiny Recs.", "Tiny Recs.", {"Tiny Recs."}, false},                      // name: c
+            {"Various Artists", "Zed", {"Zed"}, false},                               // never a label
+            {"", "Ghost", {"Ghost"}, false},                                          // no seller
+            {"Bare Page", "", {}, false},                                             // nothing to compare
+            {"Mosswood", "Pia Lane", {"Pia Lane"}, false},                            // again
+            {"A Page", "Q", {"Q"}, false},                                            // "q" is not part of "apage"
+        };
+        auto l = labelcore::labelSellers(a);
+        CHECK((l.names == std::vector<std::string>{"Mosswood", "Flag Marked", "Tiny Recs.", "A Page"}), "labels, first seen first");
+        CHECK(l.keys.count("mosswood") && l.keys.count("flagmarked") && l.keys.count("tinyrecs") && !l.keys.count("dunesolo"), "label keys");
+        CHECK(!l.keys.count("sectioofficialmusic") && !l.keys.count("barepage"), "own page and unknown are not labels");
+        std::vector<SellerAlbum> mixed = {
+            {"Dune Solo", "Dune Solo", {"Dune Solo"}, false},
+            {"Dune Solo", "Comp", {"Other One"}, false},   // one album of others is enough
+        };
+        CHECK(labelcore::labelSellers(mixed).keys.count("dunesolo") == 1, "any album of others makes a label");
+        std::vector<SellerAlbum> joint = {{"Pia Lane", "Pia Lane & Ode", {"Ode"}, false}};
+        CHECK(labelcore::labelSellers(joint).names.empty(), "a joint credit names the seller");
+        CHECK(labelcore::labelSellers({}).names.empty(), "no albums");
+
+        labelcore::Labels lab = labelcore::labelSellers({
+            {"Mosswood", "Pia Lane", {"Pia Lane"}, false}, {"Zed Tapes", "Zed", {"Zed"}, true}, {"Far Label", "X", {"X"}, true}});
+        std::vector<std::string> names = {"Ada", "Mosswood", "Pia Lane", "Zed Tapes"};
+        auto sec = labelcore::sidebarSections(names, lab, {"zedtapes", "ada"});
+        CHECK((sec.artists == std::vector<std::string>{"Ada", "Pia Lane", "Zed Tapes"}), "a credited label is an artist too");
+        CHECK((sec.labels == std::vector<std::string>{"Far Label", "Mosswood", "Zed Tapes"}), "labels sorted, missing ones added");
+        auto none = labelcore::sidebarSections(names, labelcore::Labels{}, {});
+        CHECK(none.artists == names && none.labels.empty(), "no labels: everyone is an artist");
+    }
     TEST_MAIN_END();
 }

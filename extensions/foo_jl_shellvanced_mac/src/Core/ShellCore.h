@@ -296,20 +296,22 @@ inline std::vector<size_t> sidebarPlaylists(const std::vector<std::string>& name
     return out;
 }
 
-// "Your Library" filter chips. Exclusive; none selected (All) shows both.
-enum class LibraryFilter : int { All = 0, Playlists = 1, Artists = 2 };
+// "Your Library" filter chips. Exclusive; none selected (All) shows every section. The numbers are saved: never renumber.
+enum class LibraryFilter : int { All = 0, Playlists = 1, Artists = 2, Labels = 3 };
 
 inline LibraryFilter toggleFilter(LibraryFilter current, LibraryFilter tapped) {
     return current == tapped ? LibraryFilter::All : tapped;
 }
 
-inline bool showsPlaylists(LibraryFilter f) { return f != LibraryFilter::Artists; }
-inline bool showsArtists(LibraryFilter f) { return f != LibraryFilter::Playlists; }
+inline bool showsPlaylists(LibraryFilter f) { return f == LibraryFilter::All || f == LibraryFilter::Playlists; }
+inline bool showsArtists(LibraryFilter f) { return f == LibraryFilter::All || f == LibraryFilter::Artists; }
+inline bool showsLabels(LibraryFilter f) { return f == LibraryFilter::All || f == LibraryFilter::Labels; }
 
 inline LibraryFilter filterFromInt(long long v) {
     switch (v) {
         case 1: return LibraryFilter::Playlists;
         case 2: return LibraryFilter::Artists;
+        case 3: return LibraryFilter::Labels;
         default: return LibraryFilter::All;
     }
 }

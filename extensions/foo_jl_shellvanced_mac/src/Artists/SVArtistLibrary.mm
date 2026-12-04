@@ -7,6 +7,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -29,6 +30,7 @@ struct Snapshot {
     std::vector<int> handleDiscs, handleTracks;   // parallel to handles (0 = unknown)
     size_t localCount = 0;                  // handles [0, localCount) are library items, the rest streamed-only tracks
     std::map<std::string, artistindex::CoArtistInfo> coArtists;
+    std::set<std::string> songArtistKeys;   // keys of every credited song artist
 };
 
 // A streamed-only song of the Bandcamp component (local = NO), taken on the main thread.
@@ -103,6 +105,7 @@ private:
     std::shared_ptr<const Snapshot> _snapshot;
     std::unique_ptr<SVLibraryListener> _listener;
     NSArray<NSString *> *_names;
+    NSSet<NSString *> *_songArtistKeys;
     NSUInteger _generation;  // debounce token
     std::atomic<NSUInteger> _buildSerial;  // discards stale builds; read from the build queue
     dispatch_queue_t _buildQueue;
@@ -121,6 +124,7 @@ private:
 - (instancetype)init {
     if ((self = [super init])) {
         _names = @[];
+        _songArtistKeys = [NSSet set];
         _snapshot = std::make_shared<const Snapshot>();
         _buildQueue = dispatch_queue_create("foo_jl_shellvanced.artistindex", DISPATCH_QUEUE_SERIAL);
     }
@@ -141,6 +145,8 @@ private:
 - (void)remoteAlbumsDidChange:(NSNotification *)note { [self scheduleRebuild]; }
 
 - (NSArray<NSString *> *)artistNames { return _names; }
+
+- (NSSet<NSString *> *)songArtistKeys { return _songArtistKeys; }
 
 #pragma mark - Rebuild
 
@@ -230,6 +236,13 @@ private:
             }
             snap->entries = artistindex::buildIndex(rows);
             snap->coArtists = artistindex::buildCoArtists(rows);
+            for (const artistindex::TrackRow &r : rows) {
+                if (artistnames::isVariousArtists(r.artist)) continue;
+                for (const std::string &part : artistnames::splitArtists(r.artist)) {
+                    const std::string k = artistnames::artistKey(part);
+                    if (!k.empty()) snap->songArtistKeys.insert(k);
+                }
+            }
             for (size_t i = 0; i < snap->entries.size(); i++) snap->byKey[snap->entries[i].key] = i;
         } catch (...) {
             return;
@@ -238,10 +251,14 @@ private:
         NSMutableArray<NSString *> *names = [NSMutableArray arrayWithCapacity:snap->entries.size()];
         for (const auto &e : snap->entries) [names addObject:NS(e.name)];
 
+        NSMutableSet<NSString *> *credited = [NSMutableSet setWithCapacity:snap->songArtistKeys.size()];
+        for (const auto &k : snap->songArtistKeys) [credited addObject:NS(k)];
+
         dispatch_async(dispatch_get_main_queue(), ^{
             if (serial != self->_buildSerial.load()) return;  // a newer build superseded this one
             self->_snapshot = snap;
             self->_names = names;
+            self->_songArtistKeys = credited;
             [[NSNotificationCenter defaultCenter] postNotificationName:SVArtistLibraryDidChangeNotification
                                                                 object:self];
         });
