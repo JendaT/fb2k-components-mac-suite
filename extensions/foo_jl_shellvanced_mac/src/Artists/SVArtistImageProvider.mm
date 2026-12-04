@@ -635,6 +635,16 @@ static BOOL IsStrongStatusName(NSString *s) { return [s isEqualToString:@"Follow
     SVSoundCloudClient *client = [SVSoundCloudClient shared];
     NSDictionary *entry = _scMap[key];
     if (entry) {  // resolved for good: never searched again; refreshed through its id when stale
+        if ([entry[@"status"] isEqualToString:@"Probable"]) {  // may be followed by now (or the list came later)
+            [self ensureSoundCloudFollows];
+            if (scmatch::isFollowed([entry[@"id"] longLongValue], _follows)) {
+                NSMutableDictionary *followed = [entry mutableCopy];
+                followed[@"status"] = @"Followed";
+                _scMap[key] = entry = followed;
+                [self saveSoundCloudMap];
+                [self reloadBestForName:name key:key];
+            }
+        }
         [self maybeRefreshSoundCloudForName:name key:key];
         [self maybeFetchOEmbedForName:name key:key spotifyId:entry[@"spotifyId"]];
         return;

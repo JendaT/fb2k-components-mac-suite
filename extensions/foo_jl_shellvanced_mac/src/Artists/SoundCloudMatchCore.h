@@ -253,6 +253,12 @@ inline int pickFollowed(const std::string& artist, const std::vector<Profile>& f
     return (int)best;
 }
 
+inline bool isFollowed(long long id, const std::vector<Profile>& follows) {
+    if (id == 0) return false;
+    for (const Profile& f : follows) if (f.id == id) return true;
+    return false;
+}
+
 // Search results that match the name (search order kept), at most 4, plus `followed` ones not yet present,
 // sorted by followers (stable: ties keep their order).
 inline std::vector<Profile> searchCandidates(const std::string& artist, const std::vector<Profile>& results,

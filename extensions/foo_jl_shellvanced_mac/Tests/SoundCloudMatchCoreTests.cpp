@@ -81,6 +81,7 @@ int main() {
         CHECK_EQ(pickFollowed("Alice D", ex), 1, "one exact-name wins over bigger");
         std::vector<Profile> ex2 = {P(1, "a", "Alice D", 10), P(2, "b", "ALICE D", 50), P(3, "c", "Alice D Rec", 7)};
         CHECK_EQ(pickFollowed("Alice D", ex2), 1, "two exact: most followed of all");
+        CHECK(isFollowed(2, ex2) && !isFollowed(9, ex2) && !isFollowed(0, {P(0, "", "", 0)}), "followed by id");
     }
 
     g_context = "decide";
