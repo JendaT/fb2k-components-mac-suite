@@ -33,7 +33,7 @@ BOOL SVWishlistAvailable(void);
 BOOL SVWishlistPageAvailable(void);
 
 /// Wishlist album dictionaries (immutable snapshot), @[] when absent. Never mix these into the purchases:
-/// the artist index, the artist list and Play / Shuffle of an artist read SVRemoteAlbumList() only.
+/// the artist index and Play / Shuffle of an artist read SVRemoteAlbumList() only.
 NSArray<NSDictionary *> *SVWishlistList(void);
 
 /// Asks the wishlist service to refresh when its albums are old. Call when its page opens, never from the change notification.
@@ -44,6 +44,12 @@ NSString *_Nullable SVWishlistNameForArtist(NSString *name);
 
 /// How many wishlist albums (not on this Mac) list `name` as artist, song artist or seller.
 NSUInteger SVWishlistCountForArtist(NSString *name);
+
+/// Artists only the wishlist has (no labels or compilations), without those in `libraryNames`.
+NSArray<NSString *> *SVWishlistOnlyArtists(NSArray<NSString *> *libraryNames);
+
+/// Wishlist albums credited to the artist (not on this Mac).
+NSArray<NSDictionary *> *SVWishlistAlbumsByArtist(NSString *name);
 
 /// First album matching an album page key (artist, title, year; see shellcore::remoteAlbumMatchesKey).
 /// The purchases first, then the wishlist.

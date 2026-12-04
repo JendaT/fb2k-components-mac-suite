@@ -15,7 +15,7 @@ Extends `2026-12-03-bandcamp-design.md`, whose wishlist non-goal is dropped (use
 Adding or removing wishlist items (done on Bandcamp), buying, downloading, better quality than 128 kbps.
 
 ## Anti-goals
-- Wishlist songs in the library's artist list, in Play / Shuffle of an artist, or in album counts.
+- Wishlist songs in Play / Shuffle of an artist or in album counts. (The artist list shows wishlist-only artists with a heart: user's decision, 2026-12-04.)
 - A wishlist failure breaking the purchases.
 
 ## Measured facts (2026-12-04, no login, public pages)

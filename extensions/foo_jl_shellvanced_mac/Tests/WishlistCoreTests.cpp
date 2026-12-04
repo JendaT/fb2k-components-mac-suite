@@ -51,6 +51,25 @@ static void testKnownNameFor() {
     CHECK(knownNameFor("Mira Vale", onMac).empty(), "an album already on this Mac gives no wishlist name");
 }
 
+static void testArtistsOnlyInWishlist() {
+    g_context = "artistsOnlyInWishlist";
+    const std::vector<Entry> list = {
+        entry("Mira Vale", "Quiet Records", {"Mira Vale", "Mira Vale"}),
+        entry("Jon Doe & MIRA VALE (Live in Oslo & Bergen)", "Jon Doe", {"Jon Doe & MIRA VALE (Live in Oslo & Bergen)"}),
+        entry("Various Artists", "Quiet Records", {"Solo Act"}),
+        entry("Compiled by Ann Lee", "Quiet Records", {"Solo Act", "Other Act"}),
+        entry("Quiet Records", "Quiet Records", {"Quiet Records"}),
+        entry("Owned Artist", "Quiet Records", {"Owned Artist"}),
+        entry("On This Mac", "Quiet Records", {"On This Mac"}, true),
+    };
+    const std::vector<std::string> names = artistsOnlyInWishlist(list, {artistnames::artistKey("owned artist")});
+    CHECK(names == (std::vector<std::string>{"Mira Vale", "Jon Doe"}),
+          "album artists credited on a song, once each: no labels, compilers, bracketed text, library artists or local albums");
+    CHECK(artistsOnlyInWishlist({}, {}).empty(), "empty wishlist");
+    CHECK(albumsBy("mira vale", list) == (std::vector<size_t>{0, 1}), "albums credited to the artist");
+    CHECK(albumsBy("On This Mac", list).empty(), "not the albums on this Mac");
+}
+
 static void testLabelToShow() {
     g_context = "labelToShow";
     CHECK(labelToShow("Mira Vale", "Quiet Label") == "Quiet Label", "a label that differs");
@@ -96,6 +115,7 @@ static void testHomeRows() {
 int main() {
     testCountFor();
     testKnownNameFor();
+    testArtistsOnlyInWishlist();
     testLabelToShow();
     testSubtitle();
     testHomeRows();

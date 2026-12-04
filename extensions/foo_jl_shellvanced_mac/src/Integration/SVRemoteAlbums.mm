@@ -44,11 +44,16 @@ void SVWishlistRefreshIfStale(void) {
     } catch (...) {}
 }
 
-// Names of the wishlist albums, for the pure rules in WishlistCore.h.
-static std::vector<wishlistcore::Entry> SVWishlistEntries(void) {
-    std::vector<wishlistcore::Entry> out;
-    for (NSDictionary *album in SVWishlistList()) {
-        if (![album isKindOfClass:[NSDictionary class]]) continue;
+// Names of the wishlist albums (one per list element), for the pure rules in WishlistCore.h. Main thread; kept until the list changes.
+static const std::vector<wishlistcore::Entry> &SVWishlistEntries(void) {
+    static NSArray *source;
+    static std::vector<wishlistcore::Entry> out;
+    NSArray<NSDictionary *> *list = SVWishlistList();
+    if (source && source == list) return out;
+    source = list;
+    out.clear();
+    for (NSDictionary *album in list) {
+        if (![album isKindOfClass:[NSDictionary class]]) { out.emplace_back(); continue; }
         wishlistcore::Entry e;
         e.artist = SVStr(album[@"artist"]).UTF8String ?: "";
         e.seller = SVStr(album[@"seller"]).UTF8String ?: "";
@@ -70,6 +75,26 @@ NSString *SVWishlistNameForArtist(NSString *name) {
 NSUInteger SVWishlistCountForArtist(NSString *name) {
     if (name.length == 0) return 0;
     return wishlistcore::countFor(name.UTF8String ?: "", SVWishlistEntries());
+}
+
+NSArray<NSString *> *SVWishlistOnlyArtists(NSArray<NSString *> *libraryNames) {
+    std::set<std::string> keys;
+    for (NSString *n in libraryNames) keys.insert(artistnames::artistKey(n.UTF8String ?: ""));
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (const std::string &n : wishlistcore::artistsOnlyInWishlist(SVWishlistEntries(), keys)) {
+        NSString *s = [NSString stringWithUTF8String:n.c_str()];
+        if (s) [out addObject:s];
+    }
+    return out;
+}
+
+NSArray<NSDictionary *> *SVWishlistAlbumsByArtist(NSString *name) {
+    if (name.length == 0) return @[];
+    NSArray<NSDictionary *> *list = SVWishlistList();
+    NSMutableArray<NSDictionary *> *out = [NSMutableArray array];
+    for (size_t i : wishlistcore::albumsBy(name.UTF8String ?: "", SVWishlistEntries()))
+        if (i < list.count) [out addObject:list[i]];
+    return out;
 }
 
 static NSDictionary *SVAlbumForKeyIn(NSArray<NSDictionary *> *list, const std::string &k) {

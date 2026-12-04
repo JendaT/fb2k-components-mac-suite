@@ -26,6 +26,7 @@
 #import "SVArtistPhotoResolver.h"
 #import "SVSpotifyClient.h"
 #import "SVSoundCloudClient.h"
+#include "../Integration/SVRemoteAlbums.h"
 #include "SoundCloudMatchCore.h"
 #include "../Core/BrandLinkCore.h"
 #include "../Integration/ShellConfig.h"
@@ -469,6 +470,16 @@ static SVArtistEvidence *EvidenceFor(NSString *name) {
     e.userTitles = [lib userTitlesForArtist:name];
     e.coArtistKeys = [lib coArtistKeysForArtist:name];
     e.collabStrings = [lib collabStringsForArtist:name];
+    if (e.userTitles.count == 0) {   // known only from the wishlist: its titles tell artists of one name apart
+        NSMutableArray<NSString *> *albums = [NSMutableArray array], *titles = [NSMutableArray array];
+        for (NSDictionary *a in SVWishlistAlbumsByArtist(name)) {
+            if ([a[@"title"] isKindOfClass:[NSString class]]) { [albums addObject:a[@"title"]]; [titles addObject:a[@"title"]]; }
+            if (![a[@"tracks"] isKindOfClass:[NSArray class]]) continue;
+            for (NSDictionary *t in a[@"tracks"])
+                if ([t isKindOfClass:[NSDictionary class]] && [t[@"title"] isKindOfClass:[NSString class]]) [titles addObject:t[@"title"]];
+        }
+        if (titles.count) { e.albumTitles = albums; e.userTitles = titles; }
+    }
     return e;
 }
 
@@ -1026,6 +1037,16 @@ static const unsigned long long kLogKeepBytes = 512 * 1024;
     // Probe several tracks (newest album first, one per album): the newest release often has no art, or an
     // empty album tag leaves no "newest album" at all.
     metadb_handle_list handles = [[SVArtistLibrary shared] coverProbeHandlesForArtist:name];
+    if (handles.get_count() == 0) {   // known only from the wishlist: the covers of its albums
+        for (NSDictionary *a in SVWishlistAlbumsByArtist(name)) {
+            NSArray *tracks = [a[@"tracks"] isKindOfClass:[NSArray class]] ? a[@"tracks"] : @[];
+            NSDictionary *first = [tracks.firstObject isKindOfClass:[NSDictionary class]] ? tracks.firstObject : nil;
+            NSString *path = [first[@"path"] isKindOfClass:[NSString class]] ? first[@"path"] : nil;
+            if (path.length == 0) continue;
+            try { handles.add_item(metadb::get()->handle_create(path.UTF8String, 0)); } catch (...) {}
+            if (handles.get_count() == 3) break;
+        }
+    }
     // No handles = snapshot not built yet / artist not indexed: only the 60 s path, never session-long.
     if (handles.get_count() == 0) { [self finishKey:key name:name source:nil cache:NO]; return; }
     [_workQueue addOperationWithBlock:^{

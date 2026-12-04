@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,6 +68,60 @@ inline std::string knownNameFor(const std::string& name, const std::vector<Entry
         if (!s.empty()) return s;
     }
     return std::string();
+}
+
+namespace detail {
+
+// `credit` without its bracketed parts ("JaguarTree (Merkaba Music)" -> "JaguarTree").
+inline std::string withoutBrackets(const std::string& credit) {
+    std::string out;
+    int depth = 0;
+    for (char c : credit) {
+        if (c == '(' || c == '[') depth++;
+        else if ((c == ')' || c == ']') && depth > 0) depth--;
+        else if (depth == 0) out += c;
+    }
+    return artistnames::detail::trim(out);
+}
+
+// "Quiet Records", "Quiet Recordings": a label's own name.
+inline bool isLabelName(const std::string& name) {
+    const std::string l = artistnames::detail::lowerAscii(name);
+    const size_t sp = l.find_last_of(' ');
+    const std::string last = sp == std::string::npos ? std::string() : l.substr(sp + 1);
+    return last == "records" || last == "recordings";
+}
+
+} // namespace detail
+
+// Artists known only from the wishlist, for the sidebar's artist list: the album artists credited on at least one
+// song of their album (so no labels, "Various Artists" or "Compiled by ..."), not on this Mac and not in
+// `libraryKeys` (artistnames::artistKey). One name per key, in wishlist order.
+inline std::vector<std::string> artistsOnlyInWishlist(const std::vector<Entry>& entries, const std::set<std::string>& libraryKeys) {
+    std::vector<std::string> out;
+    std::set<std::string> seen = libraryKeys;
+    for (const Entry& e : entries) {
+        if (e.matched) continue;
+        std::set<std::string> songKeys;
+        for (const std::string& t : e.trackArtists)
+            for (const std::string& part : artistnames::splitArtists(t)) songKeys.insert(artistnames::artistKey(part));
+        for (const std::string& part : artistnames::splitArtists(detail::withoutBrackets(e.artist))) {
+            const std::string key = artistnames::artistKey(part);
+            if (key.empty() || artistnames::isVariousArtists(part) || detail::isLabelName(part) || !songKeys.count(key)) continue;
+            if (seen.insert(key).second) out.push_back(part);
+        }
+    }
+    return out;
+}
+
+// Indexes of the wishlist albums credited to `name` (not on this Mac; a label's albums by others do not count).
+inline std::vector<size_t> albumsBy(const std::string& name, const std::vector<Entry>& entries) {
+    std::vector<size_t> out;
+    const std::string want = artistnames::artistKey(name);
+    if (want.empty()) return out;
+    for (size_t i = 0; i < entries.size(); i++)
+        if (!entries[i].matched && !detail::spellingIn(want, entries[i].artist).empty()) out.push_back(i);
+    return out;
 }
 
 // The label to show next to an album's artist: the seller, unless it is empty or is the artist

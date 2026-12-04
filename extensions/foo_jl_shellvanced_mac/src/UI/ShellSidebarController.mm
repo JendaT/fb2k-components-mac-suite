@@ -520,9 +520,23 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
 // delivers the photo.
 @interface SVArtistCellView : NSTableCellView
 @property (nonatomic, copy, nullable) NSString *artistName;
+@property (nonatomic) BOOL wishlistOnly;   // small heart at the end of the row
 @end
 
-@implementation SVArtistCellView
+@implementation SVArtistCellView {
+    NSImageView *_heart;
+    NSLayoutConstraint *_nameToEdge, *_nameToHeart;
+}
+
+- (void)setWishlistOnly:(BOOL)wishlistOnly {
+    _wishlistOnly = wishlistOnly;
+    _heart.hidden = !wishlistOnly;
+    // The old rule goes off before the new one comes on.
+    (wishlistOnly ? _nameToEdge : _nameToHeart).active = NO;
+    (wishlistOnly ? _nameToHeart : _nameToEdge).active = YES;
+    self.toolTip = wishlistOnly ? @"In your Bandcamp wishlist" : nil;
+}
+
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
@@ -542,15 +556,28 @@ typedef NS_ENUM(NSInteger, SVRowKind) {
         [name setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
         self.textField = name;
 
+        // No tint: a template image follows the row's own text colour, also when the row is selected.
+        _heart = [NSImageView imageViewWithImage:[[NSImage imageWithSystemSymbolName:@"heart.fill" accessibilityDescription:@"In your Bandcamp wishlist"]
+            imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightRegular]]];
+        _heart.translatesAutoresizingMaskIntoConstraints = NO;
+        _heart.alphaValue = 0.45;
+        _heart.hidden = YES;
+        [_heart setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+
         [self addSubview:photo];
         [self addSubview:name];
+        [self addSubview:_heart];
+        _nameToEdge = [name.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8];
+        _nameToHeart = [name.trailingAnchor constraintEqualToAnchor:_heart.leadingAnchor constant:-6];
         [NSLayoutConstraint activateConstraints:@[
             [photo.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
             [photo.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [photo.widthAnchor constraintEqualToConstant:kArtistPhotoSize],
             [photo.heightAnchor constraintEqualToConstant:kArtistPhotoSize],
             [name.leadingAnchor constraintEqualToAnchor:photo.trailingAnchor constant:8],
-            [name.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            _nameToEdge,
+            [_heart.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-10],
+            [_heart.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [name.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         ]];
     }
@@ -682,6 +709,12 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
     NSArray<NSString *> *_foldedArtists;    // case/accent-folded names, parallel to _keyedNames
     std::vector<std::string> _artistKeys;   // artistnames::artistKey, parallel to _keyedNames
 
+    // The artist list: the library's names and those only the wishlist has (see listedArtists)
+    NSArray<NSString *> *_mergedFrom;       // the library's list the merge was made for
+    NSArray<NSString *> *_mergedArtists;
+    NSSet<NSString *> *_wishlistOnly;
+    BOOL _wishlistChanged;
+
     // Drag payload cache (keyed by pasteboard changeCount)
     NSInteger _dragChangeCount;
     NSDictionary *_dragRows;
@@ -788,6 +821,8 @@ NSArray<NSURL*>* SVReadFileURLs(NSPasteboard* pb) {
                                                  name:SVArtistLibraryDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(artistImagesDidChange:)
                                                  name:SVArtistImagesDidChangeNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(wishlistDidChange:)
+                                                 name:SVWishlistDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playlistMosaicDidChange:)
                                                  name:SVPlaylistMosaicDidChangeNotification object:nil];
 
@@ -869,6 +904,35 @@ BOOL SVWindowIsTyping(NSWindow *window) {
     [self reloadPlaylists];   // rebuilds every section; deferred while a rename is typed
 }
 
+// Posted often while the wishlist loads: the list is rebuilt only when a name came or went.
+- (void)wishlistDidChange:(NSNotification *)note {
+    NSArray<NSString *> *before = _mergedArtists;
+    _wishlistChanged = YES;
+    if (![[self listedArtists] isEqualToArray:before ?: @[]]) [self reloadPlaylists];
+}
+
+// The library's artists with those only the wishlist has, sorted together. The same array until either changes.
+- (NSArray<NSString *> *)listedArtists {
+    NSArray<NSString *> *library = [SVArtistLibrary shared].artistNames ?: @[];
+    if (_mergedArtists && _mergedFrom == library && !_wishlistChanged) return _mergedArtists;
+    _wishlistChanged = NO;
+    _mergedFrom = library;
+    // Nothing from the wishlist until the library's own list is there: at startup it would name everyone.
+    NSArray<NSString *> *extra = library.count ? SVWishlistOnlyArtists(library) : @[];
+    _wishlistOnly = [NSSet setWithArray:extra];
+    if (extra.count == 0) return _mergedArtists = library;
+    std::vector<std::pair<std::string, NSString *>> rows;
+    for (NSString *n in library) rows.emplace_back(artistnames::artistKey(SVToStd(n)), n);
+    const size_t own = rows.size();
+    for (NSString *n in extra) rows.emplace_back(artistnames::artistKey(SVToStd(n)), n);
+    auto byKey = [](const auto &a, const auto &b) { return a.first < b.first; };
+    std::sort(rows.begin() + own, rows.end(), byKey);
+    std::inplace_merge(rows.begin(), rows.begin() + own, rows.end(), byKey);
+    NSMutableArray<NSString *> *merged = [NSMutableArray arrayWithCapacity:rows.size()];
+    for (const auto &r : rows) [merged addObject:r.second];
+    return _mergedArtists = merged;
+}
+
 #pragma mark Items
 
 - (NSArray<SVSidebarItem *> *)buildItems {
@@ -944,7 +1008,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
 
 - (void)appendArtistItems:(NSMutableArray<SVSidebarItem *> *)items query:(NSString *)foldedQuery showSection:(BOOL)showSection {
     // First touch of the singleton happens here, from UI creation (not static init).
-    NSArray<NSString *> *names = [SVArtistLibrary shared].artistNames;
+    NSArray<NSString *> *names = [self listedArtists];
     const BOOL searching = foldedQuery.length > 0;
     NSUInteger firstRow = items.count;
     if (showSection && !searching) [items addObject:[SVSidebarItem itemWithKind:SVRowKindSection title:@"Artists"]];
@@ -1165,6 +1229,12 @@ BOOL SVWindowIsTyping(NSWindow *window) {
             case DestKind::Visualizer:
                 break;   // album, Now Playing and Visualizer pages have no sidebar row
         }
+    }
+    if (d.kind == DestKind::Artist) {   // a wishlist artist's page can carry another spelling of the name
+        const std::string want = artistnames::artistKey(d.name);
+        for (NSUInteger i = 0; i < _items.count && !want.empty(); i++)
+            if (_items[i].kind == SVRowKindArtist && [_wishlistOnly containsObject:_items[i].title] &&
+                artistnames::artistKey(SVToStd(_items[i].title)) == want) return (NSInteger)i;
     }
     return -1;
 }
@@ -1663,6 +1733,7 @@ BOOL SVWindowIsTyping(NSWindow *window) {
                 v.identifier = @"artist";
             }
             v.artistName = item.title;
+            v.wishlistOnly = [_wishlistOnly containsObject:item.title];
             v.textField.stringValue = item.title;
             v.imageView.image = [SVArtistCellView placeholderPhoto];
             v.imageView.contentTintColor = [NSColor tertiaryLabelColor];
