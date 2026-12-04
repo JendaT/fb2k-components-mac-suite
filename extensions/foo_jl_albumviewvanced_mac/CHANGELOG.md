@@ -9,6 +9,7 @@
 - **Open-album handler**: Hosts (ShellVanced) can open an album page on click; double-click plays, cards stay draggable.
 - **Bandcamp albums**: `setRemoteSource:` shows the Bandcamp component's purchases as their own page (search by title and artist, status text when empty, refreshed when shown).
 - **Artist pages**: With the Bandcamp component, unmatched purchases are added and missing streamed songs appear in the local album.
+- **Faster opening**: In ShellVanced an album opens on the first click without waiting for a double-click; a double-click opens and plays it.
 - **Preload**: Clicking or playing an album preloads its streamed songs.
 
 ### Changed

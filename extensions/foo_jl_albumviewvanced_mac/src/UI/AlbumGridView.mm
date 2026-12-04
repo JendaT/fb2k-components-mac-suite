@@ -120,7 +120,7 @@ static inline CGFloat contentWidthForView(CGFloat viewWidth) {
     NSPoint   _mouseDownPoint;
     BOOL      _dragInitiated;
     NSInteger _pressAlbumIndex;     // hosted mode: album pressed, opened on mouseUp
-    NSUInteger _openToken;          // generation token for the delayed (cancelable) open
+    NSUInteger _openToken;          // generation token for the pending open
 
     // Delayed expand/collapse (to avoid expand on double-click)
     NSTimer  *_expandTimer;
@@ -840,6 +840,27 @@ typedef struct {
     _openToken++;
 }
 
+// The second press of a double-click lands on the page that just opened, so it is taken here.
+// Any other press ends the watch and goes its normal way.
+- (void)_playOnSecondClick:(AlbumItem *)album {
+    NSWindow *window = self.window;
+    id<AlbumGridViewDelegate> delegate = _delegate;   // kept: the opened page may replace this grid
+    __block id monitor = nil;
+    monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event) {
+        // Removing the monitor can free this block: take what is needed first.
+        AlbumGridView *grid = self;
+        id<AlbumGridViewDelegate> target = delegate;
+        AlbumItem *played = album;
+        const BOOL second = event.clickCount == 2 && event.window == window;
+        id ended = monitor;
+        monitor = nil;
+        if (ended) [NSEvent removeMonitor:ended];
+        if (!second) return event;
+        [target albumGridView:grid wantsPlayAlbum:played];
+        return nil;
+    }];
+}
+
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     if (!self.window) [self _cancelPendingOpen];
@@ -887,7 +908,7 @@ typedef struct {
     _dragInitiated = NO;
     _pressAlbumIndex = NSNotFound;
 
-    // Any new press cancels a pending delayed open.
+    // Any new press cancels a pending open.
     [self _cancelPendingOpen];
 
     // Hosted mode: double-click on a card plays it (the pending open was just cancelled).
@@ -959,7 +980,7 @@ typedef struct {
         [_delegate albumGridView:self didPressAlbum:_albums[hit.albumIndex]];
 
     if (_openAlbumHandler) {
-        // Hosted mode: select now; mouseUp schedules the open (cancelable by a double-click).
+        // Hosted mode: select now; mouseUp opens it.
         [self _cancelExpandTimer];
         _selectedAlbumIndex = hit.albumIndex;
         _selectedTrackIndex = NSNotFound;
@@ -1013,7 +1034,7 @@ typedef struct {
 }
 
 - (void)mouseUp:(NSEvent *)event {
-    // Hosted mode: the first click already opened the album; double-click never plays.
+    // Hosted mode: the first click opens the album at once; a second one in time plays it.
     if (_openAlbumHandler) {
         NSInteger pressed = _pressAlbumIndex;
         _pressAlbumIndex = NSNotFound;
@@ -1024,8 +1045,8 @@ typedef struct {
         AlbumItem *album = _albums[pressed];
         NSUInteger token = ++_openToken;
         __weak AlbumGridView *weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([NSEvent doubleClickInterval] * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        [self _playOnSecondClick:album];
+        dispatch_async(dispatch_get_main_queue(), ^{
             AlbumGridView *strongSelf = weakSelf;
             if (!strongSelf || strongSelf->_openToken != token || !strongSelf->_openAlbumHandler) return;
             strongSelf->_openAlbumHandler(album);
