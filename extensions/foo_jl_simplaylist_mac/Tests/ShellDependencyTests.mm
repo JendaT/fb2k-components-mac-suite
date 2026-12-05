@@ -447,7 +447,7 @@ int main() {
         CHECK(shellSetConfirmText(offers, kShellRepository, "~/Library/foobar2000-v2/user-components") ==
                   "JL Shell 0.2.0: foo_jl_shell.fb2k-component, 1.6 MB, release shell-v0.2.0\n"
                   "Album Art 1.2.0 (replaces 1.0.1): foo_jl_album_art.fb2k-component, 0.8 MB, release albumart-v1.2.0\n"
-                  "Playback Controls: no published release found; not installed this time.\n"
+                  "Playback Controls: its release could not be found or reached; not installed this time.\n"
                   "\nDownloads each from its GitHub release of JendaT/fb2k-components-mac-suite, checks it against the "
                   "release's SHA-256 checksum and installs it to ~/Library/foobar2000-v2/user-components.\n\n"
                   "foobar2000 then needs a restart to load them.",

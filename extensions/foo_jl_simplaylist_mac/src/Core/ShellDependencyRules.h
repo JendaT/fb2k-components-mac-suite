@@ -289,7 +289,7 @@ inline std::string shellSetConfirmButton(const std::vector<ShellSetOffer> &offer
 }
 
 // One line per member (its version, what it replaces, the asset, its size and the release's tag; or that no release was
-// found, review Q1), then where it comes from and goes, then the restart.
+// found or reached, review Q1), then where it comes from and goes, then the restart.
 inline std::string shellSetConfirmText(const std::vector<ShellSetOffer> &offers, const std::string &repository,
                                        const std::string &folder) {
     std::string text;
@@ -298,7 +298,7 @@ inline std::string shellSetConfirmText(const std::vector<ShellSetOffer> &offers,
         if (offer.member >= kShellSetSize) continue;
         const ShellSetMember &member = kShellSet[offer.member];
         if (!offer.found) {
-            text += std::string(member.displayName) + ": no published release found; not installed this time.\n";
+            text += std::string(member.displayName) + ": its release could not be found or reached; not installed this time.\n";
             continue;
         }
         installs++;
