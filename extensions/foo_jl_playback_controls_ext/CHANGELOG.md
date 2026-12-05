@@ -4,7 +4,7 @@ All notable changes to Playback Controls will be documented in this file.
 
 ## [0.2.0] - 2026-12-05
 
-The first published release: it also contains 0.1.0 below, which was not released on its own.
+The first published release: it also contains 0.1.0 (listed in the changelog), which was not released on its own.
 
 ### Added
 - **JL Shell**: Stacked layout in the shell's player bar, track name above the controls.
