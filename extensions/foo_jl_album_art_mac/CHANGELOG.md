@@ -2,7 +2,9 @@
 
 All notable changes to Album Art (Extended) will be documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-05
+
+Also contains 1.1.0 and 1.0.2 below, which were not released on their own.
 
 ### Added
 - **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, a swipe or the arrow keys (Tab to the panel, which then shows a focus ring around the cover; a click leaves keyboard focus in the playlist); Slideshow on by default.
@@ -10,6 +12,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Now Playing**: in JL Shell's Now Playing page the Hero view follows the playing track.
 
 ### Changed
+- **Requires macOS 12**: 1.0.1 ran on macOS 11.
 - **Default view**: Hero for every panel without parameters that hasn't chosen one; a panel with `type=` keeps Classic unless `view=hero` is given; Classic View is in the right-click menu.
 
 ### Fixed

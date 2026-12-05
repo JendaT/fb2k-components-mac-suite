@@ -22,8 +22,8 @@
 #define SCROBBLE_VERSION_INT 141
 
 // Album Art (Extended)
-#define ALBUMART_VERSION "1.1.0"
-#define ALBUMART_VERSION_INT 110
+#define ALBUMART_VERSION "1.2.0"
+#define ALBUMART_VERSION_INT 120
 
 // Artist Biography
 #define BIOGRAPHY_VERSION "1.1.0"
