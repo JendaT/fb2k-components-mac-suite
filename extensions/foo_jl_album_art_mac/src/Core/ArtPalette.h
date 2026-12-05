@@ -45,11 +45,13 @@
 //     secondaryText L 0.82, C min(.20Cd, .03)   L 0.40,  C min(.30Cd, .04)
 //     band L        0.20 (the base) to 0.40     0.84 to 0.955 (the base)
 //     band C        at most 0.10                at most 0.06
-//     wash          L 0.55, C min(Cd, .12)      L 0.74,  C min(Cd, .10)
-//     washTopAlpha  cap 0.22                    cap 0.18
+//     wash          L 0.45, C min(1.8Cd, .16)   L 0.74,  C min(1.8Cd, .14)
+//     washTopAlpha  cap 0.45                    cap 0.30
 //
-//     washFloorAlpha = 0.35 x washTopAlpha. A neutral or invalid palette
-//     halves washTopAlpha after the wash contrast step below.
+//     The wash boosts the dominant's chroma by 1.8 (kWashChromaBoost), as
+//     most covers' dominant is muted. washFloorAlpha = 0.6 x washTopAlpha. A
+//     neutral or invalid palette halves washTopAlpha after the wash contrast
+//     step below.
 //     The band starts at the base: a dark cover in the dark scheme maps to a
 //     faint glow just above the base, never a halo darker than it, and a white
 //     cover in the light scheme fades into the base.
@@ -153,6 +155,8 @@ inline constexpr double kTextStepL = 0.01;
 inline constexpr int kTextMaxSteps = 30;
 inline constexpr double kGamutEpsilon = 1e-6;
 inline constexpr int kGamutSteps = 16;
+inline constexpr double kWashChromaBoost = 1.8;
+inline constexpr double kWashFloorShare = 0.6;
 
 inline double clamp01(double x) {
     if (!(x > 0)) return 0;  // also NaN
@@ -311,9 +315,9 @@ struct SchemeSpec {
 };
 
 inline constexpr SchemeSpec kDarkSpec{false, 0.20, 0.35, 0.04, 0.98, 0.10, 0.01, 0.82, 0.20, 0.03,
-                                      0.40,  0.10, 0.55, 0.12, 22};
+                                      0.40,  0.10, 0.45, 0.16, 45};
 inline constexpr SchemeSpec kLightSpec{true, 0.955, 0.25, 0.03, 0.22, 0.20, 0.03, 0.40, 0.30, 0.04,
-                                       0.84, 0.06,  0.74, 0.10, 18};
+                                       0.84, 0.06,  0.74, 0.14, 30};
 
 inline Scheme makeScheme(const SchemeSpec& spec, double hue, double chroma, bool neutral) {
     Scheme s;
@@ -328,12 +332,12 @@ inline Scheme makeScheme(const SchemeSpec& spec, double hue, double chroma, bool
     s.secondaryText = textColour(spec.secondaryL, std::min(spec.secondaryK * chroma, spec.secondaryCap), hue, away,
                                  kSecondaryContrast, behind);
 
-    s.wash = fromOKLCh(spec.washL, std::min(chroma, spec.washCap), hue);
+    s.wash = fromOKLCh(spec.washL, std::min(kWashChromaBoost * chroma, spec.washCap), hue);
     int percent = spec.washAlphaCapPercent;
     while (percent > 0 && !washReadable(s.wash, percent / 100.0, spec.light)) --percent;
     s.washTopAlpha = percent / 100.0;
     if (neutral) s.washTopAlpha *= 0.5;
-    s.washFloorAlpha = 0.35 * s.washTopAlpha;
+    s.washFloorAlpha = kWashFloorShare * s.washTopAlpha;
     return s;
 }
 
