@@ -56,6 +56,8 @@ typeset -A COMPONENT_MAP=(
     ["jl_levelmeter"]="foo_jl_levelmeter_mac"
     ["shell"]="foo_jl_shell_mac"
     ["jl_shell"]="foo_jl_shell_mac"
+    ["playback_controls"]="foo_jl_playback_controls_ext"
+    ["playback-controls"]="foo_jl_playback_controls_ext"
 )
 
 # Version constant mapping in shared/version.h
@@ -91,6 +93,8 @@ typeset -A VERSION_MAP=(
     ["jl_levelmeter"]="LEVELMETER_VERSION"
     ["shell"]="SHELL_VERSION"
     ["jl_shell"]="SHELL_VERSION"
+    ["playback_controls"]="PLAYBACK_CONTROLS_VERSION"
+    ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
 )
 
 # Display names for release titles
@@ -126,6 +130,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["jl_levelmeter"]="Level Meter"
     ["shell"]="JL Shell"
     ["jl_shell"]="JL Shell"
+    ["playback_controls"]="Playback Controls"
+    ["playback-controls"]="Playback Controls"
 )
 
 show_help() {
@@ -145,6 +151,7 @@ show_help() {
     echo "  spectrogram   - Spectrogram"
     echo "  levelmeter    - Level Meter (peak / RMS / loudness / VU)"
     echo "  shell         - JL Shell (experimental; never marked Latest)"
+    echo "  playback-controls - Playback Controls (transport, volume and track info)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"
@@ -296,6 +303,11 @@ fi
 if [ "$COMPONENT" = "levelmeter" ] || [ "$COMPONENT" = "jl_levelmeter" ]; then
     COMPONENT_FILE="foo_jl_levelmeter.fb2k-component"
     TAG_NAME="levelmeter-v${VERSION}"
+fi
+
+if [ "$COMPONENT" = "playback_controls" ] || [ "$COMPONENT" = "playback-controls" ]; then
+    COMPONENT_FILE="foo_jl_playback_controls.fb2k-component"
+    TAG_NAME="playback-controls-v${VERSION}"
 fi
 
 if [ "$COMPONENT" = "shell" ] || [ "$COMPONENT" = "jl_shell" ]; then
