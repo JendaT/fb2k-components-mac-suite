@@ -764,7 +764,9 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 ## Playback Controls
 
-### [Unreleased]
+### [0.2.0] - 2026-12-05
+
+The first published release; also contains 0.1.0, which was not released on its own.
 
 #### Added
 - **JL Shell**: stacked layout in the shell's player bar, track name above the controls
