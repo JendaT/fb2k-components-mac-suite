@@ -199,23 +199,33 @@ struct ComponentVersionEntry {
     std::string version;
 };
 
-// N14: the loaded shell's version, from the entry whose file name is foo_jl_shell (any ASCII case, with or without a
-// folder before it or an extension after it). What the host reports as the file name on the Mac is unverified, so
-// no match, or an empty version, means the version is unknown, and what goes by it falls back to whether jl_shell
-// resolves.
-inline std::optional<std::string> shellVersionFrom(const std::vector<ComponentVersionEntry> &entries) {
+// A component's entry among the componentversion entries (P14, review I6/M8): the entries whose file name is
+// `componentFile` (any ASCII case, with or without a folder before it or an extension after it). nullopt when none is;
+// the first non-empty version among them; "" when every matching entry's version is empty (loaded, version unknown).
+inline std::optional<std::string> componentVersionFrom(const std::vector<ComponentVersionEntry> &entries,
+                                                       const char *componentFile) {
     using namespace shell_trial_detail;
-    const size_t length = std::char_traits<char>::length(kShellComponentFile);
+    const size_t length = std::char_traits<char>::length(componentFile);
+    std::optional<std::string> found;
     for (const ComponentVersionEntry &entry : entries) {
         const size_t slash = entry.fileName.find_last_of('/');
         const size_t at = slash == std::string::npos ? 0 : slash + 1;
-        if (!equalsIgnoringAsciiCase(entry.fileName, at, kShellComponentFile, length)) continue;
+        if (!equalsIgnoringAsciiCase(entry.fileName, at, componentFile, length)) continue;
         const size_t after = at + length;
         if (after != entry.fileName.size() && entry.fileName[after] != '.') continue;
-        if (entry.version.empty()) continue;
-        return entry.version;
+        if (!entry.version.empty()) return entry.version;
+        found = std::string();
     }
-    return std::nullopt;
+    return found;
+}
+
+// N14: the loaded shell's version, from the entry whose file name is foo_jl_shell (componentVersionFrom). What the host
+// reports as the file name on the Mac is unverified, so no match, or an empty version, means the version is unknown,
+// and what goes by it falls back to whether jl_shell resolves.
+inline std::optional<std::string> shellVersionFrom(const std::vector<ComponentVersionEntry> &entries) {
+    std::optional<std::string> version = componentVersionFrom(entries, kShellComponentFile);
+    if (version && version->empty()) return std::nullopt;
+    return version;
 }
 
 // The trial's mode (P9-9, N7, N17):

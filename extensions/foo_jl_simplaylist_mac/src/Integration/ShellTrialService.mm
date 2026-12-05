@@ -44,11 +44,11 @@ std::string shellTrialProfileDirectory() {
 
 ShellTrialFiles shellTrialFiles() { return ShellTrialFiles(shellTrialProfileDirectory()); }
 
-bool shellElementResolves() {
+bool elementResolves(const char *name) {
     __block bool found = false;
     runGuarded("Shell trial: element lookup", ^{
         for (auto element : ui_element_mac::enumerate()) {
-            if (element->match_name(kShellElementName)) {
+            if (element->match_name(name)) {
                 found = true;
                 return;
             }
@@ -56,6 +56,8 @@ bool shellElementResolves() {
     });
     return found;
 }
+
+bool shellElementResolves() { return elementResolves(kShellElementName); }
 
 ShellElements resolvedShellElements() {
     __block ShellElements found;
@@ -72,7 +74,7 @@ ShellElements resolvedShellElements() {
     return found;
 }
 
-std::optional<std::string> loadedShellVersion() {
+std::vector<ComponentVersionEntry> loadedComponentVersions() {
     __block std::vector<ComponentVersionEntry> entries;
     runGuarded("Shell trial: component versions", ^{
         for (auto component : componentversion::enumerate()) {
@@ -86,8 +88,10 @@ std::optional<std::string> loadedShellVersion() {
             }
         }
     });
-    return shellVersionFrom(entries);
+    return entries;
 }
+
+std::optional<std::string> loadedShellVersion() { return shellVersionFrom(loadedComponentVersions()); }
 
 bool restartForShellTrial() {
 #if SIMPLAYLIST_PROBE

@@ -14,6 +14,12 @@
 //  jl_shell resolving, with a loaded version at least the minimum when it can be read (N14). The gate: missing, too old,
 //  waiting for a restart.
 //
+//  The set (P14): JL Shell with Album Art and Playback Controls. The table's names; each companion's release pick; a
+//  member's componentversion entry; when a member counts as loaded and new enough (review I6); the combined state and
+//  its precedence; what a click installs, the members foobar2000 did not load included (I2); every text the gate and
+//  the sheets show; the install's flow as a reducer, through lookups, the confirmation, installs, failures and cancels
+//  (I1, I5, Q1); and the resume note's encoding, round trip and refusals (M5, M7).
+//
 //  The fixtures are read here with NSJSONSerialization into the core's Release and tag lists, the fields
 //  JLComponentInstaller reads; JLComponentInstaller.mm itself isn't linked (N14). Run by Scripts/build.sh.
 //
@@ -112,6 +118,26 @@ const char *kOldRelease = R"({"tag_name": "shell-v0.1.5", "draft": false, "prere
     {"name": "foo_jl_shell.fb2k-component", "size": 1600000, "browser_download_url": ")" DL R"(shell-v0.1.5/foo_jl_shell.fb2k-component"},
     {"name": "SHA256SUMS", "size": 100, "browser_download_url": ")" DL R"(shell-v0.1.5/SHA256SUMS"}]})";
 
+// The companions' releases among others, newest first. Picked: albumart-v1.2.0 and playback-controls-v0.2.0; a tag with
+// an underscore is another prefix, and an Album Art release with the wrong asset name isn't Album Art's.
+const char *kCompanionReleases = R"([
+  {"tag_name": "playback_controls-v0.3.0", "draft": false, "prerelease": false, "assets": [
+    {"name": "foo_jl_playback_controls.fb2k-component", "size": 500000, "browser_download_url": ")" DL R"(playback_controls-v0.3.0/foo_jl_playback_controls.fb2k-component"},
+    {"name": "SHA256SUMS", "size": 100, "browser_download_url": ")" DL R"(playback_controls-v0.3.0/SHA256SUMS"}]},
+  {"tag_name": "playback-controls-v0.2.0", "draft": false, "prerelease": false, "assets": [
+    {"name": "foo_jl_playback_controls.fb2k-component", "size": 480000, "browser_download_url": ")" DL R"(playback-controls-v0.2.0/foo_jl_playback_controls.fb2k-component"},
+    {"name": "SHA256SUMS", "size": 100, "browser_download_url": ")" DL R"(playback-controls-v0.2.0/SHA256SUMS"}]},
+  {"tag_name": "albumart-v1.3.0", "draft": false, "prerelease": false, "assets": [
+    {"name": "foo_jl_albumart.fb2k-component", "size": 900000, "browser_download_url": ")" DL R"(albumart-v1.3.0/foo_jl_albumart.fb2k-component"},
+    {"name": "SHA256SUMS", "size": 100, "browser_download_url": ")" DL R"(albumart-v1.3.0/SHA256SUMS"}]},
+  {"tag_name": "albumart-v1.2.0", "draft": false, "prerelease": false, "assets": [
+    {"name": "foo_jl_album_art.fb2k-component", "size": 880000, "browser_download_url": ")" DL R"(albumart-v1.2.0/foo_jl_album_art.fb2k-component"},
+    {"name": "SHA256SUMS", "size": 100, "browser_download_url": ")" DL R"(albumart-v1.2.0/SHA256SUMS"}]},
+  {"tag_name": "albumart-v1.0.1", "draft": false, "prerelease": false, "assets": [
+    {"name": "foo_jl_album_art.fb2k-component", "size": 860000, "browser_download_url": ")" DL R"(albumart-v1.0.1/foo_jl_album_art.fb2k-component"},
+    {"name": "SHA256SUMS", "size": 100, "browser_download_url": ")" DL R"(albumart-v1.0.1/SHA256SUMS"}]}
+])";
+
 // GitHub's /git/matching-refs/tags/shell-v answer, and refs a looser match could bring.
 const char *kRefs = R"([
   {"ref": "refs/tags/shell-v0.1.5", "object": {"type": "commit"}},
@@ -123,6 +149,30 @@ const char *kRefs = R"([
   {"ref": "refs/tags/bpm-v1.0.0", "object": {"type": "commit"}},
   {"ref": "refs/heads/shell-v9.9.9", "object": {"type": "commit"}}
 ])";
+
+using Members = std::vector<size_t>;
+using States = std::vector<jl_dep::GateState>;
+using Versions = std::vector<ShellSetVersion>;
+using jl_dep::GateState;
+
+constexpr size_t kAlbumArt = 1;
+constexpr size_t kControls = 2;
+
+ShellSetFacts facts(std::optional<std::string> entry, bool element, const std::string &onDisk) {
+    ShellSetFacts f;
+    f.entryVersion = std::move(entry);
+    f.elementResolves = element;
+    f.onDisk = onDisk;
+    return f;
+}
+
+// A run for `members`, started.
+ShellSetRun started(const Members &members, ShellSetAction &first) {
+    ShellSetRun run;
+    run.members = members;
+    first = shellSetAdvance(run, ShellSetEvent::Start);
+    return run;
+}
 
 }  // namespace
 
@@ -205,6 +255,424 @@ int main() {
         CHECK(jl_dep::gateState(shellServiceAvailable(true, std::string("0.2.0")), minimum, minimum, false, false, false) ==
                   jl_dep::GateState::Available,
               "loaded and new enough: Available, no gate");
+
+        // -------------------------------------------------------------------------------------------------------------
+        // The set (P14)
+
+        g_context = "the set's table";
+        CHECK_EQ(kShellSetSize, 3u, "three members");
+        CHECK(std::string(kShellSet[kShellSetShell].displayName) == kShellDisplayName &&
+                  std::string(kShellSet[kShellSetShell].componentFile) == kShellComponentFile &&
+                  std::string(kShellSet[kShellSetShell].tagPrefix) == kShellReleaseTagPrefix &&
+                  std::string(kShellSet[kShellSetShell].assetName) == kShellReleaseAsset &&
+                  std::string(kShellSet[kShellSetShell].minVersion) == kShellMinVersion,
+              "the shell first, with its constants");
+        CHECK(kShellSet[kShellSetShell].elementName && std::string(kShellSet[kShellSetShell].elementName) == "jl_shell",
+              "the shell also by its element");
+        CHECK(std::string(kShellSet[kAlbumArt].displayName) == "Album Art" &&
+                  std::string(kShellSet[kAlbumArt].componentFile) == "foo_jl_album_art" &&
+                  std::string(kShellSet[kAlbumArt].tagPrefix) == "albumart-v" &&
+                  std::string(kShellSet[kAlbumArt].minVersion) == "1.2.0" && !kShellSet[kAlbumArt].elementName,
+              "Album Art: foo_jl_album_art, albumart-v, 1.2.0, by its componentversion entry");
+        CHECK(std::string(kShellSet[kControls].displayName) == "Playback Controls" &&
+                  std::string(kShellSet[kControls].componentFile) == "foo_jl_playback_controls" &&
+                  std::string(kShellSet[kControls].tagPrefix) == "playback-controls-v" &&
+                  std::string(kShellSet[kControls].minVersion) == "0.2.0" && !kShellSet[kControls].elementName,
+              "Playback Controls: foo_jl_playback_controls, playback-controls-v, 0.2.0, by its componentversion entry");
+        for (const ShellSetMember &member : kShellSet) {
+            g_context = std::string("the set's table: ") + member.displayName;
+            CHECK(std::string(member.assetName) == std::string(member.componentFile) + ".fb2k-component",
+                  "the asset is the component file with .fb2k-component");
+            CHECK(jl_dep::parseVersion(member.minVersion).valid, "the minimum version parses");
+            CHECK(std::string(member.tagPrefix).size() > 2 &&
+                      std::string(member.tagPrefix).compare(std::string(member.tagPrefix).size() - 2, 2, "-v") == 0,
+                  "the tag prefix ends in -v");
+        }
+
+        g_context = "the companions' releases";
+        const std::vector<jl_dep::Release> companions = releasesOf(kCompanionReleases);
+        CHECK_EQ(companions.size(), 5u, "every release read");
+        const jl_dep::Pick art = jl_dep::pickRelease(companions, kRepo, kShellSet[kAlbumArt].tagPrefix,
+                                                     kShellSet[kAlbumArt].assetName);
+        CHECK(art.found && art.tag == "albumart-v1.2.0" && art.package.size == 880000,
+              "Album Art 1.2.0: the newest with its own asset name");
+        const jl_dep::Pick controls = jl_dep::pickRelease(companions, kRepo, kShellSet[kControls].tagPrefix,
+                                                          kShellSet[kControls].assetName);
+        CHECK(controls.found && controls.tag == "playback-controls-v0.2.0",
+              "Playback Controls 0.2.0: a tag with an underscore is another prefix");
+        CHECK(!jl_dep::pickRelease(companions, kRepo, kShellReleaseTagPrefix, kShellReleaseAsset).found,
+              "no shell release among them");
+
+        g_context = "a member's componentversion entry (M8)";
+        const std::vector<ComponentVersionEntry> entries = {
+            {"foo_jl_shell", "0.2.0"}, {"foo_jl_album_art.component", ""}, {"playback-controls", "2.0"},
+            {"foo_jl_album_art_ext", "9.9.9"}};
+        CHECK(componentVersionFrom(entries, "foo_jl_shell") == std::string("0.2.0"), "the shell's version");
+        CHECK(componentVersionFrom(entries, "foo_jl_album_art") == std::string(""),
+              "Album Art's entry with an empty version: loaded, version unknown");
+        CHECK(!componentVersionFrom(entries, "foo_jl_playback_controls").has_value(),
+              "foobar2000's own playback-controls is not Playback Controls");
+        CHECK(!componentVersionFrom({{"foo_jl_album_art_ext", "1.2.0"}}, "foo_jl_album_art").has_value(), "a longer name");
+        CHECK(componentVersionFrom({{"foo_jl_album_art", ""}, {"FOO_JL_ALBUM_ART.component", "1.2.0"}},
+                                   "foo_jl_album_art") == std::string("1.2.0"),
+              "a later entry with a version wins over an empty one");
+        CHECK(shellVersionFrom(entries) == std::string("0.2.0") && !shellVersionFrom({{"foo_jl_shell", ""}}).has_value(),
+              "shellVersionFrom as before: an empty version is unknown");
+
+        g_context = "loaded and new enough (I6)";
+        const ShellSetMember &shell = kShellSet[kShellSetShell];
+        const ShellSetMember &albumArt = kShellSet[kAlbumArt];
+        CHECK(!shellSetMemberLoaded(albumArt, facts(std::nullopt, true, "1.2.0")),
+              "a companion with no entry isn't loaded, whatever resolves");
+        CHECK(shellSetMemberLoaded(albumArt, facts(std::string(""), false, "")), "an entry with no version is loaded");
+        CHECK(shellSetMemberLoaded(shell, facts(std::nullopt, true, "")), "the shell by jl_shell resolving (N14)");
+        CHECK(!shellSetMemberLoaded(shell, facts(std::string("0.2.0"), false, "0.2.0")),
+              "an entry without jl_shell doesn't make the shell loaded");
+        CHECK(shellSetMemberAvailable(albumArt, facts(std::string("1.2.0"), false, "1.2.0")), "loaded 1.2.0: available");
+        CHECK(!shellSetMemberAvailable(albumArt, facts(std::string("1.0.1"), false, "1.0.1")),
+              "loaded 1.0.1: not available");
+        CHECK(!shellSetMemberAvailable(albumArt, facts(std::string(""), false, "1.0.1")),
+              "loaded, version unreadable, 1.0.1 on disk: the disk's version decides");
+        CHECK(shellSetMemberAvailable(albumArt, facts(std::string(""), false, "")),
+              "loaded, no version anywhere: available");
+        CHECK(!shellSetMemberAvailable(albumArt, facts(std::string("1.0.1"), false, "1.2.0")),
+              "1.0.1 loaded, 1.2.0 on disk: the loaded version decides");
+        CHECK(shellSetMemberAvailable(shell, facts(std::nullopt, true, "")) &&
+                  !shellSetMemberAvailable(shell, facts(std::string("0.1.3"), true, "0.1.3")),
+              "the shell: jl_shell with no version, or an older loaded one");
+        CHECK(shellSetMemberState(albumArt, facts(std::nullopt, false, "")) == GateState::Missing, "nothing: Missing");
+        CHECK(shellSetMemberState(albumArt, facts(std::string("1.0.1"), false, "1.0.1")) == GateState::TooOld,
+              "1.0.1 loaded and on disk: TooOld");
+        CHECK(shellSetMemberState(albumArt, facts(std::string("1.0.1"), false, "1.2.0")) == GateState::RestartPending,
+              "1.2.0 installed over a loaded 1.0.1: RestartPending");
+        CHECK(shellSetMemberState(albumArt, facts(std::nullopt, false, "1.2.0")) == GateState::RestartPending,
+              "1.2.0 on disk, not loaded: RestartPending");
+        CHECK(shellSetMemberState(albumArt, facts(std::string("1.2.0"), false, "1.2.0")) == GateState::Available,
+              "loaded 1.2.0: Available");
+
+        g_context = "the set's state (M3)";
+        const States allIn = {GateState::Available, GateState::Available, GateState::Available};
+        const States mixed = {GateState::RestartPending, GateState::TooOld, GateState::Missing};
+        CHECK(shellSetState(mixed, true, true, true) == GateState::Working, "running: Working before anything");
+        CHECK(shellSetState(allIn, false, true, true) == GateState::Available,
+              "every member available: Available, a failure or lock aside (the core's order)");
+        CHECK(shellSetState(mixed, false, true, true) == GateState::BusyElsewhere, "then another dependent's lock");
+        CHECK(shellSetState(mixed, false, true, false) == GateState::Failed, "then the failure");
+        CHECK(shellSetState(mixed, false, false, false) == GateState::Missing, "then any member missing");
+        CHECK(shellSetState({GateState::RestartPending, GateState::TooOld, GateState::Available}, false, false, false) ==
+                  GateState::TooOld,
+              "then any too old");
+        CHECK(shellSetState({GateState::RestartPending, GateState::Available, GateState::RestartPending}, false, false,
+                            false) == GateState::RestartPending,
+              "otherwise waiting for a restart");
+
+        g_context = "what a click installs (I2)";
+        CHECK(shellSetMembersToInstall(mixed, {}) == Members({kAlbumArt, kControls}),
+              "too old and missing, in table order; waiting for a restart skipped");
+        CHECK(shellSetMembersToInstall({GateState::Missing, GateState::Missing, GateState::Missing}, {}) ==
+                  Members({0, kAlbumArt, kControls}),
+              "nothing installed: all three, the shell first");
+        CHECK(shellSetMembersToInstall({GateState::Available, GateState::RestartPending, GateState::Missing},
+                                       {false, true, false}) == Members({kAlbumArt, kControls}),
+              "a member foobar2000 did not load is reinstalled although it is on disk");
+        CHECK(shellSetMembersToInstall({GateState::Available, GateState::Available, GateState::RestartPending},
+                                       {false, true, false})
+                  .empty(),
+              "unless it has loaded since; waiting for a restart alone: nothing");
+
+        g_context = "the gate's texts";
+        CHECK(shellSetNameList({}) == "" && shellSetNameList({"A"}) == "A" && shellSetNameList({"A", "B"}) == "A and B" &&
+                  shellSetNameList({"A", "B", "C"}) == "A, B and C",
+              "names joined");
+        CHECK(shellSetNames({0, kAlbumArt, kControls}) == "JL Shell, Album Art and Playback Controls",
+              "the button's list: Install JL Shell, Album Art and Playback Controls...");
+        const std::vector<std::string> none = {"", "", ""};
+        CHECK(shellSetMessage(GateState::Missing, {GateState::Missing, GateState::Missing, GateState::Missing}, none,
+                              {0, kAlbumArt, kControls}, "") ==
+                  "Needs JL Shell, Album Art and Playback Controls, free components from the same suite.",
+              "missing: every member to install");
+        CHECK(shellSetMessage(GateState::Missing, {GateState::Available, GateState::Available, GateState::Missing}, none,
+                              {kControls}, "") == "Needs Playback Controls, a free component from the same suite.",
+              "missing: one member");
+        CHECK(shellSetMessage(GateState::TooOld, {GateState::Available, GateState::TooOld, GateState::Available},
+                              {"0.2.0", "1.1.0", "0.2.0"}, {kAlbumArt}, "") ==
+                  "Album Art 1.1.0 is installed; this needs 1.2.0 or later.",
+              "too old: one member, as the plan words it");
+        CHECK(shellSetMessage(GateState::TooOld, {GateState::Available, GateState::TooOld, GateState::TooOld},
+                              {"0.2.0", "1.0.1", "0.1.0"}, {kAlbumArt, kControls}, "") ==
+                  "Album Art 1.0.1 and Playback Controls 0.1.0 are installed; this needs Album Art 1.2.0 and "
+                  "Playback Controls 0.2.0 or later.",
+              "too old: two members, each with its minimum");
+        CHECK(shellSetMessage(GateState::RestartPending,
+                              {GateState::RestartPending, GateState::RestartPending, GateState::RestartPending},
+                              {"0.2.0", "1.2.0", "0.2.0"}, {}, "") ==
+                  "JL Shell 0.2.0, Album Art 1.2.0 and Playback Controls 0.2.0 are installed. Restart foobar2000 to load "
+                  "them.",
+              "waiting for a restart: every member waiting");
+        CHECK(shellSetMessage(GateState::RestartPending,
+                              {GateState::Available, GateState::RestartPending, GateState::Available},
+                              {"0.2.0", "1.2.0", "0.2.0"}, {}, "") ==
+                  "Album Art 1.2.0 is installed. Restart foobar2000 to load it.",
+              "waiting for a restart: one member");
+        CHECK(shellSetMessage(GateState::BusyElsewhere, mixed, none, {}, "Waveform Seekbar") ==
+                  "A suite component is being installed from Waveform Seekbar...",
+              "another dependent's install, without a member name (M3)");
+        CHECK(shellSetMessage(GateState::Failed, mixed, none, {}, "").empty() &&
+                  shellSetMessage(GateState::Working, mixed, none, {}, "").empty(),
+              "Working and Failed carry the manager's step and failure");
+
+        g_context = "the confirmation";
+        ShellSetOffer offerShell;
+        offerShell.member = 0;
+        offerShell.found = true;
+        offerShell.version = "0.2.0";
+        offerShell.tag = "shell-v0.2.0";
+        offerShell.size = 1677722;  // 1.6 MB
+        ShellSetOffer offerArt;
+        offerArt.member = kAlbumArt;
+        offerArt.found = true;
+        offerArt.version = "1.2.0";
+        offerArt.tag = "albumart-v1.2.0";
+        offerArt.size = 880000;
+        offerArt.installed = "1.0.1";
+        ShellSetOffer offerControls;
+        offerControls.member = kControls;
+        CHECK(shellSetMegabytes(1677722) == "1.6 MB" && shellSetMegabytes(0) == "0.0 MB", "sizes in MB");
+        const std::vector<ShellSetOffer> offers = {offerShell, offerArt, offerControls};
+        CHECK(shellSetConfirmTitle(offers) == "Install JL Shell and update Album Art?", "installs and updates");
+        CHECK(shellSetConfirmTitle({offerShell}) == "Install JL Shell?" && shellSetConfirmTitle({offerArt}) == "Update Album Art?",
+              "installs only, updates only");
+        CHECK(shellSetConfirmButton(offers) == "Install" && shellSetConfirmButton({offerArt}) == "Update",
+              "the button: Install when anything is new");
+        CHECK(shellSetConfirmText(offers, kShellRepository, "~/Library/foobar2000-v2/user-components") ==
+                  "JL Shell 0.2.0: foo_jl_shell.fb2k-component, 1.6 MB, release shell-v0.2.0\n"
+                  "Album Art 1.2.0 (replaces 1.0.1): foo_jl_album_art.fb2k-component, 0.8 MB, release albumart-v1.2.0\n"
+                  "Playback Controls: no published release found; not installed this time.\n"
+                  "\nDownloads each from its GitHub release of JendaT/fb2k-components-mac-suite, checks it against the "
+                  "release's SHA-256 checksum and installs it to ~/Library/foobar2000-v2/user-components.\n\n"
+                  "foobar2000 then needs a restart to load them.",
+              "each member, the one left out (Q1), the repository, the folder, the restart");
+        CHECK(shellSetConfirmText({offerShell}, kShellRepository, "~/uc").find("Downloads it from") != std::string::npos &&
+                  shellSetConfirmText({offerShell}, kShellRepository, "~/uc").find("restart to load it.") !=
+                      std::string::npos,
+              "one member: it");
+
+        g_context = "the steps";
+        CHECK(shellSetLookupText(kAlbumArt) == "Looking up the latest Album Art release...", "a lookup");
+        CHECK(shellSetStepText(kAlbumArt, 1, 3, "Downloading") == "Album Art (2 of 3): Downloading",
+              "an installer's step, with the member and where it is");
+        CHECK(shellSetStepText(kControls, 0, 1, "Verifying") == "Playback Controls: Verifying", "the only install");
+        CHECK(std::string(kShellSetWaiting) == "Waiting for confirmation...", "while the sheet is up (I1)");
+        CHECK_DOUBLE_EQ(shellSetProgress(1, 3, -1), -1.0, "an unknown fraction stays unknown (M4)");
+        CHECK_DOUBLE_EQ(shellSetProgress(0, 2, 0.5), 0.25, "half of the first of two");
+        CHECK_DOUBLE_EQ(shellSetProgress(1, 2, 1.0), 1.0, "the second of two done");
+        CHECK_DOUBLE_EQ(shellSetProgress(0, 0, 0.5), -1.0, "nothing to install");
+        CHECK(shellSetInstallFailedText(kAlbumArt, "The download does not match the release's checksum.") ==
+                  "Album Art could not be installed: The download does not match the release's checksum.",
+              "a failed install names the member and the installer's error");
+
+        g_context = "the restart and after";
+        const Versions three = {{0, "0.2.0"}, {kAlbumArt, "1.2.0"}, {kControls, "0.2.0"}};
+        CHECK(shellSetRestartTitle(three) == "JL Shell 0.2.0, Album Art 1.2.0 and Playback Controls 0.2.0 are installed." &&
+                  shellSetRestartQuestion(three) == "Restart foobar2000 now to load them?",
+              "one question for every member waiting");
+        CHECK(shellSetRestartTitle({{kAlbumArt, "1.2.0"}}) == "Album Art 1.2.0 is installed." &&
+                  shellSetRestartQuestion({{kAlbumArt, "1.2.0"}}) == "Restart foobar2000 now to load it?",
+              "one member");
+        CHECK(shellSetInstalledNote(three) == "JL Shell 0.2.0, Album Art 1.2.0 and Playback Controls 0.2.0 installed.",
+              "the note after the restart");
+        CHECK(shellSetNotLoadedText({kAlbumArt}) == "Installed, but foobar2000 did not load Album Art." &&
+                  shellSetNotLoadedText({kAlbumArt, kControls}) ==
+                      "Installed, but foobar2000 did not load Album Art and Playback Controls.",
+              "or which members foobar2000 did not load");
+        CHECK(std::string(kShellSetRestartFailed) == "foobar2000 could not restart itself; quit and open it again.",
+              "a restart that didn't run (M1)");
+        CHECK(std::string(kShellSetReleasesPage) == "https://github.com/" + kRepo + "/releases",
+              "the repository's releases page");
+
+        g_context = "the flow: all three (I5)";
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt, kControls}, a);
+            CHECK(a.step == ShellSetStep::LookUp && a.member == 0, "the shell's lookup first");
+            a = shellSetAdvance(run, ShellSetEvent::LookupDone);
+            CHECK(a.step == ShellSetStep::LookUp && a.member == kAlbumArt, "then Album Art's");
+            a = shellSetAdvance(run, ShellSetEvent::LookupDone);
+            CHECK(a.step == ShellSetStep::LookUp && a.member == kControls, "then Playback Controls'");
+            CHECK(shellSetAdvance(run, ShellSetEvent::InstallDone).step == ShellSetStep::Wait,
+                  "an install's report while looking up is ignored");
+            a = shellSetAdvance(run, ShellSetEvent::LookupDone);
+            CHECK(a.step == ShellSetStep::Confirm, "every release found: the one confirmation");
+            a = shellSetAdvance(run, ShellSetEvent::Confirmed);
+            CHECK(a.step == ShellSetStep::Install && a.member == 0 && a.ordinal == 0 && a.count == 3, "install 1 of 3");
+            a = shellSetAdvance(run, ShellSetEvent::InstallDone);
+            CHECK(a.step == ShellSetStep::Install && a.member == kAlbumArt && a.ordinal == 1 && a.count == 3,
+                  "install 2 of 3");
+            a = shellSetAdvance(run, ShellSetEvent::InstallDone);
+            CHECK(a.step == ShellSetStep::Install && a.member == kControls && a.ordinal == 2, "install 3 of 3");
+            a = shellSetAdvance(run, ShellSetEvent::InstallDone);
+            CHECK(a.step == ShellSetStep::AskRestart, "all installed: the one restart question");
+            CHECK(run.installed == Members({0, kAlbumArt, kControls}), "every member installed");
+            CHECK(shellSetAdvance(run, ShellSetEvent::Confirmed).step == ShellSetStep::Wait &&
+                      shellSetAdvance(run, ShellSetEvent::CancelRequested).step == ShellSetStep::Wait &&
+                      !run.cancelRequested,
+                  "the run is over: anything later is ignored");
+        }
+
+        g_context = "the flow: nothing to install";
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({}, a);
+            CHECK(a.step == ShellSetStep::Stop && run.phase == ShellSetPhase::Ended,
+                  "an empty list stops at once (Try Again after a failed restart shows the restart again)");
+        }
+
+        g_context = "the flow: lookups that fail (Q1)";
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt, kControls}, a);
+            a = shellSetAdvance(run, ShellSetEvent::LookupFailed, "No JL Shell release with a checksum was found on GitHub.");
+            CHECK(a.step == ShellSetStep::Fail && a.message == "No JL Shell release with a checksum was found on GitHub.",
+                  "the shell's lookup fails: nothing installs, its error shown");
+            CHECK(shellSetAdvance(run, ShellSetEvent::LookupDone).step == ShellSetStep::Wait, "and nothing more is looked up");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt, kControls}, a);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            a = shellSetAdvance(run, ShellSetEvent::LookupFailed, "No Playback Controls release with a checksum was found on GitHub.");
+            CHECK(a.step == ShellSetStep::Confirm, "a companion not found: left out, the others confirmed");
+            CHECK(run.found == std::vector<int>({1, 1, 0}), "the confirmation knows which");
+            a = shellSetAdvance(run, ShellSetEvent::Confirmed);
+            CHECK(a.member == 0 && a.ordinal == 0 && a.count == 2, "install 1 of 2");
+            a = shellSetAdvance(run, ShellSetEvent::InstallDone);
+            CHECK(a.member == kAlbumArt && a.ordinal == 1 && a.count == 2, "install 2 of 2");
+            CHECK(shellSetAdvance(run, ShellSetEvent::InstallDone).step == ShellSetStep::AskRestart,
+                  "then the restart, Playback Controls skipped");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({kAlbumArt, kControls}, a);
+            CHECK(a.member == kAlbumArt, "the shell installed: the companions alone");
+            a = shellSetAdvance(run, ShellSetEvent::LookupFailed, "first problem");
+            CHECK(a.step == ShellSetStep::LookUp && a.member == kControls, "a companion's failure doesn't stop the lookups");
+            a = shellSetAdvance(run, ShellSetEvent::LookupFailed, "second problem");
+            CHECK(a.step == ShellSetStep::Fail && a.message == "first problem", "none found: the first error");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({kControls}, a);
+            a = shellSetAdvance(run, ShellSetEvent::LookupFailed);
+            CHECK(a.step == ShellSetStep::Fail && a.message == kShellSetLookupFailed, "an error without text");
+        }
+
+        g_context = "the flow: declined, failed, cancelled (I1)";
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({kAlbumArt}, a);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            CHECK(shellSetAdvance(run, ShellSetEvent::Declined).step == ShellSetStep::Stop, "declined: stop");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt, kControls}, a);
+            for (int i = 0; i < 3; i++) shellSetAdvance(run, ShellSetEvent::LookupDone);
+            shellSetAdvance(run, ShellSetEvent::Confirmed);
+            shellSetAdvance(run, ShellSetEvent::InstallDone);
+            a = shellSetAdvance(run, ShellSetEvent::InstallFailed, "Download failed (offline).");
+            CHECK(a.step == ShellSetStep::Fail && a.message == "Album Art could not be installed: Download failed (offline).",
+                  "a failed install stops the rest, naming the member");
+            CHECK(run.installed == Members({0}), "the member installed before stays installed");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt}, a);
+            CHECK(shellSetAdvance(run, ShellSetEvent::CancelRequested).step == ShellSetStep::Wait && run.cancelRequested,
+                  "Cancel during a lookup: wait for it to report");
+            CHECK(shellSetAdvance(run, ShellSetEvent::Cancelled).step == ShellSetStep::Stop,
+                  "the lookup stopped (nil, nil): stop, no failure");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt}, a);
+            shellSetAdvance(run, ShellSetEvent::CancelRequested);
+            CHECK(shellSetAdvance(run, ShellSetEvent::LookupDone).step == ShellSetStep::Stop,
+                  "a lookup that finished anyway: stop, nothing more looked up");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt}, a);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            shellSetAdvance(run, ShellSetEvent::Confirmed);
+            shellSetAdvance(run, ShellSetEvent::CancelRequested);
+            a = shellSetAdvance(run, ShellSetEvent::InstallDone);
+            CHECK(a.step == ShellSetStep::Stop && run.installed == Members({0}),
+                  "Cancel while the bundle moved into place: that install counts, the next one doesn't start");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0, kAlbumArt}, a);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            shellSetAdvance(run, ShellSetEvent::Confirmed);
+            shellSetAdvance(run, ShellSetEvent::CancelRequested);
+            CHECK(shellSetAdvance(run, ShellSetEvent::InstallFailed, "Cancelled.").step == ShellSetStep::Stop,
+                  "an install that failed after Cancel: stop, not a failure");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0}, a);
+            shellSetAdvance(run, ShellSetEvent::LookupDone);
+            CHECK(shellSetAdvance(run, ShellSetEvent::Cancelled).step == ShellSetStep::Wait,
+                  "nothing in flight while the sheet is up: a stray Cancelled is ignored");
+            shellSetAdvance(run, ShellSetEvent::CancelRequested);
+            CHECK(shellSetAdvance(run, ShellSetEvent::Confirmed).step == ShellSetStep::Stop,
+                  "Cancel before the answer: confirmed or not, nothing installs");
+        }
+        {
+            ShellSetAction a;
+            ShellSetRun run = started({0}, a);
+            shellSetAdvance(run, ShellSetEvent::CancelRequested);
+            shellSetAdvance(run, ShellSetEvent::Cancelled);
+            a = shellSetAdvance(run, ShellSetEvent::Start);
+            CHECK(a.step == ShellSetStep::LookUp && !run.cancelRequested && run.installed.empty(),
+                  "a new start forgets the last run");
+        }
+
+        g_context = "the resume note (M5, M7)";
+        CHECK(std::string(kShellSetResumeKey) == "jl.dependency.simplaylist_set",
+              "in jl_dependency's domain, apart from the core's jl.dependency.resume");
+        CHECK(encodeShellSetMembers(three) == "foo_jl_shell 0.2.0;foo_jl_album_art 1.2.0;foo_jl_playback_controls 0.2.0",
+              "component file and version, by ;");
+        CHECK(encodeShellSetMembers({{kAlbumArt, "1.2|0"}, {kControls, "v0.2.0"}, {7, "1.0.0"}}) ==
+                  "foo_jl_playback_controls 0.2.0",
+              "a version that doesn't parse, or an unknown member, is left out");
+        CHECK(decodeShellSetMembers("foo_jl_album_art 1.2.0;foo_other 1.0.0;foo_jl_shell x;foo_jl_album_art 1.3.0;"
+                                    "foo_jl_playback_controls 0.2.0") ==
+                  Versions({{kAlbumArt, "1.2.0"}, {kControls, "0.2.0"}}),
+              "unknown components, bad versions and repeats skipped");
+        const int64_t now = 1800000000;
+        const std::string note = encodeShellSetResume(three, "{01234567-89ab-cdef-0123-456789abcdef}", now);
+        CHECK(note.compare(0, 16, "v1|foo_jl_shell|") == 0, "the core's format, component foo_jl_shell");
+        Versions read;
+        std::string page;
+        CHECK(decodeShellSetResume(note, now + 30, read, page) && read == three &&
+                  page == "{01234567-89ab-cdef-0123-456789abcdef}",
+              "round trip: every member waiting, and the page to reopen");
+        CHECK(!decodeShellSetResume(note, now + jl_dep::kResumeMaxAgeSeconds + 1, read, page),
+              "older than ten minutes: dropped");
+        jl_dep::ResumeNote other;
+        jl_dep::decodeResume(note, other);
+        other.dependent = "Waveform Seekbar";
+        CHECK(!decodeShellSetResume(jl_dep::encodeResume(other), now, read, page), "written by another dependent");
+        other.dependent = kShellDependentName;
+        other.component = "foo_jl_bpm";
+        CHECK(!decodeShellSetResume(jl_dep::encodeResume(other), now, read, page), "for another component");
+        CHECK(!decodeShellSetResume(encodeShellSetResume({}, "", now), now, read, page), "naming no member");
+        CHECK(!decodeShellSetResume("", now, read, page) && !decodeShellSetResume("garbage", now, read, page),
+              "empty or garbage");
     }
     TEST_MAIN_END();
 }

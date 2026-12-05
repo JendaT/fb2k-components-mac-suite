@@ -125,14 +125,16 @@ inline constexpr const char *kCustomColumnsHint =
 inline constexpr const char *kClearButton = "Clear";
 inline constexpr const char *kCopyLineButton = "Copy Line";
 
-// Try JL Shell (P9-10): the card's intro and the hint under the install gate.
+// Try JL Shell (P9-10): the card's intro and the hint under the install gate (P14: the gate installs JL Shell with Album
+// Art and Playback Controls).
 inline constexpr const char *kTryShellIntro =
     "JL Shell is a new full-window layout for foobar2000 with SimPlaylist at its centre. It's an early test version and "
     "may change or break.";
 inline constexpr const char *kTryShellGateHint =
-    "Install downloads the latest JL Shell release from this project's GitHub page, checks it and asks to restart "
-    "foobar2000. Nothing is downloaded until you click. If it fails, download the file from the releases page and add it "
-    "in Preferences › Components.";
+    "Install downloads the latest JL Shell, Album Art and Playback Controls releases from this project's GitHub page, "
+    "skipping any already installed and new enough, checks them and asks once to restart foobar2000. Nothing is "
+    "downloaded until you click. If it fails, download the files from the releases page and add them in "
+    "Preferences › Components.";
 
 // The switch row, by the trial's mode (Core/ShellTrialCard.h picks them).
 inline constexpr const char *kShellReadyVersion =
@@ -304,8 +306,10 @@ inline constexpr const char *kTryShellHelp =
     "JL Shell is a window layout from this suite, still experimental: a sidebar, pages with SimPlaylist at the centre, "
     "an inspector and a transport bar.\n"
     "\n"
-    "Install downloads the latest JL Shell release from the suite's GitHub releases, checks it, installs it and asks to "
-    "restart foobar2000. Only GitHub is contacted, and only after you click Install.\n"
+    "Install downloads the latest releases of JL Shell and of Album Art and Playback Controls, which its default layout "
+    "uses, from the suite's GitHub releases, skipping any already installed and new enough. It checks each one, installs "
+    "them one after another and asks once to restart foobar2000. Only GitHub is contacted, and only after you click "
+    "Install.\n"
     "\n"
     "Switch to JL Shell saves your layout file (UI-Layout.txt) in the simplaylist_shell folder of your foobar2000 "
     "profile, replaces it with a one-line layout that holds JL Shell alone, and restarts. JL Shell's own page, "

@@ -251,25 +251,26 @@ panel.
 ## Try JL Shell
 
 A full-width card at the bottom of SimPlaylist's Preferences page, "TRY JL SHELL · EXPERIMENTAL" (P9-10, P9-D20). It installs
-JL Shell through jl_dependency, switches the window to a one-line JL Shell layout, and puts the user's own layout back. The
+JL Shell, with Album Art and Playback Controls (P14), through jl_dependency's installer, switches the window to a one-line JL
+Shell layout, and puts the user's own layout back. The
 SDK has no layout call (`ui_element_mac` has only `instantiate`, `match_name`, `get_name` and `get_guid`; `ui_control` has
 nothing about layouts), so a switch is the layout file plus a restart: `docs/macos-layout-switching.md` at the repo root has
 the host facts. Opening the page reads three files and asks the gate's `refresh`: no write, no network (P9-D8). Once the page
 is in the Preferences window it asks the gate's `refresh` again (`SimPlaylistShellGate`, P9-L): `JLDependencyGate` starts its
 2 s poll of another component's install only from an update with a window, and the refresh on open runs before the page has
 one, so a card opened during such an install kept saying it was being installed after it ended. Nothing of the trial runs at
-launch (P9-D17). Of the card, `on_init` runs only jl_dependency's `resumeAfterLaunch`: it removes bundles an earlier install
-set aside, if any, reads the resume note (one config read), and acts only on a note SimPlaylist wrote for JL Shell: it deletes
-it and, when it is fresh, reopens the page once the main window is up.
+launch (P9-D17). Of the card, `on_init` runs only the set manager's `resumeAfterLaunch`: each member's installer removes
+bundles an earlier install set aside, if any; it reads the set's resume note (`jl.dependency.simplaylist_set`, one config
+read), deletes it and, when it is fresh, checks each member it lists once the main window is up and reopens the page.
 
 | File | SDK | What it does |
 |---|---|---|
 | `Core/ShellTrial.h` | no | The record (`state.txt`) and its codec, the line a switch writes (`shellLayoutLine`), `layoutUsesShell`, the loaded shell's version from `componentversion` entries, and the mode as a function of the files |
 | `Core/ShellTrialFiles.{h,mm}` | no (Foundation, POSIX, CommonCrypto) | The files: reads (no symlink, regular files only, at most 64 KiB), durable writes, Switch and Back with their step order |
 | `Core/ShellTrialCard.h`, `Core/PrefsText.h` | no | What the card says and offers for each mode and note; the words, the confirmations and the way back by hand |
-| `Core/ShellDependencyRules.h` | no | The shell as a jl_dependency dependency: tag `shell-v`, asset `foo_jl_shell.fb2k-component`, `kShellMinVersion`, `shellServiceAvailable` |
-| `Integration/ShellTrialService.{h,mm}` | yes | The profile folder (`core_api::get_profile_path`), which elements resolve, JL Shell's version, the restart (`standard_commands::main_restart`; probe builds count it and never run it), the probe's `Mac.UI.layoutID` read |
-| `Integration/ShellDependency.{h,mm}`, `JLComponentInstallerUnit.mm`, `JLDependencyGateUnit.mm`, `JLDependencyPrefix.h` | yes | jl_dependency's manager for the shell, compiled with prefix `SimPl`, every include of a jl_dependency header under `#pragma GCC visibility push(hidden)` (N10: no `jl_dep::` symbol exported) |
+| `Core/ShellDependencyRules.h` | no | The shell as a jl_dependency dependency: tag `shell-v`, asset `foo_jl_shell.fb2k-component`, `kShellMinVersion`, `shellServiceAvailable`; the set (P14): its table `kShellSet`, when a member counts as loaded and new enough, the combined state, what a click installs, the flow as a reducer (`shellSetAdvance`), every text of the gate and the sheets, the resume note |
+| `Integration/ShellTrialService.{h,mm}` | yes | The profile folder (`core_api::get_profile_path`), which elements resolve, JL Shell's version and every loaded component's `componentversion` entry, the restart (`standard_commands::main_restart`; probe builds count it and never run it), the probe's `Mac.UI.layoutID` read |
+| `Integration/ShellDependency.{h,mm}`, `JLComponentInstallerUnit.mm`, `JLDependencyGateUnit.mm`, `JLDependencyPrefix.h` | yes | The set manager, `SimPlaylistShellSetManager`, a subclass of jl_dependency's manager with one installer per member, compiled with prefix `SimPl`, every include of a jl_dependency header under `#pragma GCC visibility push(hidden)` (N10: no `jl_dep::` symbol exported) |
 | `UI/SimPlaylistPrefsPage.mm`, `UI/SimPlaylistPreferences.mm` | no / yes | The card's layout, SDK-free; the controller fills it, runs the sheets and the actions |
 
 `shared/jl_dependency/` and `docs/jl-dependency.md` are byte for byte origin/main's (P9-D16).
@@ -324,14 +325,64 @@ where a record's `existed=0` followed by hand would delete the user's own classi
 is there now, which the switch will record. In OwnLayout both rules agree: its layout is there exactly when the record's
 `existed` says. A launch guard that restores after a crashed shell launch is not built (N8, question 7).
 
-**The install.** `simplaylistShellDependency()` describes `foo_jl_shell` to jl_dependency: tags `shell-v<version>`, asset
-`foo_jl_shell.fb2k-component`, the suite's repository, `minVersion` `kShellMinVersion` (0.2.0, the design's example: it must be
-set to the shell's first release), dependent SimPlaylist, the page reopened after an install. `serviceAvailable` is `jl_shell`
-resolving and, when `componentversion` gives a version, that version at least the minimum: the gate says Available before it
-compares versions, so the check has to be here. The network is jl_dependency's own, off main, only after a click on Install: the
-GitHub API and the release's download hosts, drafts and prereleases skipped, a SHA256SUMS check, an archive listing, a tree walk
-and codesign, installed with `rename(2)` under a lock in `<profile>/.jl-install/`. The gate's fallback text names the releases
-page and Preferences › Components.
+**The install** (P14: a set of components). One click installs what JL Shell's default layout needs from the suite and isn't
+there yet, with one confirmation, the downloads in sequence and one restart:
+
+| Member | Component file | Tag | Asset | Minimum | Loaded when |
+|---|---|---|---|---|---|
+| JL Shell | `foo_jl_shell` | `shell-v` | `foo_jl_shell.fb2k-component` | `kShellMinVersion` (0.2.0, the design's example: it must be the shell's first release) | `jl_shell` resolves (N14) |
+| Album Art | `foo_jl_album_art` | `albumart-v` | `foo_jl_album_art.fb2k-component` | 1.2.0 (the Hero view) | its `componentversion` entry |
+| Playback Controls | `foo_jl_playback_controls` | `playback-controls-v` | `foo_jl_playback_controls.fb2k-component` | 0.2.0 (the stacked bar) | its `componentversion` entry |
+
+Not by an element name for the companions: `playback-controls`, with a hyphen, is foobar2000's own element. A member is
+available when it is loaded and its version is at least the minimum: the loaded version from its `componentversion` entry,
+else the bundle's on disk, and loaded alone when neither can be read. Per member the state is jl_dependency's `gateState`; the
+set's follows the core's order: Working while the set runs, Available when every member is, another dependent's lock
+(BusyElsewhere, "A suite component is being installed from <holder>...", one `lockHolder` call: the lock is one file for every
+component), the last failure, then any member Missing, any TooOld, otherwise RestartPending. A click installs the Missing and
+TooOld members in table order, plus those foobar2000 did not load after the last install's restart; a member waiting for a
+restart is skipped.
+
+`simplaylistShellDependency()` returns `SimPlaylistShellSetManager`, a subclass of jl_dependency's `JLDependencyManager`. The
+shared gate reads only the manager's public properties (`state`, `message`, `progress`, `installedNote`, `descriptor`) and calls
+only its public methods (`refresh`, `startInstallFromWindow:`, `restartFoobar`, `cancel`, `openReleasesPage`); the subclass
+overrides all of them and `needsGate` and `resumeAfterLaunch`, none calling super, so `shared/jl_dependency/` stays as it is
+(P9-D16). Its descriptor's `displayName` is the list of members a click installs, so the gate's button reads "Install JL Shell,
+Album Art and Playback Controls...". The superclass's `initWithDescriptor:` isn't in its header: a category declares it, and
+`simplaylistShellDependency()` checks that the selector exists before calling it; if it ever doesn't, it falls back to
+jl_dependency's own manager for JL Shell alone and says so in the console.
+
+The flow is `shellSetAdvance`, a pure reducer the manager feeds with what happened and follows. Each member's release is looked
+up in table order (`JLComponentInstaller lookUp`); a companion whose release isn't found is left out and named in the
+confirmation, and stays Missing afterwards; JL Shell's own lookup failing fails the set before anything is downloaded. Then one
+confirmation lists every member with its version, what it replaces, the asset, its size and the release's tag, the repository,
+the folder and the restart. While it is up the gate shows Working, "Waiting for confirmation...", and a second click does
+nothing. Then the installs, one after another, each step shown as "Album Art (2 of 3): Downloading" on a bar across the set (an
+installer's unknown fraction stays unknown). A failure stops the rest and names the member; members installed before stay
+installed and show as waiting for a restart, so Try Again installs only what is still missing. Cancel asks the step in flight to
+stop, and the run stops once it reports back, whatever it reports: an install already moving its bundle into place finishes.
+After each member installed, the resume note is written again; after the last, one restart question names every member waiting.
+The restart is `restartForShellTrial()` (P9-D19, no `/usr/bin/open` fallback); when it doesn't run the gate says to quit and
+reopen.
+
+The resume note is the core's format (`jl_dep::encodeResume`) under SimPlaylist's own key, `jl.dependency.simplaylist_set`,
+inside jl_dependency's config domain that the probe's footprint check reads, and apart from the core's `jl.dependency.resume`
+that Waveform Seekbar uses: component `foo_jl_shell`, dependent SimPlaylist, the page, and in the version field every member
+waiting for a restart, this run's and earlier ones', as `<component file> <version>` joined by `;`. At launch it is deleted on
+read, then checked fresh (ten minutes), then acted on: after 1.5 s each member it lists is checked available; the gate says "JL
+Shell 0.2.0, Album Art 1.2.0 and Playback Controls 0.2.0 installed.", or fails with "Installed, but foobar2000 did not load
+Album Art.", and Try Again then reinstalls exactly those members; the page reopens. There is no compatibility with the note of
+the single-member flow: Try JL Shell has never been released.
+
+The network is jl_dependency's installer's own, off main, only after a click on Install: the GitHub API and the release's
+download hosts, drafts and prereleases skipped, a SHA256SUMS check, an archive listing, a tree walk and codesign, installed with
+`rename(2)` under a lock in `<profile>/.jl-install/`. The gate's fallback text names the releases page and Preferences ›
+Components; its Open Releases Page opens the repository's releases page.
+
+**What the companions must provide** (D420: their releases come after the shell's release script, with its SHA256SUMS upload,
+is on main): Album Art 1.2.0 and Playback Controls 0.2.0 as normal releases, neither draft nor prerelease, tagged as the table
+says, with their asset and SHA256SUMS; Playback Controls' entries in `release_component.sh` and `package.sh` (its folder is
+`foo_jl_playback_controls_ext`, its tag prefix `playback-controls-v`), added on dev/playback-controls after the shell merges.
 
 **What the shell must provide** before the card can install it (p9-design section 5; nothing of it is on main or on any branch
 yet, checked 2026-11-20):
@@ -353,8 +404,8 @@ yet, checked 2026-11-20):
 Items 1-5, whether a shell release may become Latest, and the order (the shell's release, then the card's live install check,
 then SimPlaylist 2.0) need the user's approval (D251).
 
-Untested in the app: the card, the sheets, a real switch and restart, and the install, which has nothing to fetch until a shell
-release exists. The sandbox has run the switch and Back in the real host (R2 held: the host keeps an outside write to
+Untested in the app: the card, the sheets, a real switch and restart, and the install, which has nothing to fetch until the
+shell's, Album Art's and Playback Controls' releases exist. The sandbox has run the switch and Back in the real host (R2 held: the host keeps an outside write to
 `UI-Layout.txt` through its quit) and lays the card out in every mode; `main_restart()`'s return on the Mac and whether its quit
 rewrites the file are hands-on checks (N14).
 

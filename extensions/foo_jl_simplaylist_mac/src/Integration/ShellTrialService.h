@@ -3,8 +3,9 @@
 //  foo_simplaylist_mac
 //
 //  The host's side of the shell trial (p9-design P9-9, P9-D19, D347, correction N14): the profile folder the trial's
-//  files live in, which of the shell's default panels resolve, whether JL Shell itself resolves, its loaded version, and
-//  the restart that makes a switch or a restore take effect.
+//  files live in, which of the shell's default panels resolve, whether JL Shell itself resolves, its loaded version, the
+//  loaded components' versions (Try JL Shell's set, P14), and the restart that makes a switch, a restore or an install
+//  take effect.
 //
 //  The SDK has no layout call: ui_element_mac has only instantiate, match_name, get_name and get_guid
 //  (ui_element_mac.h:10-16). So a switch is a file (Core/ShellTrialFiles.h) plus a restart.
@@ -20,6 +21,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace simplaylist {
 
@@ -31,6 +33,9 @@ std::string shellTrialProfileDirectory();
 // Their switchToShell and restoreLayout outcomes reach the caller as they are: a Back whose state.txt couldn't be
 // removed is RecordNotRemoved, never Done, for the card to say so (N17; the card shows it).
 ShellTrialFiles shellTrialFiles();
+
+// Whether a ui_element_mac answers to `name`.
+bool elementResolves(const char *name);
 
 // Whether a ui_element_mac answers to jl_shell.
 bool shellElementResolves();
@@ -45,6 +50,10 @@ inline std::string shellTrialLayoutLine() { return shellLayoutLine(ShellElements
 // what the host reports as a component's file name on the Mac is unverified, and whatever goes by the version falls
 // back to shellElementResolves() alone, so nothing waits on a version it can't read.
 std::optional<std::string> loadedShellVersion();
+
+// Every loaded component's componentversion entry, its file name and version (P14: Try JL Shell's set reads each
+// member's from them, Core/ShellTrial.h's componentVersionFrom). One component that throws costs only its own entry.
+std::vector<ComponentVersionEntry> loadedComponentVersions();
 
 // P9-D19: foobar2000's own restart command, standard_commands::main_restart(). It returns whether the command resolved
 // and ran, not whether the restart happened; on false the caller asks the user to quit and reopen. There is no

@@ -273,6 +273,10 @@ int main() {
     CHECK(contains(kTryShellGateHint, "Nothing is downloaded until you click.") &&
               contains(kTryShellGateHint, "Preferences \xE2\x80\xBA Components"),
           "the gate's hint: nothing before a click, and the host's own page as the fallback");
+    CHECK(contains(kTryShellGateHint, "JL Shell, Album Art and Playback Controls") &&
+              contains(kTryShellGateHint, "asks once to restart") &&
+              contains(kTryShellHelp, "Album Art and Playback Controls") && contains(kTryShellHelp, "asks once to restart"),
+          "the hint and the (?) name the set the gate installs, with one restart (P14)");
     CHECK(contains(kTryShellHelp, "Install") && contains(kTryShellHelp, "Switch to JL Shell") &&
               contains(kTryShellHelp, "Back to My Layout") && contains(kTryShellHelp, "only after you click Install"),
           "the (?) names Install, Switch and Back, and that only a click contacts GitHub");
