@@ -415,7 +415,8 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 
 // Album colors' pass (experimental): each group the rows meet, its cover looked up once into covers, which the covers pass
 // draws, and its band washed, from the group's first row (its light header, or its first track without headers) to its
-// last track's bottom, across the full width. Rows has no padding rows.
+// last track's bottom, across the full width, glowing around the cover's cell in its first track row. Rows has no padding
+// rows.
 - (void)rows_drawWashesFromRow:(NSInteger)firstRow
                          toRow:(NSInteger)lastRow
                         inRect:(NSRect)dirtyRect
@@ -429,6 +430,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     covers->images.assign((size_t)(lastGroup - firstGroup + 1), nil);
     const BOOL dark = [self drawsDarkAppearance];
     const CGFloat width = NSWidth(self.bounds);
+    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
     for (NSInteger g = firstGroup; g <= lastGroup; g++) {
         // An estimated group's first track is whichever comes at that number: nothing looked up, as in the covers pass.
         if (![layout isGroupDetected:g] || !dataSource) continue;
@@ -437,7 +439,14 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         covers->images[(size_t)(g - firstGroup)] = cover;
         const CGFloat top = [self yOffsetForRow:[self rowForGroupHeader:g]];
         const NSRect band = NSMakeRect(0, top, width, [layout pixelHeightForGroup:g]);
-        [self fillWashOfCover:cover band:band dirtyRect:dirtyRect dark:dark];
+        // The cell in the group's first track row, where the covers pass draws it.
+        const NSInteger firstTrackRow = [self rowForPlaylistIndex:[layout.groupStarts[(NSUInteger)g] integerValue]];
+        NSRect cell = NSZeroRect;
+        if (firstTrackRow >= 0) {
+            const NSRect rect = [self rectForRow:firstTrackRow];
+            cell = [self artRectAtX:kArtColumnGap y:NSMinY(rect) + (NSHeight(rect) - side) / 2 points:side];
+        }
+        [self fillWashOfCover:cover band:band coverRect:cell dirtyRect:dirtyRect dark:dark];
     }
 }
 

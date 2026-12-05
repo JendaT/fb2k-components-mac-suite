@@ -24,7 +24,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Try JL Shell (experimental)**: Preferences can install JL Shell, switch the window to it and back; your layout file is saved first and restored exactly; untested in the app (the download needs a JL Shell release).
 - **Status line**: Components that report progress (Intake) show it in a small pill at a playlist's bottom right; a click lists their operations; untested in the app.
 - **Preset "Album artist - album / cover"**: Shows the album artist, or the track's artist without one, and groups by album and album artist tag, or by album and folder without the tag, so an album whose tracks credit different artists stays one group; added once to existing preset lists; untested in the app.
-- **Album colors (experimental)**: optional tint per album group, taken from its cover, in Preferences and the Display Style menu; off by default; untested in the app.
+- **Album colors (experimental)**: optional tint per album group, taken from its cover, stronger and even across the album, with the cover's own colours glowing around it in List and Rows; in Preferences and the Display Style menu; off by default; untested in the app.
 
 ### Changed
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.

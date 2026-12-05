@@ -1637,7 +1637,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 #pragma mark - Album colors (experimental)
 
 // The wash pass (Step 1b): each group the rows meet, its cover looked up once into covers, which Step 3 draws, and its
-// band washed where its cover has a wash. Only while album colors are on and the group column shows.
+// band washed where its cover has a wash, glowing around the cover where Step 3 puts it. Only while album colors are on
+// and the group column shows.
 - (void)drawAlbumWashesInRect:(NSRect)dirtyRect
                      firstRow:(NSInteger)firstRow
                       lastRow:(NSInteger)lastRow
@@ -1653,7 +1654,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (![_layout isGroupDetected:g] || !_dataSource) continue;
         NSImage *cover = [_dataSource playlistView:self albumArtForGroupAtIndex:[_layout.groupStarts[g] integerValue]];
         covers->images[(size_t)(g - firstGroup)] = cover;
-        [self fillWashOfCover:cover band:[self washBandForGroup:g] dirtyRect:dirtyRect dark:dark];
+        [self fillWashOfCover:cover
+                         band:[self washBandForGroup:g]
+                    coverRect:[self artPlaceForGroup:g].rect
+                    dirtyRect:dirtyRect
+                         dark:dark];
     }
 }
 
@@ -1681,7 +1686,39 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     return [name isEqualToString:NSAppearanceNameDarkAqua];
 }
 
-- (void)fillWashOfCover:(NSImage *)cover band:(NSRect)band dirtyRect:(NSRect)dirtyRect dark:(BOOL)dark {
+// The glow's radial mask: a 64 x 64 grey image, white at its centre and falling by smoothstep to black at the edge of
+// the circle it holds, black outside it. Made once.
+static CGImageRef albumGlowMask() {
+    static CGImageRef mask = [] {
+        constexpr int side = 64;
+        std::vector<uint8_t> grey((size_t)side * side);
+        for (int y = 0; y < side; y++) {
+            for (int x = 0; x < side; x++) {
+                const double d = std::hypot(x - side / 2 + 0.5, y - side / 2 + 0.5) / (side / 2);
+                const double t = std::max(0.0, 1 - d);
+                grey[(size_t)(y * side + x)] = (uint8_t)std::lround(255 * t * t * (3 - 2 * t));
+            }
+        }
+        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+        CGContextRef context = gray ? CGBitmapContextCreate(grey.data(), side, side, 8, side, gray,
+                                                            (CGBitmapInfo)kCGImageAlphaNone)
+                                    : nullptr;
+        CGImageRef image = context ? CGBitmapContextCreateImage(context) : nullptr;
+        if (context) CGContextRelease(context);
+        if (gray) CGColorSpaceRelease(gray);
+        return image;
+    }();
+    return mask;
+}
+
+// The glow's square: this many times the cover's side, centred on the cover.
+static const CGFloat kAlbumGlowScale = 4.5;
+
+- (void)fillWashOfCover:(NSImage *)cover
+                   band:(NSRect)band
+              coverRect:(NSRect)coverRect
+              dirtyRect:(NSRect)dirtyRect
+                   dark:(BOOL)dark {
     simplaylist::art::ArtWash wash;
     if (!simplaylist::art::washOf(cover, &wash)) return;
     const simplaylist::art::WashColor &colour = wash.forAppearance(dark);
@@ -1690,21 +1727,51 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
     if (!context) return;
     static CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    const CGFloat components[8] = {colour.r, colour.g, colour.b, colour.topAlpha,
-                                   colour.r, colour.g, colour.b, colour.floorAlpha};
-    const CGFloat locations[2] = {0, 1};
-    CGGradientRef gradient = CGGradientCreateWithColorComponents(srgb, components, locations, 2);
-    if (!gradient) return;
-    const CGFloat fade = MIN((CGFloat)160, NSHeight(band));
     CGContextSaveGState(context);
     CGContextSetBlendMode(context, kCGBlendModeNormal);
     CGContextClipToRect(context, clip);
-    // y grows downward in the view, so the top is the gradient's start; past its end the floor alpha holds.
-    CGContextDrawLinearGradient(context, gradient, CGPointMake(NSMinX(band), NSMinY(band)),
-                                CGPointMake(NSMinX(band), NSMinY(band) + fade),
-                                kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+    if (!NSIsEmptyRect(coverRect)) {
+        // Even across the band at the floor alpha.
+        const CGFloat components[4] = {colour.r, colour.g, colour.b, colour.floorAlpha};
+        CGColorRef even = CGColorCreate(srgb, components);
+        if (even) {
+            CGContextSetFillColorWithColor(context, even);
+            CGContextFillRect(context, clip);
+            CGColorRelease(even);
+        }
+        // Then the cover's colours around it: its 4 x 4 cells scaled smoothly to the square, through the round mask.
+        const CGFloat side = kAlbumGlowScale * NSWidth(coverRect);
+        const CGRect glow = CGRectMake(NSMidX(coverRect) - side / 2, NSMidY(coverRect) - side / 2, side, side);
+        if (colour.glowAlpha > 0 && CGRectIntersectsRect(glow, clip)) {
+            CGImageRef cells = simplaylist::art::glowImageOf(cover, dark);
+            CGImageRef mask = albumGlowMask();
+            if (cells && mask) {
+                // The view is flipped: turned over within the square, the cells' top row, the cover's top, is drawn at
+                // the top. The mask is round, so it reads the same either way.
+                CGContextTranslateCTM(context, 0, CGRectGetMinY(glow) + CGRectGetMaxY(glow));
+                CGContextScaleCTM(context, 1, -1);
+                CGContextClipToMask(context, glow, mask);
+                CGContextSetAlpha(context, colour.glowAlpha);
+                CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+                CGContextDrawImage(context, glow, cells);
+            }
+        }
+    } else {
+        // No cover beside the band (Grid's open block): from topAlpha at its top to floorAlpha.
+        const CGFloat components[8] = {colour.r, colour.g, colour.b, colour.topAlpha,
+                                       colour.r, colour.g, colour.b, colour.floorAlpha};
+        const CGFloat locations[2] = {0, 1};
+        CGGradientRef gradient = CGGradientCreateWithColorComponents(srgb, components, locations, 2);
+        if (gradient) {
+            const CGFloat fade = MIN((CGFloat)160, NSHeight(band));
+            // y grows downward in the view, so the top is the gradient's start; past its end the floor alpha holds.
+            CGContextDrawLinearGradient(context, gradient, CGPointMake(NSMinX(band), NSMinY(band)),
+                                        CGPointMake(NSMinX(band), NSMinY(band) + fade),
+                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(gradient);
+        }
+    }
     CGContextRestoreGState(context);
-    CGGradientRelease(gradient);
 }
 
 - (NSRect)albumColorsRedrawRect {

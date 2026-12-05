@@ -4,20 +4,23 @@
 //
 //  Album colors (P13 S1, experimental, off by default), window-less, as the draw tests draw (Tests/ViewFixtures.h): a
 //  data source whose covers are real bitmaps in four clearly different colours (red, teal, dark blue, pale yellow), one
-//  a group in turn, each carrying the wash Core/ArtPalette.h gives it, attached as the art cache's decode attaches it
-//  (Core/ArtWash.h); and the same covers with no wash.
+//  a group in turn, each carrying the wash and glow Core/ArtWash.h gives it, attached as the art cache's decode attaches
+//  it; and the same covers with no wash.
 //
 //  Off: every byte of List (each header style), Rows, Grid's open block and a glass List is the same with washed covers
 //  as with plain ones, the playing and echo rows included; a cover's arrival redraws and marks what it did before.
 //  On, in Aqua and DarkAqua: each group's band carries its own cover's wash, worked out to the pixel from the wash and
-//  the background (its top, middle and floor alpha), across the full width, the group column included, and nothing
-//  outside the bands: the gap Group Header Spacing leaves above a header, Inline's Album Spacing rows; a selected row is
-//  exactly the selection colour; the playing row's tint goes over the wash; Rows washes each group from its light
-//  header's top to its last track's bottom; Grid washes the open group's block over its band, and no tile; under glass the
-//  wash alone, over transparent pixels; a label over the strongest wash reaches 7:1; the data source is asked once a group
-//  a draw; a cover's arrival redraws the visible rect and marks the full width outside it, left and right of the view too
-//  in a List scrolled sideways. Renders of List and Rows, light and dark, go to the test build folder as PNGs, for eyes
-//  only. Run by Scripts/build.sh.
+//  the background: in List and Rows even at the floor alpha (its top, middle and bottom alike) with the cover's glow
+//  around the cover (through the round mask, gone past its radius), in Grid's open block falling from the top alpha;
+//  across the full width, the group column included, and nothing outside the bands, the glow included: the gap Group
+//  Header Spacing leaves above a header, Inline's Album Spacing rows; the glow keeps the cover's top at the top; a
+//  selected row is exactly the selection colour; the playing row's tint goes over the wash; Rows washes each group from
+//  its light header's top to its last track's bottom, glowing around its first track's cell; Grid washes the open
+//  group's block over its band, and no tile; under glass the wash alone, over transparent pixels; a label over the
+//  strongest wash and glow reaches 7:1; the data source is asked once a group a draw; a cover's arrival redraws the
+//  visible rect and marks the full width outside it, left and right of the view too in a List scrolled sideways.
+//  Renders of List and Rows, light and dark, go to the test build folder as PNGs, for eyes only. Run by
+//  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -92,8 +95,8 @@ struct Cover {
 };
 const Cover kCovers[] = {{"red", 220, 40, 40}, {"teal", 0, 128, 128}, {"dark blue", 20, 30, 110}, {"pale yellow", 250, 235, 150}};
 
-// A flat cover, 64 pixels a side, in sRGB.
-NSBitmapImageRep *coverRep(const Cover &c) {
+// A cover 64 pixels a side, in sRGB: flat, or with its bottom half in a second colour.
+NSBitmapImageRep *coverRep(const Cover &c, const Cover *bottom = nullptr) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
                                                                     pixelsWide:64
                                                                     pixelsHigh:64
@@ -107,10 +110,11 @@ NSBitmapImageRep *coverRep(const Cover &c) {
     rep = [rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace];
     for (int y = 0; y < 64; y++) {
         unsigned char *p = rep.bitmapData + y * rep.bytesPerRow;
+        const Cover &row = bottom && y >= 32 ? *bottom : c;
         for (int x = 0; x < 64; x++, p += 4) {
-            p[0] = (unsigned char)c.r;
-            p[1] = (unsigned char)c.g;
-            p[2] = (unsigned char)c.b;
+            p[0] = (unsigned char)row.r;
+            p[1] = (unsigned char)row.g;
+            p[2] = (unsigned char)row.b;
             p[3] = 255;
         }
     }
@@ -123,17 +127,20 @@ NSImage *imageOf(NSBitmapImageRep *rep) {
     return image;
 }
 
+// A cover washed as the decode washes it.
+NSImage *washedImageOf(NSBitmapImageRep *rep) {
+    NSImage *image = imageOf(rep);
+    ArtWash wash;
+    if (simplaylist::art::washFromImage(rep.CGImage, &wash)) simplaylist::art::attachWash(image, wash);
+    return image;
+}
+
 // The four covers, washed as the decode washes them, or plain.
 NSArray<NSImage *> *covers(bool washed) {
     NSMutableArray<NSImage *> *images = [NSMutableArray array];
     for (const Cover &c : kCovers) {
         NSBitmapImageRep *rep = coverRep(c);
-        NSImage *image = imageOf(rep);
-        if (washed) {
-            const palette::Palette p = palette::paletteFromImage(rep.CGImage);
-            if (p.valid) simplaylist::art::attachWash(image, simplaylist::art::washFromPalette(p));
-        }
-        [images addObject:image];
+        [images addObject:washed ? washedImageOf(rep) : imageOf(rep)];
     }
     return images;
 }
@@ -228,6 +235,24 @@ RGBA over(double r, double g, double b, double alpha, RGBA under) {
 
 RGBA washedAt(const WashColor &c, double top, double height, double y, RGBA under) {
     return over(c.r, c.g, c.b, washAlphaAt(c, top, height, y), under);
+}
+
+// List and Rows: the band even at the floor alpha.
+RGBA floorAt(const WashColor &c, RGBA under) {
+    return over(c.r, c.g, c.b, c.floorAlpha, under);
+}
+
+// The glow's mask at (x, y) for a cover centred at (cx, cy), side points a side: smoothstep from 1 at the centre to 0 at
+// 2.25 sides out (a square 4.5 sides across, its circle).
+double glowMaskAt(double cx, double cy, double side, double x, double y) {
+    const double t = std::max(0.0, 1 - std::hypot(x - cx, y - cy) / (2.25 * side));
+    return t * t * (3 - 2 * t);
+}
+
+// The floor, then a flat cover's glow, whose cells are all one colour, at the pixel whose top-left is (x, y).
+RGBA glowedAt(const WashColor &c, double cx, double cy, double side, double x, double y, RGBA under) {
+    const double mask = glowMaskAt(cx, cy, side, x + 0.5, y + 0.5);
+    return over(c.glow[0].r, c.glow[0].g, c.glow[0].b, c.glowAlpha * mask, floorAt(c, under));
 }
 
 palette::RGB rgbOf(RGBA p) {
@@ -422,9 +447,11 @@ void testArrivals() {
 #pragma mark - On
 
 // List, header style 0: groups of 8 under 28-point headers, so group 0's band runs from y 3 (half the 6 points Group
-// Header Spacing adds) to 204, group 1's from 207.
+// Header Spacing adds) to 204, group 1's from 207. The 64-point covers sit 6 points under their headers, centred in the
+// 80-point group column: group 0's at (8, 34), its centre (40, 66), so its glow reaches 144 points out.
 void testListBands() {
     NSArray<NSImage *> *washed = covers(true);
+    const double cx = 40, cy = 66, side = 64;
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
         const bool dark = appearance == NSAppearanceNameDarkAqua;
         g_context = std::string("List bands, ") + appearanceLabel(appearance);
@@ -436,43 +463,59 @@ void testListBands() {
 
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         const WashColor teal = washOfCover(washed, 1).forAppearance(dark);
-        const double top0 = 3, height0 = 204 - 3;
-        const double top1 = 204 + 3, height1 = 204 - 3;
+        CHECK_PIXEL(bitmap.at(cx, cy), (RGBA{220, 40, 40, 255}), 2, "the fixture: group 0's cover where the glow centres");
+        CHECK(red.glowAlpha > 0 && red.floorAlpha > 0, "the fixture: a floor and a glow");
 
-        // The alpha profile in group 0: its top, the middle of the fade and the floor.
-        CHECK_PIXEL(bitmap.at(kEmptyX, 3), washedAt(red, top0, height0, 3.5, background), 3, "group 0's top");
-        CHECK_PIXEL(bitmap.at(kEmptyX, 83), washedAt(red, top0, height0, 83.5, background), 3, "the fade's middle");
-        CHECK_PIXEL(bitmap.at(kEmptyX, 190), washedAt(red, top0, height0, 190.5, background), 3, "the floor");
-        const RGBA topPixel = bitmap.at(kEmptyX, 3);
-        const RGBA floorPixel = bitmap.at(kEmptyX, 190);
-        CHECK(!sameRGB(topPixel, floorPixel, 1), "strongest at the top");
+        // Even at the floor alpha past the glow: its top, its middle and its bottom alike.
+        CHECK_PIXEL(bitmap.at(kEmptyX, 3), floorAt(red, background), 2, "group 0's top at the floor");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 83), floorAt(red, background), 2, "its middle");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 200), floorAt(red, background), 2, "its bottom");
+        CHECK(!sameRGB(bitmap.at(kEmptyX, 100), background, 2), "and not the plain fill");
         // Hue: a mix of the wash with a neutral background keeps the cover's hue, near enough.
         const double coverHue = hueOf(palette::RGB{220 / 255.0, 40 / 255.0, 40 / 255.0});
-        CHECK(hueDistance(hueOf(rgbOf(topPixel)), coverHue) < 20, "group 0's band at its cover's hue");
+        CHECK(hueDistance(hueOf(rgbOf(bitmap.at(kEmptyX, 3))), coverHue) < 20, "group 0's band at its cover's hue");
         // Group 1's band, teal, from 207.
-        CHECK_PIXEL(bitmap.at(kEmptyX, 208), washedAt(teal, top1, height1, 208.5, background), 3, "group 1's top");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 208), floorAt(teal, background), 2, "group 1's top");
         const double tealHue = hueOf(palette::RGB{0, 128 / 255.0, 128 / 255.0});
         CHECK(hueDistance(hueOf(rgbOf(bitmap.at(kEmptyX, 208))), tealHue) < 25, "group 1's band at its own cover's hue");
 
-        // Nothing outside the bands: the gap above each header.
+        // The glow around the cover: through the round mask, strongest beside the cover, gone past its radius.
+        CHECK_PIXEL(bitmap.at(76, cy), glowedAt(red, cx, cy, side, 76, cy, background), 4,
+                    "beside the cover, in the group column");
+        CHECK_PIXEL(bitmap.at(2, 150), glowedAt(red, cx, cy, side, 2, 150, background), 4, "below it, weaker");
+        CHECK_PIXEL(bitmap.at(170, 120), glowedAt(red, cx, cy, side, 170, 120, background), 4, "out over the rows");
+        CHECK_PIXEL(bitmap.at(190, 66), floorAt(red, background), 2, "past its radius, the floor");
+        const RGBA beside = bitmap.at(76, cy), floorPixel = floorAt(red, background);
+        CHECK(std::abs(beside.r - background.r) + std::abs(beside.g - background.g) + std::abs(beside.b - background.b) >
+                  std::abs(floorPixel.r - background.r) + std::abs(floorPixel.g - background.g) +
+                      std::abs(floorPixel.b - background.b) + 6,
+              "stronger beside the cover than the floor");
+        CHECK(hueDistance(hueOf(rgbOf(beside)), coverHue) < 20, "and at the cover's hue");
+
+        // Nothing outside the bands, the glow included: the gap above each header.
         CHECK_PIXEL(bitmap.at(kEmptyX, 1), background, 0, "above group 0's band: the background");
         CHECK_PIXEL(bitmap.at(kEmptyX, 205), background, 0, "between the bands: the background");
-        // Across the full width: the group column, below the cover, is washed as the rows are.
-        CHECK_PIXEL(bitmap.at(2, 150), bitmap.at(kEmptyX, 150), 1, "the group column washed as the rows");
-        CHECK(!sameRGB(bitmap.at(2, 150), background, 2), "and not the plain fill");
+        CHECK_PIXEL(bitmap.at(cx, 1), background, 0, "above the band, within the glow's reach: the background");
+        CHECK_PIXEL(bitmap.at(cx, 205), background, 0, "between the bands, within both glows' reach: the background");
+        // Across the full width: the group column, below the cover, washed.
+        CHECK(!sameRGB(bitmap.at(2, 190), background, 2), "the group column washed");
 
         // A data source asked once a group a draw: the wash pass, and the covers drawn from what it looked up.
         CHECK_EQ(source.artAsked.count, 2u, "groups 0 and 1, once each");
 
-        // A label over the strongest wash keeps 7:1 (ArtPalette.h's wash rule).
+        // A label over the strongest wash keeps 7:1: the floor with any cell's glow over it at full mask.
         const RGBA label = resolved([NSColor labelColor], appearance);
         for (NSUInteger i = 0; i < 4; i++) {
             const WashColor c = washOfCover(washed, i).forAppearance(dark);
-            const RGBA washedTop = over(c.r, c.g, c.b, c.topAlpha, background);
-            const RGBA ink = over(label.r / 255.0, label.g / 255.0, label.b / 255.0, label.a / 255.0, washedTop);
+            double worst = 99;
+            for (const simplaylist::art::GlowCell &cell : c.glow) {
+                const RGBA strongest = over(cell.r, cell.g, cell.b, c.glowAlpha, floorAt(c, background));
+                const RGBA ink = over(label.r / 255.0, label.g / 255.0, label.b / 255.0, label.a / 255.0, strongest);
+                worst = std::min(worst, palette::contrastRatio(rgbOf(ink), rgbOf(strongest)));
+            }
             char what[96];
-            snprintf(what, sizeof what, "%s: a label over its strongest wash at 7:1 or more", kCovers[i].name);
-            CHECK(palette::contrastRatio(rgbOf(ink), rgbOf(washedTop)) >= 7.0, what);
+            snprintf(what, sizeof what, "%s: a label over its strongest wash and glow at 7:1 or more", kCovers[i].name);
+            CHECK(worst >= 7.0, what);
         }
 
         if (appearance == NSAppearanceNameAqua) {
@@ -480,7 +523,22 @@ void testListBands() {
             HostedView none = listHost(withColors(settings(), true), covers(false), 40, 8);
             const Bitmap plainDraw = drawSlice(none.view, kSlice, appearance);
             CHECK_PIXEL(plainDraw.at(kEmptyX, 150), background, 0, "covers with no wash: the background");
+            CHECK_PIXEL(plainDraw.at(76, cy), background, 0, "and no glow");
         }
+    }
+}
+
+// The glow keeps the cover's top at the top: a cover red above and blue below glows redder beside its top than beside
+// its bottom, in the group column left of it.
+void testGlowOrientation() {
+    const Cover red{"red", 220, 40, 40}, blue{"blue", 30, 60, 200};
+    NSArray<NSImage *> *split = @[washedImageOf(coverRep(red, &blue))];
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("glow orientation, ") + appearanceLabel(appearance);
+        HostedView host = listHost(withColors(settings(), true), split, 40, 8);
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const RGBA top = bitmap.at(2, 42), bottom = bitmap.at(2, 90);
+        CHECK((top.r - top.b) > (bottom.r - bottom.b) + 3, "redder beside the cover's top, bluer beside its bottom");
     }
 }
 
@@ -509,7 +567,7 @@ void testListRowsOverTheWash() {
         CHECK(!sameRGB(on.at(2, track2), background, 2), "its group column beside it washed");
 
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
-        const RGBA washedUnder = washedAt(red, 3, 201, track4, background);
+        const RGBA washedUnder = floorAt(red, background);
         const RGBA expected = over(yellow.r / 255.0, yellow.g / 255.0, yellow.b / 255.0, 0.15, washedUnder);
         CHECK_PIXEL(on.at(kEmptyX, track4), expected, 3, "the playing row: its tint over the wash");
         CHECK(off.at(kEmptyX, track4).a < 100, "off: the tint alone, as before (NSRectFill copies)");
@@ -529,8 +587,8 @@ void testInlineSpacing() {
         HostedView host = listHost(withColors(settings(2), true), washed, 40, 8, kVisible, @[@1, @1, @1, @1, @1]);
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
-        CHECK_PIXEL(bitmap.at(kEmptyX, 0), washedAt(red, 0, 198, 0.5, background), 3, "the band from the header row's top");
-        CHECK_PIXEL(bitmap.at(kEmptyX, 196), washedAt(red, 0, 198, 196.5, background), 3, "to the last track's bottom");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 0), floorAt(red, background), 2, "the band from the header row's top");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 196), floorAt(red, background), 2, "to the last track's bottom");
         CHECK_PIXEL(bitmap.at(kEmptyX, 199), background, 0, "the spacing row clear");
         CHECK_PIXEL(bitmap.at(kEmptyX, 219), background, 0, "all of it");
         CHECK(!sameRGB(bitmap.at(kEmptyX, 221), background, 2), "the next group's band from its header row");
@@ -547,8 +605,8 @@ void testGlass() {
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         const RGBA top = bitmap.at(kEmptyX, 3);
-        const double alpha = washAlphaAt(red, 3, 201, 3.5);
-        CHECK(std::abs(top.a - (int)std::lround(alpha * 255)) <= 2, "the wash's alpha at the band's top");
+        const double alpha = red.floorAlpha;
+        CHECK(std::abs(top.a - (int)std::lround(alpha * 255)) <= 2, "the wash's floor alpha at the band's top");
         CHECK(std::abs(top.r - (int)std::lround(red.r * alpha * 255)) <= 2 &&
                   std::abs(top.g - (int)std::lround(red.g * alpha * 255)) <= 2 &&
                   std::abs(top.b - (int)std::lround(red.b * alpha * 255)) <= 2,
@@ -559,7 +617,7 @@ void testGlass() {
 }
 
 // Rows: each group washed from its light header's top to its last track's bottom, the length's column and the cell
-// included; the playing row's tint over it.
+// included, evenly, glowing around the cell in its first track row; the playing row's tint over it.
 void testRows() {
     NSArray<NSImage *> *washed = covers(true);
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
@@ -576,18 +634,22 @@ void testRows() {
         CHECK_DOUBLE_EQ(height, 28 + 5 * 48.0, "the fixture: group 0 is its header and five tracks");
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         const WashColor teal = washOfCover(washed, 1).forAppearance(dark);
-        CHECK_PIXEL(bitmap.at(kEmptyX, 2), washedAt(red, 0, height, 2.5, background), 3, "from the light header's top");
-        CHECK_PIXEL(bitmap.at(kEmptyX, 150), washedAt(red, 0, height, 150.5, background), 3, "through its tracks");
-        CHECK_PIXEL(bitmap.at(kEmptyX, 266), washedAt(red, 0, height, 266.5, background), 3, "to its last track's bottom");
-        CHECK_PIXEL(bitmap.at(kEmptyX, 270), washedAt(teal, height, height, 270.5, background), 3,
-                    "group 1's own wash from its header");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 2), floorAt(red, background), 2, "from the light header's top");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 150), floorAt(red, background), 2, "through its tracks");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 266), floorAt(red, background), 2, "to its last track's bottom");
+        CHECK_PIXEL(bitmap.at(kEmptyX, 270), floorAt(teal, background), 2, "group 1's own wash from its header");
         CHECK(!sameRGB(bitmap.at(2, 150), background, 2), "the cell's margin washed too");
+        // The glow: the first track row's 40-point cell at (6, 32), its centre (26, 52), reaching 90 points out.
+        const double cx = 26, cy = 52, side = 40;
+        CHECK_PIXEL(bitmap.at(cx, cy), (RGBA{220, 40, 40, 255}), 2, "the fixture: the first track's cell where it centres");
+        CHECK_PIXEL(bitmap.at(2, cy), glowedAt(red, cx, cy, side, 2, cy, background), 4, "beside the cell");
+        CHECK_PIXEL(bitmap.at(26, 74), glowedAt(red, cx, cy, side, 26, 74, background), 4, "between it and the next");
+        CHECK_PIXEL(bitmap.at(2, 150), floorAt(red, background), 2, "past its radius, the floor");
         const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
         const CGFloat playing = 28 + 48 + 24;
         CHECK_PIXEL(bitmap.at(kEmptyX, playing),
-                    over(yellow.r / 255.0, yellow.g / 255.0, yellow.b / 255.0, 0.15,
-                         washedAt(red, 0, height, playing + 0.5, background)),
-                    3, "the playing row's tint over the wash");
+                    over(yellow.r / 255.0, yellow.g / 255.0, yellow.b / 255.0, 0.15, floorAt(red, background)), 3,
+                    "the playing row's tint over the wash");
         CHECK_EQ(source.artAsked.count, 2u, "groups 0 and 1, once each");
     }
 }
@@ -702,6 +764,7 @@ int main(int argc, const char *argv[]) {
         testOffIsByteIdentical();
         testArrivals();
         testListBands();
+        testGlowOrientation();
         testListRowsOverTheWash();
         testInlineSpacing();
         testGlass();

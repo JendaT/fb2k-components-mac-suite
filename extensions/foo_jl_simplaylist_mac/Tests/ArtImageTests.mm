@@ -5,8 +5,9 @@
 //  A cover's pixels through the store's formats: that a hit shows what a miss shows, and that going
 //  through JPEG doesn't shift the colours. Album colors (P13 S1, Core/ArtWash.h): a decode attaches no
 //  wash while they aren't wanted, and while they are, a coloured cover's wash at its hue, a grey cover's
-//  neutral one, none for a cover with too few opaque pixels, the same pixels either way, and a hit's wash
-//  the miss's. The flag's follow of the stored option: the clear once per turn on.
+//  neutral one, none for a cover with too few opaque pixels, the same pixels either way, a flat cover's glow
+//  in its wash's colour, and a hit's wash the miss's. The flag's follow of the stored option: the clear once
+//  per turn on.
 //
 // TEST_FRAMEWORKS: CoreGraphics
 // TEST_DEPS: src/Core/ArtStore.mm
@@ -427,9 +428,14 @@ void testAlbumColorsWash() {
     const double lightDistance = std::fabs(hueOf(wash.light) - redHue);
     CHECK(std::min(darkDistance, 360 - darkDistance) < 8 && std::min(lightDistance, 360 - lightDistance) < 8,
           "both washes at the cover's hue");
-    CHECK(wash.dark.topAlpha > 0 && wash.dark.topAlpha <= 0.22 && wash.light.topAlpha > 0 && wash.light.topAlpha <= 0.18,
+    CHECK(wash.dark.topAlpha > 0 && wash.dark.topAlpha <= 0.45 && wash.light.topAlpha > 0 && wash.light.topAlpha <= 0.30,
           "the tops under their caps");
-    CHECK(std::fabs(wash.dark.floorAlpha - 0.35 * wash.dark.topAlpha) < 1e-9, "the floor 0.35 of the top");
+    CHECK(std::fabs(wash.dark.floorAlpha - 0.6 * wash.dark.topAlpha) < 1e-9, "the floor 0.6 of the top");
+    // The glow: a flat cover's cells are its wash's colour, and with floor and glow together at the top it passes.
+    const double darkStart = 1 - (1 - wash.dark.topAlpha) / (1 - wash.dark.floorAlpha);
+    CHECK(std::fabs(wash.dark.glow[0].r - wash.dark.r) < 0.01 && std::fabs(wash.dark.glow[15].g - wash.dark.g) < 0.01 &&
+              std::fabs(wash.dark.glowAlpha - darkStart) < 1e-9 && wash.light.glowAlpha > 0,
+          "a flat cover glows in its wash's colour, floor and glow together at the top");
     CHECK(washOf(artDecode(teal, 64), nullptr), "a soft picture carries one too");
 
     ArtWash neutral;

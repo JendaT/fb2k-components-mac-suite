@@ -529,11 +529,11 @@ void testSchemes() {
                        near(lightnessOf(p->light.text), 0.22, 1e-4) &&
                        near(lightnessOf(p->light.secondaryText), 0.40, 1e-4),
                    what);
-        snprintf(what, sizeof what, "%s: wash lightness 0.55 dark, 0.74 light", name);
-        CHECK_TRUE(near(lightnessOf(p->dark.wash), 0.55, 1e-4) && near(lightnessOf(p->light.wash), 0.74, 1e-4), what);
-        snprintf(what, sizeof what, "%s: wash floor is 0.35 of its top", name);
-        CHECK_TRUE(near(p->dark.washFloorAlpha, 0.35 * p->dark.washTopAlpha, 1e-12) &&
-                       near(p->light.washFloorAlpha, 0.35 * p->light.washTopAlpha, 1e-12),
+        snprintf(what, sizeof what, "%s: wash lightness 0.45 dark, 0.74 light", name);
+        CHECK_TRUE(near(lightnessOf(p->dark.wash), 0.45, 1e-4) && near(lightnessOf(p->light.wash), 0.74, 1e-4), what);
+        snprintf(what, sizeof what, "%s: wash floor is 0.6 of its top", name);
+        CHECK_TRUE(near(p->dark.washFloorAlpha, 0.6 * p->dark.washTopAlpha, 1e-12) &&
+                       near(p->light.washFloorAlpha, 0.6 * p->light.washTopAlpha, 1e-12),
                    what);
     }
     // A strongly coloured cover reaches every chroma cap at its own hue, or as much of it as sRGB holds
@@ -543,23 +543,27 @@ void testSchemes() {
         return near(chromaOf(c), std::min(cap, chromaOf(fromOKLCh(L, 1.0, h))), 2e-4);
     };
     CHECK_TRUE(atCap(vivid.dark.base, 0.20, 0.04) && atCap(vivid.dark.text, 0.98, 0.01) &&
-                   atCap(vivid.dark.secondaryText, 0.82, 0.03) && atCap(vivid.dark.wash, 0.55, 0.12),
+                   atCap(vivid.dark.secondaryText, 0.82, 0.03) && atCap(vivid.dark.wash, 0.45, 0.16),
                "vivid: dark chroma caps");
     CHECK_TRUE(atCap(vivid.light.base, 0.955, 0.03) && atCap(vivid.light.text, 0.22, 0.03) &&
-                   atCap(vivid.light.secondaryText, 0.40, 0.04) && atCap(vivid.light.wash, 0.74, 0.10),
+                   atCap(vivid.light.secondaryText, 0.40, 0.04) && atCap(vivid.light.wash, 0.74, 0.14),
                "vivid: light chroma caps");
     CHECK_TRUE(chromaOf(vivid.light.base) < 0.03 - 1e-3, "vivid blue: the light base is gamut-mapped below its cap");
     CHECK_TRUE(hueDistance(hueOf(vivid.dark.base), h) < 0.5 && hueDistance(hueOf(vivid.light.wash), h) < 0.5,
                "vivid: schemes at the dominant's hue");
-    CHECK_TRUE(vivid.dark.washTopAlpha == 0.22 && vivid.light.washTopAlpha == 0.18, "vivid: wash at its caps");
-    CHECK_TRUE(grey.dark.washTopAlpha == 0.11 && grey.light.washTopAlpha == 0.09, "neutral: wash halved");
+    // Blue's dark wash stops where the wash rule does, under its cap of 0.45; the light one reaches its cap of 0.30
+    CHECK_TRUE(vivid.dark.washTopAlpha == 0.40 && !detail::washReadable(vivid.dark.wash, 0.41, false) &&
+                   vivid.light.washTopAlpha == 0.30,
+               "vivid: dark wash where the rule stops it, light at its cap");
+    CHECK_TRUE(grey.dark.washTopAlpha == 0.19 && grey.light.washTopAlpha == 0.15, "neutral: wash halved");
     CHECK_TRUE(schemesGrey(grey), "neutral: grey schemes");
 
-    // A weakly coloured cover scales its scheme chroma with the dominant's
+    // A weakly coloured cover scales its scheme chroma with the dominant's, the wash's boosted by 1.8
     const RGB muted = fromOKLCh(0.6, 0.05, 140);
     const Palette m = checked(fromPixels(Pixels(32, 32, muted)), "muted");
     CHECK_TRUE(m.vivid && near(chromaOf(m.dark.base), 0.35 * chromaOf(m.dominant), 3e-4) &&
-                   near(chromaOf(m.light.wash), chromaOf(m.dominant), 3e-4),
+                   near(chromaOf(m.light.wash), 1.8 * chromaOf(m.dominant), 3e-4) &&
+                   near(chromaOf(m.dark.wash), 1.8 * chromaOf(m.dominant), 3e-4),
                "muted: scheme chroma follows the dominant's");
 }
 
@@ -636,7 +640,7 @@ void testContrastSweep() {
                     if (t < 7.0) ++textFails;
                     if (sec < 4.5) ++secondaryFails;
                     if (!washHolds(s, s.washTopAlpha, light) || !washHolds(s, s.washFloorAlpha, light)) ++washFails;
-                    const double cap = (light ? 0.18 : 0.22) * (p.vivid ? 1.0 : 0.5);
+                    const double cap = (light ? 0.30 : 0.45) * (p.vivid ? 1.0 : 0.5);
                     if (s.washTopAlpha > cap + 1e-12) ++capFails;
                     if (p.vivid) lowestWash[k] = std::min(lowestWash[k], s.washTopAlpha);
                 }
@@ -665,14 +669,14 @@ struct DriftRow {
 
 const DriftRow kDrift[] = {
     // name, vivid, dominant, dark.base, light.base, dark.washTopAlpha, light.washTopAlpha (3 decimals)
-    {"red", true, {0.902, 0.157, 0.157}, {0.147, 0.056, 0.046}, {1.000, 0.921, 0.910}, 0.220, 0.180},
-    {"teal", true, {0.000, 0.502, 0.502}, {0.005, 0.104, 0.104}, {0.876, 0.962, 0.960}, 0.220, 0.180},
-    {"navy", true, {0.078, 0.118, 0.431}, {0.058, 0.081, 0.157}, {0.919, 0.941, 1.000}, 0.220, 0.180},
-    {"pale yellow", true, {0.980, 0.922, 0.588}, {0.103, 0.087, 0.008}, {0.957, 0.945, 0.866}, 0.220, 0.180},
-    {"grey ramp", false, {0.465, 0.465, 0.465}, {0.086, 0.086, 0.086}, {0.941, 0.941, 0.941}, 0.110, 0.090},
-    {"checker 60/40", true, {0.902, 0.471, 0.118}, {0.141, 0.064, 0.016}, {1.000, 0.925, 0.881}, 0.220, 0.180},
-    {"white frame", true, {0.157, 0.353, 0.863}, {0.050, 0.084, 0.157}, {0.914, 0.943, 1.000}, 0.220, 0.180},
-    {"gradient", true, {0.777, 0.247, 0.630}, {0.133, 0.056, 0.108}, {1.000, 0.913, 0.965}, 0.220, 0.180},
+    {"red", true, {0.902, 0.157, 0.157}, {0.147, 0.056, 0.046}, {1.000, 0.921, 0.910}, 0.430, 0.300},
+    {"teal", true, {0.000, 0.502, 0.502}, {0.005, 0.104, 0.104}, {0.876, 0.962, 0.960}, 0.370, 0.300},
+    {"navy", true, {0.078, 0.118, 0.431}, {0.058, 0.081, 0.157}, {0.919, 0.941, 1.000}, 0.400, 0.300},
+    {"pale yellow", true, {0.980, 0.922, 0.588}, {0.103, 0.087, 0.008}, {0.957, 0.945, 0.866}, 0.380, 0.300},
+    {"grey ramp", false, {0.465, 0.465, 0.465}, {0.086, 0.086, 0.086}, {0.941, 0.941, 0.941}, 0.190, 0.150},
+    {"checker 60/40", true, {0.902, 0.471, 0.118}, {0.141, 0.064, 0.016}, {1.000, 0.925, 0.881}, 0.400, 0.300},
+    {"white frame", true, {0.157, 0.353, 0.863}, {0.050, 0.084, 0.157}, {0.914, 0.943, 1.000}, 0.400, 0.300},
+    {"gradient", true, {0.777, 0.247, 0.630}, {0.133, 0.056, 0.108}, {1.000, 0.913, 0.965}, 0.430, 0.300},
 };
 
 std::vector<uint8_t> driftInput(int index, int *width, int *height, bool *premultiplied) {

@@ -584,11 +584,11 @@ constexpr unichar kEscapeCharacter = 0x1B;
         [fb2k_ui::alternateRowColor() setFill];
         NSRectFill(NSIntersectionRect(block, dirtyRect));
     }
-    // Album colors (experimental): the open group's wash from the block's top, over its band, or alone under glass. The
-    // tiles stay as they are: there the cover is the colour.
+    // Album colors (experimental): the open group's wash from the block's top, over its band, or alone under glass, falling
+    // from its top: no cover beside it, so no glow. The tiles stay as they are: there the cover is the colour.
     if (self.albumColors && grid.isDetected(open)) {
         NSImage *cover = [self.dataSource playlistView:self albumArtForGroupAtIndex:grid.groupStart(open)];
-        [self fillWashOfCover:cover band:block dirtyRect:dirtyRect dark:[self drawsDarkAppearance]];
+        [self fillWashOfCover:cover band:block coverRect:NSZeroRect dirtyRect:dirtyRect dark:[self drawsDarkAppearance]];
     }
 
     const NSRect header = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.metrics().openHeaderHeight);

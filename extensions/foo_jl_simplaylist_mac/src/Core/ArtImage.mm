@@ -174,13 +174,14 @@ NSImage *artDecode(NSData *payload, CGFloat maxSize) {
     NSImage *source = artFromBytes(payload);
     NSImage *decoded = source ? artResize(source, maxSize) : nil;
     // Album colours (ArtWash.h): only while the option is on, from the pixels just drawn, before anyone else has the
-    // image. Core Graphics converts the rep's calibrated RGB into the palette's sRGB sample. No pixel changes.
+    // image. Core Graphics converts the rep's calibrated RGB into the palette's sRGB sample, which gives the wash and
+    // the glow's cells. No pixel changes.
     if (decoded && washWanted()) {
         @try {
             for (NSImageRep *rep in decoded.representations) {
                 if (![rep isKindOfClass:[NSBitmapImageRep class]]) continue;
-                const palette::Palette colours = palette::paletteFromImage(((NSBitmapImageRep *)rep).CGImage);
-                if (colours.valid) attachWash(decoded, washFromPalette(colours));
+                ArtWash wash;
+                if (washFromImage(((NSBitmapImageRep *)rep).CGImage, &wash)) attachWash(decoded, wash);
                 break;
             }
         } @catch (NSException *) {

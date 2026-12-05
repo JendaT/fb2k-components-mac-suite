@@ -141,7 +141,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
-| Album colors (experimental) | Tint each album group with a color from its cover, strongest at the group's top (List and Rows: the group's rows; Grid: the open album's tracks). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
+| Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
 
