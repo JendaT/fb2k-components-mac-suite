@@ -1093,7 +1093,7 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
-### [0.2.0] - 2026-12-04
+### [0.2.0] - 2026-12-05
 
 #### Added
 - **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.

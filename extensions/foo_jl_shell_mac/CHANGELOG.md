@@ -2,7 +2,7 @@
 
 All notable changes to JL Shell will be documented in this file.
 
-## [0.2.0] - 2026-12-04
+## [0.2.0] - 2026-12-05
 
 ### Added
 - **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
