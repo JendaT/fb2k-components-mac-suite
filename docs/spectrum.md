@@ -23,6 +23,8 @@ The curve uses monotone cubic interpolation (Steffen), so it never overshoots be
 
 ![Spectrum Analyzer in bars mode](images/spectrum-bars.png)
 
+**Bars > 1/3 octave (ISO)** draws the standard ISO 1/3-octave bands from 20 Hz to 20 kHz, those centred within Lowest / Highest frequency (at least four), labelled with their nominal names: 20, 25, 31.5 ... 1k, 1k25 ... 16k, 20k. Each band spans a sixth of an octave either side of its centre (1000 x 2^(n/3) Hz) and shows its loudest part, as the other bar layouts do. The bands are always on a logarithmic axis, so Frequency scale is disabled. A band whose top edge lies above half the sample rate is left out rather than cut short: at 44.1 kHz the 20k band (up to 22.6 kHz) is not drawn, at 48 kHz and up it is.
+
 ### Curve Styles
 
 Curve mode can be drawn four ways:
@@ -170,7 +172,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Curve style | Curve mode only | Filled, Line, Color bars, Line + color bars | Line + color bars |
 | Curve detail | Curve mode only: Full draws every FFT bin, an octave fraction averages power over that band around each point | Full, 1/24, 1/12, 1/6, 1/3 octave | Full |
 | Color bar brightness | Strength of the loudest color bar (Curve mode; color-bar styles only) | 10-100% | 76% |
-| Bars | Bars mode only; Auto draws one bar per 2 points of panel width (up to 2048) | Auto, 16-512 | 96 |
+| Bars | Bars mode only; Auto draws one bar per 2 points of panel width (up to 2048), 1/3 octave the ISO bands | Auto, 1/3 octave (ISO), 16-512 | 96 |
 | Bar style | Bars mode only | Solid, Gradient, Spectrum | Gradient |
 | Bar gap | Bars mode only, % of slot width | 0-80% | 2% |
 | LED segments | Bars mode only: bars split into segments, unlit ones glowing faintly | | Off |
@@ -191,7 +193,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | FFT size | Larger sizes resolve low frequencies better but react more slowly | 1024-32768 | 2048 |
 | Window | Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks | Hann, Blackman-Harris | Blackman-Harris |
 | Channels | What the spectrum is of; Mid + side adds the side channel as a second line | Mono, Mid + side, Left, Right, Louder of L / R | Mono |
-| Frequency scale | Band mapping | Logarithmic, Linear, Logarithmic (compact bass) | Logarithmic (compact bass) |
+| Frequency scale | Band mapping; disabled for 1/3-octave bars, which are always logarithmic | Logarithmic, Linear, Logarithmic (compact bass) | Logarithmic (compact bass) |
 | Lowest / Highest frequency | Displayed range; the top is limited to half the sample rate | 10-2000 / 1000-24000 Hz | 20 / 20000 Hz |
 | Slope | Tilt around 1 kHz, in 0.1 steps | 0-6 dB/octave | 1.0 |
 
@@ -242,6 +244,7 @@ splitter horizontal style=thin
 - `visualisation_stream_v2::get_chunk_absolute` with a backlog of at least 1 s, more when one frame is longer (large FFT sizes at low sample rates), all channels; one FFT-size frame centred on the playback position, falling back to the frame ending there (no look-ahead) or starting there (no history, right after a start or seek)
 - Mono (mid) is the channel average, side half the difference of the first two channels, Left and Right the first and second channel; Louder of L / R runs an FFT on each of the two and keeps the larger magnitude per bin before smoothing (RMS averages that one spectrum); non-finite or absurd samples read as silence; each frame has its window-weighted mean (DC) removed, then gets the analysis window (periodic Hann, or 4-term Blackman-Harris) and a vDSP real FFT, scaled by `1 / sum(window)` so a full-scale sine reads 1.0
 - Band edges recomputed when the stream's sample rate changes; the DC bin is skipped
+- 1/3-octave bars: the controller picks the ISO bands (`spectrum_math::isoBandRange`, tested in `SpectrumMathTests`) and hands the analyzer their count and outer edges on a log axis, used as given; a run of 1/3-octave bands divides a log axis evenly, so these are exactly the ISO bands. A change of sample rate picks them again. Stored as `bar_count = -1`
 - Peak magnitude across each band's bins (reads punchier than the average)
 - RMS average keeps a one-pole average of power for every FFT bin and reads the bars off the averaged spectrum. With nothing coming in, the curve falls at most `10 x log10(e) / tau` dB/s (about 17 dB/s at 255 ms); the shadow fall slider maps to 15-90% of that rate
 - Peak smoothing raises a bar to its new level at once and otherwise lowers it by the release rate, never below the new level; with nothing coming in it falls to the floor at that rate. The shadow fall slider maps to 15-90% of the release rate

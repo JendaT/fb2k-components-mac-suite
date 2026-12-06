@@ -110,6 +110,7 @@ enum ColorMode {
 
 // --- Defaults ---
 constexpr int      kBarCountAuto      = 0;       // Bar count follows the view size
+constexpr int      kBarCountIso       = -1;      // Bars on the ISO 1/3-octave bands (spectrum_math::isoBandRange)
 constexpr int      kDefaultBarCount   = 96;      // Number of frequency bars in Bars mode
 constexpr double   kAutoBarPitch      = 2.0;     // Auto: points per bar along the frequency axis
 constexpr double   kCurvePointPitch   = 1.0;     // Curve mode: points per curve knot (Bars setting not used)

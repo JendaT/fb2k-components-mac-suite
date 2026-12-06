@@ -78,6 +78,8 @@ bool colorBarStyle() {
 }
 // Bars split into LED segments: they have an afterglow instead of the shadow.
 bool ledBars() { return !curveMode() && configBool(kKeyLedSegments, kDefaultLedSegments); }
+// Bars on the ISO 1/3-octave bands: always on a log axis.
+bool isoBars() { return !curveMode() && configInt(kKeyBarCount, kDefaultBarCount) == kBarCountIso; }
 // Color bars without a line: no peak line and no legend either.
 bool colorBarsOnly() {
     return curveMode() && configInt(kKeyCurveStyle, kDefaultCurveStyle) == CurveStyleColorBars;
@@ -401,11 +403,11 @@ const Preset kPresets[] = {
         [self addRow:std::move(r)];
     }
     {
-        std::vector<Choice> counts{{@"Auto", kBarCountAuto}};
+        std::vector<Choice> counts{{@"Auto", kBarCountAuto}, {@"1/3 octave (ISO)", kBarCountIso}};
         for (int n : {16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512}) counts.push_back({fmt(@"%d", n), n});
         auto [g, s] = intKey(kKeyBarCount, kDefaultBarCount);
-        Row r = [self popup:@"Bars" choices:counts width:100 get:g set:s
-                    tooltip:@"Auto draws one bar per 2 points of panel width"];
+        Row r = [self popup:@"Bars" choices:counts width:150 get:g set:s
+                    tooltip:@"Auto draws one bar per 2 points of panel width. 1/3 octave: the standard bands, 20, 25, 31.5 Hz ... 16, 20 kHz, those centred within Lowest / Highest frequency and below half the sample rate"];
         r.visible = bars;
         [self addRow:std::move(r)];
     }
@@ -508,10 +510,12 @@ const Preset kPresets[] = {
                      tooltip:@"Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower"]];
     {
         auto [g, s] = intKey(kKeyFreqScale, kDefaultFreqScale);
-        [self addRow:[self popup:@"Frequency scale"
-                         choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
-                                  {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
-                           width:210 get:g set:s tooltip:nil]];
+        Row r = [self popup:@"Frequency scale"
+                    choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
+                             {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
+                      width:210 get:g set:s tooltip:@"1/3-octave bars are always logarithmic"];
+        r.enabled = [] { return !isoBars(); };
+        [self addRow:std::move(r)];
     }
     [self addRow:[self number:@"Lowest frequency" min:10 max:2000 unit:@"Hz"
                           get:[] { return configInt(kKeyMinHz, kDefaultMinHz); }

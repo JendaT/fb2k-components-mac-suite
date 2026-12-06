@@ -24,8 +24,9 @@ public:
         int    barCount   = 48;
         int    fftSize    = 4096;    // power of 2
         int    window     = 0;       // spectrum_config::WindowType
-        int    minHz      = 40;
-        int    maxHz      = 18000;
+        double minHz      = 40.0;
+        double maxHz      = 18000.0;
+        bool   exactEdges = false;   // minHz..maxHz used as given, not limited to Nyquist (ISO bands)
         int    smoothing  = 60;      // attack/decay: 0-100, higher = smoother
         int    smoothingMode = 0;    // spectrum_config::SmoothingMode
         int    rmsMs      = 125;     // RMS: power averaging time constant (ms)
