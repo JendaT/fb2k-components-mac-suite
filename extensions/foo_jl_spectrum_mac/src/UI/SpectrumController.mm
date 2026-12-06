@@ -258,7 +258,7 @@ namespace {
     s.smoothing = (int)getConfigInt(kKeySmoothing, kDefaultSmoothing);
     s.smoothingMode = getSmoothingMode();
     s.rmsMs     = getRmsMs();
-    s.stereoMode = (int)getConfigInt(kKeyStereoMode, kDefaultStereoMode);
+    s.stereoMode = getStereoMode();
     s.slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
     s.freqScale = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
     s.peakHold  = getConfigBool(kKeyPeakHold, kDefaultPeakHold);

@@ -106,7 +106,9 @@ private:
     void releaseStream();
     // The "stream ready" line's timing, after each read attempt until logged.
     void noteReadAttempt(bool hasTime, bool gotData, std::chrono::steady_clock::time_point attemptAt);
-    // Fill _mid (and _side) with fftSize samples around stream time `t`.
+    // Fill _mid (and _side) with fftSize samples around stream time `t`:
+    // _mid with what the spectrum is of, _side with the side signal (Mid +
+    // side) or the right channel (Louder of L / R).
     bool readAudio(double t);
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
     void computeSpectrum(const std::vector<float>& in, std::vector<float>& mag);
@@ -135,6 +137,7 @@ private:
     std::vector<float> _windowed;    // scratch, fftSize
     std::vector<float> _re, _im;     // split-complex scratch, fftSize/2
     std::vector<float> _mid, _side;  // PCM for one FFT frame
+    bool _haveRight = false;         // Louder of L / R: _side holds the right channel
 
     // Per-bar frequency bin ranges into the FFT magnitude array.
     std::vector<int> _binLo;   // inclusive

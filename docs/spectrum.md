@@ -94,9 +94,18 @@ The peak line is the highest of every recent level, each held for the hold time 
 
 **Hold peaks until clicked** keeps the peak line at the highest level so far, e.g. over a whole song, instead of letting it fall; it stays while playback is stopped and while the panel is hidden. A plain click on the panel, or **Reset Peaks** in the context menu, starts the peaks again from the current levels (also with the option off).
 
-### Mid + Side
+### Channels
 
-**Stereo: Mid + side** adds the side channel, (L - R) / 2, as a second line in the bar color's complementary hue. The main curve is always the mid channel, (L + R) / 2. Mono content leaves the side line at the bottom; wide content brings it up towards the mid curve.
+**Channels** picks what the spectrum is of:
+
+| Channels | Shows |
+|----------|-------|
+| **Mono** | The channel average, (L + R) / 2 |
+| **Mid + side** | Mono, plus the side channel, (L - R) / 2, as a second line in the bar color's complementary hue. Mono content leaves the side line at the bottom; wide content brings it up towards the mid curve |
+| **Left** / **Right** | One channel; a mono source shows its only channel in both |
+| **Louder of L / R** | Both channels analysed, and at each frequency the louder one shown, so a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower |
+
+The side line goes with Mid + side only.
 
 By default the curve uses RMS averaging at 255 ms (falling up to about 17 dB/s), and the peak line holds for 920 ms and then falls 12 dB/s. For reference, real-time analyzers commonly use the IEC 61672 "Fast" time weighting (125 ms, up to about 35 dB/s), and digital peak meters return 20 dB in 1.7 s (about 12 dB/s, IEC 60268-18). The curve shows what is playing now; the peak line above it shows how loud each band just was. Peak fall settings from 0.3.0 (a 0-100 accelerating speed) convert to the steady rate that covers the first 20 dB in the same time.
 
@@ -177,7 +186,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 |---------|-------------|-------|---------|
 | FFT size | Larger sizes resolve low frequencies better but react more slowly | 1024-32768 | 2048 |
 | Window | Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks | Hann, Blackman-Harris | Blackman-Harris |
-| Stereo | Mono, or Mid + side (side channel as a second line) | Mono, Mid + side | Mono |
+| Channels | What the spectrum is of; Mid + side adds the side channel as a second line | Mono, Mid + side, Left, Right, Louder of L / R | Mono |
 | Frequency scale | Band mapping | Logarithmic, Linear, Logarithmic (compact bass) | Logarithmic (compact bass) |
 | Lowest / Highest frequency | Displayed range; the top is limited to half the sample rate | 10-2000 / 1000-24000 Hz | 20 / 20000 Hz |
 | Slope | Tilt around 1 kHz, in 0.1 steps | 0-6 dB/octave | 1.0 |
@@ -227,7 +236,7 @@ splitter horizontal style=thin
 ### Audio Analysis
 
 - `visualisation_stream_v2::get_chunk_absolute` with a backlog of at least 1 s, more when one frame is longer (large FFT sizes at low sample rates), all channels; one FFT-size frame centred on the playback position, falling back to the frame ending there (no look-ahead) or starting there (no history, right after a start or seek)
-- Mid is the channel average, side half the difference of the first two channels; non-finite or absurd samples read as silence; each frame has its window-weighted mean (DC) removed, then gets the analysis window (periodic Hann, or 4-term Blackman-Harris) and a vDSP real FFT, scaled by `1 / sum(window)` so a full-scale sine reads 1.0
+- Mono (mid) is the channel average, side half the difference of the first two channels, Left and Right the first and second channel; Louder of L / R runs an FFT on each of the two and keeps the larger magnitude per bin before smoothing (RMS averages that one spectrum); non-finite or absurd samples read as silence; each frame has its window-weighted mean (DC) removed, then gets the analysis window (periodic Hann, or 4-term Blackman-Harris) and a vDSP real FFT, scaled by `1 / sum(window)` so a full-scale sine reads 1.0
 - Band edges recomputed when the stream's sample rate changes; the DC bin is skipped
 - Peak magnitude across each band's bins (reads punchier than the average)
 - RMS average keeps a one-pole average of power for every FFT bin and reads the bars off the averaged spectrum. With nothing coming in, the curve falls at most `10 x log10(e) / tau` dB/s (about 17 dB/s at 255 ms); the shadow fall slider maps to 15-90% of that rate

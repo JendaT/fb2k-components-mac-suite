@@ -21,4 +21,10 @@ inline float peakRelease(float prev, float target, float fall) {
     return std::max(target, prev - fall);
 }
 
+// Louder of two channels per FFT bin: `a` becomes max(a, b), element by
+// element, over `n` bins.
+inline void louderOf(float* a, const float* b, size_t n) {
+    for (size_t k = 0; k < n; ++k) a[k] = std::max(a[k], b[k]);
+}
+
 } // namespace spectrum_math

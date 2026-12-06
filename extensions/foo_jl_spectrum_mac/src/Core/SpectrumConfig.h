@@ -91,10 +91,13 @@ enum WindowType {
     WindowBlackmanHarris = 1    // 4-term, -92 dB sidelobes: clean floor, wider peaks
 };
 
-// Which channels the spectrum shows
+// Which channels the spectrum shows ("Channels" in the preferences)
 enum StereoMode {
     StereoMono = 0,     // Mid (L+R)/2 only
-    StereoMidSide = 1   // Mid, plus the side (L-R)/2 as a second line
+    StereoMidSide = 1,  // Mid, plus the side (L-R)/2 as a second line
+    StereoLeft = 2,     // Left channel only
+    StereoRight = 3,    // Right channel only
+    StereoLouder = 4    // Per FFT bin, the louder of left and right
 };
 
 // Which colour pair the panel draws with: the one for foobar2000's
@@ -307,6 +310,12 @@ inline int getRangeDb() {
         if (range == choice) return choice;
     }
     return kDefaultRangeDb;
+}
+
+// Channels, limited to the known modes; anything else reads as Mono.
+inline int getStereoMode() {
+    const int64_t mode = getConfigInt(kKeyStereoMode, kDefaultStereoMode);
+    return mode >= StereoMono && mode <= StereoLouder ? (int)mode : StereoMono;
 }
 
 // FFT window type, limited to the known windows.
