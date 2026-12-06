@@ -5,6 +5,7 @@
 
 #include "SpectrumAnalyzer.h"
 #include "SpectrumConfig.h"
+#include "SpectrumMath.h"
 #include <Accelerate/Accelerate.h>
 #include <cmath>
 #include <algorithm>
@@ -139,6 +140,11 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
     if (_settings.maxHz <= _settings.minHz + 100) _settings.maxHz = _settings.minHz + 100;
     if (_settings.smoothing < 0)   _settings.smoothing = 0;
     if (_settings.smoothing > 100) _settings.smoothing = 100;
+    if (_settings.smoothingMode != spectrum_config::SmoothingRms &&
+        _settings.smoothingMode != spectrum_config::SmoothingPeak) {
+        _settings.smoothingMode = spectrum_config::SmoothingAttackDecay;
+    }
+    if (_settings.releaseFall < 0.0001f) _settings.releaseFall = 0.0001f;
     _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, spectrum_config::kMaxRmsMs));
     if (_settings.shadowFall < 0.0005f) _settings.shadowFall = 0.0005f;
     if (_settings.peakFall < 0.0001f) _settings.peakFall = 0.0001f;
@@ -360,9 +366,11 @@ void SpectrumAnalyzer::computeSpectrum(const std::vector<float>& in, std::vector
 }
 
 void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep) {
+                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep,
+                                   float release) {
     const int bars = (int)layer.size();
     const bool rms = _settings.smoothingMode == spectrum_config::SmoothingRms;
+    const bool peak = _settings.smoothingMode == spectrum_config::SmoothingPeak;
     // Running power sums for octave smoothing, taken from `mag` once it holds
     // the values the bars are read from.
     const auto prepare = [&](int bins) {
@@ -382,6 +390,12 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
         }
         prepare(binCount);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, binCount);
+    } else if (live && peak) {
+        // Up at once, down in a straight line at the release rate.
+        prepare(binCount);
+        for (int i = 0; i < bars; ++i) {
+            layer[i] = spectrum_math::peakRelease(layer[i], barTarget(i, mag, _cumPow, binCount), release);
+        }
     } else if (live) {
         prepare(binCount);
         for (int i = 0; i < bars; ++i) {
@@ -400,6 +414,9 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
         }
         prepare(bins);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, bins);
+    } else if (peak) {
+        // No live audio: fall to zero at the release rate.
+        for (int i = 0; i < bars; ++i) layer[i] = spectrum_math::peakRelease(layer[i], 0.0f, release);
     } else {
         // No live audio: decay everything toward zero.
         for (int i = 0; i < bars; ++i) {
@@ -487,6 +504,9 @@ bool SpectrumAnalyzer::tick(double dt) {
     const double rmsTauMs = _settings.rmsMs;
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
+    // Peak mode: linear fall in display units for this step.
+    const float release = _settings.releaseFall * frames;
+
     bool gotData = false;
     if (_stream.is_empty()) ensureStream();
     try {
@@ -522,8 +542,10 @@ bool SpectrumAnalyzer::tick(double dt) {
         computeSpectrum(_mid, _binMag);
         if (wantSide) computeSpectrum(_side, _binMagSide);
     }
-    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep);
-    if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep);
+    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
+    if (wantSide) {
+        updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
+    }
 
     // Three timescales, each rising instantly to the bar and falling slower
     // than the layer beneath it: bar (fast) < shadow (medium) < peak (slowest).

@@ -253,7 +253,7 @@ namespace {
     s.minHz     = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
     s.maxHz     = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
     s.smoothing = (int)getConfigInt(kKeySmoothing, kDefaultSmoothing);
-    s.smoothingMode = (int)getConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
+    s.smoothingMode = getSmoothingMode();
     s.rmsMs     = getRmsMs();
     s.stereoMode = (int)getConfigInt(kKeyStereoMode, kDefaultStereoMode);
     s.slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
@@ -274,6 +274,15 @@ namespace {
         const double curveFallDbPerSec = 10.0 * std::log10(std::exp(1.0)) / (s.rmsMs / 1000.0);
         const double curveFall = curveFallDbPerSec / 60.0 / s.rangeDb;
         s.shadowFall = (float)(curveFall * (0.15 + 0.75 * shadowSpeed));
+    }
+    // Peak smoothing: the release in height per frame, like the peak fall.
+    const double releaseDbPerSec = getReleaseDbPerSec();
+    s.releaseFall    = (float)(releaseDbPerSec / 60.0 / s.rangeDb);
+    if (s.smoothingMode == SmoothingPeak) {
+        // The bars fall at the release rate, about as fast as the fixed
+        // shadow rates, which would stay hidden under them. Scale the slider
+        // to 15-90% of that rate, as for RMS, so the shadow trails the bars.
+        s.shadowFall = (float)(s.releaseFall * (0.15 + 0.75 * shadowSpeed));
     }
     s.peakFall       = (float)(getPeakFallDbPerSec() / 60.0 / s.rangeDb);
     s.peakHoldSec    = (float)(peakHoldMs / 1000.0);

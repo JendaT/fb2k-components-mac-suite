@@ -61,7 +61,8 @@ inline double freqScaleHz(int scale, double pos) {
 // How bar levels are smoothed over time
 enum SmoothingMode {
     SmoothingAttackDecay = 0,   // Fast attack, slower decay, applied to the dB display value
-    SmoothingRms = 1            // Exponential average of power per FFT bin (RTA-style)
+    SmoothingRms = 1,           // Exponential average of power per FFT bin (RTA-style)
+    SmoothingPeak = 2           // Instant rise, linear fall at the Release rate (hardware RTA)
 };
 
 // How the spectrum is drawn
@@ -124,6 +125,9 @@ constexpr int      kDefaultSmoothing  = 82;      // Attack/decay smoothing 0-100
 constexpr int      kDefaultSmoothingMode = SmoothingRms;
 constexpr int      kDefaultRmsMs      = 255;     // RMS mode: power averaging time constant (ms); falls up to ~17 dB/s
 constexpr int      kMaxRmsMs          = 500;
+constexpr int      kDefaultReleaseDbPerSec = 20; // Peak smoothing: how fast levels fall (dB/s)
+constexpr int      kMinReleaseDbPerSec = 3;
+constexpr int      kMaxReleaseDbPerSec = 60;
 constexpr int      kDefaultSlopeTenths = 10;      // Spectral slope around 1 kHz, in 0.1 dB/octave
 constexpr int      kMaxSlopeTenths    = 60;
 constexpr int      kDefaultShadowFallSpeed = 76; // Shadow band fall speed 0-100 (higher = faster)
@@ -184,6 +188,7 @@ static const char* const kKeyGapPercent     = "gap_percent";
 static const char* const kKeySmoothing      = "smoothing";
 static const char* const kKeySmoothingMode  = "smoothing_mode";
 static const char* const kKeyRmsMs          = "rms_ms";
+static const char* const kKeyReleaseDbPerSec = "release_db_s";
 static const char* const kKeySlopeTenths    = "slope_tenths";
 static const char* const kKeyShadowFallSpeed = "shadow_fall_speed";
 static const char* const kKeyPeakFallSpeed   = "peak_fall_speed";  // up to 0.3.0: 0-100 gravity, read only to migrate
@@ -241,6 +246,19 @@ inline bool getConfigBool(const char* key, bool defaultVal) {
 
 inline void setConfigBool(const char* key, bool value) {
     setConfigInt(key, value ? 1 : 0);
+}
+
+// Smoothing mode, limited to the known modes. Anything else reads as
+// Attack / decay, as the analyzer has always treated it.
+inline int getSmoothingMode() {
+    const int64_t mode = getConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
+    return mode >= SmoothingAttackDecay && mode <= SmoothingPeak ? (int)mode : SmoothingAttackDecay;
+}
+
+// Peak smoothing release rate in dB/s.
+inline int getReleaseDbPerSec() {
+    return (int)std::max<int64_t>(kMinReleaseDbPerSec,
+        std::min<int64_t>(getConfigInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec), kMaxReleaseDbPerSec));
 }
 
 // RMS averaging time in ms. Up to 0.3.0 RMS mode had no key of its own and read

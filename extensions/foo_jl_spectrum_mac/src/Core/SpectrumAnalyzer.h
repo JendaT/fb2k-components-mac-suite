@@ -42,6 +42,7 @@ public:
         float  shadowFall    = 0.012f;   // shadow band linear fall per frame
         float  peakFall      = 0.0025f;  // peak line linear fall per frame, after its hold
         float  peakHoldSec   = 0.4f;     // how long a peak holds before falling
+        float  releaseFall   = 0.0037f;  // Peak smoothing: bar linear fall per frame
     };
 
     SpectrumAnalyzer();
@@ -105,8 +106,9 @@ private:
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
     void computeSpectrum(const std::vector<float>& in, std::vector<float>& mag);
     // Advance one bar layer (bars or side) from its bin magnitudes.
+    // `release` is the Peak smoothing fall for this step.
     void updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep);
+                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep, float release);
     void updatePeaks(double dtSec);
     void clearPeakHistory();
 
