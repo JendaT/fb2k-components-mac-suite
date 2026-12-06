@@ -163,7 +163,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | **RTA, 1/3 octave** | Filled curve at 1/3-octave detail, logarithmic scale, FFT 8192, 500 ms averaging |
 | **Fine detail** | Line at full detail, FFT 16384, Blackman-Harris window, logarithmic scale, 120 dB range |
 | **Mid + side** | Mid + side lines (Line style) at 1/12-octave detail |
-| **Hardware RTA** | Like a hardware 1/3-octave analyzer: Bars on the ISO bands, LED segments with a 0.5 s afterglow, Peak smoothing at 20 dB/s, peaks held 2 s then falling 15 dB/s, Louder of L / R, 0 dB top, 50 dB range, no slope |
+| **Hardware RTA** | Like a hardware 1/3-octave analyzer: Bars on the ISO bands, LED segments with a 0.5 s afterglow, Peak smoothing at 20 dB/s, peaks held 2 s then falling 15 dB/s, Louder of L / R, 0 dB top, 50 dB range, no slope, FFT 4096 with Hann |
 
 ### Display
 
