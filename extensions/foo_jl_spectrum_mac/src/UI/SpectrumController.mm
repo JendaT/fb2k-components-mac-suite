@@ -8,6 +8,7 @@
 #include "../Core/ShellHostParams.h"
 #include "../Core/SpectrumAnalyzer.h"
 #include "../Core/SpectrumConfig.h"
+#include "../Core/SpectrumMath.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -20,6 +21,9 @@
     std::unique_ptr<SpectrumAnalyzer> _analyzer;
     SpectrumAnalyzer::Settings _settings;  // last applied, for view-sized bar count updates
     bool _autoBars;             // bar count follows the view size ("Auto" bars, or Curve mode)
+    bool _isoBars;              // bars on the ISO 1/3-octave bands
+    double _cfgMinHz, _cfgMaxHz; // Lowest / Highest frequency as set (ISO bars: the bands centred within)
+    double _isoNyquist;         // ISO bars: the Nyquist frequency the bands were picked for
     id _displayLink;            // CADisplayLink (macOS 14+); otherwise _timer drives ticks
     NSTimer *_timer;
     CFTimeInterval _lastTick;   // time of the previous tick, 0 before the first
@@ -253,14 +257,18 @@ namespace {
     if (_autoBars) s.barCount = (int)[self.spectrumView autoBarCount];
     s.fftSize   = (int)getConfigInt(kKeyFftSize, kDefaultFftSize);
     s.window    = getWindowType();
-    s.minHz     = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    s.maxHz     = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
+    s.minHz     = (double)getConfigInt(kKeyMinHz, kDefaultMinHz);
+    s.maxHz     = (double)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
     s.smoothing = (int)getConfigInt(kKeySmoothing, kDefaultSmoothing);
     s.smoothingMode = getSmoothingMode();
     s.rmsMs     = getRmsMs();
     s.stereoMode = getStereoMode();
     s.slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
     s.freqScale = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
+    _cfgMinHz   = s.minHz;
+    _cfgMaxHz   = s.maxHz;
+    _isoBars    = !curve && s.barCount == kBarCountIso;
+    if (_isoBars) [self applyIsoBandsTo:s];
     s.peakHold  = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
     s.peakHoldForever = getConfigBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     s.topDb     = (float)getTopDb();
@@ -296,6 +304,21 @@ namespace {
 
     [self updateColorMode];
     [self updateGlassBackground];
+}
+
+// 1/3-octave bars: the ISO bands centred within Lowest / Highest frequency
+// that fit below the current Nyquist frequency, at their exact edges on a
+// log axis. configure() would raise a count below four, and Settings limits
+// edges to Nyquist, so both are settled here. The view picks the same bands
+// for its labels and readout.
+- (void)applyIsoBandsTo:(SpectrumAnalyzer::Settings &)s {
+    _isoNyquist = _analyzer->sampleRate() * 0.5;
+    const spectrum_math::IsoBandRange r = spectrum_math::isoBandRange(_cfgMinHz, _cfgMaxHz, _isoNyquist);
+    s.barCount   = r.count;
+    s.minHz      = r.loHz;
+    s.maxHz      = r.hiHz;
+    s.freqScale  = spectrum_config::FreqScaleLog;
+    s.exactEdges = true;
 }
 
 - (void)handleSettingsChanged:(NSNotification *)note {
@@ -430,6 +453,11 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
         }
         self.spectrumView.playing = live;
         if (live) [self.spectrumView setSampleRate:_analyzer->sampleRate()];
+        // ISO bars: a new sample rate can add or drop the 20k band.
+        if (_isoBars && _analyzer->sampleRate() * 0.5 != _isoNyquist) {
+            [self applyIsoBandsTo:_settings];
+            _analyzer->configure(_settings);
+        }
 
         // Redraw while there is live audio or bars/peaks are still settling,
         // and once more for the frame they settled in. After that, LED bars

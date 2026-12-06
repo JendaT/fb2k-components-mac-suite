@@ -136,8 +136,8 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
     if (_settings.barCount < 4)   _settings.barCount = 4;
     if (_settings.barCount > spectrum_config::kMaxBarCount) _settings.barCount = spectrum_config::kMaxBarCount;
     _settings.fftSize = nextPow2(std::max(256, std::min(_settings.fftSize, 32768)));
-    if (_settings.minHz < 10)     _settings.minHz = 10;
-    if (_settings.maxHz <= _settings.minHz + 100) _settings.maxHz = _settings.minHz + 100;
+    if (_settings.minHz < 10.0)   _settings.minHz = 10.0;
+    if (_settings.maxHz <= _settings.minHz + 100.0) _settings.maxHz = _settings.minHz + 100.0;
     if (_settings.smoothing < 0)   _settings.smoothing = 0;
     if (_settings.smoothing > 100) _settings.smoothing = 100;
     if (_settings.smoothingMode != spectrum_config::SmoothingRms &&
@@ -225,8 +225,10 @@ void SpectrumAnalyzer::rebuildBands() {
     const double octaveHalf = _settings.octaveFraction > 0
         ? std::pow(2.0, 0.5 / _settings.octaveFraction) : 0.0;
 
-    const double minHz = std::min<double>(_settings.minHz, nyquist - 1);
-    const double maxHz = std::min<double>(_settings.maxHz, nyquist);
+    // ISO bands come with edges that fit below Nyquist (the controller drops
+    // the bands that do not); narrowing them would shift every band.
+    const double minHz = _settings.exactEdges ? _settings.minHz : std::min(_settings.minHz, nyquist - 1);
+    const double maxHz = _settings.exactEdges ? _settings.maxHz : std::min(_settings.maxHz, nyquist);
     const double hzPerBin = sr / fftSize;
 
     const int scale = _settings.freqScale;

@@ -5,6 +5,7 @@
 
 #import "SpectrumView.h"
 #include "../Core/SpectrumConfig.h"
+#include "../Core/SpectrumMath.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
 #import <QuartzCore/QuartzCore.h>
@@ -30,8 +31,11 @@ static constexpr int kLedGlowLevels = 8;
     bool     _vertical;
     bool     _autoBars;
     int      _gapPercent;
-    int      _cfgMinHz;    // configured range
-    int      _cfgMaxHz;
+    double   _cfgMinHz;    // configured range
+    double   _cfgMaxHz;
+    bool     _isoBars;     // Bars mode on the ISO 1/3-octave bands
+    int      _isoFirst;    // ISO bars: index of the first band shown (spectrum_math::isoBandLabel)
+    int      _isoCount;    // ISO bars: how many
     double   _sampleRate;  // of the audio shown; 0 until known
     double   _minHz;       // range drawn: the configured one, limited to Nyquist
     double   _maxHz;
@@ -102,14 +106,16 @@ static constexpr int kLedGlowLevels = 8;
     _vertical      = getConfigInt(kKeyOrientation, kDefaultOrientation) == OrientationVertical;
     _autoBars      = getConfigInt(kKeyBarCount, kDefaultBarCount) == kBarCountAuto;
     _gapPercent    = (int)getConfigInt(kKeyGapPercent, kDefaultGapPercent);
-    _cfgMinHz      = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    _cfgMaxHz      = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
+    _isoBars       = _drawMode == DrawModeBars && getConfigInt(kKeyBarCount, kDefaultBarCount) == kBarCountIso;
+    _cfgMinHz      = (double)getConfigInt(kKeyMinHz, kDefaultMinHz);
+    _cfgMaxHz      = (double)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
     // Same clamps as SpectrumAnalyzer::configure(), so fractionForHz: cannot
     // divide by zero or take log10 of a non-positive bound.
     if (_cfgMinHz < 10) _cfgMinHz = 10;
     if (_cfgMaxHz <= _cfgMinHz + 100) _cfgMaxHz = _cfgMinHz + 100;
+    // ISO bands are always on a log axis, whatever the Frequency scale.
+    _freqScale     = _isoBars ? (int)FreqScaleLog : (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
     [self updateFrequencyRange];
-    _freqScale     = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
     _peakHold      = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
     _shadowFill    = getConfigBool(kKeyShadowFill, kDefaultShadowFill);
     _ledSegments   = getConfigBool(kKeyLedSegments, kDefaultLedSegments);
@@ -135,8 +141,20 @@ static constexpr int kLedGlowLevels = 8;
 
 // The analyzer stops at half the sample rate (SpectrumAnalyzer::rebuildBands);
 // the grid, labels and readout follow it so they line up with the curve.
+// ISO bars span the same bands as the analyzer's (SpectrumController
+// applyIsoBandsTo:), which leave out a band past Nyquist instead.
 - (void)updateFrequencyRange {
     const double nyquist = (_sampleRate > 0 ? _sampleRate : 44100.0) * 0.5;
+    if (_isoBars) {
+        const spectrum_math::IsoBandRange r = spectrum_math::isoBandRange(_cfgMinHz, _cfgMaxHz, nyquist);
+        _isoFirst = r.first;
+        _isoCount = r.count;
+        _minHz = r.loHz;
+        _maxHz = r.hiHz;
+        return;
+    }
+    _isoFirst = -1;
+    _isoCount = 0;
     _minHz = std::min<double>(_cfgMinHz, nyquist - 1);
     _maxHz = std::min<double>(_cfgMaxHz, nyquist);
 }
@@ -1104,13 +1122,16 @@ static NSString *compactHz(double f) {
 
 // Label text matches the analyzer's band centres: geometric mean of the band
 // edges on a log scale (fraction (i + 0.5) / n), arithmetic mean on linear.
+// ISO bars take the bands' nominal names (20, 25, 31.5 ... 1k25 ... 20k).
 - (void)ensureBarLabelsForCount:(NSInteger)n {
     if (_barLabels && (NSInteger)_barLabels.count == n) return;
     NSDictionary *attrs = [self barLabelAttrs];
     NSMutableArray<NSString *> *labels = [NSMutableArray arrayWithCapacity:n];
     CGFloat maxW = 0, h = 0;
     for (NSInteger i = 0; i < n; ++i) {
-        NSString *s = compactHz([self hzForFraction:((CGFloat)i + 0.5) / n]);
+        NSString *s = _isoFirst >= 0 && n == _isoCount
+            ? @(spectrum_math::isoBandLabel(_isoFirst + (int)i))
+            : compactHz([self hzForFraction:((CGFloat)i + 0.5) / n]);
         NSSize sz = [s sizeWithAttributes:attrs];
         maxW = MAX(maxW, sz.width);
         h = MAX(h, sz.height);
