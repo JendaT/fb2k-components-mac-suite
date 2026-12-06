@@ -24,6 +24,7 @@ using playback_controls_host::Layout;
 @end
 
 #include "../../../../shared/PanelBackground.h"
+#include "../../../../shared/ThemeColor.h"
 
 NSNotificationName const PlaybackControlsStateDidChangeNotification = @"PlaybackControlsStateDidChangeNotification";
 
@@ -140,6 +141,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
     [self applyBackground];
     __weak typeof(self) weakSelf = self;
     self.backgroundObserver = jl_panel_bg::observe([weakSelf] { [weakSelf applyBackground]; });
+    [self applyVolumeColor];
 
     // Initial state update
     [self updatePlaybackState];
@@ -188,6 +190,43 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 - (void)backgroundColorPicked:(NSColorPanel *)panel {
     jl_panel_bg::setCustomColor(jl_panel_bg::argbFromColor(panel.color));
+}
+
+#pragma mark - Volume Color
+
+- (void)applyVolumeColor {
+    using namespace playback_controls_config;
+    const char *iid = _instanceId.UTF8String;
+    NSColor *color = nil;
+    switch (getVolumeColorMode(iid)) {
+        case VolumeColorGrey: color = NSColor.secondaryLabelColor; break;
+        case VolumeColorCustom: color = JLColorFromARGB(getVolumeColor(iid)); break;
+        default: break;
+    }
+    [self classicView].volumeFillColor = color;
+}
+
+- (void)setVolumeColorModeFromMenu:(NSMenuItem *)sender {
+    playback_controls_config::setVolumeColorMode(
+        static_cast<playback_controls_config::VolumeColorMode>(sender.tag), _instanceId.UTF8String);
+    [self applyVolumeColor];
+}
+
+- (void)chooseVolumeColor:(id)sender {
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    panel.showsAlpha = NO;
+    panel.color = JLColorFromARGB(playback_controls_config::getVolumeColor(_instanceId.UTF8String));
+    [panel setTarget:self];
+    [panel setAction:@selector(volumeColorPicked:)];
+    panel.continuous = YES;
+    [panel makeKeyAndOrderFront:nil];
+}
+
+- (void)volumeColorPicked:(NSColorPanel *)panel {
+    const char *iid = _instanceId.UTF8String;
+    playback_controls_config::setVolumeColor(JLARGBFromColor(panel.color), iid);
+    playback_controls_config::setVolumeColorMode(playback_controls_config::VolumeColorCustom, iid);
+    [self applyVolumeColor];
 }
 
 #pragma mark - Titleformat Compilation
@@ -649,6 +688,32 @@ static __weak PlaybackControlsController *s_activeController = nil;
     [bgSubmenu addItem:bgNote];
     bgItem.submenu = bgSubmenu;
     [menu addItem:bgItem];
+
+    // Volume slider fill
+    const auto volumeMode = playback_controls_config::getVolumeColorMode(_instanceId.UTF8String);
+    NSMenuItem *volColorItem = [[NSMenuItem alloc] initWithTitle:@"Volume Color" action:nil keyEquivalent:@""];
+    NSMenu *volColorSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; playback_controls_config::VolumeColorMode mode; } volOptions[] = {
+        {@"System Accent", playback_controls_config::VolumeColorAccent},
+        {@"Grey", playback_controls_config::VolumeColorGrey},
+        {@"Custom Color", playback_controls_config::VolumeColorCustom},
+    };
+    for (const auto &opt : volOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setVolumeColorModeFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.mode;
+        item.state = (volumeMode == opt.mode) ? NSControlStateValueOn : NSControlStateValueOff;
+        [volColorSubmenu addItem:item];
+    }
+    NSMenuItem *volChoose = [[NSMenuItem alloc] initWithTitle:@"Choose Color…"
+                                                       action:@selector(chooseVolumeColor:)
+                                                keyEquivalent:@""];
+    volChoose.target = self;
+    [volColorSubmenu addItem:volChoose];
+    volColorItem.submenu = volColorSubmenu;
+    [menu addItem:volColorItem];
 
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }

@@ -587,6 +587,11 @@ static const CGFloat kExpandedMargin = 6;
                                            accessibilityDescription:nil];
 }
 
+- (void)setVolumeFillColor:(NSColor *)volumeFillColor {
+    _volumeFillColor = volumeFillColor;
+    self.volumeSlider.fillColor = volumeFillColor;
+}
+
 - (void)updateVolume:(float)volumeDB {
     [self.volumeSlider setVolumeDB:volumeDB];
 }

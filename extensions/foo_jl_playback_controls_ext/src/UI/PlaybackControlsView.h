@@ -65,6 +65,8 @@ typedef NS_ENUM(NSInteger, PlaybackTrackInfoPosition) {
 @property (nonatomic, assign) BOOL laneTitleOnRight;
 // Solid background fill; nil leaves the panel transparent (system look)
 @property (nonatomic, strong, nullable) NSColor *backgroundFill;
+// Volume slider fill; nil uses the system accent colour
+@property (nonatomic, strong, nullable) NSColor *volumeFillColor;
 
 // Initialize with display mode
 - (instancetype)initWithCompactMode:(BOOL)compact;
