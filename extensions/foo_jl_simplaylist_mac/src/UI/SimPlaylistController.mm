@@ -23,6 +23,7 @@
 #import "../Core/GroupBuilder.h"
 #import "../Core/DecorationStore.h"
 #import "../Integration/DecorationCoordinator.h"
+#include "../../../../shared/PanelBackground.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../../../../shared/UIStyles.h"
 
@@ -214,6 +215,8 @@ struct ReloadOperation {
     // A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
+    // Listener for the shared panel background (Playlist Organizer, Playback Controls)
+    fb2k::objRef _backgroundObserver;
     // Active reload operations for progress tracking
     std::vector<ReloadOperation> _reloadOperations;
     // Pre-compiled title format scripts for columns (rebuilt when columns change)
@@ -360,6 +363,10 @@ struct ReloadOperation {
     fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
     [container addSubview:_scrollView];
     [self updateGlassEffectView:glassBackground];
+    [self applyBackgroundStyle];
+
+    __weak SimPlaylistController *weakBgSelf = self;
+    _backgroundObserver = jl_panel_bg::observe([weakBgSelf] { [weakBgSelf applyBackgroundStyle]; });
 
     // Observe scroll changes to sync header
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -440,6 +447,28 @@ struct ReloadOperation {
     [self autoResizeColumns];
 }
 
+// Apply Glass background and the shared panel color. A custom color is a
+// solid fill, so it switches glass off while it is set.
+- (void)applyBackgroundStyle {
+    BOOL glass = simplaylist_config::getConfigBool(
+        simplaylist_config::kGlassBackground,
+        simplaylist_config::kDefaultGlassBackground);
+    NSColor *custom = jl_panel_bg::customColor();
+    BOOL effectiveGlass = glass && !custom;
+
+    [self updateGlassEffectView:effectiveGlass];
+    _headerBar.glassBackground = effectiveGlass;
+    _headerBar.customBackground = custom ? jl_panel_bg::headerShade(custom) : nil;
+    _playlistView.glassBackground = effectiveGlass;
+    _playlistView.customBackground = custom;
+    fb2k_ui::configureScrollViewForGlass(_scrollView, effectiveGlass);
+    if (custom) _scrollView.backgroundColor = custom;
+    self.view.appearance = jl_panel_bg::appearanceForBackground(custom);
+
+    [_headerBar setNeedsDisplay:YES];
+    [_playlistView setNeedsDisplay:YES];
+}
+
 // Add or remove the blur layer behind the header and scroll view.
 //
 // This used to build a new NSVisualEffectView or NSView, move the header and
@@ -497,13 +526,7 @@ struct ReloadOperation {
     _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
 
     // Handle glass background toggle without requiring restart
-    BOOL glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    [self updateGlassEffectView:glassBackground];
-    _headerBar.glassBackground = glassBackground;
-    _playlistView.glassBackground = glassBackground;
-    fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
+    [self applyBackgroundStyle];
 
     // Reload group column width
     CGFloat newWidth = simplaylist_config::getConfigInt(

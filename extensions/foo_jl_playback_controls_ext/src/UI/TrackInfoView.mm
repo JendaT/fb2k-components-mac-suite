@@ -11,6 +11,7 @@
 
 @property (nonatomic, strong) NSTextField *topRowLabel;
 @property (nonatomic, strong) NSTextField *bottomRowLabel;
+@property (nonatomic, strong) NSStackView *rowStack;
 @property (nonatomic, strong) NSTrackingArea *trackingArea;
 @property (nonatomic, assign) BOOL isHovering;
 
@@ -51,6 +52,8 @@
     _topRowColor = [NSColor labelColor];
     _bottomRowColor = [NSColor secondaryLabelColor];
     _isHovering = NO;
+    _showsBottomRow = YES;
+    _titleAlignment = NSTextAlignmentLeft;
     if (_singleRow) {
         _topRowFont = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
     }
@@ -79,28 +82,90 @@
     self.bottomRowLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     self.bottomRowLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
-    // Stack them vertically
-    NSStackView *stack = [[NSStackView alloc] init];
-    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    stack.spacing = 0;
-    stack.alignment = NSLayoutAttributeLeading;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    // Title truncates first; the time keeps its full width
+    [self.topRowLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                               forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [self.topRowLabel setContentHuggingPriority:NSLayoutPriorityDefaultLow
+                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [self.bottomRowLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh
+                                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [self.bottomRowLabel setContentHuggingPriority:NSLayoutPriorityDefaultHigh
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
 
+    NSStackView *stack = [[NSStackView alloc] init];
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
     [stack addArrangedSubview:self.topRowLabel];
     [stack addArrangedSubview:self.bottomRowLabel];
+    self.rowStack = stack;
+    [self applyLineMode];
 
     [self addSubview:stack];
 
+    // Pin all edges so the view's height is the text height
     [NSLayoutConstraint activateConstraints:@[
         [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
-        [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
+        [stack.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+        [self.widthAnchor constraintGreaterThanOrEqualToConstant:60]
     ]];
+}
 
-    // Minimum width
-    [NSLayoutConstraint activateConstraints:@[
-        [self.widthAnchor constraintGreaterThanOrEqualToConstant:100]
-    ]];
+- (void)applyLineMode {
+    if (self.singleLine) {
+        self.rowStack.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        self.rowStack.alignment = NSLayoutAttributeFirstBaseline;
+        self.rowStack.distribution = NSStackViewDistributionFill;
+        self.rowStack.spacing = 6;
+        self.topRowLabel.font = [TrackInfoView singleLineTitleFont];
+        self.bottomRowLabel.font = [TrackInfoView singleLineTimeFont];
+    } else {
+        self.rowStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+        self.rowStack.alignment = NSLayoutAttributeLeading;
+        self.rowStack.spacing = 0;
+        self.topRowLabel.font = self.topRowFont;
+        self.bottomRowLabel.font = self.bottomRowFont;
+    }
+}
+
++ (NSFont *)singleLineTitleFont {
+    return [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+}
+
++ (NSFont *)singleLineTimeFont {
+    return [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
+}
+
+static CGFloat labelHeight(NSFont *font) {
+    NSTextField *probe = [NSTextField labelWithString:@"Ag"];
+    probe.font = font;
+    return ceil(probe.fittingSize.height);
+}
+
+- (CGFloat)heightForSingleLine:(BOOL)singleLine showsTime:(BOOL)showsTime {
+    if (singleLine) {
+        CGFloat h = labelHeight([TrackInfoView singleLineTitleFont]);
+        return showsTime ? fmax(h, labelHeight([TrackInfoView singleLineTimeFont])) : h;
+    }
+    CGFloat h = labelHeight(self.topRowFont);
+    return showsTime ? h + labelHeight(self.bottomRowFont) : h;
+}
+
+- (void)setTitleAlignment:(NSTextAlignment)titleAlignment {
+    _titleAlignment = titleAlignment;
+    self.topRowLabel.alignment = titleAlignment;
+}
+
+- (void)setShowsBottomRow:(BOOL)showsBottomRow {
+    _showsBottomRow = showsBottomRow;
+    // Hidden arranged views are detached, so the title takes the freed space
+    self.bottomRowLabel.hidden = !showsBottomRow;
+}
+
+- (void)setSingleLine:(BOOL)singleLine {
+    if (_singleLine == singleLine) return;
+    _singleLine = singleLine;
+    [self applyLineMode];
 }
 
 // The single row: one label, inset 2 on the leading side, flush on the

@@ -23,6 +23,9 @@ using playback_controls_host::Layout;
 @implementation PlaybackControlsView (PlaybackControlsDisplay)
 @end
 
+#include "../../../../shared/PanelBackground.h"
+#include "../../../../shared/ThemeColor.h"
+
 NSNotificationName const PlaybackControlsStateDidChangeNotification = @"PlaybackControlsStateDidChangeNotification";
 
 // Weak reference to active controller for callbacks
@@ -46,6 +49,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
 // Compiled titleformat scripts
 @property (nonatomic, assign) titleformat_object::ptr topRowScript;
 @property (nonatomic, assign) titleformat_object::ptr bottomRowScript;
+
+// Keeps the shared background listener alive
+@property (nonatomic, assign) fb2k::objRef backgroundObserver;
 
 @end
 
@@ -113,6 +119,13 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self.controlsView = [[PlaybackControlsView alloc] initWithCompactMode:compact];
     self.controlsView.delegate = self;
 
+    [self classicView].trackInfoPosition = static_cast<PlaybackTrackInfoPosition>(
+        playback_controls_config::getTrackInfoPosition(_instanceId.UTF8String));
+    [self classicView].showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
+    [self classicView].expandsWhenTall = playback_controls_config::isExpandWhenTall(_instanceId.UTF8String);
+    [self classicView].laneTimeOnLeft = playback_controls_config::isLaneTimeOnLeft(_instanceId.UTF8String);
+    [self classicView].laneTitleOnRight = playback_controls_config::isLaneTitleOnRight(_instanceId.UTF8String);
+
     // Load button order from config
     [self loadButtonOrder];
 
@@ -124,6 +137,11 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
     // Set as active controller
     s_activeController = self;
+
+    [self applyBackground];
+    __weak typeof(self) weakSelf = self;
+    self.backgroundObserver = jl_panel_bg::observe([weakSelf] { [weakSelf applyBackground]; });
+    [self applyVolumeColor];
 
     // Initial state update
     [self updatePlaybackState];
@@ -142,6 +160,73 @@ static __weak PlaybackControlsController *s_activeController = nil;
     if (s_activeController == self) {
         s_activeController = nil;
     }
+}
+
+#pragma mark - Background
+
+- (void)applyBackground {
+    NSColor *color = jl_panel_bg::customColor();
+    [self classicView].backgroundFill = color;
+    [self classicView].appearance = jl_panel_bg::appearanceForBackground(color);
+}
+
+- (void)setBackgroundSystem:(id)sender {
+    jl_panel_bg::setSystem();
+}
+
+- (void)setBackgroundCustom:(id)sender {
+    jl_panel_bg::setCustom(true);
+}
+
+- (void)chooseBackgroundColor:(id)sender {
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    panel.showsAlpha = NO;
+    panel.color = jl_panel_bg::colorFromARGB(jl_panel_bg::lastCustomColor());
+    [panel setTarget:self];
+    [panel setAction:@selector(backgroundColorPicked:)];
+    panel.continuous = YES;
+    [panel makeKeyAndOrderFront:nil];
+}
+
+- (void)backgroundColorPicked:(NSColorPanel *)panel {
+    jl_panel_bg::setCustomColor(jl_panel_bg::argbFromColor(panel.color));
+}
+
+#pragma mark - Volume Color
+
+- (void)applyVolumeColor {
+    using namespace playback_controls_config;
+    const char *iid = _instanceId.UTF8String;
+    NSColor *color = nil;
+    switch (getVolumeColorMode(iid)) {
+        case VolumeColorGrey: color = NSColor.secondaryLabelColor; break;
+        case VolumeColorCustom: color = JLColorFromARGB(getVolumeColor(iid)); break;
+        default: break;
+    }
+    [self classicView].volumeFillColor = color;
+}
+
+- (void)setVolumeColorModeFromMenu:(NSMenuItem *)sender {
+    playback_controls_config::setVolumeColorMode(
+        static_cast<playback_controls_config::VolumeColorMode>(sender.tag), _instanceId.UTF8String);
+    [self applyVolumeColor];
+}
+
+- (void)chooseVolumeColor:(id)sender {
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    panel.showsAlpha = NO;
+    panel.color = JLColorFromARGB(playback_controls_config::getVolumeColor(_instanceId.UTF8String));
+    [panel setTarget:self];
+    [panel setAction:@selector(volumeColorPicked:)];
+    panel.continuous = YES;
+    [panel makeKeyAndOrderFront:nil];
+}
+
+- (void)volumeColorPicked:(NSColorPanel *)panel {
+    const char *iid = _instanceId.UTF8String;
+    playback_controls_config::setVolumeColor(JLARGBFromColor(panel.color), iid);
+    playback_controls_config::setVolumeColorMode(playback_controls_config::VolumeColorCustom, iid);
+    [self applyVolumeColor];
 }
 
 #pragma mark - Titleformat Compilation
@@ -490,6 +575,146 @@ static __weak PlaybackControlsController *s_activeController = nil;
     modeItem.submenu = modeSubmenu;
     [menu addItem:modeItem];
 
+    // Track info position submenu
+    NSMenuItem *infoItem = [[NSMenuItem alloc] initWithTitle:@"Track Info" action:nil keyEquivalent:@""];
+    NSMenu *infoSubmenu = [[NSMenu alloc] init];
+    // Three lanes always put the title on top, so only Hidden applies there
+    infoSubmenu.autoenablesItems = NO;
+    const BOOL threeLanes = [self classicView].isExpanded;
+    struct { NSString *title; PlaybackTrackInfoPosition pos; } infoOptions[] = {
+        {@"Right of Buttons", PlaybackTrackInfoPositionInline},
+        {@"Above Buttons", PlaybackTrackInfoPositionTop},
+        {@"Below Buttons", PlaybackTrackInfoPositionBottom},
+        {@"Hidden", PlaybackTrackInfoPositionHidden},
+    };
+    for (const auto &opt : infoOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setTrackInfoPositionFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.pos;
+        item.state = ([self classicView].trackInfoPosition == opt.pos) ? NSControlStateValueOn
+                                                                       : NSControlStateValueOff;
+        if (threeLanes && opt.pos != PlaybackTrackInfoPositionHidden) {
+            item.enabled = NO;
+            item.toolTip = @"The three-lane layout keeps the title on top. Untick Three Lanes When Tall, or make the panel shorter.";
+        }
+        [infoSubmenu addItem:item];
+    }
+    [infoSubmenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *timeItem = [[NSMenuItem alloc] initWithTitle:@"Show Time"
+                                                      action:@selector(toggleShowTime:)
+                                               keyEquivalent:@""];
+    timeItem.target = self;
+    timeItem.state = [self classicView].showsTime ? NSControlStateValueOn : NSControlStateValueOff;
+    [infoSubmenu addItem:timeItem];
+    NSMenuItem *expandItem = [[NSMenuItem alloc] initWithTitle:@"Three Lanes When Tall"
+                                                        action:@selector(toggleExpandWhenTall:)
+                                                 keyEquivalent:@""];
+    expandItem.target = self;
+    expandItem.state = [self classicView].expandsWhenTall ? NSControlStateValueOn : NSControlStateValueOff;
+    expandItem.toolTip = @"Title, then buttons and time, then volume, when the panel has room";
+    [infoSubmenu addItem:expandItem];
+
+    // Which end of the button lane the time sits at, in three lanes
+    NSMenuItem *sideItem = [[NSMenuItem alloc] initWithTitle:@"Three-Lane Time" action:nil keyEquivalent:@""];
+    NSMenu *sideSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; BOOL left; } sideOptions[] = {
+        {@"Left of Buttons", YES},
+        {@"Right of Buttons", NO},
+    };
+    for (const auto &opt : sideOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setLaneTimeSideFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.left ? 1 : 0;
+        item.state = ([self classicView].laneTimeOnLeft == opt.left) ? NSControlStateValueOn
+                                                                     : NSControlStateValueOff;
+        [sideSubmenu addItem:item];
+    }
+    sideItem.submenu = sideSubmenu;
+    [infoSubmenu addItem:sideItem];
+
+    // Which side the artist/title lines up with, in three lanes
+    NSMenuItem *titleSideItem = [[NSMenuItem alloc] initWithTitle:@"Three-Lane Title" action:nil keyEquivalent:@""];
+    NSMenu *titleSideSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; BOOL right; } titleOptions[] = {
+        {@"Left", NO},
+        {@"Right", YES},
+    };
+    for (const auto &opt : titleOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setLaneTitleSideFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.right ? 1 : 0;
+        item.state = ([self classicView].laneTitleOnRight == opt.right) ? NSControlStateValueOn
+                                                                        : NSControlStateValueOff;
+        [titleSideSubmenu addItem:item];
+    }
+    titleSideItem.submenu = titleSideSubmenu;
+    [infoSubmenu addItem:titleSideItem];
+
+    infoItem.submenu = infoSubmenu;
+    [menu addItem:infoItem];
+
+    // Background submenu (shared with Playlist Organizer and SimPlaylist)
+    BOOL custom = jl_panel_bg::isCustom();
+    NSMenuItem *bgItem = [[NSMenuItem alloc] initWithTitle:@"Background" action:nil keyEquivalent:@""];
+    NSMenu *bgSubmenu = [[NSMenu alloc] init];
+    NSMenuItem *bgSystem = [[NSMenuItem alloc] initWithTitle:@"System"
+                                                      action:@selector(setBackgroundSystem:)
+                                               keyEquivalent:@""];
+    bgSystem.target = self;
+    bgSystem.state = custom ? NSControlStateValueOff : NSControlStateValueOn;
+    [bgSubmenu addItem:bgSystem];
+    NSMenuItem *bgCustom = [[NSMenuItem alloc] initWithTitle:@"Custom Color"
+                                                      action:@selector(setBackgroundCustom:)
+                                               keyEquivalent:@""];
+    bgCustom.target = self;
+    bgCustom.state = custom ? NSControlStateValueOn : NSControlStateValueOff;
+    [bgSubmenu addItem:bgCustom];
+    NSMenuItem *bgChoose = [[NSMenuItem alloc] initWithTitle:@"Choose Color…"
+                                                      action:@selector(chooseBackgroundColor:)
+                                               keyEquivalent:@""];
+    bgChoose.target = self;
+    [bgSubmenu addItem:bgChoose];
+    [bgSubmenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *bgNote = [[NSMenuItem alloc] initWithTitle:@"Shared with Playlist Organizer and SimPlaylist"
+                                                    action:nil
+                                             keyEquivalent:@""];
+    bgNote.enabled = NO;
+    [bgSubmenu addItem:bgNote];
+    bgItem.submenu = bgSubmenu;
+    [menu addItem:bgItem];
+
+    // Volume slider fill
+    const auto volumeMode = playback_controls_config::getVolumeColorMode(_instanceId.UTF8String);
+    NSMenuItem *volColorItem = [[NSMenuItem alloc] initWithTitle:@"Volume Color" action:nil keyEquivalent:@""];
+    NSMenu *volColorSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; playback_controls_config::VolumeColorMode mode; } volOptions[] = {
+        {@"System Accent", playback_controls_config::VolumeColorAccent},
+        {@"Grey", playback_controls_config::VolumeColorGrey},
+        {@"Custom Color", playback_controls_config::VolumeColorCustom},
+    };
+    for (const auto &opt : volOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setVolumeColorModeFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.mode;
+        item.state = (volumeMode == opt.mode) ? NSControlStateValueOn : NSControlStateValueOff;
+        [volColorSubmenu addItem:item];
+    }
+    NSMenuItem *volChoose = [[NSMenuItem alloc] initWithTitle:@"Choose Color…"
+                                                       action:@selector(chooseVolumeColor:)
+                                                keyEquivalent:@""];
+    volChoose.target = self;
+    [volColorSubmenu addItem:volChoose];
+    volColorItem.submenu = volColorSubmenu;
+    [menu addItem:volColorItem];
+
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }
 
@@ -501,16 +726,47 @@ static __weak PlaybackControlsController *s_activeController = nil;
     }
 }
 
+- (void)setTrackInfoPositionFromMenu:(NSMenuItem *)sender {
+    auto pos = static_cast<PlaybackTrackInfoPosition>(sender.tag);
+    [self classicView].trackInfoPosition = pos;
+    playback_controls_config::setTrackInfoPosition(
+        static_cast<playback_controls_config::TrackInfoPosition>(pos), _instanceId.UTF8String);
+}
+
+- (void)toggleShowTime:(id)sender {
+    BOOL show = ![self classicView].showsTime;
+    [self classicView].showsTime = show;
+    playback_controls_config::setTimeVisible(show, _instanceId.UTF8String);
+}
+
+- (void)setLaneTitleSideFromMenu:(NSMenuItem *)sender {
+    BOOL right = (sender.tag == 1);
+    [self classicView].laneTitleOnRight = right;
+    playback_controls_config::setLaneTitleOnRight(right, _instanceId.UTF8String);
+}
+
+- (void)setLaneTimeSideFromMenu:(NSMenuItem *)sender {
+    BOOL left = (sender.tag == 1);
+    [self classicView].laneTimeOnLeft = left;
+    playback_controls_config::setLaneTimeOnLeft(left, _instanceId.UTF8String);
+}
+
+- (void)toggleExpandWhenTall:(id)sender {
+    BOOL expand = ![self classicView].expandsWhenTall;
+    [self classicView].expandsWhenTall = expand;
+    playback_controls_config::setExpandWhenTall(expand, _instanceId.UTF8String);
+}
+
 - (void)setDisplayModeFull:(id)sender {
     playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeFull,
                                              _instanceId.UTF8String);
-    // Would need to reload view to apply
+    [[self classicView] setCompactMode:NO];
 }
 
 - (void)setDisplayModeCompact:(id)sender {
     playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeCompact,
                                              _instanceId.UTF8String);
-    // Would need to reload view to apply
+    [[self classicView] setCompactMode:YES];
 }
 
 @end

@@ -174,9 +174,10 @@ static const NSInteger kGroupColumn = -2;
     CGFloat height = fb2k_ui::headerHeight(_headerSize);
 
     // Background - use glass-aware colors (returns nil for full transparency, semi-opaque for accessibility)
-    NSColor *bgColor = _glassBackground
-        ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
-        : fb2k_ui::headerBackgroundColor(_accentMode);
+    NSColor *bgColor = _customBackground
+        ?: (_glassBackground
+            ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
+            : fb2k_ui::headerBackgroundColor(_accentMode));
     if (bgColor) {
         [bgColor setFill];
         NSRectFill(self.bounds);
