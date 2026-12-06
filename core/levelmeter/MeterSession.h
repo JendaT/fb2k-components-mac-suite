@@ -29,8 +29,9 @@ public:
 
     // The sound since the last tick as interleaved L/R frames, empty if there
     // is none; `channels` is the source's count. `visible`: a drawing would be
-    // seen. True: draw snapshot().
-    bool tick(double now, std::span<const float> lr, double sampleRate, int channels, bool visible);
+    // seen. `continues`: the sound begins where the last ended. True: draw
+    // snapshot().
+    bool tick(double now, std::span<const float> lr, double sampleRate, int channels, bool visible, bool continues = true);
 
     // A click there. False: it resets nothing.
     bool reset(HitArea area);

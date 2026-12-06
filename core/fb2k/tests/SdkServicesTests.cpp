@@ -168,6 +168,44 @@ TEST(soundSinceTheLastTime) {
     CHECK(keeps.hasStream());
 }
 
+TEST(whatGoesOnFromTheLastTime) {
+    host();
+    FakeStream::begin = 0;
+    FakeStream::end = 1000;
+    FakeStream::time = 10;
+    fb2kx::VisStreamPull p({.firstWindow = 0.02, .maxWindow = 0.05});
+    audio_chunk_impl chunk;
+    const auto at = [&](double time) { FakeStream::time = time; p.next(chunk); return p.continues(); };
+    CHECK(!at(10));                                                // the first
+    CHECK(at(10.02));
+    CHECK(!at(10.02));                                             // nothing new, but nothing is lost either
+    CHECK(at(10.05));
+    CHECK(!at(11));                                                // the panel stood still
+    CHECK(at(11.02));
+    CHECK(!at(5));                                                 // a seek
+    CHECK(at(5.02));
+    FakeStream::begin = 5.03;                                      // nothing behind the position: this is from ahead of it
+    CHECK(!at(5.04));
+    CHECK(!at(5.06));                                              // and that begins at the position again
+    CHECK(at(5.08));
+    FakeStream::end = 5.08;
+    CHECK(!at(5.1));                                               // no sound
+    FakeStream::end = 1000;
+    CHECK(!at(5.12));
+    CHECK(at(5.14));
+    FakeStream::broken = true;
+    CHECK(!at(5.16));
+    FakeStream::broken = false;
+    CHECK(!at(5.18));
+    CHECK(at(5.2));
+    p.release();
+    CHECK(!at(5.22));
+    CHECK(at(5.24));
+    FakeStream::begin = 0;
+    FakeStream::end = 20;
+    FakeStream::time = 10;
+}
+
 TEST(aCallThatFailsIsNoSilence) {
     host();
     fb2kx::VisStreamPull p({});

@@ -94,6 +94,7 @@ inline std::vector<std::string> table(Page &page) {
         { { "peak_fall_tenths", 5 } }, { { "peak_fall_tenths", 125 } }, { { "peak_fall_tenths", 601 } },
         { { "peak_hold_ms", 0 } }, { { "peak_hold_ms", 250 } }, { { "peak_hold_ms", 350 } }, { { "peak_hold_ms", 750 } },
         { { "peak_hold_ms", -5 } }, { { "peak_hold_ms", 6000 } }, { { "peak_hold_forever", 1 } },
+        { { "over_samples", 1 } }, { { "over_samples", 4 } }, { { "over_samples", 6 } }, { { "over_samples", k32 + 4 } },
         { { "reset_peaks_on_track", 0 } }, { { "reset_loudness_on_track", 0 } },
         { { "warn_db", 5 } }, { { "warn_db", -50 } }, { { "over_db", -20 } }, { { "target_lufs", -23 } }, { { "target_lufs", -15 } },
         { { "style", 1 }, { "face", 2 } }, { { "style", 1 }, { "face", 3 } }, { { "style", 1 }, { "needle_layout", 2 } },

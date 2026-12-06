@@ -199,6 +199,13 @@ std::vector<SettingRow> preferenceRows() {
         r.note = note("Held until clicked");
     }
     add(when(digital, toggle(kKeyHoldForever, kDefaultHoldForever, "Hold peaks until clicked", "")));
+    {
+        Choices runs;
+        for (int n : kOverSampleChoices) runs.emplace_back(n, std::to_string(n) + (n == 1 ? " sample" : " samples"));
+        add(when(digital, choice(kKeyOverSamples, kDefaultOverSamples, "Clip light after", std::move(runs),
+                                 "Samples in a row at full scale. 1 lights on any peak at 0 dBFS (true peak when that is on).")))
+            .read = [](SettingsStore &store) { return (double)getOverSamples(store); };
+    }
     add(when(digital, toggle(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack, "Reset peaks on track change",
                              "Clears maxima and clip lights; off keeps overs latched until you click the bars.")));
     add(when(dbfsScale, slider(kKeyWarnDb, kDefaultWarnDb, "Warning from", kMinZoneDb, 0, 1, withUnit(" dBFS"), "")));

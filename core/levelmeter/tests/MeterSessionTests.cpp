@@ -76,6 +76,26 @@ TEST(drawing_stops_once_the_settled_picture_was_shown) {
     CHECK(p.tick(tone(0.5f)));
 }
 
+// Two samples at full scale end one tick and one begins the next: three in a
+// row only if the sound went on.
+TEST(a_run_at_full_scale_ends_with_a_break) {
+    const auto lit = [](bool continues, bool newTrack, int silentTicks) {
+        Panel p({{"over_samples", 3}, {"true_peak", 0}, {"reset_peaks_on_track", 0}});
+        std::vector<float> before = tone(0.5f), after = tone(0.5f);
+        before[before.size() - 2] = before[before.size() - 4] = after[0] = 1.0f;
+        p.tick(before);
+        CHECK(!p.shown().ch[0].clip);
+        if (newTrack) p.session.newTrack(p.store);
+        for (int i = 0; i < silentTicks; ++i) p.tick();
+        p.session.tick(p.now += kFrame, after, kRate, 2, true, continues);
+        return p.shown().ch[0].clip;
+    };
+    CHECK(lit(true, false, 0));
+    CHECK(!lit(false, false, 0));
+    CHECK(!lit(true, true, 0));
+    CHECK(!lit(true, false, 1));
+}
+
 TEST(a_covered_panel_measures_and_does_not_draw) {
     Panel p, q;
     p.play(120, false);

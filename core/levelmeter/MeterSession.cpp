@@ -15,17 +15,19 @@ void MeterSession::applySettings(SettingsStore &store) {
 }
 
 void MeterSession::newTrack(SettingsStore &store) {
+    _engine.breakFullScaleRun();
     if (getConfigBool(store, kKeyResetOnTrack, kDefaultResetOnTrack)) _engine.resetLoudness();
     // Maxima, hold markers and clip lights start fresh for the new track.
     if (getConfigBool(store, kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack)) _engine.resetPeaks();
 }
 
-bool MeterSession::tick(double now, std::span<const float> lr, double sampleRate, int channels, bool visible) {
+bool MeterSession::tick(double now, std::span<const float> lr, double sampleRate, int channels, bool visible, bool continues) {
     const double dt = std::min(std::max(now - _last, 0.0), kMaxStep);
     _last = now;
 
     const std::size_t frames = lr.size() / 2;
     if (frames > 0) {
+        if (!continues) _engine.breakFullScaleRun();
         _engine.process(lr.data(), frames, sampleRate, channels);
     } else if (_engine.settled(_restDb)) {
         // Everything has fallen back: nothing left to measure, and once that

@@ -20,6 +20,10 @@ const double kMaxIdleStep = 0.1;
 // An RMS below this has nothing left that shows, in the bars or in the
 // true peak history.
 const float kRmsRestDb = -120.0f;
+// A sample at full scale. The largest 16-bit sample is 32767/32768
+// (0.99997), so a threshold such as 0.99999 would miss a clipped 16-bit
+// track's positive half; 24-bit and float maxima are above this too.
+const float kFullScale = 32767.0f / 32768.0f;
 } // namespace
 
 Snapshot::Snapshot() : momentary(kNegInf), shortTerm(kNegInf), integrated(kNegInf) {}
@@ -32,6 +36,7 @@ MeterEngine::MeterEngine() {
 void MeterEngine::configure(const EngineSettings &s) {
     const bool needleChanged = s.needle != _settings.needle;
     _settings = s;
+    breakFullScaleRun();   // a run counted under other settings no longer applies
     const double sr = _sampleRate;
     _sampleRate = 0;   // force every detector to pick up the new settings
     setSampleRate(sr);
@@ -58,6 +63,7 @@ void MeterEngine::setSampleRate(double sr) {
 void MeterEngine::runDetectors(const float *lr, size_t frames) {
     const bool vu = _settings.needle == NeedleBallistics::VU;
     float peak[2] = { _blockSample[0], _blockSample[1] };
+    const int overSamples = _settings.overSamples;
     for (size_t i = 0; i < frames; ++i) {
         const float l = lr[2 * i], r = lr[2 * i + 1];
         _rms[0].push(l);
@@ -67,6 +73,13 @@ void MeterEngine::runDetectors(const float *lr, size_t frames) {
         _stereo.push(l, r);
         peak[0] = std::max(peak[0], std::fabs(l));
         peak[1] = std::max(peak[1], std::fabs(r));
+        if (overSamples > 1) {
+            const float x[2] = { l, r };
+            for (int c = 0; c < 2; ++c) {
+                _fullScaleRun[c] = std::fabs(x[c]) >= kFullScale ? _fullScaleRun[c] + 1 : 0;
+                if (_fullScaleRun[c] >= overSamples) _overSeen[c] = true;
+            }
+        }
     }
     _blockSample[0] = peak[0];
     _blockSample[1] = peak[1];
@@ -122,6 +135,8 @@ void MeterEngine::process(const float *lr, size_t frames, double sampleRate, int
 }
 
 void MeterEngine::idle(double dt) {
+    // No audio: the next samples do not continue the last ones.
+    breakFullScaleRun();
     if (dt <= 0 || _sampleRate <= 0) return;
     // Silence changes nothing more once the detectors are at rest; the
     // bars fall in advance().
@@ -159,7 +174,9 @@ void MeterEngine::advance(double dt) {
         }
 
         r.maxDb = std::max(r.maxDb, db);
-        if (db >= _settings.clipDbfs) r.clip = true;
+        const bool over = _settings.overSamples > 1 ? _overSeen[c] : db >= _settings.clipDbfs;
+        if (over) r.clip = true;
+        _overSeen[c] = false;
         r.rmsDb = linearToDb(_rms[c].rms() * rmsGain);
         const double needle = vu ? _vu[c].value() : _ppm[c].value();
         r.needleDb = linearToDb(needle / ref);
@@ -226,8 +243,13 @@ void MeterEngine::resetPeaks() {
         _snap.ch[c].maxDb = kFloorDb;
         _snap.ch[c].holdDb = kFloorDb;
         _snap.ch[c].clip = false;
+        _overSeen[c] = false;
         _holdTimer[c] = 0.0;
     }
+}
+
+void MeterEngine::breakFullScaleRun() {
+    _fullScaleRun[0] = _fullScaleRun[1] = 0;
 }
 
 void MeterEngine::resetLoudness() {

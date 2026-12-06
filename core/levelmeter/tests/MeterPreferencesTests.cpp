@@ -114,7 +114,7 @@ TEST(each_row_has_its_own_key_and_default) {
         CHECK_EQ(settingValue(r, store), r.fallback);
         store.values.clear();
     }
-    CHECK_EQ(keys.size(), 44u);                      // all but the older show_stereo
+    CHECK_EQ(keys.size(), 45u);                      // all but the older show_stereo
 }
 
 // Known and kept: the page takes any style but 0 as analog and cuts numbers
