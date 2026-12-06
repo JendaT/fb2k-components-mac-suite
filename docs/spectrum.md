@@ -117,6 +117,8 @@ By default the curve uses RMS averaging at 255 ms (falling up to about 17 dB/s),
 | **Gradient** | Vertical gradient from a darkened to a lightened bar color |
 | **Spectrum** | Hue mapped across frequency (low to high) |
 
+**LED segments** (Bars mode) cuts the bars into 4 pt segments with a 1 pt dark gap, lights whole segments only, and leaves the unlit ones glowing faintly up to the top, like a hardware analyzer; peak caps land on segment edges. Every bar style works with it. LED bars have an **Afterglow** instead of the shadow: a segment the level has left glows at about a third of full brightness and fades out over 0.25, 0.5 (the default) or 1 s, or not at all with Off. Shadow fill and Shadow fall are disabled while LED segments are on.
+
 ### Grid
 
 - **dB scale**: guide lines every 10 dB (20 dB at 120 dB range), labelled with numbers only (the top line names the unit), positioned against the same Top / Range window the bars use; the top label always stays whole, sitting just below the top line
@@ -171,11 +173,13 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Bars | Bars mode only; Auto draws one bar per 2 points of panel width (up to 2048) | Auto, 16-512 | 96 |
 | Bar style | Bars mode only | Solid, Gradient, Spectrum | Gradient |
 | Bar gap | Bars mode only, % of slot width | 0-80% | 2% |
+| LED segments | Bars mode only: bars split into segments, unlit ones glowing faintly | | Off |
+| Afterglow | LED bars only: how long a segment the level has left keeps glowing | Off, 0.25, 0.5, 1 s | 0.5 s |
 | Orientation | | Horizontal, Vertical | Horizontal |
 | Top | Level at the top of the display | 0 to -60 dB | 0 dB |
 | Range | dB from the top of the display to the bottom | 50, 60, 80, 90, 120 dB | 90 dB |
 | Show peaks | Peak caps in Bars mode, a peak line in Curve mode | | On |
-| Shadow fill | Dim, slow-falling fill behind the levels; not drawn (and disabled) in the color-bar styles | | On |
+| Shadow fill | Dim, slow-falling fill behind the levels; not drawn (and disabled) in the color-bar styles and with LED segments | | On |
 | Show dB scale | dB guide lines and labels | | On |
 | Show frequency axis | Frequency gridlines and labels | | On |
 | Show legend | Curve mode only: the Live / Peak hold key in the plot's top-left corner | | Off |
@@ -249,7 +253,8 @@ splitter horizontal style=thin
 
 - Core Graphics (Quartz 2D), layer-backed view
 - On macOS 14 and later, updates come from the view's `CADisplayLink`, in step with the screen's refresh; on fast displays every second or third refresh is used (60-90 fps). macOS 12-13 uses a 60 fps `NSTimer` on the main run loop (common modes)
-- Redraws only while audio is live or bars are still settling, and not while the window is fully covered
+- Redraws only while audio is live, bars are still settling or LED segments still glow, and not while the window is fully covered
+- LED segments are drawn through a clip of stripes across the magnitude axis; the afterglow fades in 8 brightness steps, each one a single fill of all its segments
 - Color bars are a single gradient along the frequency axis with a stop at each band centre
 - The plot and its labels run edge to edge, with no margin around the panel; a dB label on the very top line sits just below it so it stays whole
 - Hidden (tab or page switch, a folded pane, the window minimised or ordered out): the updates stop and the bars are cleared, but the visualisation stream is kept for as long as the view is in a window. A stream created during playback returns no audio for the current time at first (the SDK's vis.h: "shortly after visualisation_stream creation data for currently played audio might not be available yet"), presumably until the audio already queued for output has played: the delay seen was about 3 s with an output buffer of 3391 ms. Releasing it on every hide, as up to 1.1.2, made the bars wait that long each time the panel was shown again; now the panel starts at once. The full-screen window still waits about one output buffer: it has its own controller, which creates its own stream when the window opens. The stream is created when the view enters a window, hidden or not, and released when it leaves one. The cost is that the core keeps the visualisation backend running while a hidden Spectrum is in a window

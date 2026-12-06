@@ -76,6 +76,8 @@ bool colorBarStyle() {
     const int style = configInt(kKeyCurveStyle, kDefaultCurveStyle);
     return curveMode() && (style == CurveStyleColorBars || style == CurveStyleLineColorBars);
 }
+// Bars split into LED segments: they have an afterglow instead of the shadow.
+bool ledBars() { return !curveMode() && configBool(kKeyLedSegments, kDefaultLedSegments); }
 // Color bars without a line: no peak line and no legend either.
 bool colorBarsOnly() {
     return curveMode() && configInt(kKeyCurveStyle, kDefaultCurveStyle) == CurveStyleColorBars;
@@ -100,6 +102,8 @@ void writeDefaults() {
     setConfigBool(kKeyPeakHold, kDefaultPeakHold);
     setConfigBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     setConfigBool(kKeyShadowFill, kDefaultShadowFill);
+    setConfigBool(kKeyLedSegments, kDefaultLedSegments);
+    setConfigInt(kKeyLedGlowMs, kDefaultLedGlowMs);
     setConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     setConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
     setConfigBool(kKeyShowLegend, kDefaultShowLegend);
@@ -420,6 +424,24 @@ const Preset kPresets[] = {
         [self addRow:std::move(r)];
     }
     {
+        auto [g, s] = boolKey(kKeyLedSegments, kDefaultLedSegments);
+        Row r = [self checkbox:@"LED segments" get:g set:s
+                       tooltip:@"Bars split into segments like a hardware analyzer; unlit segments glow faintly"];
+        r.visible = bars;
+        [self addRow:std::move(r)];
+    }
+    {
+        std::vector<Choice> glows;
+        for (int ms : kLedGlowMsChoices) {
+            glows.push_back({ms == 0 ? @"Off" : [NSString stringWithFormat:@"%g s", ms / 1000.0], ms});
+        }
+        Row r = [self popup:@"Afterglow" choices:glows width:100
+                        get:[] { return getLedGlowMs(); } set:[](int v) { setConfigInt(kKeyLedGlowMs, v); }
+                    tooltip:@"A segment the level has left glows dimly and fades out over this time, like a phosphor. Shorter follows the music more closely"];
+        r.visible = [] { return ledBars(); };
+        [self addRow:std::move(r)];
+    }
+    {
         auto [g, s] = intKey(kKeyOrientation, kDefaultOrientation);
         [self addRow:[self popup:@"Orientation" choices:{{@"Horizontal", OrientationHorizontal}, {@"Vertical", OrientationVertical}}
                            width:130 get:g set:s tooltip:nil]];
@@ -444,8 +466,9 @@ const Preset kPresets[] = {
     }
     {
         auto [g, s] = boolKey(kKeyShadowFill, kDefaultShadowFill);
-        Row r = [self checkbox:@"Shadow fill" get:g set:s tooltip:@"Dim, slow-falling fill behind the levels; not drawn with color bars"];
-        r.enabled = [] { return !colorBarStyle(); };
+        Row r = [self checkbox:@"Shadow fill" get:g set:s
+                       tooltip:@"Dim, slow-falling fill behind the levels; not drawn with color bars, and LED bars have Afterglow instead"];
+        r.enabled = [] { return !colorBarStyle() && !ledBars(); };
         [self addRow:std::move(r)];
     }
     {
@@ -546,8 +569,11 @@ const Preset kPresets[] = {
         auto [g, s] = intKey(kKeyShadowFallSpeed, kDefaultShadowFallSpeed);
         Row r = [self slider:@"Shadow fall" min:0 max:100 get:g set:s format:[](int v) { return fmt(@"%d", v); }
                      tooltip:@"How fast the shadow falls (higher = faster)"];
-        r.enabled = [] { return !colorBarStyle() && configBool(kKeyShadowFill, kDefaultShadowFill); };
-        r.note = [] { return colorBarStyle() ? @"Not drawn with color bars" : @"Shadow fill is off"; };
+        r.enabled = [] { return !colorBarStyle() && !ledBars() && configBool(kKeyShadowFill, kDefaultShadowFill); };
+        r.note = [] {
+            if (colorBarStyle()) return @"Not drawn with color bars";
+            return ledBars() ? @"LED bars use Afterglow" : @"Shadow fill is off";
+        };
         [self addRow:std::move(r)];
     }
     const auto peaksOn = [] { return configBool(kKeyPeakHold, kDefaultPeakHold) && !colorBarsOnly(); };

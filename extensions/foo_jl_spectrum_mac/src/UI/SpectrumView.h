@@ -60,6 +60,10 @@ NS_ASSUME_NONNULL_BEGIN
 // the frequency grid, labels and readout.
 - (void)setSampleRate:(double)rate;
 
+// LED bars with an afterglow: a segment the level has left still glows. The
+// view needs frames (new levels or not) until this turns NO.
+- (BOOL)isGlowing;
+
 // Provide the latest bar magnitudes, shadow fill, peak positions and, in
 // Mid + side mode, the side channel (nil otherwise); each 0..1 with `count`
 // entries. Redraws.

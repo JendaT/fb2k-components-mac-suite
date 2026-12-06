@@ -432,9 +432,11 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
         if (live) [self.spectrumView setSampleRate:_analyzer->sampleRate()];
 
         // Redraw while there is live audio or bars/peaks are still settling,
-        // and once more for the frame they settled in.
+        // and once more for the frame they settled in. After that, LED bars
+        // may still glow: redraw the same levels until the glow has faded.
         const bool active = _analyzer->isActive();
         if (live || active || _wasActive) [self pushToView];
+        else if ([self.spectrumView isGlowing]) [self.spectrumView setNeedsDisplay:YES];
         _wasActive = active;
     }
 }
