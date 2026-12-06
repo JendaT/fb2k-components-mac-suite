@@ -167,6 +167,23 @@ const Preset kPresets[] = {
         setConfigInt(kKeyCurveStyle, CurveStyleLine);
         setConfigInt(kKeyCurveOctaveFraction, 12);
     }},
+    // Like a hardware 1/3-octave analyzer: LED bars with a short afterglow,
+    // release 20 dB/s, peaks held 2 s then falling 15 dB/s.
+    {@"Hardware RTA", [] {
+        setConfigInt(kKeyDrawMode, DrawModeBars);
+        setConfigInt(kKeyBarCount, kBarCountIso);
+        setConfigBool(kKeyLedSegments, true);
+        setConfigInt(kKeyLedGlowMs, 500);
+        setConfigInt(kKeySmoothingMode, SmoothingPeak);
+        setConfigInt(kKeyReleaseDbPerSec, 20);
+        setConfigBool(kKeyPeakHold, true);
+        setConfigInt(kKeyPeakHoldMs, 2000);
+        setConfigInt(kKeyPeakFallDbPerSec, 15);
+        setConfigInt(kKeyStereoMode, StereoLouder);
+        setConfigInt(kKeyTopDb, 0);
+        setConfigInt(kKeyRangeDb, 50);
+        setConfigInt(kKeySlopeTenths, 0);
+    }},
 };
 
 } // namespace
