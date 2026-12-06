@@ -145,10 +145,14 @@ namespace stepper = playback_controls_volume::stepper;
             [self.stepDownButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [self.stepUpButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [self.stepUpButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [self.stepValueLabel.leadingAnchor constraintEqualToAnchor:self.stepDownButton.trailingAnchor
-                                                              constant:stepper::kGap],
-            [self.stepValueLabel.trailingAnchor constraintEqualToAnchor:self.stepUpButton.leadingAnchor
-                                                               constant:-stepper::kGap],
+            // Centred and bounded, never stretched: the classic view lets the
+            // volume fill its row, and a stretched label's hugging (hidden or
+            // not) would hold the whole panel at its narrowest.
+            [self.stepValueLabel.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.stepValueLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.stepDownButton.trailingAnchor
+                                                                           constant:stepper::kGap],
+            [self.stepValueLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.stepUpButton.leadingAnchor
+                                                                         constant:-stepper::kGap],
             [self.stepValueLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
         ]];
     } else {
