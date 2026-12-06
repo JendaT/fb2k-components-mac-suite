@@ -441,6 +441,15 @@ static const CGFloat kExpandedMargin = 6;
     self.laneTimeLabel.alphaValue = self.showsTime ? 1.0 : 0.0;
 }
 
+- (void)setCompactMode:(BOOL)compact {
+    if (_isCompactMode == compact) return;
+    _isCompactMode = compact;
+    // What setupViews decided from the mode; refreshLayout redoes the rest
+    self.stopButton.hidden = compact;
+    self.volumeFixedWidth.constant = compact ? 60 : 100;
+    [self refreshLayout];
+}
+
 // Rebuild if the layout should switch between compact and three lanes
 - (void)refreshLayout {
     BOOL editing = self.isEditingMode;

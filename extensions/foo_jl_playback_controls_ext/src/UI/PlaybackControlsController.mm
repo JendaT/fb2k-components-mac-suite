@@ -118,12 +118,12 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self.controlsView = [[PlaybackControlsView alloc] initWithCompactMode:compact];
     self.controlsView.delegate = self;
 
-    self.controlsView.trackInfoPosition = static_cast<PlaybackTrackInfoPosition>(
+    [self classicView].trackInfoPosition = static_cast<PlaybackTrackInfoPosition>(
         playback_controls_config::getTrackInfoPosition(_instanceId.UTF8String));
-    self.controlsView.showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
-    self.controlsView.expandsWhenTall = playback_controls_config::isExpandWhenTall(_instanceId.UTF8String);
-    self.controlsView.laneTimeOnLeft = playback_controls_config::isLaneTimeOnLeft(_instanceId.UTF8String);
-    self.controlsView.laneTitleOnRight = playback_controls_config::isLaneTitleOnRight(_instanceId.UTF8String);
+    [self classicView].showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
+    [self classicView].expandsWhenTall = playback_controls_config::isExpandWhenTall(_instanceId.UTF8String);
+    [self classicView].laneTimeOnLeft = playback_controls_config::isLaneTimeOnLeft(_instanceId.UTF8String);
+    [self classicView].laneTitleOnRight = playback_controls_config::isLaneTitleOnRight(_instanceId.UTF8String);
 
     // Load button order from config
     [self loadButtonOrder];
@@ -164,8 +164,8 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 - (void)applyBackground {
     NSColor *color = jl_panel_bg::customColor();
-    self.controlsView.backgroundFill = color;
-    self.controlsView.appearance = jl_panel_bg::appearanceForBackground(color);
+    [self classicView].backgroundFill = color;
+    [self classicView].appearance = jl_panel_bg::appearanceForBackground(color);
 }
 
 - (void)setBackgroundSystem:(id)sender {
@@ -539,6 +539,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
     // Track info position submenu
     NSMenuItem *infoItem = [[NSMenuItem alloc] initWithTitle:@"Track Info" action:nil keyEquivalent:@""];
     NSMenu *infoSubmenu = [[NSMenu alloc] init];
+    // Three lanes always put the title on top, so only Hidden applies there
+    infoSubmenu.autoenablesItems = NO;
+    const BOOL threeLanes = [self classicView].isExpanded;
     struct { NSString *title; PlaybackTrackInfoPosition pos; } infoOptions[] = {
         {@"Right of Buttons", PlaybackTrackInfoPositionInline},
         {@"Above Buttons", PlaybackTrackInfoPositionTop},
@@ -551,8 +554,12 @@ static __weak PlaybackControlsController *s_activeController = nil;
                                                keyEquivalent:@""];
         item.target = self;
         item.tag = opt.pos;
-        item.state = (self.controlsView.trackInfoPosition == opt.pos) ? NSControlStateValueOn
+        item.state = ([self classicView].trackInfoPosition == opt.pos) ? NSControlStateValueOn
                                                                        : NSControlStateValueOff;
+        if (threeLanes && opt.pos != PlaybackTrackInfoPositionHidden) {
+            item.enabled = NO;
+            item.toolTip = @"The three-lane layout keeps the title on top. Untick Three Lanes When Tall, or make the panel shorter.";
+        }
         [infoSubmenu addItem:item];
     }
     [infoSubmenu addItem:[NSMenuItem separatorItem]];
@@ -560,13 +567,13 @@ static __weak PlaybackControlsController *s_activeController = nil;
                                                       action:@selector(toggleShowTime:)
                                                keyEquivalent:@""];
     timeItem.target = self;
-    timeItem.state = self.controlsView.showsTime ? NSControlStateValueOn : NSControlStateValueOff;
+    timeItem.state = [self classicView].showsTime ? NSControlStateValueOn : NSControlStateValueOff;
     [infoSubmenu addItem:timeItem];
     NSMenuItem *expandItem = [[NSMenuItem alloc] initWithTitle:@"Three Lanes When Tall"
                                                         action:@selector(toggleExpandWhenTall:)
                                                  keyEquivalent:@""];
     expandItem.target = self;
-    expandItem.state = self.controlsView.expandsWhenTall ? NSControlStateValueOn : NSControlStateValueOff;
+    expandItem.state = [self classicView].expandsWhenTall ? NSControlStateValueOn : NSControlStateValueOff;
     expandItem.toolTip = @"Title, then buttons and time, then volume, when the panel has room";
     [infoSubmenu addItem:expandItem];
 
@@ -583,7 +590,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
                                                keyEquivalent:@""];
         item.target = self;
         item.tag = opt.left ? 1 : 0;
-        item.state = (self.controlsView.laneTimeOnLeft == opt.left) ? NSControlStateValueOn
+        item.state = ([self classicView].laneTimeOnLeft == opt.left) ? NSControlStateValueOn
                                                                      : NSControlStateValueOff;
         [sideSubmenu addItem:item];
     }
@@ -603,7 +610,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
                                                keyEquivalent:@""];
         item.target = self;
         item.tag = opt.right ? 1 : 0;
-        item.state = (self.controlsView.laneTitleOnRight == opt.right) ? NSControlStateValueOn
+        item.state = ([self classicView].laneTitleOnRight == opt.right) ? NSControlStateValueOn
                                                                         : NSControlStateValueOff;
         [titleSideSubmenu addItem:item];
     }
@@ -656,45 +663,45 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 - (void)setTrackInfoPositionFromMenu:(NSMenuItem *)sender {
     auto pos = static_cast<PlaybackTrackInfoPosition>(sender.tag);
-    self.controlsView.trackInfoPosition = pos;
+    [self classicView].trackInfoPosition = pos;
     playback_controls_config::setTrackInfoPosition(
         static_cast<playback_controls_config::TrackInfoPosition>(pos), _instanceId.UTF8String);
 }
 
 - (void)toggleShowTime:(id)sender {
-    BOOL show = !self.controlsView.showsTime;
-    self.controlsView.showsTime = show;
+    BOOL show = ![self classicView].showsTime;
+    [self classicView].showsTime = show;
     playback_controls_config::setTimeVisible(show, _instanceId.UTF8String);
 }
 
 - (void)setLaneTitleSideFromMenu:(NSMenuItem *)sender {
     BOOL right = (sender.tag == 1);
-    self.controlsView.laneTitleOnRight = right;
+    [self classicView].laneTitleOnRight = right;
     playback_controls_config::setLaneTitleOnRight(right, _instanceId.UTF8String);
 }
 
 - (void)setLaneTimeSideFromMenu:(NSMenuItem *)sender {
     BOOL left = (sender.tag == 1);
-    self.controlsView.laneTimeOnLeft = left;
+    [self classicView].laneTimeOnLeft = left;
     playback_controls_config::setLaneTimeOnLeft(left, _instanceId.UTF8String);
 }
 
 - (void)toggleExpandWhenTall:(id)sender {
-    BOOL expand = !self.controlsView.expandsWhenTall;
-    self.controlsView.expandsWhenTall = expand;
+    BOOL expand = ![self classicView].expandsWhenTall;
+    [self classicView].expandsWhenTall = expand;
     playback_controls_config::setExpandWhenTall(expand, _instanceId.UTF8String);
 }
 
 - (void)setDisplayModeFull:(id)sender {
     playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeFull,
                                              _instanceId.UTF8String);
-    // Would need to reload view to apply
+    [[self classicView] setCompactMode:NO];
 }
 
 - (void)setDisplayModeCompact:(id)sender {
     playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeCompact,
                                              _instanceId.UTF8String);
-    // Would need to reload view to apply
+    [[self classicView] setCompactMode:YES];
 }
 
 @end

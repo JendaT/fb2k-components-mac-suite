@@ -51,6 +51,8 @@ typedef NS_ENUM(NSInteger, PlaybackTrackInfoPosition) {
 
 @property (nonatomic, weak, nullable) id<PlaybackControlsViewDelegate> delegate;
 @property (nonatomic, assign, readonly) BOOL isCompactMode;
+// Switches between compact and full in place (Display Mode menu)
+- (void)setCompactMode:(BOOL)compact;
 @property (nonatomic, assign, readonly) BOOL isEditingMode;
 @property (nonatomic, assign) PlaybackTrackInfoPosition trackInfoPosition;
 @property (nonatomic, assign) BOOL showsTime;
