@@ -98,6 +98,7 @@ void writeDefaults() {
     setConfigInt(kKeyTopDb, kDefaultTopDb);
     setConfigInt(kKeyRangeDb, kDefaultRangeDb);
     setConfigBool(kKeyPeakHold, kDefaultPeakHold);
+    setConfigBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     setConfigBool(kKeyShadowFill, kDefaultShadowFill);
     setConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     setConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
@@ -550,12 +551,16 @@ const Preset kPresets[] = {
     }
     const auto peaksOn = [] { return configBool(kKeyPeakHold, kDefaultPeakHold) && !colorBarsOnly(); };
     const auto peaksOffNote = [] { return colorBarsOnly() ? @"Not drawn with color bars" : @"Show peaks is off"; };
+    // Peaks held until clicked neither hold for a time nor fall.
+    const auto heldForever = [] { return configBool(kKeyPeakHoldForever, kDefaultPeakHoldForever); };
+    const auto peaksFall = [peaksOn, heldForever] { return peaksOn() && !heldForever(); };
+    const auto peaksFallNote = [peaksOn, peaksOffNote] { return peaksOn() ? @"Held until clicked" : peaksOffNote(); };
     {
         Row r = [self slider:@"Peak fall" min:kMinPeakFallDbPerSec max:kMaxPeakFallDbPerSec
                          get:[] { return getPeakFallDbPerSec(); } set:[](int v) { setConfigInt(kKeyPeakFallDbPerSec, v); }
                       format:[](int v) { return fmt(@"%d dB/s", v); } tooltip:@"How fast peaks fall after their hold"];
-        r.enabled = peaksOn;
-        r.note = peaksOffNote;
+        r.enabled = peaksFall;
+        r.note = peaksFallNote;
         [self addRow:std::move(r)];
     }
     {
@@ -563,8 +568,15 @@ const Preset kPresets[] = {
         Row r = [self slider:@"Peak hold" min:0 max:kMaxPeakHoldMs get:g set:s format:[](int v) { return fmt(@"%d ms", v); }
                      tooltip:@"How long a peak stays before it falls"];
         r.step = 10;
+        r.enabled = peaksFall;
+        r.note = peaksFallNote;
+        [self addRow:std::move(r)];
+    }
+    {
+        auto [g, s] = boolKey(kKeyPeakHoldForever, kDefaultPeakHoldForever);
+        Row r = [self checkbox:@"Hold peaks until clicked" get:g set:s
+                       tooltip:@"The peaks stay at the highest level so far, e.g. over a whole song, until you click the panel or choose Reset Peaks"];
         r.enabled = peaksOn;
-        r.note = peaksOffNote;
         [self addRow:std::move(r)];
     }
 

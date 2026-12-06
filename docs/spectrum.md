@@ -92,6 +92,8 @@ Each bar has three layers that rise instantly and fall at different rates:
 
 The peak line is the highest of every recent level, each held for the hold time and then falling at the peak fall rate. A level that arrives during another's hold is kept, not forgotten, so neighbouring bands fall together and the line stays as smooth across frequency as the curve.
 
+**Hold peaks until clicked** keeps the peak line at the highest level so far, e.g. over a whole song, instead of letting it fall; it stays while playback is stopped and while the panel is hidden. A plain click on the panel, or **Reset Peaks** in the context menu, starts the peaks again from the current levels (also with the option off).
+
 ### Mid + Side
 
 **Stereo: Mid + side** adds the side channel, (L - R) / 2, as a second line in the bar color's complementary hue. The main curve is always the mid channel, (L + R) / 2. Mono content leaves the side line at the bottom; wide content brings it up towards the mid curve.
@@ -189,8 +191,9 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Averaging time | RMS average only, in 5 ms steps | 0-500 ms | 255 ms |
 | Release | Peak only: how fast levels fall | 3-60 dB/s | 20 dB/s |
 | Shadow fall | How fast the shadow falls; disabled while the shadow is not drawn | 0-100 | 76 |
-| Peak fall | How fast peaks fall after their hold; disabled while peaks are off | 1-60 dB/s | 12 dB/s |
-| Peak hold | How long a peak stays before it falls; disabled while peaks are off | 0-2000 ms | 920 ms |
+| Peak fall | How fast peaks fall after their hold; disabled while peaks are off or held until clicked | 1-60 dB/s | 12 dB/s |
+| Peak hold | How long a peak stays before it falls; disabled while peaks are off or held until clicked | 0-2000 ms | 920 ms |
+| Hold peaks until clicked | Peaks stay at the highest level until a click on the panel or Reset Peaks; disabled while peaks are off | | Off |
 
 ### Appearance
 
