@@ -146,6 +146,9 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
     }
     if (_settings.releaseFall < 0.0001f) _settings.releaseFall = 0.0001f;
     _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, spectrum_config::kMaxRmsMs));
+    if (_settings.stereoMode < spectrum_config::StereoMono || _settings.stereoMode > spectrum_config::StereoLouder) {
+        _settings.stereoMode = spectrum_config::StereoMono;
+    }
     if (_settings.shadowFall < 0.0005f) _settings.shadowFall = 0.0005f;
     if (_settings.peakFall < 0.0001f) _settings.peakFall = 0.0001f;
     // The peak history grows with the hold time.
@@ -320,21 +323,41 @@ bool SpectrumAnalyzer::readAudio(double t) {
     const audio_sample* data = _chunk.get_data();
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
-    // Mid is the channel average (what the core's mono mode shows); side is
-    // half the difference of the first two channels.
-    const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
+    // Mono is the channel average (what the core's mono mode shows); Mid +
+    // side adds half the difference of the first two channels. Left and
+    // Right read the first or second channel, Louder of L / R both. A mono
+    // source has only the first: Right reads it, and Louder reads it alone.
+    const int mode = _settings.stereoMode;
+    const bool stereo = channels >= 2;
+    const bool wantSide = mode == spectrum_config::StereoMidSide;
+    _haveRight = mode == spectrum_config::StereoLouder && stereo;
     const size_t count = std::min(frames, (size_t)n);
     const float invCh = 1.0f / (float)channels;
     for (size_t i = 0; i < count; ++i) {
         const audio_sample* f = data + i * channels;
-        float sum = 0.0f;
-        for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
-        _mid[i] = sum * invCh;
-        if (wantSide) _side[i] = channels >= 2 ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+        switch (mode) {
+            case spectrum_config::StereoLeft:
+                _mid[i] = cleanSample(f[0]);
+                break;
+            case spectrum_config::StereoRight:
+                _mid[i] = cleanSample(f[stereo ? 1 : 0]);
+                break;
+            case spectrum_config::StereoLouder:
+                _mid[i] = cleanSample(f[0]);
+                if (_haveRight) _side[i] = cleanSample(f[1]);
+                break;
+            default: {
+                float sum = 0.0f;
+                for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
+                _mid[i] = sum * invCh;
+                if (wantSide) _side[i] = stereo ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+                break;
+            }
+        }
     }
     // A short chunk (start of a track) is zero-padded.
     std::fill(_mid.begin() + (long)count, _mid.end(), 0.0f);
-    if (wantSide) std::fill(_side.begin() + (long)count, _side.end(), 0.0f);
+    if (wantSide || _haveRight) std::fill(_side.begin() + (long)count, _side.end(), 0.0f);
     return true;
 }
 
@@ -547,7 +570,11 @@ bool SpectrumAnalyzer::tick(double dt) {
 
     if (gotData) {
         computeSpectrum(_mid, _binMag);
-        if (wantSide) computeSpectrum(_side, _binMagSide);
+        if (wantSide || _haveRight) computeSpectrum(_side, _binMagSide);
+        // Louder of L / R: per bin the louder channel, so a sound panned to
+        // one side reads its full level (Mono shows it 6 dB lower). RMS mode
+        // then averages that one spectrum.
+        if (_haveRight) spectrum_math::louderOf(_binMag.data(), _binMagSide.data(), _binMag.size());
     }
     updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
     if (wantSide) {

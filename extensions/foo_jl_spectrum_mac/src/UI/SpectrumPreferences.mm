@@ -477,11 +477,12 @@ const Preset kPresets[] = {
     [self addRow:[self popup:@"Window" choices:{{@"Hann", WindowHann}, {@"Blackman-Harris", WindowBlackmanHarris}}
                        width:150 get:[] { return getWindowType(); } set:[](int v) { setConfigInt(kKeyWindow, v); }
                      tooltip:@"Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"]];
-    {
-        auto [g, s] = intKey(kKeyStereoMode, kDefaultStereoMode);
-        [self addRow:[self popup:@"Stereo" choices:{{@"Mono", StereoMono}, {@"Mid + side", StereoMidSide}}
-                           width:130 get:g set:s tooltip:@"Mid + side adds the stereo difference (L-R) as a second line"]];
-    }
+    [self addRow:[self popup:@"Channels"
+                     choices:{{@"Mono", StereoMono}, {@"Mid + side", StereoMidSide}, {@"Left", StereoLeft},
+                              {@"Right", StereoRight}, {@"Louder of L / R", StereoLouder}}
+                       width:150
+                         get:[] { return getStereoMode(); } set:[](int v) { setConfigInt(kKeyStereoMode, v); }
+                     tooltip:@"Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower"]];
     {
         auto [g, s] = intKey(kKeyFreqScale, kDefaultFreqScale);
         [self addRow:[self popup:@"Frequency scale"

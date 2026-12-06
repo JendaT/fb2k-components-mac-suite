@@ -3,7 +3,8 @@
 //  foo_jl_spectrum_mac
 //
 //  The analyzer's SDK-free steps (Core/SpectrumMath.h): the Peak smoothing
-//  release. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  release and the louder of two channels per bin. Compiled standalone (no
+//  SDK); gating phase of Scripts/build.sh.
 //
 
 #include "../src/Core/SpectrumMath.h"
@@ -31,9 +32,30 @@ void testPeakRelease() {
     CHECK_FLOAT_EQ(level, 0.9f - 10.0f / 60.0f, "half a second at 20 dB/s");
 }
 
+void testLouderOf() {
+    g_context = "louderOf";
+    // A tone on the left only, a quieter one on the right only, one that is
+    // louder on the right, and silence: each bin keeps the louder channel.
+    float left[]        = {1.0f, 0.0f, 0.2f, 0.0f};
+    const float right[] = {0.0f, 0.25f, 0.6f, 0.0f};
+    louderOf(left, right, 4);
+    CHECK_FLOAT_EQ(left[0], 1.0f, "left-only tone at full level");
+    CHECK_FLOAT_EQ(left[1], 0.25f, "right-only tone at its level");
+    CHECK_FLOAT_EQ(left[2], 0.6f, "the louder channel wins");
+    CHECK_FLOAT_EQ(left[3], 0.0f, "silence stays silent");
+    CHECK_FLOAT_EQ(right[2], 0.6f, "the second channel is left alone");
+
+    float a[] = {0.5f, 0.7f};
+    const float b[] = {0.9f, 0.1f};
+    louderOf(a, b, 1);
+    CHECK_FLOAT_EQ(a[0], 0.9f, "inside the count");
+    CHECK_FLOAT_EQ(a[1], 0.7f, "past the count untouched");
+}
+
 } // namespace
 
 int main() {
     testPeakRelease();
+    testLouderOf();
     TEST_MAIN_END();
 }
