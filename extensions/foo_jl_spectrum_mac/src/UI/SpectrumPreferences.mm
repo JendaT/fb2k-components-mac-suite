@@ -112,6 +112,7 @@ void writeDefaults() {
     setConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
     setConfigInt(kKeySmoothing, kDefaultSmoothing);
     setConfigInt(kKeyRmsMs, kDefaultRmsMs);
+    setConfigInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec);
     setConfigInt(kKeyShadowFallSpeed, kDefaultShadowFallSpeed);
     setConfigInt(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec);
     setConfigInt(kKeyPeakHoldMs, kDefaultPeakHoldMs);
@@ -509,18 +510,26 @@ const Preset kPresets[] = {
 
     // --- Motion ---
     [self section:@"Motion"];
+    [self addRow:[self popup:@"Smoothing mode"
+                     choices:{{@"Attack / decay", SmoothingAttackDecay}, {@"RMS average", SmoothingRms},
+                              {@"Peak", SmoothingPeak}}
+                       width:150
+                         get:[] { return getSmoothingMode(); } set:[](int v) { setConfigInt(kKeySmoothingMode, v); }
+                     tooltip:@"RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer. Peak rises at once and falls at a steady rate, like a hardware analyzer"]];
+    const auto rms = [] { return getSmoothingMode() == SmoothingRms; };
+    const auto peak = [] { return getSmoothingMode() == SmoothingPeak; };
     {
-        auto [g, s] = intKey(kKeySmoothingMode, kDefaultSmoothingMode);
-        [self addRow:[self popup:@"Smoothing mode"
-                         choices:{{@"Attack / decay", SmoothingAttackDecay}, {@"RMS average", SmoothingRms}}
-                           width:150 get:g set:s
-                         tooltip:@"RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer"]];
+        Row r = [self slider:@"Release" min:kMinReleaseDbPerSec max:kMaxReleaseDbPerSec
+                         get:[] { return getReleaseDbPerSec(); } set:[](int v) { setConfigInt(kKeyReleaseDbPerSec, v); }
+                      format:[](int v) { return fmt(@"%d dB/s", v); }
+                     tooltip:@"How fast the levels fall; 20 dB/s is a common hardware setting"];
+        r.visible = peak;
+        [self addRow:std::move(r)];
     }
-    const auto rms = [] { return configInt(kKeySmoothingMode, kDefaultSmoothingMode) == SmoothingRms; };
     {
         auto [g, s] = intKey(kKeySmoothing, kDefaultSmoothing);
         Row r = [self slider:@"Smoothing" min:0 max:100 get:g set:s format:[](int v) { return fmt(@"%d", v); } tooltip:nil];
-        r.visible = [rms] { return !rms(); };
+        r.visible = [] { return getSmoothingMode() == SmoothingAttackDecay; };
         [self addRow:std::move(r)];
     }
     {
