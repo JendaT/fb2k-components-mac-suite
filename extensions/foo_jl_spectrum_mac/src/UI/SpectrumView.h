@@ -21,6 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)spectrumView:(SpectrumView *)view autoBarCountChanged:(NSInteger)count;
 // Sent on a left double-click.
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view;
+// Sent on a plain left click (also the first click of a double-click).
+- (void)spectrumViewRequestsPeakReset:(SpectrumView *)view;
 // Sent when the view enters or leaves a window (view.window is already updated).
 - (void)spectrumViewDidMoveToWindow:(SpectrumView *)view;
 // Sent when the view or an ancestor is unhidden.

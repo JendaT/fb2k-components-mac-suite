@@ -1242,11 +1242,18 @@ static NSString *noteName(double f) {
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
-// Double-click toggles full screen; ctrl-click opens the context menu.
+// Ctrl-click opens the context menu; a plain click restarts the peaks, and a
+// double-click (its first click has restarted them) toggles full screen.
 - (void)mouseDown:(NSEvent *)event {
     if (event.modifierFlags & NSEventModifierFlagControl) {
         [self rightMouseDown:event];
         return;
+    }
+    const NSEventModifierFlags mods = event.modifierFlags &
+        (NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagCommand);
+    if (event.clickCount == 1 && mods == 0 &&
+        [self.delegate respondsToSelector:@selector(spectrumViewRequestsPeakReset:)]) {
+        [self.delegate spectrumViewRequestsPeakReset:self];
     }
     if (event.clickCount == 2 &&
         [self.delegate respondsToSelector:@selector(spectrumViewRequestsFullScreenToggle:)]) {

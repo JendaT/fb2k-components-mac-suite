@@ -34,6 +34,7 @@ public:
         float  slopeDbPerOct = 0.0f; // level tilt around 1 kHz (0 = flat)
         int    freqScale  = 0;       // spectrum_config::FreqScale
         bool   peakHold    = true;
+        bool   peakHoldForever = false;  // peaks stay at the highest level until resetPeaks()
         float  topDb      = 0.0f;    // level at bar height 1
         float  rangeDb    = 80.0f;   // dB from bar height 1 down to 0
 
@@ -71,7 +72,10 @@ public:
     // needs. Never throws. tick() calls it too, so a failed attempt is retried.
     void ensureStream();
     // Clear levels, RMS power, peaks and peak history; keep the stream.
-    void reset();
+    // With `keepHeldPeaks`, peaks held until reset (peakHoldForever) stay.
+    void reset(bool keepHeldPeaks = false);
+    // Let the peaks start again from the current levels.
+    void resetPeaks();
     // reset() and release the stream (the view left its window, or quit).
     void suspend();
 
@@ -87,7 +91,8 @@ public:
     // Side-channel level (0..1) per bar in Mid + side mode, else empty.
     const std::vector<float>& side() const { return _sideBars; }
 
-    // True while any bar or peak is still above zero (view keeps redrawing).
+    // True while any level is still above zero or a peak still falling (view
+    // keeps redrawing). Peaks held until reset do not move, so do not count.
     bool isActive() const { return _active; }
 
     // Sample rate the bands are laid out for (44.1 kHz until audio is read).

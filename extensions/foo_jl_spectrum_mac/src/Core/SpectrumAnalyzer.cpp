@@ -438,6 +438,13 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
 void SpectrumAnalyzer::updatePeaks(double dtSec) {
     _clock += dtSec;
     const size_t n = _bars.size();
+    if (_settings.peakHoldForever) {
+        // The highest level since the last reset; nothing falls, so no history.
+        if (!_peakTimes.empty()) clearPeakHistory();
+        if (_peaks.size() != n) _peaks.assign(n, 0.0f);
+        vDSP_vmax(_peaks.data(), 1, _bars.data(), 1, _peaks.data(), 1, (vDSP_Length)n);
+        return;
+    }
     const double hold = _settings.peakHoldSec;
     const double fallPerSec = _settings.peakFall * 60.0;
 
@@ -569,9 +576,11 @@ bool SpectrumAnalyzer::tick(double dt) {
         std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     }
 
+    // Held peaks stay where they are, so they need no redraw.
+    const bool peaksMove = !_settings.peakHoldForever;
     bool anyActive = false;
     for (int i = 0; i < bars && !anyActive; ++i) {
-        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || _peaks[i] > 0.0f) anyActive = true;
+        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || (peaksMove && _peaks[i] > 0.0f)) anyActive = true;
     }
     for (float v : _sideBars) {
         if (anyActive) break;
@@ -622,15 +631,20 @@ void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
     FB2K_console_formatter() << "[Spectrum] stream ready after " << (int64_t)ms << " ms";
 }
 
-void SpectrumAnalyzer::reset() {
+void SpectrumAnalyzer::reset(bool keepHeldPeaks) {
     std::fill(_bars.begin(), _bars.end(), 0.0f);
     std::fill(_shadow.begin(), _shadow.end(), 0.0f);
-    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
+    if (!(keepHeldPeaks && _settings.peakHoldForever)) std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     std::fill(_sideBars.begin(), _sideBars.end(), 0.0f);
     std::fill(_binPow.begin(), _binPow.end(), 0.0f);
     std::fill(_binPowSide.begin(), _binPowSide.end(), 0.0f);
     clearPeakHistory();
     _active = false;
+}
+
+void SpectrumAnalyzer::resetPeaks() {
+    clearPeakHistory();
+    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
 }
 
 void SpectrumAnalyzer::suspend() {
