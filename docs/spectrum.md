@@ -70,7 +70,7 @@ In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes 
 
 ### Level Range
 
-The display shows a fixed dB window, as pro analyzers do: there is no auto gain, so a level always sits at the same height. **Top** sets the level at the top of the display (0 to -60 dB); lower it to fill the height with quiet music. **Range** sets the span down to the bottom: 60, 80, 90 or 120 dB. The dB scale follows both, with a guide every 10 dB (every 20 dB at 120 dB range).
+The display shows a fixed dB window, as pro analyzers do: there is no auto gain, so a level always sits at the same height. **Top** sets the level at the top of the display (0 to -60 dB); lower it to fill the height with quiet music. **Range** sets the span down to the bottom: 50, 60, 80, 90 or 120 dB. The dB scale follows both, with a guide every 10 dB (every 20 dB at 120 dB range).
 
 ### Full Screen
 
@@ -173,7 +173,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Bar gap | Bars mode only, % of slot width | 0-80% | 2% |
 | Orientation | | Horizontal, Vertical | Horizontal |
 | Top | Level at the top of the display | 0 to -60 dB | 0 dB |
-| Range | dB from the top of the display to the bottom | 60, 80, 90, 120 dB | 90 dB |
+| Range | dB from the top of the display to the bottom | 50, 60, 80, 90, 120 dB | 90 dB |
 | Show peaks | Peak caps in Bars mode, a peak line in Curve mode | | On |
 | Shadow fill | Dim, slow-falling fill behind the levels; not drawn (and disabled) in the color-bar styles | | On |
 | Show dB scale | dB guide lines and labels | | On |
