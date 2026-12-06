@@ -150,6 +150,9 @@ constexpr bool     kDefaultShowDbGuides = true;  // Show dB scale on the right e
 constexpr bool     kDefaultShowFreqAxis = true;  // Show frequency labels/gridlines
 constexpr bool     kDefaultShowLegend = false;   // Live / Peak hold legend in Curve mode
 constexpr bool     kDefaultShadowFill = true;    // Slow-decaying dim fill behind bars
+constexpr bool     kDefaultLedSegments = false;  // Bars mode: bars split into LED segments
+constexpr int      kDefaultLedGlowMs  = 500;     // LED bars: afterglow of a segment the level has left (ms)
+constexpr int      kLedGlowMsChoices[] = { 0, 250, 500, 1000 };   // 0 = no afterglow
 constexpr int      kDefaultGridOpacity = 60;     // Grid line opacity 0-100
 constexpr int      kDefaultTheme = 12;           // Color preset index (0 = Custom, 12 = P3 amber)
 constexpr bool     kDefaultGlassBackground = false;
@@ -206,6 +209,8 @@ static const char* const kKeyShowDbGuides   = "show_db_guides";
 static const char* const kKeyShowFreqAxis   = "show_freq_axis";
 static const char* const kKeyShowLegend     = "show_legend";
 static const char* const kKeyShadowFill     = "shadow_fill";
+static const char* const kKeyLedSegments    = "led_segments";
+static const char* const kKeyLedGlowMs      = "led_glow_ms";
 static const char* const kKeyGridOpacity    = "grid_opacity";
 static const char* const kKeyGridColorLight = "grid_color_light";
 static const char* const kKeyGridColorDark  = "grid_color_dark";
@@ -327,6 +332,15 @@ inline int getWindowType() {
 inline int getColorMode() {
     const int64_t mode = getConfigInt(kKeyColorMode, kDefaultColorMode);
     return mode >= ColorModeSystem && mode <= ColorModeDark ? (int)mode : kDefaultColorMode;
+}
+
+// LED afterglow in ms, limited to the choices.
+inline int getLedGlowMs() {
+    const int64_t ms = getConfigInt(kKeyLedGlowMs, kDefaultLedGlowMs);
+    for (int choice : kLedGlowMsChoices) {
+        if (ms == choice) return choice;
+    }
+    return kDefaultLedGlowMs;
 }
 
 // Curve detail as an octave fraction (0 = full detail), limited to the choices.
