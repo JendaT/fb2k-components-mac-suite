@@ -183,6 +183,11 @@ const Preset kPresets[] = {
         setConfigInt(kKeyTopDb, 0);
         setConfigInt(kKeyRangeDb, 50);
         setConfigInt(kKeySlopeTenths, 0);
+        // The default 2048-point Blackman-Harris spreads a tone over ~170 Hz
+        // at 44.1 kHz, which blurs the 20-125 Hz bands into one ramp; 4096
+        // with Hann resolves them about four times finer.
+        setConfigInt(kKeyFftSize, 4096);
+        setConfigInt(kKeyWindow, WindowHann);
     }},
 };
 
@@ -527,10 +532,13 @@ const Preset kPresets[] = {
                      tooltip:@"Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower"]];
     {
         auto [g, s] = intKey(kKeyFreqScale, kDefaultFreqScale);
+        // 1/3-octave bars draw on a plain log axis whatever is saved, so the
+        // greyed row shows that; the saved scale comes back with other bars.
+        std::function<int()> shown = [g] { return isoBars() ? (int)FreqScaleLog : g(); };
         Row r = [self popup:@"Frequency scale"
                     choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
                              {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
-                      width:210 get:g set:s tooltip:@"1/3-octave bars are always logarithmic"];
+                      width:210 get:shown set:s tooltip:@"1/3-octave bars are always logarithmic"];
         r.enabled = [] { return !isoBars(); };
         [self addRow:std::move(r)];
     }
