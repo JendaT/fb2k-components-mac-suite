@@ -252,4 +252,36 @@ inline void setLaneTitleOnRight(bool right, const char* instanceId = nullptr) {
     setConfigBool(kLaneTitleOnRight, right, instanceId);
 }
 
+// Fill of the volume slider's played part
+static const char* const kVolumeColorMode = "volume_color_mode";
+// Custom fill as 0xAARRGGBB, Display P3 (shared/ThemeColor.h), like the visualisers' colours
+static const char* const kVolumeColor = "volume_color";
+
+enum VolumeColorMode {
+    VolumeColorAccent = 0,  // system accent colour (the default, as before)
+    VolumeColorGrey = 1,
+    VolumeColorCustom = 2
+};
+
+// Amber, the visualisers' default dark-theme colour
+constexpr uint32_t kDefaultVolumeColor = 0xFFFFB000;
+
+inline VolumeColorMode getVolumeColorMode(const char* instanceId = nullptr) {
+    int64_t v = getConfigInt(kVolumeColorMode, VolumeColorAccent, instanceId);
+    if (v < VolumeColorAccent || v > VolumeColorCustom) return VolumeColorAccent;
+    return static_cast<VolumeColorMode>(v);
+}
+
+inline void setVolumeColorMode(VolumeColorMode mode, const char* instanceId = nullptr) {
+    setConfigInt(kVolumeColorMode, static_cast<int64_t>(mode), instanceId);
+}
+
+inline uint32_t getVolumeColor(const char* instanceId = nullptr) {
+    return static_cast<uint32_t>(getConfigInt(kVolumeColor, kDefaultVolumeColor, instanceId));
+}
+
+inline void setVolumeColor(uint32_t argb, const char* instanceId = nullptr) {
+    setConfigInt(kVolumeColor, static_cast<int64_t>(argb | 0xFF000000u), instanceId);
+}
+
 } // namespace playback_controls_config

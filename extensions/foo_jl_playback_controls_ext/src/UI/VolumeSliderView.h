@@ -35,6 +35,9 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 // Volume in dB (0 = max, -100 = mute)
 @property (nonatomic, assign, readonly) float volumeDB;
 
+// Fill of the slider's played part; nil uses the system accent colour
+@property (nonatomic, strong, nullable) NSColor *fillColor;
+
 // YES while it shows "-" value "+" in place of the slider
 @property (nonatomic, assign, readonly) BOOL stepped;
 

@@ -180,6 +180,11 @@ namespace stepper = playback_controls_volume::stepper;
     }
 }
 
+- (void)setFillColor:(NSColor *)fillColor {
+    _fillColor = fillColor;
+    self.slider.trackFillColor = fillColor;  // nil = system accent
+}
+
 #pragma mark - Volume Conversion
 
 // foobar2000 volume: 0 dB = max, -100 dB = mute.
