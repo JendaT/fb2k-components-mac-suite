@@ -31,6 +31,9 @@ struct EngineSettings {
     double referenceDbfs = -18.0;        // sine RMS level that reads 0 on the needle
     double correlationSeconds = 0.3;
     double clipDbfs = 0.0;               // peaks above this latch the clip light
+    // With more than 1, the clip light needs this many samples in a row at
+    // full scale instead of one peak at clipDbfs (true peak plays no part).
+    int    overSamples = 1;
 };
 
 struct ChannelReading {
@@ -91,6 +94,10 @@ public:
     // including the true peak max that goes with it.
     void resetLoudness();
 
+    // The next audio does not continue the last (a gap, a seek, a new
+    // stream or track): a run of full-scale samples starts over.
+    void breakFullScaleRun();
+
 private:
     void setSampleRate(double sr);
     void runDetectors(const float *lr, size_t frames);
@@ -114,7 +121,9 @@ private:
     // Peaks since the last advance()
     float _blockSample[2] = {0, 0};
     float _blockTrue[2] = {0, 0};
+    bool  _overSeen[2] = {false, false};   // a run of overSamples since the last advance()
     bool  _gotAudio = false;
+    int   _fullScaleRun[2] = {0, 0};       // samples in a row at full scale, across blocks
     double _holdTimer[2] = {0, 0};
     float _measurementPeakDb = kFloorDb;   // reset with the loudness measurement
 

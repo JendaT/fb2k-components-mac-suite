@@ -476,6 +476,16 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
         [self addRow:std::move(r)];
     }
     {
+        std::vector<Choice> runs;
+        for (int n : kOverSampleChoices) runs.push_back({fmt(n == 1 ? @"%d sample" : @"%d samples", n), n});
+        Row r = [self popup:@"Clip light after" choices:runs
+                        get:[] { return getOverSamples(); } set:[](int v) { setConfigInt(kKeyOverSamples, v); }
+                       hint:@"Full-scale samples in a row; 3 is the usual test for a real clip. "
+                             @"1 lights on any peak at 0 dBFS (true peak when that is on)."];
+        r.visible = isDigital;
+        [self addRow:std::move(r)];
+    }
+    {
         auto [g, s] = boolKey(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack);
         Row r = [self checkbox:@"Reset peaks on track change" get:g set:s
                           hint:@"Clears maxima and clip lights; off keeps overs latched until you click the bars."];
