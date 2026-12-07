@@ -194,6 +194,8 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     NSMutableArray<NSString *> *_lengths;
     std::vector<NSInteger> _ratings;     // 0-5 per row
     BOOL _selectFirstWhenLoaded;         // selectFirstTrack was asked before the songs arrived
+    NSString *_selectPathWhenLoaded;     // selectTrackWithPath: was asked before the songs arrived
+    uint32_t _selectSubsongWhenLoaded;
     NSUInteger _token;                   // discards stale async results
     std::shared_ptr<std::atomic<NSUInteger>> _tokenBox;   // same value, readable from the scan thread
 }
@@ -209,8 +211,26 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 - (void)stopLoading { [self bumpToken]; }
 
 - (void)selectFirstTrack {
+    _selectPathWhenLoaded = nil;
     if (_handles.get_count() == 0) { _selectFirstWhenLoaded = YES; return; }   // the background lookup is still running
     [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+}
+
+- (void)selectTrackWithPath:(NSString *)path subsong:(uint32_t)subsong {
+    _selectFirstWhenLoaded = NO;
+    if (_handles.get_count() == 0) {   // the background lookup is still running
+        _selectPathWhenLoaded = [path copy];
+        _selectSubsongWhenLoaded = subsong;
+        return;
+    }
+    _selectPathWhenLoaded = nil;
+    NSUInteger row = 0;
+    const char *want = path.UTF8String ?: "";
+    for (t_size i = 0; i < _handles.get_count(); i++) {
+        if (_handles[i]->get_subsong_index() == subsong && strcmp(_handles[i]->get_path(), want) == 0) { row = i; break; }
+    }
+    [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    [_table scrollRowToVisible:(NSInteger)row];
 }
 - (NSTableView *)tableView { return _table; }
 
@@ -557,6 +577,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
     }
     const NSUInteger token = [self bumpToken];
     _selectFirstWhenLoaded = NO;
+    _selectPathWhenLoaded = nil;
 
     _key = [key copy];
     [self clearTracks];
@@ -662,6 +683,7 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
 - (void)reportUnresolved:(NSString *)key token:(NSUInteger)token {
     if (token != _token) return;
     _selectFirstWhenLoaded = NO;
+    _selectPathWhenLoaded = nil;
     // Next turn: the caller may be in the middle of navigating.
     dispatch_async(dispatch_get_main_queue(), ^{
         if (token == self->_token && self.onUnresolved) self.onUnresolved(key);
@@ -860,6 +882,8 @@ FB2K_SERVICE_FACTORY(sv_album_page_initquit);
         _selectFirstWhenLoaded = NO;
         [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
     }
+    if (_selectPathWhenLoaded && _handles.get_count() > 0)
+        [self selectTrackWithPath:_selectPathWhenLoaded subsong:_selectSubsongWhenLoaded];
     NSString *newFirst = [self coverHandle].is_valid() ? SVToNS([self coverHandle]->get_path()) : nil;
     if (!keepView || _cover.image == nil || ![newFirst isEqualToString:firstPath])
         [self loadCoverForHandle:[self coverHandle] token:_token];

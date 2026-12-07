@@ -33,6 +33,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Selects the first track without scrolling, so Return plays from the top.
 - (void)selectFirstTrack;
 
+/// Selects and scrolls to the track with this path and subsong (the first track when the
+/// album doesn't hold it); waits for the songs when they are still loading.
+- (void)selectTrackWithPath:(NSString *)path subsong:(uint32_t)subsong;
+
 /// Shows an album. `info` is the AlbumViewVanced dictionary (key, title, artist,
 /// year, paths); without it (or when its paths no longer resolve) the library is
 /// scanned off the main thread for the key.

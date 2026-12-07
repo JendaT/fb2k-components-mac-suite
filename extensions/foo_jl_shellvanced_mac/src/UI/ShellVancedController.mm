@@ -734,6 +734,11 @@ static NSView *SVMakePlaceholder(NSString *text) {
 
 // A card was clicked in the hosted AlbumViewVanced.
 - (void)openAlbumFromGrid:(NSDictionary<NSString *, id> *)album {
+    [self openAlbumFromGrid:album trackPath:nil subsong:0];
+}
+
+/// trackPath: select that song (the playing one) instead of the first.
+- (void)openAlbumFromGrid:(NSDictionary<NSString *, id> *)album trackPath:(NSString *)trackPath subsong:(t_uint32)subsong {
     NSString *avvKey = [album[@"key"] isKindOfClass:[NSString class]] ? album[@"key"] : nil;
     if (avvKey.length == 0) return;
     // Editions share AlbumViewVanced's key (artist + title); the card's year tells them apart.
@@ -745,7 +750,8 @@ static NSView *SVMakePlaceholder(NSString *text) {
     NSString *shownBefore = _albumPage.albumKey;
     [self navigateTo:Destination{DestKind::Album, SVToStd(key)}];
     // Keep the keyboard with the page (Return / Q work on the track list).
-    if (![shownBefore isEqualToString:_albumPage.albumKey]) [_albumPage selectFirstTrack];
+    if (trackPath.length) [_albumPage selectTrackWithPath:trackPath subsong:subsong];
+    else if (![shownBefore isEqualToString:_albumPage.albumKey]) [_albumPage selectFirstTrack];
     [self.view.window makeFirstResponder:_albumPage.tableView];
 }
 
@@ -787,7 +793,7 @@ static NSView *SVMakePlaceholder(NSString *text) {
         if (!strongSelf) return;
         NSString *title = [info[@"title"] isKindOfClass:[NSString class]] ? info[@"title"] : @"";
         if (title.length == 0) [strongSelf navigateTo:Destination{DestKind::Albums, ""}];
-        else [strongSelf openAlbumFromGrid:info];
+        else [strongSelf openAlbumFromGrid:info trackPath:path subsong:subsong];
         [strongSelf endTrackNavigationSoon:token];
     });
 }

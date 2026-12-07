@@ -765,6 +765,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Visualizer window shortcut**: ⇧⌥⌘V opens or closes the MilkVanced standalone visualizer window.
 
 #### Fixed
+- **Bar title click**: The album page now selects and scrolls to the playing track instead of the first or previously selected one.
 - **Sidebar width**: The width you set is kept; it no longer jumps to the maximum after a restart.
 - **Album page ratings**: Rating column re-reads when the page shows, the window refocuses and after rating, so it matches the bar.
 - **PlayVanced bar click**: Title opens the playing track's album page, artist its artist page; unresolved falls back to Albums
