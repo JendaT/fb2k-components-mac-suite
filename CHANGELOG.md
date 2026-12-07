@@ -677,7 +677,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 - **Preload**: Clicking or playing an album preloads its streamed songs.
 - **Download icon**: The Bandcamp page marks albums that are on your Mac in green; elsewhere a cloud marks albums with streamed songs.
 - **Label pages**: `setArtistFilter:albumPaths:` also lists the albums a label released by other artists.
-- **Refresh button**: The Bandcamp and Wishlist pages have a ↻ button (⌘R) that reloads at once, with a spinner while loading.
+- **Refresh button**: The Bandcamp and Wishlist pages have a ↻ button that reloads at once, with a spinner while loading.
 - **Wishlist sorting**: A menu next to the search field sorts the wishlist by artist or by date added (newest first).
 - **Wishlist**: `setWishlistSource:` shows the Bandcamp wishlist (search by title, artist and seller); artist pages get a "Wishlist" section after "Appears on".
 
@@ -815,7 +815,7 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 #### Added
 - **Login**: Preferences > Tools > Bandcamp; stored only in the macOS Keychain.
 - **Collection**: Your purchases, cached on disk and refreshed in the background.
-- **Refresh on demand**: Purchases and wishlist can be reloaded at once from the Bandcamp and Wishlist pages (↻ or ⌘R).
+- **Refresh on demand**: Purchases and wishlist can be reloaded at once from the Bandcamp and Wishlist pages (↻ button).
 - **Wishlist**: Your public Bandcamp wishlist (profile set in Preferences > Tools > Bandcamp, no login needed), cached, matched with your library and streamable; albums you bought are left out.
 - **Labels**: Looks up once whether a selling page is a label on Bandcamp (used by the sidebar's Labels filter).
 - **Rate limit**: When Bandcamp answers "too many requests", wishlist loading and previews pause and resume; a song that cannot open says so.

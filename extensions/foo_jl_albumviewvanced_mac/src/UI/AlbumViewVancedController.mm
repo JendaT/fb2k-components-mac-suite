@@ -128,7 +128,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSSearchField      *_searchField;
     NSPopUpButton      *_sortButton;      // wishlist page only
     BOOL                _wishlistByDate;  // newest first instead of by artist
-    NSButton           *_refreshButton;   // Bandcamp pages: reload now (⌘R)
+    NSButton           *_refreshButton;   // Bandcamp pages: reload now
     NSProgressIndicator *_refreshSpinner; // in the button's place while the list loads
     BOOL                _refreshLoading;  // the spinner is showing
     NSScrollView       *_scrollView;
@@ -212,7 +212,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _refreshButton.bordered = NO;
     _refreshButton.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium];
     _refreshButton.contentTintColor = [NSColor secondaryLabelColor];
-    _refreshButton.toolTip = @"Refresh (⌘R)";
+    _refreshButton.toolTip = @"Refresh";
     _refreshButton.hidden = YES;
     [_containerView addSubview:_refreshButton];
     _refreshSpinner = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
@@ -647,14 +647,8 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
     if (mods != NSEventModifierFlagCommand) return NO;
     NSString *chars = event.charactersIgnoringModifiers.lowercaseString;
-    const BOOL refreshKey = [chars isEqualToString:@"r"];
-    if (![chars isEqualToString:@"f"] && ![chars isEqualToString:@"l"] && !refreshKey) return NO;
+    if (![chars isEqualToString:@"f"] && ![chars isEqualToString:@"l"]) return NO;
     if (_searchField.hidden || _containerView.isHiddenOrHasHiddenAncestor || _containerView.window == nil) return NO;
-    if (refreshKey) {
-        if (_source == AVVSourceLibrary || jl_remote_refresh_get().is_empty()) return NO;
-        [self refreshClicked:nil];   // while it loads, ⌘R is taken and does nothing more
-        return YES;
-    }
     // Another pane is being typed in: leave the shortcut to it.
     NSResponder *fr = _containerView.window.firstResponder;
     if ([fr isKindOfClass:[NSText class]]) {
