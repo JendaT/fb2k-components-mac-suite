@@ -20,6 +20,7 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Source mappers**: Tested mappers from tracks, albums, artists, playlists, sign-in state and error codes to the draft source-provider fields.
 - **Quit**: Search and resolve deliver nothing once on_quit has started.
 - **Browser search**: Runs through the search service; same requests, paging, error text and debounce.
+- **Search badge note**: The ATMOS badge carries a note that playback is stereo here.
 
 ## [0.4.1] - 2026-11-15
 

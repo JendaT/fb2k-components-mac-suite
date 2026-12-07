@@ -43,6 +43,16 @@ std::string joined(NSArray<NSString *> *parts) {
     return utf8([kept componentsJoinedByString:@" · "]);
 }
 
+bool isAtmos(NSArray<NSString *> *mediaTags) {
+    return [mediaTags containsObject:@"DOLBY_ATMOS"];
+}
+
+// The quality the browser's badge shows is hi-res.
+bool shownHiRes(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
+    NSString *shown = [JLTidalBrowserLogic displayQualityForAudioQuality:audioQuality mediaTags:mediaTags];
+    return [shown isEqualToString:@"HI_RES_LOSSLESS"] || [shown isEqualToString:@"HI_RES"];
+}
+
 } // namespace
 
 std::string artworkURL(NSString *imageID) {
@@ -59,10 +69,15 @@ std::string artworkURL(NSString *imageID) {
 }
 
 std::string qualityBadge(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
-    if ([mediaTags containsObject:@"DOLBY_ATMOS"]) return "ATMOS";
-    NSString *shown = [JLTidalBrowserLogic displayQualityForAudioQuality:audioQuality mediaTags:mediaTags];
-    if ([shown isEqualToString:@"HI_RES_LOSSLESS"] || [shown isEqualToString:@"HI_RES"]) return "HI-RES";
+    if (isAtmos(mediaTags)) return "ATMOS";
+    if (shownHiRes(audioQuality, mediaTags)) return "HI-RES";
     return std::string();
+}
+
+std::string qualityBadgeNote(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
+    if (!isAtmos(mediaTags)) return std::string();
+    if (shownHiRes(audioQuality, mediaTags)) return "Dolby Atmos mix on TIDAL. Plays here in stereo, Hi-Res.";
+    return "Dolby Atmos mix on TIDAL. Plays here in stereo.";
 }
 
 TidalEntityView entityViewForTrack(JLTidalTrack *track) {
@@ -76,6 +91,7 @@ TidalEntityView entityViewForTrack(JLTidalTrack *track) {
     view.duration = (double)track.duration;
     view.isrc = utf8(track.isrc);
     view.badge = qualityBadge(track.audioQuality, track.mediaTags);
+    view.badgeNote = qualityBadgeNote(track.audioQuality, track.mediaTags);
     view.artwork = artworkURL(track.coverID);
     view.isExplicit = track.isExplicit;
     return view;

@@ -3,8 +3,8 @@
 //  foo_jl_tidal_mac
 //
 //  TIDAL models, sign-in state and errors mapped to the source provider
-//  shapes: view fields per kind, the quality badge, artwork URLs, state and
-//  status, and the draft enum numbers.
+//  shapes: view fields per kind, the quality badge and its note, artwork
+//  URLs, state and status, and the draft enum numbers.
 //
 
 #import <Foundation/Foundation.h>
@@ -85,6 +85,42 @@ static void testBadges(void) {
 
     TidalEntityView hires = entityViewForTrack(track(@{@"mediaMetadata": @{@"tags": @[@"LOSSLESS", @"HIRES_LOSSLESS"]}}));
     CHECK(hires.badge == "HI-RES", "track view badge from mediaTags");
+}
+
+static void testBadgeNotes(void) {
+    const std::string stereo = "Dolby Atmos mix on TIDAL. Plays here in stereo.";
+    const std::string stereoHiRes = "Dolby Atmos mix on TIDAL. Plays here in stereo, Hi-Res.";
+
+    CHECK(qualityBadgeNote(@"LOSSLESS", @[@"LOSSLESS", @"DOLBY_ATMOS"]) == stereo,
+          "Atmos over lossless: stereo note");
+    CHECK(qualityBadgeNote(@"HI_RES_LOSSLESS", @[@"DOLBY_ATMOS", @"HIRES_LOSSLESS"]) == stereoHiRes,
+          "Atmos over hi-res: stereo, Hi-Res note");
+    CHECK(qualityBadgeNote(@"LOSSLESS", @[@"LOSSLESS", @"HIRES_LOSSLESS", @"DOLBY_ATMOS"]) == stereoHiRes,
+          "HIRES_LOSSLESS tag raises the stereo version to Hi-Res");
+    CHECK(qualityBadgeNote(@"HI_RES_LOSSLESS", @[@"DOLBY_ATMOS"]) == stereo,
+          "no lossless format on offer: capped, stereo note without Hi-Res");
+    CHECK(qualityBadgeNote(@"HI_RES_LOSSLESS", @[@"LOSSLESS", @"HIRES_LOSSLESS"]).empty(),
+          "hi-res without Atmos: no note");
+    CHECK(qualityBadgeNote(@"HI_RES", nil).empty(), "HI-RES badge without tags: no note");
+    CHECK(qualityBadgeNote(@"LOSSLESS", nil).empty(), "no badge: no note");
+    CHECK(qualityBadgeNote(nil, nil).empty(), "nothing known: no note");
+
+    TidalEntityView atmos = entityViewForTrack(track(@{@"mediaMetadata": @{@"tags": @[@"LOSSLESS", @"DOLBY_ATMOS"]}}));
+    CHECK(atmos.badge == "ATMOS", "track view keeps the ATMOS badge");
+    CHECK(atmos.badgeNote == stereo, "track view note (%s)", atmos.badgeNote.c_str());
+
+    TidalEntityView atmosHiRes = entityViewForTrack(track(@{
+        @"audioQuality": @"HI_RES_LOSSLESS",
+        @"mediaMetadata": @{@"tags": @[@"LOSSLESS", @"HIRES_LOSSLESS", @"DOLBY_ATMOS"]}}));
+    CHECK(atmosHiRes.badge == "ATMOS", "hi-res Atmos track keeps the ATMOS badge");
+    CHECK(atmosHiRes.badgeNote == stereoHiRes, "hi-res Atmos track note (%s)", atmosHiRes.badgeNote.c_str());
+
+    TidalEntityView hires = entityViewForTrack(track(@{@"mediaMetadata": @{@"tags": @[@"LOSSLESS", @"HIRES_LOSSLESS"]}}));
+    CHECK(hires.badge == "HI-RES" && hires.badgeNote.empty(), "hi-res track without Atmos: no note");
+    CHECK(entityViewForTrack(track(@{})).badgeNote.empty(), "lossless track: no note");
+
+    JLTidalAlbum *album = [[JLTidalAlbum alloc] initWithDictionary:@{@"id": @55, @"audioQuality": @"HI_RES_LOSSLESS"}];
+    CHECK(entityViewForAlbum(album).badgeNote.empty(), "album: no note");
 }
 
 static void testAlbumArtistPlaylistViews(void) {
@@ -171,6 +207,7 @@ int main(void) {
         testDraftNumbers();
         testTrackView();
         testBadges();
+        testBadgeNotes();
         testAlbumArtistPlaylistViews();
         testArtworkValidation();
         testStateAndStatus();

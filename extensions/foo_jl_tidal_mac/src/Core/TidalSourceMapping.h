@@ -61,6 +61,7 @@ struct TidalEntityView {
     double duration = 0.0;  // seconds
     std::string isrc;
     std::string badge;      // "HI-RES", "ATMOS" or empty
+    std::string badgeNote;  // the badge's hover text; empty when there is none
     std::string artwork;    // image URL, empty when there is none
     bool isExplicit = false;
 };
@@ -80,6 +81,12 @@ TidalEntityView entityViewForPlaylist(JLTidalPlaylist *playlist);
 // can raise or cap audioQuality) gives "HI-RES" for HI_RES and
 // HI_RES_LOSSLESS. Lossless and below get no badge.
 std::string qualityBadge(NSString *audioQuality, NSArray<NSString *> *mediaTags);
+
+// Hover text for the ATMOS badge: playback always takes TIDAL's stereo
+// version (immersiveaudio=false), so the note says so, and adds "Hi-Res" when
+// that stereo version would earn the HI-RES badge under the rule above.
+// Empty for any other badge.
+std::string qualityBadgeNote(NSString *audioQuality, NSArray<NSString *> *mediaTags);
 
 // 320x320 rendition of a TIDAL image id (album cover, artist picture, square
 // playlist image); empty for an id that is not hex digits and hyphens.
