@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **Resume position for streamed songs**: A Bandcamp/wishlist song resumes where it was after a restart instead of from 0:00; the seek waits for the song to open.
 - **Resume after restart jumped playlists**: The resumed track restarts at its playlist position (not as a queue item), so playback continues with the next track in that playlist (e.g. the rest of the album in "Now Playing") instead of an unrelated playlist or the album's first track.
 - **Resume keeps Up Next**: After Play Next / Add to Queue mid-track, a resumed session continues where Up Next was going instead of the track's playlist.
 

@@ -10,6 +10,7 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 #include <mutex>
+#include <string>
 
 #ifdef __OBJC__
 @class QueueManagerController;
@@ -59,6 +60,12 @@ private:
     t_size m_playingPlaylistItem = SIZE_MAX;
     double m_playbackPosition = 0;
     bool m_isPaused = false;
+    // Restored position, applied when the restored track opens: a streamed song can take
+    // seconds to open, and it can't be seeked until then. Cleared by any other track or a stop.
+    std::string m_pendingSeekPath;
+    double m_pendingSeekPosition = 0;
+    pfc::string8 m_pendingSeekPlaylistName;
+    t_size m_pendingSeekPlaylistItem = SIZE_MAX;
 
 #ifdef __OBJC__
     NSPointerArray* m_controllers;

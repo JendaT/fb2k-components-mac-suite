@@ -111,6 +111,7 @@ void QueueCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
         playlistName.reset();
         playlistItem = SIZE_MAX;
     }
+    double resumeAt = 0;
     {
         std::lock_guard<std::mutex> lock(m_playbackMutex);
         m_playingTrack = track;
@@ -118,6 +119,22 @@ void QueueCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
         m_playingPlaylistItem = playlistItem;
         m_playbackPosition = 0;
         m_isPaused = false;
+        if (!m_pendingSeekPath.empty()) {
+            if (track.is_valid() && m_pendingSeekPath == track->get_path()) {
+                resumeAt = m_pendingSeekPosition;
+                // Saved again if foobar2000 quits before the seek lands.
+                m_playbackPosition = resumeAt;
+            }
+            m_pendingSeekPath.clear();
+        }
+    }
+    if (resumeAt > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            try {
+                auto pc = playback_control::get();
+                if (pc->is_playing() && pc->playback_can_seek()) pc->playback_seek(resumeAt);
+            } catch (...) {}
+        });
     }
 
     NSMutableArray<QueueManagerController*>* controllersToNotify = [NSMutableArray array];
@@ -142,6 +159,7 @@ void QueueCallbackManager::onPlaybackStop(play_control::t_stop_reason reason) {
         std::lock_guard<std::mutex> lock(m_playbackMutex);
         // Don't clear on shutdown — saveQueueState() needs the last playing track
         if (reason != play_control::stop_reason_shutting_down) {
+            m_pendingSeekPath.clear();
             m_playingTrack.release();
             m_playingPlaylistName.reset();
             m_playingPlaylistItem = SIZE_MAX;
@@ -228,6 +246,13 @@ void QueueCallbackManager::saveQueueState() {
             playbackPos = m_playbackPosition;
             playingPlaylistName = m_playingPlaylistName;
             playingPlaylistItem = m_playingPlaylistItem;
+            if (playingTrack.is_empty() && !m_pendingSeekPath.empty()) {
+                // Quit while the restored (streamed) song was still opening: keep what was restored.
+                try { playingTrack = metadb::get()->handle_create(m_pendingSeekPath.c_str(), 0); } catch (...) {}
+                playbackPos = m_pendingSeekPosition;
+                playingPlaylistName = m_pendingSeekPlaylistName;
+                playingPlaylistItem = m_pendingSeekPlaylistItem;
+            }
         }
 
         // Check if playing track is already in the SDK queue
@@ -399,7 +424,17 @@ void QueueCallbackManager::restoreQueueState() {
         // If there was a playing track, start playback (paused) and seek to saved position.
         // Deferred to main queue so it runs after on_init() completes and the audio system is ready.
         if (playingIdx >= 0 && itemsAdded > 0) {
-            double posToSeek = savedPosition;
+            if (savedPosition > 0.5) {
+                std::lock_guard<std::mutex> lock(m_playbackMutex);
+                m_pendingSeekPath = paths[(size_t)playingIdx];
+                m_pendingSeekPosition = savedPosition;
+                m_pendingSeekPlaylistName.reset();
+                m_pendingSeekPlaylistItem = SIZE_MAX;
+                if (resumeAtLocation) {
+                    pm->playlist_get_name(resumePlaylist, m_pendingSeekPlaylistName);
+                    m_pendingSeekPlaylistItem = resumeItem;
+                }
+            }
             auto pendingQueue = std::make_shared<std::vector<metadb_handle_ptr>>(std::move(queueHandles));
             dispatch_async(dispatch_get_main_queue(), ^{
                 t_size previousActive = SIZE_MAX;
@@ -444,15 +479,6 @@ void QueueCallbackManager::restoreQueueState() {
                             if (continuePlaylist != SIZE_MAX && continuePlaylist != resumePlaylist &&
                                 continuePlaylist < plCount)
                                 pm3->set_playing_playlist(continuePlaylist);
-                        }
-                        if (posToSeek > 0.5) {
-                            auto pc2 = playback_control::get();
-                            if (pc2->is_playing() && pc2->playback_can_seek()) {
-                                pc2->playback_seek(posToSeek);
-                                // Store restored position so saveQueueState has it
-                                // if the user closes again without playing.
-                                QueueCallbackManager::instance().onPlaybackTime(posToSeek);
-                            }
                         }
                     } catch (...) {}
                 });
