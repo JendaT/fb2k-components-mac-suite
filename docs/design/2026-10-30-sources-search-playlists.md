@@ -184,6 +184,7 @@ struct jl_entity {                // display
     pfc::string8  title, subtitle, year, location;   // location: playable fb2k path for tracks
     double        duration = 0;
     pfc::string8  artwork_key, isrc, quality_badge;  // e.g. "MAX", "HI-RES", "320"
+    pfc::string8  quality_note;   // the badge's tooltip, e.g. "Dolby Atmos mix on TIDAL. Plays here in stereo."; empty = none
     uint32_t      flags = 0;      // in_library, explicit, unavailable …
 };
 
