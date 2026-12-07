@@ -1129,6 +1129,16 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Compact top row (P13c)
 
+/// A notch as a view takes it: width and depth, NSZeroSize for none.
+static NSSize JLShellNotchSize(const jlshell::Notch& notch) {
+    return notch.empty() ? NSZeroSize : NSMakeSize(notch.width, notch.depth);
+}
+
+/// For log lines: "69x23", or "none".
+static NSString* JLShellNotchText(const jlshell::Notch& notch) {
+    return notch.empty() ? @"none" : [NSString stringWithFormat:@"%.0fx%.0f", notch.width, notch.depth];
+}
+
 /// The titlebar's height above the root's top: what the root's safe-area
 /// top is, measured from the window so it is current before layout.
 - (CGFloat)measuredSafeTop {
@@ -1180,6 +1190,11 @@ static void JLShellShowPreferences(void) {
 /// - otherwise the columns: forced headers that drag, the first visible
 ///   column's header keeping room for the window buttons, the last one's
 ///   holding the corner button;
+/// - the notches (P15): the top band's outline curves around the window
+///   buttons and the corner button; without a band, the first visible
+///   column's top panel around the buttons and the last one's around the
+///   corner button (one column: both, as deep as the deeper one), each
+///   page area rounded where a notch's curve reaches it;
 /// - the gaps drag.
 /// Not Compact (or yielded): all of it off, the button dropped.
 - (void)updateTopRowChromeFor:(const jlshell::ShellPlan&)plan {
@@ -1206,6 +1221,16 @@ static void JLShellShowPreferences(void) {
     const CGFloat lightsRoom = compact ? jlshell::compactLightsRoom(NSMaxX(zoom), jlshell::kGap, fullScreen,
                                                                     chrome.buttonsHidden || NSIsEmptyRect(zoom))
                                        : 0;
+    // The notches (P15): from the measured zoom button and constants only,
+    // never from a panel's or the button's frame, so they are right before
+    // any layout and never go stale on a resize (R2).
+    const jlshell::Notch lightsNotch =
+        compact ? jlshell::compactLeadingNotch(NSMaxX(zoom), NSMaxY(zoom), fullScreen,
+                                               chrome.buttonsHidden || NSIsEmptyRect(zoom))
+                : jlshell::Notch{};
+    // The corner button in a header: 24 tall, centred in it.
+    const jlshell::Notch headerButtonNotch =
+        jlshell::compactTrailingNotch(jlshell::kHeaderHeight / 2, jlshell::kCompactButtonHeight);
 
     // The split changes height with the top row: an open fold fits first
     // (D381's class: never grow the window).
@@ -1252,19 +1277,46 @@ static void JLShellShowPreferences(void) {
     for (JLShellBandViewController* band in _bands) {
         if ((band != topBandController || !compact) && band.stripAccessory) [band setStripAccessory:nil centerFromTop:0];
     }
+    JLShellPanelViewController* sidebarPanel = [self sideOfItem:_sidebarItem].topPanel;
+    JLShellPanelViewController* middlePanel = _column.contentPanel;
+    JLShellPanelViewController* inspectorPanel = [self sideOfItem:_inspectorItem].topPanel;
+    jlshell::Notches firstNotches, lastNotches;  // for the log line
     for (JLShellPagesViewController* pages in allPages) {
+        const jlshell::Notches notches =
+            jlshell::fitNotches(pages == first ? lightsNotch : jlshell::Notch{},
+                                pages == last && button ? headerButtonNotch : jlshell::Notch{}, jlshell::kHeaderHeight);
+        if (pages == first) firstNotches = notches;
+        if (pages == last) lastNotches = notches;
+        JLShellPanelViewController* panel =
+            pages == sidebarPages ? sidebarPanel : pages == inspectorPages ? inspectorPanel : middlePanel;
+        [panel setLeadingNotch:JLShellNotchSize(notches.leading) trailingNotch:JLShellNotchSize(notches.trailing)];
+        const jlshell::CornerRadii corners =
+            jlshell::notchedContentCorners(_look.radius, notches.leading, notches.trailing, jlshell::kHeaderHeight);
+        [pages setPageCornerRadiusLeading:corners.leading trailing:corners.trailing];
         pages.forcesHeader = columnsTop;
         pages.dragsWindow = columnsTop;
-        pages.leadingReserve = pages == first ? lightsRoom : 0;
+        // The switcher and the accessory keep kCompactLightsGap clear of a notch (R5).
+        pages.leadingReserve = !notches.leading.empty() ? notches.leading.width + jlshell::kCompactLightsGap
+                                                        : (pages == first ? lightsRoom : 0);
+        pages.trailingReserve = notches.trailing.empty() ? 0 : notches.trailing.width + jlshell::kCompactLightsGap;
         pages.cornerAccessory = pages == last ? button : nil;
     }
+    // Level with the window buttons; the strip's middle without a measurement.
+    const CGFloat lightsMid = _windowedLightsMid > 0 ? _windowedLightsMid : jlshell::kGap + strip / 2;
+    const jlshell::Notches bandNotches =
+        (compact && topBand && topBandController)
+            ? jlshell::fitNotches(lightsNotch,
+                                  jlshell::compactTrailingNotch(lightsMid - jlshell::kGap, jlshell::kCompactStripButtonHeight),
+                                  strip)
+            : jlshell::Notches{};
     for (JLShellBandViewController* band in _bands) {
-        band.compactStrip = band == topBandController ? strip : 0;
-        band.dragsWindow = compact && band == topBandController;
+        const BOOL top = band == topBandController;
+        band.compactStrip = top ? strip : 0;
+        band.dragsWindow = compact && top;
+        [band setLeadingNotch:top ? JLShellNotchSize(bandNotches.leading) : NSZeroSize
+                trailingNotch:top ? JLShellNotchSize(bandNotches.trailing) : NSZeroSize];
     }
     if (compact && topBand && topBandController) {
-        // Level with the window buttons; the strip's middle without a measurement.
-        const CGFloat lightsMid = _windowedLightsMid > 0 ? _windowedLightsMid : jlshell::kGap + strip / 2;
         button.buttonHeight = jlshell::kCompactStripButtonHeight;
         [topBandController setStripAccessory:button centerFromTop:lightsMid - jlshell::kGap];
     } else if (button) {
@@ -1281,14 +1333,17 @@ static void JLShellShowPreferences(void) {
     if (!compact) {
         text = chrome.yielded ? @"top row: below the titlebar (compact yielded)" : @"top row: below the titlebar";
     } else if (topBand) {
-        text = [NSString stringWithFormat:@"compact top row: top band with a %.0f pt strip, shell button in the strip%@", strip,
+        text = [NSString stringWithFormat:@"compact top row: top band with a %.0f pt strip, shell button in the strip, notches %@ and %@%@",
+                strip, JLShellNotchText(bandNotches.leading), JLShellNotchText(bandNotches.trailing),
                 fullScreen ? @" (full screen)" : @""];
     } else {
         NSString* (^name)(JLShellPagesViewController*) = ^NSString*(JLShellPagesViewController* pages) {
             return pages == sidebarPages ? @"sidebar" : pages == inspectorPages ? @"inspector" : @"middle column";
         };
-        text = [NSString stringWithFormat:@"compact top row: columns at %.0f pt, window buttons' room %.0f pt in the %@ header, shell button in the %@ header%@",
-                jlshell::kGap, lightsRoom, first ? name(first) : @"no", last ? name(last) : @"no", fullScreen ? @" (full screen)" : @""];
+        text = [NSString stringWithFormat:@"compact top row: columns at %.0f pt, window buttons' room %.0f pt in the %@ header, shell button in the %@ header, notches %@ and %@%@",
+                jlshell::kGap, lightsRoom, first ? name(first) : @"no", last ? name(last) : @"no",
+                JLShellNotchText(firstNotches.leading), JLShellNotchText(lastNotches.trailing),
+                fullScreen ? @" (full screen)" : @""];
     }
     if (![text isEqualToString:_topRowText] && (compact || _topRowText)) {
         _topRowText = text;

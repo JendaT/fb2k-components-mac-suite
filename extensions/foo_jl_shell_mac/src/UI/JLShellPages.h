@@ -16,7 +16,9 @@
 //  hosted page starts below the titlebar strip; the first column's keeps
 //  room for the window buttons at its leading edge, the last column's holds
 //  the shell's corner button at its trailing edge (the accessory moves left
-//  of it), and empty header space drags the window.
+//  of it), and empty header space drags the window. With Compact's notches
+//  in the panel (P15) the switcher and the accessory keep clear of them, and
+//  the page area's top corner rounds where a notch's curve reaches it.
 //
 //  An overlay (P12-5: the Spectrogram over the playlist) is one more slot
 //  that covers the page area, below the header, while it is shown; the
@@ -70,9 +72,19 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 /// A mouse-down on the header's empty space drags the window (Compact's top
 /// row); a double-click follows the system's titlebar setting.
 @property (nonatomic) BOOL dragsWindow;
-/// Room kept at the header's leading edge (the window buttons): the
-/// switcher stays at least max(8, this) from it. 0 for none.
+/// Room kept at the header's leading edge (the window buttons, or the
+/// panel's leading notch, P15): the switcher stays at least max(8, this)
+/// from it. 0 for none.
 @property (nonatomic) CGFloat leadingReserve;
+/// Room kept at the header's trailing edge (the panel's trailing notch,
+/// P15): the switcher and the trailing accessory stay at least this far
+/// from it. 0 for none.
+@property (nonatomic) CGFloat trailingReserve;
+/// Rounds the page area's top-leading and top-trailing corners by these
+/// radii (0: square), so no page shows past the panel's notched outline
+/// (P15 R1, Core/ShellGeometry.h, notchedContentCorners). Kept for when the
+/// view loads.
+- (void)setPageCornerRadiusLeading:(CGFloat)leading trailing:(CGFloat)trailing;
 /// A view at the header's trailing edge, kGap in, centred vertically (the
 /// shell's corner button); the trailing accessory moves left by
 /// kCompactButtonReserve. Setting one brings the header in; nil takes it

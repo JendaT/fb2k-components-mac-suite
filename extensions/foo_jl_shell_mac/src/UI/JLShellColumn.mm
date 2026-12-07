@@ -73,6 +73,10 @@
 
 #pragma mark - Pages and look
 
+- (JLShellPanelViewController*)contentPanel {
+    return _contentPanel;
+}
+
 - (void)showPages:(JLShellPagesViewController*)pages {
     JLShellPagesViewController* old = _pages;
     _pages = pages;

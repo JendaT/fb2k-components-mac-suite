@@ -92,6 +92,132 @@ double compactStrip(double windowedSafeTop) {
     return std::max(kCompactStripMin, std::ceil(windowedSafeTop) - kGap);
 }
 
+Notch compactLeadingNotch(double zoomMaxX, double zoomMaxY, bool fullScreen, bool buttonsHidden) {
+    const double width = compactLightsRoom(zoomMaxX, kGap, fullScreen, buttonsHidden);
+    if (width <= 0) return Notch{};
+    const double depth = std::ceil(zoomMaxY + kCompactLightsGap - kGap);
+    return depth > 0 ? Notch{width, depth} : Notch{};
+}
+
+Notch compactTrailingNotch(double centerFromTop, double buttonHeight) {
+    if (buttonHeight <= 0) return Notch{};
+    const double depth = std::ceil(centerFromTop + buttonHeight / 2 + kCompactLightsGap);
+    return depth > 0 ? Notch{kGap + kCompactButtonWidth + kCompactLightsGap, depth} : Notch{};
+}
+
+Notches fitNotches(Notch leading, Notch trailing, double contentTop) {
+    const double cap = std::max(0.0, contentTop);
+    Notches fitted{leading.empty() ? Notch{} : leading, trailing.empty() ? Notch{} : trailing};
+    if (!fitted.leading.empty() && !fitted.trailing.empty()) {
+        const double depth = std::max(fitted.leading.depth, fitted.trailing.depth);
+        fitted.leading.depth = depth;
+        fitted.trailing.depth = depth;
+    }
+    for (Notch* notch : {&fitted.leading, &fitted.trailing}) {
+        notch->depth = std::min(notch->depth, cap);
+        if (notch->empty()) *notch = Notch{};
+    }
+    return fitted;
+}
+
+namespace {
+
+/// Leaves out the notches that don't fit a panel `width` x `height`: one
+/// as deep as the panel, or both when together they are as wide.
+void dropUnfitNotches(double width, double height, Notch& leading, Notch& trailing) {
+    if (leading.empty() || leading.depth >= height || leading.width >= width) leading = Notch{};
+    if (trailing.empty() || trailing.depth >= height || trailing.width >= width) trailing = Notch{};
+    if (leading.width + trailing.width >= width) leading = trailing = Notch{};
+}
+
+/// The length of the axis-aligned edge from `a` to `b`.
+double edgeLength(const OutlineVertex& a, const OutlineVertex& b) {
+    return std::abs(b.x - a.x) + std::abs(b.y - a.y);
+}
+
+/// -1, 0 or 1.
+double sign(double value) {
+    return value > 0 ? 1 : value < 0 ? -1 : 0;
+}
+
+}  // namespace
+
+std::vector<OutlineVertex> notchedOutline(double width, double height, double radius, Notch leading, Notch trailing) {
+    std::vector<OutlineVertex> outline;
+    if (width <= 0 || height <= 0) return outline;
+    dropUnfitNotches(width, height, leading, trailing);
+
+    // Clockwise on screen (y down), from the top-left.
+    if (!leading.empty()) {
+        outline.push_back(OutlineVertex{0, leading.depth});
+        outline.push_back(OutlineVertex{leading.width, leading.depth, 0, false, true});
+        outline.push_back(OutlineVertex{leading.width, 0});
+    } else {
+        outline.push_back(OutlineVertex{0, 0, 0, true});
+    }
+    if (!trailing.empty()) {
+        outline.push_back(OutlineVertex{width - trailing.width, 0});
+        outline.push_back(OutlineVertex{width - trailing.width, trailing.depth, 0, false, true});
+        outline.push_back(OutlineVertex{width, trailing.depth});
+    } else {
+        outline.push_back(OutlineVertex{width, 0, 0, true});
+    }
+    outline.push_back(OutlineVertex{width, height, 0, true});
+    outline.push_back(OutlineVertex{0, height, 0, true});
+
+    const size_t count = outline.size();
+    for (size_t i = 0; i < count; ++i) {
+        const double before = edgeLength(outline[(i + count - 1) % count], outline[i]);
+        const double after = edgeLength(outline[i], outline[(i + 1) % count]);
+        outline[i].radius = std::max(0.0, std::min({radius, before / 2, after / 2}));
+    }
+    return outline;
+}
+
+std::vector<OutlineVertex> insetOutline(const std::vector<OutlineVertex>& outline, double inset) {
+    std::vector<OutlineVertex> moved = outline;
+    const size_t count = outline.size();
+    if (count < 3) return moved;
+    for (size_t i = 0; i < count; ++i) {
+        const OutlineVertex& before = outline[(i + count - 1) % count];
+        const OutlineVertex& vertex = outline[i];
+        const OutlineVertex& after = outline[(i + 1) % count];
+        // The edges' directions; clockwise on screen with y down, the inside
+        // is to the right of each: (-dy, dx).
+        const double inX = sign(vertex.x - before.x), inY = sign(vertex.y - before.y);
+        const double outX = sign(after.x - vertex.x), outY = sign(after.y - vertex.y);
+        moved[i].x = vertex.x + inset * (-inY - outY);
+        moved[i].y = vertex.y + inset * (inX + outX);
+        const bool convex = inX * outY - inY * outX > 0;
+        moved[i].radius = convex ? std::max(0.0, vertex.radius - inset) : vertex.radius + inset;
+    }
+    return moved;
+}
+
+GlassParts notchedGlassParts(double width, double height, double radius, Notch leading, Notch trailing) {
+    GlassParts parts;
+    if (width <= 0 || height <= 0) return parts;
+    dropUnfitNotches(width, height, leading, trailing);
+    if (leading.empty() && trailing.empty()) {
+        parts.body = SlotFrame{0, 0, width, height};
+        return parts;
+    }
+    const double depth = std::max(leading.depth, trailing.depth);
+    parts.body = SlotFrame{0, depth, width, height - depth};
+    parts.tab = SlotFrame{leading.width, 0, width - leading.width - trailing.width,
+                          std::min(height, depth + std::max(0.0, radius))};
+    return parts;
+}
+
+CornerRadii notchedContentCorners(double radius, Notch leading, Notch trailing, double contentTop) {
+    const auto corner = [&](const Notch& notch) {
+        if (notch.empty()) return 0.0;
+        const double curve = std::max(0.0, std::min(radius, notch.width / 2));
+        return notch.depth + curve > contentTop ? curve : 0.0;
+    };
+    return CornerRadii{corner(leading), corner(trailing)};
+}
+
 SlotFrame frameFromWindowTop(const SlotFrame& inWindow, double windowHeight) {
     if (inWindow.width <= 0 || inWindow.height <= 0) return SlotFrame{};
     return SlotFrame{inWindow.x, windowHeight - (inWindow.y + inWindow.height), inWindow.width, inWindow.height};

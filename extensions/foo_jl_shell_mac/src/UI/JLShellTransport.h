@@ -76,6 +76,15 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 /// A mouse-down on the band's empty space (its strip and padding) drags the
 /// window (Compact).
 @property (nonatomic) BOOL dragsWindow;
+/// Compact's notches on the top band's surface (P15): the window buttons
+/// and the corner button sit on the window background with the band curving
+/// around them. Liquid Glass becomes two glass views in a glass container
+/// (Core/ShellGeometry.h, notchedGlassParts), merged by the system; a fill
+/// surface draws them itself (JLShellPanelView); vibrancy (tabs mode, never
+/// Compact) ignores them. Kept across style changes. NSZeroSize for none.
+- (void)setLeadingNotch:(NSSize)leading trailingNotch:(NSSize)trailing;
+@property (nonatomic, readonly) NSSize leadingNotch;
+@property (nonatomic, readonly) NSSize trailingNotch;
 /// The view the strip holds at its trailing edge, kGap in, centred
 /// `centerFromTop` below the band's top (the shell's corner button, level
 /// with the window buttons); nil takes it out.

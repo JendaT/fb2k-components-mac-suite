@@ -39,8 +39,21 @@ NS_ASSUME_NONNULL_BEGIN
 /// A rounded panel: the look's radius (12, or 18 with Large corners) with
 /// continuous corners, clipping, the panel fill of its look and a
 /// one-device-pixel hairline inside its edge.
+///
+/// Compact's notches (P15): with a notch set, the fill and the hairline
+/// follow the notched outline (Core/ShellGeometry.h, notchedOutline), drawn
+/// by two shape layers, the fill behind the content and the hairline above
+/// it; the panel's own corners stay continuous, a notch's are circular. The
+/// clipping stays the rounded rectangle, so a corner button in a header
+/// stays visible in its notch. Without a notch the layer draws as before.
 @interface JLShellPanelView : NSView
 @property (nonatomic) jlshell::EffectiveLook look;
+/// The notches cut out of the top-leading and top-trailing corners: width
+/// in from the side, height down from the top; NSZeroSize (or either side
+/// 0) for none.
+@property (nonatomic, readonly) NSSize leadingNotch;
+@property (nonatomic, readonly) NSSize trailingNotch;
+- (void)setLeadingNotch:(NSSize)leading trailingNotch:(NSSize)trailing;
 @end
 
 /// Sets `look` on every JLShellPanelView in `view`'s tree, `view` included.
@@ -57,6 +70,8 @@ void JLShellRestylePanels(NSView* view, const jlshell::EffectiveLook& look);
 /// Applied to the view when it is loaded, and kept for when it loads (a
 /// side that is off at launch loads only when first shown).
 @property (nonatomic) jlshell::EffectiveLook look;
+/// The view's notches (JLShellPanelView), kept the same way.
+- (void)setLeadingNotch:(NSSize)leading trailingNotch:(NSSize)trailing;
 /// Replaces the child: the old one leaves the window first, so it gets its
 /// disappear callbacks while still a child.
 - (void)showChild:(nullable NSViewController*)child;

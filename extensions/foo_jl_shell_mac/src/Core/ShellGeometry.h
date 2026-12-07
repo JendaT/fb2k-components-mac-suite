@@ -18,7 +18,8 @@
 //    first column's header keeping room for the window buttons
 //    (compactLightsRoom) and the last one's for the shell's corner button
 //    (kCompactButtonReserve); a top band gets a strip at its top instead
-//    (compactStrip), which holds both, and its slots sit below it.
+//    (compactStrip), which holds both, and its slots sit below it; the
+//    top panel's outline makes notches around both (P15, Notch below).
 //  - the content column holds the pages panel over the visualisation pane,
 //    kGap apart; the pane opens at half the column and keeps its minimum
 //    and the pages theirs (clampPaneHeight); a column too short for both
@@ -174,6 +175,102 @@ double compactLightsRoom(double zoomMaxX, double columnMinX, bool fullScreen, bo
 /// (the band's top), at least kCompactStripMin. In full screen the caller
 /// passes the last windowed height, so nothing moves.
 double compactStrip(double windowedSafeTop);
+
+// The Compact notches (P15): the top panel's outline makes a rounded detour
+// around the window buttons (top-left) and the shell's corner button
+// (top-right), so both sit on the window background and the panel curves
+// around them. Only under Compact; the top band gets both, otherwise the
+// first visible column's top panel the leading one and the last one's the
+// trailing one (a single column both).
+
+/// A rectangle cut out of a panel's top-leading or top-trailing corner:
+/// `width` in from the panel's side, `depth` down from its top. Empty (no
+/// notch) when either is 0 or less.
+struct Notch {
+    double width = 0, depth = 0;
+    bool empty() const { return width <= 0 || depth <= 0; }
+    bool operator==(const Notch&) const = default;
+};
+
+/// The notch around the window buttons in the top-left panel, which starts
+/// at (kGap, kGap) in the root: compactLightsRoom wide (kCompactLightsGap
+/// past the zoom button), as deep as kCompactLightsGap below the zoom
+/// button, which ends `zoomMaxX` from the root's leading edge and `zoomMaxY`
+/// below its top; whole points. Empty in full screen, with the buttons
+/// hidden, or when they don't reach into the panel. From the measured zoom
+/// button only, so it never depends on a panel's frame (P15 R2).
+Notch compactLeadingNotch(double zoomMaxX, double zoomMaxY, bool fullScreen, bool buttonsHidden);
+
+/// The notch around the shell's corner button, which sits kGap in from the
+/// top-right panel's trailing edge, centred `centerFromTop` below the
+/// panel's top and `buttonHeight` tall: kCompactLightsGap past the button on
+/// its leading side and below it, 44 wide; whole points. In a header (18,
+/// 24): 44 x 38; in the top band's strip (lights mid - kGap, 20).
+Notch compactTrailingNotch(double centerFromTop, double buttonHeight);
+
+struct Notches {
+    Notch leading, trailing;
+    bool operator==(const Notches&) const = default;
+};
+
+/// The notches one panel gets when its content starts `contentTop` below
+/// its top (a column's 36 pt header, the top band's strip): neither deeper
+/// than that, and with both, both as deep as the deeper one, so the outline
+/// is symmetric. An empty notch stays empty (all zero).
+Notches fitNotches(Notch leading, Notch trailing, double contentTop);
+
+/// One corner of a panel's outline: the vertex (y down from the panel's
+/// top-left) and the radius it is rounded by. `own`: one of the panel's own
+/// corners (a layer draws those continuous); otherwise a notch's corner,
+/// `concave` for its inner one.
+struct OutlineVertex {
+    double x = 0, y = 0, radius = 0;
+    bool own = false, concave = false;
+    bool operator==(const OutlineVertex&) const = default;
+};
+
+/// The outline of a panel `width` x `height` rounded by `radius`, with the
+/// notches: its corners clockwise on screen, from the top-left one (the
+/// leading notch's outer bottom corner when there is one), each rounded by
+/// min(radius, half of each edge it joins), so neighbouring curves never
+/// overlap and a big panel's own corners keep `radius`. No notches: the 4
+/// corners of the rounded rectangle. A notch that doesn't fit is left out:
+/// one as deep as the panel, or notches as wide as the panel together.
+std::vector<OutlineVertex> notchedOutline(double width, double height, double radius, Notch leading, Notch trailing);
+
+/// `outline` moved `inset` inward: every edge `inset` in, a convex corner's
+/// radius `inset` less (never below 0), a concave one's `inset` more. A
+/// stroke along it, 2 x `inset` wide, lies just inside the outline (the
+/// hairline: inset half a device pixel).
+std::vector<OutlineVertex> insetOutline(const std::vector<OutlineVertex>& outline, double inset);
+
+/// Liquid Glass takes a corner radius, not a path, so a notched band's glass
+/// is two glass views whose union is the notched outline, merged by the
+/// system (the inner corners are its own): the body, the panel's full width
+/// from the deeper notch down, and the tab between the notches, from the top
+/// to `radius` past the body's top, so its rounded bottom corners lie inside
+/// the body. Frames y down from the panel's top-left. No notches: the body
+/// is the whole panel and the tab is empty (all zero).
+struct GlassParts {
+    SlotFrame body, tab;
+    bool operator==(const GlassParts&) const = default;
+};
+GlassParts notchedGlassParts(double width, double height, double radius, Notch leading, Notch trailing);
+
+/// The radius the top-leading and top-trailing corners of a panel's content
+/// area need so nothing in it shows past the notched outline (P15 R1). The
+/// content spans the panel's width from `contentTop` down (the pages' page
+/// area below the 36 pt header); the notches come from fitNotches, so none
+/// is deeper than contentTop. A notch's outer bottom corner curves down to
+/// its depth plus its radius, min(radius, notch width / 2) in a panel tall
+/// enough (every top panel is: kPagesMinHeight). When that passes
+/// contentTop, the content's corner on that side takes the same radius (the
+/// same curve, lower or level, so inside the outline); otherwise 0.
+struct CornerRadii {
+    double leading = 0, trailing = 0;
+    bool operator==(const CornerRadii&) const = default;
+};
+CornerRadii notchedContentCorners(double radius, Notch leading, Notch trailing, double contentTop);
 
 /// A window button's frame measured from the window's top-left corner (y
 /// down), from its frame in window coordinates (y up from the window's

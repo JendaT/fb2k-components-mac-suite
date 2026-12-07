@@ -573,6 +573,264 @@ static void testSplitHeightWithStrip() {
     CHECK(splitHeightFor(columns, 900, 0) == 900 - 8 - 8 - 76 - 8);
 }
 
+// --- Compact notches (P15) -----------------------------------------------------
+
+static void testCompactLeadingNotch() {
+    // Measured offscreen on macOS 27: zoom button x 55-69, y 9-23 from the
+    // root's top; the panel starts at (kGap, kGap). 8 past the button each way.
+    CHECK(compactLeadingNotch(69, 23, false, false) == (Notch{69, 23}));
+    CHECK(compactLeadingNotch(68.5, 22.5, false, false) == (Notch{69, 23}));  // whole points, rounded up
+    CHECK(compactLeadingNotch(69, 23, false, false).width == compactLightsRoom(69, kGap, false, false));
+    // Full screen and hidden buttons: none.
+    CHECK(compactLeadingNotch(69, 23, true, false).empty());
+    CHECK(compactLeadingNotch(69, 23, false, true).empty());
+    CHECK(compactLeadingNotch(69, 23, true, false) == Notch{});
+    // Buttons that don't reach into the panel.
+    CHECK(compactLeadingNotch(-10, 23, false, false).empty());
+    CHECK(compactLeadingNotch(69, 0, false, false).empty());
+    CHECK(Notch{}.empty() && (Notch{10, 0}).empty() && (Notch{0, 10}).empty() && !(Notch{1, 1}).empty());
+}
+
+static void testCompactTrailingNotch() {
+    // In a header: the button 28 x 24 centred at 18, kGap from the edge.
+    CHECK(compactTrailingNotch(kHeaderHeight / 2, kCompactButtonHeight) == (Notch{44, 38}));
+    CHECK(compactTrailingNotch(18, 24).width == kGap + kCompactButtonWidth + kCompactLightsGap);
+    // In the top band's strip: level with the window buttons (mid 16 from
+    // the root's top, so 8 below the band's top), 20 tall.
+    CHECK(compactTrailingNotch(16 - kGap, kCompactStripButtonHeight) == (Notch{44, 26}));
+    CHECK(compactTrailingNotch(7.5, 20) == (Notch{44, 26}));  // whole points, rounded up
+    // No button.
+    CHECK(compactTrailingNotch(18, 0).empty());
+    CHECK(compactTrailingNotch(-40, 20).empty());
+}
+
+static void testFitNotches() {
+    const Notch lights{69, 23}, header{44, 38}, strip{44, 26};
+    // One column holding both (a single visible column): the deeper one,
+    // capped at the header.
+    CHECK(fitNotches(lights, header, kHeaderHeight) == (Notches{Notch{69, 36}, Notch{44, 36}}));
+    // The first and last columns apart.
+    CHECK(fitNotches(lights, Notch{}, kHeaderHeight) == (Notches{lights, Notch{}}));
+    CHECK(fitNotches(Notch{}, header, kHeaderHeight) == (Notches{Notch{}, Notch{44, 36}}));
+    // The top band: both, capped at the 24 pt strip.
+    CHECK(fitNotches(lights, strip, 24) == (Notches{Notch{69, 24}, Notch{44, 24}}));
+    // Both shallower than the content: the deeper one, uncapped.
+    CHECK(fitNotches(Notch{69, 20}, Notch{44, 26}, 36) == (Notches{Notch{69, 26}, Notch{44, 26}}));
+    // An empty notch stays empty (and zero), and raises nothing.
+    CHECK(fitNotches(lights, Notch{44, 0}, kHeaderHeight) == (Notches{lights, Notch{}}));
+    CHECK(fitNotches(Notch{}, Notch{}, kHeaderHeight) == Notches{});
+    // No room for content above: none.
+    CHECK(fitNotches(lights, header, 0) == Notches{});
+}
+
+/// Twice the outline's signed area (shoelace); positive when clockwise on screen (y down).
+static double twiceArea(const std::vector<OutlineVertex>& outline) {
+    double sum = 0;
+    for (size_t i = 0; i < outline.size(); ++i) {
+        const OutlineVertex& a = outline[i];
+        const OutlineVertex& b = outline[(i + 1) % outline.size()];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    return sum;
+}
+
+static bool isVertex(const OutlineVertex& v, double x, double y, double radius, bool own, bool concave) {
+    return v == OutlineVertex{x, y, radius, own, concave};
+}
+
+static void testNotchedOutline() {
+    // No notches: the rounded rectangle's own corners.
+    const auto plain = notchedOutline(400, 300, 12, Notch{}, Notch{});
+    CHECK(plain.size() == 4);
+    CHECK(plain.size() == 4 && isVertex(plain[0], 0, 0, 12, true, false) && isVertex(plain[1], 400, 0, 12, true, false) &&
+          isVertex(plain[2], 400, 300, 12, true, false) && isVertex(plain[3], 0, 300, 12, true, false));
+    CHECK(twiceArea(plain) == 2 * 400 * 300);
+
+    // The leading notch (the first column under Compact, 69 x 23).
+    const auto leading = notchedOutline(400, 300, 12, Notch{69, 23}, Notch{});
+    CHECK(leading.size() == 6);
+    if (leading.size() == 6) {
+        CHECK(isVertex(leading[0], 0, 23, 12, false, false));     // the notch's outer bottom corner
+        CHECK(isVertex(leading[1], 69, 23, 11.5, false, true));   // inner: half the 23 pt side
+        CHECK(isVertex(leading[2], 69, 0, 11.5, false, false));
+        CHECK(isVertex(leading[3], 400, 0, 12, true, false));
+        CHECK(isVertex(leading[4], 400, 300, 12, true, false));
+        CHECK(isVertex(leading[5], 0, 300, 12, true, false));
+    }
+    CHECK(twiceArea(leading) == 2 * (400 * 300 - 69 * 23));  // clockwise, the notch cut out
+
+    // The trailing notch (the last column, 44 x 36).
+    const auto trailing = notchedOutline(400, 300, 12, Notch{}, Notch{44, 36});
+    CHECK(trailing.size() == 6);
+    if (trailing.size() == 6) {
+        CHECK(isVertex(trailing[0], 0, 0, 12, true, false));
+        CHECK(isVertex(trailing[1], 356, 0, 12, false, false));
+        CHECK(isVertex(trailing[2], 356, 36, 12, false, true));
+        CHECK(isVertex(trailing[3], 400, 36, 12, false, false));
+        CHECK(isVertex(trailing[4], 400, 300, 12, true, false));
+        CHECK(isVertex(trailing[5], 0, 300, 12, true, false));
+    }
+    CHECK(twiceArea(trailing) == 2 * (400 * 300 - 44 * 36));
+
+    // Both: the top band (1424 x 160, strip 24).
+    const auto band = notchedOutline(1424, 160, 12, Notch{69, 24}, Notch{44, 24});
+    CHECK(band.size() == 8);
+    if (band.size() == 8) {
+        CHECK(isVertex(band[0], 0, 24, 12, false, false));
+        CHECK(isVertex(band[1], 69, 24, 12, false, true));
+        CHECK(isVertex(band[2], 69, 0, 12, false, false));
+        CHECK(isVertex(band[3], 1380, 0, 12, false, false));
+        CHECK(isVertex(band[4], 1380, 24, 12, false, true));
+        CHECK(isVertex(band[5], 1424, 24, 12, false, false));
+        CHECK(isVertex(band[6], 1424, 160, 12, true, false));
+        CHECK(isVertex(band[7], 0, 160, 12, true, false));
+    }
+    CHECK(twiceArea(band) == 2 * (1424 * 160 - 69 * 24 - 44 * 24));
+    // Unequal depths are drawn as given.
+    const auto unequal = notchedOutline(400, 300, 12, Notch{69, 23}, Notch{44, 36});
+    CHECK(unequal.size() == 8 && unequal[0].y == 23 && unequal[5].y == 36);
+
+    // Large corners: the notch's inner corners keep half its 23 pt side.
+    const auto large = notchedOutline(400, 300, 18, Notch{69, 23}, Notch{});
+    CHECK(large.size() == 6 && large[0].radius == 18 && large[1].radius == 11.5 && large[2].radius == 11.5 &&
+          large[3].radius == 18);
+
+    // Notches that don't fit are left out.
+    CHECK(notchedOutline(400, 20, 12, Notch{69, 23}, Notch{}).size() == 4);   // as deep as the panel
+    CHECK(notchedOutline(100, 300, 12, Notch{69, 23}, Notch{44, 23}).size() == 4);  // together as wide
+    CHECK(notchedOutline(113, 300, 12, Notch{69, 23}, Notch{44, 23}).size() == 4);
+    CHECK(notchedOutline(114, 300, 12, Notch{69, 23}, Notch{44, 23}).size() == 8);
+    CHECK(notchedOutline(60, 300, 12, Notch{69, 23}, Notch{}).size() == 4);
+
+    // Tiny panels: radii never pass half an edge, nothing is negative.
+    const auto tiny = notchedOutline(10, 30, 12, Notch{}, Notch{});
+    CHECK(tiny.size() == 4 && tiny[0].radius == 5 && tiny[2].radius == 5);
+    const auto tinyNotched = notchedOutline(40, 30, 12, Notch{10, 6}, Notch{});
+    CHECK(tinyNotched.size() == 6 && tinyNotched[1].radius == 3 && tinyNotched[2].radius == 3 &&
+          tinyNotched[0].radius == 5 && tinyNotched[3].radius == 12);
+    CHECK(notchedOutline(0, 30, 12, Notch{}, Notch{}).empty());
+    CHECK(notchedOutline(30, -1, 12, Notch{}, Notch{}).empty());
+    CHECK(notchedOutline(30, 30, -4, Notch{}, Notch{})[0].radius == 0);
+}
+
+static void testInsetOutline() {
+    // The rectangle: every edge in, every radius less.
+    const auto plain = insetOutline(notchedOutline(100, 50, 12, Notch{}, Notch{}), 0.25);
+    CHECK(plain.size() == 4 && isVertex(plain[0], 0.25, 0.25, 11.75, true, false) &&
+          isVertex(plain[1], 99.75, 0.25, 11.75, true, false) && isVertex(plain[2], 99.75, 49.75, 11.75, true, false) &&
+          isVertex(plain[3], 0.25, 49.75, 11.75, true, false));
+    // A notch: its inner corner moves into the panel too, and grows.
+    const auto notched = insetOutline(notchedOutline(400, 300, 12, Notch{69, 23}, Notch{44, 36}), 0.25);
+    CHECK(notched.size() == 8);
+    if (notched.size() == 8) {
+        CHECK(isVertex(notched[0], 0.25, 23.25, 11.75, false, false));
+        CHECK(isVertex(notched[1], 69.25, 23.25, 11.75, false, true));
+        CHECK(isVertex(notched[2], 69.25, 0.25, 11.25, false, false));
+        CHECK(isVertex(notched[3], 355.75, 0.25, 11.75, false, false));
+        CHECK(isVertex(notched[4], 355.75, 36.25, 12.25, false, true));
+        CHECK(isVertex(notched[5], 399.75, 36.25, 11.75, false, false));
+    }
+    // A radius never goes below 0; no inset changes nothing.
+    CHECK(insetOutline(notchedOutline(100, 50, 12, Notch{}, Notch{}), 20)[0].radius == 0);
+    const auto same = notchedOutline(400, 300, 12, Notch{69, 23}, Notch{});
+    CHECK(insetOutline(same, 0) == same);
+    CHECK(insetOutline({}, 1).empty());
+}
+
+static void testNotchedGlassParts() {
+    // No notches: one glass, the whole band.
+    const GlassParts plain = notchedGlassParts(1424, 136, 12, Notch{}, Notch{});
+    CHECK(plain.body == (SlotFrame{0, 0, 1424, 136}) && plain.tab == SlotFrame{});
+    // The top band under Compact: the body below the notches, the tab
+    // between them reaching a radius into the body.
+    const GlassParts band = notchedGlassParts(1424, 160, 12, Notch{69, 24}, Notch{44, 24});
+    CHECK(band.body == (SlotFrame{0, 24, 1424, 136}));
+    CHECK(band.tab == (SlotFrame{69, 0, 1311, 36}));
+    CHECK(band.tab.y + band.tab.height - band.body.y >= 12);  // the tab's rounded corners inside the body
+    // Large corners reach further in.
+    CHECK(notchedGlassParts(1424, 160, 18, Notch{69, 24}, Notch{44, 24}).tab == (SlotFrame{69, 0, 1311, 42}));
+    // One notch: the tab runs to the other edge.
+    CHECK(notchedGlassParts(400, 160, 12, Notch{69, 24}, Notch{}).tab == (SlotFrame{69, 0, 331, 36}));
+    CHECK(notchedGlassParts(400, 160, 12, Notch{}, Notch{44, 24}).tab == (SlotFrame{0, 0, 356, 36}));
+    // Unequal depths: the body starts below the deeper one.
+    CHECK(notchedGlassParts(400, 160, 12, Notch{69, 20}, Notch{44, 24}).body == (SlotFrame{0, 24, 400, 136}));
+    // A short band: the tab never passes its bottom; unfit notches are left out.
+    CHECK(notchedGlassParts(400, 30, 12, Notch{69, 24}, Notch{44, 24}).tab.height == 30);
+    CHECK(notchedGlassParts(100, 160, 12, Notch{69, 24}, Notch{44, 24}).tab == SlotFrame{});
+    CHECK(notchedGlassParts(0, 160, 12, Notch{69, 24}, Notch{}) == GlassParts{});
+}
+
+static void testNotchedContentCorners() {
+    // The first column's header: the 23 pt notch's corner curves down to 35,
+    // above the page area at 36, so nothing to round; with Large corners to
+    // 41, so the page area's leading corner takes the 18 pt curve.
+    CHECK(notchedContentCorners(12, Notch{69, 23}, Notch{}, kHeaderHeight) == CornerRadii{});
+    CHECK(notchedContentCorners(18, Notch{69, 23}, Notch{}, kHeaderHeight) == (CornerRadii{18, 0}));
+    // The last column's: the notch reaches the page area, so its corner rounds.
+    CHECK(notchedContentCorners(12, Notch{}, Notch{44, 36}, kHeaderHeight) == (CornerRadii{0, 12}));
+    CHECK(notchedContentCorners(18, Notch{69, 36}, Notch{44, 36}, kHeaderHeight) == (CornerRadii{18, 18}));
+    // A narrow notch's corner is at most half its width.
+    CHECK(notchedContentCorners(12, Notch{10, 36}, Notch{}, kHeaderHeight) == (CornerRadii{5, 0}));
+    CHECK(notchedContentCorners(12, Notch{}, Notch{}, kHeaderHeight) == CornerRadii{});
+    // The same radius notchedOutline gives that corner in a top panel at its
+    // minimum height, for both radii.
+    for (double radius : {kRadius, kRadiusLarge}) {
+        const Notches notches = fitNotches(Notch{69, 23}, Notch{44, 38}, kHeaderHeight);
+        const auto outline = notchedOutline(400, kPagesMinHeight, radius, notches.leading, notches.trailing);
+        const CornerRadii corners = notchedContentCorners(radius, notches.leading, notches.trailing, kHeaderHeight);
+        CHECK(outline.size() == 8 && outline[0].radius == corners.leading && outline[5].radius == corners.trailing);
+    }
+}
+
+/// True when the point (x, y), y down, is inside the rounding of `corner`, a
+/// convex corner whose curve runs down and away from the panel's left
+/// (leading) or right (trailing) edge.
+static bool insideCornerCurve(const OutlineVertex& corner, bool leading, double x, double y) {
+    const double r = corner.radius;
+    const double cx = leading ? corner.x + r : corner.x - r;
+    const double cy = corner.y + r;
+    const bool pastCurve = leading ? x >= cx : x <= cx;
+    if (pastCurve || y >= cy || y < corner.y) return y >= corner.y;
+    return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+}
+
+static void testNotchesWorkedExample() {
+    // Compact on macOS 27 (offscreen): titlebar 32, so the strip is 24;
+    // zoom button x 55-69, y 9-23 from the root's top, lights mid 16.
+    const double strip = compactStrip(32);
+    const Notch lights = compactLeadingNotch(69, 23, false, false);
+    CHECK(lights == (Notch{69, 23}));
+    // The window buttons lie in it, kCompactLightsGap clear (the panel at kGap, kGap).
+    CHECK(69 - kGap + kCompactLightsGap <= lights.width && 23 - kGap + kCompactLightsGap <= lights.depth);
+
+    // Waveform on top: the band gets both, as deep as the strip.
+    const Notches band = fitNotches(lights, compactTrailingNotch(16 - kGap, kCompactStripButtonHeight), strip);
+    CHECK(band == (Notches{Notch{69, 24}, Notch{44, 24}}));
+    // The corner button (28 x 20, kGap from the edge, centred 8 down) lies in
+    // its notch: kCompactLightsGap clear on the leading side.
+    CHECK(kGap + kCompactButtonWidth + kCompactLightsGap <= band.trailing.width);
+    // The slots (kBandPaddingX in, kBandPaddingY below the strip) stay inside
+    // the outline with either radius: the band needs no content corners.
+    for (double radius : {kRadius, kRadiusLarge}) {
+        const double width = 1424, height = bandHeight(Edge::Top, strip);
+        const auto outline = notchedOutline(width, height, radius, band.leading, band.trailing);
+        CHECK(outline.size() == 8);
+        if (outline.size() != 8) continue;
+        CHECK(insideCornerCurve(outline[0], true, kBandPaddingX, strip + kBandPaddingY));
+        CHECK(insideCornerCurve(outline[5], false, width - kBandPaddingX, strip + kBandPaddingY));
+        // And the check itself: the panel's corner point is outside the curve.
+        CHECK(!insideCornerCurve(outline[0], true, 0, band.leading.depth));
+    }
+
+    // The columns (Player bar at the bottom): the first column's notch fits
+    // its header, the last column's reaches the page area.
+    CHECK(fitNotches(lights, Notch{}, kHeaderHeight) == (Notches{Notch{69, 23}, Notch{}}));
+    CHECK(fitNotches(Notch{}, compactTrailingNotch(18, 24), kHeaderHeight) == (Notches{Notch{}, Notch{44, 36}}));
+    // In full screen only the trailing notch stays (the buttons are in the hidden titlebar).
+    CHECK(fitNotches(compactLeadingNotch(0, 0, true, false), compactTrailingNotch(18, 24), kHeaderHeight) ==
+          (Notches{Notch{}, Notch{44, 36}}));
+}
+
 int main() {
     testBandHeights();
     testWhatFits();
@@ -604,6 +862,14 @@ int main() {
     testBandWithStrip();
     testFrameFromWindowTop();
     testSplitHeightWithStrip();
+    testCompactLeadingNotch();
+    testCompactTrailingNotch();
+    testFitNotches();
+    testNotchedOutline();
+    testInsetOutline();
+    testNotchedGlassParts();
+    testNotchedContentCorners();
+    testNotchesWorkedExample();
     std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

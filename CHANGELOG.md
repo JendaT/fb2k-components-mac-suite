@@ -1125,6 +1125,11 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
+### [Unreleased]
+
+#### Changed
+- **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners.
+
 ### [0.2.0] - 2026-12-05
 
 #### Added

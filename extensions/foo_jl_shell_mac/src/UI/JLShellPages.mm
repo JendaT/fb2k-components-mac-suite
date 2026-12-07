@@ -84,6 +84,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     JLShellSlotView* _pageArea;
     NSLayoutConstraint* _headerHeight;
     NSLayoutConstraint* _switcherLeading;    // at least max(8, leadingReserve) from the header's leading edge
+    NSLayoutConstraint* _switcherTrailing;   // at least max(8, trailingReserve) from the header's trailing edge
     NSLayoutConstraint* _accessoryTrailing;  // the trailing accessory, left of the corner accessory
     NSSegmentedControl* _switcher;
     NSInteger _selected;
@@ -95,6 +96,8 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     double _cpuStart;
     CFTimeInterval _wallStart;
     NSInteger _cpuSamples;
+    CGFloat _pageCornerLeading;   // the page area's top corners (P15 R1), 0 for square
+    CGFloat _pageCornerTrailing;
 }
 
 - (instancetype)initWithPageElements:(NSArray<NSString*>*)elements
@@ -181,14 +184,17 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         // width, so it never pushes the content area.
         NSLayoutConstraint* centred = [_switcher.centerXAnchor constraintEqualToAnchor:_header.centerXAnchor];
         centred.priority = NSLayoutPriorityDefaultHigh;
-        // Past the window buttons' room under Compact (leadingReserve).
+        // Past the window buttons' room under Compact (leadingReserve), and
+        // clear of a trailing notch (trailingReserve).
         _switcherLeading = [_switcher.leadingAnchor constraintGreaterThanOrEqualToAnchor:_header.leadingAnchor
                                                                                 constant:MAX(8, _leadingReserve)];
+        _switcherTrailing = [_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:_header.trailingAnchor
+                                                                               constant:-MAX(8, _trailingReserve)];
         [constraints addObjectsFromArray:@[
             [_switcher.centerYAnchor constraintEqualToAnchor:_header.centerYAnchor],
             centred,
             _switcherLeading,
-            [_switcher.trailingAnchor constraintLessThanOrEqualToAnchor:_header.trailingAnchor constant:-8],
+            _switcherTrailing,
         ]];
     }
     for (NSLayoutConstraint* constraint in constraints) {
@@ -197,6 +203,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     [NSLayoutConstraint activateConstraints:constraints];
     [self installAccessory];
     [self installCornerAccessory];
+    [self applyPageCorners];
 
     if (_elements.count == 0) {
         [pageArea showPlaceholder:@"No pages configured"];
@@ -268,9 +275,10 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 }
 
 /// The trailing accessory's distance from the header's trailing edge: 8,
-/// and the corner accessory's reserve when there is one.
+/// and the corner accessory's reserve when there is one; at least the
+/// trailing reserve (a notch).
 - (CGFloat)accessoryInset {
-    return 8 + (_cornerAccessory ? jlshell::kCompactButtonReserve : 0);
+    return MAX(8 + (_cornerAccessory ? jlshell::kCompactButtonReserve : 0), _trailingReserve);
 }
 
 /// Puts the accessory in the header, and the header in or out.
@@ -346,6 +354,42 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 - (void)setLeadingReserve:(CGFloat)leadingReserve {
     _leadingReserve = MAX(0, leadingReserve);
     _switcherLeading.constant = MAX(8, _leadingReserve);
+}
+
+- (void)setTrailingReserve:(CGFloat)trailingReserve {
+    _trailingReserve = MAX(0, trailingReserve);
+    _switcherTrailing.constant = -MAX(8, _trailingReserve);
+    _accessoryTrailing.constant = -[self accessoryInset];
+}
+
+- (void)setPageCornerRadiusLeading:(CGFloat)leading trailing:(CGFloat)trailing {
+    leading = MAX(0, leading);
+    trailing = MAX(0, trailing);
+    if (leading == _pageCornerLeading && trailing == _pageCornerTrailing) return;
+    _pageCornerLeading = leading;
+    _pageCornerTrailing = trailing;
+    [self applyPageCorners];
+}
+
+/// The page area's top corners: the larger radius on each rounded one
+/// (still inside the outline), circular like a notch's corners; square
+/// when neither is set. The page area isn't flipped, so its top corners are
+/// the layer's MaxY ones (checked offscreen).
+- (void)applyPageCorners {
+    if (!_pageArea) return;
+    const BOOL flipped = _pageArea.isFlipped;
+    CACornerMask corners = 0;
+    if (_pageCornerLeading > 0) corners |= flipped ? kCALayerMinXMinYCorner : kCALayerMinXMaxYCorner;
+    if (_pageCornerTrailing > 0) corners |= flipped ? kCALayerMaxXMinYCorner : kCALayerMaxXMaxYCorner;
+    if (!corners && !_pageArea.wantsLayer) return;  // never rounded: leave it as it was built
+    _pageArea.wantsLayer = YES;
+    CALayer* layer = _pageArea.layer;
+    layer.cornerRadius = corners ? MAX(_pageCornerLeading, _pageCornerTrailing) : 0;
+    layer.maskedCorners = corners ? corners
+                                  : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner |
+                                     kCALayerMaxXMaxYCorner);
+    layer.cornerCurve = kCACornerCurveCircular;
+    layer.masksToBounds = YES;  // it clips anyway (clipsToBounds); the rounding needs the mask
 }
 
 - (void)viewDidAppear {

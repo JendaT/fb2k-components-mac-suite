@@ -112,6 +112,47 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 
 @end
 
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+/// A notched band's Liquid Glass (P15): the body and the tab
+/// (Core/ShellGeometry.h, notchedGlassParts), placed again at every size,
+/// as the content view of a glass container, which merges them into one
+/// shape with its own inner corners.
+API_AVAILABLE(macos(26.0))
+@interface JLShellNotchedGlassView : NSView
+@property (nonatomic) jlshell::Notch leading;
+@property (nonatomic) jlshell::Notch trailing;
+@property (nonatomic) CGFloat radius;
+@property (nonatomic, strong, nullable) NSGlassEffectView* body;
+@property (nonatomic, strong, nullable) NSGlassEffectView* tab;
+- (void)placeParts;
+@end
+
+@implementation JLShellNotchedGlassView
+
+- (void)setFrameSize:(NSSize)newSize {
+    const BOOL changed = !NSEqualSizes(newSize, self.frame.size);
+    [super setFrameSize:newSize];
+    if (changed) [self placeParts];
+}
+
+/// `frame` (y down from the top) in this view.
+- (NSRect)rectFromTop:(const jlshell::SlotFrame&)frame {
+    const CGFloat y = self.isFlipped ? frame.y : NSHeight(self.bounds) - frame.y - frame.height;
+    return [self backingAlignedRect:NSMakeRect(frame.x, y, frame.width, frame.height) options:NSAlignAllEdgesNearest];
+}
+
+- (void)placeParts {
+    const NSRect bounds = self.bounds;
+    const jlshell::GlassParts parts =
+        jlshell::notchedGlassParts(NSWidth(bounds), NSHeight(bounds), _radius, _leading, _trailing);
+    _body.frame = [self rectFromTop:parts.body];
+    _tab.frame = [self rectFromTop:parts.tab];
+    _tab.hidden = parts.tab.width <= 0 || parts.tab.height <= 0;  // a band too small for its notches
+}
+
+@end
+#endif
+
 #pragma mark - Controller
 
 @implementation JLShellBandViewController {
@@ -162,10 +203,48 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
     return [(_controls ?: @"") isEqualToString:controls ?: @""] && [(_seekbar ?: @"") isEqualToString:seekbar ?: @""];
 }
 
-/// The surface for `style`, filling the band. Liquid Glass gets no content
-/// view: the content is an ordinary sibling above it (NSGlassEffectView.h
-/// defines a z-order only for the glass's own content view), so swapping the
-/// surface never moves the hosted views.
+static jlshell::Notch JLShellBandNotch(NSSize size) {
+    return jlshell::Notch{size.width, size.height};
+}
+
+/// The band has a notch (P15).
+- (BOOL)isNotched {
+    return !JLShellBandNotch(_leadingNotch).empty() || !JLShellBandNotch(_trailingNotch).empty();
+}
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+- (NSGlassEffectView*)makeGlass:(const jlshell::BandStyle&)style frame:(NSRect)frame API_AVAILABLE(macos(26.0)) {
+    NSGlassEffectView* glass = [[NSGlassEffectView alloc] initWithFrame:frame];
+    glass.style = style.clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
+    glass.cornerRadius = style.radius;
+    return glass;
+}
+
+/// Notched Liquid Glass: the body and the tab in a glass container, which
+/// merges glass views closer than its spacing; at the radius, so the inner
+/// corners come out about as round as the outer ones (untested in the app).
+- (NSView*)makeNotchedGlass:(const jlshell::BandStyle&)style frame:(NSRect)frame API_AVAILABLE(macos(26.0)) {
+    NSGlassEffectContainerView* container = [[NSGlassEffectContainerView alloc] initWithFrame:frame];
+    container.spacing = style.radius;
+    JLShellNotchedGlassView* content = [[JLShellNotchedGlassView alloc] initWithFrame:container.bounds];
+    content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    content.leading = JLShellBandNotch(_leadingNotch);
+    content.trailing = JLShellBandNotch(_trailingNotch);
+    content.radius = style.radius;
+    content.body = [self makeGlass:style frame:NSZeroRect];
+    content.tab = [self makeGlass:style frame:NSZeroRect];
+    [content addSubview:content.body];
+    [content addSubview:content.tab];
+    [content placeParts];
+    container.contentView = content;
+    return container;
+}
+#endif
+
+/// The surface for `style`, filling the band, with the band's notches.
+/// Liquid Glass gets no content view: the content is an ordinary sibling
+/// above it (NSGlassEffectView.h defines a z-order only for the glass's own
+/// content view), so swapping the surface never moves the hosted views.
 - (NSView*)makeSurfaceView:(const jlshell::BandStyle&)style {
     const jlshell::BandSurface surface = style.surface;
     const NSRect bounds = self.view.bounds;
@@ -173,10 +252,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
     if (surface == jlshell::BandSurface::LiquidGlass) {
         if (@available(macOS 26.0, *)) {
-            NSGlassEffectView* glass = [[NSGlassEffectView alloc] initWithFrame:bounds];
-            glass.style = style.clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
-            glass.cornerRadius = style.radius;
-            view = glass;
+            view = [self isNotched] ? [self makeNotchedGlass:style frame:bounds] : [self makeGlass:style frame:bounds];
         }
     }
 #endif
@@ -187,6 +263,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
         look.radius = style.radius;
         look.clear = style.clear;
         fill.look = look;
+        [fill setLeadingNotch:_leadingNotch trailingNotch:_trailingNotch];
         view = fill;
     }
     if (!view) {
@@ -212,14 +289,33 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
     return text;
 }
 
+/// A new surface for the current style and notches, in the old one's place.
+- (void)replaceSurface {
+    NSView* replacement = [self makeSurfaceView:_style];
+    [self.view replaceSubview:_surfaceView with:replacement];  // keeps index 0
+    _surfaceView = replacement;
+}
+
 - (void)setStyle:(jlshell::BandStyle)style {
     if (style == _style) return;
     _style = style;
     if (!self.isViewLoaded || !_surfaceView) return;
-    NSView* replacement = [self makeSurfaceView:style];
-    [self.view replaceSubview:_surfaceView with:replacement];  // keeps index 0
-    _surfaceView = replacement;
+    [self replaceSurface];  // with the notches (P15 R3)
     JLShellLog([NSString stringWithFormat:@"band: %@ surface %@", [self edgeName], JLShellBandStyleText(style)]);
+}
+
+- (void)setLeadingNotch:(NSSize)leading trailingNotch:(NSSize)trailing {
+    if (NSEqualSizes(leading, _leadingNotch) && NSEqualSizes(trailing, _trailingNotch)) return;
+    _leadingNotch = leading;
+    _trailingNotch = trailing;
+    if (!self.isViewLoaded || !_surfaceView) return;
+    if ([_surfaceView isKindOfClass:[JLShellPanelView class]]) {
+        [(JLShellPanelView*)_surfaceView setLeadingNotch:leading trailingNotch:trailing];
+    } else if (_style.surface == jlshell::BandSurface::LiquidGlass) {
+        [self replaceSurface];  // one glass view, or the notched pair
+        JLShellLog([NSString stringWithFormat:@"band: %@ surface %@, %@", [self edgeName], JLShellBandStyleText(_style),
+                    [self isNotched] ? @"notched (two glass views merged)" : @"not notched"]);
+    }
 }
 
 - (nullable NSView*)addSlotForElement:(NSString*)element toContent:(NSView*)content {

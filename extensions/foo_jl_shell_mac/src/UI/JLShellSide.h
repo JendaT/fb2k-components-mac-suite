@@ -29,6 +29,7 @@
 #include "../Core/ShellLook.h"
 
 @class JLShellPagesViewController;
+@class JLShellPanelViewController;
 @class JLShellSlotViewController;
 
 NS_ASSUME_NONNULL_BEGIN
@@ -54,6 +55,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// The side's element as one page, whose header holds the drawer toggle
 /// (and, under the Compact titlebar, what the top row needs, P13c).
 @property (nonatomic, readonly) JLShellPagesViewController* topPages;
+/// The panel holding topPages, once the side has loaded (Compact's
+/// notches go on it, P15).
+@property (nonatomic, readonly, nullable) JLShellPanelViewController* topPanel;
 /// The side's split item is uncollapsed; the controller, which shows and
 /// hides sides, keeps it current. A collapsed side stays loaded and in the
 /// window, so the drawer creates a tab only while this is YES; turning it

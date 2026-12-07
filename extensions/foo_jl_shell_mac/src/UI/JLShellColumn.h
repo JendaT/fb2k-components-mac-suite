@@ -36,6 +36,7 @@
 #include "../Core/ShellLook.h"
 
 @class JLShellPagesViewController;
+@class JLShellPanelViewController;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -72,6 +73,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// The pages shown (showPages:), whose header holds the toggle (and, under
 /// the Compact titlebar, what the top row needs, P13c).
 @property (nonatomic, readonly, nullable) JLShellPagesViewController* pages;
+/// The panel holding the pages, once the column has loaded (Compact's
+/// notches go on it, P15).
+@property (nonatomic, readonly, nullable) JLShellPanelViewController* contentPanel;
 @property (nonatomic, readonly, getter=isPaneOpen) BOOL paneOpen;
 /// Folds the pane open or shut (the toggle and the shell menu).
 - (IBAction)togglePane:(nullable id)sender;

@@ -85,6 +85,10 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
     return _drawerElements.count > 0;
 }
 
+- (JLShellPanelViewController*)topPanel {
+    return _topPanel;
+}
+
 - (JLShellSlotViewController*)sideSlot {
     return [_topPages slotAtIndex:0];
 }
