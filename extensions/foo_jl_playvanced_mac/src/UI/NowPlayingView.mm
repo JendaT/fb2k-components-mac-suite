@@ -176,9 +176,22 @@ static NSPasteboardType const kSimPlaylistPBType = @"com.foobar2000.simplaylist.
     [self addTrackingArea:_trackInfoTrackingArea];
 }
 
+/// The span the five stars actually draw in, not the label's fixed-width frame: the glyphs
+/// are narrower than kRatingWidth, so splitting the whole frame into fifths put the 5th star
+/// mostly in the 4th fifth.
 - (NSRect)ratingRect {
     if (_ratingLabel.isHidden) return NSZeroRect;
-    return _ratingLabel.frame;
+    NSRect frame = _ratingLabel.frame;
+    if (NSIsEmptyRect(frame)) return NSZeroRect;
+    NSAttributedString *stars = _ratingLabel.attributedStringValue;
+    if (stars.length == 0) {
+        stars = [[NSAttributedString alloc] initWithString:@"★★★★★"
+            attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:12 weight:NSFontWeightRegular]}];
+    }
+    CGFloat textX = [_ratingLabel.cell titleRectForBounds:_ratingLabel.bounds].origin.x;
+    CGFloat width = MIN(ceil(stars.size.width), frame.size.width - textX);
+    if (width < 1) return frame;
+    return NSMakeRect(frame.origin.x + textX, frame.origin.y, width, frame.size.height);
 }
 
 - (void)updateRatingTrackingArea {
