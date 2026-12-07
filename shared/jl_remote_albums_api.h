@@ -65,7 +65,33 @@ public:
 inline const GUID jl_remote_wishlist::class_guid =
     { 0xc4d32d88, 0x4dd2, 0x4dbb, { 0x8b, 0xfa, 0xc3, 0xc4, 0x38, 0x90, 0xc4, 0xc4 } };
 
+// Reloads on demand (a refresh button), whatever the age of what is held. A service of its own, so a Bandcamp
+// component that predates it simply lacks it. Same threading rules. The notification is posted on the main
+// thread whenever refreshing() changes for either list.
+#define JL_REMOTE_REFRESH_STATE_NOTIFICATION @"fb2k.remoteRefreshStateDidChange"
+
+class NOVTABLE jl_remote_refresh : public service_base {   // main thread only
+public:
+    enum { purchases = 0, wishlist = 1 };
+    virtual void refresh(int which) = 0;       // starts at once; ignored while that list is already loading
+    virtual bool refreshing(int which) = 0;
+
+    FB2K_MAKE_SERVICE_INTERFACE_ENTRYPOINT(jl_remote_refresh);
+};
+
+// {10E093AC-BC40-4E7F-BA98-C339FEC2ED89}
+inline const GUID jl_remote_refresh::class_guid =
+    { 0x10e093ac, 0xbc40, 0x4e7f, { 0xba, 0x98, 0xc3, 0x39, 0xfe, 0xc2, 0xed, 0x89 } };
+
 #ifdef __OBJC__
+
+// Empty ptr when the Bandcamp component is missing or too old.
+inline jl_remote_refresh::ptr jl_remote_refresh_get() {
+    jl_remote_refresh::ptr p;
+    service_enum_t<jl_remote_refresh> e;
+    if (!e.first(p)) p.release();
+    return p;
+}
 
 // Empty ptr when the Bandcamp component is not installed.
 inline jl_remote_albums::ptr jl_remote_albums_get() {

@@ -128,6 +128,9 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSSearchField      *_searchField;
     NSPopUpButton      *_sortButton;      // wishlist page only
     BOOL                _wishlistByDate;  // newest first instead of by artist
+    NSButton           *_refreshButton;   // Bandcamp pages: reload now (⌘R)
+    NSProgressIndicator *_refreshSpinner; // in the button's place while the list loads
+    BOOL                _refreshLoading;  // the spinner is showing
     NSScrollView       *_scrollView;
     AlbumGridView      *_gridView;
     NSTextField        *_statusLabel;
@@ -203,6 +206,47 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     _sortButton.hidden = YES;
     [_sortButton sizeToFit];
     [_containerView addSubview:_sortButton];
+
+    _refreshButton = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:@"Refresh"]
+                                        target:self action:@selector(refreshClicked:)];
+    _refreshButton.bordered = NO;
+    _refreshButton.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium];
+    _refreshButton.contentTintColor = [NSColor secondaryLabelColor];
+    _refreshButton.toolTip = @"Refresh (⌘R)";
+    _refreshButton.hidden = YES;
+    [_containerView addSubview:_refreshButton];
+    _refreshSpinner = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
+    _refreshSpinner.style = NSProgressIndicatorStyleSpinning;
+    _refreshSpinner.controlSize = NSControlSizeSmall;
+    _refreshSpinner.displayedWhenStopped = NO;
+    _refreshSpinner.toolTip = @"Refreshing…";
+    [_containerView addSubview:_refreshSpinner];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshStateChanged:)
+                                                 name:JL_REMOTE_REFRESH_STATE_NOTIFICATION object:nil];
+}
+
+- (int)refreshWhich { return _source == AVVSourceWishlist ? jl_remote_refresh::wishlist : jl_remote_refresh::purchases; }
+
+- (void)refreshClicked:(id)sender {
+    auto service = jl_remote_refresh_get();
+    if (_source == AVVSourceLibrary || service.is_empty()) return;
+    service->refresh([self refreshWhich]);
+    [self updateRefreshState];
+}
+
+- (void)refreshStateChanged:(NSNotification *)note { [self updateRefreshState]; }
+
+// The button on Bandcamp pages, swapped for a spinner while that list loads.
+- (void)updateRefreshState {
+    auto service = jl_remote_refresh_get();
+    const BOOL available = _source != AVVSourceLibrary && service.is_valid() && !_searchField.hidden;
+    const BOOL loading = available && service->refreshing([self refreshWhich]);
+    const BOOL slotWasShown = !_refreshButton.hidden || _refreshLoading;
+    _refreshButton.hidden = !available || loading;
+    _refreshLoading = loading;
+    if (loading) [_refreshSpinner startAnimation:nil];
+    else [_refreshSpinner stopAnimation:nil];
+    if (slotWasShown != available) [self layoutAllSubviews];   // the search field makes room for the slot, or takes it back
 }
 
 - (void)sortChanged:(id)sender {
@@ -294,6 +338,14 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
 
     CGFloat searchY = h - kSearchTopMargin - kSearchFieldHeight;
     CGFloat searchWidth = w - kPadding * 2;
+    const BOOL refreshShown = !_refreshButton.hidden || _refreshLoading;   // the spinner takes the button's place
+    if (refreshShown) {
+        const CGFloat side = kSearchFieldHeight;
+        searchWidth = MAX(0, searchWidth - side - 4.0);
+        const NSRect slot = NSMakeRect(w - kPadding - side, searchY, side, side);
+        _refreshButton.frame = slot;
+        _refreshSpinner.frame = NSInsetRect(slot, 4, 4);
+    }
     if (!_sortButton.hidden) {
         const NSSize size = [_sortButton alignmentRectForFrame:_sortButton.frame].size;   // the visible button, without its margins
         searchWidth = MAX(0, searchWidth - size.width - kPadding);
@@ -370,6 +422,7 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     BOOL service = source != AVVSourceLibrary;
     _gridView.marksLocalAlbums = service;
     _sortButton.hidden = source != AVVSourceWishlist;
+    [self updateRefreshState];
     [self layoutAllSubviews];
     _nextGridUpdateResets = YES;
     _searchField.placeholderString = source == AVVSourceWishlist ? @"Search wishlist..."
@@ -594,8 +647,14 @@ static BOOL executeRatingCommand(menu_tree_item::ptr item, NSInteger rating, NSS
     NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
     if (mods != NSEventModifierFlagCommand) return NO;
     NSString *chars = event.charactersIgnoringModifiers.lowercaseString;
-    if (![chars isEqualToString:@"f"] && ![chars isEqualToString:@"l"]) return NO;
+    const BOOL refreshKey = [chars isEqualToString:@"r"];
+    if (![chars isEqualToString:@"f"] && ![chars isEqualToString:@"l"] && !refreshKey) return NO;
     if (_searchField.hidden || _containerView.isHiddenOrHasHiddenAncestor || _containerView.window == nil) return NO;
+    if (refreshKey) {
+        if (_source == AVVSourceLibrary || jl_remote_refresh_get().is_empty()) return NO;
+        [self refreshClicked:nil];   // while it loads, ⌘R is taken and does nothing more
+        return YES;
+    }
     // Another pane is being typed in: leave the shortcut to it.
     NSResponder *fr = _containerView.window.firstResponder;
     if ([fr isKindOfClass:[NSText class]]) {
