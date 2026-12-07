@@ -52,13 +52,17 @@
 //  stays on the page. The scroll view +scrollViewForPage: makes fits the page whenever its frame is set (the host sets it
 //  before adding it to the pane, and window resizes set it), and once more as +buildInto:target: ends (P10-D5).
 //
-//  Try JL Shell: its title with the "· Experimental" badge and a (?), the intro, then what -layoutShellCard:help:gate:
-//  is given: the install gate (jl_dependency's JLDependencyGate, which the SDK controller makes) with its hint under it,
-//  and the switch row of Core/ShellTrialCard.h, its lines and then its buttons. It is the page's last card, so laying it
+//  Try JL Shell: its title with the "· Experimental" badge and a (?), the intro, and at the card's top right, level with
+//  the title, a drawing of JL Shell's default layout 176 x 110 (P16, UI/SimPlaylistShellPreview.h; a click enlarges it in
+//  a popover), the panels of the elements given that aren't installed dashed; the intro narrows beside it. Then, under
+//  whichever of the two ends lower, what -layoutShellCard:help:gate:elements: is given: the install gate (jl_dependency's
+//  JLDependencyGate, which the SDK controller makes) with its hint under it, and the switch row of
+//  Core/ShellTrialCard.h, its lines and then its buttons. It is the page's last card, so laying it
 //  out again for another mode moves nothing else: only its own views and the page's height change, and no field editor
 //  is in it. A gate that stays is moved, never taken off the page; once the gate is in a window the page asks it to
 //  refresh (SimPlaylistPrefsSizedView's refreshInWindow), so a busy-elsewhere gate starts its poll (P9-L). It is two
-//  columns wide at every count, so the gate keeps the width it was made for.
+//  columns wide at every count, so the gate keeps the width it was made for. Laying it out again closes the drawing's
+//  popover first (R5): the drawing goes with the card's other views.
 //
 //  -layoutReport is what the tests and the probe check: no two shown controls overlap, nor two cards; every view of a
 //  card, hidden or shown, lies inside its own card, and any other view of the page but the title row counts as outside
@@ -79,6 +83,8 @@
 #import <Cocoa/Cocoa.h>
 
 #include "../Core/ShellTrialCard.h"
+
+@class SimPlaylistShellPreviewButton;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -101,6 +107,7 @@ extern NSString *const SimPlaylistPrefsShellBackId;              // [Back to My 
 extern NSString *const SimPlaylistPrefsShellShowSavedId;         // [Show Saved Layout in Finder]
 extern NSString *const SimPlaylistPrefsShellShowFolderId;        // [Show in Finder]
 extern NSString *const SimPlaylistPrefsShellRestartId;           // [Restart foobar2000]
+extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing of JL Shell's default layout (P16)
 
 // A view that knows its height at the width it was given, such as jl_dependency's JLDependencyGate: the card sizes the gate
 // to it. refreshInWindow, when the gate answers it, is asked once the gate is on a page in a window: when a page made by
@@ -271,15 +278,22 @@ typedef struct {
 // Try JL Shell, as laid out last
 @property (nonatomic, readonly) NSBox *shellCard;
 @property (nonatomic, readonly) NSButton *shellHelpButton;
+@property (nonatomic, readonly) SimPlaylistShellPreviewButton *shellPreview;  // the layout's drawing, top right
+@property (nonatomic, readonly) NSTextField *shellIntro;                      // left of it
 @property (nonatomic, readonly, nullable) NSView *shellGate;            // the gate given, nil for none
 @property (nonatomic, readonly, nullable) NSTextField *shellGateHint;   // under the gate, nil with no gate
 @property (nonatomic, readonly) NSArray<NSTextField *> *shellRowLines;  // the row's lines, in order
 @property (nonatomic, readonly) NSArray<NSButton *> *shellButtons;      // the row's buttons, in order
 
-// Lays Try JL Shell out again under every column, at the same place, with this row, this (?) text and this gate (nil for
-// none, otherwise sized at the card's width to its preferredHeight when it answers one). Its old views go; the cards,
-// the (?) buttons, the page's height and its frame follow. Moves no column card. Writes nothing.
-- (void)layoutShellCard:(const simplaylist::ShellCardRow &)row help:(NSString *)helpText gate:(nullable NSView *)gate;
+// Lays Try JL Shell out again under every column, at the same place, with this row, this (?) text, this gate (nil for
+// none, otherwise sized at the card's width to its preferredHeight when it answers one) and the drawing marking which of
+// the shell's default panels resolve (elements: Playlist Organizer, Biography and Waveform Seekbar are dashed when they
+// don't). Its old views go, an open popover of the drawing closed first; the cards, the (?) buttons, the page's height
+// and its frame follow. Moves no column card. Writes nothing.
+- (void)layoutShellCard:(const simplaylist::ShellCardRow &)row
+                   help:(NSString *)helpText
+                   gate:(nullable NSView *)gate
+               elements:(const simplaylist::ShellElements &)elements;
 
 // Places the column cards in n columns (clamped to 2-4) by the reading order's table, Try JL Shell under them, and sets
 // the page's frame to pageWidth(n) by its height. Moves views only (P10-D3): nothing is added, taken off, resized or laid

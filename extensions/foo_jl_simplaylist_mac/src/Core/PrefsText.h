@@ -136,6 +136,23 @@ inline constexpr const char *kTryShellGateHint =
     "downloaded until you click. If it fails, download the files from the releases page and add them in "
     "Preferences › Components.";
 
+// The card's drawing of JL Shell's default layout (P16, Core/ShellPreviewLayout.h): its tooltip and accessibility label,
+// the line under the enlarged drawing (the second sentence only while some panel is dashed), and the names drawn in its
+// panels. The page titles are JL Shell's own (its UI/JLShellPages.mm).
+inline constexpr const char *kShellPreviewTooltip = "JL Shell's default layout. Click to enlarge.";
+inline constexpr const char *kShellPreviewCaption = "JL Shell's default layout.";
+inline constexpr const char *kShellPreviewDashedNote =
+    "Dashed panels belong to components that aren't installed; the shell leaves them out.";
+inline constexpr const char *kShellPreviewSidebar = "Playlist Organizer";
+inline constexpr const char *kShellPreviewPlaylist = "SimPlaylist";
+inline constexpr const char *kShellPreviewNowPlaying = "Album Art on the Now Playing page";
+inline constexpr const char *kShellPreviewInspector = "Biography";
+inline constexpr const char *kShellPreviewControls = "Playback Controls";
+inline constexpr const char *kShellPreviewSeekbar = "Waveform Seekbar";
+inline constexpr const char *kShellPreviewPlaylistTab = "Playlist";
+inline constexpr const char *kShellPreviewNowPlayingTab = "Now Playing";
+inline constexpr const char *kShellPreviewNotInstalled = "(not installed)";
+
 // The switch row, by the trial's mode (Core/ShellTrialCard.h picks them).
 inline constexpr const char *kShellReadyVersion =
     "JL Shell {version} is installed. Switching saves your current layout first.";
@@ -409,6 +426,18 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kTryShellBadge", kTryShellBadge, false},
     {"kTryShellIntro", kTryShellIntro, false},
     {"kTryShellGateHint", kTryShellGateHint, false},
+    {"kShellPreviewTooltip", kShellPreviewTooltip, false},
+    {"kShellPreviewCaption", kShellPreviewCaption, false},
+    {"kShellPreviewDashedNote", kShellPreviewDashedNote, false},
+    {"kShellPreviewSidebar", kShellPreviewSidebar, false},
+    {"kShellPreviewPlaylist", kShellPreviewPlaylist, false},
+    {"kShellPreviewNowPlaying", kShellPreviewNowPlaying, false},
+    {"kShellPreviewInspector", kShellPreviewInspector, false},
+    {"kShellPreviewControls", kShellPreviewControls, false},
+    {"kShellPreviewSeekbar", kShellPreviewSeekbar, false},
+    {"kShellPreviewPlaylistTab", kShellPreviewPlaylistTab, false},
+    {"kShellPreviewNowPlayingTab", kShellPreviewNowPlayingTab, false},
+    {"kShellPreviewNotInstalled", kShellPreviewNotInstalled, false},
     {"kShellReadyVersion", kShellReadyVersion, false},
     {"kShellReady", kShellReady, false},
     {"kShellAlready", kShellAlready, false},

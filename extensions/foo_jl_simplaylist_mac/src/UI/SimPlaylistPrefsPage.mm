@@ -8,6 +8,7 @@
 #import "SimPlaylistPrefsPage.h"
 
 #import "SimPlaylistPrefsCards.h"
+#import "SimPlaylistShellPreview.h"
 #import "../../../../shared/PreferencesCommon.h"
 
 #include "../Core/BrowsingPrefs.h"
@@ -42,6 +43,7 @@ NSString *const SimPlaylistPrefsShellBackId = @"shell_back";
 NSString *const SimPlaylistPrefsShellShowSavedId = @"shell_show_saved";
 NSString *const SimPlaylistPrefsShellShowFolderId = @"shell_show_folder";
 NSString *const SimPlaylistPrefsShellRestartId = @"shell_restart";
+NSString *const SimPlaylistPrefsShellPreviewId = @"shell_preview";
 
 namespace {
 
@@ -59,6 +61,9 @@ constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
 constexpr CGFloat kFieldUnderCheckbox = 4;  // a field that belongs to the checkbox above it sits this much closer
 constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
 constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
+constexpr CGFloat kShellPreviewWidth = 176;  // the drawing of JL Shell's default layout (P16), 1280 x 800 scaled
+constexpr CGFloat kShellPreviewHeight = 110;
+constexpr CGFloat kShellPreviewGap = 16;     // between the intro and the drawing
 constexpr CGFloat kShellLineGap = 4;        // between the switch row's lines
 constexpr CGFloat kShellButtonsGap = 8;     // between its lines and its buttons
 constexpr CGFloat kShellButtonStep = 4;     // between two of its buttons' frames, as the gate places its own
@@ -527,6 +532,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *layoutLineCopyButton;
 @property (nonatomic, readwrite) NSBox *shellCard;
 @property (nonatomic, readwrite) NSButton *shellHelpButton;
+@property (nonatomic, readwrite) SimPlaylistShellPreviewButton *shellPreview;
+@property (nonatomic, readwrite) NSTextField *shellIntro;
 @property (nonatomic, readwrite) NSView *shellGate;
 @property (nonatomic, readwrite) NSTextField *shellGateHint;
 @property (nonatomic, readwrite) NSArray<NSTextField *> *shellRowLines;
@@ -599,12 +606,16 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return YES;
 }
 
-- (void)layoutShellCard:(const simplaylist::ShellCardRow &)row help:(NSString *)helpText gate:(NSView *)gate {
+- (void)layoutShellCard:(const simplaylist::ShellCardRow &)row
+                    help:(NSString *)helpText
+                    gate:(NSView *)gate
+                elements:(const simplaylist::ShellElements &)elements {
     NSView *page = _page;
     SimPlaylistPrefsCards *helper = _layoutHelper;
 
-    // The card as it was goes, with its box and its (?). A gate that stays is moved, not taken out: out of its window, it
-    // stops the timer it watches another component's install with.
+    // The card as it was goes, with its box and its (?), and the drawing's popover with the drawing (R5). A gate that
+    // stays is moved, not taken out: out of its window, it stops the timer it watches another component's install with.
+    [_shellPreview closePopover];
     for (NSView *view in _shellViews) {
         if (view != gate) [view removeFromSuperview];
     }
@@ -632,7 +643,18 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [page addSubview:badge];
     NSButton *helpButton = [helper addHelpButtonAfter:badge text:helpText topic:ns(prefs_text::kTryShellTopic)];
     [help addObject:helpButton];
-    [helper addHint:ns(prefs_text::kTryShellIntro) x:x y:&y width:w lines:1];
+
+    // The drawing of JL Shell's default layout (P16) at the card's top right, level with the title, the panels whose
+    // components aren't installed dashed (R2); the intro narrows beside it, and what follows starts under whichever of
+    // the two ends lower (R4).
+    SimPlaylistShellPreviewButton *preview = [[SimPlaylistShellPreviewButton alloc]
+        initWithFrame:NSMakeRect(x + w - kShellPreviewWidth, NSMinY(title.frame), kShellPreviewWidth, kShellPreviewHeight)
+            installed:simplaylist::shell_preview::installedFrom(elements)];
+    preview.identifier = SimPlaylistPrefsShellPreviewId;
+    [page addSubview:preview];
+    NSTextField *intro = [helper addHint:ns(prefs_text::kTryShellIntro) x:x y:&y
+                                   width:w - kShellPreviewWidth - kShellPreviewGap lines:1];
+    y = std::max(y, NSMaxY(preview.frame));
 
     // The gate, at the card's width and its own height, with its hint.
     NSTextField *gateHint = nil;
@@ -700,6 +722,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     }
     _shellCard = box;
     _shellHelpButton = helpButton;
+    _shellPreview = preview;
+    _shellIntro = intro;
     _shellGate = gate;
     _shellGateHint = gateHint;
     _shellRowLines = [lines copy];
@@ -975,7 +999,10 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     // 7. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
     // mode; it sets the page's height and frame.
     _c.layoutHelper = _cards;
-    [_c layoutShellCard:simplaylist::ShellCardRow{} help:ns(simplaylist::shellTrialHelpText("", true).c_str()) gate:nil];
+    [_c layoutShellCard:simplaylist::ShellCardRow{}
+                   help:ns(simplaylist::shellTrialHelpText("", true).c_str())
+                   gate:nil
+               elements:simplaylist::ShellElements{}];
     [_c showSpacingForHeaderStyle:simplaylist_config::kDefaultHeaderDisplayStyle];
     return _c;
 }

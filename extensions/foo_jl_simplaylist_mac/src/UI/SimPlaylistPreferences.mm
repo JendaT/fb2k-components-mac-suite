@@ -1171,12 +1171,17 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     return _shellGate;
 }
 
+// The card laid out again from the inputs, the gate when it shows, and the shell's default panels as they resolve now
+// (its drawing dashes the ones that don't, P16).
 - (void)layoutShellCardRefreshingGate:(BOOL)refresh {
     if (!_controls) return;
     const simplaylist::ShellCardInputs inputs = [self shellCardInputs];
     NSView *gate = [self shellGateRefreshing:refresh];
     const std::string help = simplaylist::shellTrialHelpText(inputs.profile, simplaylist::shellWayBackCopies(inputs));
-    [_controls layoutShellCard:simplaylist::shellCardRow(inputs) help:nsText(help) gate:gate];
+    [_controls layoutShellCard:simplaylist::shellCardRow(inputs)
+                          help:nsText(help)
+                          gate:gate
+                      elements:simplaylist::resolvedShellElements()];
 }
 
 // The manager posts each change of the gate's state, every step of a download included: on the next turn, after the gate

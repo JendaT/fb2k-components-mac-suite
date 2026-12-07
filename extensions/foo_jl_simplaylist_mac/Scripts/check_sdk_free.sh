@@ -3,7 +3,7 @@
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16), the welcome
 # sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4), the header menu's sort items (P9-7),
-# the status pill and its popover (p9s-design S4) and the controller's six headers;
+# the status pill and its popover (p9s-design S4), Try JL Shell's drawing (P16) and the controller's six headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), the welcome sheet's rules,
 # src/Core/WelcomeSheetPolicy.h (Z3), and the status pill's rules, src/Core/StatusLineModel.h (p9s-design S3),
 # compile as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag
@@ -51,7 +51,8 @@ fi
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
 # SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and Core/PrefsText.h, PrefsRules.h and, through
 # BrowsingPrefs.h, the button title it takes from there, and Core/ShellTrialCard.h with ShellTrial.h and ShellTrialFiles.h,
-# the Try JL Shell card's rows (P9-10). SimPlaylistHeaderSortMenu.mm, the header menu's sort items
+# the Try JL Shell card's rows (P9-10). SimPlaylistShellPreview.mm, the card's drawing of JL Shell's layout (P16), covers
+# its header and Core/ShellPreviewLayout.h. SimPlaylistHeaderSortMenu.mm, the header menu's sort items
 # (p9-design P9-7), covers its header and Core/ColumnSort.h; SimPlaylistHeaderBar.mm draws the sort chevron with them.
 # SimPlaylistStatusPill.mm and SimPlaylistStatusPopover.mm, the status pill and its popover (p9s-design S4), cover their
 # headers and, as Objective-C++, Core/StatusLineModel.h. The
@@ -86,6 +87,7 @@ FILES=(
     src/UI/SimPlaylistWelcomeSheet.mm
     src/UI/SimPlaylistPrefsCards.mm
     src/UI/SimPlaylistPrefsPage.mm
+    src/UI/SimPlaylistShellPreview.mm
     src/UI/SimPlaylistHeaderSortMenu.mm
     src/UI/SimPlaylistStatusPill.mm
     src/UI/SimPlaylistStatusPopover.mm

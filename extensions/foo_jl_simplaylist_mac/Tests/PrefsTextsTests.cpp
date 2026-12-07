@@ -15,7 +15,8 @@
 //  markup. Try JL Shell (P9-10, N8, N17): the design's intro and gate hint,
 //  its (?) naming Install, Switch to JL Shell and Back to My Layout, the way back by hand ending in deleting state.txt
 //  with its paths left as placeholders (no path is written here), N17's LayoutChanged sentence, the button titles the
-//  texts name, and no placeholder but the ones Core/ShellTrialCard.h fills. Pure C++, compiled standalone; run by
+//  texts name, and no placeholder but the ones Core/ShellTrialCard.h fills. Try JL Shell's drawing (P16): the plan's
+//  tooltip, R2's caption, the shell's page titles and the panels' names. Pure C++, compiled standalone; run by
 //  Scripts/build.sh.
 //
 
@@ -286,6 +287,20 @@ int main() {
           "the switch writes JL Shell alone, whose own page sets the layout (D347)");
     CHECK(std::string(kTryShellCard) == "Try JL Shell" && std::string(kTryShellBadge) == "\xC2\xB7 Experimental",
           "TRY JL SHELL \xC2\xB7 EXPERIMENTAL, once in capitals");
+
+    g_context = "Try JL Shell's drawing (P16)";
+    CHECK(std::string(kShellPreviewTooltip) == "JL Shell's default layout. Click to enlarge.", "the plan's tooltip");
+    CHECK(std::string(kShellPreviewCaption) + " " + kShellPreviewDashedNote ==
+              "JL Shell's default layout. Dashed panels belong to components that aren't installed; the shell leaves "
+              "them out.",
+          "R2's line under the enlarged drawing");
+    CHECK(std::string(kShellPreviewPlaylistTab) == "Playlist" && std::string(kShellPreviewNowPlayingTab) == "Now Playing",
+          "the shell's own page titles (its JLShellPages.mm)");
+    CHECK(std::string(kShellPreviewSidebar) == "Playlist Organizer" && std::string(kShellPreviewInspector) == "Biography" &&
+              std::string(kShellPreviewControls) == "Playback Controls" &&
+              std::string(kShellPreviewSeekbar) == "Waveform Seekbar" && contains(kShellPreviewNowPlaying, "Album Art"),
+          "the panels by their components' names, Album Art on the Now Playing page");
+    CHECK(std::string(kShellPreviewNotInstalled) == "(not installed)", "(not installed)");
     for (const char *manual : {kShellManualRestore, kShellManualRestoreInProfile}) {
         const std::string text = manual;
         CHECK(contains(manual, "quit foobar2000") && contains(manual, "{saved}") && contains(manual, "{layout}") &&

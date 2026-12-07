@@ -32,8 +32,10 @@
 //  with jl_shell resolving or not, after each of this page's own actions, with no gate, a gate of its own height or one
 //  that sizes itself, and with a long profile path, its controls fit inside it (no overlap, nothing outside, no text
 //  cut), its lines and buttons are the row's in order, each button's action reaches the target, and laying it out again
-//  moves no other card; once the page is in a window it asks the gate to refresh, and so on a gate laid onto a page in
-//  one (P9-L). Two, three and four columns (P10-2): at each count every card where a copy of the reading order's table
+//  moves no other card; its drawing of JL Shell's layout (P16) is new each time, 176 x 110 at the card's top right level
+//  with the title, the intro alone narrowed 16 pt left of it and everything else under it, dashing what the elements
+//  given don't resolve, with its tooltip, and its click shows nothing with no window; once the page is in a window it
+//  asks the gate to refresh, and so on a gate laid onto a page in one (P9-L). Two, three and four columns (P10-2): at each count every card where a copy of the reading order's table
 //  puts it, the column bottoms, Try JL Shell 620 wide under the lowest, the page as wide as its columns, the report
 //  clean in every state of the spacing slot (each view inside its own card, hidden ones too), the controls in their
 //  cards, the info button at the right edge, the (?) buttons in order; every Try JL Shell layout at each count; the
@@ -46,18 +48,20 @@
 //  in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens: system fonts vary). Run by
 //  Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistPrefsPage.mm src/UI/SimPlaylistPrefsCards.mm
+// TEST_DEPS: src/UI/SimPlaylistPrefsPage.mm src/UI/SimPlaylistPrefsCards.mm src/UI/SimPlaylistShellPreview.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistPrefsCards.h"
 #import "../src/UI/SimPlaylistPrefsPage.h"
+#import "../src/UI/SimPlaylistShellPreview.h"
 #include "../src/Core/ConfigDefaults.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/HelpMarkup.h"
 #include "../src/Core/PatternWarnings.h"
 #include "../src/Core/PrefsControls.h"
 #include "../src/Core/PrefsText.h"
+#include "../src/Core/ShellPreviewLayout.h"
 #import "TestHarness.h"
 
 #include <algorithm>
@@ -965,6 +969,7 @@ struct ShellLayoutCheck {
     PrefsPageTestTarget *target;
     NSArray<NSValue *> *otherCards;  // the six column cards' frames
     CGFloat top;
+    simplaylist::ShellElements elements;  // what the drawing is given
 };
 
 // Lays the card out and checks it: what -layoutReport says, where everything is, and what the row put in it.
@@ -973,7 +978,8 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     SimPlaylistPrefsControls *c = k.c;
     const ShellCardRow row = shellCardRow(in);
     const std::string help = shellTrialHelpText(in.profile, shellWayBackCopies(in));
-    [c layoutShellCard:row help:ns(help.c_str()) gate:gate];
+    SimPlaylistShellPreviewButton *oldPreview = c.shellPreview;
+    [c layoutShellCard:row help:ns(help.c_str()) gate:gate elements:k.elements];
     g_context = "Try JL Shell, " + std::to_string(c.columns) + " columns: " + what;
 
     const SimPlaylistPrefsLayoutReport report = [c layoutReport];
@@ -1005,9 +1011,37 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
           "the paths as they are");
     CHECK(inside(card.frame, c.shellHelpButton.frame), "the (?) in the card");
 
+    // The drawing (P16): at the card's top right, level with the title, the intro narrowed beside it (R4).
+    SimPlaylistShellPreviewButton *preview = c.shellPreview;
+    NSTextField *intro = c.shellIntro;
+    const CGFloat inner = [SimPlaylistPrefsPage shellCardInnerWidth];
+    CHECK(preview != nil && preview != oldPreview && preview.superview == c.page && oldPreview.superview == nil,
+          "a new drawing on the page, the old one gone");
+    CHECK([preview.identifier isEqualToString:SimPlaylistPrefsShellPreviewId] &&
+              [c viewWithIdentifier:SimPlaylistPrefsShellPreviewId] == preview,
+          "found by its id");
+    CHECK(NSWidth(preview.frame) == 176 && NSHeight(preview.frame) == 110, "176 x 110");
+    CHECK_DOUBLE_EQ(NSMaxX(preview.frame), NSMaxX(card.frame) - kCardPad, "its right edge at the card's inner edge");
+    CHECK_DOUBLE_EQ(NSMinY(preview.frame), NSMinY(card.frame) + kCardPad, "its top level with the title's");
+    CHECK(inside(card.frame, preview.frame), "in the card");
+    CHECK(preview.installed == simplaylist::shell_preview::installedFrom(k.elements), "dashing what doesn't resolve");
+    CHECK([preview.toolTip isEqualToString:ns(prefs_text::kShellPreviewTooltip)] &&
+              [preview.accessibilityLabel isEqualToString:ns(prefs_text::kShellPreviewTooltip)],
+          "its tooltip and accessibility label");
+    CHECK(preview.target == preview && preview.action == @selector(togglePopover:) &&
+              [NSApp sendAction:preview.action to:preview.target from:preview] && !preview.popover.shown,
+          "a click toggles its popover, which shows nothing with no window");
+    CHECK(intro != nil && [intro.stringValue isEqualToString:ns(prefs_text::kTryShellIntro)], "the intro");
+    CHECK(NSMinX(intro.frame) == NSMinX(card.frame) + kCardPad && NSWidth(intro.frame) == inner - 176 - 16 &&
+              NSMaxX(intro.frame) + 16 == NSMinX(preview.frame),
+          "the intro 16 left of it, only the intro narrowed");
+    const CGFloat underTop = std::max(NSMaxY(intro.frame), NSMaxY(preview.frame));
+    CHECK_DOUBLE_EQ(underTop, NSMaxY(preview.frame), "the drawing ends lower than the intro");
+
     CHECK(c.shellGate == gate, "the gate given, or none");
     if (gate) {
         CHECK(gate.superview == c.page && inside(card.frame, gate.frame), "the gate in the card");
+        CHECK(NSMinY(gate.frame) >= underTop, "under the drawing and the intro");
         CHECK_DOUBLE_EQ(NSWidth(gate.frame), [SimPlaylistPrefsPage shellCardInnerWidth], "at the card's inner width");
         if ([gate isKindOfClass:[ShellGateStandIn class]]) {
             ShellGateStandIn *standIn = (ShellGateStandIn *)gate;
@@ -1023,7 +1057,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     }
 
     CHECK_EQ(c.shellRowLines.count, row.lines.size(), "a label per line");
-    CGFloat below = gate ? NSMaxY(c.shellGateHint.frame) : NSMinY(card.frame);
+    CGFloat below = gate ? NSMaxY(c.shellGateHint.frame) : underTop;
     for (NSUInteger i = 0; i < c.shellRowLines.count && i < row.lines.size(); i++) {
         NSTextField *label = c.shellRowLines[i];
         CHECK([label.stringValue isEqualToString:ns(row.lines[i].text.c_str())], "the line's text");
@@ -1114,9 +1148,14 @@ void checkShellCard() {
         return in;
     };
 
-    // Every mode, gate and note at 2, 3 and 4 columns (P10-2).
+    // Every mode, gate and note at 2, 3 and 4 columns (P10-2), the drawing given nothing resolving at two and four, every
+    // panel at three, and the sidebar alone with Album Art (which changes nothing) along the way.
+    ShellElements everything;
+    everything.albumArt = everything.spectrum = everything.plorg = everything.biography = everything.playbackControls =
+        everything.waveformSeekbar = true;
     for (int columns : {2, 3, 4}) {
         showColumns(columns);
+        k.elements = columns == 3 ? everything : ShellElements{};
         for (ShellTrialMode mode : modes) {
             for (bool resolves : {true, false}) {
                 for (int gateKind = 0; gateKind < 3; gateKind++) {
@@ -1138,6 +1177,7 @@ void checkShellCard() {
                                         nil, (std::string(shellTrialModeName(mode)) + ", markup in the path").c_str());
             }
         }
+        k.elements.plorg = k.elements.albumArt = true;
         // P9-L: the way back by hand that deletes UI-Layout.txt (no layout file before the switch), and InShellEdited with
         // UI-Layout.txt missing (N7), each with the long profile, with and without jl_shell.
         for (bool resolves : {true, false}) {
@@ -1166,6 +1206,7 @@ void checkShellCard() {
         }
     }
     showColumns(2);
+    k.elements = ShellElements{};
 
     g_context = "Try JL Shell laid out again";
     layoutAndCheckShellCard(k, inputs(ShellTrialMode::Ready, false, ShellCardNotice::None, ""), nil, "as it started");
@@ -1231,7 +1272,8 @@ void checkShellGateRefresh() {
 
     ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
     gate.height = 62;
-    [c layoutShellCard:row help:help gate:gate];
+    const ShellElements none;
+    [c layoutShellCard:row help:help gate:gate elements:none];
     CHECK_EQ(gate.refreshes, 0, "laid out with no window: not asked, as the page opens");
 
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 700, 600)
@@ -1243,19 +1285,19 @@ void checkShellGateRefresh() {
     CHECK_EQ(gate.refreshes, 1, "the page into the window: asked once");
     CHECK_EQ(gate.refreshesWithoutWindow, 0, "with the gate in the window by then");
 
-    [c layoutShellCard:row help:help gate:gate];
+    [c layoutShellCard:row help:help gate:gate elements:none];
     CHECK_EQ(gate.refreshes, 1, "laid out again with the same gate: it stays, nothing asked");
-    [c layoutShellCard:row help:help gate:nil];
+    [c layoutShellCard:row help:help gate:nil elements:none];
     CHECK_EQ(gate.refreshes, 1, "the gate taken off: nothing asked");
-    [c layoutShellCard:row help:help gate:gate];
+    [c layoutShellCard:row help:help gate:gate elements:none];
     CHECK_EQ(gate.refreshes, 2, "a gate laid onto the page in its window: asked");
     CHECK_EQ(gate.refreshesWithoutWindow, 0, "in the window");
 
     NSView *plain = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 62)];
-    [c layoutShellCard:row help:help gate:plain];
+    [c layoutShellCard:row help:help gate:plain elements:none];
     CHECK(c.shellGate == plain, "a gate that doesn't answer refreshInWindow is laid out all the same");
 
-    [c layoutShellCard:row help:help gate:gate];
+    [c layoutShellCard:row help:help gate:gate elements:none];
     CHECK_EQ(gate.refreshes, 3, "back on the page: asked");
     [scroll removeFromSuperview];
     CHECK_EQ(gate.refreshes, 3, "the page out of the window: nothing asked");
@@ -1444,7 +1486,10 @@ void checkColumnsInScrollView() {
         in.mode = simplaylist::ShellTrialMode::Ready;
         ShellGateStandIn *gate = [[ShellGateStandIn alloc] initWithFrame:NSMakeRect(0, 0, 100, 10)];
         gate.height = 62;
-        [c layoutShellCard:simplaylist::shellCardRow(in) help:ns(simplaylist::shellTrialHelpText("", true).c_str()) gate:gate];
+        [c layoutShellCard:simplaylist::shellCardRow(in)
+                      help:ns(simplaylist::shellTrialHelpText("", true).c_str())
+                      gate:gate
+                  elements:simplaylist::ShellElements{}];
         const int moves = gate.moves, refreshes = gate.refreshes;
         CHECK(gate.window == w.window && refreshes == 1, "in the window, asked once");
         bool stays = true;
