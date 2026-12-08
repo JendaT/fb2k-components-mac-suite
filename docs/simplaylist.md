@@ -11,9 +11,34 @@ SimPlaylist automatically groups tracks by album and displays album artwork alon
 <!-- Screenshot: Overview showing album groups with artwork -->
 ![SimPlaylist Overview](images/simplaylist-overview.png)
 
-### Header Display Styles
+### Display Styles
 
-Four configurable header display modes to match your preference:
+Three ways to show a playlist:
+
+| Style | What it shows |
+|-------|---------------|
+| **List (Classic SimPlaylist)** | The default: your columns, with the album art and a group header in one of four header styles (below) |
+| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers |
+| **Grid (Prototype)** | One tile per album, small, medium or large. A click opens the album's tracks under its row of tiles, a double-click plays it from its first track |
+
+Choose a style from the **Display Style** submenu of the track menu or the column header menu. Rows and Grid have no column header, so there a right-click on empty space opens the same menu. Resting on an option previews it in the panel around the right-clicked track; leaving the menu puts the panel back. The **Display Style** card in Preferences holds the same choices, and the welcome sheet offers them on the first launch of 2.0.
+
+The style applies to every panel except one whose layout line sets `jl_style` (see Layout Parameters); that panel's menu says **Set by the layout**.
+
+In Grid, Left and Right move to the previous or next album, Up and Down a row of tiles up or down (through the open album's tracks one at a time), Cmd+Down opens the focused album and Cmd+Up or Escape closes it. Rows uses List's keys.
+
+### Welcome Sheet
+
+The first time foobar2000 starts with SimPlaylist 2.0 and a SimPlaylist panel showing, a sheet over that window offers the look: **Style** (List, Rows or Grid) and **Row size** (Compact, Normal, Large), or **Tile size** with Grid. Your playlists show each choice as you pick it.
+
+- **Done** (Return) keeps the choice; **Skip** (Escape) puts everything back as it was.
+- The sheet never changes a playlist. A panel whose layout line sets `jl_style` keeps its own style.
+- It shows once. If you quit while it is up, it shows again at the next launch.
+- **Welcome Sheet…** in the Display Style card of Preferences shows it again.
+
+### Header Display Styles (List)
+
+In List, a group's header shows in one of four ways (**Header display** in the Display Style card):
 
 | Style | Description |
 |-------|-------------|
@@ -63,6 +88,14 @@ Click a column header to sort the whole playlist by that column; click it again 
 - Rows and Grid have no column header, so they have no click sort; the track menu's **Sort** submenu still works there.
 - The hidden **Library Viewer Selection** playlist keeps a header sort only until the next library click refills it.
 
+### Columns
+
+Right-click the column header to show or hide columns: built-in ones, ones other components provide, and your own from the **Custom Columns** page. **Stretch “Column” to Fill** in the same menu makes that column follow the panel's width, sharing the spare width with any other stretched column in proportion to their widths; the choice is saved with the columns. Stretch to Fill is untested in the app.
+
+### Status Line
+
+Components that report progress, such as Intake, show one line of status in a small pill at the bottom right of a playlist panel; a click on it lists their operations. With no such component installed, nothing changes.
+
 ### Virtual Scrolling
 
 Efficiently handles playlists of any size with smooth scrolling performance.
@@ -82,6 +115,8 @@ Keyboard support (hold Shift with the movement keys to extend the selection). Th
 - **Cmd+F** - foobar2000's search
 - **Ctrl+scroll** - Resize the album art column
 - **Ctrl+click** - Same as a right-click: the context menu on a track, the column menu on the header
+
+Grid has its own arrow keys; see Display Styles.
 
 ### Drag & Drop Reordering
 
@@ -114,20 +149,21 @@ To see the selection in SimPlaylist on a single click, turn on **Enabled** and *
 
 ## Configuration
 
-Access settings via **Preferences > Display > SimPlaylist**. The page is two columns of cards, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
+Access settings via **Preferences > Display > SimPlaylist**. The page is cards in two columns, or three or four in a wide window, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
 
 <!-- Screenshot: Settings panel -->
 ![SimPlaylist Settings](images/simplaylist-settings.png)
 
+The picture shows an earlier version of the page, before the cards.
+
 | Card | What it holds |
 |------|---------------|
 | **Grouping** | The preset, the group header pattern with a preview of the focused track, the group pattern (see Group Pattern above), the subgroup pattern, and the subgroup checkboxes |
-| **Headers and Groups** | How List shows a group header and the spacing around it, the album duration in the header, and the column header's size and accent |
+| **Display Style** | List, Rows or Grid with Rows' and Grid's options; List's group headers (header display, spacing, album duration) and column header (size, accent); Glass background, Album colors (experimental), and **Welcome Sheet…** to show the welcome sheet again. Settings the chosen style doesn't use are dimmed |
 | **Album Art** | The art size, and the size of the local cover cache with a Clear button |
-| **Display Style** | List, Rows or Grid with their options, Glass background, Album colors (experimental), and **Welcome Sheet…** to show the welcome sheet again |
 | **Track Lines** | Row size, the now playing highlight, dimmed text in parentheses and brackets, and how the Queue # column shows a position |
 | **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
-| **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose |
+| **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose (see Layout Parameters) |
 | **Try JL Shell** | Experimental: see Try JL Shell below |
 
 Custom columns have their own page, **Custom Columns**, beside it.
@@ -136,6 +172,8 @@ Custom columns have their own page, **Custom Columns**, beside it.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
+| Display Style | List, Rows (with or without group headers) or Grid (small, medium or large tiles) | List; Rows with group headers; Grid medium tiles |
+| Row Size | Height of the track rows (Compact/Normal/Large) | Normal |
 | Album Art Size | Size of album artwork in pixels, 40 to 300 | 64 |
 | Header Display | Header style (Above/Aligned/Inline/Under art) | Above tracks |
 | Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
@@ -144,6 +182,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
+| Stretch “Column” to Fill | In the column header menu, per column: the column follows the panel's width | Per column |
 
 ## Layout Editor
 
@@ -158,6 +197,26 @@ splitter horizontal
   simplaylist
   albumart_ext
 ```
+
+### Layout Parameters
+
+Words after `simplaylist` on a layout line change that one panel:
+
+| Parameter | What it does |
+|-----------|--------------|
+| `jl_bind=guid:{…}` | The panel always shows that playlist, whichever is active, with a band above the header that names it ("Playlist not found" once it is removed). Selection, edits, drags and Cmd+Z act on that playlist. The **Layout Lines** card in Preferences copies the line for a playlist you choose, and its **(?)** explains how to try it |
+| `jl_style=list`, `rows` or `grid` | Fixes the panel's display style, whatever the Display Style setting says |
+| `jl_chrome=none` or `minimal` | `none` hides the column header; `minimal` keeps it without the accent tint |
+| `jl_host=shell` | What JL Shell sets for the panels it hosts: the list draws no background of its own, so the shell shows through, and the columns fill the panel's width without changing their saved widths |
+
+For example, a playlist in Grid beside a panel that follows the active playlist:
+```
+splitter horizontal
+  simplaylist jl_bind=guid:{01234567-89AB-CDEF-0123-456789ABCDEF} jl_style=grid
+  simplaylist
+```
+
+`jl_bind`, `jl_style` and `jl_chrome` are untested in the app.
 
 ## Try JL Shell (Experimental)
 
@@ -176,7 +235,23 @@ foobar2000 has no command to change the layout of a running window, so every swi
 2. In the profile folder, copy `simplaylist_shell/UI-Layout.saved.txt` over `UI-Layout.txt`. If there was no `UI-Layout.txt` before the switch, delete `UI-Layout.txt` instead; the card's text says which.
 3. Delete `simplaylist_shell/state.txt`, the trial's record, so the card knows the trial is over.
 
-The card's (?), the Switch confirmation and the card itself while JL Shell is in use show these steps with your profile folder's paths. Until a JL Shell release exists, the download is untested in the app.
+The card's (?), the Switch confirmation and the card itself while JL Shell is in use show these steps with your profile folder's paths.
+
+## Going Back to 1.6.x
+
+Installing SimPlaylist 1.6.x over 2.0 keeps your settings. 1.6.x ignores what 2.0 added, and an update to 2.0 again picks it up.
+
+| What | In 1.6.x | Back on 2.0 |
+|------|----------|-------------|
+| Columns and group presets | The same columns and presets. A group pattern is ignored, so groups follow the header pattern, and editing the presets in 1.6.x drops every group pattern | The columns as they were, and the group patterns unless a 1.6.x edit dropped them |
+| Display style, Album colors | Ignored: List, with no tint | The same style and tint |
+| Layout parameters (`jl_bind`, `jl_style`, `jl_chrome`) | Ignored: each panel shows the active playlist as a plain panel | Applied again |
+| Scroll positions | Each playlist's position as it was when you updated to 2.0 | 2.0's positions |
+| Grouping of large playlists | Each playlist is grouped from scratch on its first open, as 2.0 removed 1.6.x's stored groups | 2.0 removes the groups 1.6.x stored again |
+| `simplaylist_layout/` in the profile folder (layouts and the cover store, up to 1 GiB) | Ignored, and left at its size with no Clear button; delete the folder by hand if you stay on 1.6.x | Used again |
+| Welcome sheet | Not shown | Already answered, so it doesn't show again |
+
+If the window uses JL Shell, go **Back to My Layout…** before installing 1.6.x, which has no Try JL Shell card. If you didn't, follow "Going back by hand" above.
 
 ## Requirements
 

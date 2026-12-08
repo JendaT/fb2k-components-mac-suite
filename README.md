@@ -34,6 +34,8 @@ A flat playlist view with album grouping, embedded album art, and metadata displ
 
 **Features:**
 - Album-based grouping with customizable patterns
+- Three display styles: List, Rows (experimental) and Grid (prototype), with a live preview from the right-click menu
+- Try JL Shell (experimental): installs the suite's full-window layout from Preferences and switches to it and back
 - Embedded album art thumbnails
 - Multi-column track display
 - Selection sync with foobar2000 playlist manager
