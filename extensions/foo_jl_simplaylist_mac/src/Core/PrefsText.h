@@ -132,9 +132,9 @@ inline constexpr const char *kTryShellIntro =
     "may change or break.";
 inline constexpr const char *kTryShellGateHint =
     "Install downloads the latest JL Shell, Album Art and Playback Controls releases from this project's GitHub page, "
-    "skipping any already installed and new enough, checks them and asks once to restart foobar2000. Nothing is "
-    "downloaded until you click. If it fails, download the files from the releases page and add them in "
-    "Preferences › Components.";
+    "skipping any already installed and new enough, checks them and asks once to restart foobar2000; that restart can "
+    "also switch to JL Shell. Nothing is downloaded until you click. If it fails, download the files from the releases "
+    "page and add them in Preferences › Components.";
 
 // The card's drawing of JL Shell's default layout (P16, Core/ShellPreviewLayout.h): its tooltip and accessibility label,
 // the line under the enlarged drawing (the second sentence only while some panel is dashed), and the names drawn in its
@@ -227,6 +227,16 @@ inline constexpr const char *kBackConfirmButton = "Restore and Restart";
 inline constexpr const char *kCancelButton = "Cancel";
 inline constexpr const char *kSwitchFailedTitle = "Couldn't switch to JL Shell";
 inline constexpr const char *kBackFailedTitle = "Couldn't go back to your layout";
+// The install's restart question (P17). When the card's Switch would be offered: the title names what was installed
+// (Core/ShellDependencyRules.h's shellSetRestartTitle), the text is this question then the way back by hand
+// (Core/ShellTrialCard.h's shellSetSwitchRestartText), and the buttons are kSwitchConfirmButton, kRestartOnlyButton and
+// kLaterButton. Otherwise the text is shellSetRestartQuestion's, with kRestartNowButton and kLaterButton.
+inline constexpr const char *kShellSetSwitchQuestion =
+    "Switch to JL Shell with this restart? Your current layout is saved first, and playback stops. To come back, open "
+    "Preferences › Display › SimPlaylist and click Back to My Layout.";
+inline constexpr const char *kRestartOnlyButton = "Restart Only";
+inline constexpr const char *kRestartNowButton = "Restart Now";
+inline constexpr const char *kLaterButton = "Later";
 inline constexpr const char *kSwitchRefused = "Your layout file can't be saved safely ({reason}). Nothing was changed.";
 inline constexpr const char *kSwitchUnconfirmed =
     "The JL Shell layout was written, but it couldn't be checked ({reason}). Nothing restarts; this page shows where the "
@@ -324,9 +334,9 @@ inline constexpr const char *kTryShellHelp =
     "an inspector and a transport bar.\n"
     "\n"
     "Install downloads the latest releases of JL Shell and of Album Art and Playback Controls, which its default layout "
-    "uses, from the suite's GitHub releases, skipping any already installed and new enough. It checks each one, installs "
-    "them one after another and asks once to restart foobar2000. Only GitHub is contacted, and only after you click "
-    "Install.\n"
+    "uses, from the suite's GitHub releases, skipping any already installed and new enough. It checks and installs each "
+    "in turn and asks once to restart foobar2000; that restart can also switch to JL Shell. Only GitHub is contacted, "
+    "and only after you click Install.\n"
     "\n"
     "Switch to JL Shell saves your layout file (UI-Layout.txt) in the simplaylist_shell folder of your foobar2000 "
     "profile, replaces it with a one-line layout that holds JL Shell alone, and restarts. JL Shell's own page, "
@@ -476,6 +486,10 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCancelButton", kCancelButton, false},
     {"kSwitchFailedTitle", kSwitchFailedTitle, false},
     {"kBackFailedTitle", kBackFailedTitle, false},
+    {"kShellSetSwitchQuestion", kShellSetSwitchQuestion, false},
+    {"kRestartOnlyButton", kRestartOnlyButton, false},
+    {"kRestartNowButton", kRestartNowButton, false},
+    {"kLaterButton", kLaterButton, false},
     {"kSwitchRefused", kSwitchRefused, false},
     {"kSwitchUnconfirmed", kSwitchUnconfirmed, false},
     {"kBackRefused", kBackRefused, false},

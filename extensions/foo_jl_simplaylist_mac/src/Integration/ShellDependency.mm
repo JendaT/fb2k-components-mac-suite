@@ -4,7 +4,8 @@
 //
 //  See ShellDependency.h. The set's rules, flow and texts are Core/ShellDependencyRules.h's; this file reads the host
 //  and the disk for them, runs the steps they return through one JLComponentInstaller per member, shows the two sheets
-//  and keeps the resume note.
+//  (the confirmation with UI/SimPlaylistShellSetConfirmView as its table, P17; the restart question, which can switch
+//  to JL Shell with the same restart, P17) and keeps the resume note.
 //
 
 #include "../fb2k_sdk.h"
@@ -12,9 +13,12 @@
 #import "ShellDependency.h"
 
 #include "../Core/ShellDependencyRules.h"
+#include "../Core/ShellTrialCard.h"
+#import "../Core/SimPlaylistNotifications.h"
 #include "SDKGuard.h"
 #include "ShellTrialService.h"
 #import "../UI/SimPlaylistPreferences.h"
+#import "../UI/SimPlaylistShellSetConfirmView.h"
 
 #include <ctime>
 #include <string>
@@ -78,6 +82,7 @@ JLDependencyDescriptor *descriptorFor(const simplaylist::ShellSetMember &member)
     NSString *_failure;
     NSString *_note;                          // after the restart: what was installed
     std::vector<bool> _notLoaded;             // members foobar2000 did not load after the last restart (review I2)
+    bool _shellNotLoadedAtStart;              // JL Shell was among them when this run started (P17, R1)
     std::vector<jl_dep::GateState> _states;   // each member's, as the last refresh found them
     std::vector<std::string> _onDisk;
     // The run, from the click to the restart question (review I1)
@@ -203,6 +208,7 @@ JLDependencyDescriptor *descriptorFor(const simplaylist::ShellSetMember &member)
     [self readMembers];
     _run = simplaylist::ShellSetRun();
     _run.members = simplaylist::shellSetMembersToInstall(_states, _notLoaded);
+    _shellNotLoadedAtStart = _notLoaded[simplaylist::kShellSetShell];
     _failure = nil;
     _note = nil;
     _releases = [NSMutableDictionary dictionary];
@@ -283,8 +289,17 @@ JLDependencyDescriptor *descriptorFor(const simplaylist::ShellSetMember &member)
     }];
 }
 
-// The one confirmation: every member's release with real numbers, any member whose release wasn't found (review Q1),
-// the repository, the folder and the restart. The gate shows Working while it is up (review I1).
+// A sheet on the page's window, or, when that has closed since the click, on the key window; with neither, modal.
+- (void)presentAlert:(NSAlert *)alert answer:(void (^)(NSModalResponse))answer {
+    NSWindow *window = _window;
+    NSWindow *host = window.isVisible ? window : NSApp.keyWindow;
+    if (host) [alert beginSheetModalForWindow:host completionHandler:answer];
+    else answer([alert runModal]);
+}
+
+// The one confirmation: a table of every member's release with real numbers, any member whose release wasn't found
+// (review Q1), then the repository, the folder and the restart (P17: an accessory view rather than a long informative
+// text that wrapped mid-word). The gate shows Working while it is up (review I1).
 - (void)confirm {
     _active = nil;
     [self showStep:@(simplaylist::kShellSetWaiting) progress:-1];
@@ -303,24 +318,27 @@ JLDependencyDescriptor *descriptorFor(const simplaylist::ShellSetMember &member)
         offers.push_back(offer);
     }
     NSString *folder = [[self installers].firstObject.userComponents stringByAbbreviatingWithTildeInPath] ?: @"";
+    size_t installs = 0;
+    for (const simplaylist::ShellSetOffer &offer : offers) installs += offer.found ? 1 : 0;
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = ns(simplaylist::shellSetConfirmTitle(offers));
-    alert.informativeText = ns(simplaylist::shellSetConfirmText(offers, simplaylist::kShellRepository, utf8(folder)));
+    alert.informativeText = @"";
+    alert.accessoryView = [SimPlaylistShellSetConfirmView
+        viewWithRows:simplaylist::shellSetConfirmRows(offers)
+                note:simplaylist::shellSetConfirmNote(installs, simplaylist::kShellRepository, utf8(folder))];
     [alert addButtonWithTitle:ns(simplaylist::shellSetConfirmButton(offers))];
-    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@(simplaylist::prefs_text::kCancelButton)];
+    [alert layout];
     const unsigned generation = _generation;
     __weak SimPlaylistShellSetManager *weakSelf = self;
-    void (^answer)(NSModalResponse) = ^(NSModalResponse response) {
-        [weakSelf report:response == NSAlertFirstButtonReturn ? simplaylist::ShellSetEvent::Confirmed
-                                                              : simplaylist::ShellSetEvent::Declined
-                   error:nil
-              generation:generation];
-    };
     // The lookups took a while: the page's window may have closed since
-    NSWindow *window = _window;
-    NSWindow *host = window.isVisible ? window : NSApp.keyWindow;
-    if (host) [alert beginSheetModalForWindow:host completionHandler:answer];
-    else answer([alert runModal]);
+    [self presentAlert:alert
+                answer:^(NSModalResponse response) {
+                    [weakSelf report:response == NSAlertFirstButtonReturn ? simplaylist::ShellSetEvent::Confirmed
+                                                                          : simplaylist::ShellSetEvent::Declined
+                               error:nil
+                          generation:generation];
+                }];
 }
 
 - (void)install:(const simplaylist::ShellSetAction &)action {
@@ -385,24 +403,68 @@ JLDependencyDescriptor *descriptorFor(const simplaylist::ShellSetMember &member)
     });
 }
 
-// The one restart question, naming every member waiting for it.
+// The one restart question, naming every member waiting for it. Where the card's row would offer Switch, once JL Shell
+// loads or already (P17, D440: shellSwitchOfferedWithRestart), the same restart can switch to it: [Switch and Restart]
+// (Return), [Restart Only], [Later] (Esc), with the way back by hand as the card's Switch sheet gives it (N8). Otherwise
+// [Restart Now], [Later]. The resume note is written again just before either restart, so a sheet left up past the
+// note's ten minutes still reopens the page after the restart (R4).
 - (void)askRestart {
     const std::vector<simplaylist::ShellSetVersion> waiting = [self waitingMembers];
     if (waiting.empty()) return;
+    bool shellWaiting = false;
+    for (const simplaylist::ShellSetVersion &member : waiting) {
+        shellWaiting = shellWaiting || member.first == simplaylist::kShellSetShell;
+    }
+    const simplaylist::ShellTrialFacts facts = simplaylist::shellTrialFiles().facts();
+    const bool offerSwitch = simplaylist::shellSwitchOfferedWithRestart(
+        simplaylist::shellTrialMode(facts), simplaylist::shellElementResolves(), shellWaiting, _shellNotLoadedAtStart);
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = ns(simplaylist::shellSetRestartTitle(waiting));
-    alert.informativeText = ns(simplaylist::shellSetRestartQuestion(waiting));
-    [alert addButtonWithTitle:@"Restart Now"];
-    [alert addButtonWithTitle:@"Later"];
+    if (offerSwitch) {
+        alert.informativeText = ns(simplaylist::shellSetSwitchRestartText(
+            simplaylist::shellProfileForDisplay(), facts.layout != simplaylist::ShellFileState::Absent));
+        [alert addButtonWithTitle:@(simplaylist::prefs_text::kSwitchConfirmButton)];
+        [alert addButtonWithTitle:@(simplaylist::prefs_text::kRestartOnlyButton)];
+    } else {
+        alert.informativeText = ns(simplaylist::shellSetRestartQuestion(waiting));
+        [alert addButtonWithTitle:@(simplaylist::prefs_text::kRestartNowButton)];
+    }
+    NSButton *later = [alert addButtonWithTitle:@(simplaylist::prefs_text::kLaterButton)];
+    later.keyEquivalent = @"\033";
     __weak SimPlaylistShellSetManager *weakSelf = self;
-    void (^answer)(NSModalResponse) = ^(NSModalResponse response) {
-        if (response == NSAlertFirstButtonReturn) [weakSelf restartFoobar];
-    };
     // The page that asked may be gone; any key window will do
-    NSWindow *window = _window;
-    NSWindow *host = window.isVisible ? window : NSApp.keyWindow;
-    if (host) [alert beginSheetModalForWindow:host completionHandler:answer];
-    else answer([alert runModal]);
+    [self presentAlert:alert
+                answer:^(NSModalResponse response) {
+                    SimPlaylistShellSetManager *me = weakSelf;
+                    if (!me) return;
+                    if (offerSwitch && response == NSAlertFirstButtonReturn) {
+                        [me switchAndRestart];
+                    } else if (response == (offerSwitch ? NSAlertSecondButtonReturn : NSAlertFirstButtonReturn)) {
+                        [me writeResumeNote];
+                        [me restartFoobar];
+                    }
+                }];
+}
+
+// [Switch and Restart]: the card's switch and restart (ShellTrialService's performShellSwitchAndRestart, R2). Anything
+// but Done is said in a sheet, and nothing restarts: the gate still waits for the restart and offers it. The page, when
+// it is open, lays its card out again from the files (SimPlaylistShellSwitchedNotification), with the card's note when
+// the switch was done but the restart didn't run.
+- (void)switchAndRestart {
+    using Result = simplaylist::ShellTrialFiles::Outcome::Result;
+    [self writeResumeNote];
+    const simplaylist::ShellSwitchResult result = simplaylist::performShellSwitchAndRestart();
+    if (result.outcome.result != Result::Done) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = @(simplaylist::prefs_text::kSwitchFailedTitle);
+        alert.informativeText =
+            ns(simplaylist::shellSwitchFailureText(result.outcome.reason, result.outcome.layoutChanged));
+        [self presentAlert:alert answer:^(NSModalResponse) {}];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistShellSwitchedNotification
+                                                        object:self
+                                                      userInfo:@{SimPlaylistShellSwitchRestartFailedKey : @(result.restartFailed)}];
 }
 
 // foobar2000's own restart command (P9-D19, review M1): no /usr/bin/open fallback; on false the gate says to quit and

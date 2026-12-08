@@ -4,8 +4,8 @@
 //
 //  The host's side of the shell trial (p9-design P9-9, P9-D19, D347, correction N14): the profile folder the trial's
 //  files live in, which of the shell's default panels resolve, whether JL Shell itself resolves, its loaded version, the
-//  loaded components' versions (Try JL Shell's set, P14), and the restart that makes a switch, a restore or an install
-//  take effect.
+//  loaded components' versions (Try JL Shell's set, P14), the restart that makes a switch, a restore or an install
+//  take effect, and the switch with its restart that the card and the install's restart question share (P17).
 //
 //  The SDK has no layout call: ui_element_mac has only instantiate, match_name, get_name and get_guid
 //  (ui_element_mac.h:10-16). So a switch is a file (Core/ShellTrialFiles.h) plus a restart.
@@ -60,6 +60,21 @@ std::vector<ComponentVersionEntry> loadedComponentVersions();
 // /usr/bin/open fallback, which could start the daily instance from a sandboxed one. In probe builds nothing restarts:
 // the call is only counted, and returns true.
 bool restartForShellTrial();
+
+// The profile folder as the card and the install's restart question show it, the home folder as ~ (N8: worked out here,
+// shown only in the app). Empty when the profile isn't a local folder.
+std::string shellProfileForDisplay();
+
+// A switch's outcome, and whether restartForShellTrial() returned false after it was Done.
+struct ShellSwitchResult {
+    ShellTrialFiles::Outcome outcome;
+    bool restartFailed = false;
+};
+
+// The switch (ShellTrialFiles, P9-9) with the bare `jl_shell` line (D347), then, when it is Done, foobar2000's own
+// restart (P9-D19). The card's [Switch and Restart] and the install's restart question both go through it (P17, R2);
+// each says what didn't end Done, and a restart that didn't run, its own way.
+ShellSwitchResult performShellSwitchAndRestart();
 
 #if SIMPLAYLIST_PROBE
 // How many times restartForShellTrial() was called in this process (probe builds only, where that is all it does).

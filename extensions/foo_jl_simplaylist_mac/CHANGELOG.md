@@ -38,6 +38,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Pattern notes**: The preview always shows; a note on %albumartist%, %albumartists% or %year% sits under it after an info symbol and states the trade-off rather than advising; a typo warning offers Replace with the right field; untested in the app.
 - **Album art, cold covers**: Up to 8 covers load at once instead of 4, with loads ahead of the view still held to 4; measured in the sandbox, a cold scroll in a 10k playlist fills in about a third sooner and a cold style switch about 10% sooner.
 - **Try JL Shell**: The switch writes a layout of JL Shell alone, whose own Preferences page (Display › JL Shell) sets its layout and panels; untested in the app.
+- **Try JL Shell install**: The confirmation lists the components in a table with versions and sizes; the restart after the install can also switch to JL Shell, so one restart does both; untested in the app.
 
 ### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.

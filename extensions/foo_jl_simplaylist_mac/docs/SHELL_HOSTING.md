@@ -323,7 +323,11 @@ InShell row goes by the record, and so does the (?) whenever `state.txt` decodes
 and Error included (P9-L2); the Switch sheet, the (?) with no record, and the (?) in LayoutChanged, which offers Switch and
 where a record's `existed=0` followed by hand would delete the user's own classic layout (P9-L3), go by whether `UI-Layout.txt`
 is there now, which the switch will record. In OwnLayout both rules agree: its layout is there exactly when the record's
-`existed` says. A launch guard that restores after a crashed shell launch is not built (N8, question 7).
+`existed` says. A launch guard that restores after a crashed shell launch is not built (N8, question 7). N8 skipped it
+because Switch is offered only once `jl_shell` resolves; D440 (P17) amends that: the install's restart question may switch
+before the shell has loaded once. A shell that then fails to load is the case the design already meets: the resume note
+reopens the page with the InShell row ("JL Shell isn't loaded"), Back and the way back by hand. A shell that crashes while
+hosting is the same risk with or without the amendment, as resolving never proved hosting.
 
 **The install** (P14: a set of components). One click installs what JL Shell's default layout needs from the suite and isn't
 there yet, with one confirmation, the downloads in sequence and one restart:
@@ -355,15 +359,26 @@ jl_dependency's own manager for JL Shell alone and says so in the console.
 The flow is `shellSetAdvance`, a pure reducer the manager feeds with what happened and follows. Each member's release is looked
 up in table order (`JLComponentInstaller lookUp`); a companion whose release isn't found is left out and named in the
 confirmation, and stays Missing afterwards; JL Shell's own lookup failing fails the set before anything is downloaded. Then one
-confirmation lists every member with its version, what it replaces, the asset, its size and the release's tag, the repository,
-the folder and the restart. While it is up the gate shows Working, "Waiting for confirmation...", and a second click does
+confirmation (P17) shows a table as the alert's accessory view (`SimPlaylistShellSetConfirmView`, frame-based, 340 to 420 pt
+wide): a row per member with its name, its version ("1.0.1 → 1.2.0" for an update) and its size, the asset and the release's
+tag as each cell's tooltip, and a skipped member's row across the version and size columns; under it a note with the
+repository and the checksum, the folder on one line cut in the middle, and the restart. The note's wrapping lines carry a
+word joiner after each hyphen and slash, so the repository's name and "SHA-256" never break mid-word. While it is up the gate shows Working, "Waiting for confirmation...", and a second click does
 nothing. Then the installs, one after another, each step shown as "Album Art (2 of 3): Downloading" on a bar across the set (an
 installer's unknown fraction stays unknown). A failure stops the rest and names the member; members installed before stay
 installed and show as waiting for a restart, so Try Again installs only what is still missing. Cancel asks the step in flight to
 stop, and the run stops once it reports back, whatever it reports: an install already moving its bundle into place finishes.
 After each member installed, the resume note is written again; after the last, one restart question names every member waiting.
-The restart is `restartForShellTrial()` (P9-D19, no `/usr/bin/open` fallback); when it doesn't run the gate says to quit and
-reopen.
+Where the card's row would offer Switch (a mode a switch may start from) and JL Shell resolves or waits for this restart, the
+question offers the switch with it (P17, D440, `shellSwitchOfferedWithRestart`): [Switch and Restart] (Return), [Restart
+Only], [Later] (Esc), with the way back by hand as the card's Switch sheet gives it. Not when JL Shell was among the members
+foobar2000 did not load when the run started: that reinstall gets a plain restart first. Otherwise [Restart Now], [Later].
+The resume note is written again just before either restart, so a sheet left up past the note's ten minutes still reopens the
+page. Switch and Restart is the card's own path, ShellTrialService's `performShellSwitchAndRestart()`; anything but Done is
+said in a sheet and nothing restarts, the gate still offering its restart. Then `SimPlaylistShellSwitchedNotification` lets an
+open page lay its card out again, with the card's note when the restart didn't run (the gate's own notification can't: the
+page skips a layout while the gate keeps its height). The restart is `restartForShellTrial()` (P9-D19, no `/usr/bin/open`
+fallback); when it doesn't run the gate says to quit and reopen.
 
 The resume note is the core's format (`jl_dep::encodeResume`) under SimPlaylist's own key, `jl.dependency.simplaylist_set`,
 inside jl_dependency's config domain that the probe's footprint check reads, and apart from the core's `jl.dependency.resume`

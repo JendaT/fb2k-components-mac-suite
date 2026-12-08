@@ -12451,7 +12451,7 @@ std::string prefsShellSampleDate() {
     return text.UTF8String ?: "";
 }
 
-// The profile folder as the card shows it, the home folder as ~ (SimPlaylistPreferences.mm's shellProfileForDisplay), ""
+// The profile folder as the card shows it, the home folder as ~ (ShellTrialService's shellProfileForDisplay), ""
 // when it isn't a local folder: only the renders show it.
 std::string prefsShellProfile() {
     const std::string profile = simplaylist::shellTrialProfileDirectory();

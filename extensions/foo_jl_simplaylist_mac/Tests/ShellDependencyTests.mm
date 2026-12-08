@@ -17,7 +17,7 @@
 //  The set (P14): JL Shell with Album Art and Playback Controls. The table's names; each companion's release pick; a
 //  member's componentversion entry; when a member counts as loaded and new enough (review I6); the combined state and
 //  its precedence; what a click installs, the members foobar2000 did not load included (I2); every text the gate and
-//  the sheets show; the install's flow as a reducer, through lookups, the confirmation, installs, failures and cancels
+//  the sheets show, the confirmation's table rows and note included (P17, R8); the install's flow as a reducer, through lookups, the confirmation, installs, failures and cancels
 //  (I1, I5, Q1); and the resume note's encoding, round trip and refusals (M5, M7).
 //
 //  The fixtures are read here with NSJSONSerialization into the core's Release and tag lists, the fields
@@ -444,18 +444,44 @@ int main() {
               "installs only, updates only");
         CHECK(shellSetConfirmButton(offers) == "Install" && shellSetConfirmButton({offerArt}) == "Update",
               "the button: Install when anything is new");
-        CHECK(shellSetConfirmText(offers, kShellRepository, "~/Library/foobar2000-v2/user-components") ==
-                  "JL Shell 0.2.0: foo_jl_shell.fb2k-component, 1.6 MB, release shell-v0.2.0\n"
-                  "Album Art 1.2.0 (replaces 1.0.1): foo_jl_album_art.fb2k-component, 0.8 MB, release albumart-v1.2.0\n"
-                  "Playback Controls: its release could not be found or reached; not installed this time.\n"
-                  "\nDownloads each from its GitHub release of JendaT/fb2k-components-mac-suite, checks it against the "
-                  "release's SHA-256 checksum and installs it to ~/Library/foobar2000-v2/user-components.\n\n"
-                  "foobar2000 then needs a restart to load them.",
-              "each member, the one left out (Q1), the repository, the folder, the restart");
-        CHECK(shellSetConfirmText({offerShell}, kShellRepository, "~/uc").find("Downloads it from") != std::string::npos &&
-                  shellSetConfirmText({offerShell}, kShellRepository, "~/uc").find("restart to load it.") !=
-                      std::string::npos,
-              "one member: it");
+        g_context = "the confirmation's table (P17)";
+        {
+            const std::vector<ShellSetConfirmRow> rows = shellSetConfirmRows(offers);
+            CHECK(rows.size() == 3, "a row per member, the one left out included");
+            CHECK(rows[0].name == "JL Shell" && rows[0].version == "0.2.0" && rows[0].size == "1.6 MB" && !rows[0].skipped,
+                  "a new install: its name, version and size");
+            CHECK(rows[0].detail == "foo_jl_shell.fb2k-component from release shell-v0.2.0",
+                  "its tooltip: the asset and the release's tag");
+            CHECK(rows[1].name == "Album Art" && rows[1].version == "1.0.1 \xE2\x86\x92 1.2.0" && rows[1].size == "0.8 MB" &&
+                      rows[1].detail == "foo_jl_album_art.fb2k-component from release albumart-v1.2.0",
+                  "an update: what it replaces, U+2192, the new version");
+            CHECK(rows[2].name == "Playback Controls" && rows[2].skipped &&
+                      rows[2].version == "not found or not reachable; skipped" && rows[2].size.empty() &&
+                      rows[2].detail.empty(),
+                  "a member whose release wasn't found or reached: skipped, no size, no tooltip (Q1)");
+            ShellSetOffer outside;
+            outside.member = kShellSetSize;
+            outside.found = true;
+            CHECK(shellSetConfirmRows({outside, offerShell}).size() == 1, "a member outside the table is left out");
+        }
+
+        g_context = "the confirmation's note (P17, R8)";
+        {
+            const ShellSetConfirmNote several = shellSetConfirmNote(2, kShellRepository, "~/Library/foobar2000-v2/user-components");
+            CHECK(several.source == "Each is downloaded from its GitHub release on JendaT/fb2k-components-mac-suite and "
+                                    "checked against that release's SHA-256 checksum.",
+                  "several: each, from its release, checked against that release's checksum");
+            CHECK(several.folder == "Installs to ~/Library/foobar2000-v2/user-components.", "where they go");
+            CHECK(several.restart == "foobar2000 then needs a restart to load them.", "the restart: them");
+            const ShellSetConfirmNote one = shellSetConfirmNote(1, kShellRepository, "~/uc");
+            CHECK(one.source == "Downloaded from its GitHub release on JendaT/fb2k-components-mac-suite and checked "
+                                "against the release's SHA-256 checksum.",
+                  "one: reads right for a single component");
+            CHECK(one.folder == "Installs to ~/uc." && one.restart == "foobar2000 then needs a restart to load it.",
+                  "one: it");
+            CHECK(shellSetConfirmNote(1, "someone/other", "/x").source.find("on someone/other and") != std::string::npos,
+                  "the repository as given");
+        }
 
         g_context = "the steps";
         CHECK(shellSetLookupText(kAlbumArt) == "Looking up the latest Album Art release...", "a lookup");

@@ -11,7 +11,9 @@
 //  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt
 //  (deleting UI-Layout.txt rather than copying over it when there was none before the switch, P9-L), the (?) text (its
 //  paths escaped for Core/HelpMarkup.h's markup, so any path shows as it is, P11-1) and the confirmations, and
-//  InShellEdited with no UI-Layout.txt (N7), whose note and Back confirmation keep nothing. Pure C++, compiled
+//  InShellEdited with no UI-Layout.txt (N7), whose note and Back confirmation keep nothing. The install's restart
+//  question (P17, D440): where it offers the switch, for every mode, with JL Shell resolving, waiting for that restart,
+//  or reinstalled after foobar2000 did not load it, and its text with the way back by hand. Pure C++, compiled
 //  standalone; run by Scripts/build.sh.
 //
 
@@ -676,6 +678,46 @@ int main() {
         CHECK(shellSwitchConfirmText(kProfile, true).find(manual) != std::string::npos &&
                   shellSwitchConfirmText(kProfile, false).find(manualNoFile) != std::string::npos,
               "the Switch sheet's way back is the switch's own");
+    }
+
+    g_context = "the switch at the install's restart (P17, D440)";
+    {
+        for (ShellTrialMode mode : kAllModes) {
+            const bool card = mode == ShellTrialMode::Ready || mode == ShellTrialMode::OwnLayout ||
+                              mode == ShellTrialMode::LayoutChanged;
+            for (int bits = 0; bits < 8; bits++) {
+                const bool resolves = bits & 1, waiting = bits & 2, notLoadedBefore = bits & 4;
+                g_context = std::string("the switch at the install's restart: ") + shellTrialModeName(mode) +
+                            (resolves ? " resolves" : "") + (waiting ? " waiting" : "") +
+                            (notLoadedBefore ? " not-loaded-before" : "");
+                const bool offered = shellSwitchOfferedWithRestart(mode, resolves, waiting, notLoadedBefore);
+                if (!card) {
+                    CHECK(!offered, "never where the card's row offers no Switch");
+                } else if (resolves) {
+                    CHECK(offered, "JL Shell resolves: offered, as the card's Switch is");
+                } else if (waiting && !notLoadedBefore) {
+                    CHECK(offered, "JL Shell waits for this restart: offered with it (D440)");
+                } else if (waiting) {
+                    CHECK(!offered, "a reinstall after foobar2000 did not load JL Shell: a plain restart first (R1)");
+                } else {
+                    CHECK(!offered, "JL Shell neither loaded nor waiting: nothing to switch to");
+                }
+                CHECK(!offered || shellTrialCanSwitch(mode), "offered only where a switch may start");
+            }
+        }
+        g_context = "the switch at the install's restart: its text";
+        CHECK(shellSetSwitchRestartText(kProfile, true) ==
+                  std::string(prefs_text::kShellSetSwitchQuestion) + "\n\n" + manual,
+              "the question, then the way back by hand with the profile's paths, as the card's Switch sheet (R9)");
+        CHECK(shellSetSwitchRestartText(kProfile, false) ==
+                  std::string(prefs_text::kShellSetSwitchQuestion) + "\n\n" + manualNoFile,
+              "no UI-Layout.txt to save: the way back deletes the one the switch writes (P9-L)");
+        CHECK(shellSetSwitchRestartText("", true) ==
+                  std::string(prefs_text::kShellSetSwitchQuestion) + "\n\n" + shellManualRestoreText("", true),
+              "no local profile folder: the files named inside it");
+        CHECK(shellSetSwitchRestartText(kProfile, true).substr(std::string(prefs_text::kShellSetSwitchQuestion).size()) ==
+                  shellSwitchConfirmText(kProfile, true).substr(std::string(prefs_text::kSwitchConfirmText).size()),
+              "the same way back as the card's Switch sheet");
     }
 
     g_context = "the notes after this page's own action (P9-D19, N14, N17)";

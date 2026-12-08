@@ -288,28 +288,56 @@ inline std::string shellSetConfirmButton(const std::vector<ShellSetOffer> &offer
     return "Update";
 }
 
-// One line per member (its version, what it replaces, the asset, its size and the release's tag; or that no release was
-// found or reached, review Q1), then where it comes from and goes, then the restart.
-inline std::string shellSetConfirmText(const std::vector<ShellSetOffer> &offers, const std::string &repository,
-                                       const std::string &folder) {
-    std::string text;
-    size_t installs = 0;
+// The confirmation's table (P17), one row per member: its name, its version ("1.0.1 → 1.2.0" for an update) and its size,
+// with the asset and the release's tag as the row's tooltip; or, for a member whose release wasn't found or reached
+// (review Q1), that it is skipped, across the version and size columns.
+struct ShellSetConfirmRow {
+    std::string name;
+    std::string version;
+    std::string size;    // "" when skipped
+    std::string detail;  // the tooltip: "<asset> from release <tag>", "" when skipped
+    bool skipped = false;
+};
+
+inline constexpr const char *kShellSetSkipped = "not found or not reachable; skipped";
+
+inline std::vector<ShellSetConfirmRow> shellSetConfirmRows(const std::vector<ShellSetOffer> &offers) {
+    std::vector<ShellSetConfirmRow> rows;
     for (const ShellSetOffer &offer : offers) {
         if (offer.member >= kShellSetSize) continue;
         const ShellSetMember &member = kShellSet[offer.member];
+        ShellSetConfirmRow row;
+        row.name = member.displayName;
         if (!offer.found) {
-            text += std::string(member.displayName) + ": its release could not be found or reached; not installed this time.\n";
-            continue;
+            row.version = kShellSetSkipped;
+            row.skipped = true;
+        } else {
+            row.version = offer.installed.empty() ? offer.version : offer.installed + " \xE2\x86\x92 " + offer.version;
+            row.size = shellSetMegabytes(offer.size);
+            row.detail = std::string(member.assetName) + " from release " + offer.tag;
         }
-        installs++;
-        text += std::string(member.displayName) + " " + offer.version;
-        if (!offer.installed.empty()) text += " (replaces " + offer.installed + ")";
-        text += ": " + std::string(member.assetName) + ", " + shellSetMegabytes(offer.size) + ", release " + offer.tag + "\n";
+        rows.push_back(row);
     }
-    text += "\nDownloads " + std::string(installs == 1 ? "it" : "each") + " from its GitHub release of " + repository +
-            ", checks it against the release's SHA-256 checksum and installs it to " + folder + ".\n\n" +
-            "foobar2000 then needs a restart to load " + (installs == 1 ? "it." : "them.");
-    return text;
+    return rows;
+}
+
+// The note under the table (P17, R8): where the downloads come from and how they are checked, where they go (shown on
+// one line, truncated in the middle, R7), and the restart. `installs`: how many members the confirmation installs.
+struct ShellSetConfirmNote {
+    std::string source;
+    std::string folder;
+    std::string restart;
+};
+
+inline ShellSetConfirmNote shellSetConfirmNote(size_t installs, const std::string &repository, const std::string &folder) {
+    ShellSetConfirmNote note;
+    note.source = installs == 1 ? "Downloaded from its GitHub release on " + repository +
+                                      " and checked against the release's SHA-256 checksum."
+                                : "Each is downloaded from its GitHub release on " + repository +
+                                      " and checked against that release's SHA-256 checksum.";
+    note.folder = "Installs to " + folder + ".";
+    note.restart = std::string("foobar2000 then needs a restart to load ") + (installs == 1 ? "it." : "them.");
+    return note;
 }
 
 // The gate's line while the set runs: "Looking up the latest Album Art release...", then each installer step as

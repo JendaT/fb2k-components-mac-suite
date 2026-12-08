@@ -34,7 +34,6 @@
 #import "SimPlaylistPrefsPage.h"
 
 #include <cmath>
-#include <ctime>
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
 static const double kNoArtDrag = -1;
@@ -119,15 +118,6 @@ static std::string shellDateText(int64_t seconds) {
     formatter.timeStyle = NSDateFormatterShortStyle;
     NSString *text = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)seconds]];
     return text.UTF8String ?: "";
-}
-
-// The profile folder as the card shows it, the home folder as ~ (N8: worked out here, shown only in the app). Empty when
-// the profile isn't a local folder.
-static std::string shellProfileForDisplay() {
-    const std::string profile = simplaylist::shellTrialProfileDirectory();
-    if (profile.empty()) return profile;
-    NSString *path = [nsText(profile) stringByAbbreviatingWithTildeInPath];
-    return path.UTF8String ?: profile;
 }
 
 // Try JL Shell's install gate: jl_dependency's, which the page asks to refresh once it is in a window (P9-L). The gate
@@ -231,11 +221,16 @@ static std::string shellProfileForDisplay() {
     [self loadSettings];
 
     // Try JL Shell (P9-10): its mode from the trial's files, and the gate's refresh. Reads only (P9-D8): no network, no
-    // write. Then the gate's changes as an install goes on lay it out again.
+    // write. Then the gate's changes as an install goes on lay it out again, and so does a switch from the install's
+    // restart question (P17).
     [self layoutShellCardRefreshingGate:YES];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(shellDependencyChanged:)
                                                  name:JLDependencyStateDidChange
+                                               object:simplaylistShellDependency()];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(shellSwitchedFromInstall:)
+                                                 name:SimPlaylistShellSwitchedNotification
                                                object:simplaylistShellDependency()];
 }
 
@@ -1140,7 +1135,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }
     inputs.layoutPresent = facts.layout != simplaylist::ShellFileState::Absent;
     inputs.layoutReason = facts.layoutReason;
-    inputs.profile = shellProfileForDisplay();
+    inputs.profile = simplaylist::shellProfileForDisplay();
     inputs.notice = _shellNotice;
     inputs.noticeReason = _shellNoticeReason;
     return inputs;
@@ -1240,22 +1235,32 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     }];
 }
 
-// The switch (ShellTrialFiles, P9-9) with the bare `jl_shell` line (D347), then foobar2000's own restart (P9-D19). The
-// restart only resolving is all main_restart() tells; on false the card says to quit and reopen. Anything but Done is
-// said in a sheet, and the card shows the mode the files then read as.
+// The switch with the bare `jl_shell` line, then foobar2000's own restart (ShellTrialService's
+// performShellSwitchAndRestart, shared with the install's restart question). The restart only resolving is all
+// main_restart() tells; on false the card says to quit and reopen. Anything but Done is said in a sheet, and the card
+// shows the mode the files then read as.
 - (void)performShellSwitch {
     using Result = simplaylist::ShellTrialFiles::Outcome::Result;
-    simplaylist::ShellTrialFiles files = simplaylist::shellTrialFiles();
-    const simplaylist::ShellTrialFiles::Outcome outcome =
-        files.switchToShell(simplaylist::shellTrialLayoutLine(), (int64_t)std::time(nullptr));
-    _shellNotice = simplaylist::ShellCardNotice::None;
+    const simplaylist::ShellSwitchResult result = simplaylist::performShellSwitchAndRestart();
+    _shellNotice = result.restartFailed ? simplaylist::ShellCardNotice::SwitchedRestartFailed
+                                        : simplaylist::ShellCardNotice::None;
     _shellNoticeReason.clear();
-    if (outcome.result == Result::Done) {
-        if (!simplaylist::restartForShellTrial()) _shellNotice = simplaylist::ShellCardNotice::SwitchedRestartFailed;
-    } else {
+    if (result.outcome.result != Result::Done) {
         [self showShellFailureTitled:simplaylist::prefs_text::kSwitchFailedTitle
-                                text:simplaylist::shellSwitchFailureText(outcome.reason, outcome.layoutChanged)];
+                                text:simplaylist::shellSwitchFailureText(result.outcome.reason,
+                                                                         result.outcome.layoutChanged)];
     }
+    [self layoutShellCardRefreshingGate:NO];
+}
+
+// The install's restart question switched, or tried to (P17, R2): the card goes by the files again, with the note when
+// the restart didn't run. The manager has already said anything that didn't end Done, on the sheet's window. Laid out
+// here and not through shellDependencyChanged:, which skips a layout while the gate keeps its height, as it does here:
+// the gate still waits for the restart.
+- (void)shellSwitchedFromInstall:(NSNotification *)notification {
+    const BOOL restartFailed = [notification.userInfo[SimPlaylistShellSwitchRestartFailedKey] boolValue];
+    _shellNotice = restartFailed ? simplaylist::ShellCardNotice::SwitchedRestartFailed : simplaylist::ShellCardNotice::None;
+    _shellNoticeReason.clear();
     [self layoutShellCardRefreshingGate:NO];
 }
 

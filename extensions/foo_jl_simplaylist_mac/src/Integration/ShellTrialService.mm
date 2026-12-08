@@ -16,6 +16,7 @@
 #include "../fb2k_sdk.h"
 #include "SDKGuard.h"
 
+#include <ctime>
 #include <vector>
 
 namespace simplaylist {
@@ -104,6 +105,21 @@ bool restartForShellTrial() {
     });
     return ran;
 #endif
+}
+
+std::string shellProfileForDisplay() {
+    const std::string profile = shellTrialProfileDirectory();
+    if (profile.empty()) return profile;
+    NSString *path = [[NSString stringWithUTF8String:profile.c_str()] stringByAbbreviatingWithTildeInPath];
+    return path.UTF8String ?: profile;
+}
+
+ShellSwitchResult performShellSwitchAndRestart() {
+    ShellSwitchResult result;
+    ShellTrialFiles files = shellTrialFiles();
+    result.outcome = files.switchToShell(shellTrialLayoutLine(), static_cast<int64_t>(std::time(nullptr)));
+    if (result.outcome.result == ShellTrialFiles::Outcome::Result::Done) result.restartFailed = !restartForShellTrial();
+    return result;
 }
 
 #if SIMPLAYLIST_PROBE

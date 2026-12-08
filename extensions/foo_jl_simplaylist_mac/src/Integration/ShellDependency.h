@@ -12,8 +12,9 @@
 //  manager's public properties and calls only its public methods, and the subclass overrides all of them, so the gate
 //  shows the set's flow unchanged while shared/jl_dependency stays byte for byte origin/main's (P9-D16). One click looks
 //  up each member's release, asks once, installs them one after another with one JLComponentInstaller each, and asks
-//  once to restart. After the restart a resume note (jl.dependency.simplaylist_set) lets the gate say what was
-//  installed, or which member foobar2000 did not load.
+//  once to restart; that restart can also switch the window to JL Shell where the card would offer the switch (P17).
+//  After the restart a resume note (jl.dependency.simplaylist_set) lets the gate say what was installed, or which
+//  member foobar2000 did not load.
 //
 //  Network only through jl_dependency's installer, and only after the user clicks Install in the gate: an ephemeral
 //  NSURLSession to GitHub's API and the release's download hosts, off the main thread, with no SDK call on that path.

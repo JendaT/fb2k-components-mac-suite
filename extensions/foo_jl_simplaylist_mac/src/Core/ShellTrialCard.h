@@ -25,6 +25,10 @@
 //  After this page's own switch or restore, its note comes first: main_restart() returned false (P9-D19, N14: the
 //  fallback text shows only then), or the restore couldn't remove state.txt (N17, RecordNotRemoved), with [Restart
 //  foobar2000] still offered. After a restore only that note shows: the layout is back and only the restart is left.
+//  A switch from the install's restart question (P17) leaves the same note as the card's own.
+//
+//  The install's restart question (P17) offers the switch too where the row would, also while JL Shell only waits for
+//  that restart (shellSwitchOfferedWithRestart), with the way back by hand (shellSetSwitchRestartText).
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/ShellTrialTests.cpp.
 //
@@ -160,6 +164,25 @@ inline std::string shellTrialHelpText(const std::string &profile, bool savedExis
 // which the switch records as existed.
 inline std::string shellSwitchConfirmText(const std::string &profile, bool layoutPresent) {
     return std::string(prefs_text::kSwitchConfirmText) + "\n\n" + shellManualRestoreText(profile, layoutPresent);
+}
+
+// Whether the install's restart question also offers the switch (P17, D440 amending N8): where the card's row offers
+// Switch (a mode a switch may start from), once JL Shell resolves, or with this restart, as it waits for one
+// (shellWaiting: among the members installed and not loaded yet, this run's or an earlier one's). Not for a shell
+// foobar2000 did not load after the last install's restart (shellNotLoadedBefore, captured when the run started): its
+// reinstall gets a plain restart first. The design's switch waited for jl_shell to resolve; the user asked for one
+// restart, and a shell that then fails to load meets the case N8 already covers: the resume note reopens the page with
+// the InShell row, Back and the way back by hand.
+inline bool shellSwitchOfferedWithRestart(ShellTrialMode mode, bool shellResolves, bool shellWaiting,
+                                          bool shellNotLoadedBefore) {
+    if (!shellTrialCanSwitch(mode)) return false;
+    return shellResolves || (shellWaiting && !shellNotLoadedBefore);
+}
+
+// That question's text, the way back by hand after it, exactly as the card's Switch sheet gives it (N8, R9).
+// layoutPresent: whether UI-Layout.txt is there now, which the switch records as existed.
+inline std::string shellSetSwitchRestartText(const std::string &profile, bool layoutPresent) {
+    return std::string(prefs_text::kShellSetSwitchQuestion) + "\n\n" + shellManualRestoreText(profile, layoutPresent);
 }
 
 // The Back confirmation's text: what goes back (the layout saved on the record's date, or no file when there was none),

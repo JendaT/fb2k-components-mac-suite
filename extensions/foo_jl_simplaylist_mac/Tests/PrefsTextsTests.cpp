@@ -16,7 +16,8 @@
 //  its (?) naming Install, Switch to JL Shell and Back to My Layout, the way back by hand ending in deleting state.txt
 //  with its paths left as placeholders (no path is written here), N17's LayoutChanged sentence, the button titles the
 //  texts name, and no placeholder but the ones Core/ShellTrialCard.h fills. Try JL Shell's drawing (P16): the plan's
-//  tooltip, R2's caption, the shell's page titles and the panels' names. Pure C++, compiled standalone; run by
+//  tooltip, R2's caption, the shell's page titles and the panels' names. The install's restart question (P17): its
+//  question and buttons, and the hint and the (?) saying that restart can switch to JL Shell. Pure C++, compiled standalone; run by
 //  Scripts/build.sh.
 //
 
@@ -278,6 +279,9 @@ int main() {
               contains(kTryShellGateHint, "asks once to restart") &&
               contains(kTryShellHelp, "Album Art and Playback Controls") && contains(kTryShellHelp, "asks once to restart"),
           "the hint and the (?) name the set the gate installs, with one restart (P14)");
+    CHECK(contains(kTryShellGateHint, "that restart can also switch to JL Shell") &&
+              contains(kTryShellHelp, "that restart can also switch to JL Shell"),
+          "and that the restart can switch to JL Shell too (P17)");
     CHECK(contains(kTryShellHelp, "Install") && contains(kTryShellHelp, "Switch to JL Shell") &&
               contains(kTryShellHelp, "Back to My Layout") && contains(kTryShellHelp, "only after you click Install"),
           "the (?) names Install, Switch and Back, and that only a click contacts GitHub");
@@ -335,6 +339,15 @@ int main() {
           "the Switch confirmation names the Back button by its title");
     CHECK(contains(kSwitchConfirmText, "Preferences \xE2\x80\xBA Display \xE2\x80\xBA SimPlaylist"),
           "and where the page is");
+
+    g_context = "the install's restart question (P17)";
+    CHECK(std::string(kShellSetSwitchQuestion) ==
+              "Switch to JL Shell with this restart? Your current layout is saved first, and playback stops. To come "
+              "back, open Preferences \xE2\x80\xBA Display \xE2\x80\xBA SimPlaylist and click Back to My Layout.",
+          "the plan's question, naming the page and the Back button as the Switch sheet does");
+    CHECK(std::string(kSwitchConfirmButton) == "Switch and Restart" && std::string(kRestartOnlyButton) == "Restart Only" &&
+              std::string(kRestartNowButton) == "Restart Now" && std::string(kLaterButton) == "Later",
+          "its buttons: [Switch and Restart] [Restart Only] [Later], or [Restart Now] [Later]");
     CHECK(contains(kBackConfirmText, "{date}") && contains(kShellInShellSince, "{date}") &&
               contains(kShellReadyVersion, "{version}") && contains(kShellError, "{reason}"),
           "the placeholders Core/ShellTrialCard.h fills");

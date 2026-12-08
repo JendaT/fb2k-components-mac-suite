@@ -46,6 +46,12 @@
 //                       lands. Posted on main by UI/SimPlaylistView.mm, object: the
 //                       view. The welcome sheet's coordinator re-checks on it while
 //                       the sheet is unanswered (p8-design L8).
+//    ShellSwitched    — Try JL Shell's install switched the window to JL Shell from its
+//                       restart question, or tried to (P17). Posted on main by
+//                       Integration/ShellDependency.mm, object: the install's manager
+//                       (simplaylistShellDependency()); SimPlaylistShellSwitchRestartFailedKey
+//                       an NSNumber, YES when the switch was done but foobar2000's restart
+//                       didn't run. The Preferences page lays its Try JL Shell card out again.
 //
 
 #import <Foundation/Foundation.h>
@@ -59,5 +65,7 @@ extern NSString *const SimPlaylistArtChangedNotification;
 extern NSString *const SimPlaylistArtChangedKey;
 extern NSString *const SimPlaylistBrowsingChangedNotification;
 extern NSString *const SimPlaylistViewRevealedNotification;
+extern NSString *const SimPlaylistShellSwitchedNotification;
+extern NSString *const SimPlaylistShellSwitchRestartFailedKey;
 
 NS_ASSUME_NONNULL_END
