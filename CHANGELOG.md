@@ -1128,7 +1128,7 @@ First release, contributed by @Scannou (#56).
 ### [Unreleased]
 
 #### Changed
-- **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners.
+- **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners; on Liquid Glass its inner corners are as round as the Corners setting.
 
 ### [0.2.0] - 2026-12-05
 

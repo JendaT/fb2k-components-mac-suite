@@ -154,6 +154,13 @@ double foldHeight(double column, bool footer);
 inline constexpr double kCompactStripMin = 20;
 /// The window buttons' room ends this far past the zoom button.
 inline constexpr double kCompactLightsGap = 8;
+/// A notched band's Liquid Glass is two glass views merged by their container
+/// (notchedGlassParts), and the merge makes the notches' inner corners; the
+/// container's spacing sets how round. At a spacing of one radius they came
+/// out about a third of the radius (the user's screenshot, 2026-12-08), so
+/// the spacing is this many radii, for inner corners as round as the Corners
+/// setting.
+inline constexpr double kNotchGlassMerge = 3;
 /// The shell's corner button in a header: 28 x 24 (the fold toggle's size),
 /// kGap from the header's trailing edge; the header's own accessory moves
 /// left by this reserve, the button's width and the gap.

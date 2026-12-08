@@ -221,11 +221,12 @@ static jlshell::Notch JLShellBandNotch(NSSize size) {
 }
 
 /// Notched Liquid Glass: the body and the tab in a glass container, which
-/// merges glass views closer than its spacing; at the radius, so the inner
-/// corners come out about as round as the outer ones (untested in the app).
+/// merges glass views closer than its spacing; kNotchGlassMerge radii, so the
+/// inner corners come out about as round as the Corners setting (one radius
+/// gave about a third of it in the app).
 - (NSView*)makeNotchedGlass:(const jlshell::BandStyle&)style frame:(NSRect)frame API_AVAILABLE(macos(26.0)) {
     NSGlassEffectContainerView* container = [[NSGlassEffectContainerView alloc] initWithFrame:frame];
-    container.spacing = style.radius;
+    container.spacing = style.radius * jlshell::kNotchGlassMerge;
     JLShellNotchedGlassView* content = [[JLShellNotchedGlassView alloc] initWithFrame:container.bounds];
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     content.leading = JLShellBandNotch(_leadingNotch);
