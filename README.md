@@ -8,7 +8,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 
 | Extension | Description | Version | Docs |
 |-----------|-------------|---------|------|
-| [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 1.6.2 | [📖](docs/simplaylist.md) |
+| [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 2.0.0 | [📖](docs/simplaylist.md) |
 | [Playlist Organizer](#playlist-organizer) | Tree-based playlist management | 1.5.2 | [📖](docs/plorg.md) |
 | [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.1.1 | [📖](docs/waveform.md) |
 | [Spectrum Analyzer](#spectrum-analyzer) | Real-time frequency spectrum with bars or curve display | 1.1.2 | [📖](docs/spectrum.md) |

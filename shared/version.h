@@ -6,8 +6,8 @@
 //
 
 // Simple Playlist
-#define SIMPLAYLIST_VERSION "1.6.2"
-#define SIMPLAYLIST_VERSION_INT 162
+#define SIMPLAYLIST_VERSION "2.0.0"
+#define SIMPLAYLIST_VERSION_INT 200
 
 // Playlist Organizer
 #define PLORG_VERSION "1.5.2"

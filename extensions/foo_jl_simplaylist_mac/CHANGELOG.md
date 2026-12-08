@@ -2,7 +2,7 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-08
 
 Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.
 
