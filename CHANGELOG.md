@@ -1125,7 +1125,7 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
-### [Unreleased]
+### [0.2.1] - 2026-12-08
 
 #### Changed
 - **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners; on Liquid Glass its inner corners are as round as the Corners setting.

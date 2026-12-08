@@ -2,10 +2,10 @@
 
 All notable changes to JL Shell will be documented in this file.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-08
 
 ### Changed
-- **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners; on Liquid Glass its inner corners are as round as the Corners setting (untested in the app).
+- **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners; on Liquid Glass its inner corners are as round as the Corners setting.
 
 ## [0.2.0] - 2026-12-05
 

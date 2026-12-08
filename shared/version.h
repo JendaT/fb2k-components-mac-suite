@@ -70,5 +70,5 @@
 #define INTAKE_VERSION_INT 010
 
 // JL Shell
-#define SHELL_VERSION "0.2.0"
-#define SHELL_VERSION_INT 020
+#define SHELL_VERSION "0.2.1"
+#define SHELL_VERSION_INT 021
