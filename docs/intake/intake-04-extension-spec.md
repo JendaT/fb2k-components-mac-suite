@@ -771,7 +771,8 @@ and the rules of what may be written are the CLI's.
   killed (see CLI invocation). A busy lane at Apply: "Another intake command
   is running (<why>): try again when it ends"; nothing is queued. A hung
   write keeps the lane until foobar2000 quits; after 30 min one Info line
-  and the menu titles name its pid (user decision 2026-12-09).
+  and the menu titles name its pid (user decision). If it still runs at the
+  next start, it is adopted and holds the lane again.
 - **After a write:** exit 0 shows what was done, the skipped rows with their
   reasons, a changed target folder and replaced spellings, then reads again
   (`tags --offline`, then the lookup) and reloads the status. Exit 2 shows a
@@ -803,7 +804,7 @@ and the rules of what may be written are the CLI's.
   (`-1`) as the first, the library prefix pair backwards; NFC, absolute,
   never at or under an income folder.
 - **Not in v1:** a menu item that re-resolves a grown download (user
-  decision 2026-12-09); editing several albums at once; changing the
+  decision); editing several albums at once; changing the
   download files' own tags.
 
 ### Automatic income scan (B12)

@@ -226,8 +226,9 @@ say, and the new value you pick. Not yet checked in the app.
   the lookup only.
 - **A write is never cut off**, also not by closing the window or quitting
   foobar2000; the next start picks it up. If one hangs on a share that went
-  away, intake commands stay disabled until foobar2000 quits or that
-  process ends (after 30 minutes the menu titles name it).
+  away, intake commands stay disabled until that process ends (after 30
+  minutes the menu titles name it); a restart of foobar2000 picks it up
+  again while it runs.
 - **A write that was interrupted** shows "Finish the interrupted write" the
   next time the window opens.
 - **Find intake record for this folder…** is for an album you moved after
