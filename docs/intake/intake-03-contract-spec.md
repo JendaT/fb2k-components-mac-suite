@@ -220,8 +220,9 @@ them addresses a root or takes an album lock.
 plus `--json`. Anything else is `E_BAD_ARGS` (exit 2, `data: null`): a
 positional argument, an unknown option, and an option of another command
 (`--force` on `init`, `--offline` on `bootstrap`). A value option without a
-value, or given twice, is `E_BAD_ARGS`; an option in the place of a value
-counts as no value (`--tree --json`).
+value, or given twice, is `E_BAD_ARGS` (`bootstrap`'s `--tree` and
+`--prior-weight` repeat per tree, as its Options say); an option in the
+place of a value counts as no value (`--tree --json`).
 
 **Paths under /Volumes.** No setup command creates, writes or reads anything
 under a `/Volumes/<name>` that is missing or not a mount point (a leftover
@@ -268,8 +269,10 @@ data").
      normalized, or an existing non-directory; `--spec` missing. `--spec`
      may be relative to the working directory.
   2. `E_NOT_FOUND`: the spec file cannot be read (`path`: the file).
-  3. `E_BAD_ARGS`: a spec that breaks a rule under "Spec file".
-  4. `E_NOT_FOUND`: "Paths under /Volumes".
+  3. `E_NOT_FOUND`: "Paths under /Volumes", checked on the spec's paths
+     before the spec rules, so a share that is not mounted is
+     `E_NOT_FOUND`, never "not an existing directory".
+  4. `E_BAD_ARGS`: a spec that breaks a rule under "Spec file".
   5. `E_EXISTS`.
 
 **`bootstrap`** builds `genre-map.yaml` and `label-map.yaml` from library
@@ -280,8 +283,9 @@ in its output folder: `--out`, default the rules folder.
   before it), `--out`, `--force`, `--dry-run`.
 - **Collection folders** are the folders directly in a tree root. Hidden
   folders (a leading `.`) and junk folders are neither collections nor read,
-  at any level: those doc 02 lists, plus `#recycle` and `#snapshot` (a NAS's
-  recycle bin and snapshots), in any case.
+  at any level: `@eaDir` (doc 01's resolver junk list; its file entries
+  `.DS_Store`, `._*` and `Thumbs.db` are never folders), plus `#recycle`
+  and `#snapshot` (a NAS's recycle bin and snapshots), in any case.
 - **Before the walk**, each of these answers at once and writes nothing.
   They are checked in this order, and only the first failing kind is
   reported:
@@ -835,6 +839,8 @@ shadows are relocated into the dj zone along with the primary files
 `/volume1/music/music.meta/intake-journal.ndjson` *(location pending
 confirmation)* — deliberately a sibling of ALL `music.*` tiers: one journal
 for the whole share; the tier is encoded in each record's `target_path`.
+A setup written by `init` may put it inside a library root (amendment 005
+item 1): a library that is a whole share has no other place on it.
 Append-only, one JSON object per line:
 `{seq, ts, event, sidecar_id, audio_hashes[], target_path, cli_version}`.
 Journal is the authority for "is it in the library"; sidecars are working
@@ -893,7 +899,8 @@ Error codes are of two kinds.
 **open** — consumers MUST render unrecognised codes generically from
 `msg`/`path` rather than failing. Consumers must handle four codes
 specifically: `E_NO_RULES`, `E_BAD_RULES`, `E_NO_JOURNAL` and
-`E_BAD_STATUS`. Any other code, `E_BAD_ARGS` included, is rendered
+`E_BAD_STATUS`, plus `E_EXISTS` and `E_IO` from `init` and `bootstrap`
+(amendment 005). Any other code, `E_BAD_ARGS` included, is rendered
 generically. The current full inventory stays discoverable in docs 01/02
 without being frozen into this contract.
 
