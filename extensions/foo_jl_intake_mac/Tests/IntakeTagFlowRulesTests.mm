@@ -454,7 +454,7 @@ static void testWriteEnd() {
           "the 30 min deadline");
     CHECK(tagWriteStuckLine("A", 1234) ==
               "tag-apply on A still running after 30 min (pid 1234); intake actions stay disabled until it ends. "
-              "Quit foobar2000 or end that process to free them.",
+              "End that process to free them.",
           "the stuck line names the pid");
     CHECK(tagWriteNoReplyLine("A") ==
               "tag-apply on A ended without a reply; open Edit library tags\xE2\x80\xA6 to check it and finish it",

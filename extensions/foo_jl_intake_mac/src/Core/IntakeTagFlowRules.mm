@@ -456,7 +456,7 @@ ActivityResult tagWriteDeadlineResult() {
 
 std::string tagWriteStuckLine(const std::string &label, int pid) {
     return "tag-apply on " + label + " still running after 30 min (pid " + std::to_string(pid) +
-           "); intake actions stay disabled until it ends. Quit foobar2000 or end that process to free them.";
+           "); intake actions stay disabled until it ends. End that process to free them.";
 }
 
 std::string tagWriteNoReplyLine(const std::string &label) {
