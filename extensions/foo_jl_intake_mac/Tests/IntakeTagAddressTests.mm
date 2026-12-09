@@ -57,7 +57,7 @@ MountEntry local(const char *point) {
 CliPathMapping twoMounts() {
     CliPathMapping m;
     m.prefix = pair("/volume1/music", "/Volumes/music");
-    m.mounts = {local("/"), smb("/Volumes/music", "//user@nas.local/music"),
+    m.mounts = {local("/"), smb("/Volumes/music", "//user@server.example/music"),
                 smb("/Volumes/music-1", "//user@10.0.0.2/music")};
     return m;
 }
