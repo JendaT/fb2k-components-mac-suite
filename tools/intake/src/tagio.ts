@@ -6,16 +6,18 @@
 // runTool with a time limit; the write job goes on its stdin, so no temp
 // file is left behind.
 //
-// Failing to start the helper, mutagen missing, a timeout, unparseable
-// output, a reply in another protocol (TAG_IO_PROTOCOL) or a refused
-// invocation throw a TagIoError; later commands report it as E_TAG_WRITER. Per-file outcomes (conflicts, id3_unsupported,
+// The helper script missing or not starting, mutagen missing, a timeout,
+// unparseable output, a reply in another protocol (TAG_IO_PROTOCOL) or a
+// refused invocation throw a TagIoError; later commands report it as
+// E_TAG_WRITER. Per-file outcomes (conflicts, id3_unsupported,
 // unsupported_format, ...) are data in the reply, not errors.
 
-import { join } from "node:path";
+import { dirname } from "node:path";
 import { runTool, type ToolRun } from "./proc.ts";
 import { pythonInterpreter, type InterpreterOptions } from "./python.ts";
+import { IS_COMPILED, requirementsHint, scriptMissing, shimScript } from "./shimdir.ts";
 
-export const TAG_IO_SCRIPT = join(import.meta.dir, "..", "shim", "tag_io.py");
+export const TAG_IO_SCRIPT = shimScript("tag_io.py");
 
 /**
  * The helper protocol this client speaks (shim/tag_io.py PROTOCOL): a reply
@@ -151,7 +153,7 @@ export interface TagWriteReply extends TagIoInfo {
 }
 
 export type TagIoFailure =
-  | "tag_io_unavailable" // the interpreter could not be started or ran nothing usable
+  | "tag_io_unavailable" // the script is missing, or the interpreter could not be started or ran nothing usable
   | "mutagen_unavailable"
   | "tag_io_timeout"
   | "tag_io_bad_output"
@@ -213,12 +215,24 @@ function parseReply<T extends TagIoInfo>(run: ToolRun): T {
   return doc as T;
 }
 
+/** The tag_io_unavailable detail for a missing `script`; a compiled build's says what to check. */
+export function scriptMissingDetail(script: string, compiled: boolean = IS_COMPILED): string {
+  return `no helper script ${script}${compiled ? `; ${requirementsHint(dirname(script))}` : ""}`;
+}
+
 /**
  * The helper as a client, one run per call under `timeoutMs`. `cmd` is the
- * command line before the helper's arguments (tests pass `-I` there).
+ * command line before the helper's arguments (tests pass `-I` there). When
+ * it runs `script` and that file is missing, nothing is started:
+ * `tag_io_unavailable`.
  */
-export function subprocessTagIo(cmd: string[] = tagIoCommand(), timeoutMs: number = TAG_IO_TIMEOUT_MS): TagIoClient {
+export function subprocessTagIo(
+  cmd: string[] = tagIoCommand(),
+  timeoutMs: number = TAG_IO_TIMEOUT_MS,
+  script: string = TAG_IO_SCRIPT,
+): TagIoClient {
   async function run(args: string[], input?: Uint8Array): Promise<ToolRun> {
+    if (scriptMissing(cmd, script)) throw new TagIoError("tag_io_unavailable", scriptMissingDetail(script));
     let r: ToolRun;
     try {
       r = await runTool([...cmd, ...args], timeoutMs, { captureStdout: true, env: { ...process.env }, input });

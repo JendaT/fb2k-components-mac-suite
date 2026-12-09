@@ -11,6 +11,7 @@ import { DEFAULT_ASSIGN_CONFIG } from "./config.ts";
 import { httpDiscogs, loadDiscogsToken, type DiscogsSearchQuery, type DiscogsSearchResult } from "./discogs.ts";
 import { runTool, type ToolRun } from "./proc.ts";
 import { pythonInterpreter, readFirstLine, shebangPython, type InterpreterOptions } from "./python.ts";
+import { scriptMissing, shimScript } from "./shimdir.ts";
 import { cacheDir, sha1Hex } from "./util.ts";
 
 // The tool name and version only: no URL, no account handle, nothing that
@@ -115,7 +116,7 @@ export function httpLastfm(apiKey: string): SimilarProvider {
 
 // ---- beets shim ------------------------------------------------------------
 
-export const SHIM_SCRIPT = join(import.meta.dir, "..", "shim", "beets_identify.py");
+export const SHIM_SCRIPT = shimScript("beets_identify.py");
 
 export { readFirstLine, shebangPython };
 
@@ -145,21 +146,26 @@ export function shimCommand(
  * failing request 8 times). A run past the limit is killed with its process
  * group and gives `shim_timeout`; the root is then identified without it, as
  * after any shim error. See runTool for the process group and stop signals.
+ * When `cmd` runs `script` and that file is missing, nothing is started:
+ * `shim_unavailable`.
  */
 export function subprocessShim(
   cmd: string[] = shimCommand(),
   timeoutMs: number = DEFAULT_ASSIGN_CONFIG.shim_timeout_s * 1000,
+  script: string = SHIM_SCRIPT,
 ): ShimProvider & ShimReleaseProvider {
+  const run = async (args: string[]) =>
+    scriptMissing(cmd, script) ? { error: "shim_unavailable" } : runShim(cmd, args, timeoutMs);
   return {
     async identify(dir, files) {
-      const r = await runShim(cmd, [dir, ...files], timeoutMs);
+      const r = await run([dir, ...files]);
       if ("error" in r) return r;
       const doc = r.doc as { candidates?: unknown } | null;
       if (Array.isArray(doc?.candidates)) return { candidates: doc.candidates as IdentCandidate[] };
       return { error: "shim_bad_output" };
     },
     async release(dir, files, release) {
-      const r = await runShim(cmd, ["--release", release, dir, ...files], timeoutMs);
+      const r = await run(["--release", release, dir, ...files]);
       if ("error" in r) return r;
       const doc = r.doc as { release?: Partial<MbRelease> } | null;
       const rel = doc?.release;

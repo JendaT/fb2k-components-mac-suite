@@ -15,6 +15,7 @@ import {
   appendOverride, loadGenreMap, loadLabelMap, loadStyleMap, recordFeedback,
   saveGenreMap, saveLabelMap,
 } from "./rules.ts";
+import { IS_COMPILED, requirementsHint } from "./shimdir.ts";
 import { readSidecar, serializeSidecar } from "./sidecar.ts";
 import { folderNameInput, sameFolderName } from "./tagchoices.ts";
 import type { AssignConfig, HistoryEvent, Identification, JsonError, Proposal, Sidecar, StructureSlot } from "./types.ts";
@@ -204,8 +205,8 @@ export function diskLibraryProbe(): LibraryProbe {
 }
 
 /**
- * Shim errors that INTAKE_BEETS_SHIM can fix: the shim did not start
- * (`shim_unavailable`), ran under a Python without beets
+ * Shim errors that INTAKE_BEETS_SHIM can fix: the shim's script is missing
+ * or did not start (`shim_unavailable`), ran under a Python without beets
  * (`beets_unavailable`), died without a JSON error (`shim_exit_<n>`),
  * printed no usable JSON (`shim_bad_output`) or was invoked wrongly (its
  * `usage: ...`). Errors from a shim that ran (`beets_error: ...`,
@@ -219,12 +220,13 @@ const SHIM_LAUNCH_ERROR = /^(shim_unavailable|beets_unavailable|shim_bad_output)
  * roots (`shimErrors`: one error per such root, in run order), or null when
  * it never failed. Those roots were identified without MusicBrainz, which
  * their `unconfirmed` status alone does not say. It shows the first error,
- * and points at INTAKE_BEETS_SHIM only when that error is a launch failure.
+ * and points at INTAKE_BEETS_SHIM (a compiled build: at Intake's
+ * requirements) only when that error is a launch failure.
  */
-export function shimNotice(shimErrors: string[]): string | null {
+export function shimNotice(shimErrors: string[], compiled: boolean = IS_COMPILED): string | null {
   if (shimErrors.length === 0) return null;
   const first = shimErrors[0]!.split("\n")[0]!.trim();
-  const hint = SHIM_LAUNCH_ERROR.test(first) ? "; see INTAKE_BEETS_SHIM" : "";
+  const hint = SHIM_LAUNCH_ERROR.test(first) ? `; ${compiled ? requirementsHint() : "see INTAKE_BEETS_SHIM"}` : "";
   return `beets shim failed for ${shimErrors.length} root(s): ${first}${hint}`;
 }
 
