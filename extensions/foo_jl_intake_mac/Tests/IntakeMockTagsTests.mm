@@ -202,9 +202,9 @@ static void testTagApplyForms() {
 
     const std::string library = choicesFile(scratch, "library");
     TagApplyReply write = applyReply(state, {"tag-apply", kPlaced, "--choices", library, "--json"}, &rc);
-    CHECK(rc == 0 && write.mode == "written" && write.undoId == "u-itk_000a0009-1" && write.releaseDir == state + kLib09,
+    CHECK(rc == 0 && write.mode == "written" && write.undoId == "u_000a00090001" && write.releaseDir == state + kLib09,
           "--choices after placement: written, with its undo id");
-    TagApplyReply undo = applyReply(state, {"tag-apply", kPlaced, "--undo", "u-itk_000a0009-1", "--json"}, &rc);
+    TagApplyReply undo = applyReply(state, {"tag-apply", kPlaced, "--undo", "u_000a00090001", "--json"}, &rc);
     CHECK(rc == 0 && undo.mode == "undone" && undo.applied.size() == 1 && undo.applied[0].source == "undo", "--undo");
     TagApplyReply recover = applyReply(state, {"tag-apply", kPlaced, "--recover", "--json"}, &rc);
     CHECK(rc == 0 && recover.mode == "recovered" && recover.recovered == "finished", "--recover");
@@ -370,7 +370,7 @@ static void testWriteState() {
           "tags shows the new title and the write's undo record");
 
     mock::writeFile(state + "/tag-apply.next", "tags-09-undone\n");
-    TagApplyReply undo = applyReply(state, {"tag-apply", kPlaced, "--undo", "u-itk_000a0009-1", "--json"}, &rc);
+    TagApplyReply undo = applyReply(state, {"tag-apply", kPlaced, "--undo", "u_000a00090001", "--json"}, &rc);
     CHECK(rc == 0 && undo.mode == "undone", "the undo answers");
     struct timespec undone {};
     CHECK(mock::readFile(wav).find("01 - Test Track One") != std::string::npos && mtimeOf(wav, undone) &&
@@ -378,7 +378,7 @@ static void testWriteState() {
           "the old title is back, the mtime kept");
     TagsParseResult back = tagsReply(state, kPlaced, true);
     std::vector<TagUndoRecord> menu = tagUndoMenu(back.release);
-    CHECK(menu.size() == 2 && menu[0].undoId == "u-itk_000a0009-2", "the undo list: the undo's own record first");
+    CHECK(menu.size() == 2 && menu[0].undoId == "u_000a00090002", "the undo list: the undo's own record first");
     mock::writeFile(state + "/tag-apply.next", "tags-09-written\n");
     applyReply(state, {"tag-apply", kPlaced, "--choices", choicesFile(scratch, "library"), "--dry-run", "--json"}, &rc);
     CHECK(rc == 0 && mock::fileExists(state + "/tag-apply.next") &&

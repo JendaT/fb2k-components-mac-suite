@@ -386,8 +386,8 @@ album title) and the IDs. `05 Proposed` lists a third, unwritable track
 `tag-apply` replies exist for `resolved`, `proposed` and `approved` roots
 (store, Preview, Pick all better with DATE `ambiguous`, clear; the approved
 root's store and Preview carry a `target_path` change) and for the placed
-and gc_done roots (write with undo id `u-<id>-1`, Preview, Pick all better,
-undo, recover).
+and gc_done roots (write with undo id `u_<the id's 8 hex digits>0001`, in
+doc 03's `u_` + 12 hex form, Preview, Pick all better, undo, recover).
 
 A state may hold `retitle`: lines `<path under root/><TAB><title>`. Each
 rewrites that fixture WAV with the new INFO title and puts its mtime back
@@ -399,8 +399,8 @@ shows the new title.
 | State | For | Change |
 |---|---|---|
 | `tags-07-placed` | `tag-apply.mode stale` (its default) | `uat-07-placed` (the approved root placed, its library copy) plus its `tags` replies in library form and its library `tag-apply` replies; its clear reply goes |
-| `tags-09-written` | `tag-apply.next` | the write on `itk_000a0009`: its library track 1 retitled `Test Track One` (mtime kept); its `tags` replies show that title and the undo record `u-itk_000a0009-1` |
-| `tags-09-undone` | `tag-apply.next` | the undo: track 1 back to `01 - Test Track One` (mtime kept); undo records `u-itk_000a0009-2` (the undo's own), then `-1` |
+| `tags-09-written` | `tag-apply.next` | the write on `itk_000a0009`: its library track 1 retitled `Test Track One` (mtime kept); its `tags` replies show that title and the undo record `u_000a00090001` |
+| `tags-09-undone` | `tag-apply.next` | the undo: track 1 back to `01 - Test Track One` (mtime kept); undo records `u_000a00090002` (the undo's own), then `u_000a00090001` |
 | `tags-09-recovery-pending` | `tags.next` | `itk_000a0009`'s `tags` replies add the issue `recovery_pending` |
 | `tags-09-write-in-progress` | `tags.next` | the same with `write_in_progress` |
 | `tags-09-clean` | `tags.next`, `tag-apply.next` | `itk_000a0009`'s `tags` replies as at setup (after Finish) |
