@@ -293,7 +293,11 @@ read-only `doctor` lists missing requirements without printing the
 Discogs token; `version` gains `features`. No setup command uses a path
 on a share that is not mounted. Docs 01, 02 and 04 are worker-owned; each
 worker updates them after merging main. The user approved the setup
-plan's answers, all as recommended, on 2026-12-09.
+plan's answers, all as recommended, on 2026-12-09. Two later answers,
+same day: the journal file may lie inside a library root (a library that
+is a whole share has no other place for it), and the Discogs token stays
+a file the user writes (`~/.config/intake/discogs_token`, mode 600);
+no token is passed by a consumer.
 
 **Decision table:**
 
