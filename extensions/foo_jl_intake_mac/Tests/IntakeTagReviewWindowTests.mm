@@ -16,8 +16,8 @@
 //   - picks: a click per cell, Current clearing it, a worse pick's mark,
 //     no pick on a row without that candidate, a file that takes no
 //     writes or a group row; typing New value (Return keeps it, an empty
-//     value removes, Escape drops it, the start text alone picks nothing,
-//     artist fields split on "; ", a reload waits for the typing); the
+//     value removes, Escape drops it, the start text alone picks nothing
+//     and leaves a pick as it was, artist fields split on "; ", a reload waits for the typing); the
 //     right-click column pick, asking first on a partial source;
 //   - keyboard: Left and Right between the row's cells (empty ones
 //     skipped), Space picks, Return types, Escape asks to close; on a
@@ -30,6 +30,7 @@
 //     progress line on an injected clock, the notice with its details,
 //     list and button, the preview prompt;
 //   - a merge keeps picks, collapsed groups and the selection;
+//   - an album field whose files disagree: one line per value, only shown;
 //   - closing: no prompt without unapplied picks, the discard prompt
 //     (Cancel keeps the window, Discard closes), the close box, a close
 //     that never asks, the teardown (delegate and data source cleared, one
@@ -51,6 +52,10 @@ using namespace intake;
 // --- fixtures and helpers ---
 
 namespace {
+
+NSString *NS(const std::string &s) {
+    return [NSString stringWithUTF8String:s.c_str()];
+}
 
 std::string testsDir() {
     std::string file = __FILE__;
@@ -174,11 +179,11 @@ bool hasLine(NSArray<NSString *> *lines, NSString *line) {
     return [lines containsObject:line];
 }
 
-void key(IntakeTagReviewWindow *w, unichar c, unsigned short code) {
+void key(IntakeTagReviewWindow *w, unichar c, unsigned short code, NSEventModifierFlags mods = 0) {
     NSString *chars = [NSString stringWithCharacters:&c length:1];
     NSEvent *e = [NSEvent keyEventWithType:NSEventTypeKeyDown
                                   location:NSZeroPoint
-                             modifierFlags:0
+                             modifierFlags:mods
                                  timestamp:0
                               windowNumber:w.window.windowNumber
                                    context:nil
@@ -417,6 +422,29 @@ static void testTyping() {
     CHECK([w.rememberNamesLine isEqualToString:@"Saves: Guest, UAT Artist"] ||
               [w.rememberNamesLine isEqualToString:@"Saves: UAT Artist, Guest"],
           "typed artist names are saved too");
+
+    // Looking at a pick's value without changing it keeps the pick.
+    const NSInteger albumArtist = [w rowForPath:"" field:"ALBUMARTIST"];
+    CHECK([w pickAtRow:albumArtist column:TagColumn::Mb], "a MusicBrainz pick");
+    const int heard = d.picksChanged;
+    auto untouched = [&] {
+        const TagPick *was = w.model->pick("", "ALBUMARTIST");
+        return was && was->source == TagSource::Mb && was->value == TagValue({"UAT Artist"}) && !was->applied;
+    };
+    CHECK([w beginTypingAtRow:albumArtist] && [editorOf(w, albumArtist).string isEqualToString:@"UAT Artist"],
+          "typing starts from the pick");
+    [w.window makeFirstResponder:w.outlineView];
+    CHECK(untouched() && editorOf(w, albumArtist) == nil, "the focus moved on: still MusicBrainz's pick");
+    CHECK([w beginTypingAtRow:albumArtist], "again");
+    [(NSTextView *)editorOf(w, albumArtist) doCommandBySelector:@selector(insertNewline:)];
+    CHECK(untouched() && editorOf(w, albumArtist) == nil, "Return: still MusicBrainz's pick");
+    CHECK(cellPicked(w, albumArtist, TagColumn::Mb) && d.picksChanged == heard, "still marked, no change reported");
+    CHECK([w beginTypingAtRow:albumArtist], "and changed");
+    editorOf(w, albumArtist).string = @"UAT Artist 2";
+    [w.window makeFirstResponder:w.outlineView];
+    p = w.model->pick("", "ALBUMARTIST");
+    CHECK(p && p->source == TagSource::User && p->value == TagValue({"UAT Artist 2"}), "a changed text is a typed pick");
+    [w pickAtRow:albumArtist column:TagColumn::Current];
 
     const NSInteger title = [w rowForPath:kT1 field:"TITLE"];
     CHECK([w beginTypingAtRow:title], "Escape test");
@@ -760,6 +788,80 @@ static void testMergeKeepsState() {
     [bw closeWithoutAsking];
 }
 
+static void testMixedRow() {
+    g_context = "mixed row";
+    TagWindowTestDelegate *d = [[TagWindowTestDelegate alloc] init];
+    auto mixed = [](const char *dir) {
+        NSMutableDictionary *entry = loadEntry(dir, "itk_000a0005");
+        for (NSMutableDictionary *f in entry[@"album"]) {
+            if (![f[@"field"] isEqualToString:@"ALBUM"]) continue;
+            f[@"current"] = @[
+                @{@"value" : @[ @"One Album" ], @"paths" : @[ NS(kT1), NS(kT2) ]},
+                @{@"value" : @[], @"paths" : @[ NS(kT3) ]},
+            ];
+        }
+        return entry;
+    };
+    IntakeTagReviewWindow *w = openWindow(d, mixed("tags.d"));
+    NSOutlineView *o = w.outlineView;
+    const NSInteger rows = o.numberOfRows;
+    const NSInteger album = [w rowForPath:"" field:"ALBUM"];
+    id item = [o itemAtRow:album];
+    CHECK([cellText(w, album, TagColumn::Current) isEqualToString:@"2 values"], "the files disagree");
+    CHECK([o isExpandable:item] && ![o isItemExpanded:item], "its row can be expanded, collapsed at first");
+    CHECK(!NSIsEmptyRect([o frameOfOutlineCellAtRow:album]), "with a disclosure");
+    CHECK(![o isExpandable:[o itemAtRow:[w rowForPath:"" field:"DATE"]]] &&
+              ![o isExpandable:[o itemAtRow:[w rowForPath:kT1 field:"TITLE"]]],
+          "a field whose files agree, a track's field: not");
+    [o expandItem:item];
+    CHECK_EQ(o.numberOfRows, rows + 2, "one line per value");
+    CHECK([cellText(w, album + 1, TagColumn::Field) isEqualToString:NS("2 files: " + kT1 + ", " + kT2)] &&
+              [cellText(w, album + 1, TagColumn::Current) isEqualToString:@"One Album"],
+          "the files and their value");
+    CHECK([cellText(w, album + 2, TagColumn::Field) isEqualToString:NS(kT3)] &&
+              [cellText(w, album + 2, TagColumn::Current) isEqualToString:@"(empty)"],
+          "the file without the field");
+    CHECK([((NSTableCellView *)cellAt(w, album + 1, TagColumn::Field)).toolTip isEqualToString:NS(kT1 + "\n" + kT2)],
+          "the files in the tooltip");
+    CHECK(cellAt(w, album + 1, TagColumn::Mb) == nil && cellAt(w, album + 1, TagColumn::NewValue) == nil,
+          "nothing under the sources and New value");
+
+    // Only shown: no picks, no typing, no menu.
+    CHECK(![w pickAtRow:album + 1 column:TagColumn::Current] && ![w pickAtRow:album + 1 column:TagColumn::Mb] &&
+              ![w beginTypingAtRow:album + 1] && [w columnMenuItemsAtRow:album + 1 column:TagColumn::Mb].count == 0,
+          "a value's line takes no pick");
+    select(w, album + 1);
+    key(w, ' ', 49);
+    key(w, '\r', 36);
+    CHECK(w.model->picks().empty() && d.requests.count == 0 && !w.closed, "Space and Return do nothing there");
+    CHECK([w pickAtRow:album column:TagColumn::Mb], "the field's own row still takes one");
+    CHECK([o isItemExpanded:[o itemAtRow:album]], "and stays expanded");
+
+    // Kept over a reply and over its group's collapse.
+    select(w, album + 2);
+    [w mergeRelease:releaseFrom(mixed("tags.offline.d")) kind:TagReviewModel::MergeKind::Reread];
+    CHECK([o isItemExpanded:[o itemAtRow:[w rowForPath:"" field:"ALBUM"]]] && o.selectedRow == album + 2,
+          "expanded and selected after a reply");
+    [o collapseItem:[o itemAtRow:[w rowForGroup:@"album"]]];
+    [w mergeRelease:releaseFrom(mixed("tags.d")) kind:TagReviewModel::MergeKind::Reread];
+    CHECK([w rowForPath:"" field:"ALBUM"] == -1, "the Album group collapsed");
+    [o expandItem:[o itemAtRow:[w rowForGroup:@"album"]]];
+    CHECK([o isItemExpanded:[o itemAtRow:[w rowForPath:"" field:"ALBUM"]]], "expanded again with its group");
+
+    // The keyboard: Option and the arrows, as in any outline.
+    select(w, [w rowForPath:"" field:"ALBUM"]);
+    key(w, NSLeftArrowFunctionKey, 123, NSEventModifierFlagOption);
+    CHECK(![o isItemExpanded:[o itemAtRow:album]], "Option+Left collapses it");
+    key(w, NSRightArrowFunctionKey, 124, NSEventModifierFlagOption);
+    CHECK([o isItemExpanded:[o itemAtRow:album]], "Option+Right expands it");
+
+    // The files agree again: an ordinary row.
+    [w mergeRelease:releaseFrom(loadEntry("tags.d", "itk_000a0005")) kind:TagReviewModel::MergeKind::Reread];
+    CHECK(![o isExpandable:[o itemAtRow:[w rowForPath:"" field:"ALBUM"]]] && o.numberOfRows == rows,
+          "agreeing files: no lines");
+    [w closeWithoutAsking];
+}
+
 static void testClosing() {
     g_context = "closing";
     TagWindowTestDelegate *d = [[TagWindowTestDelegate alloc] init];
@@ -829,6 +931,7 @@ int main(void) {
         testRequestsAndBlocks();
         testProgressAndNotice();
         testMergeKeepsState();
+        testMixedRow();
         testClosing();
     }
     TEST_MAIN_END();

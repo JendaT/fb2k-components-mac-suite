@@ -319,6 +319,16 @@ static void testCells() {
     CHECK(mixed.mixed && mixed.text == "2 values" &&
               mixed.tooltip == "Fixture Album: 01 one.flac, 02 Two.flac\nFixture album: 03 Three.m4a",
           "a disagreeing album field: \"2 values\", each value with its files");
+    const std::vector<TagCurrentLine> lines = tagCurrentLines(*t.row("", "ALBUM"));
+    CHECK(lines.size() == 2 && lines[0].text == "Fixture Album" && lines[0].files == "2 files: 01 one.flac, 02 Two.flac" &&
+              lines[0].tooltip == "01 one.flac\n02 Two.flac" && lines[1].text == "Fixture album" &&
+              lines[1].files == "03 Three.m4a",
+          "and one line per value with its files");
+    TagFieldRow partly = *t.row("", "ALBUM");
+    partly.current[1].value.clear();
+    CHECK(tagCurrentLines(partly)[1].text == "(empty)", "files without the field: (empty)");
+    CHECK(tagCurrentLines(*t.row("", "LABEL")).empty() && tagCurrentLines(*t.row(kT1, "ARTIST")).empty(),
+          "a field whose files agree, a track field: no lines");
     CHECK(tagCurrentCell(*t.row("", "LABEL")).text.empty() && !tagCurrentCell(*t.row("", "LABEL")).mixed,
           "an empty album field: empty, not mixed");
     CHECK(tagCurrentCell(*t.row(kT1, "ARTIST")).text == "Fixture Artist; Guest", "lists joined with \"; \"");

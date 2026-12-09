@@ -772,6 +772,25 @@ TagCurrentCell tagCurrentCell(const TagFieldRow &row) {
     return cell;
 }
 
+std::vector<TagCurrentLine> tagCurrentLines(const TagFieldRow &row) {
+    std::vector<TagCurrentLine> out;
+    if (row.current.size() < 2) return out;
+    for (const TagCurrentGroup &g : row.current) {
+        TagCurrentLine line;
+        const std::string value = tagValueText(g.value);
+        line.text = value.empty() ? std::string("(empty)") : value;
+        for (const std::string &path : g.paths) {
+            if (!line.files.empty()) line.files += ", ";
+            line.files += path;
+            if (!line.tooltip.empty()) line.tooltip += "\n";
+            line.tooltip += path;
+        }
+        if (g.paths.size() > 1) line.files = std::to_string(g.paths.size()) + " files: " + line.files;
+        out.push_back(std::move(line));
+    }
+    return out;
+}
+
 TagCandidateCell tagCandidateCell(const TagFieldRow &row, TagSource source) {
     TagCandidateCell cell;
     const TagCandidate *c = row.candidate(source);

@@ -34,7 +34,9 @@
 //  or "Tidal", MusicBrainz, Discogs, Spelling list, New value; a column is
 //  hidden when its source is absent; groups Album, one per track, IDs last
 //  and collapsed; above 30 tracks the track groups start collapsed; a file
-//  that takes no writes is greyed with its reason), the notice under the
+//  that takes no writes is greyed with its reason; an album field whose
+//  files disagree expands into one line per value with its files, which
+//  take no picks), the notice under the
 //  table (a line, the CLI's msg under a Details disclosure, listed rows, a
 //  button), and the footer (the counts, "Remember these artist spellings"
 //  with the names it saves, Clear stored picks, Undo…, Pick all better,
@@ -43,15 +45,17 @@
 //  Keyboard: Up and Down move between rows (the table's own), Left and Right
 //  between the cells a row can pick from (Core tagStepCell; on a group row
 //  they collapse and expand it), Space picks the focused cell, Return types
-//  New value, Escape closes (in the field editor it cancels the typing). A
-//  candidate cell's VoiceOver label carries its hint word.
+//  New value, Escape closes (in the field editor it cancels the typing),
+//  Option+Right and Option+Left expand and collapse a field whose files
+//  disagree (the outline's own). A candidate cell's VoiceOver label carries
+//  its hint word.
 //
 //  Typing: in New value's own text field, starting from the pick or the
-//  current value; the start text alone picks nothing, an empty value
-//  removes the field. A reply that comes while typing waits until the
-//  typing ends, and a button clicked while typing takes the typed value
-//  first. A user's column widths are kept; they are fitted again only when
-//  a column is shown or hidden.
+//  current value; the start text alone picks nothing and leaves a pick as
+//  it was, an empty value removes the field. A reply that comes while
+//  typing waits until the typing ends, and a button clicked while typing
+//  takes the typed value first. A user's column widths are kept; they are
+//  fitted again only when a column is shown or hidden.
 //
 //  Lifetime (ARC): releasedWhenClosed is NO; the flow owns the controller,
 //  one per window, and may drop it in tagReviewWindowDidClose: (the window

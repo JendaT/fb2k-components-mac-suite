@@ -186,13 +186,25 @@ NSScrollView *makeTextList(NSTextView *__strong *outText, NSLayoutConstraint *__
 @implementation IntakeTagGroupItem
 @end
 
-// A field row of a group.
+// A field row of a group. Children (IntakeTagValueItem): a mixed album
+// field's values.
 @interface IntakeTagRowItem : NSObject {
 @public
     std::string path, field, label;
 }
+@property (nonatomic, copy) NSArray *children;
 @end
 @implementation IntakeTagRowItem
+@end
+
+// One value of a mixed album field, with its files: only shown.
+@interface IntakeTagValueItem : NSObject {
+@public
+    TagCurrentLine line;
+}
+@property (nonatomic, copy) NSString *key;
+@end
+@implementation IntakeTagValueItem
 @end
 
 // A column pick offered by the right-click menu.
@@ -440,9 +452,10 @@ NSScrollView *makeTextList(NSTextView *__strong *outText, NSLayoutConstraint *__
     std::string _openedStatus;
     std::vector<TagGroup> _groups;
     NSArray<IntakeTagGroupItem *> *_items;
-    NSMutableSet<NSString *> *_expanded;  // group keys shown expanded
+    NSMutableSet<NSString *> *_expanded;  // keys of the groups and mixed rows shown expanded
     NSMutableSet<NSString *> *_seen;      // group keys shown at least once
     BOOL _reloading;
+    BOOL _groupCollapsing;
     TagColumn _focus;
     NSMutableDictionary<NSNumber *, NSString *> *_blocks;
 
@@ -450,7 +463,6 @@ NSScrollView *makeTextList(NSTextView *__strong *outText, NSLayoutConstraint *__
     IntakeTagRowItem *_editing;
     IntakeTagEditField *_editField;
     NSString *_editStart;
-    BOOL _editHadPick;
     BOOL _reloadPending;
 
     // progress
@@ -809,7 +821,29 @@ static NSString *groupKey(const TagGroup &g) {
         IntakeTagRowItem *r = item;
         return rowKey(r->path, r->field);
     }
+    if ([item isKindOfClass:[IntakeTagValueItem class]]) return ((IntakeTagValueItem *)item).key;
     return nil;
+}
+
+// The values under a mixed album field's row; none when its files agree.
+- (NSArray *)valueItemsFor:(IntakeTagRowItem *)item {
+    const TagFieldRow *row = item->path.empty() ? _model.release().row("", item->field) : nullptr;
+    if (!row) return @[];
+    NSMutableArray *out = [NSMutableArray array];
+    for (TagCurrentLine &line : tagCurrentLines(*row)) {
+        IntakeTagValueItem *value = [[IntakeTagValueItem alloc] init];
+        value.key = [NSString stringWithFormat:@"%@ value %lu", [self keyForItem:item], (unsigned long)out.count];
+        value->line = std::move(line);
+        [out addObject:value];
+    }
+    return out;
+}
+
+// The mixed rows of a shown group that were left expanded.
+- (void)expandRowsOf:(IntakeTagGroupItem *)group {
+    for (IntakeTagRowItem *row in group.children) {
+        if (row.children.count && [_expanded containsObject:[self keyForItem:row]]) [_outline expandItem:row];
+    }
 }
 
 - (void)reloadAll {
@@ -838,6 +872,7 @@ static NSString *groupKey(const TagGroup &g) {
             row->path = ref.path;
             row->field = ref.field;
             row->label = ref.label;
+            row.children = [self valueItemsFor:row];
             [children addObject:row];
         }
         item.children = children;
@@ -864,8 +899,12 @@ static NSString *groupKey(const TagGroup &g) {
     _reloading = YES;
     [_outline reloadData];
     for (IntakeTagGroupItem *item in _items) {
-        if ([_expanded containsObject:item.key]) [_outline expandItem:item];
-        else [_outline collapseItem:item];
+        if ([_expanded containsObject:item.key]) {
+            [_outline expandItem:item];
+            [self expandRowsOf:item];
+        } else {
+            [_outline collapseItem:item];
+        }
     }
     _reloading = NO;
     if (selectedKey) {
@@ -1477,7 +1516,6 @@ static NSString *groupKey(const TagGroup &g) {
     else if (fieldRow->current.size() == 1) start = tagValueText(fieldRow->current[0].value);
     _editing = item;
     _editStart = NS(start);
-    _editHadPick = pick != nullptr;
     _editField = (IntakeTagEditField *)cell.textField;
     _editField.owner = self;
     _editField.editable = YES;
@@ -1516,8 +1554,8 @@ static NSString *groupKey(const TagGroup &g) {
     if (_editing) [self finishTyping:YES];                    // the field kept the editor
 }
 
-// Ends the typing: keep picks the text (unless it is the text it started
-// with and there was no pick); otherwise drops it.
+// Ends the typing: keep picks the text, unless it is the text it started
+// with (a pick there stays as it was, with its source); otherwise drops it.
 - (void)finishTyping:(BOOL)keep {
     IntakeTagRowItem *item = _editing;
     IntakeTagEditField *field = _editField;
@@ -1533,7 +1571,7 @@ static NSString *groupKey(const TagGroup &g) {
     field.cell.scrollable = NO;
     field.lineBreakMode = NSLineBreakByTruncatingTail;
     BOOL changed = NO;
-    if (keep && !(!_editHadPick && [text isEqualToString:_editStart ?: @""]) && [self picksAllowed]) {
+    if (keep && ![text isEqualToString:_editStart ?: @""] && [self picksAllowed]) {
         changed = _model.pickTyped(item->path, item->field, STD(text)) == TagPickStatus::Ok;
     }
     if (_reloadPending) {
@@ -1635,17 +1673,22 @@ static NSString *groupKey(const TagGroup &g) {
 
 - (NSInteger)outlineView:(NSOutlineView *)outlineView numberOfChildrenOfItem:(id)item {
     if (!item) return NSInteger(_items.count);
-    if ([item isKindOfClass:[IntakeTagGroupItem class]]) return NSInteger(((IntakeTagGroupItem *)item).children.count);
-    return 0;
+    return NSInteger([self childrenOf:item].count);
+}
+
+- (NSArray *)childrenOf:(id)item {
+    if ([item isKindOfClass:[IntakeTagGroupItem class]]) return ((IntakeTagGroupItem *)item).children;
+    if ([item isKindOfClass:[IntakeTagRowItem class]]) return ((IntakeTagRowItem *)item).children;
+    return nil;
 }
 
 - (id)outlineView:(NSOutlineView *)outlineView child:(NSInteger)index ofItem:(id)item {
     if (!item) return _items[NSUInteger(index)];
-    return ((IntakeTagGroupItem *)item).children[NSUInteger(index)];
+    return [self childrenOf:item][NSUInteger(index)];
 }
 
 - (BOOL)outlineView:(NSOutlineView *)outlineView isItemExpandable:(id)item {
-    return [item isKindOfClass:[IntakeTagGroupItem class]] && ((IntakeTagGroupItem *)item).children.count > 0;
+    return [self childrenOf:item].count > 0;
 }
 
 #pragma mark NSOutlineViewDelegate
@@ -1664,13 +1707,25 @@ static NSString *groupKey(const TagGroup &g) {
 
 - (void)outlineViewItemDidExpand:(NSNotification *)notification {
     if (_reloading) return;
-    NSString *key = [self keyForItem:notification.userInfo[@"NSObject"]];
+    id item = notification.userInfo[@"NSObject"];
+    NSString *key = [self keyForItem:item];
     if (key) [_expanded addObject:key];
+    if ([item isKindOfClass:[IntakeTagGroupItem class]]) [self expandRowsOf:item];
+}
+
+// A group's collapse also reports each expanded row in it, first: those
+// stay noted, for when the group is expanded again.
+- (void)outlineViewItemWillCollapse:(NSNotification *)notification {
+    if ([notification.userInfo[@"NSObject"] isKindOfClass:[IntakeTagGroupItem class]]) _groupCollapsing = YES;
 }
 
 - (void)outlineViewItemDidCollapse:(NSNotification *)notification {
-    if (_reloading) return;
-    NSString *key = [self keyForItem:notification.userInfo[@"NSObject"]];
+    id item = notification.userInfo[@"NSObject"];
+    const BOOL group = [item isKindOfClass:[IntakeTagGroupItem class]];
+    const BOOL withGroup = !group && _groupCollapsing;
+    if (group) _groupCollapsing = NO;
+    if (_reloading || withGroup) return;
+    NSString *key = [self keyForItem:item];
     if (key) [_expanded removeObject:key];
 }
 
@@ -1687,9 +1742,10 @@ static NSString *groupKey(const TagGroup &g) {
         if (tableColumn) return nil;  // a group row is one view, full width
         return [self groupCell:item];
     }
-    IntakeTagRowItem *rowItem = item;
     TagColumn column = TagColumn::Field;
     if (!tableColumn || !columnFromId(tableColumn.identifier, column)) return nil;
+    if ([item isKindOfClass:[IntakeTagValueItem class]]) return [self valueCell:item column:column];
+    IntakeTagRowItem *rowItem = item;
     const TagRelease &r = _model.release();
     const TagFieldRow *row = r.row(rowItem->path, rowItem->field);
     if (!row) return nil;
@@ -1798,6 +1854,32 @@ static NSString *groupKey(const TagGroup &g) {
         }
     }
     return nil;
+}
+
+// A mixed field's value: the files under Field, the value under Current.
+- (NSView *)valueCell:(IntakeTagValueItem *)item column:(TagColumn)column {
+    const TagCurrentLine &line = item->line;
+    if (column == TagColumn::Field) {
+        IntakeTagTextCell *cell = [self textCell:@"cell.field"];
+        cell.textField.stringValue = NS(line.files);
+        cell.textField.textColor = [NSColor secondaryLabelColor];
+        cell.textField.font = [NSFont systemFontOfSize:11];
+        cell.toolTip = NS(line.tooltip);
+        return cell;
+    }
+    if (column != TagColumn::Current) return nil;
+    IntakeTagCandidateCell *cell = [self candidateCell];
+    cell.textField.stringValue = NS(line.text);
+    cell.textField.textColor = [NSColor secondaryLabelColor];
+    cell.hintField.hidden = YES;
+    cell.agreeField.hidden = YES;
+    cell.toolTip = NS(line.text);
+    cell.picked = NO;
+    cell.focused = NO;
+    NSString *label = [NSString stringWithFormat:@"%@: %@", NS(line.files), NS(line.text)];
+    cell.accessibilityLabel = label;
+    cell.textField.accessibilityLabel = label;
+    return cell;
 }
 
 - (IntakeTagTextCell *)textCell:(NSString *)identifier {

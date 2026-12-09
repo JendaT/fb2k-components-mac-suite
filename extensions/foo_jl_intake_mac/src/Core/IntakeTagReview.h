@@ -284,6 +284,15 @@ struct TagCurrentCell {
 };
 TagCurrentCell tagCurrentCell(const TagFieldRow &row);
 
+// One value of a mixed album field and the files that have it: a line
+// under the field's row when it is expanded.
+struct TagCurrentLine {
+    std::string text;     // the value, "(empty)" for none
+    std::string files;    // "01 One.wav", or "2 files: 01 One.wav, 02 Two.wav"
+    std::string tooltip;  // the files, one per line
+};
+std::vector<TagCurrentLine> tagCurrentLines(const TagFieldRow &row);  // empty when the files agree
+
 struct TagCandidateCell {
     bool present = false;   // false: no candidate (an unaligned track among them)
     bool pickable = false;  // present on a writable row
