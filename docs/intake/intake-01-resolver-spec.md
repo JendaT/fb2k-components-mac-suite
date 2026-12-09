@@ -164,8 +164,10 @@ from a disc dir that has no disc tag gets the dir's disc number as `disc`.
     (the rebuild may leave `new`). This holds only while the rebuild is
     still one whole-dir root: when the dir would now split into virtual
     roots, the root is kept and flagged as below instead (a split root
-    could not carry the id). The rebuild is checked again under the
-    album lock; a root identified or proposed in the meantime is kept,
+    could not carry the id). Whether it would split is decided from the
+    tags before any `audio_hash` is computed, so a root kept this way is
+    never read in full, however often scan sees it. The rebuild is
+    checked again under the album lock; a root identified or proposed in the meantime is kept,
     and the next scan flags it.
   - Otherwise: the root is kept, `cluster.needs_review` is set and
     `files_changed` is recorded (below), with a `files_changed` history
@@ -272,9 +274,10 @@ by `assign` or `propose` when they record `no_evidence`. Both are below.
 
 ### `files_changed` (additive; amendment 004)
 
-Written only by `scan`, on a `new` whole-dir root whose audio files changed
-but which has an identification or a proposal (Edge cases, "A `new` root
-that grew"); absent otherwise:
+Written only by `scan`, on a kept `new` whole-dir root whose audio files
+changed, when that root has an identification or a proposal, or when its
+rebuild would split it into virtual roots (Edge cases, "A `new` root that
+grew"); absent otherwise:
 
 ```json
 "files_changed": { "at": "2026-12-09T10:00:00+01:00",
