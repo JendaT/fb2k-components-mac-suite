@@ -328,6 +328,9 @@ describe("arguments and statuses", () => {
     expect(recovered.errors).toEqual([]);
     expect(recovered.reply).toMatchObject({ mode: "recovered", recovered: null, applied: [], undo_id: null });
     expect(await bad({ clear: true, fields: "TITLE" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--all-better") });
+    const anyChoices = choicesFile({ changes: [{ path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [] }] });
+    expect(await bad({ choices: anyChoices, filesFrom: "income" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--files-from go with --all-better") });
+    expect(await bad({ allBetter: true, filesFrom: "nas" })).toMatchObject({ code: "E_BAD_ARGS", msg: "--files-from takes income or library: nas" });
     expect(await bad({ clear: true, rememberArtist: true })).toMatchObject({ code: "E_BAD_ARGS" });
     expect(await bad({ allBetter: true, fields: "TITLE,GENRE" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("GENRE") });
     expect(await bad({ allBetter: true, mb: "nope" })).toMatchObject({ code: "E_BAD_ARGS", msg: expect.stringContaining("--mb") });
@@ -340,6 +343,8 @@ describe("arguments and statuses", () => {
       { changes: "x" },
       { releases: "x", changes: [{ path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [] }] },
       { changes: [{ path: "a.flac", field: "TITLE", source: "elsewhere", value: ["X"], expect: [] }] },
+      { files_from: "nas", changes: [{ path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [] }] },
+      { files_from: 1, changes: [{ path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [] }] },
       { changes: [{ path: "a.flac", field: "TITLE", source: "user", value: "X", expect: [] }] },
       { changes: [{ path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [{ value: [], paths: [] }] }] },
       { changes: [{ path: null, field: "ALBUM", source: "user", value: ["X"], expect: ["X"] }] },
@@ -416,6 +421,36 @@ describe("arguments and statuses", () => {
       await child.exited;
     }
   }, 30_000);
+});
+
+// ---------------------------------------------------------------- stale comparisons
+
+describe("stale comparisons: files_from and --files-from", () => {
+  const change = { path: "a.flac", field: "TITLE", source: "user", value: ["X"], expect: [] };
+
+  test("before placement: files_from income (or left out, or null) is stored; library is E_BAD_STATUS, nothing stored, no lookup", async () => {
+    for (const filesFrom of ["income", null, undefined]) {
+      const { id, sidecarPath } = logicRoot(w, keys(["a.flac"]), { status: "approved" });
+      const r = await apply([id], { choices: choicesFile({ ...(filesFrom === undefined ? {} : { files_from: filesFrom }), changes: [change] }) }, { tagIo: fakeTagIo({}) });
+      expect({ filesFrom, errors: r.errors }).toEqual({ filesFrom, errors: [] });
+      expect(doc(sidecarPath).tag_choices?.changes).toHaveLength(1);
+    }
+    const { dir, id, sidecarPath } = logicRoot(w, keys(["a.flac"]), { status: "approved" });
+    const before = readFileSync(sidecarPath, "utf8");
+    const msg = "the comparison showed a library release, but this release is before placement; reopen the comparison";
+    for (const dryRun of [false, true]) {
+      const r = await apply([id], { choices: choicesFile({ files_from: "library", changes: [change] }), dryRun }, { tagIo: fakeTagIo({}) });
+      expect(r.exitCode).toBe(2);
+      expect(r.data).toBeNull();
+      expect(r.errors).toEqual([{ code: "E_BAD_STATUS", msg, path: dir }]);
+      // --all-better --files-from: refused before its lookups.
+      const shim = fakeShim(() => ({ release: mbRelease(["a.flac"]) }));
+      const ab = await apply([id], { allBetter: true, filesFrom: "library", dryRun }, { tagIo: fakeTagIo({}), shim });
+      expect(ab.errors).toEqual([{ code: "E_BAD_STATUS", msg, path: dir }]);
+      expect(shim.calls).toEqual([]);
+    }
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+  });
 });
 
 // ---------------------------------------------------------------- --all-better

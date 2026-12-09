@@ -5,7 +5,8 @@
 // Pure: tag values come in as tag_io reads; nothing here does I/O.
 //
 // Choices file (`tag-apply --choices <file>`), JSON:
-//   {"releases": {"mb": "<id>" | null, "discogs": "<id>" | null},
+//   {"files_from": "income" | "library",
+//    "releases": {"mb": "<id>" | null, "discogs": "<id>" | null},
 //    "changes": [{"path": "<rel>" | null, "field": "<FIELD>",
 //                 "source": "mb" | "discogs" | "canonical" | "user",
 //                 "value": ["..."], "expect": <see below>}, ...]}
@@ -13,6 +14,10 @@
 //   showed for that file, a list of strings.
 // - An album change (`path: null`) has `expect` = the album's current list
 //   as shown, [{"value": [...], "paths": [...]}].
+// - `files_from` (amendment 004 Q10 a): the files the dialog's comparison
+//   showed, copied from the `tags` reply; tag-apply refuses the file when
+//   the release is no longer there (E_BAD_STATUS). Left out or null: not
+//   stated, and tag-apply acts on the release's current state.
 // - `releases` may be left out (both null). `changes` must not be empty
 //   (`--clear` removes stored choices).
 // - Anything else (not JSON, a missing or mistyped key, an unknown source,
@@ -92,7 +97,13 @@ export interface ProposedChange {
   expect: string[] | { value: string[]; paths: string[] }[];
 }
 
+export type FilesFrom = "income" | "library";
+
+export const FILES_FROM: readonly FilesFrom[] = ["income", "library"];
+
 export interface ChoicesFile {
+  /** The files the comparison showed; null when the file does not say. */
+  files_from: FilesFrom | null;
   releases: { mb: string | null; discogs: string | null };
   changes: ProposedChange[];
 }
@@ -111,6 +122,11 @@ export function parseChoicesFile(text: string): ChoicesFile | { error: string } 
     return { error: `the choices file is not JSON: ${e instanceof Error ? e.message : String(e)}` };
   }
   if (!isObject(doc)) return { error: "the choices file must be a JSON object" };
+  let filesFrom: FilesFrom | null = null;
+  if (doc.files_from !== undefined && doc.files_from !== null) {
+    if (!FILES_FROM.includes(doc.files_from as FilesFrom)) return { error: 'files_from must be "income" or "library"' };
+    filesFrom = doc.files_from as FilesFrom;
+  }
   const releases = { mb: null as string | null, discogs: null as string | null };
   if (doc.releases !== undefined) {
     if (!isObject(doc.releases)) return { error: "releases must be an object {mb, discogs}" };
@@ -147,7 +163,7 @@ export function parseChoicesFile(text: string): ChoicesFile | { error: string } 
     seen.add(key);
     changes.push({ path: c.path as string | null, field: c.field, value: c.value, source: c.source as TagChoiceSource, expect });
   }
-  return { releases, changes };
+  return { files_from: filesFrom, releases, changes };
 }
 
 // ---- the checks ------------------------------------------------------------------------

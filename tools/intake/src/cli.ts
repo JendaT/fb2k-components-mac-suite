@@ -43,7 +43,7 @@ commands:
   tags       (<root...>|--release-dir <abs>) [--offline|--refresh] [--mb <mbid>] [--discogs <id>]
                                                  compare tags with MusicBrainz, Discogs, spelling list
   tag-apply  (<root>|--release-dir <abs>) (--choices <file>
-             | --all-better [--fields F,...] [--mb <mbid>] [--discogs <id>]
+             | --all-better [--fields F,...] [--mb <mbid>] [--discogs <id>] [--files-from income|library]
              | --clear | --undo <undo_id> | --recover) [--remember-artist] [--offline]
                                                  store tag choices before placement; in the library,
                                                  write them (with undo), undo a write, or recover
@@ -79,16 +79,18 @@ interface AllOpts extends CommonOpts {
   rememberArtist: boolean;
   undo: string | null;
   recover: boolean;
+  filesFrom: string | null;
 }
 
 /** The options of `tags` and `tag-apply` that take one value, given once. */
-const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" | "fields" | "undo"> = {
+const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" | "fields" | "undo" | "filesFrom"> = {
   "--mb": "mb",
   "--discogs": "discogs",
   "--release-dir": "releaseDir",
   "--choices": "choices",
   "--fields": "fields",
   "--undo": "undo",
+  "--files-from": "filesFrom",
 };
 
 /** Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before dispatch). */
@@ -122,6 +124,7 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
     rememberArtist: false,
     undo: null,
     recover: false,
+    filesFrom: null,
   };
   const args: string[] = [];
   const errors: JsonError[] = [];

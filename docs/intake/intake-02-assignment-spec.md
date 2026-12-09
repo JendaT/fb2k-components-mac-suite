@@ -503,6 +503,15 @@ behaviour as built; constants are named with their file under
   (`bad_path`, `unknown_field`, `not_writable`, `bad_expect`, `conflict`).
 - An explicit choice (a choices file, `source` any candidate's or `user`
   for a typed value) is applied as given, whatever its hint.
+- **Stale comparisons** (amendment 004, Q10 a): the caller states which
+  files its comparison showed, `files_from` in the choices file or
+  `--files-from income|library` with `--all-better`. When the release's
+  files are no longer there (placed since the window compared the income
+  copy), the call is `E_BAD_STATUS` and nothing is stored or written. Not
+  stated: the release's current state decides. A status change between
+  addressing and the lock within one call is always `E_BAD_STATUS`; a root
+  placed while `--all-better` compared is never written in the library
+  instead.
 
 ### Working defaults
 
@@ -666,7 +675,8 @@ the tag helper never uses it. No `-I` is added. mutagen comes with beets.
   Never taken by `tags`, `status`, `version`, `income`, `collections` or
   any `--dry-run`. `tag-apply --all-better` lets it go while it compares
   (the lookups can wait minutes on the Discogs rate limit) and takes it
-  again before it checks and writes.
+  again before it checks and writes; a status that changed in between is
+  `E_BAD_STATUS`.
 - The file is one JSON line: host, the machine's hardware UUID
   (`IOPlatformUUID`), pid, the process start time, the command, a
   timestamp and a nonce. On this machine (same UUID, else same hostname) a

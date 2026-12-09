@@ -52,11 +52,13 @@ describe("tags and tag-apply in the command surface", () => {
     expect(twice.errors).toEqual([{ code: "E_BAD_ARGS", msg: "--mb given twice", path: null }]);
     const missing = JSON.parse(runCli(["tags", "--release-dir", "--json"], env).stdout);
     expect(missing.errors).toEqual([{ code: "E_BAD_ARGS", msg: "--release-dir needs an argument", path: null }]);
-    for (const opt of ["--choices", "--fields", "--undo"]) {
+    for (const opt of ["--choices", "--fields", "--undo", "--files-from"]) {
       const r = JSON.parse(runCli(["tag-apply", "itk_00000000", opt, "--json"], env).stdout);
       expect(r.errors).toEqual([{ code: "E_BAD_ARGS", msg: `${opt} needs an argument`, path: null }]);
     }
     const choicesTwice = JSON.parse(runCli(["tag-apply", "x", "--choices", "a", "--choices", "b", "--json"], env).stdout);
     expect(choicesTwice.errors).toEqual([{ code: "E_BAD_ARGS", msg: "--choices given twice", path: null }]);
+    const fromTwice = JSON.parse(runCli(["tag-apply", "x", "--all-better", "--files-from", "income", "--files-from", "library", "--json"], env).stdout);
+    expect(fromTwice.errors).toEqual([{ code: "E_BAD_ARGS", msg: "--files-from given twice", path: null }]);
   });
 });

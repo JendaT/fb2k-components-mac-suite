@@ -7,7 +7,8 @@
 // disc dir is handled and restored; the library form's checks; the album
 // lock; --all-better comparing with no lock held (another writer takes the
 // lock meanwhile, an edit made meanwhile is a conflict, a root placed
-// meanwhile gets the library write); addressing by --release-dir (by path,
+// meanwhile is E_BAD_STATUS); a stale comparison (files_from income on a
+// placed release) is E_BAD_STATUS; addressing by --release-dir (by path,
 // by hashes after a manual move) and by an id whose sidecar is gone.
 //
 // Logic cases use fake FLAC files (libwrite-helpers.ts: the audio_hash key is
@@ -604,7 +605,7 @@ describe("--all-better: the comparison runs with no album lock held", () => {
     expect(fakeTags(join(rel.dir, F3))).toMatchObject({ LABEL: ["Example Records"], MUSICBRAINZ_TRACKID: ["r-3"] });
   }, 30_000);
 
-  test("a root placed while it was compared gets the library write; one gone to placing is E_BAD_STATUS", async () => {
+  test("a root placed while it was compared is E_BAD_STATUS (nothing written or stored); one gone to placing too", async () => {
     /** A placed release turned back into an approved income root: its files copied into the root dir, the sidecar approved. */
     const approved = () => {
       const rel = placeRelease(w, BARE);
@@ -619,17 +620,23 @@ describe("--all-better: the comparison runs with no album lock held", () => {
     };
     /** The income root's audio files (the sidecar is the shim's to change). */
     const audio = (dir: string) => Object.fromEntries(Object.entries(snapshot(dir)).filter(([k]) => k !== ".intake.json"));
-    const { rel, setStatus } = approved();
-    const income = audio(rel.root!);
-    const lines = journal().length;
-    const r = await apply([rel.id], { allBetter: true }, fileTagIo(), { shim: slowShim(async () => setStatus("placed")) });
-    expect(r.errors).toEqual([]);
-    expect(r.reply).toMatchObject({ id: rel.id, root_path: rel.root, release_dir: rel.dir, mode: "written", undo_id: expect.stringMatching(UNDO_ID) });
-    expect(fakeTags(join(rel.dir, F1))).toMatchObject({ LABEL: ["Example Records"], MUSICBRAINZ_ALBUMID: [MBID] });
-    expect(audio(rel.root!)).toEqual(income); // the income copies untouched, no tag_choices stored
-    expect(readSidecar(rel.sidecarPath!)!.tag_choices).toBeUndefined();
-    expect(journal().slice(lines)).toEqual([expect.objectContaining({ event: "retagged", sidecar_id: rel.id, undo_id: r.reply.undo_id })]);
-    expect(readLockHolder(rel.id)).toBeNull();
+    // Amendment 004 Q10 a: a status change within one call is always E_BAD_STATUS, with or without --files-from.
+    for (const filesFrom of [null, "income"]) {
+      const { rel, setStatus } = approved();
+      const income = audio(rel.root!);
+      const library = snapshot(rel.dir);
+      const lines = journal().length;
+      const r = await apply([rel.id], { allBetter: true, filesFrom }, fileTagIo(), { shim: slowShim(async () => setStatus("placed")) });
+      expect(r.data).toBeNull();
+      expect(r.errors).toEqual([{
+        code: "E_BAD_STATUS", msg: "placed meanwhile (status placed): the release is in the library now; reopen the comparison", path: rel.root,
+      }]);
+      expect(snapshot(rel.dir)).toEqual(library); // the library copy untouched
+      expect(audio(rel.root!)).toEqual(income); // the income copies untouched, no tag_choices stored
+      expect(readSidecar(rel.sidecarPath!)!.tag_choices).toBeUndefined();
+      expect(journal()).toHaveLength(lines);
+      expect(readLockHolder(rel.id)).toBeNull();
+    }
 
     const gone = approved();
     const before = audio(gone.rel.root!);
@@ -639,6 +646,39 @@ describe("--all-better: the comparison runs with no album lock held", () => {
     expect(readSidecar(gone.rel.sidecarPath!)).toMatchObject({ status: "placing" });
     expect(readSidecar(gone.rel.sidecarPath!)!.tag_choices).toBeUndefined();
   }, 30_000);
+});
+
+// ---------------------------------------------------------------- stale comparisons
+
+describe("a stale comparison: files_from income on a placed release", () => {
+  const TITLE = { path: F1, field: "TITLE", source: "user", value: ["First"], expect: ["Frist"] };
+
+  test("choices file or --files-from: E_BAD_STATUS, nothing written, no undo record or journal line; library is written", async () => {
+    const rel = placeRelease(w, TAGS);
+    const before = snapshot(rel.dir);
+    const lines = journal().length;
+    const ids = undoIds();
+    const msg = "placed since the comparison: the release is in the library now; reopen the comparison";
+    for (const dryRun of [false, true]) {
+      const r = await apply([rel.id], { choices: choicesFile({ files_from: "income", changes: [TITLE] }), dryRun });
+      expect(r.data).toBeNull();
+      expect(r.errors).toEqual([{ code: "E_BAD_STATUS", msg, path: rel.root }]);
+      const ab = await apply([rel.id], { allBetter: true, filesFrom: "income", dryRun });
+      expect(ab.errors).toEqual([{ code: "E_BAD_STATUS", msg, path: rel.root }]);
+      // By --release-dir (no sidecar used): the path is the release dir.
+      const byDir = await apply([], { releaseDir: rel.dir, choices: choicesFile({ files_from: "income", changes: [TITLE] }), dryRun });
+      expect(byDir.errors).toEqual([{ code: "E_BAD_STATUS", msg, path: rel.dir }]);
+    }
+    expect(snapshot(rel.dir)).toEqual(before);
+    expect(journal()).toHaveLength(lines);
+    expect(undoIds()).toEqual(ids);
+    expect(readLockHolder(rel.id)).toBeNull();
+    // What the window showed is what is there: written.
+    const ok = await apply([rel.id], { choices: choicesFile({ files_from: "library", changes: [TITLE] }) });
+    expect(ok.errors).toEqual([]);
+    expect(ok.reply).toMatchObject({ mode: "written", undo_id: expect.stringMatching(UNDO_ID) });
+    expect(fakeTags(join(rel.dir, F1)).TITLE).toEqual(["First"]);
+  });
 });
 
 // ---------------------------------------------------------------- the CLI, real tag_io

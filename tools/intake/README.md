@@ -378,7 +378,7 @@ none of them: they are listed as skipped `weak_match`.
 
 ```bash
 bun run src/cli.ts tag-apply <id|root> --choices <file> --json
-bun run src/cli.ts tag-apply <id|root> --all-better [--fields TITLE,ALBUM] [--mb <mbid>] [--discogs <id>] --json
+bun run src/cli.ts tag-apply <id|root> --all-better [--fields TITLE,ALBUM] [--mb <mbid>] [--discogs <id>] [--files-from income|library] --json
 bun run src/cli.ts tag-apply <id|root> --clear --json            # before placement only
 bun run src/cli.ts tag-apply <id|root> --undo <undo_id> --json   # in the library only
 bun run src/cli.ts tag-apply <id|root> --recover --json
@@ -393,16 +393,18 @@ hash lookup. With it, `--all-better --dry-run` is a fast, offline preview.
 
 One release per call (one sidecar ref, or `--release-dir`, addressed as
 `tags` addresses it) and exactly one of the five forms. `E_BAD_ARGS`
-otherwise, and for `--fields`, `--mb` or `--discogs` without
-`--all-better`, `--remember-artist` without `--choices` or `--all-better`,
-an unknown `--fields` name, an undo id that is not `u_` and 12 hex digits.
+otherwise, and for `--fields`, `--mb`, `--discogs` or `--files-from`
+without `--all-better`, a `--files-from` other than `income` or `library`,
+`--remember-artist` without `--choices` or `--all-better`, an unknown
+`--fields` name, an undo id that is not `u_` and 12 hex digits.
 
 The choices file (`--choices`) is JSON. A malformed one (not JSON, a
 missing or mistyped key, an unknown `source`, an empty `changes`, one file
 and field named twice) is `E_BAD_ARGS`; an unreadable one `E_NOT_FOUND`.
 
 ```
-{ "releases": {"mb": "<mbid>" or null, "discogs": "<id>" or null},
+{ "files_from": "income" or "library",
+  "releases": {"mb": "<mbid>" or null, "discogs": "<id>" or null},
   "changes": [
     {"path": "cd1/01 Example Track.flac", "field": "TITLE", "source": "discogs",
      "value": ["Don't Stop"], "expect": ["Dont Stop"]},
@@ -423,6 +425,20 @@ and field named twice) is `E_BAD_ARGS`; an unreadable one `E_NOT_FOUND`.
   its own entry.
 - `releases` (optional) are the releases the dialog showed; they are
   stored with the choices.
+- `files_from` (optional): the `files_from` of the `tags` reply the dialog
+  showed. See "Stale comparisons" below.
+
+**Stale comparisons** (amendment 004, Q10): a caller that showed a
+comparison states which files it showed, `files_from` in the choices file
+or `--files-from` with `--all-better`, copied from the `tags` reply or the
+dry-run preview. When that is not where the release's files are now (the
+album was placed after the window compared its income copy), the call is
+`E_BAD_STATUS` ("reopen the comparison") and nothing is stored or written;
+a library form has run its recovery first. Without it, `tag-apply` acts on
+the release's current state. A status change between addressing and the
+album lock within one call (an execute that placed the root while
+`--all-better` compared) is always `E_BAD_STATUS`: the library copy is
+never written in its place.
 
 **Before placement** (`resolved`, `proposed`, `approved`): `--choices` and
 `--all-better` check the changes against the files' current tags and store
