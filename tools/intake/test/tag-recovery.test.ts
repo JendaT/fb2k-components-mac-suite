@@ -250,10 +250,10 @@ describe("every non-dry form recovers first", () => {
     expect(fakeTags(join(c.rel.dir, F2)).TITLE).toEqual(["Second (Again)"]);
     expect(tempDirsIn(c.rel.dir)).toEqual([]);
 
-    // --all-better: rolled back; then nothing better (no sources) is E_TAG_CONFLICT.
+    // --all-better: rolled back; then nothing better (no sources) is E_NO_CHANGES.
     c = await crashAt("swap_place", F2);
     const ab = await apply([c.rel.id], { allBetter: true });
-    expect(ab.errors[0]!.code).toBe("E_TAG_CONFLICT");
+    expect(ab.errors[0]!.code).toBe("E_NO_CHANGES");
     expect(snapshot(c.rel.dir)).toEqual(c.before);
 
     // --clear: rolled back; then refused (stored choices exist only before placement).

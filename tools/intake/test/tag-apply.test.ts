@@ -209,6 +209,31 @@ describe("storing", () => {
     expect(doc(sidecarPath).tag_choices).toEqual(stored!);
   });
 
+  test("E_NO_CHANGES (exit 2) when nothing applies and no skipped row is a conflict; one conflict row makes it E_TAG_CONFLICT", async () => {
+    const { id, sidecarPath } = logicRoot(w, keys(["a.flac", "b.flac"]));
+    const tagIo = fakeTagIo({ "a.flac": { fields: { TITLE: ["Now"] } }, "b.flac": { fields: { TITLE: ["Other"] } } });
+    const before = readFileSync(sidecarPath, "utf8");
+    const noConflict = [
+      { path: "zzz.flac", field: "TITLE", source: "user", value: ["X"], expect: [] },
+      { path: "a.flac", field: "COMMENT", source: "user", value: ["X"], expect: [] },
+      { path: null, field: "ALBUM", source: "user", value: ["X"], expect: [{ value: [], paths: ["a.flac"] }] },
+    ];
+    const r = await apply([id], { choices: choicesFile({ changes: noConflict }) }, { tagIo });
+    expect(r.exitCode).toBe(2);
+    expect(r.data).toBeNull();
+    expect(r.errors).toEqual([{
+      code: "E_NO_CHANGES",
+      msg: "nothing to apply: 3 change(s) skipped (zzz.flac TITLE: bad_path; a.flac COMMENT: unknown_field; album ALBUM: bad_expect)",
+      path: expect.any(String),
+    }]);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+    // The same set with one conflict row: E_TAG_CONFLICT.
+    const withConflict = [...noConflict, { path: "b.flac", field: "TITLE", source: "user", value: ["X"], expect: ["Then"] }];
+    const c = await apply([id], { choices: choicesFile({ changes: withConflict }) }, { tagIo });
+    expect(c.errors.map((e) => e.code)).toEqual(["E_TAG_CONFLICT"]);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(before);
+  });
+
   test("E_TAG_WRITER when the interpreter cannot start: nothing stored", async () => {
     const { id, sidecarPath } = logicRoot(w, keys(["a.flac"]));
     const broken = subprocessTagIo([join(w.tmp, "no-such-python"), TAG_IO_SCRIPT]);
@@ -447,7 +472,7 @@ describe("--all-better", () => {
     // Cold cache: no MusicBrainz request, nothing to take, nothing stored.
     const cold = await apply([id], { allBetter: true, offline: true }, { tagIo, shim, cacheDir });
     expect(shim.calls).toEqual([]);
-    expect(cold.errors.map((e) => e.code)).toEqual(["E_TAG_CONFLICT"]);
+    expect(cold.errors.map((e) => e.code)).toEqual(["E_NO_CHANGES"]);
     expect(readFileSync(sidecarPath, "utf8")).toBe(before);
     // An online dry run fills the cache (writes nothing else) ...
     const online = await apply([id], { allBetter: true, dryRun: true }, { tagIo, shim, cacheDir });
@@ -462,7 +487,7 @@ describe("--all-better", () => {
     expect(warm.reply.applied.map((a) => [a.path, a.field, a.after])).toEqual(online.reply.applied.map((a) => [a.path, a.field, a.after]));
   });
 
-  test("artist fields with --fields; canonical without it; nothing better: E_TAG_CONFLICT", async () => {
+  test("artist fields with --fields; canonical without it; nothing better: E_NO_CHANGES", async () => {
     const { id, sidecarPath } = logicRoot(w, keys(P));
     const tagIo = fakeTagIo({
       "01 A.flac": { fields: { ARTIST: ["example artist"], TITLE: ["Track 1"], TRACKNUMBER: ["1"] } },
@@ -479,7 +504,7 @@ describe("--all-better", () => {
     // Without --fields the artist rows are left out; only a canonical spelling is taken.
     const none = await apply([id], { allBetter: true }, { tagIo, shim });
     expect(none.exitCode).toBe(2);
-    expect(none.errors).toEqual([{ code: "E_TAG_CONFLICT", msg: "nothing to apply: the comparison has no better rows", path: expect.any(String) }]);
+    expect(none.errors).toEqual([{ code: "E_NO_CHANGES", msg: "nothing to apply: the comparison has no better rows", path: expect.any(String) }]);
     const spelling = join(w.tmp, `rules-canon-${++w.seq}`);
     writeRules(w, spelling);
     writeFileSync(join(spelling, "artist-spelling.yaml"), 'canonical: ["Exämple Ärtist"]\n');
@@ -510,11 +535,11 @@ describe("--all-better: a weak MusicBrainz search hit", () => {
   const searchRoot = () => logicRoot(w, keys(P), { identification: ident({ source: null, release_id: null }) });
   const dg = () => discogsDeps({ "/releases/42": () => json(discogsRelease(42, ["Our Song 1", "Our Song 2"])) }, join(w.tmp, `dg-${++w.seq}`));
 
-  test("above 0.25: nothing from MusicBrainz (no id fill); alone it is E_TAG_CONFLICT, nothing stored", async () => {
+  test("above 0.25: nothing from MusicBrainz (no id fill); alone it is E_NO_CHANGES, nothing stored", async () => {
     const { id, sidecarPath } = searchRoot();
     const before = readFileSync(sidecarPath, "utf8");
     const r = await apply([id], { allBetter: true }, { tagIo: ours(), shim: theirs(0.55) });
-    expect(r.errors).toEqual([{ code: "E_TAG_CONFLICT", msg: "nothing to apply: the comparison has no better rows", path: expect.any(String) }]);
+    expect(r.errors).toEqual([{ code: "E_NO_CHANGES", msg: "nothing to apply: the comparison has no better rows", path: expect.any(String) }]);
     expect(readFileSync(sidecarPath, "utf8")).toBe(before);
     // With Discogs: only its rows are taken, and no MusicBrainz release is recorded.
     const withDiscogs = await apply([id], { allBetter: true, discogs: "42" }, { tagIo: ours(), shim: theirs(0.55), ...dg() });
@@ -542,11 +567,11 @@ describe("--all-better: a weak MusicBrainz search hit", () => {
     expect([...new Set<string>(better)].sort()).toEqual([...MB_FILLS].sort());
     expect(shown[0]!.sources.find((s) => s.key === "mb")).toMatchObject({ release_id: MBID_OTHER, distance: 0.2, search: true });
 
-    // MusicBrainz alone: nothing to apply, every row it would have given listed weak_match.
+    // MusicBrainz alone: nothing to apply (E_NO_CHANGES: no conflict), every row it would have given listed weak_match.
     const alone = await apply([id], { allBetter: true }, { tagIo: ours(), shim: labelled(0.2) });
     expect(alone.exitCode).toBe(2);
     expect(alone.errors).toEqual([{
-      code: "E_TAG_CONFLICT",
+      code: "E_NO_CHANGES",
       msg: "nothing to apply: 5 change(s) skipped (album LABEL: weak_match; album CATALOGNUMBER: weak_match; album MUSICBRAINZ_ALBUMID: weak_match; " +
         "01 A.flac MUSICBRAINZ_TRACKID: weak_match; 02 B.flac MUSICBRAINZ_TRACKID: weak_match)",
       path: expect.any(String),

@@ -201,6 +201,27 @@ describe("library write", () => {
     expect(undoIds()).toEqual(ids);
   });
 
+  test("nothing applicable without a conflict (a not_writable file, an unknown field): E_NO_CHANGES; nothing copied, written or journaled", async () => {
+    const rel = placeRelease(w, TAGS, { keys: { [F3]: "fsha1:0123456789abcdef0123456789abcdef01234567" } });
+    const before = snapshot(rel.dir);
+    const lines = journal().length;
+    const ids = undoIds();
+    const r = await apply([rel.id], {
+      choices: choicesFile({ changes: [
+        { path: F3, field: "TITLE", source: "user", value: ["Third!"], expect: ["Third"] },
+        { path: null, field: "GENRE", source: "user", value: ["X"], expect: [] },
+      ] }),
+    });
+    expect(r.data).toBeNull();
+    expect(r.exitCode).toBe(2);
+    expect(r.errors).toEqual([{
+      code: "E_NO_CHANGES", msg: `nothing to apply: 2 change(s) skipped (${F3} TITLE: not_writable; album GENRE: unknown_field)`, path: rel.dir,
+    }]);
+    expect(snapshot(rel.dir)).toEqual(before);
+    expect(journal()).toHaveLength(lines);
+    expect(undoIds()).toEqual(ids);
+  });
+
   test("values already in place: written mode, no copy, no undo record, no journal line", async () => {
     const rel = placeRelease(w, TAGS);
     const before = snapshot(rel.dir);
@@ -229,6 +250,23 @@ describe("library write", () => {
     expect(fakeTags(join(rel.dir, F1)).TITLE).toEqual(["Edited"]); // the newer edit is kept
     expect(fakeTags(join(rel.dir, F2)).ALBUMARTIST).toEqual(["Example Artist"]);
     expect(undoRecord(rel.id, r.reply.undo_id!).files.map((f: { path: string }) => f.path)).toEqual([F2]);
+  });
+
+  test("every change found changed at write time: E_TAG_CONFLICT, nothing journaled, the edit kept", async () => {
+    const rel = placeRelease(w, TAGS);
+    libWriteHooks.at = (step, path) => {
+      if (step === "copy" && path === F1) editFakeTags(join(rel.dir, F1), { ...TAGS[F1], TITLE: ["Edited"] });
+    };
+    const lines = journal().length;
+    const ids = undoIds();
+    const r = await apply([rel.id], {
+      choices: choicesFile({ changes: [{ path: F1, field: "TITLE", source: "user", value: ["First"], expect: ["Frist"] }] }),
+    });
+    expect(r.data).toBeNull();
+    expect(r.errors).toEqual([{ code: "E_TAG_CONFLICT", msg: `nothing to apply: ${F1} TITLE: conflict`, path: rel.dir }]);
+    expect(fakeTags(join(rel.dir, F1)).TITLE).toEqual(["Edited"]);
+    expect(journal()).toHaveLength(lines);
+    expect(undoIds()).toEqual(ids);
   });
 });
 

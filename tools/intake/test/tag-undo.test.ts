@@ -1,7 +1,8 @@
 // `intake tag-apply --undo <undo_id>` (tag plan step 9, "Journal and undo";
 // src/commands-tagapply.ts, src/libwrite.ts): a round trip back to the
 // original tags with mtime kept; `changed_since` for a field edited since;
-// E_UNDO_CONFLICT when nothing applies; the wrong release, an unknown id, a
+// E_UNDO_CONFLICT when nothing applies for a changed field, E_NO_CHANGES
+// when nothing applies otherwise; the wrong release, an unknown id, a
 // malformed id and a record that is not done; undo of an execute-written
 // record (hand-made, and through a real execute under mutagen); the undo's
 // own record, so an undo can be undone; `retag_undone` journaled and
@@ -26,7 +27,7 @@ import { libWriteHooks } from "../src/libwrite.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
 import type { TagIoClient } from "../src/tagio.ts";
 import type { JournalRecord } from "../src/types.ts";
-import { listUndoRecords, readUndoRecord, undoAlbumDir, writeUndoRecord } from "../src/undo.ts";
+import { listUndoRecords, readUndoRecord, undoAlbumDir, writeUndoRecord, type UndoRecord } from "../src/undo.ts";
 import { SIDECAR_ID_RE } from "../src/util.ts";
 import {
   editFakeTags, fakeTags, fileTagIo, OLD_MTIME_S, placeRelease, snapshot, tempDirsIn, undoFiles, undoRoot, type Placed,
@@ -166,6 +167,20 @@ describe("tag-apply --undo", () => {
     expect(snapshot(rel.dir)).toEqual(before);
     expect(journal()).toHaveLength(lines);
     expect(undoRecord(undoId).undone_at).toBeUndefined();
+  });
+
+  test("nothing applicable and no field changed since (every file of the record gone from the release): E_NO_CHANGES", async () => {
+    const { rel, undoId } = await written();
+    const rec = undoRecord(undoId) as UndoRecord;
+    writeUndoRecord(w.journalPath, { ...rec, files: rec.files.map((f) => ({ ...f, path: `gone/${f.path}` })) });
+    const before = snapshot(rel.dir);
+    const lines = journal().length;
+    const r = await apply([rel.id], { undo: undoId });
+    expect(r.data).toBeNull();
+    expect(r.exitCode).toBe(2);
+    expect(r.errors).toEqual([{ code: "E_NO_CHANGES", msg: expect.stringContaining(`gone/${F1} TITLE: bad_path`), path: rel.dir }]);
+    expect(snapshot(rel.dir)).toEqual(before);
+    expect(journal()).toHaveLength(lines);
   });
 
   test("another album's record and an unknown id: E_NOT_FOUND (only the album's dir is looked in); a malformed id: E_BAD_ARGS; a record not done: E_BAD_ARGS", async () => {

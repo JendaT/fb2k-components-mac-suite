@@ -489,14 +489,25 @@ reasons:
 - `ambiguous`, `weak_match`: `--all-better` only (doc 02, "Apply-all").
 
 Exit codes: 0, also with `skipped` rows (a partial apply). 2 when nothing
-can be applied: `E_TAG_CONFLICT` (`E_UNDO_CONFLICT` for `--undo`; also
-"the comparison has no better rows" for `--all-better`), nothing stored or
-written. Doc 03 gives exit 2 `data: null`, so the skipped rows are listed in
-the error's message (`<path|album> <FIELD>: <reason>; ...`). The other exit
-2 errors: `E_LOCKED` (another intake process holds the album, past 5 s),
-`E_TAG_WRITER` (the helper or mutagen missing, or the write failed before
-anything changed), `E_TAG_CONFLICT` when a file's size or mtime changed
-between its copy and the swap (nothing changed), `E_VERIFY` (a copy's
+can be applied, nothing stored or written (only the recovery a library form
+runs first may have changed files):
+
+- `E_TAG_CONFLICT` (`E_UNDO_CONFLICT` for `--undo`): at least one skipped
+  row is `conflict` or `changed_since` (also found by the helper at write
+  time);
+- `E_NO_CHANGES`: any other case: `--all-better` found no better row ("the
+  comparison has no better rows"), or every change was skipped for another
+  reason (`ambiguous`, `weak_match`, `not_writable`, `bad_path`,
+  `unknown_field`, `bad_expect`).
+
+Exit 2 carries `data: null` (doc 03), so the skipped rows are listed in the
+error's message (`<path|album> <FIELD>: <reason>; ...`), for display only:
+to show why, re-read `tags --offline`.
+
+The other exit 2 errors: `E_LOCKED` (another intake process holds the
+album, past 5 s), `E_TAG_WRITER` (the helper or mutagen missing, or the
+write failed before anything changed), `E_TAG_CONFLICT` when a file's size
+or mtime changed between its copy and the swap (nothing changed), `E_VERIFY` (a copy's
 audio_hash, a failed swap or recovery; when the journal line was written,
 run `--recover`), `E_NOT_FOUND` (an unknown undo id or another album's, a
 dir not in the journal, a missing file, the choices file), `E_NO_TARGET`

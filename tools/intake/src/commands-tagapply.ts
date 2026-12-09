@@ -81,8 +81,9 @@
 //   `source: "undo"`. Journal `retag_undone`; the undone record gains
 //   `undone_at` and is kept. The undo's own write gets an undo record of
 //   its own (`undo_id` in the reply, `redo_id` in the journal), so an undo
-//   can be undone. `mode: "undone"`. Nothing applicable: E_UNDO_CONFLICT.
-//   Works for execute-written records as for library writes.
+//   can be undone. `mode: "undone"`. Nothing applicable: E_UNDO_CONFLICT
+//   or E_NO_CHANGES (see the reply below). Works for execute-written
+//   records as for library writes.
 // - `--recover`: recovery only, `mode: "recovered"`.
 // - `--clear`: E_BAD_STATUS after the recovery (stored choices exist only
 //   before placement).
@@ -118,9 +119,16 @@
 //   replaced_spellings, undo_id, issues}. `issues` is additive (amendment
 //   004 item), [] but for a dry run's `recovery_pending` or
 //   `write_in_progress`. Exit 0, also with skipped rows (a partial apply).
-//   When nothing can be applied: E_TAG_CONFLICT, or E_UNDO_CONFLICT for
-//   --undo (exit 2), nothing stored or written. Doc 03 gives exit 2 `data:
-//   null`, so the skipped rows are listed in the error's message
+// - Nothing applicable (amendment 004 item 7, Q2 b): exit 2, nothing
+//   stored or written (but the recovery a library form ran first).
+//   E_TAG_CONFLICT (E_UNDO_CONFLICT for --undo) when a skipped row is
+//   `conflict` or `changed_since` (also when the helper's compare-and-set
+//   found every change changed at write time); E_NO_CHANGES otherwise: no
+//   better row for --all-better, or every change skipped for another
+//   reason (ambiguous, weak_match, not_writable, bad_path, unknown_field,
+//   bad_expect). The swap's size/mtime check stays E_TAG_CONFLICT
+//   (libwrite.ts). Exit 2 carries `data: null` (doc 03), so the skipped
+//   rows are listed in the error's message, for display only
 //   (`<path|album> <FIELD>: <reason>; ...`).
 
 import { readFileSync } from "node:fs";
@@ -233,9 +241,27 @@ async function readTags(tagIo: TagIoClient, dir: string, files: readonly string[
   return new Map(reply.files.map((f) => [f.path, f]));
 }
 
-/** The skipped rows as the E_TAG_CONFLICT/E_UNDO_CONFLICT message lists them. */
+/** The skipped rows as the "nothing applicable" message lists them. */
 function skippedText(rows: readonly SkippedRow[]): string {
   return rows.map((r) => `${r.path ?? "album"} ${r.field}: ${r.reason}`).join("; ");
+}
+
+/** Skip reasons that make "nothing applicable" a conflict (amendment 004 Q2 b). */
+const CONFLICT_REASONS: ReadonlySet<SkippedRow["reason"]> = new Set<SkippedRow["reason"]>(["conflict", "changed_since"]);
+
+/**
+ * Nothing applicable (see the header): E_TAG_CONFLICT, or E_UNDO_CONFLICT
+ * for an undo, when a skipped row is a conflict; else E_NO_CHANGES.
+ */
+function nothingApplies(skipped: readonly SkippedRow[], undo: boolean, msg: string, path: string): CommandResult<null> {
+  const conflict = skipped.some((r) => CONFLICT_REASONS.has(r.reason));
+  return fail(conflict ? (undo ? "E_UNDO_CONFLICT" : "E_TAG_CONFLICT") : "E_NO_CHANGES", msg, path);
+}
+
+/** "nothing to apply: ..." for the changes a call proposed, all skipped (or none). */
+function nothingToApplyText(skipped: readonly SkippedRow[]): string {
+  const why = skipped.length > 0 ? `${skipped.length} change(s) skipped (${skippedText(skipped)})` : "the comparison has no better rows";
+  return `nothing to apply: ${why}`;
 }
 
 /**
@@ -520,11 +546,8 @@ async function storeLocked(root: RootRef, opts: TagApplyOpts, deps: TagApplyDeps
   const checked = validateChanges(proposed.proposed, { files, reads, albumIdFillOnly: opts.allBetter });
   reply.applied = checked.applied;
   reply.skipped = [...proposed.preSkipped, ...checked.skipped];
-  if (checked.stored.length === 0) {
-    // Doc 03: exit 2 carries `data: null`, so the skipped rows go into the message.
-    const why = reply.skipped.length > 0 ? `${reply.skipped.length} change(s) skipped (${skippedText(reply.skipped)})` : "the comparison has no better rows";
-    return fail("E_TAG_CONFLICT", `nothing to apply: ${why}`, root.dir);
-  }
+  // Doc 03: exit 2 carries `data: null`, so the skipped rows go into the message.
+  if (checked.stored.length === 0) return nothingApplies(reply.skipped, false, nothingToApplyText(reply.skipped), root.dir);
   const old = sc.tag_choices;
   sc.tag_choices = {
     made_at: isoLocal(), by: opts.allBetter ? "all-better" : "user", releases: proposed.releasesUsed, applied_at: null, changes: checked.stored,
@@ -654,7 +677,7 @@ async function libraryApply(
       const plan = undoChanges(record, release, reads);
       reply.applied = plan.applied;
       reply.skipped = plan.skipped;
-      if (plan.changes.length === 0) return fail("E_UNDO_CONFLICT", `nothing to undo: ${skippedText(plan.skipped) || "the record holds no change"}`, dir);
+      if (plan.changes.length === 0) return nothingApplies(plan.skipped, true, `nothing to undo: ${skippedText(plan.skipped) || "the record holds no change"}`, dir);
       if (opts.dryRun) return ok(reply);
       return await write(reads, plan.changes, record, null);
     }
@@ -664,10 +687,7 @@ async function libraryApply(
     const checked = validateChanges(proposed.proposed, { files: release.files, reads, albumIdFillOnly: opts.allBetter });
     reply.applied = checked.applied;
     reply.skipped = [...proposed.preSkipped, ...checked.skipped];
-    if (checked.stored.length === 0) {
-      const why = reply.skipped.length > 0 ? `${reply.skipped.length} change(s) skipped (${skippedText(reply.skipped)})` : "the comparison has no better rows";
-      return fail("E_TAG_CONFLICT", `nothing to apply: ${why}`, dir);
-    }
+    if (checked.stored.length === 0) return nothingApplies(reply.skipped, false, nothingToApplyText(reply.skipped), dir);
     // Spellings: remembered on the list in memory now (a dry run reports them), saved after the write.
     const spelling = p.remember ? rememberSpellings(checked.stored, p.rdir!, reply) : null;
     if (opts.dryRun) return ok(reply);
@@ -694,10 +714,7 @@ async function libraryApply(
       const [row] = reply.applied.splice(i, 1);
       reply.skipped.push({ path: c.path, field: c.field, scope: row!.scope, reason });
     }
-    if (reply.applied.length === 0) {
-      const code = undone ? "E_UNDO_CONFLICT" : "E_TAG_CONFLICT";
-      return fail(code, `nothing to ${undone ? "undo" : "apply"}: ${skippedText(reply.skipped)}`, dir);
-    }
+    if (reply.applied.length === 0) return nothingApplies(reply.skipped, undone !== null, `nothing to ${undone ? "undo" : "apply"}: ${skippedText(reply.skipped)}`, dir);
     reply.undo_id = result.undo_id;
     if (spelling) saveArtistSpelling(p.rdir!, spelling);
     return ok(reply);
