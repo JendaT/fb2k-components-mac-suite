@@ -994,6 +994,11 @@ TagMergeSummary TagReviewModel::merge(TagRelease release, MergeKind kind) {
         TagPick &p = it->second;
         const TagFieldRow *row = release.row(p.path, p.field);
         const TagCandidate *cand = row && isCandidateSource(p.source) ? row->candidate(p.source) : nullptr;
+        // An offline reply has no lookup sources at all: a MusicBrainz or
+        // Discogs pick is neither gone nor changed until the lookup's reply
+        // says so (the flow reads offline first after every write).
+        const bool sourceUnread = (p.source == TagSource::Mb && !release.mb.present) ||
+                                  (p.source == TagSource::Discogs && !release.discogs.present);
         if (p.applied) {
             const TagStoredChange *c = storedLive ? storedChange(stored, p.path, p.field) : nullptr;
             if (!c || c->value != p.value || c->source != p.source) {
@@ -1011,7 +1016,7 @@ TagMergeSummary TagReviewModel::merge(TagRelease release, MergeKind kind) {
             else if (!row->writable) why = TagPickCheck::NotWritable;
             else if (kind == MergeKind::Reopen) why = TagPickCheck::Placed;
             else if (row->current != p.seenCurrent) why = TagPickCheck::CurrentChanged;
-            else if (isCandidateSource(p.source)) {
+            else if (isCandidateSource(p.source) && !sourceUnread) {
                 if (!cand) {
                     if (p.hadSourceValue) why = TagPickCheck::SourceGone;
                 } else if (!p.hadSourceValue || cand->value != p.seenSourceValue) {
@@ -1025,9 +1030,11 @@ TagMergeSummary TagReviewModel::merge(TagRelease release, MergeKind kind) {
         }
         if (row) {
             p.seenCurrent = row->current;
-            p.hadSourceValue = cand != nullptr;
-            p.seenSourceValue = cand ? cand->value : TagValue();
-            if (cand && cand->value == p.value) p.hint = cand->hint;
+            if (!sourceUnread) {
+                p.hadSourceValue = cand != nullptr;
+                p.seenSourceValue = cand ? cand->value : TagValue();
+                if (cand && cand->value == p.value) p.hint = cand->hint;
+            }
         }
         s.kept++;
         ++it;

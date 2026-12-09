@@ -582,6 +582,44 @@ static void testMerge() {
     CHECK(m.pick(kT2, "TITLE")->check == TagPickCheck::None && m.pick(kT2, "TITLE")->value == TagValue({"Two (Remastered)"}),
           "picking again clears the mark");
 
+    // An offline re-read has no lookup sources: a MusicBrainz or Discogs
+    // pick is neither gone nor changed until a lookup's reply says so.
+    TagReviewModel off;
+    off.open(parsed(fixture()));
+    off.pickCandidate(kT2, "TITLE", TagSource::Mb);
+    off.pickCandidate("", "LABEL", TagSource::Discogs);
+    NSMutableArray *offline = fixture();
+    NSMutableArray *sources = [NSMutableArray array];
+    for (NSDictionary *src in entry(offline)[@"sources"]) {
+        if (![src[@"key"] isEqual:@"mb"] && ![src[@"key"] isEqual:@"discogs"]) [sources addObject:src];
+    }
+    entry(offline)[@"sources"] = sources;
+    for (NSMutableDictionary *a in entry(offline)[@"album"]) {
+        NSMutableArray *keep = [NSMutableArray array];
+        for (NSDictionary *c in a[@"candidates"]) {
+            if (![c[@"source"] isEqual:@"mb"] && ![c[@"source"] isEqual:@"discogs"]) [keep addObject:c];
+        }
+        a[@"candidates"] = keep;
+    }
+    for (NSMutableDictionary *t in entry(offline)[@"tracks"]) {
+        for (NSMutableDictionary *f in t[@"fields"]) {
+            NSMutableArray *keep = [NSMutableArray array];
+            for (NSDictionary *c in f[@"candidates"]) {
+                if (![c[@"source"] isEqual:@"mb"] && ![c[@"source"] isEqual:@"discogs"]) [keep addObject:c];
+            }
+            f[@"candidates"] = keep;
+        }
+    }
+    TagMergeSummary offSummary = off.merge(parsed(offline));
+    CHECK(offSummary.marked == 0 && off.pick(kT2, "TITLE")->check == TagPickCheck::None &&
+              off.pick("", "LABEL")->check == TagPickCheck::None,
+          "an offline re-read marks no lookup pick");
+    NSMutableArray *online = fixture();
+    trackField(online, 1, @"TITLE")[@"candidates"][0][@"value"] = [@[ @"Two (Remastered)" ] mutableCopy];
+    off.merge(parsed(online));
+    CHECK(off.pick(kT2, "TITLE")->check == TagPickCheck::SourceChanged && off.pick("", "LABEL")->check == TagPickCheck::None,
+          "the lookup's reply after it compares with the value the pick was made against");
+
     // Placement: the same relative paths in the library.
     NSMutableArray *placed = fixture();
     entry(placed)[@"files_from"] = @"library";
