@@ -7,7 +7,8 @@
 //  applied files each once, bad relative paths dropped, every file of the
 //  release by folder; keys built like the view's (NFC, then the mount
 //  alias table), so an entry matches in NFD, under a second mount of the
-//  share and through a share link, and nothing outside the release does.
+//  share and through a share link, and nothing outside the release does;
+//  a file's paths through the share links.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSettingsParse.mm
@@ -126,10 +127,46 @@ static void testTarget() {
     CHECK(!tagRereadMatches(t, ""), "an empty key never matches");
 }
 
+static void testLinkPaths() {
+    g_context = "link paths";
+    const std::string file = "/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album/01 One.wav";
+    const std::string rest = "/music.hq/Fixture Artist/" + kNfc + " Album/01 One.wav";
+    auto linksOf = [](const std::vector<std::pair<std::string, std::string>> &pairs) {
+        std::vector<ShareLinkRead> reads;
+        for (const auto &p : pairs) {
+            ShareLinkRead r;
+            r.linkPath = p.first;
+            r.rawTarget = p.second;
+            r.status = ShareLinkStatus::Link;
+            reads.push_back(r);
+        }
+        return MountAliases::build(mounts(), reads)->links();
+    };
+    const std::string viaLink = "file:///Users/x/Music/nas" + rest;
+    std::vector<std::string> p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music"}}));
+    CHECK(p.size() == 2 && p[0] == viaLink, "the file through the link");
+    CHECK(p.size() == 2 &&
+              p[1] == "file:///Users/x/Music/nas/music.hq/Fixture Artist/" + kNfd + " Album/01 One.wav",
+          "and in the other Unicode form");
+    p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music-1"}}));
+    CHECK(!p.empty() && p[0] == viaLink, "a link to the share's other mount");
+    p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/hq", "/Volumes/music/music.hq"}}));
+    CHECK(!p.empty() && p[0] == "file:///Users/x/Music/hq/Fixture Artist/" + kNfc + " Album/01 One.wav",
+          "a link into a folder of the share");
+    p = tagLinkPaths("/Volumes/music/A/x.wav", mounts(),
+                     linksOf({{"/Users/x/Music/nas", "/Volumes/music"}, {"/Users/x/Music/two", "/Volumes/music"}}));
+    CHECK(p == std::vector<std::string>({"file:///Users/x/Music/nas/A/x.wav", "file:///Users/x/Music/two/A/x.wav"}),
+          "two links, each once; an ASCII path has one form");
+    CHECK(tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/other", "/Users/x/Mirror"}})).empty(),
+          "a link that leads elsewhere: none");
+    CHECK(tagLinkPaths(file, mounts(), {}).empty(), "no links: none");
+}
+
 int main() {
     @autoreleasepool {
         testRelativePaths();
         testTarget();
+        testLinkPaths();
     }
     TEST_MAIN_END();
 }

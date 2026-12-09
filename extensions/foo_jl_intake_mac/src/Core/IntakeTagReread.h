@@ -31,9 +31,10 @@
 //  allFiles, an entry matches when its key lies under the folder's key.
 //
 //  `macFiles` keeps each file as the Mac side spells it (before the alias
-//  table), for the forms the flow adds beside the playlist entries: the
-//  canonical form (g_get_canonical_path) under each mount of the share the
-//  playlists already use, and the share-link form when one is in use. With
+//  table), for the forms the flow adds beside the playlist entries, so a
+//  file in no playlist is read too: the canonical form
+//  (g_get_canonical_path) when the playlists use its volume form, and each
+//  share-link form (tagLinkPaths) foobar2000 already has tags for. With
 //  allFiles the caller passes the files it knows (the window's tracks);
 //  the folder match still covers the rest.
 //
@@ -48,7 +49,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "IntakeSwapPlanner.h"  // LibraryPrefix
+#include "IntakeMountAliases.h"  // MountEntry, MountAliases::LinkEntry
+#include "IntakeSwapPlanner.h"   // LibraryPrefix
 
 namespace intake {
 
@@ -78,6 +80,14 @@ bool tagRereadMatches(const TagRereadTarget &target, std::string_view entryKey);
 // The release folder on the Mac side (the prefix pair forward), lexically
 // clean; "" when `releaseDir` is not an absolute path.
 std::string tagMacReleaseDir(std::string_view releaseDir, const LibraryPrefix &prefix);
+
+// `macFile` as each share link spells it ("file://<link>/..."), each once,
+// in both Unicode forms. A link leads to the file when its target is above it,
+// under any mount of the file's share (aliasMountPaths, linkFormFor). The
+// caller checks which of them foobar2000 knows: the others would be new
+// metadb entries.
+std::vector<std::string> tagLinkPaths(std::string_view macFile, const std::vector<MountEntry> &mounts,
+                                      const std::vector<MountAliases::LinkEntry> &links);
 
 // `path` is a usable path relative to the release: not empty, not
 // absolute, no "." or ".." segment, no empty segment.

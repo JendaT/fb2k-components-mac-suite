@@ -219,10 +219,11 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
   `E_BAD_ARGS`), a missing reply, or a recovery. The playlist entries are
   found by the view's match key, so mount twins, both Unicode forms and
   share links meet; a file in no playlist is converted to the volume form
-  the playlists use (200 ms in all). A `mac-volume://` entry the slow-volume
-  guard skipped is logged. Two limits: a file known only under a share link
-  and in no playlist has no handle to refresh, and the playlist walk runs on
-  the main thread (not measured on large playlists).
+  the playlists use (200 ms in all), and its share-link path is read when
+  foobar2000 already has tags for it (any other path would be a new,
+  duplicate entry). A `mac-volume://` entry the slow-volume guard skipped is
+  logged. One limit: the playlist walk runs on the main thread (not measured
+  on large playlists).
 
 ## Watching for changes (FSEvents)
 

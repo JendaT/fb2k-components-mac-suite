@@ -61,6 +61,22 @@ TagRereadTarget tagRereadTarget(std::string_view releaseDir, const std::vector<s
     return t;
 }
 
+std::vector<std::string> tagLinkPaths(std::string_view macFile, const std::vector<MountEntry> &mounts,
+                                      const std::vector<MountAliases::LinkEntry> &links) {
+    std::vector<std::string> out;
+    if (links.empty()) return out;
+    auto add = [&out](std::string path) {
+        if (!path.empty() && std::find(out.begin(), out.end(), path) == out.end()) out.push_back(std::move(path));
+    };
+    const std::vector<std::string> candidates = aliasMountPaths(mounts, macFile);
+    for (const MountAliases::LinkEntry &link : links) {
+        const std::string path = linkFormFor(candidates, {link}, {link.linkKey}).path;
+        add(path);
+        add(otherNormalizationForm(path));
+    }
+    return out;
+}
+
 bool tagRereadMatches(const TagRereadTarget &target, std::string_view entryKey) {
     if (entryKey.empty()) return false;
     if (target.fileKeys.count(std::string(entryKey))) return true;

@@ -27,7 +27,8 @@
 //     of the release) under every mount of the share, both Unicode forms
 //     and share links (Core IntakeTagReread); also the canonical form
 //     (g_get_canonical_path) of each file on a volume form the playlists
-//     already use; metadb_io_v2::load_info_async with load_info_force,
+//     already use, and its share-link forms foobar2000 has tags for;
+//     metadb_io_v2::load_info_async with load_info_force,
 //     background, delay UI, no error popups;
 //   - the playing track: playback_control's now playing against the write
 //     set; Stop and write stops playback;

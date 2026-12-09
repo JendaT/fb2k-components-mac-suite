@@ -164,10 +164,22 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
             if (seen.insert(items[i].get_ptr()).second) handles.add_item(items[i]);
         }
     }
+    auto db = metadb::get();
+    // A known file in no playlist, kept under a share link (the Media
+    // Library): its link form, only when foobar2000 already has its tags.
+    // Any other would be a new, duplicate metadb entry.
+    const CliPathMapping mapping = currentMapping(view.get());
+    for (const std::string &mac : target.macFiles) {
+        for (const std::string &link : tagLinkPaths(mac, mapping.mounts, mapping.links)) {
+            const metadb_handle_ptr handle = db->handle_create(link.c_str(), 0);
+            metadb_info_container::ptr info;
+            if (!handle.is_valid() || !handle->get_async_info_ref(info)) continue;
+            if (seen.insert(handle.get_ptr()).second) handles.add_item(handle);
+        }
+    }
     // The canonical form of each known file, on a volume form the
     // playlists already use (Swap's rule: never the plain file:// form,
     // which would add duplicate metadb entries).
-    auto db = metadb::get();
     const auto convertStart = std::chrono::steady_clock::now();
     for (const std::string &mac : target.macFiles) {
         if (std::chrono::steady_clock::now() - convertStart > kConvertBudget) {
