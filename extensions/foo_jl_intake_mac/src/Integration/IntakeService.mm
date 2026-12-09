@@ -155,12 +155,14 @@ public:
             // B14: the n/m of running execute and resume runs, from the
             // statuses this view shows (nothing unless a run is tracked).
             activityViewPublished(view);
-            // The tag review window: its root's status (main thread).
-            tagFlowViewPublished(view);
             // B13: the title-formatting fields read every view too (swapped
             // in on the main thread, refreshed there when they changed).
             fieldsPublishView(view);
+            const std::shared_ptr<const IntakeView> published = view;
             providerPublish(std::move(view), invalidateAll, reason == PublishReason::Load);
+            // The tag review flow, once the view is the current one: the open
+            // window's status, re-reads waiting for a first view (main thread).
+            tagFlowViewPublished(published);
         };
         ls.watchFolders = settings_.watchFolders;
         // B11: read at the first load (and every load start), so link-form

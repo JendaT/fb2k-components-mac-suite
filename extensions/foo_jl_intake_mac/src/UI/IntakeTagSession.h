@@ -153,6 +153,8 @@ struct TagSessionHost {
 
 #pragma mark Tests
 
+// The window is never put on screen (open:, another album asked for).
+@property (nonatomic) BOOL keepsWindowHidden;
 // The read budget and the 60 s report (defaults: IntakeTagAddress).
 @property (nonatomic) double readBudgetSeconds;
 @property (nonatomic) double reportSeconds;

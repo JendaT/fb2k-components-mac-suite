@@ -3,7 +3,7 @@
 //  foo_jl_intake_mac
 //
 //  The tag review session (UI/IntakeTagSession.h, tag plan Part 1 step 5)
-//  against the mock CLI (scenario `tags`), with the window offscreen and a
+//  against the mock CLI (scenario `tags`), with the window hidden and a
 //  host of the test's own: writes run through IntakeTagWriteRun with a run
 //  file in a temp folder, and the host records what the flow would do
 //  (tooltips, playback). Nothing real is touched.
@@ -185,6 +185,7 @@ struct Fixture {
         host->state = mock::setupState(scenario);
         host->out = mock::newDir("out");
         session = [[IntakeTagSession alloc] initWithHost:makeHost(host)];
+        session.keepsWindowHidden = YES;
         session.readLimits = [] {
             ProcessLimits l;
             l.termGraceSeconds = 1;
@@ -272,7 +273,27 @@ static void testOpen() {
     CHECK(f.window().allBetterButton.enabled, "Pick all better once the lookup replied");
     CHECK(f.window().progressLine == nil || f.window().stopButton.hidden, "no progress line when idle");
     f.close();
+    CHECK(!f.window().window.visible, "the test never puts the window on screen");
     CHECK(f.closed, "closed");
+
+    g_context = "quit";
+    Fixture q;
+    mock::writeFile(q.host->state + "/tags.offline.mode", "hang\n");
+    q.open(kResolved, "resolved");
+    CHECK(spinUntil([&] { return !calls(q.host->state, "tags").empty(); }, 10), "a read running");
+    g_prompts.clear();
+    [q.session closeForQuit];
+    CHECK(q.closed && q.session.closed && g_prompts.empty(), "quit closes without asking");
+    CHECK(!q.session.readRunning, "no read left");
+    mock::killLeftovers();
+
+    g_context = "close at once";
+    Fixture c;
+    c.open(kResolved, "resolved");
+    [c.window() closeWithoutAsking];  // the call is still waiting on the queue, or just started
+    spinFor(1.5);
+    CHECK(c.closed && !c.window().hasRelease && c.requestsOf(CliCommand::Tags) == 1, "nothing more after Close");
+    mock::killLeftovers();
 }
 
 static void testStop() {

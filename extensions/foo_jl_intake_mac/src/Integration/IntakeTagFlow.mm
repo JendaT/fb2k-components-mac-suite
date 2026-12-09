@@ -38,6 +38,9 @@ namespace {
 // The menu's 30 min: the status bar deadline and the stuck pid.
 constexpr int64_t kTagWriteDeadlineMs = 30LL * 60 * 1000;
 
+// The re-read's path conversions in all (main thread; Swap's budget).
+constexpr auto kConvertBudget = std::chrono::milliseconds(200);
+
 dispatch_queue_t flowQueue() {
     static dispatch_queue_t queue = [] {
         dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
@@ -70,6 +73,9 @@ struct FlowState {
     IntakeTagSession *session = nil;
     std::unique_ptr<RunningWrite> write;
     uint64_t writeSerial = 0;
+    // Re-reads waiting for the first view: a write an earlier session left
+    // is finished at startup, before the first load (no view, no keys).
+    std::vector<std::function<void()>> afterFirstView;
 };
 
 FlowState &flow() {
@@ -113,12 +119,16 @@ TagKeyFunction viewKey(std::shared_ptr<const IntakeView> view) {
 
 // --- the re-read of the written files (step 6) ---
 
-void rereadWritten(const TagWriteEnd &end, const RunningWrite &w) {
+void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const std::vector<std::string> &trackPaths) {
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (!view) return;
-    const std::string releaseDir = end.releaseDir.empty() ? w.releaseDir : end.releaseDir;
+    if (!view) {
+        logDebug("tag-apply: the re-read waits for the first load");
+        flow().afterFirstView.push_back([end, writeDir, trackPaths] { rereadWritten(end, writeDir, trackPaths); });
+        return;
+    }
+    const std::string releaseDir = end.releaseDir.empty() ? writeDir : end.releaseDir;
     const bool all = end.reread == TagReread::AllFiles;
-    const std::vector<std::string> &paths = all ? w.trackPaths : end.rereadPaths;
+    const std::vector<std::string> &paths = all ? trackPaths : end.rereadPaths;
     const TagRereadTarget target =
         tagRereadTarget(releaseDir, paths, all, serviceActionInfo().libraryPrefix, viewKey(view));
     if (!target.usable()) {
@@ -158,7 +168,13 @@ void rereadWritten(const TagWriteEnd &end, const RunningWrite &w) {
     // playlists already use (Swap's rule: never the plain file:// form,
     // which would add duplicate metadb entries).
     auto db = metadb::get();
+    const auto convertStart = std::chrono::steady_clock::now();
     for (const std::string &mac : target.macFiles) {
+        if (std::chrono::steady_clock::now() - convertStart > kConvertBudget) {
+            logInfo("tag-apply: the re-read's path conversions took too long; files in no playlist may show old tags "
+                    "until Reload info");
+            break;
+        }
         pfc::string8 canonical;
         try {
             filesystem::g_get_canonical_path(("file://" + mac).c_str(), canonical);
@@ -222,7 +238,7 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
         if (!end.rootTooltip.empty() && !w->id.empty()) {
             actionsSetRootTooltip(w->id, end.rootTooltip, baselineOf(w->id));
         }
-        if (end.reread != TagReread::None) rereadWritten(end, *w);
+        if (end.reread != TagReread::None) rereadWritten(end, w->releaseDir, w->trackPaths);
     } else {
         ActivityResult failed;
         failed.succeeded = false;
@@ -359,6 +375,8 @@ std::string startWrite(const TagWriteJob &job, std::function<void(const TagWrite
 }
 
 bool playingInWriteSet(const TagWriteJob &job) {
+    // A write that can't start is refused before it would stop playback.
+    if (!actionsWhyNotStartable().empty()) return false;
     metadb_handle_ptr playing;
     if (!playback_control::get()->get_now_playing(playing) || !playing.is_valid()) return false;
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
@@ -518,7 +536,11 @@ void tagFlowViewPublished(const std::shared_ptr<const IntakeView> &view) {
     if (!view) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         FlowState &f = flow();
-        if (f.stopped || !f.session || f.session.closed) return;
+        if (f.stopped) return;
+        std::vector<std::function<void()>> waiting = std::move(f.afterFirstView);
+        f.afterFirstView.clear();
+        for (const std::function<void()> &fn : waiting) fn();
+        if (!f.session || f.session.closed) return;
         const std::string id = f.session.address.id;
         if (id.empty()) return;
         const IntakeRecord *r = view->snapshot().recordForId(id);

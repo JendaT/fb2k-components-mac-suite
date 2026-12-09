@@ -45,6 +45,9 @@ struct RunningRead {
     bool slow = false;                           // past its 60 s report
     TagFilesFrom sent = TagFilesFrom::Unknown;   // the files_from the call stated (dry runs)
     std::string file;                            // Preview: its choices file, deleted when it ends
+    // Set by Stop and Close: a call still waiting on the queue never starts
+    // (cancelReadLane reaches only the ones already running).
+    std::shared_ptr<std::atomic<bool>> dropped = std::make_shared<std::atomic<bool>>(false);
 };
 
 // A finished read, parsed on the queue.
@@ -90,8 +93,10 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     IntakeTagReviewWindow *_window;
     TagSessionTarget _target;
     TagAddress _addr;
-    ProcessRunner _readRunner;    // offline reads and dry runs
-    ProcessRunner _lookupRunner;  // the lookups: Stop cancels this one only
+    // Shared with the blocks that start calls, so that the session itself is
+    // only ever released on the main thread (it owns the window).
+    std::shared_ptr<ProcessRunner> _readRunner;    // offline reads and dry runs
+    std::shared_ptr<ProcessRunner> _lookupRunner;  // the lookups: Stop cancels this one only
     std::vector<RunningRead> _running;
     uint64_t _serial;
     std::vector<CliRequest> _requests;
@@ -115,6 +120,8 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (instancetype)initWithHost:(TagSessionHost)host {
     if ((self = [super init])) {
         _host = std::move(host);
+        _readRunner = std::make_shared<ProcessRunner>();
+        _lookupRunner = std::make_shared<ProcessRunner>();
         _window = [[IntakeTagReviewWindow alloc] init];
         _window.delegate = self;
         _serial = 0;
@@ -175,7 +182,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
                                : target.library  ? [@"Edit library tags: " stringByAppendingString:title]
                                                  : [@"Review tags: " stringByAppendingString:title];
     if (!target.status.empty()) _flowStatus = target.status;
-    [_window showAndFocus];
+    if (!self.keepsWindowHidden) [_window showAndFocus];
     [self startRead:target.id.empty() ? TagCall::FolderRead : TagCall::OfflineRead];
 }
 
@@ -203,7 +210,10 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)startRead:(TagCall)call choices:(const std::string &)choices {
     auto refuse = [&](const std::string &line) {
         if (!choices.empty()) ::unlink(choices.c_str());
+        // A re-read that E_BAD_STATUS waits for isn't coming.
+        self->_pendingBadStatus = PendingBadStatus();
         [self showLine:line error:YES];
+        [self updateBlocks];
     };
     if (_closed) {
         if (!choices.empty()) ::unlink(choices.c_str());
@@ -249,15 +259,15 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     const uint64_t serial = run.serial;
     const TagReleaseRef ref{_addr.byAudio && call != TagCall::AudioLookup ? std::string() : _addr.id,
                             request.releaseDir.empty() ? _addr.releaseDir : request.releaseDir};
-    ProcessRunner *runner = tagCallOnLookupRunner(call) ? &_lookupRunner : &_readRunner;
+    const std::shared_ptr<ProcessRunner> runner = tagCallOnLookupRunner(call) ? _lookupRunner : _readRunner;
+    const std::shared_ptr<std::atomic<bool>> dropped = run.dropped;
     CliRunOptions options;
     options.limits = limits;
     auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
     auto sharedRequest = std::make_shared<const CliRequest>(request);
     __weak IntakeTagSession *weakSelf = self;
-    IntakeTagSession *keep = self;  // the runners live while the call starts
     dispatch_async(tagQueue(), ^{
-        (void)keep;
+        if (dropped->load()) return;
         std::string refusal;
         const bool started = startCliCommand(
             *runner, *sharedConfig, *sharedRequest, options, tagQueue(), nullptr,
@@ -304,6 +314,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     if (!it->file.empty()) ::unlink(it->file.c_str());
     _running.erase(it);
     if (call == TagCall::Lookup || call == TagCall::AudioLookup) _lookupDone = YES;
+    if (call == TagCall::OfflineRead || call == TagCall::FolderRead) _pendingBadStatus = PendingBadStatus();
     logError("tags: not started (" + why + ")");
     [self updateProgress];
     [self updateBlocks];
@@ -326,6 +337,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     if (envelope.outcome == CliOutcome::Ok) {
         if (isTagsCall(call)) {
             if (!reply.tags.ok) {
+                if (call == TagCall::OfflineRead) _pendingBadStatus = PendingBadStatus();
                 [self showLine:"Intake's reply could not be read: " + reply.tags.error error:YES];
             } else {
                 [self takeRelease:reply.tags.release from:call];
@@ -695,11 +707,14 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)anotherAlbumAsked {
     if (_closed) return;
     [self showLine:kTagAnotherAlbumNote error:NO];
-    [_window showAndFocus];
+    if (!self.keepsWindowHidden) [_window showAndFocus];
 }
 
 - (void)stopLookups {
-    _lookupRunner.cancelReadLane();
+    for (const RunningRead &r : _running) {
+        if (tagCallOnLookupRunner(r.call)) r.dropped->store(true);
+    }
+    _lookupRunner->cancelReadLane();
     const size_t before = _running.size();
     _running.erase(std::remove_if(_running.begin(), _running.end(),
                                   [](const RunningRead &r) { return tagCallOnLookupRunner(r.call); }),
@@ -710,8 +725,8 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 
 - (void)closeForQuit {
     if (!_closed) [_window closeWithoutAsking];
-    _readRunner.closeReadLane();
-    _lookupRunner.closeReadLane();
+    _readRunner->closeReadLane();
+    _lookupRunner->closeReadLane();
 }
 
 #pragma mark IntakeTagReviewWindowDelegate
@@ -786,9 +801,11 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)tagReviewWindowDidClose:(IntakeTagReviewWindow *)window {
     if (_closed) return;
     _closed = YES;
-    _readRunner.cancelReadLane();
-    _lookupRunner.cancelReadLane();
+    // Closed for good: what runs is killed, what waits never starts.
+    _readRunner->closeReadLane();
+    _lookupRunner->closeReadLane();
     for (const RunningRead &r : _running) {
+        r.dropped->store(true);
         if (!r.file.empty()) ::unlink(r.file.c_str());
     }
     _running.clear();
