@@ -426,7 +426,9 @@ and field named twice) is `E_BAD_ARGS`; an unreadable one `E_NOT_FOUND`.
   DATE, LABEL, CATALOGNUMBER, MUSICBRAINZ_ALBUMID, DISCOGS_RELEASE_ID);
   `expect` is the album's `current` list from `tags`, whose paths must
   cover every non-shadow file exactly once. Each file is checked against
-  its own entry.
+  its own entry. An album ID (the last two fields) from `mb`, `discogs` or
+  `canonical` fills only the files without one, and the others keep theirs
+  with no row; `user` overwrites, `value: []` removes.
 - `releases` (optional) are the releases the dialog showed; they are
   stored with the choices.
 - `files_from` (optional): the `files_from` of the `tags` reply the dialog

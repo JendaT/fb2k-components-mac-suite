@@ -648,6 +648,9 @@ first match wins:
 
 `INTAKE_BEETS_SHIM` (a full command) still overrides the shim's command;
 the tag helper never uses it. No `-I` is added. mutagen comes with beets.
+In a compiled build both scripts come from `INTAKE_SHIM_DIR` when set, else
+the bundle's `Resources/intake/shim`, else `shim/` beside the program
+(`tools/intake/README.md`, "Compiled build").
 
 ### Artist spelling list
 
