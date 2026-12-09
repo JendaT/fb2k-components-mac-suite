@@ -309,6 +309,7 @@ no token is passed by a consumer.
 | 005.4 (`doctor`) | **Accept** | The user's answer to add a requirements check. Read-only, no network; says why Python could not be read; the token is reported only as `ok`, `missing` or `file_mode`, never printed; `discogs_token_file` says where it goes. |
 | 005.5 (`features`) | **Accept** | An older CLI already lists `bootstrap` in `commands`; `bootstrap-safe` tells the new one apart, so a consumer never runs the old one. |
 | 005.6 (timeouts) | **Accept** | Plain call: `bootstrap` 15 minutes, killed at it and on quit; `doctor` read-only, 10 s; `init` mutating; writing rules files makes a command mutating. |
+| 005.8 (album IDs fill only, CR-005) | **Accept** | The user's answer on mixed album IDs: an ID from a source fills only the files without one, in every `tag-apply` form; a typed ID still overwrites. A file that keeps its ID gets no row. Doc only: CLI 0.4.0 does this already. |
 
 **Versioning:** `schema` remains **1**: `init`, `doctor`, `features` and
 the `E_NO_RULES` members are additive; `bootstrap`'s data was never
