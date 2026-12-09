@@ -78,7 +78,7 @@ repo, NOT here — it contains personal collection data).
 New sibling `/volume1/music/music.meta/` holding `intake-journal.ndjson`
 (append-only) and future sync-base snapshots. Deliberately a sibling of ALL
 `music.*` tiers — one journal for the whole share. Follows the existing
-`music.*` naming convention. **Needs Jenda's confirmation.**
+`music.*` naming convention. **Needs the user's confirmation.**
 
 ## Open TBDs (block execute stage, not resolver development)
 
