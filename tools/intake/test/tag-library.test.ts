@@ -452,7 +452,7 @@ describe("addressing", () => {
     renameSync(rel.dir, moved);
     const offline: JsonError[] = [];
     expect(await resolveReleases([], { releaseDir: moved, offline: true }, offline)).toEqual([]);
-    expect(offline[0]!.code).toBe("E_NOT_FOUND");
+    expect(offline[0]!.code).toBe("E_NOT_FOUND_OFFLINE"); // under the tier root: only the hash lookup could find it
 
     const choices = choicesFile({ changes: [{ path: F2, field: "TITLE", source: "user", value: ["Second (Moved)"], expect: ["Second"] }] });
     const byHashes = await apply([], { releaseDir: moved, choices });

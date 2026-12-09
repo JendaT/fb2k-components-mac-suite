@@ -27,11 +27,16 @@
 //      `.intake-tmp-*` dir skipped) and the latest record whose
 //      audio_hashes equal them (as a multiset) is taken. The files are then
 //      the hashed ones, each at its current relative path.
-//    - With --offline and no match by path: E_NOT_FOUND, saying the hash
-//      lookup was skipped. No match at all: E_NOT_FOUND. A library release
-//      intake never placed has no record, so it is out of v1 (question 2,
-//      working default; noRecordError below is the one place it is
-//      refused).
+//    - No match by path, for a dir outside every configured tier root:
+//      E_NOT_FOUND (no hash lookup there, with or without --offline). Under
+//      a tier root, the tier root is checked first (E_NO_TARGET when it
+//      cannot be used) and the dir must be there (E_NOT_FOUND). Then, with
+//      --offline: E_NOT_FOUND_OFFLINE (amendment 004, Q4): only the hash
+//      lookup, which --offline skips, could still find it, so a consumer can
+//      offer that lookup. No match by hashes either: E_NOT_FOUND. A library
+//      release intake never placed has no record, so it is out of v1
+//      (question 2, working default; noRecordError below is the one place
+//      it is refused).
 //
 // Which files a release resolves to:
 // - Before placement (a sidecar in any status but placing, placed and
@@ -238,9 +243,13 @@ function recoveryHint(dir: string): string {
   return tagTempIds(dir).length > 0 ? "; an interrupted tag write is owed recovery: run tag-apply --recover" : "";
 }
 
-/** The E_NOT_FOUND for a library dir intake has no record of (question 2: out of v1). */
-function noRecordError(dir: string, why: string): JsonError {
-  return { code: "E_NOT_FOUND", msg: `no journal record for this release dir (${why})${recoveryHint(dir)}`, path: dir };
+/**
+ * The E_NOT_FOUND for a library dir intake has no record of (question 2: out
+ * of v1), or E_NOT_FOUND_OFFLINE when only the skipped hash lookup could
+ * still find it.
+ */
+function noRecordError(dir: string, why: string, code: "E_NOT_FOUND" | "E_NOT_FOUND_OFFLINE" = "E_NOT_FOUND"): JsonError {
+  return { code, msg: `no journal record for this release dir (${why})${recoveryHint(dir)}`, path: dir };
 }
 
 /**
@@ -401,10 +410,7 @@ export async function resolveReleases(
       const files = await hashDir(dir);
       return files ? release(byPath, files, "path") : null;
     }
-    if (opts.offline) {
-      errors.push(noRecordError(dir, "none by path; the hash lookup was skipped (--offline)"));
-      return null;
-    }
+    // The tier root before the offline branch: E_NOT_FOUND_OFFLINE only where the hash lookup would run.
     const tier = tierOf(dir, tierDefs());
     if (!tier) {
       errors.push(noRecordError(dir, "none by path; no hash lookup outside the configured tier roots"));
@@ -417,6 +423,10 @@ export async function resolveReleases(
     }
     if (!isDir(dir)) {
       errors.push({ code: "E_NOT_FOUND", msg: "release dir not found", path: dir });
+      return null;
+    }
+    if (opts.offline) {
+      errors.push(noRecordError(dir, "none by path; the hash lookup was skipped (--offline)", "E_NOT_FOUND_OFFLINE"));
       return null;
     }
     // An interrupted write may have a file renamed aside: recover before hashing.

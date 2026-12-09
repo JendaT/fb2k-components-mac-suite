@@ -259,28 +259,37 @@ describe("--release-dir lookup", () => {
     ]);
   });
 
-  test("--offline skips the hash lookup: E_NOT_FOUND saying so, nothing hashed", async () => {
+  test("--offline skips the hash lookup: under a tier root E_NOT_FOUND_OFFLINE saying so, nothing hashed", async () => {
     const owner = nextId();
     record("placed", owner, join(tierRoot, "[Releases]", `Gone ${++seq}`));
     const moved = releaseDir(join(tierRoot, "Moved", `Here ${seq}`), plain());
     const spy = hashSpy();
     const { releases, errors } = await resolve1([], { releaseDir: moved, offline: true }, { hash: spy.hash });
     expect(releases).toEqual([]);
-    expect(errors).toEqual([{ code: "E_NOT_FOUND", msg: expect.stringContaining("the hash lookup was skipped (--offline)"), path: moved }]);
+    expect(errors).toEqual([{ code: "E_NOT_FOUND_OFFLINE", msg: expect.stringContaining("the hash lookup was skipped (--offline)"), path: moved }]);
     expect(spy.calls).toEqual([]);
     // Without --offline the same dir is found.
     expect((await resolve1([], { releaseDir: moved })).releases[0]?.found_by).toBe("hashes");
   });
 
-  test("no hash lookup outside the tier roots", async () => {
+  test("no hash lookup outside the tier roots: E_NOT_FOUND, also with --offline (the slow lookup would not find it either)", async () => {
     const owner = nextId();
     record("placed", owner, join(tierRoot, "[Releases]", `Away ${++seq}`));
     const outside = releaseDir(join(tmp, "outside-tiers", `Copy ${seq}`), plain());
     const spy = hashSpy();
-    const { releases, errors } = await resolve1([], { releaseDir: outside }, { hash: spy.hash });
-    expect(releases).toEqual([]);
-    expect(errors).toEqual([{ code: "E_NOT_FOUND", msg: expect.stringContaining("outside the configured tier roots"), path: outside }]);
+    for (const offline of [false, true]) {
+      const { releases, errors } = await resolve1([], { releaseDir: outside, offline }, { hash: spy.hash });
+      expect(releases).toEqual([]);
+      expect(errors).toEqual([{ code: "E_NOT_FOUND", msg: expect.stringContaining("outside the configured tier roots"), path: outside }]);
+    }
     expect(spy.calls).toEqual([]);
+  });
+
+  test("--offline under a tier root: a dir that is not there is E_NOT_FOUND, not E_NOT_FOUND_OFFLINE", async () => {
+    const missing = join(tierRoot, "Moved", `Not There ${++seq}`);
+    const { releases, errors } = await resolve1([], { releaseDir: missing, offline: true });
+    expect(releases).toEqual([]);
+    expect(errors).toEqual([{ code: "E_NOT_FOUND", msg: "release dir not found", path: missing }]);
   });
 
   test("no record by path or hashes: E_NOT_FOUND (a library release intake never placed)", async () => {
@@ -442,6 +451,9 @@ describe("unmounted tier, no journal", () => {
     const moved = releaseDir(join(tierRoot, "Moved", `Share ${seq}`), { "x/a.flac": TRACKS[0]! });
     const byHash = await resolve1([], { releaseDir: moved }, deps);
     expect(byHash.errors.map((e) => e.code)).toEqual(["E_NO_TARGET"]);
+    // --offline: the tier root is checked before the offline branch, so not E_NOT_FOUND_OFFLINE.
+    const offline = await resolve1([], { releaseDir: moved, offline: true }, deps);
+    expect(offline.errors.map((e) => e.code)).toEqual(["E_NO_TARGET"]);
     // Mounted: fine.
     expect((await resolve1([dir], {}, { mountFs: fakeShare(true) })).errors).toEqual([]);
   });

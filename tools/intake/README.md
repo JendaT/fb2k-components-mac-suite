@@ -351,7 +351,11 @@ root dirs; an id whose sidecar is gone is looked up in the journal.
 `--release-dir` never reads sidecars: it is refused at or under an income
 folder, and looked up in the journal by path, else (not with `--offline`,
 and only under a tier root) by its audio files' hashes, for a folder moved
-by hand. A release found through the journal (an id whose sidecar is gone,
+by hand. With `--offline`, a dir under a tier root that the path lookup
+does not find is `E_NOT_FOUND_OFFLINE`: only the hash lookup could still
+find it, so run again without `--offline`. Outside every tier root it is
+`E_NOT_FOUND` (no hash lookup there), and a tier root that cannot be used
+is `E_NO_TARGET`. A release found through the journal (an id whose sidecar is gone,
 every `--release-dir`) gets its files' keys by hashing them, also with
 `--offline`: every audio file is read, which is slow over SMB. Only files
 keyed `flacmd5:`, `mp3sha1:` or `pcmsha1:` are writable by `tag-apply`; the
@@ -526,7 +530,8 @@ write failed before anything changed), `E_TAG_CONFLICT` when a file's size
 or mtime changed between its copy and the swap (nothing changed), `E_VERIFY` (a copy's
 audio_hash, a failed swap or recovery; when the journal line was written,
 run `--recover`), `E_NOT_FOUND` (an unknown undo id or another album's, a
-dir not in the journal, a missing file, the choices file), `E_NO_TARGET`
+dir not in the journal, a missing file, the choices file),
+`E_NOT_FOUND_OFFLINE` (as for `tags`), `E_NO_TARGET`
 (the tier root is missing or not mounted), `E_NO_JOURNAL`, `E_BAD_STATUS`,
 `E_BAD_ARGS`, `E_NO_RULES`, `E_BAD_RULES` (a malformed
 `artist-spelling.yaml`).
