@@ -557,6 +557,12 @@ Alternative = {release_id, distance, title, date, country, format, catno, track_
   - a file that takes no tag writes (`not_writable`).
 - **Album changes:** `expect` is the album's `current` list as `tags`
   showed it. Each file is checked against its own entry.
+- **Album IDs fill only:** a MUSICBRAINZ_ALBUMID or DISCOGS_RELEASE_ID
+  change from `mb`, `discogs` or `canonical` sets only the files without
+  one. A file that had one when shown and has one now keeps it: no row and
+  no `conflict`, even when the two differ. `expect` still covers every
+  file, and a file that gained or lost its ID since is still a `conflict`.
+  `source: "user"` overwrites and `value: []` removes.
 - **`releases`:** the releases the window showed. They are stored with the
   choices.
 
@@ -611,10 +617,10 @@ depends on why nothing applied:
 - **`E_TAG_CONFLICT`** (`E_UNDO_CONFLICT` for `--undo`): at least one
   skipped change is `conflict` or `changed_since`, or a file changed during
   a library write. In that last case the write is rolled back as a whole.
-- **`E_NO_CHANGES`:** any other case. Either `--all-better` found no better
-  row, or every change was skipped for another reason (`ambiguous`,
+- **`E_NO_CHANGES`:** any other case. `--all-better` found no better row,
+  or each change was either skipped for another reason (`ambiguous`,
   `weak_match`, `not_writable`, `bad_path`, `unknown_field` or
-  `bad_expect`).
+  `bad_expect`) or an album ID with no file left to fill.
 
 `msg` lists the skipped rows for display only; consumers do not parse it.
 To show why, a consumer re-reads `tags --offline`.
@@ -1199,6 +1205,8 @@ amendment ("amendment 005 item N" elsewhere in this document).
   `bootstrap` 15 minutes, killed at it and on quit; writing rules files
   makes a command mutating; the write phases of `init` and `bootstrap`
   hold a stop signal.
+- **Item 8** — "Choices file" and "Nothing applicable": an album ID from a
+  source fills only the files without one (CR-005).
 
 Item 7 is this section and the status line. Item 2 changes behaviour for
 Terminal use (refusals before the walk, `E_IO`, refused arguments, no maps
