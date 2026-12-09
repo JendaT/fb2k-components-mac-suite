@@ -690,6 +690,30 @@ the tag helper never uses it. No `-I` is added. mutagen comes with beets.
 - The lock covers intake processes on one machine. If the CLI ever runs on
   the NAS too, the lock has to move next to the journal.
 
+### Timeout classes (amendment 004, Q3)
+
+The report budgets are the consumer's (doc 03 v1.3 "Timeouts"); the CLI
+sets none. How the tag commands are classified, and why:
+
+- **`tags` and `tag-apply --dry-run`: read-only, killable.** No lock, no
+  sidecar, journal or tag write; only cache files, each written to a temp
+  file and renamed. A consumer may kill them at its report budget: 60 s
+  with `--offline` when the release is addressed by its sidecar, 5 minutes
+  otherwise. They can be slow: one beets shim run
+  (`assign.shim_timeout_s`, default 180 s), Discogs requests at 1/s with up
+  to 2 minutes of 429 waits per call, the tag helper (5 minutes per run,
+  `TAG_IO_TIMEOUT_MS`), and a release found through the journal or by
+  `--release-dir` has every audio file hashed, also with `--offline`.
+- **`tag-apply` without `--dry-run`: mutating, never killed** by a consumer,
+  like `execute`, whatever its form. An interrupted library write is
+  recovered by the next non-dry `tag-apply` on that release; until then
+  `tags` reports `recovery_pending`.
+- **A kill** signals the command's process group. On SIGTERM, SIGINT or
+  SIGHUP during a helper run (unpack tool, beets shim, tag helper) the CLI
+  kills that helper's process group and waits up to 5 s for it
+  (`STOP_GRACE_MS`, `src/proc.ts`); doc 03 v1.3 has the consumer wait at
+  least 10 s before SIGKILL.
+
 ### Library writes
 
 `tag-apply` on a release in the library (`src/libwrite.ts`), under the

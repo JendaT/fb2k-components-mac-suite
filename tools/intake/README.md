@@ -545,6 +545,13 @@ then swaps it in: expect minutes per album (about 3 minutes for 5 FLAC
 tracks in the first test-share round), and slower reads on that share
 meanwhile.
 
+Time limits (amendment 004; doc 02, "Timeout classes"): `tags` and
+`tag-apply --dry-run` are read-only and may be killed at the caller's
+budget (60 s with `--offline` for a release addressed by its sidecar, 5
+minutes otherwise). `tag-apply` without `--dry-run` must not be killed: an
+interrupted library write waits for the next non-dry `tag-apply` to
+recover it.
+
 ## Development
 
 ```bash
