@@ -9,7 +9,7 @@
 Shows music intake status on SimPlaylist rows and runs intake steps from
 the context menu. New releases in your income folders can be reviewed,
 assigned, approved, placed into the library and cleaned up without leaving
-foobar2000.
+foobar2000, and their tags compared with MusicBrainz and Discogs.
 
 The component has no layout element. It registers a row decorator provider
 (`jl_row_decorator_provider`, `shared/jl_decorator_api.h`), and SimPlaylist
@@ -28,8 +28,9 @@ to library paths edits playlist entries, not files.
 - The intake command-line tool, answering `version --json` with
   `"schema": 1`. The component is written against CLI 0.3.0 and detects
   newer features by command. For example, Resume placement needs 0.2.1 or
-  later, the income folder list needs a CLI that offers `income`, and the
-  automatic scan one that offers `scan` and `income`.
+  later, the income folder list needs a CLI that offers `income`, the
+  automatic scan one that offers `scan` and `income`, and the tag review
+  one that offers `tags` and `tag-apply` (0.4.0).
 - bun, when the CLI path is the CLI's `cli.ts`.
 
 ## Setup
@@ -168,14 +169,20 @@ qualify. "(2 of 3)" in a title means it runs on only some of them.
 | Resume placement | `execute --resume` in the background | placing, when no run is going on it |
 | Swap to library paths | no CLI call: points the playlist rows at the library copies | placed and verified |
 | Delete local copy… | `gc` | placed and verified |
+| Review tags… | `tags`, then the [tag review](#tag-review) window | one release: resolved, proposed, approved |
+| Edit library tags… | the same, on the library files | one release: placed and verified, or cleaned up after placing |
+| Find intake record for this folder… | `tags --release-dir`, then the same window | rows of one album folder outside the income folders that no release owns |
 | Refresh intake status | a full reload; clears timeout errors from the tooltips | always |
 
 - An ellipsis means a dialog comes first. Reject and Delete local copy
   lose it when their confirmation is turned off.
 - Only one command runs at a time. While one runs, the other command items
   are disabled; during an Execute their titles say "(execute running)",
-  during an automatic scan "(scan running)". Swap to library paths and
-  Refresh stay available.
+  during an automatic scan "(scan running)", during a tag write "(tag
+  write running)". Swap to library paths, the tag items and Refresh stay
+  available.
+- The three tag items show only where they apply, and only with a CLI that
+  has the tag commands. They take one album at a time.
 - An Execute keeps running when foobar2000 quits. The next start picks it
   up again, with the swap and delete chosen in its sheet.
 - Propose on more than 4 releases (also the propose after an Assign and
@@ -198,6 +205,34 @@ How commands are run, timed out and watched is described in
 [`docs/runtime-notes.md`](docs/runtime-notes.md). The settings, including
 the ones not on the preferences page, are in
 [`docs/hidden-options.md`](docs/hidden-options.md).
+
+## Tag review
+
+Review tags… and Edit library tags… open a window with one row per tag
+field: the current value, what MusicBrainz, Discogs and your spelling list
+say, and the new value you pick. Not yet checked in the app.
+
+- **Hints.** Each value is marked better (green), worse (red), neutral
+  (grey) or different (orange), as the CLI judges it.
+- **Picking.** Click a value to pick it, click Current to take the pick
+  back, double-click or press Return to type one, right-click to pick a
+  whole column. Pick all better fills the rows you have not picked yet.
+  Preview… shows what would change, with the target folder.
+- **Before placement** Apply stores the picks and Execute writes them into
+  the library copies. **After placement** Apply writes them into the
+  library files at once, and Undo… takes a write back. Your download files
+  are never changed.
+- **The lookup** can take minutes. The current tags show at once; Stop ends
+  the lookup only.
+- **A write is never cut off**, also not by closing the window or quitting
+  foobar2000; the next start picks it up. If one hangs on a share that went
+  away, intake commands stay disabled until foobar2000 quits or that
+  process ends (after 30 minutes the menu titles name it).
+- **A write that was interrupted** shows "Finish the interrupted write" the
+  next time the window opens.
+- **Find intake record for this folder…** is for an album you moved after
+  placing it. If the folder itself is not known, "Look up by audio" hashes
+  its files and looks for them in intake's journal.
 
 ## Automatic scan
 
@@ -243,8 +278,9 @@ of running commands and those that ended in the last 10 seconds.
 
 - Shown: Propose, Assign, Approve, Reject, Execute (its check, the
   placement, and a placement picked up at start), Resume, Delete local copy
-  (and its file list reads), Swap to library paths, and the automatic scan
-  with the propose after it. Loads and Refresh are not.
+  (and its file list reads), Swap to library paths, tag writes ("Writing
+  tags of Artist – Album…"), and the automatic scan with the propose after
+  it. Loads, Refresh and tag lookups are not.
 - A command that failed for some albums shows as failed ("Assign failed: 1
   of 3 albums"), also when the propose after an assign succeeded. A propose
   in batches shows one line for all of them ("Propose failed: 3 of 49
