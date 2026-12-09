@@ -158,7 +158,7 @@ rules under Implementation notes), and
 `naming-variants-report.md` (evidence for the TBD decisions).
 Optional `--tree /volume1/music/music --prior-weight 0.3`: the legacy mp3
 tree can contribute artist priors at reduced weight (hoarding-era assignments
-are less curated) — **pending Jenda's decision**.
+are less curated) — **pending the user's decision**.
 
 ## Rules repo layout — Appendix A (private, Forgejo)
 
