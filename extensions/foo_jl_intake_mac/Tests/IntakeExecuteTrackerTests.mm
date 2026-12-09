@@ -7,7 +7,10 @@
 //  (adopt, finish, sweep, foreign files untouched), detached output parsing
 //  without an exit code, the resume "reverted_to_approved" rule, the tracker
 //  states, ProcessExitWatch, and an adopted run of the mock end to end (a
-//  real orphan process, so waitpid gets ECHILD as in production).
+//  real orphan process, so waitpid gets ECHILD as in production). Tag
+//  writes (tag plan "CLI calls"): the tagwrite- stem, its run file (form,
+//  one id or the release dir, the undo id, the label), the prefix and the
+//  command going together, and the leftover scan of both stems.
 //
 //  Hermetic: temp directories only (MockCliSupport.h), the mock with a
 //  fresh state directory, every wait bounded, leftovers swept.
@@ -881,6 +884,106 @@ static void testAdoptedMockRun() {
     CHECK(log.find("execute\titk_00000010\t--json\n") != std::string::npos, "calls.log: execute itk_00000010 --json");
 }
 
+// Tag writes: the tagwrite- stem and its run file.
+static void testTagWriteRuns() {
+    g_context = "tagwrite-runs";
+    std::string stem;
+    RunFileKind kind;
+    CHECK(parseRunFileName("tagwrite-20261209-101500-123.run", stem, kind) && kind == RunFileKind::Run &&
+              stem == "tagwrite-20261209-101500-123" && isTagWriteStem(stem) && isRunStem(stem),
+          "a tagwrite run file");
+    CHECK(!isTagWriteStem("execute-x") && isRunStem("execute-x"), "execute stems are not tag stems");
+    CHECK(!parseRunFileName("tagwrite-.json", stem, kind), "an empty token is not ours");
+    CHECK(!parseRunFileName("tagchoices-3.json", stem, kind), "the choices file is not a run file");
+    const auto now = std::chrono::system_clock::now();
+    const std::string fresh = newRunStem(now, kTagWriteRunPrefix);
+    CHECK(isTagWriteStem(fresh) && fresh.size() == std::string("tagwrite-YYYYMMDD-HHMMSS-mmm").size(),
+          "newRunStem with the tag prefix");
+    std::string dir = mock::newDir("tagstems");
+    const std::string first = uniqueRunStem(dir, now, kTagWriteRunPrefix);
+    mock::writeFile(dir + "/" + runFileName(first), "");
+    CHECK(uniqueRunStem(dir, now, kTagWriteRunPrefix) == first + "-2", "a taken tag stem gets -2");
+
+    for (TagWriteForm form : {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo, TagWriteForm::Clear,
+                              TagWriteForm::Recover}) {
+        TagWriteForm back = TagWriteForm::Store;
+        CHECK(parseTagWriteFormWord(tagWriteFormWord(form), back) && back == form, tagWriteFormWord(form));
+    }
+    TagWriteForm ignored;
+    CHECK(!parseTagWriteFormWord("all-better", ignored), "no other form word");
+
+    RunFile f;
+    f.command = CliCommand::TagApply;
+    f.tagForm = TagWriteForm::Undo;
+    f.pid = 4242;
+    f.start = ProcessStartTime{1794791491, 5};
+    f.ids = {"itk_00000012"};
+    f.undoId = "u_000000120001";
+    f.label = "Fixture Artist â Fixture Album";
+    f.output = runOutputName("tagwrite-a");
+    const std::string text = formatRunFile(f);
+    CHECK(text.find("\"command\":\"tag-apply\"") != std::string::npos && text.find("\"form\":\"undo\"") != std::string::npos,
+          "command and form written");
+    RunFile back;
+    std::string error;
+    CHECK(parseRunFile(text, back, error) && back.command == CliCommand::TagApply && back.tagForm == TagWriteForm::Undo &&
+              back.ids == f.ids && back.undoId == f.undoId && back.label == f.label && back.releaseDir.empty(),
+          "a tag run file parses back");
+
+    f.tagForm = TagWriteForm::Write;
+    f.ids.clear();
+    f.releaseDir = "/Volumes/music/fixture-library/Fixture Artist/Fixture Album";
+    CHECK(parseRunFile(formatRunFile(f), back, error) && back.ids.empty() && back.releaseDir == f.releaseDir &&
+              back.undoId.empty(),
+          "by release dir, no undo id outside the undo form");
+    f.releaseDir.clear();
+    CHECK(!parseRunFile(formatRunFile(f), back, error) && error.find("ids") != std::string::npos,
+          "neither an id nor a release dir");
+    f.ids = {"itk_00000012", "itk_00000013"};
+    CHECK(!parseRunFile(formatRunFile(f), back, error), "two ids: one release only");
+    f.ids = {"itk_00000012"};
+    f.output = runOutputName("execute-a");
+    CHECK(!parseRunFile(formatRunFile(f), back, error) && error.find("execute-") != std::string::npos,
+          "a tag-apply run naming an execute- output");
+    RunFile ex = sampleRun(4242, ProcessStartTime{1794791491, 5}, "tagwrite-b");
+    CHECK(!parseRunFile(formatRunFile(ex), back, error) && error.find("tagwrite-") != std::string::npos,
+          "an execute run naming a tagwrite- output");
+    const char *kTag = R"({"format":1,"command":"tag-apply","form":"write","pid":4242,"start_sec":1794791491,)"
+                       R"("start_usec":5,"ids":["itk_00000012"],"output":"tagwrite-x.json"})";
+    CHECK(parseRunFile(kTag, back, error), "the base tag run parses");
+    CHECK(parseFails(withField(kTag, "form", "\"all-better\""), "form"), "an unknown form");
+    CHECK(parseFails(withField(kTag, "form", "3"), "form"), "a form that is not a string");
+    std::string relative = std::string(kTag);
+    relative.insert(relative.size() - 1, R"(,"release_dir":"music/x")");
+    CHECK(parseFails(relative, "release_dir"), "a relative release dir");
+
+    // The scan handles both stems; a tag run is adopted or finished as an
+    // execute run is, and keeps its fields.
+    std::string scanDir = mock::newDir("tagscan");
+    LivenessCheck live = [](pid_t pid, const ProcessStartTime &) { return pid == 4242; };
+    RunFile liveTag = f;
+    liveTag.output = runOutputName("tagwrite-live");
+    mock::writeFile(scanDir + "/tagwrite-live.run", formatRunFile(liveTag));
+    mock::writeFile(scanDir + "/tagwrite-live.json", "");
+    RunFile deadTag = f;
+    deadTag.pid = 4343;
+    deadTag.tagForm = TagWriteForm::Store;
+    deadTag.output = runOutputName("tagwrite-dead");
+    mock::writeFile(scanDir + "/tagwrite-dead.run", formatRunFile(deadTag));
+    mock::writeFile(scanDir + "/tagwrite-dead.json", "{\"ok\":true,\"data\":{},\"errors\":[]}");
+    mock::writeFile(scanDir + "/tagwrite-orphan.json", "{}");
+    mock::writeFile(scanDir + "/tagchoices-7.json", "{}");
+    LeftoverScan scan = scanLeftoverRuns(scanDir, live);
+    CHECK(scan.adopt.size() == 1 && scan.adopt[0].stem == "tagwrite-live" &&
+              scan.adopt[0].file.command == CliCommand::TagApply && scan.adopt[0].file.tagForm == TagWriteForm::Write,
+          "a live tag run is adopted");
+    CHECK(scan.finish.size() == 1 && scan.finish[0].stem == "tagwrite-dead" &&
+              scan.finish[0].file.tagForm == TagWriteForm::Store && !scan.finish[0].output.empty(),
+          "a dead tag run is finished with its output");
+    CHECK(scan.swept.size() == 1 && scan.swept[0] == "tagwrite-orphan.json", "an orphan tag output is swept");
+    CHECK(mock::fileExists(scanDir + "/tagchoices-7.json"), "a choices file is not the scan's");
+}
+
 int main() {
     @autoreleasepool {
         mock::trackedMutex();
@@ -900,6 +1003,7 @@ int main() {
         testTracker();
         testExitWatch();
         testAdoptedMockRun();
+        testTagWriteRuns();
         mock::killLeftovers();
         mock::removeTempRoot();
     }
