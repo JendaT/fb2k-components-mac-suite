@@ -93,6 +93,23 @@
 //  failed: …". Results carry no done/total. A scan's list item, and that of
 //  the propose after it, has no album detail (its label is an income, not
 //  an album).
+//  Tag review (tag plan "Status bar"), one album each, the flow begins and
+//  ends them (activityKindFor can't tell store from write); the count of a
+//  result is the `applied` rows:
+//     TagStore    "Storing tag picks for Artist – Album…", "Stored 12 tag picks for
+//                 Artist – Album", "Tag store failed: …"
+//     TagWrite    "Writing tags of Artist – Album…", "Wrote 12 tag changes to Artist –
+//                 Album", "Tag write failed: …"
+//     TagUndo     "Undoing tag changes on Artist – Album…", "Undid 12 tag changes on
+//                 Artist – Album", "Tag undo failed: …"
+//     TagClear    "Clearing tag picks for Artist – Album…", "Cleared tag picks for Artist
+//                 – Album", "Clear failed: …"
+//     TagRecover  "Finishing the interrupted tag write on Artist – Album…", "Finished
+//                 the interrupted tag write on …" (result kinds TagRecoverRolledBack:
+//                 "Rolled back the interrupted tag write on …", TagRecoverNothing:
+//                 "Nothing to finish on …"), "Recovery failed: …"
+//  A partial apply adds " (2 skipped)" (ActivityResult::skipped). Their list
+//  items have no album detail (the label is in the title).
 //  Labels are cut to kActivityLabelMaxBytes and reasons to
 //  kActivityReasonMaxBytes with "…", never inside a character and never
 //  inside a composed character sequence (CoreFoundation's
@@ -175,6 +192,17 @@ enum class ActivityKind {
     Swap,
     Scan,  // B12's background scan of one income folder (the label: its name)
     ScanThenPropose,  // the propose after a scan (rename() from Scan; the label stays the income)
+    // Tag review (tag plan "Status bar"): one album each, its label; the
+    // result's count is the `applied` rows, never albums.
+    TagStore,    // tag-apply --choices before placement
+    TagWrite,    // tag-apply --choices after placement
+    TagUndo,     // tag-apply --undo
+    TagClear,    // tag-apply --clear
+    TagRecover,  // tag-apply --recover ("Finished the interrupted tag write on …")
+    // Result kinds only (ActivityResult::kind) for a recover that rolled
+    // back, or found nothing owed (`recovered: null`).
+    TagRecoverRolledBack,
+    TagRecoverNothing,
 };
 
 enum class ActivityState {
@@ -227,6 +255,9 @@ struct ActivityResult {
     // The kind whose words the result uses, when not the entry's own (the
     // assign that failed before its propose: activityAfterAssign).
     std::optional<ActivityKind> kind;
+    // Tag kinds, succeeded: rows the CLI skipped (a partial apply), shown
+    // as " (2 skipped)".
+    size_t skipped = 0;
 };
 
 // The keys (see the top of this file).
@@ -319,6 +350,7 @@ private:
         ActivityState state = ActivityState::Running;
         std::string reason;   // failed, shortened
         std::string detail;   // failed, one line
+        size_t skipped = 0;   // tag kinds, succeeded: ActivityResult::skipped
         int64_t startedMs = 0;
         int64_t endedMs = 0;
         uint64_t endSeq = 0;  // order of the ends

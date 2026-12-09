@@ -14,7 +14,10 @@
 //  income's name as its label, "N new albums" only in a result that found
 //  some, no album detail); the propose after a scan (ScanThenPropose: the
 //  count while running, "Scanned <income>, proposed N albums", no album
-//  detail) and activityAfterScan.
+//  detail) and activityAfterScan. Tag review: the five tag kinds (the
+//  album's label while running, the applied rows in the result, " (N
+//  skipped)", the recover variants by result kind, the failed words, no
+//  album detail, the 30 min deadline).
 //
 
 #import <Foundation/Foundation.h>
@@ -790,8 +793,74 @@ static void testReadsResult() {
     CHECK(m.line(50)->icon == ActivityIcon::Cross, "with the cross");
 }
 
+// Tag plan "Status bar": the tag kinds.
+static void testTagKinds() {
+    g_context = "tag-kinds";
+    const std::string album = "Fixture Artist" + kDash + "Fixture Album";
+    CHECK(runningText(ActivityKind::TagStore, 1, album) == "Storing tag picks for " + album + kDots, "storing");
+    CHECK(runningText(ActivityKind::TagWrite, 1, album) == "Writing tags of " + album + kDots, "writing");
+    CHECK(runningText(ActivityKind::TagUndo, 1, album) == "Undoing tag changes on " + album + kDots, "undoing");
+    CHECK(runningText(ActivityKind::TagClear, 1, album) == "Clearing tag picks for " + album + kDots, "clearing");
+    CHECK(runningText(ActivityKind::TagRecover, 1, album) == "Finishing the interrupted tag write on " + album + kDots,
+          "finishing");
+
+    auto done = [&album](ActivityKind kind, size_t rows, ActivityResult r) {
+        ActivityModel m;
+        m.begin("k", kind, 1, album, 0);
+        m.end("k", r, 5, rows);
+        return lineText(m, 5);
+    };
+    const ActivityResult ok;
+    CHECK(done(ActivityKind::TagStore, 12, ok) == "Stored 12 tag picks for " + album, "stored");
+    CHECK(done(ActivityKind::TagStore, 1, ok) == "Stored 1 tag pick for " + album, "stored one");
+    CHECK(done(ActivityKind::TagWrite, 12, ok) == "Wrote 12 tag changes to " + album, "wrote");
+    CHECK(done(ActivityKind::TagUndo, 12, ok) == "Undid 12 tag changes on " + album, "undid");
+    CHECK(done(ActivityKind::TagClear, 0, ok) == "Cleared tag picks for " + album, "cleared");
+    CHECK(done(ActivityKind::TagRecover, 3, ok) == "Finished the interrupted tag write on " + album, "finished");
+    ActivityResult rolled;
+    rolled.kind = ActivityKind::TagRecoverRolledBack;
+    CHECK(done(ActivityKind::TagRecover, 3, rolled) == "Rolled back the interrupted tag write on " + album, "rolled back");
+    ActivityResult nothing;
+    nothing.kind = ActivityKind::TagRecoverNothing;
+    CHECK(done(ActivityKind::TagRecover, 0, nothing) == "Nothing to finish on " + album, "nothing owed");
+    ActivityResult partial;
+    partial.skipped = 2;
+    CHECK(done(ActivityKind::TagWrite, 10, partial) == "Wrote 10 tag changes to " + album + " (2 skipped)",
+          "a partial apply");
+
+    CHECK(done(ActivityKind::TagWrite, 0, failed("nothing to change")) == "Tag write failed: nothing to change",
+          "tag write failed");
+    CHECK(done(ActivityKind::TagStore, 0, failed("nothing to change")) == "Tag store failed: nothing to change",
+          "tag store failed");
+    CHECK(done(ActivityKind::TagUndo, 0, failed("x")) == "Tag undo failed: x", "undo failed");
+    CHECK(done(ActivityKind::TagClear, 0, failed("x")) == "Clear failed: x", "clear failed");
+    CHECK(done(ActivityKind::TagRecover, 0, failed("x")) == "Recovery failed: x", "recovery failed");
+    ActivityResult failedPartial = failed("x");
+    failedPartial.skipped = 2;
+    CHECK(done(ActivityKind::TagWrite, 0, failedPartial) == "Tag write failed: x", "no skipped count when it failed");
+
+    // No album detail: the label is in the title, the count is rows.
+    ActivityModel m;
+    m.begin("k", ActivityKind::TagWrite, 1, album, 0);
+    std::vector<ActivityItem> items = m.items(0);
+    CHECK(items.size() == 1 && items[0].detail.empty(), "running: no album detail");
+    m.end("k", ok, 1, 7);
+    items = m.items(1);
+    CHECK(items.size() == 1 && items[0].title == "Wrote 7 tag changes to " + album && items[0].detail.empty(),
+          "result: no album detail");
+
+    // The 30 min deadline: the entry ends failed, the call goes on.
+    ActivityModel d;
+    d.begin("w", ActivityKind::TagWrite, 1, album, 0);
+    d.deadline("w", 30 * 60 * 1000, failed("no answer within 30 min"));
+    d.prune(30 * 60 * 1000);
+    CHECK(lineText(d, 30 * 60 * 1000) == "Tag write failed: no answer within 30 min", "the deadline's result");
+    CHECK(!d.end("w", ok, 30 * 60 * 1000 + 5, 3), "an end after it is ignored");
+}
+
 int main() {
     @autoreleasepool {
+        testTagKinds();
         testKeys();
         testRunningTexts();
         testResultTexts();
