@@ -13,13 +13,22 @@
 //  Reads (IntakeTagFlowRules tagRequest; IntakeTagAddress budgets):
 //   - open: `tags --offline` (a folder: `tags --release-dir --offline`),
 //     then, when it ended with a reply or its 5 min kill, the lookup
-//     (`tags` with the window's releases as --mb and --discogs). Not after
-//     Stop or Close, and not after an exit 2. A window opened by Look up by
-//     audio reads without --offline (each read is a full one), so no
-//     second lookup follows. Every later offline read (Read again, a
-//     re-read after a write or an error, Reopen) is followed by the lookup
-//     the same way, so the source columns come back;
-//   - a release switch re-runs the lookup with the new --mb or --discogs;
+//     (`tags`). Not after Stop or Close, and not after an exit 2. A window
+//     opened by Look up by audio reads without --offline (each read is a
+//     full one), so no second lookup follows. Every later offline read
+//     (Read again, a re-read after a write or an error, Reopen) is followed
+//     by the lookup the same way, so the source columns come back;
+//   - an offline read replaces every read of the files that runs: the CLI
+//     reads the sidecar and the tags first and looks up after, so a lookup
+//     begun before a write or a placement answers with what was there
+//     before it, and that must not land on top of the newer reply. A write
+//     drops the lookup when it starts; it runs again when no re-read
+//     follows (E_LOCKED, a write that never started);
+//   - a release switch re-runs the lookup with the new --mb or --discogs.
+//     The id is kept while the window lives and goes with every later
+//     `tags` call and Pick all better. A release a reply merely shows is
+//     never sent back: an id turns off the CLI's search, its weak-match
+//     guard and its alternatives;
 //   - Preview and Pick all better: the dry runs (--offline), on the read
 //     runner; Pick all better once the lookup has replied or ended;
 //   - the lookup runner holds only the lookups (the lookup and Look up by
@@ -40,13 +49,18 @@
 //  the session then shows the result (IntakeTagFlowRules: tagAppliedPlan,
 //  tagErrorPlan), marks the applied picks and re-reads `tags --offline`
 //  (not after E_LOCKED). E_BAD_STATUS from Apply, Preview or Pick all
-//  better waits for that re-read (tagBadStatusPlan: stale, Reopen the
-//  comparison; placing, Apply off). Before a library write, an undo or a
-//  Finish the host says whether the playing track is in the write set:
-//  then "Stop playback and write tags?". Apply while the album's status
-//  moved since the last reply re-reads first and stops: you click again.
+//  better waits for that re-read (tagBadStatusPlan): stale, those three
+//  are off until Reopen the comparison has read it again; placing, Apply
+//  off. Before a library write, an undo or a Finish the host says whether
+//  the playing track is in the write set: then "Stop playback and write
+//  tags?". Apply while the album's status moved since the last reply
+//  re-reads first and stops: you click again. A reply from the library
+//  files after one from the download files marks every unapplied pick.
 //  Apply is off while the status is placing, new or rejected (from a
-//  reply or the flow's statusChanged:), until a re-read shows another.
+//  reply, a read's E_BAD_STATUS or the flow's statusChanged:). When the
+//  flow says the status left it, the session reads again by itself; the
+//  reply lifts it. While Apply waits for a read, every line under the
+//  table carries Reopen the comparison, so the way out is never hidden.
 //
 //  Main thread only.
 //
@@ -144,7 +158,8 @@ struct TagSessionHost {
 - (BOOL)shows:(const intake::TagSessionTarget &)target;
 
 // The flow: the root's status after a reload (the header says so when it
-// changed; Apply off on placing, new, rejected).
+// changed; Apply off on placing, new, rejected; a re-read when it leaves
+// those).
 - (void)statusChanged:(const std::string &)status;
 // The flow: another album was asked for while this one is busy.
 - (void)anotherAlbumAsked;

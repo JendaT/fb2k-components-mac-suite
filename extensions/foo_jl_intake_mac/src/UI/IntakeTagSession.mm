@@ -100,12 +100,12 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     std::vector<RunningRead> _running;
     uint64_t _serial;
     std::vector<CliRequest> _requests;
-    // The releases the window shows (--mb, --discogs of the lookups and of
-    // Pick all better): from the last reply that had them, or a switch.
-    std::string _mbRelease;
-    std::string _discogsRelease;
+    // The releases the user switched to under Other release (--mb and
+    // --discogs of every tags call and of Pick all better), "" for none.
+    // Never filled from a reply.
+    std::string _mbChosen;
+    std::string _discogsChosen;
     BOOL _lookupDone;      // the lookup replied or ended since the last one started
-    BOOL _reopenNext;      // the next offline read merges as Reopen
     BOOL _closed;
     BOOL _writeRunning;
     TagCall _writeCall;
@@ -113,8 +113,14 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     NSTimeInterval _writeStart;
     std::string _flowStatus;   // the root's status from the flow's last reload ("" unknown)
     std::string _statusBlock;  // Apply off: the status is one tag-apply refuses
-    BOOL _placing;             // Apply off: E_BAD_STATUS, then the re-read refused too
+    BOOL _placing;             // Apply off: a read was refused, the album is being placed
+    BOOL _rereadOwed;          // read again once no read or write is in the way: the status left those
+    BOOL _lookupOwed;          // a write dropped the lookup: run it again when no re-read follows the write
+    BOOL _reopenOwed;          // Apply, Preview, Pick all better off: placed since, Reopen has not read it yet
+    BOOL _reopening;           // Reopen or Read again asked: the next offline reply settles _reopenOwed
     PendingBadStatus _pendingBadStatus;
+    IntakeTagNotice *_notice;         // the one shown
+    IntakeTagNotice *_placingNotice;  // the last placing line
 }
 
 - (instancetype)initWithHost:(TagSessionHost)host {
@@ -190,8 +196,8 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 
 - (TagCallParams)params {
     TagCallParams p;
-    p.mbRelease = _mbRelease;
-    p.discogsRelease = _discogsRelease;
+    p.mbRelease = _mbChosen;
+    p.discogsRelease = _discogsChosen;
     p.filesFrom = _window.hasRelease ? filesFromWord(_window.model->release().filesFrom) : "";
     if (_host.incomeFolders) p.incomeFolders = _host.incomeFolders();
     return p;
@@ -219,6 +225,11 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         if (!choices.empty()) ::unlink(choices.c_str());
         return;
     }
+    const bool offlineRead = call == TagCall::OfflineRead || call == TagCall::FolderRead;
+    if (offlineRead) {
+        _rereadOwed = NO;
+        _lookupOwed = NO;
+    }
     CliConfig config;
     std::string why;
     if (!_host.config || !_host.config(config, why)) {
@@ -232,6 +243,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         return;
     }
     const CliRequest request = tagRequest(call, _addr, params);
+    if (offlineRead) [self dropFileReads];
     if (call == TagCall::Lookup || call == TagCall::AudioLookup) _lookupDone = NO;
     ProcessLimits limits = tagCallLimits(request, _readLimits);
     limits.budgetSeconds = _readBudgetSeconds;
@@ -319,6 +331,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     [self updateProgress];
     [self updateBlocks];
     [self showLine:"Intake could not start the call: " + why error:YES];
+    [self rereadIfOwed];
 }
 
 - (void)readEnded:(uint64_t)serial reply:(const ReadReply &)reply {
@@ -354,6 +367,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     }
     [self updateProgress];
     [self updateBlocks];
+    [self rereadIfOwed];
 }
 
 - (void)readFailed:(const RunningRead &)run envelope:(const EnvelopeResult &)envelope {
@@ -379,6 +393,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         [self startRead:TagCall::OfflineRead];
         return;
     }
+    if (plan.placing) _placing = YES;
     [self showPlan:plan];
     if (plan.startLookup) [self startLookup];
 }
@@ -402,21 +417,17 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     if (!release.id.empty()) _addr.id = release.id;
     const bool folderCall = call == TagCall::FolderRead || call == TagCall::AudioLookup;
     if (!release.releaseDir.empty() && !_addr.byAudio && !folderCall) _addr.releaseDir = release.releaseDir;
-    if (release.mb.present && isMbReleaseId(release.mb.releaseId)) _mbRelease = release.mb.releaseId;
-    if (release.discogs.present && isDiscogsReleaseId(release.discogs.releaseId)) {
-        _discogsRelease = release.discogs.releaseId;
-    }
     const bool offlineRead = call == TagCall::OfflineRead || call == TagCall::FolderRead;
     const std::string status = release.status;
-    TagReviewModel::MergeKind kind = TagReviewModel::MergeKind::Reread;
-    if (offlineRead && _reopenNext) {
-        kind = TagReviewModel::MergeKind::Reopen;
-        _reopenNext = NO;
-    }
     if (!_window.hasRelease) {
         [_window openRelease:std::move(release)];
     } else {
-        [_window mergeRelease:std::move(release) kind:kind];
+        // Placed since the last reply: the picks were made against the
+        // download files, so every unapplied one is marked.
+        const bool placed = _window.model->release().filesFrom == TagFilesFrom::Income &&
+                            release.filesFrom == TagFilesFrom::Library;
+        [_window mergeRelease:std::move(release)
+                         kind:placed ? TagReviewModel::MergeKind::Reopen : TagReviewModel::MergeKind::Reread];
     }
     if (!status.empty()) {
         _flowStatus = status;
@@ -424,6 +435,12 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     }
     _statusBlock = tagApplyBlockedByStatus(status);
     _placing = NO;
+    if (offlineRead && _reopening) {
+        _reopening = NO;
+        _reopenOwed = NO;
+    }
+    // Not true any more. A window that still waits keeps it for its button.
+    if (_notice && _notice == _placingNotice && ![self waitsForARead]) [self clearNotice];
     if (offlineRead && _pendingBadStatus.active) {
         const PendingBadStatus pending = _pendingBadStatus;
         _pendingBadStatus = PendingBadStatus();
@@ -458,8 +475,32 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 
 #pragma mark Lines
 
+// Apply is off until a read shows another status, or Reopen has read again.
+- (BOOL)waitsForARead {
+    return _reopenOwed || _placing || !_statusBlock.empty();
+}
+
+// While Apply waits for a read, a line with no button of its own gets
+// Reopen the comparison: it may have taken the place of the line that had
+// it (Stopped, a lookup's error, another album asked for).
+- (void)present:(IntakeTagNotice *)notice {
+    if ([self waitsForARead] && notice.buttonRequest == IntakeTagRequestNone) [self addReopen:notice];
+    _notice = notice;
+    [_window showNotice:notice];
+}
+
+- (void)addReopen:(IntakeTagNotice *)notice {
+    notice.buttonTitle = @"Reopen the comparison";
+    notice.buttonRequest = IntakeTagRequestReopen;
+}
+
+- (void)clearNotice {
+    _notice = nil;
+    [_window showNotice:nil];
+}
+
 - (void)showLine:(const std::string &)line error:(BOOL)error {
-    [_window showNotice:[IntakeTagNotice noticeWithText:NS(line) error:error]];
+    [self present:[IntakeTagNotice noticeWithText:NS(line) error:error]];
 }
 
 - (void)showPlan:(const TagErrorPlan &)plan {
@@ -471,22 +512,24 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         n.lines = lines;
     }
     if (plan.button == TagNoticeButton::Reopen) {
-        n.buttonTitle = @"Reopen the comparison";
-        n.buttonRequest = IntakeTagRequestReopen;
+        [self addReopen:n];
     } else if (plan.button == TagNoticeButton::LookUpByAudio) {
         n.buttonTitle = @"Look up by audio";
         n.buttonRequest = IntakeTagRequestLookUpByAudio;
     }
-    [_window showNotice:n];
+    if (plan.placing) _placingNotice = n;
+    [self present:n];
 }
 
 - (void)showBadStatus:(const TagBadStatusPlan &)p call:(TagCall)call {
+    if (p.applyBlocked) _placing = YES;
+    if (p.reopenFirst) _reopenOwed = YES;
     TagErrorPlan plan;
     plan.line = p.line;
     plan.detail = p.detail;
     plan.button = p.button;
+    plan.placing = p.applyBlocked;
     [self showPlan:plan];
-    if (p.applyBlocked) _placing = YES;
     if (p.rootTooltip && tagCallIsWrite(call) && _host.rootError && !_addr.id.empty()) {
         _host.rootError(_addr.id, "tag-apply: " + p.line);
     }
@@ -529,6 +572,10 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     if (!_statusBlock.empty()) [_window blockControls:IntakeTagControlApply reason:NS(_statusBlock)];
     if (_placing) {
         [_window blockControls:IntakeTagControlApply reason:@"Intake is placing this album now; read it again later"];
+    }
+    if (_reopenOwed) {
+        [_window blockControls:IntakeTagControlApply | IntakeTagControlPreview | IntakeTagControlAllBetter
+                        reason:@"This album was placed: reopen the comparison first"];
     }
     for (const RunningRead &r : _running) {
         if (r.call == TagCall::Preview || r.call == TagCall::AllBetter) {
@@ -647,7 +694,14 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     _writeCall = call;
     _writeForm = form;
     _writeStart = [self now];
-    [_window showNotice:nil];
+    // What reads the files now began before the write and would answer with
+    // what was there then, after the re-read that shows the write.
+    for (const RunningRead &r : _running) {
+        if (r.call == TagCall::Lookup) _lookupOwed = YES;
+        else if (isTagsCall(r.call)) _rereadOwed = YES;
+    }
+    [self dropFileReads];
+    [self clearNotice];
     [self updateProgress];
     [self updateBlocks];
 }
@@ -659,9 +713,10 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         [self showLine:"Intake could not start the call: " + outcome.notStarted error:YES];
         [self updateProgress];
         [self updateBlocks];
+        [self readAfterWrite];
         return;
     }
-    const EnvelopeResult &envelope = outcome.envelope;
+    const EnvelopeResult envelope = tagWriteEnvelope(outcome.envelope);
     if (envelope.outcome == CliOutcome::Ok) {
         if (call == TagCall::Apply) _window.model->markApplied(outcome.reply);
         if (outcome.end.firstWriteDone && _addr.byAudio) {
@@ -675,6 +730,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         [self updateProgress];
         [self updateBlocks];
         if (outcome.end.rereadTags) [self startRead:TagCall::OfflineRead];
+        [self readAfterWrite];
         return;
     }
     const TagErrorPlan plan = tagErrorPlan(call, form, envelope, _target.library && !_addr.id.empty());
@@ -691,6 +747,16 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     if (!plan.line.empty()) [self showPlan:plan];
     [self updateBlocks];
     if (plan.reread) [self startRead:TagCall::OfflineRead];
+    [self readAfterWrite];
+}
+
+// The reads the write dropped, where its own re-read didn't replace them
+// (E_LOCKED, a write that never started).
+- (void)readAfterWrite {
+    const BOOL lookup = _lookupOwed;
+    _lookupOwed = NO;
+    if (_rereadOwed) [self rereadIfOwed];
+    else if (lookup) [self startRead:TagCall::Lookup];
 }
 
 #pragma mark The flow
@@ -700,8 +766,32 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     _flowStatus = status;
     _window.liveStatus = NS(status);
     const std::string why = tagApplyBlockedByStatus(status);
-    if (!why.empty()) _statusBlock = why;  // a re-read that shows another status lifts it
+    if (!why.empty()) {
+        // What a lookup read before this must not lift the block.
+        if (_statusBlock.empty()) [self stopLookups];
+        _statusBlock = why;
+        _rereadOwed = NO;
+        [self updateProgress];
+    } else if (_placing || !_statusBlock.empty()) {
+        _rereadOwed = YES;  // its reply lifts the block, and says which files Apply is about
+    }
     [self updateBlocks];
+    [self rereadIfOwed];
+}
+
+// The status left the ones tag-apply refuses: read again, after the write
+// or the read that runs now (an offline read replaces a lookup).
+- (void)rereadIfOwed {
+    if (!_rereadOwed || _closed || _writeRunning) return;
+    for (const RunningRead &r : _running) {
+        if (!tagCallOnLookupRunner(r.call)) return;
+    }
+    [self startRead:[self rereadCall]];
+}
+
+// Find intake record's window before its first reply: by its folder still.
+- (TagCall)rereadCall {
+    return _window.hasRelease || !_addr.id.empty() ? TagCall::OfflineRead : TagCall::FolderRead;
 }
 
 - (void)anotherAlbumAsked {
@@ -721,6 +811,19 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
                    _running.end());
     _lookupDone = YES;
     if (before != _running.size()) logDebug("tags: the lookup was stopped");
+}
+
+// Every read of the files that runs now; its reply would be older than the
+// read that is about to start.
+- (void)dropFileReads {
+    [self stopLookups];
+    _running.erase(std::remove_if(_running.begin(), _running.end(),
+                                  [](const RunningRead &r) {
+                                      if (!isTagsCall(r.call)) return false;
+                                      r.dropped->store(true);
+                                      return true;
+                                  }),
+                   _running.end());
 }
 
 - (void)closeForQuit {
@@ -754,8 +857,10 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         case IntakeTagRequestClear: [self startWrite:TagCall::Clear undo:std::string()]; return;
         case IntakeTagRequestFinish: [self startWrite:TagCall::Recover undo:std::string()]; return;
         case IntakeTagRequestReadAgain:
-            [_window showNotice:nil];
-            [self startRead:TagCall::OfflineRead];
+        case IntakeTagRequestReopen:
+            [self clearNotice];
+            _reopening = YES;
+            [self startRead:[self rereadCall]];
             return;
         case IntakeTagRequestStop:
             [self stopLookups];
@@ -763,13 +868,8 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
             [self updateBlocks];
             [self showLine:kTagStoppedNote error:NO];
             return;
-        case IntakeTagRequestReopen:
-            [_window showNotice:nil];
-            _reopenNext = YES;
-            [self startRead:TagCall::OfflineRead];
-            return;
         case IntakeTagRequestLookUpByAudio:
-            [_window showNotice:nil];
+            [self clearNotice];
             [self startRead:TagCall::AudioLookup];
             return;
         case IntakeTagRequestNone: return;
@@ -784,17 +884,17 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     if (_closed) return;
     const std::string rid = releaseId.UTF8String ?: "";
     if (source == TagSource::Mb && isMbReleaseId(rid)) {
-        _mbRelease = rid;
+        _mbChosen = rid;
     } else if (source == TagSource::Discogs && isDiscogsReleaseId(rid)) {
-        _discogsRelease = rid;
+        _discogsChosen = rid;
     } else {
         return;
     }
-    // The lookup alone: an offline read can't name the new release (no
-    // --mb or --discogs without the lookup). In a window opened by Look up
+    // The lookup alone: the current tags haven't changed, and the CLI's
+    // caches may not have the new release yet. In a window opened by Look up
     // by audio it goes by the folder like every call there.
     [self stopLookups];
-    [_window showNotice:nil];
+    if (![self waitsForARead]) [self clearNotice];
     [self startRead:TagCall::Lookup];
 }
 

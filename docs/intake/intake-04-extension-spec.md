@@ -740,7 +740,9 @@ and the rules of what may be written are the CLI's.
   Each value carries the CLI's hint as a word in colour: better (green),
   worse (red), neutral (grey), different (orange), plus "+N" when other
   sources agree. An album field whose files disagree shows "N values", the
-  files in its tooltip. A file the CLI can't write is grey, with the reason.
+  files in its tooltip; its row expands into one line per value with its
+  files, which takes no pick. A file the CLI can't write is grey, with the
+  reason.
   Albums of more than 30 tracks start collapsed.
 - **Picking:** a click picks a value, a click on Current takes the pick
   back, double-click or Return types one (empty: the tag is removed; "; "
@@ -752,7 +754,11 @@ and the rules of what may be written are the CLI's.
   the CLI's rule.
 - **Reads:** opening runs `tags <id> --offline`, shown at once, then the
   lookup `tags <id>`. "Other release" runs only the lookup, with `--mb` or
-  `--discogs`. Preview is `tag-apply --choices <file> --dry-run --offline`,
+  `--discogs`; every later `tags` call of that window and Pick all better
+  name that release too. A release the reply merely shows is never sent
+  back: naming one turns off the CLI's search, its guard against weak
+  matches and the list of other releases. An offline read replaces the
+  lookup that runs. Preview is `tag-apply --choices <file> --dry-run --offline`,
   Pick all better `tag-apply --all-better --files-from <income|library>
   --dry-run --offline`. Two runners: one for lookups, one for offline reads
   and dry runs, so Stop ends only the lookup. Stopped shows at once; a late
@@ -766,7 +772,9 @@ and the rules of what may be written are the CLI's.
   (0600) and is deleted after the call. Before a library write the window
   asks "Stop playback and write tags?" when the playing track is one of the
   files to be written; undo and Finish ask likewise. A status that moved
-  since the last reply stops the Apply and reads again.
+  since the last reply stops the Apply and reads again. While the album is
+  being placed, new or rejected, Apply is off; when the status leaves those
+  the window reads again by itself.
 - **The lane:** a write holds the mutation lane until it exits and is never
   killed (see CLI invocation). A busy lane at Apply: "Another intake command
   is running (<why>): try again when it ends"; nothing is queued. A hung
@@ -775,12 +783,16 @@ and the rules of what may be written are the CLI's.
   next start, it is adopted and holds the lane again.
 - **After a write:** exit 0 shows what was done, the skipped rows with their
   reasons, a changed target folder and replaced spellings, then reads again
-  (`tags --offline`, then the lookup) and reloads the status. Exit 2 shows a
+  (`tags --offline`, then the lookup) and reloads the status. A lookup that
+  runs when a write starts is dropped, as it began with the old tags; a new
+  one follows the write. Exit 2 shows a
   line for the code, the CLI's `msg` under Details (never parsed), and reads
   again, except after `E_LOCKED`. `E_BAD_STATUS` is judged by that read: an
   album placed meanwhile shows "This album was placed after the comparison
-  was opened. Nothing was stored or written." and "Reopen the comparison",
-  which keeps the picks. No usable envelope: "The CLI ended without a reply.
+  was opened. Nothing was stored or written." and "Reopen the comparison".
+  The picks stay, marked for checking; Apply, Preview and Pick all better
+  are off until Reopen has read the album again. No usable envelope, or one
+  whose data is no `tag-apply` reply: "The CLI ended without a reply.
   The album may hold a half-done tag write." Closing the window doesn't stop
   a write; a write error's tooltip then tells.
 - **Re-read in foobar2000:** a write keeps the files' modification time, so
@@ -789,8 +801,9 @@ and the rules of what may be written are the CLI's.
   every file of the album after an unclear end or a recovery. The files are
   found in every playlist by the match key (both mounts of a share, both
   Unicode forms, share links); a file in no playlist gets its one canonical
-  form. Slow path conversions on the main thread are capped, and what was
-  not checked is logged.
+  form, and its share-link form where foobar2000 already has its tags. Slow
+  path conversions on the main thread are capped, and what was not checked
+  is logged.
 - **An interrupted session:** the write's run file (`tagwrite-<token>.run`)
   lets the next start adopt a write still running, with the lane and the
   status bar entry, or finish one that ended and re-read its files.

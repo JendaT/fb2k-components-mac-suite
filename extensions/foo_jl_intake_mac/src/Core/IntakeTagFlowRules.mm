@@ -115,13 +115,16 @@ CliRequest tagRequest(TagCall call, const TagAddress &addr, const TagCallParams 
     } else {
         r.ids.push_back(addr.id);
     }
+    // Every read of the comparison names the releases the user switched to:
+    // an offline one too, or it would answer with the default release.
+    if (r.command == CliCommand::Tags || call == TagCall::AllBetter) {
+        r.mbRelease = params.mbRelease;
+        r.discogsRelease = params.discogsRelease;
+    }
     switch (call) {
         case TagCall::OfflineRead:
         case TagCall::FolderRead: r.offline = !addr.byAudio || call == TagCall::FolderRead; break;
         case TagCall::Lookup:
-            r.mbRelease = params.mbRelease;
-            r.discogsRelease = params.discogsRelease;
-            break;
         case TagCall::AudioLookup: break;
         case TagCall::Preview:
             r.tagForm = TagApplyForm::Choices;
@@ -132,8 +135,6 @@ CliRequest tagRequest(TagCall call, const TagAddress &addr, const TagCallParams 
         case TagCall::AllBetter:
             r.tagForm = TagApplyForm::AllBetter;
             r.filesFrom = params.filesFrom;
-            r.mbRelease = params.mbRelease;
-            r.discogsRelease = params.discogsRelease;
             r.dryRun = true;
             r.offline = !addr.byAudio;
             break;
@@ -282,6 +283,8 @@ TagErrorPlan tagErrorPlan(TagCall call, TagWriteForm form, const EnvelopeResult 
     } else if (code == "E_BAD_STATUS") {
         // A read refused: the album is being placed (tags refuses placing).
         plan.line = kPlacingLine;
+        plan.placing = true;
+        plan.button = TagNoticeButton::Reopen;
     } else {
         plan.line = e ? renderError(*e) : envelope.detail;
     }
@@ -305,6 +308,7 @@ TagBadStatusPlan tagBadStatusPlan(TagCall call, TagFilesFrom sentFilesFrom, cons
         plan.line = kStaleLine;
         plan.button = TagNoticeButton::Reopen;
         plan.rootTooltip = false;
+        plan.reopenFirst = true;
         return plan;
     }
     // Another refusal (a status tag-apply refuses: the status line says
@@ -317,7 +321,14 @@ TagBadStatusPlan tagBadStatusPlan(TagCall call, TagFilesFrom sentFilesFrom, cons
 
 // --- the end of a write ---
 
-TagWriteEnd tagWriteEnd(TagWriteForm form, const EnvelopeResult &envelope, const std::string &label) {
+EnvelopeResult tagWriteEnvelope(const EnvelopeResult &envelope) {
+    if (envelope.outcome != CliOutcome::Ok) return envelope;
+    const TagApplyReply reply = parseTagApplyReply(envelope.data);
+    return reply.ok ? envelope : hostNoCli(reply.error);
+}
+
+TagWriteEnd tagWriteEnd(TagWriteForm form, const EnvelopeResult &given, const std::string &label) {
+    const EnvelopeResult envelope = tagWriteEnvelope(given);
     TagWriteEnd end;
     const std::string what = std::string("tag-apply (") + tagWriteFormWord(form) + ") on " + label;
     const bool library = tagFormIsLibrary(form);

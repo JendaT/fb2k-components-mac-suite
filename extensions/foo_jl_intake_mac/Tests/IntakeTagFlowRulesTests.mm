@@ -187,7 +187,7 @@ static void testRequests() {
     }
     g_context = "requests";
     CliRequest lookup = tagRequest(TagCall::Lookup, byId, params);
-    CHECK(lookup.mbRelease == kMb && lookup.discogsRelease == "12345", "the lookup names the window's releases");
+    CHECK(lookup.mbRelease == kMb && lookup.discogsRelease == "12345", "the lookup names the releases switched to");
     CliInvocation inv = build(lookup);
     CHECK(after(inv.arguments, "--mb") == kMb && after(inv.arguments, "--discogs") == "12345", "--mb and --discogs");
     CliRequest better = tagRequest(TagCall::AllBetter, byId, params);
@@ -195,6 +195,26 @@ static void testRequests() {
     CHECK(has(inv.arguments, "--all-better") && after(inv.arguments, "--files-from") == "library" &&
               has(inv.arguments, "--dry-run") && has(inv.arguments, "--offline") && after(inv.arguments, "--mb") == kMb,
           "Pick all better: --all-better --files-from --dry-run --offline with the releases");
+    // A switch goes with every read of the comparison, an offline one and
+    // one by folder too; never with Apply, Preview or the other writes.
+    for (TagCall call : {TagCall::OfflineRead, TagCall::Lookup, TagCall::FolderRead, TagCall::AudioLookup}) {
+        for (const TagAddress *addr : {&byId, &noId, &audio}) {
+            inv = build(tagRequest(call, *addr, params));
+            CHECK(after(inv.arguments, "--mb") == kMb && after(inv.arguments, "--discogs") == "12345",
+                  "a switched release goes with every tags call");
+        }
+    }
+    for (TagCall call : {TagCall::Preview, TagCall::Apply, TagCall::Clear, TagCall::Undo, TagCall::Recover}) {
+        inv = build(tagRequest(call, byId, params));
+        CHECK(!has(inv.arguments, "--mb") && !has(inv.arguments, "--discogs"), "and with no other");
+    }
+    TagCallParams none = params;
+    none.mbRelease.clear();
+    none.discogsRelease.clear();
+    for (TagCall call : {TagCall::OfflineRead, TagCall::Lookup, TagCall::AllBetter}) {
+        inv = build(tagRequest(call, byId, none));
+        CHECK(!has(inv.arguments, "--mb") && !has(inv.arguments, "--discogs"), "no switch: the CLI's own release");
+    }
     params.rememberArtist = true;
     inv = build(tagRequest(TagCall::Apply, byId, params));
     CHECK(after(inv.arguments, "--choices") == params.choicesFile && has(inv.arguments, "--remember-artist") &&
@@ -308,8 +328,9 @@ static void testErrors() {
     p = tagErrorPlan(TagCall::AllBetter, TagWriteForm::Store, failed("E_BAD_STATUS"), false);
     CHECK(p.decideByReread, "and Pick all better's");
     p = tagErrorPlan(TagCall::OfflineRead, TagWriteForm::Store, failed("E_BAD_STATUS"), false);
-    CHECK(!p.decideByReread && p.line == "Intake is placing this album now. Nothing was stored or written.",
-          "a read's E_BAD_STATUS: being placed");
+    CHECK(!p.decideByReread && p.line == "Intake is placing this album now. Nothing was stored or written." &&
+              p.placing && p.button == TagNoticeButton::Reopen,
+          "a read's E_BAD_STATUS: being placed, Reopen offered");
 
     // Dry runs: E_NO_CHANGES is a note.
     p = tagErrorPlan(TagCall::AllBetter, TagWriteForm::Store, failed("E_NO_CHANGES"), false);
@@ -345,14 +366,14 @@ static void testBadStatus() {
     const EnvelopeResult original = failed("E_BAD_STATUS", "files_from income no longer matches");
     TagBadStatusPlan p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, ok(nil), &placed);
     CHECK(p.line == "This album was placed after the comparison was opened. Nothing was stored or written." &&
-              p.button == TagNoticeButton::Reopen && !p.rootTooltip && !p.applyBlocked &&
+              p.button == TagNoticeButton::Reopen && !p.rootTooltip && !p.applyBlocked && p.reopenFirst &&
               p.detail.find("no longer matches") != std::string::npos,
-          "stale: Reopen, no tooltip");
+          "stale: Reopen first, no tooltip");
     p = tagBadStatusPlan(TagCall::Preview, TagFilesFrom::Income, original, ok(nil), &placed);
     CHECK(p.button == TagNoticeButton::Reopen && !p.rootTooltip, "Preview gets the same line and button");
     p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, failed("E_BAD_STATUS"), nullptr);
     CHECK(p.line == "Intake is placing this album now. Nothing was stored or written." &&
-              p.button == TagNoticeButton::Reopen && p.rootTooltip && p.applyBlocked,
+              p.button == TagNoticeButton::Reopen && p.rootTooltip && p.applyBlocked && !p.reopenFirst,
           "the re-read refused too: being placed, Apply off, tooltip");
     p = tagBadStatusPlan(TagCall::Apply, TagFilesFrom::Income, original, ok(nil), &income);
     CHECK(p.button == TagNoticeButton::None && p.rootTooltip && p.line.find("no longer matches") != std::string::npos,
@@ -409,6 +430,22 @@ static void testWriteEnd() {
           "no envelope: failed, every file re-read");
     e = tagWriteEnd(TagWriteForm::Store, noCli(), "A");
     CHECK(e.noReply && e.reread == TagReread::None && e.rereadTags, "a store without an envelope re-reads only tags");
+
+    // Exit 0 with data that is no tag-apply reply: files may be written.
+    for (id data in @[ @{}, @[], @"x", @{@"id" : @"itk_000a0009", @"applied" : @[]} ]) {
+        e = tagWriteEnd(TagWriteForm::Write, ok(data), "A");
+        CHECK(e.noReply && !e.activity.succeeded && e.activity.reason == "the CLI ended without a reply" &&
+                  e.reread == TagReread::AllFiles && e.rereadTags && !e.firstWriteDone &&
+                  e.rootTooltip == "tag-apply: the CLI ended without a reply",
+              "an unreadable reply ends like no envelope");
+    }
+    CHECK(tagWriteEnvelope(ok(json(kWritten))).outcome == CliOutcome::Ok &&
+              tagWriteEnvelope(failed("E_LOCKED")).outcome == CliOutcome::Failed,
+          "a readable reply and a failure stay as they are");
+    const EnvelopeResult unread = tagWriteEnvelope(ok(@{}));
+    CHECK(unread.outcome == CliOutcome::NoCli &&
+              tagErrorPlan(TagCall::Apply, TagWriteForm::Write, unread, true).rereadAllFiles,
+          "and the window's line is the one of a missing reply");
 
     CHECK(tagWriteReportLine(TagWriteForm::Write) ==
               "tag-apply: still writing after 10 s (library writes take minutes); not stopped",

@@ -15,9 +15,12 @@
 //  folder's old path, so neither the id nor an offline folder read would
 //  find it). Such a window leaves `--offline` out of every call. Offline:
 //  the open and every re-read, Preview, Pick all better. The lookup
-//  (`tags` without `--offline`, the window's releases as `--mb` and
-//  `--discogs`) and Look up by audio never are. A real `tag-apply` is
-//  always one of `--choices`, `--clear`, `--undo`, `--recover`.
+//  (`tags` without `--offline`) and Look up by audio never are. `--mb` and
+//  `--discogs` go with every `tags` call and Pick all better, only for a
+//  release the user switched to: without one the CLI takes its own
+//  (the identification's, or its search with the weak-match guard, and the
+//  search's alternatives). A real `tag-apply` is always one of `--choices`,
+//  `--clear`, `--undo`, `--recover`.
 //
 //  Errors (tagErrorPlan), by call and code; the window shows `line`, the
 //  CLI's msg under Details (shown, never parsed):
@@ -32,10 +35,12 @@
 //     waits for a re-read too; nothing else re-reads; no tooltip;
 //   - a read: the same lines where they apply, a folder lookup's own
 //     E_NOT_FOUND and E_NOT_FOUND_OFFLINE (Look up by audio offered), the
-//     broken spelling list (E_BAD_RULES); no re-read, no tooltip;
+//     broken spelling list (E_BAD_RULES), E_BAD_STATUS (the album is being
+//     placed: Apply off, Reopen offered); no re-read, no tooltip;
 //   - a write that left no usable envelope (E_NO_CLI: a signal from
-//     outside, empty or cut-off output, an adopted run found dead): "the
-//     CLI ended without a reply"; a library form re-reads every file, then
+//     outside, empty or cut-off output, an adopted run found dead), or one
+//     whose data is no tag-apply reply (tagWriteEnvelope): "the CLI ended
+//     without a reply"; a library form re-reads every file, then
 //     `tags --offline`; a store or clear re-reads `tags --offline`.
 //
 //  Thread-safety: pure functions.
@@ -60,7 +65,7 @@ namespace intake {
 
 enum class TagCall {
     OfflineRead,  // tags --offline: the open, every re-read, Read again
-    Lookup,       // tags with the lookups (--mb, --discogs: the window's releases)
+    Lookup,       // tags with the lookups
     FolderRead,   // tags --release-dir --offline: Find intake record for this folder…
     AudioLookup,  // tags --release-dir: Look up by audio
     Preview,      // tag-apply --choices --dry-run --offline
@@ -85,8 +90,8 @@ struct TagAddress {
 };
 
 struct TagCallParams {
-    std::string mbRelease;       // Lookup, AllBetter: the window's MusicBrainz release
-    std::string discogsRelease;  // Lookup, AllBetter: the window's Discogs release
+    std::string mbRelease;       // tags, AllBetter: the MusicBrainz release the user switched to, "" for none
+    std::string discogsRelease;  // tags, AllBetter: the Discogs release the user switched to, "" for none
     std::string filesFrom;       // AllBetter: income or library
     std::string choicesFile;     // Preview, Apply
     bool rememberArtist = false; // Apply
@@ -144,6 +149,7 @@ struct TagErrorPlan {
     bool rootTooltip = false;   // into RootErrorStore (writes only)
     bool decideByReread = false;// E_BAD_STATUS: the line waits for tagBadStatusPlan
     bool startLookup = false;   // the offline read timed out: the lookup starts anyway
+    bool placing = false;       // the album is being placed: Apply off until a read shows another status
     TagNoticeButton button = TagNoticeButton::None;
 };
 
@@ -157,13 +163,15 @@ TagErrorPlan tagErrorPlan(TagCall call, TagWriteForm form, const EnvelopeResult 
 // envelope and, when it was Ok, its release. Stale (files_from moved: the
 // album was placed after the comparison was opened) and placing (the
 // re-read failed with E_BAD_STATUS) offer Reopen; the stale one sets no
-// tooltip. `original` is the call's own envelope (its msg goes to Details).
+// tooltip, and Apply, Preview and Pick all better wait for the Reopen.
+// `original` is the call's own envelope (its msg goes to Details).
 struct TagBadStatusPlan {
     std::string line;
     std::string detail;
     TagNoticeButton button = TagNoticeButton::None;
     bool rootTooltip = false;  // writes only: not the stale case
     bool applyBlocked = false; // the album is being placed: Apply off until a re-read shows another status
+    bool reopenFirst = false;  // stale: Apply, Preview and Pick all better off until the Reopen
 };
 TagBadStatusPlan tagBadStatusPlan(TagCall call, TagFilesFrom sentFilesFrom, const EnvelopeResult &original,
                                   const EnvelopeResult &reread, const TagRelease *rereadRelease);
@@ -185,12 +193,17 @@ struct TagWriteEnd {
     std::string releaseDir;    // from the reply when it has one
     bool refreshStatus = true; // serviceRefreshAfterCommand
     bool rereadTags = true;    // tags --offline, when a window shows the album
-    bool noReply = false;      // no usable envelope
+    bool noReply = false;      // no usable envelope, or no usable reply in it (tagWriteEnvelope)
     bool firstWriteDone = false; // exit 0 of a write, undo or recover (a by-audio window goes by id after)
 };
 
-// `label`: "Artist – Album" for the lines. `reply` is parsed from the
-// envelope when it is Ok (parseTagApplyReply).
+// The envelope a write's end is judged by: `envelope`, or no envelope
+// (E_NO_CLI) when it is Ok but its data is no tag-apply reply. Files may
+// have been written, so it never reads as a success that changed nothing.
+EnvelopeResult tagWriteEnvelope(const EnvelopeResult &envelope);
+
+// `label`: "Artist – Album" for the lines. The reply is parsed from the
+// envelope when it is Ok (parseTagApplyReply), after tagWriteEnvelope.
 TagWriteEnd tagWriteEnd(TagWriteForm form, const EnvelopeResult &envelope, const std::string &label);
 
 // The window's note after a write that exited 0 ("After Apply"): what it

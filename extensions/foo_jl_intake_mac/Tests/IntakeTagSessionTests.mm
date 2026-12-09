@@ -11,7 +11,10 @@
 //     survives; Stop ends only the lookup ("Stopped", the late reply
 //     dropped); a hung offline read: the report line, the kill, then the
 //     lookup fills the window; a release switch re-runs the lookup with
-//     --mb;
+//     --mb, and every later tags call and Pick all better have it; without
+//     a switch none has;
+//   - a write during the lookup: that lookup is dropped, a fresh one
+//     follows the re-read, or E_LOCKED;
 //   - Pick all better fills unpicked rows (DATE ambiguous listed), then
 //     E_NO_CHANGES as a note; Preview's dry run;
 //   - store before placement (the choices file the mock saved), write
@@ -19,10 +22,12 @@
 //     clear, Finish (recovery_pending), write_in_progress;
 //   - the stale E_BAD_STATUS on Apply and on Preview with Reopen (picks
 //     carried, Apply "Write tags", no tooltip); E_BAD_STATUS while placing
-//     (Apply off, the tooltip), then approved again;
+//     (Apply off, the tooltip, a way out on every line), then approved
+//     again: read again without a click;
 //   - E_TAG_CONFLICT re-reads, E_NO_CHANGES sets no tooltip, E_LOCKED
 //     doesn't re-read, E_NO_TARGET on open and on Apply, E_NO_JOURNAL, an
-//     unknown code; a write that ends without a reply (garbage, empty);
+//     unknown code; a write that ends without a reply (garbage, empty, data
+//     that is no reply);
 //   - the lane busy at Apply; a status change before Apply; Close during a
 //     write (the host's end still comes); the playing track's prompt;
 //   - Find intake record: E_NOT_FOUND_OFFLINE, Look up by audio, then
@@ -417,6 +422,103 @@ static void testStore() {
     f.close();
 }
 
+static const char *const kOtherMb = "bbbbbbbb-0000-4000-8000-000000000003";
+
+static bool pickTitle(Fixture &f, const char *text) {
+    for (const TagTrack &t : f.model().release().tracks) {
+        if (!t.writable) continue;
+        const bool ok = f.window().model->pickTyped(t.path, "TITLE", text) == TagPickStatus::Ok;
+        [f.window() modelDidChange];
+        return ok;
+    }
+    return false;
+}
+
+static void testReleaseIds() {
+    g_context = "release ids";
+    Fixture f;
+    f.open(kResolved, "resolved");
+    CHECK(f.idle() && f.model().release().mb.present && f.model().release().discogs.present, "both releases shown");
+    f.request(IntakeTagRequestAllBetter);
+    CHECK(f.idle(), "Pick all better");
+    CHECK(pickTitle(f, "One"), "a pick");
+    mock::writeFile(f.host->state + "/tag-apply.next", "tags-03-stored\n");
+    f.request(IntakeTagRequestApply);
+    CHECK(f.idle() && f.host->jobs.size() == 1, "stored, read again");
+    CHECK(calls(f.host->state, "tags").size() == 4, "two reads, two lookups");
+    for (const char *command : {"tags", "tag-apply"}) {
+        for (const std::string &line : calls(f.host->state, command)) {
+            CHECK(!contains(line, "--mb") && !contains(line, "--discogs"),
+                  "a release only shown is never sent back");
+        }
+    }
+
+    g_context = "release ids after a switch";
+    [f.session tagReviewWindow:f.window() switchSource:TagSource::Mb toRelease:@(kOtherMb)];
+    CHECK(f.idle(), "the lookup");
+    const std::string mb = std::string("--mb\t") + kOtherMb;
+    size_t from = calls(f.host->state, "tags").size() - 1;
+    f.request(IntakeTagRequestAllBetter);
+    CHECK(f.idle() && contains(calls(f.host->state, "tag-apply").back(), mb), "Pick all better has it");
+    CHECK(pickTitle(f, "Two"), "another pick");
+    f.request(IntakeTagRequestApply);
+    CHECK(f.idle() && f.host->jobs.size() == 2, "stored again");
+    CHECK(!contains(calls(f.host->state, "tag-apply").back(), "--mb"), "Apply itself names it in the choices file");
+    f.request(IntakeTagRequestReadAgain);
+    CHECK(f.idle(), "Read again");
+    const std::vector<std::string> tagCalls = calls(f.host->state, "tags");
+    size_t offline = 0, online = 0;
+    for (size_t i = from; i < tagCalls.size(); i++) {
+        CHECK(contains(tagCalls[i], mb), "every read and lookup after the switch has it");
+        (contains(tagCalls[i], "--offline") ? offline : online)++;
+    }
+    CHECK(offline == 2 && online == 3, "the switch, after Apply, Read again");
+    f.close();
+}
+
+static void testLookupDuringWrite() {
+    g_context = "lookup during a write";
+    Fixture f;
+    mock::writeFile(f.host->state + "/tags.online.mode", "slow 4\n");
+    f.open(kResolved, "resolved");
+    CHECK(spinUntil([&] { return f.window().hasRelease && f.session.readRunning; }, 10), "offline in, lookup running");
+    CHECK(pickTitle(f, "One"), "a pick");
+    mock::writeFile(f.host->state + "/tag-apply.next", "tags-03-stored\n");
+    f.request(IntakeTagRequestApply);
+    CHECK(f.session.writeRunning && !f.session.readRunning, "the write drops the lookup begun before it");
+    unlink((f.host->state + "/tags.online.mode").c_str());
+    CHECK(f.idle(), "ends");
+    const std::vector<CliRequest> &r = f.session.requests;
+    CHECK(r.size() == 5 && r[1].command == CliCommand::Tags && !r[1].offline && r[2].command == CliCommand::TagApply &&
+              r[3].command == CliCommand::Tags && r[3].offline && r[4].command == CliCommand::Tags && !r[4].offline,
+          "the re-read, then a lookup of its own");
+    CHECK(f.model().release().choices.present && f.model().release().mb.present,
+          "the stored picks and the lookup's columns");
+    spinFor(4);
+    CHECK(f.model().release().choices.present && f.model().counts().picked > 0, "the old lookup's reply never lands");
+    f.close();
+
+    g_context = "lookup during a locked write";
+    Fixture l;
+    mock::writeFile(l.host->state + "/tags.online.mode", "slow 4\n");
+    l.open(kResolved, "resolved");
+    CHECK(spinUntil([&] { return l.window().hasRelease && l.session.readRunning; }, 10), "offline in, lookup running");
+    CHECK(pickTitle(l, "One"), "a pick");
+    l.host->laneBusy = "Another intake command is running (a scan): try again when it ends";
+    l.request(IntakeTagRequestApply);
+    CHECK(l.session.readRunning && l.requestsOf(CliCommand::Tags) == 2, "a write that doesn't start leaves the lookup");
+    l.host->laneBusy.clear();
+    mock::writeFile(l.host->state + "/tag-apply.mode", "exit2 E_LOCKED\n");
+    l.request(IntakeTagRequestApply);
+    CHECK(l.session.writeRunning && !l.session.readRunning, "this one drops it");
+    unlink((l.host->state + "/tags.online.mode").c_str());
+    CHECK(l.idle() && contains(l.notice(), "Album busy"), "E_LOCKED");
+    CHECK(l.requestsOf(CliCommand::Tags) == 3 && !l.lastRequest().offline && l.model().release().mb.present,
+          "no re-read, but the lookup again");
+    CHECK(l.model().hasUnappliedPicks(), "the pick is kept");
+    l.close();
+}
+
 static void testWriteUndo() {
     g_context = "write";
     Fixture f;
@@ -506,6 +608,16 @@ static void testClearRecoverInProgress() {
     w.close();
 }
 
+static void pickSomething(Fixture &f) {
+    for (const TagFieldRow &row : f.model().release().album) {
+        if (!row.candidates.empty() &&
+            f.window().model->pickCandidate("", row.field, row.candidates[0].source) == TagPickStatus::Ok) {
+            break;
+        }
+    }
+    [f.window() modelDidChange];
+}
+
 static void testStale() {
     g_context = "stale apply";
     Fixture f;
@@ -528,12 +640,25 @@ static void testStale() {
     CHECK(str(f.window().noticeButton.title) == "Reopen the comparison" && !f.window().noticeButton.hidden,
           "Reopen offered");
     CHECK(f.host->rootErrors.empty() && f.host->outcomes.back().end.rootTooltip.empty(), "no tooltip on the root");
+    auto marked = [&f] {
+        size_t n = 0;
+        for (const auto &e : f.model().picks()) n += e.second.check == TagPickCheck::Placed;
+        return n;
+    };
+    CHECK(marked() == picked, "the picks are marked for checking at once");
+    CHECK(!f.window().applyButton.enabled && !f.window().previewButton.enabled && !f.window().allBetterButton.enabled,
+          "nothing can be written before Reopen");
+    CHECK(contains(str(f.window().applyButton.toolTip), "reopen the comparison first"), "and Apply says why");
+    [f.session statusChanged:"placed"];
+    [f.session anotherAlbumAsked];
+    CHECK(f.idle() && !f.window().applyButton.enabled && !f.window().noticeButton.hidden &&
+              str(f.window().noticeButton.title) == "Reopen the comparison",
+          "still so after another line");
     f.request(IntakeTagRequestReopen);
     CHECK(f.idle(), "Reopen reads again");
-    CHECK(str(f.window().applyButton.title) == "Write tags", "Apply now reads Write tags");
-    size_t marked = 0;
-    for (const auto &e : f.model().picks()) marked += e.second.check == TagPickCheck::Placed;
-    CHECK(marked == picked && f.model().counts().picked == picked, "the picks carried over, marked for checking");
+    CHECK(f.window().applyButton.enabled && str(f.window().applyButton.title) == "Write tags",
+          "Apply now reads Write tags");
+    CHECK(marked() == picked && f.model().counts().picked == picked, "the picks carried over, still marked");
     f.close();
 
     g_context = "stale preview";
@@ -551,7 +676,8 @@ static void testStale() {
     mock::writeFile(p.host->state + "/tag-apply.dry-run.mode", "stale\n");
     p.request(IntakeTagRequestPreview);
     CHECK(p.idle(), "ends");
-    CHECK(contains(p.notice(), "placed after the comparison was opened") && !p.window().noticeButton.hidden,
+    CHECK(contains(p.notice(), "placed after the comparison was opened") && !p.window().noticeButton.hidden &&
+              !p.window().applyButton.enabled,
           "Preview gets the same line and button");
     p.close();
 }
@@ -575,22 +701,79 @@ static void testPlacing() {
     CHECK(f.notice() == "Intake is placing this album now. Nothing was stored or written.", "the placing line");
     CHECK(!f.window().applyButton.enabled, "Apply off");
     CHECK(f.host->rootErrors.size() == 1 && f.host->rootErrors[0].first == kApproved, "the tooltip, once decided");
+    auto wayOut = [&f] {
+        return !f.window().noticeButton.hidden && str(f.window().noticeButton.title) == "Reopen the comparison";
+    };
+    CHECK(wayOut(), "Reopen offered");
+    f.request(IntakeTagRequestReopen);
+    CHECK(f.idle() && contains(f.notice(), "is placing this album now") && wayOut() && !f.window().applyButton.enabled,
+          "still placing: the same line and button");
+    [f.session anotherAlbumAsked];
+    CHECK(contains(f.notice(), "Another album") && wayOut(), "another line keeps the button");
+    f.request(IntakeTagRequestReopen);
+    CHECK(f.idle() && wayOut(), "and again");
+
+    // It ends: the flow says so, nothing is clicked.
+    [f.session statusChanged:"placing"];
+    CHECK(f.idle() && !f.window().applyButton.enabled, "the flow sees the placement");
     unlink((f.host->state + "/tag-apply.mode").c_str());
     unlink((f.host->state + "/tags.offline.mode").c_str());
-    f.request(IntakeTagRequestReadAgain);
+    [f.session statusChanged:"approved"];
+    CHECK(f.session.readRunning, "approved again: read again");
     CHECK(f.idle() && f.window().applyButton.enabled && str(f.window().applyButton.title) == "Store for Execute",
           "back to approved: Store for Execute");
+    CHECK(f.window().noticeLine == nil, "the placing line is gone");
+    for (const auto &e : f.model().picks()) CHECK(e.second.check == TagPickCheck::None, "the picks aren't marked");
     f.close();
-}
 
-static void pickSomething(Fixture &f) {
-    for (const TagFieldRow &row : f.model().release().album) {
-        if (!row.candidates.empty() &&
-            f.window().model->pickCandidate("", row.field, row.candidates[0].source) == TagPickStatus::Ok) {
-            break;
-        }
+    g_context = "placing on open";
+    Fixture o;
+    mock::writeFile(o.host->state + "/tags.offline.mode", "exit2 E_BAD_STATUS\n");
+    o.open(kApproved, "placing");
+    CHECK(o.idle() && !o.window().hasRelease && contains(o.notice(), "is placing this album now") &&
+              !o.window().noticeButton.hidden,
+          "the line with Reopen");
+    unlink((o.host->state + "/tags.offline.mode").c_str());
+    o.request(IntakeTagRequestReopen);
+    CHECK(o.idle() && o.window().hasRelease && o.window().noticeLine == nil, "Reopen opens it");
+    o.close();
+
+    g_context = "placing seen by the flow";
+    Fixture s;
+    mock::writeFile(s.host->state + "/tags.online.mode", "slow 3\n");
+    s.open(kApproved, "approved");
+    CHECK(spinUntil([&] { return s.window().hasRelease && s.session.readRunning; }, 10), "offline in, lookup running");
+    [s.session statusChanged:"placing"];
+    CHECK(!s.session.readRunning && !s.window().applyButton.enabled, "the lookup is dropped, Apply off");
+    unlink((s.host->state + "/tags.online.mode").c_str());
+    CHECK(s.idle(), "idle");
+    CHECK(pickTitle(s, "One"), "a pick");
+    mock::writeFile(s.host->state + "/tags.next", "tags-07-placed\n");
+    [s.session statusChanged:"placed"];
+    CHECK(s.idle() && s.model().release().filesFrom == TagFilesFrom::Library, "placed: read again by itself");
+    CHECK(s.window().applyButton.enabled && str(s.window().applyButton.title) == "Write tags", "Apply writes now");
+    CHECK(s.model().counts().picked > 0, "the picks carried over");
+    for (const auto &e : s.model().picks()) {
+        CHECK(e.second.check == TagPickCheck::Placed, "each marked: the album was placed meanwhile");
     }
-    [f.window() modelDidChange];
+    const size_t reads = s.requestsOf(CliCommand::Tags);
+    [s.session statusChanged:"placed"];
+    CHECK(!s.session.readRunning && s.requestsOf(CliCommand::Tags) == reads, "the same status again: nothing");
+    s.close();
+
+    g_context = "placing during a write";
+    Fixture w;
+    w.open(kApproved, "approved");
+    CHECK(w.idle(), "open");
+    pickSomething(w);
+    mock::writeFile(w.host->state + "/tag-apply.mode", "slow 1\n");
+    w.request(IntakeTagRequestApply);
+    [w.session statusChanged:"placing"];
+    [w.session statusChanged:"approved"];
+    CHECK(w.session.writeRunning && !w.session.readRunning, "the read waits for the write");
+    CHECK(w.idle() && w.session.requests.back().command == CliCommand::Tags, "then runs");
+    CHECK(w.model().release().status == "approved", "approved");
+    w.close();
 }
 
 static void testErrors() {
@@ -637,6 +820,16 @@ static void testErrors() {
     f.request(IntakeTagRequestApply);
     CHECK(f.idle() && contains(f.notice(), "The CLI ended without a reply"), "empty: no reply");
     unlink((f.host->state + "/tag-apply.mode").c_str());
+    // Exit 0, but the data is no tag-apply reply.
+    mock::writeFile(f.host->state + "/responses/tag-apply.d/itk_000a0009.json", "{\"id\":\"itk_000a0009\"}\n");
+    before = calls(f.host->state, "tags").size();
+    f.request(IntakeTagRequestApply);
+    CHECK(f.idle() && contains(f.notice(), "The CLI ended without a reply"), "unreadable data: no reply either");
+    CHECK(f.host->outcomes.back().envelope.outcome == CliOutcome::Ok && f.host->outcomes.back().end.noReply &&
+              f.host->outcomes.back().end.reread == TagReread::AllFiles,
+          "every file re-read");
+    CHECK(f.model().hasUnappliedPicks() && contains(calls(f.host->state, "tags")[before], "--offline"),
+          "the picks not taken as written, the tags read again");
     f.close();
 
     g_context = "errors on open";
@@ -861,6 +1054,8 @@ int main(void) {
         testHungOffline();
         testSwitchAndDryRuns();
         testStore();
+        testReleaseIds();
+        testLookupDuringWrite();
         testWriteUndo();
         testClearRecoverInProgress();
         testStale();
