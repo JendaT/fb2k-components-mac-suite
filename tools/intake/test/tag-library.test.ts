@@ -29,7 +29,7 @@ import { lockDefaults, readLockHolder } from "../src/lock.ts";
 import type { ShimReleaseResult } from "../src/providers.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
 import type { TagIoClient } from "../src/tagio.ts";
-import type { JsonError, Status } from "../src/types.ts";
+import { CLI_VERSION, type JsonError, type Status } from "../src/types.ts";
 import { isolatedEnv } from "./helpers.ts";
 import {
   clearUchgTree, editFakeTags, fakeTags, fileTagIo, hasUchg, OLD_MTIME_S, placeRelease, setUchg, snapshot, tempDirsIn, undoFiles, undoRoot,
@@ -140,10 +140,10 @@ describe("library write", () => {
     // The journal: one retagged record with the release's hashes and current path.
     expect(journal().slice(lines)).toEqual([{
       seq: expect.any(Number), ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), event: "retagged", sidecar_id: rel.id,
-      audio_hashes: Object.values(rel.keys), target_path: rel.dir, cli_version: "0.3.0", undo_id: undoId, tag_changes: 2,
+      audio_hashes: Object.values(rel.keys), target_path: rel.dir, cli_version: CLI_VERSION, undo_id: undoId, tag_changes: 2,
     }]);
     expect(undoRecord(rel.id, undoId)).toEqual({
-      undo_id: undoId, sidecar_id: rel.id, release_dir: rel.dir, state: "done", ts: expect.any(String), cli_version: "0.3.0",
+      undo_id: undoId, sidecar_id: rel.id, release_dir: rel.dir, state: "done", ts: expect.any(String), cli_version: CLI_VERSION,
       files: [
         { path: F1, audio_hash: rel.keys[F1], before: { TITLE: ["Frist"] }, after: { TITLE: ["First"] } },
         { path: F2, audio_hash: rel.keys[F2], before: { ALBUMARTIST: [] }, after: { ALBUMARTIST: ["Example Artist"] } },

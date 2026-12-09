@@ -21,7 +21,7 @@ import { cmdTagApply, type TagApplyOpts } from "../src/commands-tagapply.ts";
 import { readJournal } from "../src/journal.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
 import { subprocessTagIo, TAG_IO_SCRIPT, type TagIoClient } from "../src/tagio.ts";
-import type { Sidecar } from "../src/types.ts";
+import { CLI_VERSION, type Sidecar } from "../src/types.ts";
 import {
   closeWorld, findMutagenPython, NO_DISCOGS, nextId, openWorld, proposal, realTagIo, sidecar, writeRules, type World,
 } from "./tagapply-helpers.ts";
@@ -157,7 +157,7 @@ withMutagen("execute with choices (real tag_io)", () => {
     const record = JSON.parse(readFileSync(join(undoDir(w.journalPath), r.id, `${undoId}.json`), "utf8"));
     const hash = (p: string) => sc.files.find((f) => f.path === p)!.audio_hash;
     expect(record).toEqual({
-      undo_id: undoId, sidecar_id: r.id, release_dir: r.target, state: "done", ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), cli_version: "0.3.0",
+      undo_id: undoId, sidecar_id: r.id, release_dir: r.target, state: "done", ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), cli_version: CLI_VERSION,
       files: [
         { path: FLAC, audio_hash: hash(FLAC), before: { TITLE: ["First"], ALBUMARTIST: [] }, after: { TITLE: ["First (Chosen)"], ALBUMARTIST: ["Example Artist"] } },
         { path: MP3, audio_hash: hash(MP3), before: { TITLE: ["Second"], ALBUMARTIST: [] }, after: { TITLE: ["Second (Chosen)"], ALBUMARTIST: ["Example Artist"] } },

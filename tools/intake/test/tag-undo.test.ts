@@ -26,7 +26,7 @@ import { appendJournal, nextSeq, readJournal } from "../src/journal.ts";
 import { libWriteHooks } from "../src/libwrite.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
 import type { TagIoClient } from "../src/tagio.ts";
-import type { JournalRecord } from "../src/types.ts";
+import { CLI_VERSION, type JournalRecord } from "../src/types.ts";
 import { listUndoRecords, readUndoRecord, undoAlbumDir, writeUndoRecord, type UndoRecord } from "../src/undo.ts";
 import { SIDECAR_ID_RE } from "../src/util.ts";
 import {
@@ -118,7 +118,7 @@ describe("tag-apply --undo", () => {
     expect(tempDirsIn(rel.dir)).toEqual([]);
     expect(journal().slice(lines)).toEqual([{
       seq: expect.any(Number), ts: expect.any(String), event: "retag_undone", sidecar_id: rel.id, audio_hashes: Object.values(rel.keys),
-      target_path: rel.dir, cli_version: "0.3.0", undo_id: undoId, redo_id: redo, tag_changes: 4,
+      target_path: rel.dir, cli_version: CLI_VERSION, undo_id: undoId, redo_id: redo, tag_changes: 4,
     }]);
     // The undone record is kept, with undone_at; the undo's own record undoes it.
     expect(undoRecord(undoId)).toMatchObject({ state: "done", undone_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
