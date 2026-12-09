@@ -522,14 +522,19 @@ describe("--all-better", () => {
     expect(warm.reply.applied.map((a) => [a.path, a.field, a.after])).toEqual(online.reply.applied.map((a) => [a.path, a.field, a.after]));
   });
 
-  test("artist fields with --fields; canonical without it; nothing better: E_NO_CHANGES", async () => {
+  test("artist fields with --fields (a case fix needs two sources); canonical without it; nothing better: E_NO_CHANGES", async () => {
     const { id, sidecarPath } = logicRoot(w, keys(P));
     const tagIo = fakeTagIo({
       "01 A.flac": { fields: { ARTIST: ["example artist"], TITLE: ["Track 1"], TRACKNUMBER: ["1"] } },
       "02 B.flac": { fields: { ARTIST: ["example artist"], TITLE: ["Track 2"], TRACKNUMBER: ["2"] } },
     });
     const shim = fakeShim(() => ({ release: mbRelease(P, { album: null, label: null, catno: null, date: null, release_id: null, artist: null }, [{ track_id: null }, { track_id: null }]) }));
-    const r = await apply([id], { allBetter: true, fields: "ARTIST" }, { tagIo, shim });
+    // MusicBrainz alone: `example artist` -> `Example Artist` is only fixes_case, neutral from one source (amendment 004 Q7 a).
+    const alone = await apply([id], { allBetter: true, fields: "ARTIST" }, { tagIo, shim });
+    expect(alone.errors).toEqual([{ code: "E_NO_CHANGES", msg: "nothing to apply: the comparison has no better rows", path: expect.any(String) }]);
+    // Discogs gives the same spelling: better, taken.
+    const dg = discogsDeps({ "/releases/42": () => json(discogsRelease(42, ["Track 1", "Track 2"])) }, join(w.tmp, `dg-${++w.seq}`));
+    const r = await apply([id], { allBetter: true, fields: "ARTIST", discogs: "42" }, { tagIo, shim, ...dg });
     expect(r.exitCode).toBe(0);
     expect(r.reply.applied.map((a) => [a.path, a.field, a.before, a.after])).toEqual([
       ["01 A.flac", "ARTIST", ["example artist"], ["Example Artist"]],

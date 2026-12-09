@@ -67,8 +67,12 @@
 //     (`typography`), both neutral.
 //
 // Agreement (withAgreement) lists, per candidate, every source with the same
-// value; it never changes a hint. selectAllBetter picks what "apply all
-// better" applies (see there); explicit per-field choices are not here.
+// value. It changes one thing (agreedCandidates, amendment 004 Q7 a):
+// `fixes_case` counts as better only when at least FIXES_CASE_MIN_AGREE
+// sources give the candidate's value, else as neutral, so one source's
+// mixed-case spelling does not turn `ABBA` into `Abba` in apply-all. The
+// reason stays listed. selectAllBetter picks what "apply all better"
+// applies (see there); explicit per-field choices are not here.
 
 import { cleanCatno, cleanLabel } from "./discogs.ts";
 import { caseFold, decompose, isMark, isSpace, isTextChar, typographic } from "./fold.ts";
@@ -140,6 +144,13 @@ export const APPLY_ALL_TYPOGRAPHY = false;
  */
 export const APPLY_ALL_CANONICAL_NEUTRAL = true;
 
+/**
+ * Amendment 004 Q7 a: `fixes_case` counts as better only when at least this
+ * many sources (`agree`, the candidate's own included) give the candidate's
+ * value; otherwise it counts as neutral (agreedCandidates).
+ */
+export const FIXES_CASE_MIN_AGREE = 2;
+
 /** Question 7: fields apply-all leaves out unless named in `fields` or the candidate is canonical. */
 export const APPLY_ALL_ARTIST_FIELDS: readonly TagField[] = ["ARTIST", "ALBUMARTIST"];
 
@@ -185,9 +196,14 @@ export function candidateValue(field: TagField, values: readonly string[]): stri
   return out.length > 0 ? out : null;
 }
 
-/** The hint `reasons` give (see the header). */
-export function hintOf(reasons: readonly Reason[]): Hint {
-  const verdicts = new Set<Hint>(reasons.map((r) => REASONS[r][1]));
+/**
+ * The hint `reasons` give (see the header). `agreeCount`: how many sources
+ * give the value; below FIXES_CASE_MIN_AGREE, `fixes_case` counts as
+ * neutral. Left out: as many as needed (judge knows no agreement).
+ */
+export function hintOf(reasons: readonly Reason[], agreeCount = Number.POSITIVE_INFINITY): Hint {
+  const verdict = (r: Reason): Hint => (r === "fixes_case" && agreeCount < FIXES_CASE_MIN_AGREE ? "neutral" : REASONS[r][1]);
+  const verdicts = new Set<Hint>(reasons.map(verdict));
   for (const h of ["worse", "different", "better"] as const) if (verdicts.has(h)) return h;
   return "neutral";
 }
@@ -482,6 +498,15 @@ export function withAgreement<T extends { source: CandidateSource; value: readon
     ...c,
     agree: [c.source, ...candidates.filter((o) => o !== c && sameValues(field, o.value, c.value)).map((o) => o.source)],
   }));
+}
+
+/**
+ * withAgreement, then each candidate's hint from its reasons and its
+ * agreement (hintOf: the fixes_case rule, see the header). `tags` builds
+ * its candidates this way, so apply-all sees the same hints.
+ */
+export function agreedCandidates<T extends Candidate>(field: TagField, candidates: readonly T[]): (T & { agree: CandidateSource[] })[] {
+  return withAgreement(field, candidates).map((c) => ({ ...c, hint: hintOf(c.reasons, c.agree.length) }));
 }
 
 /** A candidate row as apply-all sees it: `path` is the file, null for an album field. */

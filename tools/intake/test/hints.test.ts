@@ -221,6 +221,37 @@ test("agreement: every source with the same value (after NFC); hints unchanged",
   expect(numbers.map((r) => r.agree)).toEqual([["mb", "discogs"], ["discogs", "mb"]]);
 });
 
+test("fixes_case (amendment 004 Q7 a): better only when two sources give the value, else neutral; the reason stays", () => {
+  expect(H.FIXES_CASE_MIN_AGREE).toBe(2);
+  expect(H.hintOf(["fixes_case"])).toBe("better"); // judge knows no agreement
+  expect(H.hintOf(["fixes_case"], 1)).toBe("neutral");
+  expect(H.hintOf(["fixes_case"], 2)).toBe("better");
+  expect(H.hintOf(["restores_diacritics", "fixes_case"], 1)).toBe("better"); // better in another aspect
+  expect(H.hintOf(["fixes_case", "drops_punctuation"], 1)).toBe("worse");
+  const cand = (source: H.CandidateSource, value: string): H.Candidate => {
+    const j = H.judge("ARTIST", ["ABBA"], [value])!;
+    return { source, value: [value], hint: j.hint, reasons: j.reasons };
+  };
+  // One source: neutral.
+  expect(H.agreedCandidates("ARTIST", [cand("mb", "Abba")]).map((c) => [c.source, c.hint, c.reasons, c.agree])).toEqual([
+    ["mb", "neutral", ["fixes_case"], ["mb"]],
+  ]);
+  // MusicBrainz and Discogs agree: better; a third spelling from one source stays neutral.
+  expect(H.agreedCandidates("ARTIST", [cand("mb", "Abba"), cand("discogs", "Abba"), cand("canonical", "AbBa")]).map((c) => [c.source, c.hint])).toEqual([
+    ["mb", "better"], ["discogs", "better"], ["canonical", "neutral"],
+  ]);
+  // Apply-all follows the hint: one source's case fix is not taken, two sources' is.
+  const rows = (cands: H.Candidate[]) => H.agreedCandidates("TITLE", cands).map((c) => ({ ...c, path: "01.flac", field: "TITLE" as TagField }));
+  const title = (source: H.CandidateSource, value: string): H.Candidate => {
+    const j = H.judge("TITLE", ["EXAMPLE TITLE"], [value])!;
+    return { source, value: [value], hint: j.hint, reasons: j.reasons };
+  };
+  expect(H.selectAllBetter(rows([title("mb", "Example Title")])).changes).toEqual([]);
+  expect(brief(H.selectAllBetter(rows([title("mb", "Example Title"), title("discogs", "Example Title")])).changes)).toEqual([
+    "01.flac TITLE mb Example Title",
+  ]);
+});
+
 // ---- apply-all ---------------------------------------------------------------------------
 
 function row(

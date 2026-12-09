@@ -39,7 +39,8 @@
 //     instead when the album's lock, read without taking it, has a live
 //     `tag-apply` holder: the write is running, not interrupted
 //     (libwrite.ts recoveryIssue).
-// - Candidates (hints.ts judge, then withAgreement), in the order mb,
+// - Candidates (hints.ts judge, then agreedCandidates: `fixes_case` is
+//   better only when two sources give the value), in the order mb,
 //   discogs, canonical. A candidate equal to the current value gives no
 //   row. A track's candidate is judged with the file's ID3v2.3 flag (tag_io
 //   id3_version); an album candidate is judged against each distinct
@@ -68,7 +69,7 @@ import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { discogsClient, loadDiscogsToken, type CacheMode, type DiscogsClientOptions, type TokenLookup } from "./discogs.ts";
 import {
-  candidateValue, combineJudgements, ID_FIELDS, judge, withAgreement, type CandidateSource, type Hint, type Judgement, type Reason,
+  agreedCandidates, candidateValue, combineJudgements, ID_FIELDS, judge, type CandidateSource, type Hint, type Judgement, type Reason,
 } from "./hints.ts";
 import { readJournal } from "./journal.ts";
 import { journalSeqs, recoveryIssue, undoSummaries, type UndoSummary } from "./libwrite.ts";
@@ -222,7 +223,7 @@ function candidateRows(
     const j = judgeFn(value);
     if (j) rows.push({ source, value, hint: j.hint, reasons: j.reasons });
   }
-  return withAgreement(field, rows);
+  return agreedCandidates(field, rows);
 }
 
 interface FileState {

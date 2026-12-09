@@ -452,7 +452,8 @@ behaviour as built; constants are named with their file under
     judged);
   - diacritics: `restores_diacritics` (better), `drops_diacritics` (worse),
     `swaps_diacritics` (neutral);
-  - case: `fixes_case` (better: all upper or all lower to mixed),
+  - case: `fixes_case` (all upper or all lower to mixed: better when at
+    least two sources give the value, else neutral; see `agree` below),
     `flattens_case` (worse), `stylised_casing` (neutral);
   - punctuation: `adds_punctuation` (better: `Dont` → `Don't`, `Title
     Remix` → `Title (Remix)`), `drops_punctuation` (worse),
@@ -475,7 +476,12 @@ behaviour as built; constants are named with their file under
   apart) and the judgements are combined: worse for any file is worse.
 - ID fields are offered only to fill an empty value (question 5).
 - `agree` lists the candidate's own source and every other source with the
-  same value. Agreement never changes a hint.
+  same value. It changes one hint (amendment 004, Q7 a): `fixes_case`
+  counts as better only when `agree` has at least two sources
+  (`FIXES_CASE_MIN_AGREE`, `src/hints.ts`), else as neutral; the reason
+  stays listed. For every field but ARTIST and ALBUMARTIST (the only
+  canonical fields) that means MusicBrainz and Discogs agree. So apply-all
+  does not turn `ABBA` into `Abba` on one source's spelling.
 
 ### Apply-all (`tag-apply --all-better`)
 
@@ -515,7 +521,7 @@ behaviour as built; constants are named with their file under
 
 ### Working defaults
 
-The user may still change these; each is one constant.
+Confirmed by the user in amendment 004 (Q6, Q7); each is one constant.
 
 | Question | Default | Constant |
 |---|---|---|
@@ -525,15 +531,11 @@ The user may still change these; each is one constant.
 | Q5 ID tags | offered only to fill an empty value | `ID_FIELDS_FILL_ONLY`, `src/commands-tags.ts` |
 | Q6 quotes and dashes | neutral; apply-all never takes a non-canonical row carrying `typography` | `APPLY_ALL_TYPOGRAPHY` (false), `src/hints.ts` |
 | Q7 apply-all | better rows only; artist fields only when named in `--fields` or canonical; a field two sources disagree on is skipped | `APPLY_ALL_ARTIST_FIELDS`, `APPLY_ALL_SKIP_AMBIGUOUS`, `src/hints.ts` |
+| All-caps names (004 Q7) | `fixes_case` is better only when two sources give the value, else neutral | `FIXES_CASE_MIN_AGREE` (2), `src/hints.ts` |
 | Q8 spelling list | apply-all takes a canonical row that is better or neutral, never worse | `APPLY_ALL_CANONICAL_NEUTRAL`, `src/hints.ts` |
 | Q8 remembering | only with `--remember-artist` | `REMEMBER_SPELLING_ONLY_WHEN_ASKED`, `src/commands-tagapply.ts` |
 | Q9 undo records | kept forever | `UNDO_RETENTION`, `src/undo.ts` |
 | Single-disc DISCNUMBER | no fill of an empty DISCNUMBER when, for that source, every aligned track is disc 1 (or none) and no file is in a disc subdir; a file with a DISCNUMBER still gets the source's value | `FILL_DISCNUMBER_SINGLE_DISC` (false), `src/commands-tags.ts` |
-
-Open: `fixes_case` counts `ABBA` → `Abba` as better, so apply-all changes
-an all-caps name that a source writes in mixed case. Undecided between
-"better only when two sources agree" and "kept out of apply-all"; either
-is one constant in `src/hints.ts`.
 
 ### Stored choices and execute
 
