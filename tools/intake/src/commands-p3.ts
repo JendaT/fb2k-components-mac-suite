@@ -216,7 +216,7 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
       if (!root.sidecar.identification || !root.sidecar.proposal) {
         if (!root.sidecar.identification) shimErrors.push(...(await identifyRoots([root], opts, p2deps)).shimErrors);
         if (!root.sidecar.proposal && rdir) {
-          await assignRoots([root], { ...opts, collection: null, by: null }, rdir, p2deps);
+          await assignRoots([root], { ...opts, collection: null, by: null }, rdir, p2deps, "propose");
         }
       }
       // The layout is read at propose time (doc 02), also for a proposal that an

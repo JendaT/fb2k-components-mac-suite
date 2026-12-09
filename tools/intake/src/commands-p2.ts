@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { assign, buildTargetPath, noTargetReason, type AssignInput, type AssignProviders } from "./assign.ts";
+import { assign, assignInputOf, buildTargetPath, noTargetReason, type AssignInput, type AssignProviders } from "./assign.ts";
 import { bootstrapTrees, type TreeSpec } from "./bootstrap.ts";
 import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
 import { loadAssignConfig, loadIncome, rulesDir } from "./config.ts";
@@ -324,18 +324,7 @@ export interface AssignOpts extends CommonOpts {
 
 /** The assign engine's input for a root: its identification, else its cluster. */
 export function assignInput(root: RootRef): AssignInput {
-  const ident = root.sidecar.identification;
-  return {
-    artist: ident?.artist ?? root.sidecar.cluster.albumartist,
-    album: ident?.album ?? root.sidecar.cluster.album,
-    year: ident?.year ?? null,
-    label: ident?.label ?? null,
-    catno: ident?.catno ?? null,
-    styles: ident?.styles ?? [],
-    genres: ident?.genres ?? [],
-    tier_eligible: root.sidecar.quality.tier_eligible,
-    singles: root.sidecar.singles === true,
-  };
+  return assignInputOf(root.sidecar);
 }
 
 /**
@@ -369,12 +358,17 @@ export function refreshTarget(root: RootRef, library: LibraryProbe, cfg: AssignC
 /**
  * Assign an already-resolved RootRef list in place (see identifyRoots).
  * `notices` says, for a person at the terminal, why a root got no target.
+ * `via` is the command that runs it (`propose` runs assign on its roots):
+ * an engine run that finds no evidence for a root without a proposal
+ * records it as `no_evidence: {at, by: via}` (doc 01), which every written
+ * proposal removes.
  */
 export async function assignRoots(
   roots: RootRef[],
   opts: AssignOpts,
   rdir: string,
   deps: P2Deps = {},
+  via: "assign" | "propose" = "assign",
 ): Promise<{ data: AssignRow[]; errors: JsonError[]; notices: string[] }> {
   const errors: JsonError[] = [];
   const notices: string[] = [];
@@ -425,6 +419,7 @@ export async function assignRoots(
         };
         if (restructure_candidates.length > 0) proposal.restructure_candidates = restructure_candidates;
         root.sidecar.proposal = proposal;
+        delete root.sidecar.no_evidence;
         writeSidecarWithEvent(root, "assigned", opts.dryRun);
         if (!opts.dryRun) {
           appendOverride(rdir, {
@@ -463,9 +458,17 @@ export async function assignRoots(
       }
       if (!outcome.proposal) {
         errors.push({ code: "E_NO_EVIDENCE", msg: `no assignment evidence for ${input.artist ?? "?"}`, path: root.dir });
+        // Doc 03 v1.3 placement_blocker `no_collection`: recorded on a root
+        // left without a proposal (an `assign --force` keeps an older one),
+        // once: a repeat finding changes nothing.
+        if (!root.sidecar.proposal && !root.sidecar.no_evidence) {
+          root.sidecar.no_evidence = { at: isoLocal(), by: via };
+          writeSidecarWithEvent(root, "no_evidence", opts.dryRun);
+        }
         continue;
       }
       root.sidecar.proposal = outcome.proposal;
+      delete root.sidecar.no_evidence;
       // The engine ranked and named from assignInput; stored tag choices
       // rename the folder (same collection, same library listing).
       if (!sameFolderName(input, targetInput(root))) refreshTarget(root, library, rules.config);

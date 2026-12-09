@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { acquireLock, LockBusyError, lockNameForDir } from "./lock.ts";
 import type { FilesChange } from "./resolver.ts";
 import { tagsSummary, type TagsSummary } from "./tagchoices.ts";
-import { CLI_VERSION, NO_REBUILD_STATUSES, type Proposal, type ResolvedRoot, type Sidecar, type Status } from "./types.ts";
+import {
+  DEFAULT_SUMMARY_CONTEXT, placementBlocker, qualitySummary, reviewSignals, type PlacementBlocker, type SummaryContext,
+} from "./summary.ts";
+import {
+  CLI_VERSION, NO_REBUILD_STATUSES, type Identification, type Proposal, type ResolvedRoot, type Sidecar, type Status,
+  type StructureSlot, type Tier,
+} from "./types.ts";
 import { fileSetChange, isoLocal, isSafeRelPath, isSidecarName, sameList } from "./util.ts";
 
 export function readSidecar(path: string): Sidecar | null {
@@ -196,6 +202,22 @@ export interface ProposalSummary {
   ranked: RankedSummary[];
   assigned_by: Proposal["assigned_by"];
   target_path: string | null; // planned placement; null when no target can be built
+  /** Additive (amendment 004 item 20): as in the sidecar; null without a target, except `singles`. */
+  structure_slot: StructureSlot | null;
+  /** Additive (amendment 004 item 20): as in the sidecar. */
+  margin: number;
+}
+
+/** Additive (amendment 004 item 20): the identification, in brief. */
+export interface IdentificationSummary {
+  status: Identification["status"];
+  source: Identification["source"];
+  artist: string | null;
+  album: string | null;
+  year: string | null;
+  label: string | null;
+  distance: number | null;
+  issues: string[];
 }
 
 export interface SidecarSummary {
@@ -203,7 +225,8 @@ export interface SidecarSummary {
   root_path: string;
   status: string;
   needs_review: boolean;
-  cluster: { albumartist: string | null; album: string | null };
+  /** `confidence` is additive (amendment 004 item 20), as in the sidecar. */
+  cluster: { albumartist: string | null; album: string | null; confidence: number };
   proposal: ProposalSummary | null;
   placed: { verified: boolean; target_path: string } | null;
   /**
@@ -212,6 +235,14 @@ export interface SidecarSummary {
    * `tag-apply` writes.
    */
   tags?: TagsSummary;
+  /** Additive (amendment 004 item 20): why the root cannot be placed; present only then (summary.ts). */
+  placement_blocker?: PlacementBlocker;
+  /** Additive (amendment 004 item 20): `summary` is one readable line (summary.ts qualitySummary). */
+  quality: { tier_eligible: Tier; issues: string[]; summary: string };
+  /** Additive (amendment 004 item 20). */
+  identification: IdentificationSummary | null;
+  /** Additive (amendment 004 item 20): why the root needs review now (summary.ts reviewSignals). */
+  review_signals: string[];
 }
 
 /** Doc 03: `proposal.ranked` carries the engine's top 5 candidates. */
@@ -230,15 +261,24 @@ function rankedSummary(p: Proposal): RankedSummary[] {
   return p.ranked.slice(0, RANKED_LIMIT).map((r) => ({ collection: r.collection, confidence: r.score }));
 }
 
-/** Summary shape per docs/intake/intake-03-contract-spec.md (`status --json`). */
-export function summarize(sidecar: Sidecar, dir: string): SidecarSummary {
+/**
+ * Summary shape per docs/intake/intake-03-contract-spec.md (`status --json`).
+ * `ctx` holds the structure.yaml values the derived fields read
+ * (summary.ts statusContext); without it the defaults, with the tiers
+ * unknown.
+ */
+export function summarize(sidecar: Sidecar, dir: string, ctx: SummaryContext = DEFAULT_SUMMARY_CONTEXT): SidecarSummary {
   const p = sidecar.proposal;
+  const ident = sidecar.identification;
+  const blocker = placementBlocker(sidecar, ctx);
   return {
     id: sidecar.id,
     root_path: dir,
     status: sidecar.status,
     needs_review: sidecar.cluster.needs_review,
-    cluster: { albumartist: sidecar.cluster.albumartist, album: sidecar.cluster.album },
+    cluster: {
+      albumartist: sidecar.cluster.albumartist, album: sidecar.cluster.album, confidence: sidecar.cluster.confidence,
+    },
     proposal: p
       ? {
         target_collection: p.target_collection,
@@ -246,9 +286,30 @@ export function summarize(sidecar: Sidecar, dir: string): SidecarSummary {
         ranked: rankedSummary(p),
         assigned_by: p.assigned_by,
         target_path: p.target_path ?? null,
+        structure_slot: p.structure_slot ?? null,
+        margin: p.margin,
       }
       : null,
     placed: sidecar.placed ? { verified: sidecar.placed.verified, target_path: sidecar.placed.target_path } : null,
     ...(sidecar.tag_choices ? { tags: tagsSummary(sidecar.tag_choices)! } : {}),
+    ...(blocker !== null ? { placement_blocker: blocker } : {}),
+    quality: {
+      tier_eligible: sidecar.quality.tier_eligible,
+      issues: [...sidecar.quality.issues],
+      summary: qualitySummary(sidecar),
+    },
+    identification: ident
+      ? {
+        status: ident.status,
+        source: ident.source,
+        artist: ident.artist,
+        album: ident.album,
+        year: ident.year,
+        label: ident.label,
+        distance: ident.distance,
+        issues: [...(ident.issues ?? [])],
+      }
+      : null,
+    review_signals: reviewSignals(sidecar, ctx),
   };
 }

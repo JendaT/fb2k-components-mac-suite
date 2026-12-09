@@ -6,6 +6,7 @@ import { incomeFor, loadConfig, loadIncome, loadIncomeConfig, rulesDir } from ".
 import { Resolver, type ResolveContext } from "./resolver.ts";
 import { lockedError } from "./lock.ts";
 import { readSidecar, recordFilesChanged, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
+import { statusContext } from "./summary.ts";
 import { CLI_VERSION, type IncomeFolder, type JsonError, type Sidecar } from "./types.ts";
 import { ARCHIVE_EXTS, ext, isSidecarName, walkDirs } from "./util.ts";
 import { codePageName, type CodePage, type CodePageBy } from "./zipnames.ts";
@@ -338,6 +339,7 @@ export function cmdStatus(_args: string[], opts: CommonOpts): CommandResult<Side
 
   const summaries: (SidecarSummary & { _sort: string })[] = [];
   const errors: JsonError[] = [];
+  const ctx = statusContext(); // structure.yaml once per run; it never fails status
   for (const inc of income) {
     if (!existsSync(inc.path)) continue;
     for (const e of walkDirs(inc.path)) {
@@ -355,7 +357,7 @@ export function cmdStatus(_args: string[], opts: CommonOpts): CommandResult<Side
           continue;
         }
         const match = filters.tests.every(([field, v]) => field(sc, e.path) === v);
-        if (match) summaries.push({ ...summarize(sc, e.path), _sort: p });
+        if (match) summaries.push({ ...summarize(sc, e.path, ctx), _sort: p });
       }
     }
   }

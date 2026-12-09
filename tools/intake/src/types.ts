@@ -289,6 +289,20 @@ export interface Sidecar {
    * an identification or a proposal. Absent otherwise; a rebuild drops it.
    */
   files_changed?: FilesChanged;
+  /**
+   * Additive (amendment 004 item 20, doc 01): the last engine assignment
+   * (`assign`, or `propose` running it) found no assignment evidence for this
+   * root, which has no proposal. Removed when a proposal is written; a
+   * rebuild drops it. Behind the status summary's `placement_blocker:
+   * "no_collection"`.
+   */
+  no_evidence?: NoEvidence;
+}
+
+/** The engine assignment that found no evidence: when, and which command ran it. */
+export interface NoEvidence {
+  at: string;
+  by: "assign" | "propose";
 }
 
 /** The audio files a `new` root gained and lost since its sidecar (paths relative to the root). */

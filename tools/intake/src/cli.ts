@@ -195,7 +195,9 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
 
 function printStatus(rows: SidecarSummary[]): void {
   for (const s of rows) {
-    const flags = s.needs_review ? " [needs_review]" : "";
+    const signals = s.review_signals.length > 0 ? `: ${s.review_signals.join(", ")}` : "";
+    const flags = (s.needs_review ? ` [needs_review${signals}]` : "") +
+      (s.placement_blocker ? ` [cannot be placed: ${s.placement_blocker}]` : "");
     console.log(
       `${s.id}  ${s.status}${flags}  ${s.cluster.albumartist ?? "?"} — ${s.cluster.album ?? "?"}  (${s.root_path})`,
     );

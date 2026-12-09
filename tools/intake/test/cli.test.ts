@@ -73,7 +73,13 @@ test("scan + status --json round trip with doc 03 summary shape", () => {
   expect(env.data.length).toBe(22);
   for (const s of env.data) {
     // No `tags` key: it appears only on a root with stored tag choices (tag plan, developer switch).
-    expect(Object.keys(s).sort()).toEqual(["cluster", "id", "needs_review", "placed", "proposal", "root_path", "status"]);
+    // Amendment 004 item 20 adds identification, quality and review_signals, and
+    // placement_blocker only on a root that cannot be placed.
+    const keys = Object.keys(s).filter((k) => k !== "placement_blocker").sort();
+    expect(keys).toEqual([
+      "cluster", "id", "identification", "needs_review", "placed", "proposal", "quality", "review_signals", "root_path",
+      "status",
+    ]);
     expect(s.id).toMatch(/^itk_[0-9a-f]{8}$/);
     expect(s.proposal).toBeNull(); // P1: no propose stage yet
     expect(s.placed).toBeNull();
