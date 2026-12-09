@@ -269,17 +269,16 @@ Within it:
   Self-released)` with catno `none` currently yields a folder name ending
   in `(Not On Label (X Self-released); none)`.
 
-## Tag comparison and merge (pending amendment 004)
+## Tag comparison and merge (amendment 004)
 
 `intake tags` (read the comparison) and `intake tag-apply` (apply chosen
-fields, clear stored choices, undo, recover) are built but not in doc 03.
-Until amendment 004 registers them they are reachable only through the
-developer switch: dispatched, and listed in `version` `commands`, only
-while `INTAKE_DEV_COMMANDS` names `tags` (that one value enables both);
-otherwise they are unknown commands (`E_BAD_ARGS`). Synopses, reply shapes
-and exit codes: `tools/intake/README.md`, "Developer commands". This
-section describes the behaviour as built; constants are named with their
-file under `tools/intake/`.
+fields, clear stored choices, undo, recover) are in the command surface
+since CLI 0.4.0 (amendment 004, contract v1.3) and listed in `version`
+`commands`. The developer switch `INTAKE_DEV_COMMANDS` that gated them
+before is no longer read. Synopses, reply shapes and exit codes:
+`tools/intake/README.md`, "Tag commands". This section describes the
+behaviour as built; constants are named with their file under
+`tools/intake/`.
 
 ### Sources and which release
 

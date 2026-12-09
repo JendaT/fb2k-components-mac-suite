@@ -40,6 +40,8 @@ bun run src/cli.ts bootstrap --tree <path> --out <dir>          # build maps
 bun run src/cli.ts status --json       # sidecar inventory
 bun run src/cli.ts status --filter status=placed --filter id=itk_0a1b2c3d
 bun run src/cli.ts version --json      # {cli, schema, engine, commands}
+bun run src/cli.ts tags <root> --json  # compare tags with MusicBrainz, Discogs, spelling list
+bun run src/cli.ts tag-apply <root> --choices <file> --json   # store or write tag choices
 ```
 
 All commands accept `--json` (single envelope on stdout) and `--dry-run`.
@@ -60,8 +62,8 @@ the file, the message naming the file and, where known, the key.
 
 Concurrent runs (the per-album lock, `src/lock.ts`): every command that
 writes a sidecar (scan, resolve, identify, assign, propose, approve, reject,
-execute including `--resume`, gc), and the developer command `tag-apply`
-(below, also for a library write), first takes that root's lock, one file per
+execute including `--resume`, gc), and `tag-apply` (below, also for a
+library write), first takes that root's lock, one file per
 album in `<cache dir>/locks/` (`INTAKE_CACHE_DIR`, default `~/.cache/intake`;
 never in an income folder or a library dir). It is named by the sidecar id,
 or, for a root that has no sidecar yet, by a hash of its real path, so two
@@ -317,20 +319,15 @@ journal or deletion; rejected roots stay in `status`, are never picked up by
 propose/approve/execute/gc, and their local files are disposed of by hand.
 `rejected` is terminal; `resolve --force` rebuilds the sidecar from scratch.
 
-### Developer commands: `INTAKE_DEV_COMMANDS`
+### Tag commands: `tags` and `tag-apply`
 
-A developer-only setting, for test-share rounds and the component's
-developer build. Commands that are built but not yet in doc 03 are
-dispatched only while `INTAKE_DEV_COMMANDS` (a comma list) names their
-switch value, and only then does `version --json` list them in `commands`;
-without it they are unknown commands (`E_BAD_ARGS`), as before. Today these
-are `tags` and `tag-apply`, which wait for amendment 004; the one value
-`tags` enables both. The rules behind them (sources, fields and aliases,
-hints, apply-all, working defaults, library writes) are in doc 02, "Tag
-comparison and merge".
+In the command surface since CLI 0.4.0 (amendment 004); `version --json`
+lists both in `commands`. The developer switch `INTAKE_DEV_COMMANDS` that
+gated them before is no longer read. The rules behind them (sources, fields
+and aliases, hints, apply-all, working defaults, library writes) are in doc
+02, "Tag comparison and merge".
 
 ```bash
-export INTAKE_DEV_COMMANDS=tags
 bun run src/cli.ts tags <id|root>... --json         # income or placed releases, by sidecar ref
 bun run src/cli.ts tags --release-dir <abs> --json  # a library folder intake placed
 #   [--offline] [--refresh] [--mb <mbid>] [--discogs <release id>]

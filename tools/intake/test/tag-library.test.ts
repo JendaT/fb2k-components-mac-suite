@@ -630,7 +630,7 @@ describe.skipIf(PYTHON === null)("through the CLI (real tag_io)", () => {
       cli_version: "0.3.0",
     });
     const env = {
-      PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", INTAKE_RULES_DIR: w.rules, ...isolatedEnv(), INTAKE_DEV_COMMANDS: "tags",
+      PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", INTAKE_RULES_DIR: w.rules, ...isolatedEnv(),
       INTAKE_PYTHON: PYTHON!,
     };
     const run = (args: string[]) => {

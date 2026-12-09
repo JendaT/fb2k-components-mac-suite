@@ -40,6 +40,13 @@ commands:
                                                  tier (alias tier_eligible) virtual singles albumartist
                                                  album root_path
   version                                        {cli, schema, engine, commands}
+  tags       (<root...>|--release-dir <abs>) [--offline|--refresh] [--mb <mbid>] [--discogs <id>]
+                                                 compare tags with MusicBrainz, Discogs, spelling list
+  tag-apply  (<root>|--release-dir <abs>) (--choices <file>
+             | --all-better [--fields F,...] [--mb <mbid>] [--discogs <id>]
+             | --clear | --undo <undo_id> | --recover) [--remember-artist] [--offline]
+                                                 store tag choices before placement; in the library,
+                                                 write them (with undo), undo a write, or recover
 
 options:
   --json      machine output (single JSON envelope on stdout)
@@ -239,38 +246,13 @@ function printHuman(cmd: string, result: CommandResult): void {
 type Handler = (args: string[], opts: AllOpts) => CommandResult | Promise<CommandResult>;
 
 /**
- * Commands built but not yet in doc 03 (tag plan, "Contract timing"):
- * dispatched, and listed in `version`'s `commands`, only while the
- * developer switch INTAKE_DEV_COMMANDS (a comma list) names their switch
- * value. Without it they are unknown commands. `tags` and `tag-apply` wait
- * for amendment 004; one value, `tags`, enables both (the component's
- * developer build sets one value).
+ * The dispatch table: every command this CLI accepts (doc 03 command
+ * surface; `tags` and `tag-apply` since CLI 0.4.0, amendment 004).
+ * `version` reports its keys as `commands` (doc 03 Versioning), so the list
+ * cannot drift from what is dispatched. The developer switch
+ * INTAKE_DEV_COMMANDS that gated the tag commands before 004 is gone: the
+ * variable is no longer read.
  */
-const DEV_COMMANDS: Record<string, Record<string, Handler>> = {
-  tags: {
-    tags: (args, opts) => cmdTags(args, opts),
-    "tag-apply": (args, opts) => cmdTagApply(args, opts),
-  },
-};
-
-/** The developer switch values INTAKE_DEV_COMMANDS names. */
-function enabledDevCommands(env: Record<string, string | undefined> = process.env): Set<string> {
-  return new Set((env.INTAKE_DEV_COMMANDS ?? "").split(",").map((s) => s.trim()).filter(Boolean));
-}
-
-/**
- * The dispatch table: every command this CLI accepts (COMMANDS, then the
- * enabled DEV_COMMANDS). `version` reports its keys as `commands` (doc 03
- * Versioning), so the list cannot drift from what is dispatched.
- */
-function dispatchTable(): Record<string, Handler> {
-  const table: Record<string, Handler> = { ...COMMANDS };
-  const enabled = enabledDevCommands();
-  for (const [value, handlers] of Object.entries(DEV_COMMANDS)) if (enabled.has(value)) Object.assign(table, handlers);
-  return table;
-}
-
-/** The commands in doc 03. */
 const COMMANDS: Record<string, Handler> = {
   scan: (args, opts) => cmdScan(args, opts),
   resolve: (args, opts) => cmdResolve(args, opts),
@@ -284,15 +266,16 @@ const COMMANDS: Record<string, Handler> = {
   status: (args, opts) => cmdStatus(args, opts),
   collections: () => cmdCollections(),
   income: () => cmdIncome(),
-  version: () => cmdVersion(Object.keys(dispatchTable())),
+  version: () => cmdVersion(Object.keys(COMMANDS)),
   bootstrap: (_args, opts) => cmdBootstrap(opts),
+  tags: (args, opts) => cmdTags(args, opts),
+  "tag-apply": (args, opts) => cmdTagApply(args, opts),
 };
 
 async function main(): Promise<number> {
   const { cmd, args, opts, errors: argErrors } = parseArgs(process.argv.slice(2));
   let result: CommandResult;
-  const table = dispatchTable();
-  const handler = Object.hasOwn(table, cmd) ? table[cmd] : undefined;
+  const handler = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
   if (handler && argErrors.length > 0) {
     result = { data: null, errors: argErrors, exitCode: 2 };
   } else if (handler) {

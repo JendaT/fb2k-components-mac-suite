@@ -214,14 +214,13 @@ the transition (the resolver's own version is `resolver_version`, the
 engine's is `proposal.engine_version`). A `rejected` entry (`intake reject`, doc 3) also
 carries `"reason"` (free-form text) when `--reason` was given:
 `{ "ts": "…", "event": "rejected", "by": "intake@0.2.0", "reason": "…" }`.
-`tag_choices_stored` and `tag_choices_cleared` (pending amendment 004) are
+`tag_choices_stored` and `tag_choices_cleared` (amendment 004) are
 appended by `tag-apply` when it stores tag choices or `--clear` removes
 them; `--clear` on a root without choices writes nothing.
 
-### `tag_choices` (additive; pending amendment 004)
+### `tag_choices` (additive; amendment 004)
 
-Written only by the developer-switched `tag-apply` (doc 2, "Tag comparison
-and merge"); absent when the root has no stored choices. The tag choices
+Written only by `tag-apply` (doc 2, "Tag comparison and merge"); absent when the root has no stored choices. The tag choices
 the dialog made (or `--all-better` selected) before placement, which
 execute writes to the library copies, never to the income files:
 

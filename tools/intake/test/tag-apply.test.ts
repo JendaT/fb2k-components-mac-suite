@@ -734,7 +734,7 @@ describe.skipIf(PYTHON === null)("through the CLI (real tag_io)", () => {
     const before = readFileSync(flac);
     const env = {
       PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", INTAKE_RULES_DIR: w.rules, ...isolatedEnv(),
-      INTAKE_DEV_COMMANDS: "tags", INTAKE_PYTHON: PYTHON!,
+      INTAKE_PYTHON: PYTHON!,
     };
     const run = (args: string[]) => {
       const p = Bun.spawnSync([process.execPath, "run", CLI, ...args], { env, stdout: "pipe", stderr: "pipe" });

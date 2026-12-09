@@ -3,8 +3,7 @@
 // clear them; write them to a release in the library; undo a write; recover
 // an interrupted one. Execute writes stored choices to the library copies
 // (commands-p3.ts); library writes, undo and recovery are src/libwrite.ts.
-// Not in doc 03 yet: dispatched only behind the developer switch that
-// enables `tags` (cli.ts), until amendment 004 adopts the shape.
+// In the command surface since CLI 0.4.0 (amendment 004).
 //
 // `intake tag-apply (<id|root> | --release-dir <abs>) (--choices <file> |
 //  --all-better [--fields F,...] [--mb <id>] [--discogs <id>] | --clear |

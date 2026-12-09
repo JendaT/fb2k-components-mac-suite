@@ -141,10 +141,9 @@ export interface SidecarSummary {
   proposal: ProposalSummary | null;
   placed: { verified: boolean; target_path: string } | null;
   /**
-   * Additive (tag plan): the stored tag choices {chosen, stale, applied_at}.
-   * Present only when the root has stored choices, which only the
-   * developer-switched `tag-apply` writes, so `status` output is unchanged
-   * until amendment 004 registers the tag commands.
+   * Additive (amendment 004): the stored tag choices {chosen, stale,
+   * applied_at}. Present only when the root has stored choices, which only
+   * `tag-apply` writes.
    */
   tags?: TagsSummary;
 }

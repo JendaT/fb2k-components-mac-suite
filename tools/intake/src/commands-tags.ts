@@ -4,8 +4,7 @@
 //
 // Read-only: no lock, no sidecar or journal write, nothing written in the
 // release or root dir. Only the MusicBrainz and Discogs caches are written.
-// Not in doc 03 yet: dispatched only behind the developer switch
-// INTAKE_DEV_COMMANDS (cli.ts) until amendment 004 adopts the shape.
+// In the command surface since CLI 0.4.0 (amendment 004).
 //
 // `intake tags (<id|root>... | --release-dir <abs>) [--offline] [--refresh]
 //  [--mb <id>] [--discogs <id>] --json`

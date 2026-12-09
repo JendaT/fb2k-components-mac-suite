@@ -898,7 +898,7 @@ withMutagen("read-only (CLI)", () => {
     writeFileSync(shimDoc, JSON.stringify({ release: mbRelease(E2E) }));
     const shimLog = join(tmp, `shim-${seq}.log`);
     const env = cliEnv({
-      INTAKE_DEV_COMMANDS: "tags", INTAKE_PYTHON: PYTHON!, INTAKE_CACHE_DIR: cache, INTAKE_BEETS_SHIM: `${process.execPath} ${FAKE_SHIM}`,
+      INTAKE_PYTHON: PYTHON!, INTAKE_CACHE_DIR: cache, INTAKE_BEETS_SHIM: `${process.execPath} ${FAKE_SHIM}`,
       FAKE_SHIM_RELEASE: shimDoc, FAKE_SHIM_LOG: shimLog,
     });
     const watched = [income1.dir, placed.dir, library, journalPath];
