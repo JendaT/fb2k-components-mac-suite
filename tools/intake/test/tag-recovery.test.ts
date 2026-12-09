@@ -147,7 +147,7 @@ describe("crash states, recovered by tag-apply --recover", () => {
     expect(r.errors).toEqual([]);
     expect(r.reply).toEqual({
       id: c.rel.id, root_path: c.rel.root, release_dir: c.rel.dir, mode: "recovered", recovered: "rolled_back", applied: [], skipped: [],
-      target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
+      target_path: null, replaced_spellings: [], undo_id: null, issues: [],
     });
     expect(snapshot(c.rel.dir)).toEqual(c.before);
     expect(journal()).toHaveLength(c.lines);

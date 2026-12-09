@@ -112,9 +112,9 @@
 // - `--remember-artist` (and every apply when REMEMBER_SPELLING_ONLY_WHEN_ASKED
 //   is false): each value entry of every applied ARTIST/ALBUMARTIST change is
 //   remembered in artist-spelling.yaml (rules.ts rememberSpelling) and the
-//   list saved after the store or write. `replaced_spelling` is the first
-//   spelling it replaced (null when none); `replaced_spellings` (additive,
-//   flagged for amendment 004) lists every one, in order.
+//   list saved after the store or write. `replaced_spellings` lists every
+//   spelling it replaced, in order (the singular `replaced_spelling` was
+//   dropped, amendment 004 Q8).
 // - `--dry-run`: the same reply, `mode` what would happen. Nothing is
 //   written (no sidecar, no library file, no undo record or journal line, no
 //   spelling file), no lock is taken, nothing is recovered; `issues` has
@@ -123,8 +123,8 @@
 //   running (the album's lock, read without taking it: libwrite.ts
 //   recoveryIssue).
 // - Reply (`data`, one object): {id, root_path, release_dir, mode,
-//   recovered, applied, skipped, target_path, replaced_spelling,
-//   replaced_spellings, undo_id, issues}. `issues` is additive (amendment
+//   recovered, applied, skipped, target_path, replaced_spellings, undo_id,
+//   issues}. `issues` is additive (amendment
 //   004 item), [] but for a dry run's `recovery_pending` or
 //   `write_in_progress`. Exit 0, also with skipped rows (a partial apply).
 // - Nothing applicable (amendment 004 item 7, Q2 b): exit 2, nothing
@@ -222,8 +222,7 @@ export interface TagApplyData {
   applied: AppliedRow[];
   skipped: SkippedRow[];
   target_path: { before: string | null; after: string | null } | null;
-  replaced_spelling: string | null;
-  /** Additive (amendment 004 item): every spelling replaced, in order; replaced_spelling is the first. */
+  /** Every spelling --remember-artist replaced, in order (amendment 004). */
   replaced_spellings: string[];
   undo_id: string | null;
   /** Additive (amendment 004 item): `recovery_pending` or `write_in_progress` on a dry run of a library release owed recovery (libwrite.ts recoveryIssue). */
@@ -331,7 +330,6 @@ function rememberSpellings(changes: readonly { field: TagField; value: string[] 
       if (old !== null || spelling.canonical.length !== before) dirty = true;
     }
   }
-  reply.replaced_spelling = reply.replaced_spellings[0] ?? null;
   return dirty ? spelling : null;
 }
 
@@ -532,7 +530,7 @@ async function beforePlacement(release: Release, opts: TagApplyOpts, deps: TagAp
 function emptyReply(release: Release, mode: TagApplyData["mode"]): TagApplyData {
   return {
     id: release.id, root_path: release.root_path, release_dir: release.release_dir, mode, recovered: null, applied: [], skipped: [],
-    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
+    target_path: null, replaced_spellings: [], undo_id: null, issues: [],
   };
 }
 
@@ -547,7 +545,7 @@ async function storeLocked(root: RootRef, opts: TagApplyOpts, deps: TagApplyDeps
   }
   const reply: TagApplyData = {
     id: sc.id, root_path: root.dir, release_dir: null, mode: opts.clear ? "cleared" : "stored", recovered: null, applied: [], skipped: [],
-    target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
+    target_path: null, replaced_spellings: [], undo_id: null, issues: [],
   };
 
   if (opts.clear) {

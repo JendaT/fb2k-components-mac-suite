@@ -108,7 +108,7 @@ describe("tag-apply --undo", () => {
         { path: F2, field: "TITLE", scope: "track", before: ["Second"], after: ["Secnod"], source: "undo" },
         { path: F2, field: "ALBUM", scope: "album", before: ["Example Album (Deluxe)"], after: ["Example Album"], source: "undo" },
       ],
-      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: redo, issues: [],
+      skipped: [], target_path: null, replaced_spellings: [], undo_id: redo, issues: [],
     });
     for (const p of [F1, F2]) {
       expect(fakeTags(join(rel.dir, p))).toEqual(TAGS[p]!);

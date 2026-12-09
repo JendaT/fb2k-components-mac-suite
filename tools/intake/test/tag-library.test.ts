@@ -119,7 +119,7 @@ describe("library write", () => {
         { path: F3, field: "ALBUMARTIST", scope: "album", before: ["Example Artist"], after: ["Example Artist"], source: "mb" },
         { path: F2, field: "ALBUMARTIST", scope: "album", before: [], after: ["Example Artist"], source: "mb" },
       ],
-      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: undoId, issues: [],
+      skipped: [], target_path: null, replaced_spellings: [], undo_id: undoId, issues: [],
     });
 
     // The tags; the untouched file is the same file; mtime and audio_hash kept.
@@ -287,11 +287,11 @@ describe("--remember-artist on a library write", () => {
         ],
       });
       const dry = await apply([rel.id], { choices: file, rememberArtist: true, dryRun: true });
-      expect(dry.reply).toMatchObject({ mode: "written", replaced_spelling: "Apis" });
+      expect(dry.reply).toMatchObject({ mode: "written", replaced_spellings: ["Apis"] });
       expect(readFileSync(list, "utf8")).toBe('canonical: ["Apis"]\n');
       const r = await apply([rel.id], { choices: file, rememberArtist: true });
       expect(r.errors).toEqual([]);
-      expect(r.reply).toMatchObject({ mode: "written", replaced_spelling: "Apis", replaced_spellings: ["Apis"] });
+      expect(r.reply).toMatchObject({ mode: "written", replaced_spellings: ["Apis"] });
       expect(fakeTags(join(rel.dir, F1)).ARTIST).toEqual(["Åpìs"]);
       expect((Bun.YAML.parse(readFileSync(list, "utf8")) as { canonical: string[] }).canonical).toEqual(["Åpìs"]);
     } finally {

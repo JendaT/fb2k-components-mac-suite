@@ -483,14 +483,14 @@ Reply (`data`, one object):
  applied: [{path, field, scope: "album" | "track", before, after, source}],
  skipped: [{path, field, scope, reason}],
  target_path: {before, after} | null,
- replaced_spelling, replaced_spellings: [...], undo_id, issues: [...]}
+ replaced_spellings: [...], undo_id, issues: [...]}
 ```
 
 Rows are per file; `scope: "album"` marks the rows of an album change, an
 album change skipped as a whole (`unknown_field`, `bad_expect`) is one row
-with `path: null`. `replaced_spelling` is the first spelling
-`--remember-artist` replaced, `replaced_spellings` all of them. Skip
-reasons:
+with `path: null`. `replaced_spellings` lists every spelling
+`--remember-artist` replaced, in order (there is no singular
+`replaced_spelling`). Skip reasons:
 
 - `conflict`: the file's value is no longer `expect` (at store time, or
   found by the helper's compare-and-set at write time);

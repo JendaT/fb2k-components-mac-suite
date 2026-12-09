@@ -96,7 +96,7 @@ describe("storing", () => {
         { path: "03 C.flac", field: "ALBUMARTIST", scope: "album", before: [], after: ["Example Artist"], source: "mb" },
         { path: "03 C.flac", field: "TITLE", scope: "track", before: ["Third"], after: ["Third (Typed)"], source: "user" },
       ],
-      skipped: [], target_path: null, replaced_spelling: null, replaced_spellings: [], undo_id: null, issues: [],
+      skipped: [], target_path: null, replaced_spellings: [], undo_id: null, issues: [],
     });
     const after = doc(sidecarPath);
     expect(after.tag_choices).toEqual({
@@ -692,7 +692,7 @@ describe("--all-better: album ids fill only", () => {
 // ---------------------------------------------------------------- --remember-artist
 
 describe("--remember-artist", () => {
-  test("the spelling list updated, replaced_spelling reported; nothing saved on a dry run; several replaced", async () => {
+  test("the spelling list updated, replaced_spellings reported; nothing saved on a dry run; several replaced; no singular field", async () => {
     expect(REMEMBER_SPELLING_ONLY_WHEN_ASKED).toBe(true);
     const rules = join(w.tmp, `rules-remember-${++w.seq}`);
     writeRules(w, rules);
@@ -709,22 +709,23 @@ describe("--remember-artist", () => {
       ] });
       const original = readFileSync(list, "utf8");
       const dry = await apply([id], { choices: file, rememberArtist: true, dryRun: true }, { tagIo });
-      expect(dry.reply).toMatchObject({ replaced_spelling: "Apis", replaced_spellings: ["Apis"] });
+      expect(dry.reply).toMatchObject({ replaced_spellings: ["Apis"] });
+      expect(dry.reply).not.toHaveProperty("replaced_spelling"); // dropped (amendment 004 Q8)
       expect(readFileSync(list, "utf8")).toBe(original);
       // Without the flag nothing is remembered.
-      expect((await apply([id], { choices: file }, { tagIo })).reply.replaced_spelling).toBeNull();
+      expect((await apply([id], { choices: file }, { tagIo })).reply.replaced_spellings).toEqual([]);
       expect(readFileSync(list, "utf8")).toBe(original);
       const r = await apply([id], { choices: file, rememberArtist: true }, { tagIo });
-      expect(r.reply).toMatchObject({ replaced_spelling: "Apis", replaced_spellings: ["Apis"] });
+      expect(r.reply).toMatchObject({ replaced_spellings: ["Apis"] });
       const saved = Bun.YAML.parse(readFileSync(list, "utf8")) as { canonical: string[]; note: string };
       expect(saved).toEqual({ canonical: ["Åpìs", "Other Name", "Keep Me", "New Artist"], note: "kept" });
-      // Two spellings replaced in one call: the first in replaced_spelling, all in replaced_spellings.
+      // Two spellings replaced in one call: both, in order.
       const two = choicesFile({ changes: [
         { path: "a.flac", field: "ARTIST", source: "user", value: ["APIS"], expect: ["apis"] },
         { path: "b.flac", field: "ARTIST", source: "user", value: ["OTHER name"], expect: ["apis"] },
       ] });
       const both = await apply([id], { choices: two, rememberArtist: true }, { tagIo });
-      expect(both.reply).toMatchObject({ replaced_spelling: "Åpìs", replaced_spellings: ["Åpìs", "Other Name"] });
+      expect(both.reply).toMatchObject({ replaced_spellings: ["Åpìs", "Other Name"] });
     } finally {
       process.env.INTAKE_RULES_DIR = w.rules;
     }
