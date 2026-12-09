@@ -12,6 +12,8 @@
 
 namespace intake {
 
+const char *const kOneAlbumSuffix = " (one album at a time)";
+
 namespace {
 
 const char *const kEllipsis = "\xE2\x80\xA6";  // U+2026
@@ -53,7 +55,7 @@ bool hasLiveRun(const ActionContext &c, const std::string &id) {
 const IntakeAction kOrder[] = {
     IntakeAction::Propose, IntakeAction::AssignTo, IntakeAction::AssignOther, IntakeAction::Approve,
     IntakeAction::Reject,  IntakeAction::Execute,  IntakeAction::Resume,      IntakeAction::Swap,
-    IntakeAction::DeleteLocal,
+    IntakeAction::DeleteLocal, IntakeAction::ReviewTags, IntakeAction::EditLibraryTags,
 };
 
 bool exposes(const std::vector<IntakeAction> &exposed, IntakeAction a) {
@@ -166,7 +168,8 @@ const std::vector<IntakeAction> &menuActions() {
     static const std::vector<IntakeAction> actions = {
         IntakeAction::Propose, IntakeAction::AssignTo, IntakeAction::AssignOther, IntakeAction::Approve,
         IntakeAction::Reject,  IntakeAction::Execute,  IntakeAction::Resume,      IntakeAction::Swap,
-        IntakeAction::DeleteLocal, IntakeAction::Refresh};
+        IntakeAction::DeleteLocal, IntakeAction::ReviewTags, IntakeAction::EditLibraryTags,
+        IntakeAction::FindIntakeRecord, IntakeAction::Refresh};
     return actions;
 }
 
@@ -275,7 +278,7 @@ std::vector<const IntakeRecord *> libraryOnlyRoots(const std::vector<const Intak
 
 ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, const ActionContext &c,
                              const std::vector<IntakeAction> &exposed,
-                             const std::vector<const IntakeRecord *> &libraryRoots) {
+                             const std::vector<const IntakeRecord *> &libraryRoots, const std::string &recordFolder) {
     ActionTable table;
     if (!c.cliConfigured) return table;
     const size_t m = roots.size() + libraryRoots.size();
@@ -310,6 +313,9 @@ ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, con
                 continue;
             }
 
+            const bool tagItem = action == IntakeAction::ReviewTags || action == IntakeAction::EditLibraryTags;
+            if (tagItem && !cliHasTagCommands(c.cli)) continue;
+
             ActionEntry e;
             e.action = action;
             e.title = actionBaseTitle(action);
@@ -325,6 +331,16 @@ ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, con
                 }
             }
             const size_t n = e.roots.size();
+            if (tagItem) {
+                // Listed only where it applies; one album at a time, never
+                // "(n of m)"; a busy lane leaves it alone (the window reads).
+                if (n == 0) continue;
+                e.enabled = m == 1;
+                if (m > 1) e.title += kOneAlbumSuffix;
+                e.title += kEllipsis;
+                table.entries.push_back(std::move(e));
+                continue;
+            }
             e.enabled = n > 0;
             if (n > 0 && n < m) e.title += " (" + std::to_string(n) + " of " + std::to_string(m) + ")";
             if (actionIsMutating(action) && c.laneBusy) {
@@ -341,6 +357,17 @@ ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, con
                                       [](const ActionEntry &e) { return e.action == IntakeAction::AssignOther; });
             if (other != table.entries.end()) std::rotate(table.entries.begin(), other, other + 1);
         }
+    }
+    // A folder that maps to no root (the caller decided: one album folder,
+    // findRecordOffered).
+    if (!c.inert && m == 0 && !recordFolder.empty() && exposes(exposed, IntakeAction::FindIntakeRecord) &&
+        cliHasTagCommands(c.cli)) {
+        ActionEntry e;
+        e.action = IntakeAction::FindIntakeRecord;
+        e.title = actionBaseTitle(e.action) + kEllipsis;
+        e.enabled = true;
+        e.folder = recordFolder;
+        table.entries.push_back(std::move(e));
     }
     if (table.entries.size() >= kMaxActionEntries) table.entries.resize(kMaxActionEntries - 1);
     table.entries.push_back(refreshEntry());

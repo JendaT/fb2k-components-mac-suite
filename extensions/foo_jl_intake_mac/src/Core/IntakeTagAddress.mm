@@ -199,4 +199,53 @@ bool findRecordOffered(std::string_view folder, const LibraryPrefix &prefix,
     return !library.empty() && pathAtOrUnder(key, library);
 }
 
+namespace {
+
+// "CD1", "cd 2", "Disc 1", "DISK02", "disc_3", "CD-4".
+bool isDiscFolderName(std::string_view name) {
+    size_t prefix = 0;
+    for (const char *word : {"disc", "disk", "cd"}) {
+        const size_t n = std::char_traits<char>::length(word);
+        if (name.size() <= n) continue;
+        bool same = true;
+        for (size_t i = 0; i < n && same; i++) same = (name[i] | 0x20) == word[i];
+        if (same) {
+            prefix = n;
+            break;
+        }
+    }
+    if (prefix == 0) return false;
+    size_t i = prefix;
+    if (name[i] == ' ' || name[i] == '_' || name[i] == '-') i++;
+    const size_t digits = name.size() - i;
+    if (digits == 0 || digits > 2) return false;
+    for (; i < name.size(); i++) {
+        if (name[i] < '0' || name[i] > '9') return false;
+    }
+    return true;
+}
+
+} // namespace
+
+std::string tagAlbumFolder(const std::vector<std::string> &files) {
+    std::string album;
+    for (const std::string &file : files) {
+        const std::string path = keyOf(file);
+        if (path.empty() || path[0] != '/') return std::string();
+        const size_t slash = path.rfind('/');
+        if (slash == 0) return std::string();  // a file at the root
+        std::string folder = path.substr(0, slash);
+        const size_t up = folder.rfind('/');
+        if (up != std::string::npos && up > 0 && isDiscFolderName(std::string_view(folder).substr(up + 1))) {
+            folder.resize(up);
+        }
+        if (album.empty()) {
+            album = folder;
+        } else if (album != folder) {
+            return std::string();
+        }
+    }
+    return album;
+}
+
 } // namespace intake

@@ -75,11 +75,19 @@
 //  could not map may be other roots, so m is only a lower bound).
 //  The menu shows menuActions(): Propose, Assign to X, Assign to other
 //  collection…, Approve, Reject…, Execute placement…, Resume placement
-//  (B8), Swap to library paths and Delete local copy… (B9) and Refresh.
-//  The tag review items (Review tags…, Edit library tags…, Find intake
-//  record for this folder…) are defined with their per-root rule, but the
-//  menu lists them only once the tag review flow exists (tag plan step 5).
-//  b6Actions() is the B6 subset, kept for tests.
+//  (B8), Swap to library paths and Delete local copy… (B9), the tag review
+//  items (amendment 004) and Refresh. b6Actions() is the B6 subset, kept
+//  for tests.
+//  Tag review items (tag plan "Where it is offered"), only while the CLI
+//  lists both `tags` and `tag-apply`, after Delete local copy…:
+//   - Review tags… and Edit library tags… are listed only when a selected
+//     root qualifies (rootQualifies), enabled for a selection of one root
+//     (m == 1); a selection of more roots shows them disabled with
+//     " (one album at a time)". Never "(n of m)", never a lane suffix.
+//   - Find intake record for this folder… is listed, enabled, when no row
+//     maps to a root and the caller passes the rows' album folder
+//     (`recordFolder`: IntakeTagAddress tagAlbumFolder, then
+//     findRecordOffered); the entry carries the folder.
 //
 //  The gc guard (PERMANENT, PLAN.md 3.8: stays after CR-004.14): a gc
 //  request only ever names roots whose captured status is placed with
@@ -218,6 +226,7 @@ struct ActionEntry {
     std::vector<ActionRoot> roots;  // the qualifying roots, selection order
     std::string collection;         // Assign to X; Assign to other collection…
                                     // gets the picker's choice in a copy
+    std::string folder;             // Find intake record for this folder…: the Mac folder
 };
 
 struct ActionTable {
@@ -240,9 +249,15 @@ std::vector<const IntakeRecord *> libraryOnlyRoots(const std::vector<const Intak
 // `libraryRoots` (B9, libraryOnlyRoots): selected only through their
 // library copies; they count toward m and qualify for Delete local copy…
 // and Edit library tags… only.
+// `recordFolder`: the selection's album folder when no row maps to a root
+// and Find intake record for this folder… is offered there; "" otherwise.
 ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, const ActionContext &context,
                              const std::vector<IntakeAction> &exposed = menuActions(),
-                             const std::vector<const IntakeRecord *> &libraryRoots = {});
+                             const std::vector<const IntakeRecord *> &libraryRoots = {},
+                             const std::string &recordFolder = std::string());
+
+// " (one album at a time)": a tag review item on a selection of more roots.
+extern const char *const kOneAlbumSuffix;
 
 // The first entry for `action`, or nullptr. Only the unit tests use it;
 // the menu goes by entry index.

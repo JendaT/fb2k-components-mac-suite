@@ -436,12 +436,68 @@ static void testTagReviewItems() {
               !rootQualifies(IntakeAction::EditLibraryTags, placed, ctx()),
           "CLI 0.3.0: neither");
 
-    // The menu does not list them yet (tag plan step 5).
+    // The menu (tag plan step 5): after Delete local copy…, before Refresh.
     const std::vector<IntakeAction> &menu = menuActions();
-    CHECK(std::find(menu.begin(), menu.end(), IntakeAction::ReviewTags) == menu.end() &&
-              std::find(menu.begin(), menu.end(), IntakeAction::EditLibraryTags) == menu.end() &&
-              std::find(menu.begin(), menu.end(), IntakeAction::FindIntakeRecord) == menu.end(),
-          "not in the menu until the flow exists");
+    CHECK(std::find(menu.begin(), menu.end(), IntakeAction::ReviewTags) != menu.end() &&
+              std::find(menu.begin(), menu.end(), IntakeAction::EditLibraryTags) != menu.end() &&
+              std::find(menu.begin(), menu.end(), IntakeAction::FindIntakeRecord) != menu.end(),
+          "in the menu");
+
+    g_context = "tag-review-menu";
+    ActionTable t = buildActionTable({&resolved}, c04);
+    const ActionEntry *review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && review->enabled && review->title == "Review tags" + kEllipsis && review->roots.size() == 1 &&
+              review->roots[0].id == "itk_0000000c",
+          "Review tags… on one resolved root");
+    CHECK(!findEntry(t, IntakeAction::EditLibraryTags) && !findEntry(t, IntakeAction::FindIntakeRecord),
+          "Edit library tags and Find intake record not listed there");
+    CHECK(t.entries.size() >= 2 && t.entries[t.entries.size() - 2].action == IntakeAction::ReviewTags &&
+              t.entries.back().action == IntakeAction::Refresh,
+          "after the other items, before Refresh");
+    CHECK(!findEntry(buildActionTable({&resolved}, ctx()), IntakeAction::ReviewTags), "CLI 0.3.0: not listed");
+
+    IntakeRecord proposed = rec("itk_0000000e", IntakeStatus::Proposed);
+    t = buildActionTable({&resolved, &proposed}, c04);
+    review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && !review->enabled && review->title == "Review tags (one album at a time)" + kEllipsis,
+          "two roots: disabled, one album at a time");
+    IntakeRecord fresh = rec("itk_0000000f", IntakeStatus::New);
+    t = buildActionTable({&resolved, &fresh}, c04);
+    review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && !review->enabled && review->title.find("(1 of 2)") == std::string::npos,
+          "a resolved and a new root: still one album at a time, never (n of m)");
+
+    ActionContext busy = c04;
+    busy.laneBusy = true;
+    busy.tagWriteRunning = true;
+    t = buildActionTable({&resolved}, busy);
+    review = findEntry(t, IntakeAction::ReviewTags);
+    CHECK(review && review->enabled && review->title == "Review tags" + kEllipsis, "a busy lane: enabled, no suffix");
+
+    t = buildActionTable({}, c04, menuActions(), {&placed});
+    const ActionEntry *edit = findEntry(t, IntakeAction::EditLibraryTags);
+    CHECK(edit && edit->enabled && edit->title == "Edit library tags" + kEllipsis && edit->roots[0].id == "itk_00000012",
+          "Edit library tags… through the library index");
+    t = buildActionTable({&placed}, c04);
+    CHECK(findEntry(t, IntakeAction::EditLibraryTags) && findEntry(t, IntakeAction::EditLibraryTags)->enabled &&
+              !findEntry(t, IntakeAction::ReviewTags),
+          "Edit library tags… on a placed root's income rows");
+
+    t = buildActionTable({}, c04, menuActions(), {}, "/Volumes/music/Library/A/B");
+    const ActionEntry *find = findEntry(t, IntakeAction::FindIntakeRecord);
+    CHECK(find && find->enabled && find->folder == "/Volumes/music/Library/A/B" &&
+              find->title == "Find intake record for this folder" + kEllipsis && find->roots.empty(),
+          "Find intake record… for a folder that maps to no root");
+    CHECK(t.entries.size() == 2 && t.entries.back().action == IntakeAction::Refresh, "with Refresh only");
+    CHECK(!findEntry(buildActionTable({}, c04), IntakeAction::FindIntakeRecord), "no folder: not listed");
+    CHECK(!findEntry(buildActionTable({}, ctx(), menuActions(), {}, "/x/y"), IntakeAction::FindIntakeRecord),
+          "CLI 0.3.0: not listed");
+    CHECK(!findEntry(buildActionTable({&resolved}, c04, menuActions(), {}, "/x/y"), IntakeAction::FindIntakeRecord),
+          "a row that maps to a root: not listed");
+    ActionContext inert = c04;
+    inert.inert = true;
+    CHECK(!findEntry(buildActionTable({}, inert, menuActions(), {}, "/x/y"), IntakeAction::FindIntakeRecord),
+          "inert: not listed");
 }
 
 static void testAllActionsExposed() {

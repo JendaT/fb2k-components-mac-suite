@@ -229,12 +229,31 @@ static void testFindRecordOffered() {
           "and its income folder is still income");
 }
 
+static void testAlbumFolder() {
+    g_context = "album folder";
+    const std::string album = "/Volumes/music/Library/Artist/Album";
+    CHECK(tagAlbumFolder({album + "/01.flac", album + "/02.flac"}) == album, "files of one folder");
+    CHECK(tagAlbumFolder({album + "/CD1/01.flac", album + "/CD2/01.flac"}) == album, "CD1 and CD2: their parent");
+    CHECK(tagAlbumFolder({album + "/Disc 1/01.flac", album + "/disk02/01.flac", album + "/cover.flac"}) == album,
+          "Disc 1, disk02 and the album folder itself");
+    CHECK(tagAlbumFolder({album + "/CD-3/01.flac"}) == album && tagAlbumFolder({album + "/cd_4/01.flac"}) == album,
+          "CD-3, cd_4");
+    CHECK(tagAlbumFolder({album + "/Bonus/01.flac", album + "/02.flac"}).empty(), "another subfolder: two albums");
+    CHECK(tagAlbumFolder({album + "/CD123/01.flac"}) == album + "/CD123", "three digits: not a disc folder");
+    CHECK(tagAlbumFolder({album + "/CDs/01.flac"}) == album + "/CDs", "no digits: not a disc folder");
+    CHECK(tagAlbumFolder({album + "/01.flac", "/Volumes/music/Library/Artist/Other/01.flac"}).empty(), "two albums");
+    CHECK(tagAlbumFolder({"relative/01.flac"}).empty() && tagAlbumFolder({}).empty() && tagAlbumFolder({"/01.flac"}).empty(),
+          "relative, none, a file at the root");
+    CHECK(tagAlbumFolder({"file://" + album + "/01.flac"}) == album, "file:// paths");
+}
+
 int main(void) {
     @autoreleasepool {
         testBudgets();
         testReleaseDir();
         testIncomeGuard();
         testFindRecordOffered();
+        testAlbumFolder();
     }
     TEST_MAIN_END();
 }

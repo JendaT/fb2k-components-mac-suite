@@ -132,4 +132,10 @@ std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &fold
 bool findRecordOffered(std::string_view folder, const LibraryPrefix &prefix,
                        const std::vector<std::string> &incomeFolders, const MountAliases *aliases = nullptr);
 
+// The album folder of the selected files (native paths): their common
+// folder when every file sits in it, or in a disc folder of it ("CD1",
+// "CD 2", "Disc 1", "Disk02", either case, at most 2 digits); "" when they
+// span two albums, or a path is not absolute.
+std::string tagAlbumFolder(const std::vector<std::string> &files);
+
 } // namespace intake
