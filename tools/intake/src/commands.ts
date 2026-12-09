@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { unpackArchive, type UnpackResult } from "./archive.ts";
+import { unpackArchive, unpackTarget, type UnpackResult } from "./archive.ts";
 import { ENGINE_VERSION } from "./assign.ts";
 import { incomeFor, loadConfig, loadIncome, loadIncomeConfig, rulesDir } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
@@ -72,6 +72,23 @@ export interface ScanBlock {
   archives: ScanArchive[];
   written: WrittenRoot[];
   kept: string[];
+  /** Doc 03 v1.3 "Scan budget": the archives this scan did not start (absolute paths), `[]` when none. */
+  deferred: string[];
+}
+
+/**
+ * Doc 03 v1.3 "Scan budget": once a scan has run this long it starts no new
+ * unpack. The archives left are listed in `deferred` and the next scan
+ * continues with them. The consumer's 15-minute cap stays the backstop.
+ */
+export const SCAN_UNPACK_BUDGET_MS = 10 * 60 * 1000;
+
+/** Test seams of cmdScan. */
+export interface ScanDeps {
+  /** Overrides SCAN_UNPACK_BUDGET_MS. */
+  budgetMs?: number;
+  /** A clock in milliseconds; defaults to Date.now. */
+  now?: () => number;
 }
 
 export interface CommonOpts {
@@ -188,7 +205,14 @@ function findArchives(root: string): string[] {
   return out.sort();
 }
 
-export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean }): Promise<CommandResult<ScanBlock[] | null>> {
+export async function cmdScan(
+  args: string[],
+  opts: CommonOpts & { all: boolean },
+  deps: ScanDeps = {},
+): Promise<CommandResult<ScanBlock[] | null>> {
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const budgetMs = deps.budgetMs ?? SCAN_UNPACK_BUDGET_MS;
   const { income, archiveCodePages } = loadIncomeConfig();
   if (income.length === 0)
     return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
@@ -212,7 +236,15 @@ export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean 
       continue;
     }
     const archives: UnpackResult[] = [];
+    const deferred: string[] = [];
     for (const arc of findArchives(inc.path)) {
+      // The budget spans the whole run (every income of --all). An archive
+      // already unpacked starts no unpack, so it is listed as before; one
+      // not started is left for the next scan, and has no roots this run.
+      if (!existsSync(unpackTarget(arc)) && now() - started >= budgetMs) {
+        deferred.push(arc);
+        continue;
+      }
       const r = await unpackArchive(arc, opts.dryRun, { codePages: archiveCodePages });
       archives.push(r);
       if (r.action === "failed")
@@ -235,6 +267,7 @@ export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean 
       })),
       written,
       kept,
+      deferred,
     });
   }
   return finish(data, errors);
