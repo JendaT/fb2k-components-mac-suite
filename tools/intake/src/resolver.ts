@@ -2,7 +2,7 @@
 // Pure: computes sidecars, never writes or mutates files (writing is the
 // caller's job so --dry-run stays trivial).
 
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { archiveNameCodePage } from "./archive.ts";
 import { audioHash, isFlacFallbackIssue } from "./audioHash.ts";
@@ -22,6 +22,13 @@ import { codePageName, type CodePage } from "./zipnames.ts";
 export interface ResolveContext {
   config: ResolverConfig;
   income: { name: string | null; source_type: string; root: string } | null;
+  /**
+   * Every configured income folder (absolute). None of them is ever a root
+   * (doc 03 v1.3 "Income folders"): loose audio at an income folder's top
+   * level is not resolved, disc dirs right under it are not merged into it,
+   * and an image file at its top level gets no stub.
+   */
+  incomeRoots: readonly string[];
   /** income.yaml `archive_code_pages`, as scan used it: the code page choice is made again with it. */
   archiveCodePages: readonly CodePage[];
   force: boolean;
@@ -249,8 +256,36 @@ function toFileRecord(f: CandFile): FileRecord {
   return rec;
 }
 
+/** A path's real path, or null when it cannot be resolved. */
+function realOrNull(p: string): string | null {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null;
+  }
+}
+
 export class Resolver {
-  constructor(private ctx: ResolveContext) {}
+  /** The income folders, as given and as real paths (isIncomeRoot). */
+  private readonly incomeRootSet: ReadonlySet<string>;
+
+  constructor(private ctx: ResolveContext) {
+    const set = new Set<string>();
+    for (const p of ctx.incomeRoots) {
+      set.add(resolve(p));
+      const real = realOrNull(p);
+      if (real !== null) set.add(real);
+    }
+    this.incomeRootSet = set;
+  }
+
+  /** Whether `dir` is a configured income folder (compared as given, then by real path). */
+  private isIncomeRoot(dir: string): boolean {
+    if (this.incomeRootSet.size === 0) return false;
+    if (this.incomeRootSet.has(resolve(dir))) return true;
+    const real = realOrNull(dir);
+    return real !== null && this.incomeRootSet.has(real);
+  }
 
   /** Archive path -> the guessed-code-page issue for its roots, or null. */
   private codePageIssues = new Map<string, string | null>();
@@ -480,9 +515,11 @@ export class Resolver {
     // headers) are needed here for the pass-2 merge decisions; audio_hash
     // (a full-file read) is deferred to emit time so a directory that already
     // has a sidecar — kept below without --force — is never re-hashed.
+    // An income folder is never a candidate: loose audio at its top level is
+    // not resolved (doc 03 v1.3 "Income folders").
     let candidates: Candidate[] = [];
     for (const e of entries) {
-      if (e.audioFiles.length === 0) continue;
+      if (e.audioFiles.length === 0 || this.isIncomeRoot(e.path)) continue;
       const files: CandFile[] = await mapLimit(e.audioFiles, IO_CONCURRENCY, async (name) => {
         const abs = join(e.path, name);
         const snap = await readSnapshot(abs);
@@ -503,6 +540,7 @@ export class Resolver {
       if (!DISC_DIR_RE.test(name)) continue;
       const parent = c.dir.slice(0, -(name.length + 1));
       if (!byPath.has(parent)) continue; // parent outside the walk
+      if (this.isIncomeRoot(parent)) continue; // disc dirs right under an income folder stay roots of their own
       const list = parents.get(parent) ?? [];
       list.push(c);
       parents.set(parent, list);
@@ -612,8 +650,10 @@ export class Resolver {
       }
     }
 
-    // Edge case: iso / bin+cue images are flagged, never unpacked.
+    // Edge case: iso / bin+cue images are flagged, never unpacked. Not at an
+    // income folder's top level: the stub's root would be the income folder.
     for (const e of entries) {
+      if (this.isIncomeRoot(e.path)) continue;
       for (const name of e.otherFiles) {
         const x = ext(name);
         const isIso = x === "iso" || (x === "bin" && e.otherFiles.some((n) => ext(n) === "cue"));

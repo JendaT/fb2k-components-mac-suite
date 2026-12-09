@@ -106,6 +106,7 @@ function fail(code: string, msg: string, path: string | null = null): CommandRes
 async function resolveInto(
   target: string,
   income: IncomeFolder | null,
+  allIncome: readonly IncomeFolder[],
   archiveCodePages: readonly CodePage[],
   opts: CommonOpts,
   verb: string,
@@ -113,6 +114,7 @@ async function resolveInto(
   const ctx: ResolveContext = {
     config: loadConfig(),
     income: income ? { name: income.name, source_type: income.source_type, root: income.path } : null,
+    incomeRoots: allIncome.map((i) => i.path),
     archiveCodePages,
     force: opts.force,
     now: () => new Date(),
@@ -169,7 +171,7 @@ export async function cmdResolve(args: string[], opts: CommonOpts): Promise<Comm
     return fail("E_NOT_FOUND", "not a directory", target);
   const config = loadIncomeConfig();
   const income = incomeFor(target, config.income);
-  const { written, kept, errors } = await resolveInto(target, income, config.archiveCodePages, opts, "resolve");
+  const { written, kept, errors } = await resolveInto(target, income, config.income, config.archiveCodePages, opts, "resolve");
   const data: ResolveData = { target, dry_run: opts.dryRun, written, kept };
   // Doc 03 legal source statuses: refused roots are errors, the rest proceed
   // (exit 1 when some root was written, 2 when none was).
@@ -218,7 +220,7 @@ export async function cmdScan(args: string[], opts: CommonOpts & { all: boolean 
       if (r.action === "tool_missing")
         errors.push({ code: "E_ARCHIVE_TOOL", msg: r.error ?? "tool missing", path: r.archive });
     }
-    const resolved = await resolveInto(inc.path, inc, archiveCodePages, opts, "scan");
+    const resolved = await resolveInto(inc.path, inc, income, archiveCodePages, opts, "scan");
     errors.push(...resolved.errors);
     const { written, kept } = resolved;
     data.push({
