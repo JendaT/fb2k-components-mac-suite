@@ -5,7 +5,7 @@
 
 import { assignInputOf, noTargetCode, type NoTargetCode } from "./assign.ts";
 import { isFlacFallbackIssue } from "./audioHash.ts";
-import { DEFAULT_ASSIGN_CONFIG, DEFAULT_CONFIG, loadAssignConfig, loadConfig, RulesError } from "./config.ts";
+import { DEFAULT_ASSIGN_CONFIG, DEFAULT_CONFIG, loadAssignConfig, loadConfig } from "./config.ts";
 import { folderNameInput } from "./tagchoices.ts";
 import type { AssignConfig, FileRecord, ResolverConfig, Sidecar, TierDef } from "./types.ts";
 import { PRE_LIBRARY_STATUSES } from "./types.ts";
@@ -30,22 +30,23 @@ export const DEFAULT_SUMMARY_CONTEXT: SummaryContext = {
 /**
  * The context for one `status` run, from structure.yaml. `status` must not
  * fail on that file (doc 03 v1.3: only a broken income.yaml fails it), so a
- * structure.yaml that cannot be used gives the defaults with the tiers
- * unknown.
+ * structure.yaml that cannot be used, whether it does not parse, holds a
+ * value the CLI refuses or cannot be read at all (EACCES, EIO, a directory),
+ * gives the defaults with the tiers unknown.
  */
 export function statusContext(): SummaryContext {
   const ctx: SummaryContext = { ...DEFAULT_SUMMARY_CONTEXT };
   try {
     ctx.thresholds = loadConfig().thresholds;
-  } catch (e) {
-    if (!(e instanceof RulesError)) throw e;
+  } catch {
+    // the default thresholds
   }
   try {
     const assign = loadAssignConfig();
     ctx.assignReview = assign.needs_review;
     ctx.tiers = assign.tiers;
-  } catch (e) {
-    if (!(e instanceof RulesError)) throw e;
+  } catch {
+    // the default limits, tiers unknown
   }
   return ctx;
 }

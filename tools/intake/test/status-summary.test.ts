@@ -8,7 +8,7 @@
 // `no_evidence` (doc 01). Fixture corpus and synthetic sidecars only.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cmdScan, cmdStatus } from "../src/commands.ts";
 import { cmdAssign } from "../src/commands-p2.ts";
@@ -322,6 +322,24 @@ describe("status --json and the no_evidence record", () => {
       expect(row(SYNC24()).placement_blocker).toBeUndefined(); // tiers unknown
       expect(row(OLDSKOOL()).placement_blocker).toBe("tier_reject");
     } finally {
+      writeFileSync(path, original);
+    }
+  });
+
+  test("a structure.yaml that cannot be read (a directory: EISDIR) never fails status", () => {
+    const path = join(corpus.rules, "structure.yaml");
+    const original = readFileSync(path, "utf8");
+    rmSync(path);
+    mkdirSync(path);
+    try {
+      const r = cmdStatus([], OPTS);
+      expect(r.errors).toEqual([]);
+      expect(r.exitCode).toBe(0);
+      expect(r.data!.length).toBeGreaterThan(0);
+      expect(row(SYNC24()).placement_blocker).toBeUndefined(); // tiers unknown
+      expect(row(OLDSKOOL()).placement_blocker).toBe("tier_reject");
+    } finally {
+      rmSync(path, { recursive: true });
       writeFileSync(path, original);
     }
   });

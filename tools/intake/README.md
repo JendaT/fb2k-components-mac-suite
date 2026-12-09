@@ -162,8 +162,9 @@ all additive; doc 03):
   false, and also when it is set but none of its reasons holds any more.
 
 status reads structure.yaml once per run for the resolver thresholds, the
-assign review limits and the tiers. A structure.yaml it cannot use does not
-fail status: the defaults apply and `tier_unconfigured` is not given. Human
+assign review limits and the tiers. A structure.yaml it cannot use (it does
+not parse, holds a refused value, or cannot be read) does not fail status:
+the defaults apply and `tier_unconfigured` is not given. Human
 output shows the signals as `[needs_review: <signals>]` and the blocker as
 `[cannot be placed: <blocker>]`.
 
