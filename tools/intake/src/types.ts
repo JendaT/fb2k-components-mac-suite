@@ -283,7 +283,21 @@ export interface Sidecar {
   history: HistoryEvent[];
   /** Additive (tag plan, doc 01 item): absent when there are none. */
   tag_choices?: TagChoices;
+  /**
+   * Additive (amendment 004 item 18, doc 01): set by `scan` on a kept `new`
+   * whole-dir root whose audio files no longer match `files[]` and which has
+   * an identification or a proposal. Absent otherwise; a rebuild drops it.
+   */
+  files_changed?: FilesChanged;
 }
+
+/** The audio files a `new` root gained and lost since its sidecar (paths relative to the root). */
+export interface FilesChanged {
+  at: string;
+  added: string[];
+  removed: string[];
+}
+
 
 // ---- execute / gc (doc 03 protocol) -----------------------------------------
 
@@ -323,6 +337,8 @@ export interface ResolvedRoot {
   dir: string; // absolute path of the directory holding the sidecar
   sidecarName: string; // ".intake.json" or ".intake.<id>.json"
   sidecar: Sidecar;
+  /** `scan`: rebuilds the existing sidecar of a grown `new` root (doc 03 v1.3), keeping its id and history. */
+  grown?: true;
 }
 
 export interface IncomeFolder {

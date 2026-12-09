@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { acquireLock, LockBusyError, lockNameForDir } from "./lock.ts";
+import type { FilesChange } from "./resolver.ts";
 import { tagsSummary, type TagsSummary } from "./tagchoices.ts";
-import { NO_REBUILD_STATUSES, type Proposal, type ResolvedRoot, type Sidecar, type Status } from "./types.ts";
-import { isSafeRelPath, isSidecarName } from "./util.ts";
+import { CLI_VERSION, NO_REBUILD_STATUSES, type Proposal, type ResolvedRoot, type Sidecar, type Status } from "./types.ts";
+import { fileSetChange, isoLocal, isSafeRelPath, isSidecarName, sameList } from "./util.ts";
 
 export function readSidecar(path: string): Sidecar | null {
   try {
@@ -31,7 +32,7 @@ export function serializeSidecar(s: Sidecar): string {
  * Write a resolved root's sidecar. If one already exists (--force re-resolve),
  * its id and history are preserved and a re-resolved event is appended.
  */
-export function writeRoot(root: ResolvedRoot): { path: string; updated: boolean } {
+export function writeRoot(root: ResolvedRoot): { path: string; updated: boolean; id: string } {
   let target = join(root.dir, root.sidecarName);
   let sidecar = root.sidecar;
   const existing = readSidecar(target);
@@ -48,11 +49,11 @@ export function writeRoot(root: ResolvedRoot): { path: string; updated: boolean 
     }
   }
   writeFileSync(target, serializeSidecar(sidecar));
-  return { path: target, updated: existing !== null };
+  return { path: target, updated: existing !== null, id: sidecar.id };
 }
 
 export type LockedWriteOutcome =
-  | { written: { path: string; updated: boolean } }
+  | { written: { path: string; updated: boolean; id: string } }
   /** Another run wrote a sidecar here after this one resolved the dir: left as it is. */
   | { kept: true }
   /** --force only: the sidecar is now in a status that forbids a rebuild (doc 03). */
@@ -65,8 +66,10 @@ export type LockedWriteOutcome =
  * earlier look at the dir, so the decision is checked again under the lock:
  *
  * - The sidecar exists: its id's lock is taken and it is re-read. Without
- *   --force it is kept (another run wrote it since). With --force a status
- *   that forbids a rebuild is refused (`blocked`), else it is rebuilt.
+ *   --force it is kept (another run wrote it since), unless `root.grown`
+ *   (scan's rebuild of a grown `new` root) and it is still one (stillGrown).
+ *   With --force a status that forbids a rebuild is refused (`blocked`),
+ *   else it is rebuilt.
  * - No sidecar yet: the root has no id to lock by, so the lock is named
  *   after the dir's NFC real path (lockNameForDir), and two concurrent scans
  *   cannot both create one. Under it, without --force, a sidecar now in the
@@ -85,7 +88,7 @@ export function writeRootLocked(
     const lock = acquireLock(id, { command });
     try {
       const fresh = readSidecar(target);
-      if (fresh && !force) return { kept: true };
+      if (fresh && !force) return root.grown && stillGrown(fresh, root.sidecar) ? { written: writeRoot(root) } : { kept: true };
       if (fresh && NO_REBUILD_STATUSES.has(fresh.status)) return { blocked: fresh.status };
       return { written: writeRoot(root) };
     } finally {
@@ -94,7 +97,7 @@ export function writeRootLocked(
   };
   try {
     const peek = readSidecar(target);
-    if (peek) return force ? underIdLock(peek.id) : { kept: true };
+    if (peek) return force || root.grown ? underIdLock(peek.id) : { kept: true };
     const lock = acquireLock(lockNameForDir(root.dir), { command });
     try {
       if (!force && foreignSidecar(root.dir, ours)) return { kept: true };
@@ -107,6 +110,69 @@ export function writeRootLocked(
   } catch (e) {
     if (e instanceof LockBusyError) return { locked: e };
     throw e;
+  }
+}
+
+const audioPaths = (s: Sidecar): string[] => s.files.map((f) => f.path).sort();
+
+/**
+ * The scan rebuild of a grown `new` root (doc 03 v1.3), re-checked under the
+ * lock against the sidecar as it is now: still a whole-dir `new` root with no
+ * identification and no proposal, whose audio paths still differ from the
+ * rebuilt ones. Otherwise another run got there first: the sidecar is kept.
+ */
+function stillGrown(fresh: Sidecar, rebuilt: Sidecar): boolean {
+  if (fresh.virtual || fresh.status !== "new" || fresh.identification || fresh.proposal) return false;
+  const a = audioPaths(fresh);
+  const b = audioPaths(rebuilt);
+  return a.length !== b.length || a.some((p, i) => p !== b[i]);
+}
+
+/**
+ * Record, under the root's lock, that a kept `new` whole-dir root's audio
+ * files changed since its sidecar (doc 03 v1.3 "A new root that grew"): set
+ * `needs_review` and `files_changed: {at, added, removed}`, and append a
+ * `files_changed` history event. The change is computed again from the
+ * sidecar as it is now and `change.current` (the root's audio paths found by
+ * the scan). When it is unchanged, nothing is written; when the files match
+ * the sidecar again, the record is removed (`needs_review` stays: sticky).
+ * A sidecar that is gone, belongs to another root or is no longer `new` is
+ * left alone. Returns whether the sidecar was written, or the busy lock.
+ */
+export function recordFilesChanged(
+  change: FilesChange,
+  command: string,
+  now: () => Date = () => new Date(),
+): { written: boolean } | { locked: LockBusyError } {
+  let lock;
+  try {
+    lock = acquireLock(change.id, { command });
+  } catch (e) {
+    if (e instanceof LockBusyError) return { locked: e };
+    throw e;
+  }
+  try {
+    const sc = readSidecar(change.sidecar_path);
+    if (!sc || sc.id !== change.id || sc.virtual || sc.status !== "new") return { written: false };
+    const { added, removed } = fileSetChange(sc.files.map((f) => f.path), change.current);
+    const rec = sc.files_changed;
+    if (added.length === 0 && removed.length === 0) {
+      if (!rec) return { written: false };
+      delete sc.files_changed;
+    } else {
+      const same = rec && sameList(rec.added, added) && sameList(rec.removed, removed);
+      if (same && sc.cluster.needs_review) return { written: false };
+      const ts = isoLocal(now());
+      sc.cluster.needs_review = true;
+      if (!same) {
+        sc.files_changed = { at: ts, added, removed };
+        sc.history.push({ ts, event: "files_changed", by: `intake@${CLI_VERSION}` });
+      }
+    }
+    writeFileSync(change.sidecar_path, serializeSidecar(sc));
+    return { written: true };
+  } finally {
+    lock.release();
   }
 }
 

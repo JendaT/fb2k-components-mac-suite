@@ -5,7 +5,7 @@ import { ENGINE_VERSION } from "./assign.ts";
 import { incomeFor, loadConfig, loadIncome, loadIncomeConfig, rulesDir } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
 import { lockedError } from "./lock.ts";
-import { readSidecar, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
+import { readSidecar, recordFilesChanged, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
 import { CLI_VERSION, type IncomeFolder, type JsonError, type Sidecar } from "./types.ts";
 import { ARCHIVE_EXTS, ext, isSidecarName, walkDirs } from "./util.ts";
 import { codePageName, type CodePage, type CodePageBy } from "./zipnames.ts";
@@ -118,7 +118,9 @@ function fail(code: string, msg: string, path: string | null = null): CommandRes
  * Resolve `target` and write its sidecars (unless --dry-run). With --force, a
  * root whose status forbids a rebuild (doc 03: placing, placed, gc_done) keeps
  * its sidecar untouched and comes back as an E_BAD_STATUS error carrying the
- * root dir as `path`; `verb` names the command in that message.
+ * root dir as `path`; `verb` names the command in that message. For `scan`
+ * (doc 03 v1.3 "A new root that grew") a grown `new` root is rebuilt and
+ * listed in `written`, or kept and flagged `files_changed`.
  */
 async function resolveInto(
   target: string,
@@ -132,18 +134,29 @@ async function resolveInto(
     config: loadConfig(),
     income: income ? { name: income.name, source_type: income.source_type, root: income.path } : null,
     incomeRoots: allIncome.map((i) => i.path),
+    refreshGrown: verb === "scan",
     archiveCodePages,
     force: opts.force,
     now: () => new Date(),
   };
-  const { roots, kept, blocked } = await new Resolver(ctx).resolveTree(target);
+  const { roots, kept, blocked, filesChanged } = await new Resolver(ctx).resolveTree(target);
   const errors: JsonError[] = blocked.map((b) => ({
     code: "E_BAD_STATUS", msg: `cannot ${verb} --force from status ${b.status}`, path: b.dir,
   }));
+  // scan: kept `new` roots whose files changed get needs_review and the
+  // files_changed record (or lose the record when the files match again).
+  // They stay in `kept`. A dry run writes nothing.
+  if (!opts.dryRun) {
+    for (const change of filesChanged) {
+      const out = recordFilesChanged(change, verb);
+      if ("locked" in out) errors.push(lockedError(change.dir, out.locked));
+    }
+  }
   const written: WrittenRoot[] = [];
   const ours = new Set<string>(); // sidecar paths this run wrote
   for (const root of roots) {
     let sidecarPath = join(root.dir, root.sidecarName);
+    let id = root.sidecar.id;
     if (!opts.dryRun) {
       // Under the root's lock (sidecar.ts writeRootLocked); a dry run takes none.
       const out = writeRootLocked(root, verb, opts.force, ours);
@@ -160,11 +173,12 @@ async function resolveInto(
         continue;
       }
       sidecarPath = out.written.path;
+      id = out.written.id; // a rebuild keeps the existing id
       ours.add(sidecarPath);
     }
     const s = root.sidecar;
     written.push({
-      id: s.id,
+      id,
       root_path: root.dir,
       sidecar_path: sidecarPath,
       status: s.status,

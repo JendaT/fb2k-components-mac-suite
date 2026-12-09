@@ -76,6 +76,20 @@ export function isGcStageDir(name: string): boolean {
 /** A dir intake itself left mid-operation: a partial unpack or a gc stage dir. */
 const isTransientDir = (name: string): boolean => isPartialUnpackDir(name) || isGcStageDir(name);
 
+/** The paths added to and removed from `before` in `after`, each sorted. */
+export function fileSetChange(before: readonly string[], after: readonly string[]): { added: string[]; removed: string[] } {
+  const b = new Set(before);
+  const a = new Set(after);
+  return {
+    added: [...a].filter((p) => !b.has(p)).sort(),
+    removed: [...b].filter((p) => !a.has(p)).sort(),
+  };
+}
+
+/** Two string lists with the same items in the same order. */
+export const sameList = (x: readonly string[], y: readonly string[]): boolean =>
+  x.length === y.length && x.every((v, i) => v === y[i]);
+
 export function isSidecarName(name: string): boolean {
   return name === ".intake.json" || /^\.intake\.[a-z0-9_]+\.json$/i.test(name);
 }
