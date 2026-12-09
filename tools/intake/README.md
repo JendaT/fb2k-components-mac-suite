@@ -23,7 +23,7 @@ bun install
 # fails the command that loads it with E_BAD_RULES:
 export INTAKE_RULES_DIR=/path/to/music-rules   # or ~/.config/intake/config.toml
 
-bun run src/cli.ts scan --all          # discover, unpack archives, resolve
+bun run src/cli.ts scan --all          # discover, unpack archives (10 min budget), resolve
 bun run src/cli.ts resolve <dir>       # (re)detect roots, write sidecars
 bun run src/cli.ts identify <root>     # establish what a release is
 bun run src/cli.ts assign <root>       # rank genre-collection folders
@@ -99,6 +99,73 @@ a Discogs token (below) and `LASTFM_API_KEY` (similar-artist cache under
 `INTAKE_CACHE_DIR`, default `~/.cache/intake`). The exception is the beets
 hard path below: once the shim finds beets, it queries MusicBrainz. Without
 beets, identification degrades to `unconfirmed` and flags review.
+
+### Scan
+
+`scan` unpacks each archive into `<name>.unpacked.partial/` beside it and
+renames that to `<name>.unpacked/` only after a clean extraction. A partial
+dir is never resolved; the next scan removes it before retrying. A scan
+starts no new unpack once it has run for 10 minutes (`SCAN_UNPACK_BUDGET_MS`
+in `src/commands.ts`), counted from the start of the run and across every
+income folder of `--all`, `--dry-run` included. The archives it did not
+start are listed in the block's `deferred` (`[]` when none; in human output
+`deferred (scan budget used up; the next scan unpacks it): <path>`), their
+roots are not resolved in this run, and the next scan takes them up. An
+archive already unpacked is never deferred.
+
+An income folder is never a root: `scan` and `resolve` never write a
+sidecar into an income folder itself, and loose audio files or a disc image
+at its top level are not resolved. Give such a release a dir of its own.
+The check compares real paths, so a symlinked income path is covered too.
+
+Existing sidecars are kept, with one exception (doc 03, "A `new` root that
+grew"): a whole-dir root in status `new` whose audio files, by path
+relative to the root, no longer match its `files[]` (a file added, removed
+or renamed). Plain `scan` handles it; `resolve` without `--force` does not.
+- With no `identification` and no `proposal`, scan rebuilds it as `resolve
+  --force` would, keeping its id and history (a `re-resolved` event), and
+  lists it in `written`.
+- Otherwise, and also when the dir would now split into virtual roots,
+  scan keeps it, sets `needs_review` and records `files_changed: {at,
+  added, removed}` with a `files_changed` history event (doc 01). `status`
+  reports it as the review signal `files_changed`. A later scan updates the
+  record, and removes it once the files match again; `needs_review` stays.
+  A busy lock is `E_LOCKED` for that root, and the next scan records it.
+
+### Status summary
+
+`status --json` summaries also carry these fields (amendment 004 item 20,
+all additive; doc 03):
+- `cluster.confidence`, `proposal.margin` and `proposal.structure_slot`
+  (null without a target, except `singles`), as in the sidecar.
+- `quality: {tier_eligible, issues, summary}`. `summary` is one line over
+  the primary files, for example `FLAC 16-bit/44.1 kHz`, `FLAC
+  16–24-bit/44.1–96 kHz + MP3 320 kbps`, `MP3 128 kbps, below the lossy
+  tolerance` or `FLAC 16-bit/44.1 kHz, 3 lower-quality copies`; `disc
+  image, needs a manual unpack` or `no audio files` for a root without
+  audio.
+- `identification: {status, source, artist, album, year, label, distance,
+  issues}`, or null.
+- `placement_blocker`, only on a root in `new`, `resolved`, `proposed` or
+  `approved` that cannot be placed: `singles_slot` (the singles slot is
+  still pending), `tier_reject`, `tier_unconfigured` (no `music.<tier>` in
+  structure.yaml), `no_collection` (no proposal, and the last `assign`, or
+  `propose` running it, found no assignment evidence) or `naming_failed` (a
+  proposal without a target because the folder name has no artist or
+  album). For `no_collection`, an engine run that finds no evidence for a
+  root without a proposal records `no_evidence: {at, by}` in the sidecar,
+  once, with a `no_evidence` history event (doc 01); the next proposal
+  written removes it. `E_NO_EVIDENCE` is reported as before, and
+  `needs_review` is not changed.
+- `review_signals`: why the root needs review now, derived at `status`
+  time (the vocabulary is in doc 02). It is `[]` when `needs_review` is
+  false, and also when it is set but none of its reasons holds any more.
+
+status reads structure.yaml once per run for the resolver thresholds, the
+assign review limits and the tiers. A structure.yaml it cannot use does not
+fail status: the defaults apply and `tier_unconfigured` is not given. Human
+output shows the signals as `[needs_review: <signals>]` and the blocker as
+`[cannot be placed: <blocker>]`.
 
 ### Discogs
 
@@ -280,7 +347,11 @@ read-write and the journal must open for append (never chmodded or
 unflagged). If either fails nothing is disposed, the root stays `placed`
 with no journal line, and the root gets `E_VERIFY` (sidecar) or
 `E_NO_JOURNAL` (journal). A stage dir left by a gc that died is never
-walked or resolved; a gc rerun deletes it. For an
+walked or resolved; a gc rerun deletes it. `gc --dry-run --json` rows
+carry `paths: [{path, kind, to}]` (doc 03): every file gc would dispose of
+now, in sidecar order, files already missing left out; `kind` is `audio`,
+`shadow` or `artifact`, and `to` is the absolute dj destination with
+`--relocate-dj`, else null. A `too_young` row has none. For an
 archive-sourced root gc removes the root's files inside `<name>.unpacked/`;
 the archive and the `.unpacked` dir stay. Each copy gets u+w (a 0444
 original copies as 0444 and could not be tagged) and loses uchg

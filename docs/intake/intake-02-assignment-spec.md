@@ -259,7 +259,7 @@ Within it:
   and the move is a separate, approvable action.
 - The same applies to converting an old flat collection to the new layout.
 - That restructure operation (proposal, approval, journaled move, impact on
-  foobar2000 playlist paths) is specified in a later amendment (004).
+  foobar2000 playlist paths) is left to a later amendment.
 
 ### Still pending
 
@@ -712,6 +712,44 @@ given.
 - `tag-apply` `issues`: `recovery_pending`, `write_in_progress` (dry runs
   only).
 - `execute` row `issues` from stored choices: `tag_conflict:<path>:<field>`.
+- Status summary `placement_blocker` (doc 03 v1.3, amendment 004 item 20),
+  given only for a root in `new`, `resolved`, `proposed` or `approved`
+  (`src/summary.ts`, `placementBlocker`):
+  - `singles_slot`: a singles root (the slot is still pending);
+  - `tier_reject`: the quality tier is `reject`;
+  - `tier_unconfigured`: `music.<tier>` is not in structure.yaml's `tiers:`
+    (not given when status cannot use structure.yaml);
+  - `no_collection`: no proposal, and the last engine assignment found no
+    evidence (the sidecar's `no_evidence`, doc 01);
+  - `naming_failed`: a proposal without a target whose folder name has no
+    artist or album, after the album tag choices.
+
+  The first three hold with or without a proposal, in that order. Without
+  a proposal and without `no_evidence` nothing is known yet; a proposal
+  without a target that could be built now (a tier added since) gives none,
+  as `propose` rebuilds the target.
+- Status summary `review_signals` (doc 03 v1.3, amendment 004 item 20):
+  why `needs_review` is set now, derived from the sidecar at `status` time
+  (`src/summary.ts`, `reviewSignals`). `[]` when `needs_review` is false,
+  and when none of these holds any more (the flag is sticky). In this
+  order:
+  - `files_changed`: scan recorded that a `new` root's audio files changed
+    (doc 01, "A `new` root that grew");
+  - `low_confidence`: the cluster confidence is below the resolver's
+    `thresholds.resolved` (not for singles or a disc image);
+  - `tier_reject`: the quality tier is `reject` (not for a disc image);
+  - `singles`: a singles root that has no identification;
+  - `iso_needs_manual_unpack`: a disc image intake does not unpack;
+  - `flac_decoder_missing`, `flac_decode_failed`: an unset-MD5 FLAC keyed
+    by whole-file SHA1 (doc 01);
+  - `archive_name_code_page_guessed`: the archive's entry names were
+    decoded with a code page picked by the tie order (the page itself is
+    in `quality.issues`);
+  - `identification_unconfirmed`, `unidentified`: the identification's
+    status;
+  - `assign_low_confidence`, `assign_low_margin`: an engine proposal whose
+    confidence or margin is below `assign.needs_review` (defaults 0.6 and
+    0.2). A user's proposal raises neither.
 
 ### Timeout classes (amendment 004, Q3)
 
@@ -877,6 +915,12 @@ Decisions made during implementation; normative for schema v1 consumers.
   is `null` in the proposal and the assign row, except that a singles root
   keeps `structure_slot: "singles"` as "Still pending" specifies; `assign`
   says why there is no target on stderr in human mode.
+- **No evidence**: when no tier gives any collection a score (the ranked
+  list is empty), `assign` reports `E_NO_EVIDENCE`
+  for the root and writes no proposal. If the root has no proposal either,
+  `assign` (or `propose`, which runs it) records `no_evidence: {at, by}` in
+  the sidecar (doc 01), behind the status summary's `placement_blocker:
+  "no_collection"`; the next proposal written removes it.
 - **Library layout** (implements "Library layout for new placements"): the
   target collection dir in the target tier is listed once per command run
   (symlinks not followed; a missing dir reads as empty, any other read error
