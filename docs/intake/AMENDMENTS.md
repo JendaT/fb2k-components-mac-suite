@@ -187,3 +187,88 @@ cases, and the `income` command.
     refresh carries no cost guarantee), decorations (`needs_review` on
     `new`), failure behavior (inert scope, timeout rule). CR-004 status
     line.
+
+---
+
+## Amendment 004 — 2026-12-09
+
+**Files touched:**
+- `docs/intake/intake-03-contract-spec.md` (edit — bumped to v1.3)
+- `knowledge_base/14_INTAKE_SYSTEM_OVERVIEW.md` (edit — Open TBDs)
+
+**Summary:** Doc 03 v1.3 from the tools worker's and the extension
+worker's item lists for 004 (2026-11-27), the extension worker's
+status-summary request (real test, 2026-11-21), and the items collected
+since amendment 003. Tag comparison and merge (`tags`, `tag-apply`)
+enters the contract; `E_LOCKED`, `E_NO_TARGET`, `E_BAD_RULES` and
+`E_TAG_WRITER` are described; timeouts gain a budget for the slow
+read-only tag commands; kills signal the process group with a 10 s
+grace; unpacking is atomic and a scan stops starting unpacks after a
+budget; `gc --dry-run` lists paths; `scan` output is pinned; the status
+summary says why a root cannot be placed and why it needs review.
+Restructuring existing folders, deleting rejected roots and removing
+emptied folders after gc move to a later amendment. Docs 01, 02 and 04
+are worker-owned; each worker updates them after merging main. The user
+approved every item as recommended on 2026-12-09.
+
+**Decision table:**
+
+| Item | Decision | Rationale |
+|---|---|---|
+| 004.1-004.2 (tag command surface, addressing) | **Accept** | As built; argument rules in doc 03; `--release-dir` matched absolute and NFC without symlink resolution; offline miss under a tier root is `E_NOT_FOUND_OFFLINE`. |
+| 004.3 (legal statuses; stale comparison) | **Accept with modification** | The caller states what it saw (`files_from`, `--files-from`); a mismatch, or a status change within one call, is `E_BAD_STATUS`. Replaces the "becomes a library write" branch. |
+| 004.4-004.6 (`tags` data, choices file, `tag-apply` data) | **Accept** | As built. Only `hint` is a closed set; reasons, skip reasons, `not_writable` reasons and issues are open, listed in doc 02. `replaced_spelling` dropped. After a library write a consumer re-reads the files (all of them after an exit 2). |
+| 004.7 (nothing applicable) | **Accept** | Exit 2, `data: null`, rows in `msg` for display only. `E_TAG_CONFLICT`/`E_UNDO_CONFLICT` only for `conflict`/`changed_since` rows or a failed file check; everything else `E_NO_CHANGES`. |
+| 004.8 (execute protocol) | **Accept** | Final tag set = provenance + stored choices ("identify result" removed: never written); `tag_conflict:` row issue; a failed tag write fails the root before the rename; `undo_id` on `placed`. |
+| 004.9-004.11 (tag-writable keys, journal and undo store, `tags` summary) | **Accept** | As built. `fsha1:` files take no tag writes; events `retagged`, `retag_undone`; undo store next to the journal. |
+| 004.12 (`E_LOCKED`) | **Accept** | Per-album lock, per-root error, safe to retry; read-only commands and dry runs take none; journal appends are not serialized across albums until the full CLI lock. |
+| 004.13-004.14 (timeouts, kills) | **Accept with modification** | `tags`/`tag-apply --dry-run`: 60 s offline by sidecar, else 5 min; `tag-apply` never killed; kills signal the process group, SIGKILL no sooner than 10 s. Reverses CR-004.9's "no separate budget class". |
+| 004.15 (atomic unpack, scan budget) | **Accept** | Unpack into a partial dir renamed at the end (as built); no new unpack after 10 min, the rest listed in `deferred`; the consumer rescans; the 15-minute cap stays. |
+| 004.16 (`gc --dry-run` paths) | **Accept** | User-approved 2026-11-16; additive `paths`. |
+| 004.17-004.19 (scan) | **Accept** | Scan/resolve shape pinned as shipped; a grown `new` root without identification or proposal is rebuilt (id and history kept), otherwise flagged `files_changed`; an income folder is never a root. |
+| 004.20 (status summary) | **Accept with modification** | Summary-level `placement_blocker` (incl. `no_collection`) instead of `proposal.target_null_reason`; `tier_unconfigured` added; `quality.tier` folded into `tier_eligible`; `review_signals` derived at read time. |
+| 004.21, 004.22, 004.26 (`E_NO_TARGET`, `E_BAD_RULES`, `E_TAG_WRITER`) | **Accept** | Documents shipped codes; `E_NO_TARGET` also from the tag commands and for a tier root resolving off its share; `E_BAD_RULES` joins `E_NO_RULES` for the inert state only. |
+| Restructure, reject-and-delete, folder removal after gc | **Defer** | Need their own design (tombstone home, duplicate mapping); later amendment. |
+
+**Doc 02 decisions (user, no CR):**
+- Tag working defaults confirmed as built (no tag writes to `fsha1:`
+  formats, library releases intake never placed out of v1, album
+  choices name the folder, label written to the file's own alias, ID
+  tags fill only, typography neutral, apply-all rules, spelling list,
+  undo records kept, no single-disc DISCNUMBER fill).
+- `fixes_case` counts as better only when two sources agree; otherwise
+  neutral.
+- `tags --progress` is not adopted; consumers show elapsed time.
+
+**Versioning:** `schema` remains **1**: every data change is additive or
+documents shipped output; 004.3, 004.15, 004.18 and 004.19 change
+behaviour, not shapes. CLI minor bumps: **0.4.0** for the tag commands
+(registration, the new codes, the journal events, `files_from`), then
+**0.5.0** for the scan budget, the `new`-root rebuild, the income-folder
+rule, `gc --dry-run` paths and the status summary fields.
+
+**Affected workers:**
+- Tools worker (`feature/intake-cli`):
+  - 0.4.0: register `tags` and `tag-apply`, drop `INTAKE_DEV_COMMANDS`
+    for them; `files_from`/`--files-from` and `E_BAD_STATUS` on a stale
+    comparison, removing the `placedMeanwhile` branch; `E_NO_CHANGES`
+    with its boundary; `E_NOT_FOUND_OFFLINE` (tier-root check before the
+    offline branch); drop `replaced_spelling`; `fixes_case` rule in
+    `src/hints.ts`.
+  - 0.5.0: scan budget and `deferred`; rebuild of a grown `new` root;
+    never an income folder as a root; `gc --dry-run` `paths`; summary
+    fields of 004.20, with "no evidence" recorded by propose/assign.
+  - Docs: drop the "pending amendment 004" markers in docs 01/02 and the
+    README; list the open vocabularies and `review_signals`; doc 02
+    working defaults no longer pending; doc 01 rules for 004.18/004.19;
+    doc 02 "Existing library folders" points to a later amendment
+    instead of "(004)".
+- Extension worker (`feature/intake-extension`):
+  - tag window to 004.1-004.11, feature-detected by `version.commands`;
+    send `files_from`/`--files-from`; re-read rules after a library
+    write; `E_NO_CHANGES` distinct from `E_TAG_CONFLICT`.
+  - Timeouts per 004.13; kill grace 10 s; rescan an income with a
+    non-empty `deferred`; `E_BAD_RULES` per command, inert only under the
+    inert-state rule; Delete sheet from `gc --dry-run` `paths`; status
+    fields of 004.20.
+  - COMPONENT.md: `replaced_spellings`, `files_from`; doc 04 follows.

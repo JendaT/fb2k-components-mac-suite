@@ -88,7 +88,7 @@ New sibling `/volume1/music/music.meta/` holding `intake-journal.ndjson`
   style are still open.
 - Restructure of existing library folders (an artist's releases moving from
   `[Releases]` or loose into an artist folder) and conversion of old flat
-  collections to the new layout: pending, amendment 004.
+  collections to the new layout: pending, a later amendment.
 - music.todo processed via Mac mount vs on-NAS container run of the same CLI.
 - Whether provenance tags are kept permanently or stripped after N months.
 - Legacy `music` tree as low-weight prior source: yes/no.
