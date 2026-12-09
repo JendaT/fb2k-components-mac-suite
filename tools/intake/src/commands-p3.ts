@@ -122,6 +122,20 @@ export interface GcRow {
   skipped?: "too_young";
   dry_run?: true;
   issues?: string[]; // on a delete/relocate row: `cleared_readonly_flag: <n> file(s)`
+  /** `--dry-run` (doc 03 v1.3, amendment 004 item 16): every file gc would dispose of now, in sidecar order. */
+  paths?: GcPath[];
+}
+
+/**
+ * One file of a `gc --dry-run` row: `path` absolute; `kind` `audio`, `shadow`
+ * (a quality_shadow file) or `artifact` (a whole-dir root's other files);
+ * `to` the absolute dj destination when `--relocate-dj` moves it, else null
+ * (renamed into `<root dir>/.intake-gc-<id>/` and deleted).
+ */
+export interface GcPath {
+  path: string;
+  kind: "audio" | "shadow" | "artifact";
+  to: string | null;
 }
 
 // ---- propose ------------------------------------------------------------------
@@ -863,22 +877,47 @@ function insideDir(p: string, rootReal: string): boolean {
  * The archive and the `.unpacked` dir of an archive-sourced root are not
  * touched: only the root's own files are.
  */
-function disposeLocal(root: RootRef, plan: PlacePlan, destDir: string | null): { error: JsonError } | { issues: string[] } {
+interface GcMove {
+  from: string;
+  to: string;
+  rel: string;
+  relocated: boolean;
+  kind: GcPath["kind"];
+}
+
+/**
+ * The files gc disposes of, in order: the sidecar's files (shadows included:
+ * all local copies go), then a whole-dir root's artifacts. A file already
+ * missing is left out. Audio goes to `destDir` when relocating, everything
+ * else into the stage dir. The `gc --dry-run` `paths` list is this list.
+ */
+function gcMoves(root: RootRef, plan: PlacePlan, destDir: string | null): GcMove[] {
   const sc = root.sidecar;
   const stage = join(root.dir, `${GC_STAGE_PREFIX}${sc.id}`); // never walked (walkDirs)
-  const moves: { from: string; to: string; rel: string; relocated: boolean }[] = [];
-  // Shadows included: all local copies go.
+  const moves: GcMove[] = [];
   for (const f of sc.files) {
     const from = join(root.dir, f.path);
-    if (present(from)) moves.push({ from, to: join(destDir ?? stage, f.path), rel: f.path, relocated: destDir !== null });
+    if (present(from)) {
+      moves.push({
+        from, to: join(destDir ?? stage, f.path), rel: f.path, relocated: destDir !== null,
+        kind: f.quality_shadow ? "shadow" : "audio",
+      });
+    }
   }
   if (!sc.virtual) {
     // Whole-dir root: its artifacts were copied at execute.
     for (const a of plan.artifacts) {
       const from = join(root.dir, a.to);
-      if (present(from)) moves.push({ from, to: join(stage, a.to), rel: a.to, relocated: false });
+      if (present(from)) moves.push({ from, to: join(stage, a.to), rel: a.to, relocated: false, kind: "artifact" });
     }
   }
+  return moves;
+}
+
+function disposeLocal(root: RootRef, plan: PlacePlan, destDir: string | null): { error: JsonError } | { issues: string[] } {
+  const sc = root.sidecar;
+  const stage = join(root.dir, `${GC_STAGE_PREFIX}${sc.id}`); // never walked (walkDirs)
+  const moves = gcMoves(root, plan, destDir);
 
   let rootReal: string;
   try {
@@ -1167,14 +1206,16 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
         opts.relocateDj && cfg.gc.dj_zone !== null &&
         sc.proposal !== null && cfg.gc.dj_collections.includes(sc.proposal.target_collection);
       const localAudio = sc.files.map((f) => join(root.dir, f.path)); // shadows included: all local copies go
+      // Absolute (doc 03 `paths[].to`); a relative dj_zone is taken from the cwd, as a rename would.
+      const destDir = relocate ? resolve(cfg.gc.dj_zone!, basename(placed.target_path)) : null;
       if (opts.dryRun) {
         data.push({
           id: sc.id, root_path: root.dir, dry_run: true,
           action: relocate ? "relocate_dj" : "delete", files: localAudio.length,
+          paths: gcMoves(root, plan, destDir).map((m) => ({ path: m.from, kind: m.kind, to: m.relocated ? m.to : null })),
         });
         continue;
       }
-      const destDir = relocate ? join(cfg.gc.dj_zone!, basename(placed.target_path)) : null;
       // The journal line and the tombstone must be writable before any file goes.
       const bookkeeping = prepareGcBookkeeping(root, cfg.journal_path, relocate);
       if ("error" in bookkeeping) {
