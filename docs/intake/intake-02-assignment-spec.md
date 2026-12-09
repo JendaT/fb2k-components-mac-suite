@@ -751,8 +751,9 @@ album lock:
 2. **Write-ahead:** the undo record, `state: "pending"`.
 3. **Swap,** per file: size and mtime are re-checked against prepare (an
    edit in between, e.g. by foobar2000, aborts every file:
-   `E_TAG_CONFLICT`); the original is renamed into `orig/` and the copy
-   into place, then given the original's mode, atime, mtime and uchg.
+   `E_TAG_CONFLICT`, `E_UNDO_CONFLICT` for an undo); the original is
+   renamed into `orig/` and the copy into place, then given the original's
+   mode, atime, mtime and uchg.
 4. **Commit:** the journal line `retagged` (`retag_undone` for an undo) is
    the commit point; then the record is set `done` and the temp dir
    deleted.

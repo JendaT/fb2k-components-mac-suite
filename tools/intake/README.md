@@ -526,8 +526,9 @@ to show why, re-read `tags --offline`.
 
 The other exit 2 errors: `E_LOCKED` (another intake process holds the
 album, past 5 s), `E_TAG_WRITER` (the helper or mutagen missing, or the
-write failed before anything changed), `E_TAG_CONFLICT` when a file's size
-or mtime changed between its copy and the swap (nothing changed), `E_VERIFY` (a copy's
+write failed before anything changed), `E_TAG_CONFLICT` (`E_UNDO_CONFLICT`
+for `--undo`) when a file's size or mtime changed between its copy and the
+swap (nothing changed), `E_VERIFY` (a copy's
 audio_hash, a failed swap or recovery; when the journal line was written,
 run `--recover`), `E_NOT_FOUND` (an unknown undo id or another album's, a
 dir not in the journal, a missing file, the choices file),

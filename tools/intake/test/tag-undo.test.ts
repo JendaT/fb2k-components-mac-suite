@@ -1,8 +1,9 @@
 // `intake tag-apply --undo <undo_id>` (tag plan step 9, "Journal and undo";
 // src/commands-tagapply.ts, src/libwrite.ts): a round trip back to the
 // original tags with mtime kept; `changed_since` for a field edited since;
-// E_UNDO_CONFLICT when nothing applies for a changed field, E_NO_CHANGES
-// when nothing applies otherwise; the wrong release, an unknown id, a
+// E_UNDO_CONFLICT when nothing applies for a changed field or a file is
+// edited between the copy and the swap, E_NO_CHANGES when nothing applies
+// otherwise; the wrong release, an unknown id, a
 // malformed id and a record that is not done; undo of an execute-written
 // record (hand-made, and through a real execute under mutagen); the undo's
 // own record, so an undo can be undone; `retag_undone` journaled and
@@ -181,6 +182,34 @@ describe("tag-apply --undo", () => {
     expect(r.errors).toEqual([{ code: "E_NO_CHANGES", msg: expect.stringContaining(`gone/${F1} TITLE: bad_path`), path: rel.dir }]);
     expect(snapshot(rel.dir)).toEqual(before);
     expect(journal()).toHaveLength(lines);
+  });
+
+  test("a file edited between the undo's copy and its swap: E_UNDO_CONFLICT, rolled back, the edit kept, nothing journaled", async () => {
+    const { rel, undoId } = await written();
+    const before = snapshot(rel.dir);
+    const lines = journal().length;
+    const ids = [...undoFiles(w.journalPath).keys()];
+    const f2 = join(rel.dir, F2);
+    const edited = { ...fakeTags(f2), TITLE: ["Second (edited in foobar2000)"] };
+    libWriteHooks.at = (step, path) => {
+      if (step === "swap_check" && path === F2) editFakeTags(f2, edited);
+    };
+    const r = await apply([rel.id], { undo: undoId });
+    expect(r.data).toBeNull();
+    expect(r.exitCode).toBe(2);
+    expect(r.errors).toEqual([{ code: "E_UNDO_CONFLICT", msg: expect.stringContaining(`${F2} changed while its tags were written`), path: rel.dir }]);
+    const now = snapshot(rel.dir);
+    expect(now[F1]).toBe(before[F1]!); // swapped, then renamed back
+    expect(fakeTags(join(rel.dir, F1))).toEqual({ ...TAGS[F1], TITLE: ["First"], ALBUM: ["Example Album (Deluxe)"] });
+    expect(fakeTags(f2)).toEqual(edited);
+    expect(tempDirsIn(rel.dir)).toEqual([]);
+    expect(journal()).toHaveLength(lines);
+    expect(undoRecord(undoId)).toMatchObject({ state: "done" });
+    expect(undoRecord(undoId).undone_at).toBeUndefined();
+    // The undo's write-ahead record is rolled back: there is no new record to undo.
+    const added = [...undoFiles(w.journalPath).keys()].filter((id) => !ids.includes(id));
+    expect(added).toHaveLength(1);
+    expect(undoRecord(added[0]!)).toMatchObject({ state: "rolled_back", undoes: undoId, sidecar_id: rel.id });
   });
 
   test("another album's record and an unknown id: E_NOT_FOUND (only the album's dir is looked in); a malformed id: E_BAD_ARGS; a record not done: E_BAD_ARGS", async () => {

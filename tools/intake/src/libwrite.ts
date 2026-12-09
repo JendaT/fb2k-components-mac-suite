@@ -35,10 +35,11 @@
 //    tag_io's reads of the original and of the copy (undo.ts undoFiles).
 // 3. Swap, per file: its size and mtime are checked against phase 1's stat
 //    (an edit in between, e.g. by foobar2000, aborts the write for every
-//    file: E_TAG_CONFLICT); uchg is cleared on the original if it had it;
-//    the original is renamed into orig/, then the copy into place; the new
-//    file gets the original's mode, then its atime and mtime copied from
-//    the original in orig/ (copyTimes, below), then its uchg.
+//    file: E_TAG_CONFLICT, E_UNDO_CONFLICT for an undo); uchg is cleared on
+//    the original if it had it; the original is renamed into orig/, then
+//    the copy into place; the new file gets the original's mode, then its
+//    atime and mtime copied from the original in orig/ (copyTimes, below),
+//    then its uchg.
 // 4. Commit: the journal line (journalLine: `retagged`, or `retag_undone`
 //    for an undo) is the commit point; then the record is set "done" (and
 //    an undone record gets `undone_at`), the temp dir is deleted and the dir
@@ -387,7 +388,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
       hook("swap_check", p);
       const now = statSync(live);
       if (now.size !== st.size || now.mtimeMs !== st.mtimeMs)
-        throw new WriteFailure("E_TAG_CONFLICT", `${p} changed while its tags were written (size or mtime; edited elsewhere?)`);
+        throw new WriteFailure(w.undoes ? "E_UNDO_CONFLICT" : "E_TAG_CONFLICT", `${p} changed while its tags were written (size or mtime; edited elsewhere?)`);
       hook("swap_clear", p);
       if (flaggedFiles.has(p)) {
         cleared.add(p);

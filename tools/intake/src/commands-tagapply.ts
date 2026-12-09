@@ -134,8 +134,9 @@
 //   found every change changed at write time); E_NO_CHANGES otherwise: no
 //   better row for --all-better, or every change skipped for another
 //   reason (ambiguous, weak_match, not_writable, bad_path, unknown_field,
-//   bad_expect). The swap's size/mtime check stays E_TAG_CONFLICT
-//   (libwrite.ts). Exit 2 carries `data: null` (doc 03), so the skipped
+//   bad_expect). The swap's size/mtime check (libwrite.ts) is
+//   E_TAG_CONFLICT (E_UNDO_CONFLICT for --undo) too, the write rolled back
+//   as a whole. Exit 2 carries `data: null` (doc 03), so the skipped
 //   rows are listed in the error's message, for display only
 //   (`<path|album> <FIELD>: <reason>; ...`).
 
